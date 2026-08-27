@@ -1,10 +1,11 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 2 — the verifier. Its acceptance criterion now passes:
-`uv run pytest tests/test_verifier.py` — 32 passed, 1 skipped (the symlink-escape
-test, which needs symlink creation privileges this machine does not grant).
-Phase 3 — snapshot, proposer, report, cli — has not started.
+Phase 3 — the rest of the pipeline. Its first piece, `snapshot.py`, is in:
+`uv run pytest` — 133 passed, 2 skipped (both symlink tests, which need symlink
+creation privileges this machine does not grant). Phase 3's own acceptance
+criterion is `pytest tests/golden/`, which does not exist yet, so Phase 3 is
+UNVERIFIED by the product's own standard until the remaining pieces land.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (anthropic, pydantic, typer, pytest)
@@ -30,9 +31,25 @@ Phase 3 — snapshot, proposer, report, cli — has not started.
   a test asserts neither the Anthropic SDK nor `samt.proposer` is reachable.
 - `src/samt/models.py` — added `EvidenceCheck` and `ClaimResult`. A validator pins
   `contradicted_item` to the verdict in both directions.
-- `tests/test_models.py`, `tests/test_loader.py`, `tests/test_verifier.py` —
-  17 + 29 + 32 tests. Evidence: `uv run pytest` — 78 passed, 1 skipped, offline.
-Still missing from Core: snapshot.py, proposer.py, report.py, cli.py.
+- `src/samt/snapshot.py` — `take(root, limits)` walks the project breadth-first
+  and returns a `Snapshot`: file paths plus, for Python files, module-level
+  functions and classes and the methods on those classes. Never file contents.
+  `render(snapshot)` formats it as flat relative paths with symbols written the
+  way they appear in the source (`def load`, `class Verdict`), so a `contains`
+  claim can quote one verbatim. Size is capped six ways (depth, files, entries
+  per directory, outlined files, symbols per file, bytes worth parsing) and every
+  cap that fires appends a note carried in the output. Dependency directories,
+  caches and build output are pruned by name before descending — no `.gitignore`
+  is read, so a plain folder works. Nothing inside the walk raises; only an
+  unwalkable root does, as `SnapshotError`. Imports only `ast`, `collections`,
+  `pathlib` and `samt.models`; a test asserts no SDK is reachable.
+- `src/samt/models.py` — added `Symbol`, `FileEntry`, `Limits` and `Snapshot`.
+  Caps are a model rather than constants so truncation is testable with
+  `max_files=2` instead of two thousand real files.
+- `tests/test_models.py`, `tests/test_loader.py`, `tests/test_verifier.py`,
+  `tests/test_snapshot.py` — 17 + 29 + 32 + 55 tests. Evidence: `uv run pytest`
+  — 133 passed, 2 skipped, offline.
+Still missing from Core: proposer.py, report.py, cli.py.
 
 ## Structure notes
 src-layout: package at `src/samt/` (`__init__.py`, `models.py`, `loader.py`), built
@@ -44,16 +61,22 @@ stub, will need to move to `samt.cli:main` in Phase 3. Tests at `tests/`, flat, 
 that file's phases will fail the suite — that is intended.
 Input files are read as `utf-8-sig`; note for `report.py` that the Windows console
 codepage mangles em dashes on stdout even though the parsed data is correct.
+`snapshot.py` emits forward-slash paths on every platform, matching how the
+verifier normalises before comparing, so snapshot paths and evidence paths are
+the same strings on Windows. Its caps live in `Limits`, not in constants, so a
+test can prove truncation without building a huge tree.
 The CONTRADICTED join reads paths out of "Done" bullets, so a bullet must state
 what *is* done: a bullet naming a file in order to say it is missing would produce
 a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 the "Still missing from Core:" line above is safely invisible to the join.
 
 ## Next step
-Phase 3 — the rest of the pipeline: `snapshot.py` (file tree + symbol outline),
-`proposer.py` (Anthropic SDK, claims proposed via tool-use schema, no judging),
-`report.py` (human output + `--json`), `cli.py` (one command), and
-`tests/golden/` with 5 sample projects including the planted false claim.
+Phase 3, second piece: `proposer.py` — the Anthropic SDK call that turns a
+rendered snapshot plus the parsed goal into `Claim` objects, with the schema
+enforced by tool use rather than asked for in a prompt, and no judging anywhere
+in it. Then `report.py` (human output + `--json`), `cli.py` (one command, and
+the entry point moves off the `__init__.py` stub), and `tests/golden/` with 5
+sample projects including the planted false claim.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.

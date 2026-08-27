@@ -1,0 +1,325 @@
+"""Capture what the project actually contains: paths and symbol names.
+
+This is the grounding half of the pipeline. Everything the model is allowed to
+know about reality arrives through here, so the shape of a snapshot decides two
+things at once — which claims are proposable, and what the call costs.
+
+File contents never travel. A snapshot carries the file tree plus, for Python
+files, the names defined at module level and the methods on those classes.
+Bodies would make the model look better informed while burying the signal under
+thousands of tokens of implementation — the context rot Samt exists to expose.
+
+Size is controlled in five layers, cheapest first:
+
+1. Never read contents. Names and `ast` symbol names only: a 500-line file
+   becomes about ten tokens.
+2. Prune directories by name *before* descending, so `node_modules` is never
+   entered. That bounds wall-clock as much as it bounds tokens.
+3. Walk breadth-first, so a cap eats the deepest, most peripheral part of the
+   tree. Depth-first would enumerate `assets/icons/**` and never reach `src/`.
+4. Cap depth, files, entries per directory, outlined files, symbols per file,
+   and the size of a file worth parsing at all.
+5. Say so, every time. A cap that fires appends a note that ships to the model.
+
+Layers 4 and 5 are one idea, not two. A snapshot that quietly stopped short
+would make Samt under-report progress with no way for anyone to see why, which
+is the failure this product is named after.
+
+Pruning is policy, not truncation, and is deliberately not noted per run: a
+`.venv` is never the user's work, whereas a cap firing is Samt admitting it ran
+out of room. Nothing here is `.gitignore`-aware either — Git is an enhancer,
+never a requirement (rule 5), and a plain folder has no `.gitignore` to read.
+
+No LLM anywhere in this module: it reads disk and returns data.
+"""
+
+import ast
+from collections import deque
+from pathlib import Path
+
+from samt.models import FileEntry, Limits, Snapshot, Symbol
+
+DEFAULT_LIMITS = Limits()
+
+# Directory names that are never the user's code: version control internals,
+# dependencies, virtual environments, caches, build output, editor state.
+# Matched by name and checked before descending, so a node_modules-heavy project
+# costs nothing to skip rather than costing a great deal and then being dropped.
+SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".venv",
+        "venv",
+        "env",
+        "node_modules",
+        "site-packages",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".tox",
+        "dist",
+        "build",
+        ".eggs",
+        "htmlcov",
+        ".idea",
+        ".vscode",
+    }
+)
+
+# `foo.egg-info` carries a project name, so it cannot go in the set above.
+_EGG_INFO = ".egg-info"
+
+
+class SnapshotError(Exception):
+    """The project root is missing, or is not a directory."""
+
+
+def take(root: Path = Path("."), limits: Limits = DEFAULT_LIMITS) -> Snapshot:
+    """Walk `root` and return the paths and symbol names actually found there.
+
+    Raises `SnapshotError` only for a root that cannot be walked at all. Inside
+    the walk nothing raises: an unreadable directory or an unparseable file
+    becomes a note, the same posture the verifier takes toward bad evidence.
+    """
+    root = Path(root)
+    if not root.is_dir():
+        raise SnapshotError(
+            f"{root} is not a directory. Point Samt at a project folder."
+        )
+    notes: list[str] = []
+    directories, found = _walk(root, limits, notes)
+    files = _outline(found, limits, notes)
+    return Snapshot(
+        root=_name(root),
+        directories=directories,
+        files=files,
+        truncated=bool(notes) or any(entry.note for entry in files),
+        notes=notes,
+    )
+
+
+def render(snapshot: Snapshot) -> str:
+    """Format a snapshot as the compact text the proposer puts in its prompt.
+
+    Flat, full relative paths rather than an indented tree: the model has to
+    emit exact paths as evidence, and reassembling `src/samt/loader.py` out of
+    indentation is a step it does not need to be asked to take.
+
+    Symbols are written the way they appear in the file — `def load`, `class
+    Verdict` — so a `contains` claim can copy one verbatim and still match.
+    """
+    lines = [f"# project: {snapshot.root}", "# files"]
+    for entry in snapshot.files:
+        lines.append(entry.path)
+        lines.extend(_symbol_line(symbol) for symbol in entry.symbols)
+        if entry.note:
+            lines.append(f"  ({entry.note})")
+    empty = _dirs_without_files(snapshot)
+    if empty:
+        lines.append("# directories with no files")
+        lines.extend(f"{directory}/" for directory in empty)
+    if snapshot.notes:
+        lines.append("# notes")
+        lines.extend(snapshot.notes)
+    return "\n".join(lines) + "\n"
+
+
+# --- the walk -----------------------------------------------------------------
+
+
+def _walk(
+    root: Path, limits: Limits, notes: list[str]
+) -> tuple[list[str], list[tuple[str, Path]]]:
+    """Breadth-first: return the directories, and (path, location) per file.
+
+    Breadth-first is the whole reason a cap is survivable. Every cap below stops
+    the walk at the current frontier, so what is lost is depth, and the top-level
+    shape that says what kind of project this is always survives.
+    """
+    directories: list[str] = []
+    files: list[tuple[str, Path]] = []
+    queue = deque([(root, "", 0)])
+
+    while queue:
+        location, prefix, depth = queue.popleft()
+        entries = _entries(location)
+        if entries is None:
+            notes.append(f"{prefix or '.'}: could not be listed")
+            continue
+        if len(entries) > limits.max_entries_per_dir:
+            notes.append(
+                f"{prefix or '.'}: {limits.max_entries_per_dir} of "
+                f"{len(entries)} entries shown"
+            )
+            entries = entries[: limits.max_entries_per_dir]
+
+        for entry in entries:
+            path = f"{prefix}/{entry.name}" if prefix else entry.name
+            # A broken symlink is not a directory, so it is listed as a file and
+            # fails harmlessly at outline time. It does exist, and saying so is
+            # more use to the model than silence.
+            if not entry.is_dir():
+                if len(files) >= limits.max_files:
+                    notes.append(
+                        f"listing stopped at {limits.max_files} files; "
+                        "the project holds more"
+                    )
+                    return directories, files
+                files.append((path, entry))
+                continue
+            if _skipped(entry.name):
+                continue
+            directories.append(path)
+            if entry.is_symlink():
+                # Not followed: a loop would never terminate, and a link out of
+                # the project would report on someone else's code.
+                notes.append(f"{path}: a symlink, listed but not followed")
+            elif depth + 1 < limits.max_depth:
+                queue.append((entry, path, depth + 1))
+            else:
+                notes.append(f"{path}: not descended into, depth limit reached")
+    return directories, files
+
+
+def _entries(directory: Path) -> list[Path] | None:
+    """Everything in `directory`, name-sorted, or None if it cannot be read.
+
+    Sorted so two runs against an unchanged project produce the same bytes:
+    the tests depend on that, and prompt caching will.
+    """
+    try:
+        return sorted(directory.iterdir(), key=lambda path: path.name)
+    except OSError:
+        return None
+
+
+def _skipped(name: str) -> bool:
+    """True for a directory that is dependencies, cache, or build output."""
+    return name in SKIP_DIRS or name.endswith(_EGG_INFO)
+
+
+def _name(root: Path) -> str:
+    """The project directory's own name, for the model's orientation."""
+    try:
+        resolved = root.resolve().name
+    except OSError:
+        resolved = ""
+    return resolved or str(root)
+
+
+# --- the symbol outline -------------------------------------------------------
+
+
+def _outline(
+    found: list[tuple[str, Path]], limits: Limits, notes: list[str]
+) -> list[FileEntry]:
+    """Attach an outline to each file worth parsing, in the order found.
+
+    The outline budget is separate from the listing budget on purpose: the first
+    bounds how big the prompt gets, the second bounds how long the walk takes on
+    a repository nobody warned us about. Breadth-first order spends it on the
+    shallowest files, which are the ones that say what the project is.
+    """
+    entries: list[FileEntry] = []
+    parsed = 0
+    announced = False
+    for path, location in found:
+        if not path.endswith(".py"):
+            entries.append(FileEntry(path=path))
+            continue
+        if parsed >= limits.max_outlined_files:
+            if not announced:
+                notes.append(
+                    f"symbol outline budget of {limits.max_outlined_files} "
+                    "files spent; the rest are listed by name only"
+                )
+                announced = True
+            entries.append(FileEntry(path=path, note="not outlined: budget spent"))
+            continue
+        parsed += 1
+        symbols, note = _symbols(location, limits)
+        entries.append(FileEntry(path=path, symbols=symbols, note=note))
+    return entries
+
+
+def _symbols(location: Path, limits: Limits) -> tuple[list[Symbol], str | None]:
+    """One file's symbols, plus the reason the list is short or empty.
+
+    Never raises. A file Samt cannot parse is a file Samt says it cannot parse.
+    """
+    try:
+        size = location.stat().st_size
+    except OSError:
+        return [], "not outlined: could not be read"
+    if size > limits.max_outline_bytes:
+        return [], f"not outlined: {size} bytes, over the outline size limit"
+    try:
+        # utf-8-sig for the same reason the loader uses it: a stray editor BOM
+        # must not hide the first line of a file.
+        text = location.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return [], "not outlined: could not be read as text"
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return [], "not outlined: not valid Python"
+
+    symbols = _defined(tree)
+    shown = limits.max_symbols_per_file
+    if len(symbols) > shown:
+        note = f"outline truncated: {shown} of {len(symbols)} symbols shown"
+        return symbols[:shown], note
+    return symbols, None
+
+
+def _defined(tree: ast.Module) -> list[Symbol]:
+    """Module-level functions and classes, and the methods directly on those.
+
+    `tree.body`, not `ast.walk`: walking would drag in every inner helper and
+    comprehension scope, noise the model pays for by the token. A method follows
+    its class immediately, so the renderer can nest it without a second pass.
+
+    An `async def` is recorded as a function and rendered `def name`, which is
+    still a literal substring of the source — evidence copied from the outline
+    has to match.
+    """
+    symbols: list[Symbol] = []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            symbols.append(Symbol(kind="function", name=node.name))
+        elif isinstance(node, ast.ClassDef):
+            symbols.append(Symbol(kind="class", name=node.name))
+            for child in node.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    symbols.append(
+                        Symbol(kind="method", name=child.name, parent=node.name)
+                    )
+    return symbols
+
+
+# --- rendering ----------------------------------------------------------------
+
+
+def _symbol_line(symbol: Symbol) -> str:
+    """One symbol, indented under its file and under its class if it has one."""
+    if symbol.kind == "class":
+        return f"  class {symbol.name}"
+    indent = "    " if symbol.kind == "method" else "  "
+    return f"{indent}def {symbol.name}"
+
+
+def _dirs_without_files(snapshot: Snapshot) -> list[str]:
+    """Directories with no listed file anywhere beneath them.
+
+    The rest are already spelled out by the file paths, so naming them again
+    would be the same information twice at twice the price.
+    """
+    holding: set[str] = set()
+    for entry in snapshot.files:
+        parts = entry.path.split("/")
+        for index in range(1, len(parts)):
+            holding.add("/".join(parts[:index]))
+    return [name for name in snapshot.directories if name not in holding]

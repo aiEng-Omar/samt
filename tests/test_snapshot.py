@@ -1,0 +1,403 @@
+"""What the snapshot promises: everything real, nothing more, and never quietly.
+
+Every test builds a throwaway project under `tmp_path` and points `take` at it.
+Nothing here touches the network or an LLM, and the last test asserts that the
+module could not reach one even if it wanted to.
+
+Three groups matter more than the rest. The "no contents" pair pins the whole
+reason this module exists: a body written into a file must not come back out of
+`render` or the JSON. The cap tests each assert the *note*, not just the missing
+entry, because a snapshot that stops short without saying so makes Samt
+under-report progress with no way for anyone to see why. And
+`test_every_outlined_symbol_can_be_copied_as_contains_evidence` is the join to
+the verifier: an outline the proposer cannot quote verbatim is an outline that
+produces evidence which fails against a file that is perfectly fine.
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from samt.models import FileEntry, Limits, Snapshot
+from samt.snapshot import SKIP_DIRS, SnapshotError, render, take
+
+# A module with one of everything the outline has an opinion about: a plain
+# function, an async one, a class with a method, a function nested inside that
+# method, and a module-level constant.
+SOURCE = '''\
+import os
+
+
+def top():
+    pass
+
+
+async def fetched():
+    pass
+
+
+class Thing:
+    """A thing."""
+
+    def method(self):
+        def inner():
+            return "INNER_BODY_MARKER"
+
+        return inner
+
+
+CONSTANT = "CONSTANT_BODY_MARKER"
+'''
+
+
+def write(root: Path, path: str, text: str = "") -> Path:
+    """Create a file, and any directories above it, under `root`."""
+    location = root / path
+    location.parent.mkdir(parents=True, exist_ok=True)
+    location.write_text(text, encoding="utf-8")
+    return location
+
+
+def paths(snapshot: Snapshot) -> list[str]:
+    """Every file path in the snapshot, in the order it was found."""
+    return [entry.path for entry in snapshot.files]
+
+
+def file_entry(snapshot: Snapshot, path: str) -> FileEntry:
+    """The one entry with this path."""
+    return next(entry for entry in snapshot.files if entry.path == path)
+
+
+def outline(snapshot: Snapshot, path: str) -> list[str]:
+    """One file's symbols as `kind:name`, in order."""
+    return [f"{s.kind}:{s.name}" for s in file_entry(snapshot, path).symbols]
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """A small project: a package, a readme, an empty dir, and junk to prune."""
+    write(tmp_path, "src/samt/loader.py", "def load():\n    return 1\n")
+    models = "class Claim:\n    def check(self):\n        pass\n"
+    write(tmp_path, "src/samt/models.py", models)
+    write(tmp_path, "README.md", "# hi\n")
+    write(tmp_path, ".gitignore", ".venv\n")
+    write(tmp_path, ".venv/lib/junk.py", "def never_seen():\n    pass\n")
+    write(tmp_path, "node_modules/left-pad/index.js", "module.exports = 1\n")
+    (tmp_path / "tests" / "golden").mkdir(parents=True)
+    return tmp_path
+
+
+# --- what gets listed ---------------------------------------------------------
+
+
+def test_files_are_listed_relative_to_the_root_with_forward_slashes(project: Path):
+    # Forward slashes on Windows too, so snapshot paths and the paths the
+    # verifier compares against are the same strings.
+    found = paths(take(project))
+    assert "src/samt/loader.py" in found
+    assert not any("\\" in path for path in found)
+
+
+def test_a_dotfile_is_listed(project: Path):
+    # Only the name travels, never the contents — so listing `.env` leaks
+    # nothing, and hiding it would make a true `file_exists` claim unprovable.
+    assert ".gitignore" in paths(take(project))
+
+
+def test_a_directory_holding_no_files_is_still_listed(project: Path):
+    # The verifier accepts a directory as a `file_exists` target, so the model
+    # has to be able to see an empty one.
+    assert "tests/golden" in take(project).directories
+
+
+def test_a_directory_holding_no_files_appears_in_the_render(project: Path):
+    assert "tests/golden/" in render(take(project))
+
+
+def test_a_directory_holding_files_is_not_repeated_as_empty(project: Path):
+    text = render(take(project))
+    assert "src/samt/" not in text.split("# directories with no files")[-1]
+
+
+def test_take_accepts_a_string_path(project: Path):
+    assert paths(take(str(project))) == paths(take(project))
+
+
+def test_the_snapshot_is_named_after_the_project_directory(project: Path):
+    assert take(project).root == project.name
+
+
+# --- what gets pruned ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(SKIP_DIRS))
+def test_a_denylisted_directory_is_never_walked(tmp_path: Path, name: str):
+    write(tmp_path, f"{name}/buried.py", "def buried():\n    pass\n")
+    write(tmp_path, "kept.py", "def kept():\n    pass\n")
+    snapshot = take(tmp_path)
+    assert paths(snapshot) == ["kept.py"]
+    assert name not in snapshot.directories
+
+
+def test_an_egg_info_directory_is_pruned(tmp_path: Path):
+    # The name carries the project's own, so it cannot be a plain set member.
+    write(tmp_path, "samt.egg-info/PKG-INFO", "Name: samt\n")
+    write(tmp_path, "kept.py", "")
+    assert paths(take(tmp_path)) == ["kept.py"]
+
+
+def test_a_file_named_like_a_pruned_directory_is_still_listed(tmp_path: Path):
+    # The denylist is a rule about directories. A `build` file is content.
+    write(tmp_path, "build", "make all\n")
+    assert paths(take(tmp_path)) == ["build"]
+
+
+def test_pruning_is_not_reported_as_an_omission(project: Path):
+    # Pruning is policy, not truncation: a `.venv` is never the user's work, so
+    # skipping it is not Samt admitting it ran out of room.
+    snapshot = take(project)
+    assert snapshot.notes == []
+    assert snapshot.truncated is False
+
+
+# --- no file contents, ever ---------------------------------------------------
+
+
+def test_a_file_body_never_reaches_the_render(tmp_path: Path):
+    write(tmp_path, "app.py", SOURCE)
+    text = render(take(tmp_path))
+    assert "def top" in text
+    assert "INNER_BODY_MARKER" not in text
+    assert "CONSTANT_BODY_MARKER" not in text
+
+
+def test_a_file_body_never_reaches_the_json(tmp_path: Path):
+    write(tmp_path, "app.py", SOURCE)
+    assert "INNER_BODY_MARKER" not in take(tmp_path).model_dump_json()
+    assert "CONSTANT_BODY_MARKER" not in take(tmp_path).model_dump_json()
+
+
+# --- the symbol outline -------------------------------------------------------
+
+
+def test_module_level_functions_and_classes_are_outlined(tmp_path: Path):
+    write(tmp_path, "app.py", SOURCE)
+    assert outline(take(tmp_path), "app.py") == [
+        "function:top",
+        "function:fetched",
+        "class:Thing",
+        "method:method",
+    ]
+
+
+def test_a_nested_function_is_not_outlined(tmp_path: Path):
+    # `tree.body`, not `ast.walk`: an inner helper is noise the model pays for.
+    write(tmp_path, "app.py", SOURCE)
+    assert "function:inner" not in outline(take(tmp_path), "app.py")
+
+
+def test_a_module_level_constant_is_not_outlined(tmp_path: Path):
+    write(tmp_path, "app.py", SOURCE)
+    assert not any("CONSTANT" in symbol for symbol in outline(take(tmp_path), "app.py"))
+
+
+def test_a_method_records_the_class_it_belongs_to(tmp_path: Path):
+    write(tmp_path, "app.py", "class Thing:\n    def method(self):\n        pass\n")
+    symbol = file_entry(take(tmp_path), "app.py").symbols[1]
+    assert symbol.kind == "method"
+    assert symbol.parent == "Thing"
+
+
+def test_a_method_is_rendered_indented_under_its_class(tmp_path: Path):
+    write(tmp_path, "app.py", "class Thing:\n    def method(self):\n        pass\n")
+    assert "  class Thing\n    def method\n" in render(take(tmp_path))
+
+
+def test_every_outlined_symbol_can_be_copied_as_contains_evidence(tmp_path: Path):
+    # The proposer copies these lines into `contains` evidence and the verifier
+    # re-reads the file looking for them. `async def fetched` has to render as
+    # `def fetched` for exactly this reason: it is still a literal substring.
+    write(tmp_path, "app.py", SOURCE)
+    for line in render(take(tmp_path)).splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("def ", "class ")):
+            assert stripped in SOURCE
+
+
+def test_a_non_python_file_is_listed_without_an_outline(project: Path):
+    entry = file_entry(take(project), "README.md")
+    assert entry.symbols == []
+    assert entry.note is None
+
+
+def test_a_python_file_with_a_syntax_error_is_listed_with_a_note(tmp_path: Path):
+    write(tmp_path, "broken.py", "def (:\n")
+    snapshot = take(tmp_path)
+    assert paths(snapshot) == ["broken.py"]
+    assert file_entry(snapshot, "broken.py").note == "not outlined: not valid Python"
+
+
+def test_a_python_file_that_is_not_text_is_listed_with_a_note(tmp_path: Path):
+    (tmp_path / "blob.py").write_bytes(b"\xff\xfe\x00\x01binary")
+    snapshot = take(tmp_path)
+    assert paths(snapshot) == ["blob.py"]
+    assert "could not be read as text" in file_entry(snapshot, "blob.py").note
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_symbol(tmp_path: Path):
+    (tmp_path / "app.py").write_bytes(b"\xef\xbb\xbfdef first():\n    pass\n")
+    assert outline(take(tmp_path), "app.py") == ["function:first"]
+
+
+# --- the caps, each of which says so ------------------------------------------
+
+
+def test_the_file_cap_stops_the_listing_and_says_so(tmp_path: Path):
+    for index in range(5):
+        write(tmp_path, f"f{index}.py", "")
+    snapshot = take(tmp_path, Limits(max_files=2))
+    assert paths(snapshot) == ["f0.py", "f1.py"]
+    assert snapshot.truncated is True
+    assert "listing stopped at 2 files; the project holds more" in snapshot.notes
+
+
+def test_the_per_directory_cap_shows_a_prefix_and_says_so(tmp_path: Path):
+    for index in range(5):
+        write(tmp_path, f"wide/f{index}.py", "")
+    snapshot = take(tmp_path, Limits(max_entries_per_dir=2))
+    assert paths(snapshot) == ["wide/f0.py", "wide/f1.py"]
+    assert "wide: 2 of 5 entries shown" in snapshot.notes
+
+
+def test_the_per_directory_cap_stops_one_folder_starving_its_siblings(tmp_path: Path):
+    # Breadth-first alone does not save `src/`: same-level directories are
+    # drained in name order, so `assets/` would spend the budget first.
+    for index in range(10):
+        write(tmp_path, f"assets/img{index}.png", "")
+    write(tmp_path, "src/app.py", "def app():\n    pass\n")
+    snapshot = take(tmp_path, Limits(max_entries_per_dir=2, max_files=6))
+    assert "src/app.py" in paths(snapshot)
+
+
+def test_the_depth_cap_stops_descending_and_says_so(tmp_path: Path):
+    write(tmp_path, "top.py", "")
+    write(tmp_path, "a/deep.py", "")
+    snapshot = take(tmp_path, Limits(max_depth=1))
+    assert paths(snapshot) == ["top.py"]
+    assert "a" in snapshot.directories
+    assert "a: not descended into, depth limit reached" in snapshot.notes
+
+
+def test_the_symbol_cap_truncates_the_outline_and_says_so(tmp_path: Path):
+    source = "".join(f"def f{index}():\n    pass\n\n\n" for index in range(5))
+    write(tmp_path, "many.py", source)
+    snapshot = take(tmp_path, Limits(max_symbols_per_file=2))
+    assert outline(snapshot, "many.py") == ["function:f0", "function:f1"]
+    entry = file_entry(snapshot, "many.py")
+    assert entry.note == "outline truncated: 2 of 5 symbols shown"
+    # A per-file omission still marks the whole snapshot as partial.
+    assert snapshot.truncated is True
+
+
+def test_a_file_over_the_outline_size_limit_is_listed_not_parsed(tmp_path: Path):
+    write(tmp_path, "huge.py", "def huge():\n    pass\n")
+    snapshot = take(tmp_path, Limits(max_outline_bytes=5))
+    assert paths(snapshot) == ["huge.py"]
+    assert outline(snapshot, "huge.py") == []
+    assert "over the outline size limit" in file_entry(snapshot, "huge.py").note
+
+
+def test_the_outline_budget_stops_parsing_and_says_so(tmp_path: Path):
+    for index in range(3):
+        write(tmp_path, f"f{index}.py", f"def f{index}():\n    pass\n")
+    snapshot = take(tmp_path, Limits(max_outlined_files=1))
+    assert outline(snapshot, "f0.py") == ["function:f0"]
+    assert outline(snapshot, "f2.py") == []
+    assert file_entry(snapshot, "f2.py").note == "not outlined: budget spent"
+    assert paths(snapshot) == ["f0.py", "f1.py", "f2.py"]
+    assert "symbol outline budget of 1 files spent" in "\n".join(snapshot.notes)
+
+
+def test_the_outline_budget_is_announced_once(tmp_path: Path):
+    for index in range(4):
+        write(tmp_path, f"f{index}.py", "")
+    snapshot = take(tmp_path, Limits(max_outlined_files=1))
+    budget_notes = [note for note in snapshot.notes if "budget" in note]
+    assert len(budget_notes) == 1
+
+
+# --- breadth-first is what makes a cap survivable -----------------------------
+
+
+def test_the_file_cap_keeps_the_top_level_and_drops_the_depths(tmp_path: Path):
+    # Depth-first would spend the entire budget inside `deep/` and never reach
+    # the top-level file that says what kind of project this is.
+    write(tmp_path, "deep/a/b/c/buried.py", "")
+    write(tmp_path, "zzz_top.py", "")
+    assert paths(take(tmp_path, Limits(max_files=1))) == ["zzz_top.py"]
+
+
+# --- staying small ------------------------------------------------------------
+
+
+def test_a_wide_project_renders_a_fraction_of_its_own_size(tmp_path: Path):
+    body = "".join(
+        f"def f{index}():\n" + "    value = 'x' * 80\n" * 20 + "    return value\n\n\n"
+        for index in range(5)
+    )
+    for index in range(300):
+        write(tmp_path, f"pkg/mod{index}.py", body)
+    text = render(take(tmp_path))
+    assert len(text) * 20 < len(body) * 300
+    assert "value = " not in text
+
+
+def test_two_runs_render_the_same_bytes(project: Path):
+    # Deterministic ordering: the tests depend on it, and prompt caching will.
+    assert render(take(project)) == render(take(project))
+
+
+# --- a root Samt cannot walk --------------------------------------------------
+
+
+def test_a_missing_root_is_an_error_naming_it(tmp_path: Path):
+    missing = tmp_path / "nope"
+    with pytest.raises(SnapshotError) as exc_info:
+        take(missing)
+    assert "nope" in str(exc_info.value)
+
+
+def test_a_file_as_a_root_is_an_error(tmp_path: Path):
+    location = write(tmp_path, "file.py", "")
+    with pytest.raises(SnapshotError):
+        take(location)
+
+
+def test_a_directory_symlink_is_listed_but_not_followed(tmp_path: Path):
+    write(tmp_path, "real/inside.py", "")
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this platform does not allow creating symlinks")
+    snapshot = take(tmp_path)
+    # Listed, because it exists; not followed, because a loop never terminates
+    # and a link out of the project reports on someone else's code.
+    assert "link" in snapshot.directories
+    assert paths(snapshot) == ["real/inside.py"]
+    assert "link: a symlink, listed but not followed" in snapshot.notes
+
+
+# --- the boundary -------------------------------------------------------------
+
+
+def test_importing_the_snapshot_pulls_in_no_llm_sdk():
+    # Rule 1 made mechanical, one module upstream: the snapshot is what the
+    # model is shown, so it must be assembled by code that cannot ask a model.
+    for module in list(sys.modules):
+        if module in ("anthropic", "samt.proposer") or module.startswith("anthropic."):
+            del sys.modules[module]
+    import samt.snapshot  # noqa: F401
+
+    assert "anthropic" not in sys.modules
+    assert "samt.proposer" not in sys.modules

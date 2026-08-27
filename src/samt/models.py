@@ -8,6 +8,11 @@ evidence cannot be constructed at all, so nothing downstream needs to defend
 against one. The same schemas are handed to the Anthropic SDK as the tool-use
 schema for the proposer, which is what makes the constraint binding on the model
 rather than a request inside a prompt.
+
+`snapshot.py`'s output lives here too. `Snapshot` and friends are the input side
+of the same pipeline — what the disk actually contains, as opposed to what the
+model claims about it. Both sides sit in one file so there is one place to look
+for a schema.
 """
 
 from enum import Enum
@@ -172,3 +177,95 @@ class ClaimResult(BaseModel):
                 f"contradicted_item is only for CONTRADICTED, not {self.verdict.value}"
             )
         return self
+
+
+# --- what the disk actually contains ------------------------------------------
+#
+# The other input side: not what the model claims, but what a walk of the project
+# found. These are deliberately lossy. Names and symbols travel to the model,
+# file contents never do — a snapshot that carried bodies would cost thousands of
+# tokens to say what a hundred say better (CLAUDE.md: token cost + context rot).
+#
+# Every omission is recorded, because a silently short snapshot makes Samt
+# under-report progress with no way for the user to see why.
+
+
+class Symbol(BaseModel):
+    """One name defined in a source file: a function, a class, or a method.
+
+    Rendered as it literally appears in the source — `def load`, `class Verdict`
+    — so a `contains` claim built from an outline can be copied verbatim and
+    still match. An outline that emitted a bare `load` would invite evidence
+    weak enough to pass against almost any file.
+    """
+
+    model_config = _STRICT
+
+    kind: Literal["function", "class", "method"]
+    name: str = Field(min_length=1)
+    parent: str | None = None
+    """The owning class, for a method. None for anything defined at module level."""
+
+
+class FileEntry(BaseModel):
+    """One file that exists, and whatever could be seen of its shape.
+
+    `note` says why an outline is missing or short — "not valid Python", "not
+    outlined: outline budget spent". Empty `symbols` with no note means the file
+    was not a kind Samt outlines; with a note it means Samt looked and could not
+    see. "We did not look" must never read as "nothing is there".
+    """
+
+    model_config = _STRICT
+
+    path: str = Field(min_length=1)
+    """Relative to the project root, forward slashes on every platform."""
+
+    symbols: list[Symbol] = []
+    note: str | None = None
+
+
+class Limits(BaseModel):
+    """The caps that keep a snapshot small enough to put in a prompt.
+
+    Values, not constants, so a test can prove truncation with `max_files=2`
+    instead of creating two thousand files. Listing and outlining have separate
+    budgets: the first bounds prompt size, the second bounds how long the walk
+    takes on a repository nobody warned us about.
+    """
+
+    model_config = _STRICT
+
+    max_depth: int = Field(default=10, ge=1)
+    """A backstop against pathological nesting, not a routine filter."""
+
+    max_files: int = Field(default=2000, ge=1)
+    max_entries_per_dir: int = Field(default=500, ge=1)
+    """So one `assets/` with 20k images cannot starve its siblings."""
+
+    max_outlined_files: int = Field(default=400, ge=1)
+    max_symbols_per_file: int = Field(default=60, ge=1)
+    max_outline_bytes: int = Field(default=512_000, ge=1)
+    """Above this a file is listed but not parsed: generated or vendored."""
+
+
+class Snapshot(BaseModel):
+    """What a walk of the project found — the model's entire view of reality."""
+
+    model_config = _STRICT
+
+    root: str = Field(min_length=1)
+    """The project directory's own name, for the model's orientation only."""
+
+    directories: list[str] = []
+    """Every directory found, including empty ones: the verifier accepts a
+    directory as a `file_exists` target, so the model has to be able to see one."""
+
+    files: list[FileEntry] = []
+    truncated: bool = False
+    """True when anything at all was left out — equivalently, when `notes` or any
+    file's `note` is non-empty. `notes` says what; this says whether."""
+
+    notes: list[str] = []
+    """One line per omission, in the model's words as well as the user's. These
+    are put in front of the model verbatim: a partial view must announce itself."""
