@@ -74,3 +74,49 @@ class Claim(BaseModel):
 
     statement: str = Field(min_length=1)
     evidence: list[Evidence] = Field(min_length=1)
+
+
+# --- the two input files, once parsed -----------------------------------------
+#
+# These are not proposed by the model; the loader builds them from disk. They are
+# frozen for the same reason the claim models are: the goal must not drift between
+# being read and being reported against.
+
+
+class Phase(BaseModel):
+    """One phase of FINAL_RESULT.md: a title plus its acceptance criteria.
+
+    A phase with no criteria has nothing observable to check, so `min_length=1`
+    treats that as a broken goal file rather than an empty phase. The phase
+    number is its position in the list — there is nothing to parse.
+    """
+
+    model_config = _STRICT
+
+    title: str = Field(min_length=1)
+    criteria: list[str] = Field(min_length=1)
+
+
+class ProjectState(BaseModel):
+    """The five sections of PROJECT_STATE.md.
+
+    `done` is a list rather than free text because CONTRADICTED attaches to a
+    single item: "this line says done, the verifier disagrees."
+    """
+
+    model_config = _STRICT
+
+    current_phase: str
+    done: list[str]
+    structure_notes: str
+    next_step: str
+    protected_rules: str
+
+
+class Inputs(BaseModel):
+    """Both input files, parsed — everything downstream reads from here."""
+
+    model_config = _STRICT
+
+    phases: list[Phase] = Field(min_length=1)
+    state: ProjectState
