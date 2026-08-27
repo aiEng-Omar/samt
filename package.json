@@ -9,8 +9,5 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "@anthropic-ai/claude-code": "^2.1.246"
-  }
+  "type": "commonjs"
 }
