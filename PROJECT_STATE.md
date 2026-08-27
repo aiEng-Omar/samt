@@ -1,17 +1,15 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 3 — the rest of the pipeline. Two of its pieces, `snapshot.py` and
-`proposer.py`, are in: `uv run pytest` — 185 passed, 7 skipped. The skips: 2
-symlink tests (this machine cannot create symlinks), 4 replay tests and the
-recorder in `tests/test_proposer.py`, all waiting on
-`tests/fixtures/proposer_response.json`, which has not been recorded yet —
-`SAMT_RECORD=1 uv run pytest tests/test_proposer.py -k record -s` writes it with
-one live call through OpenRouter (`OPENROUTER_API_KEY` set; `SAMT_MODEL`
-overrides the default `openai/gpt-4.1-mini`). Phase 3's own acceptance
-criterion is `pytest tests/golden/`,
-which does not exist yet, so Phase 3 is UNVERIFIED by the product's own
-standard until the remaining pieces land.
+Phase 3 — the rest of the pipeline. Three of its pieces, `snapshot.py`,
+`proposer.py` and `report.py`, are in: `uv run pytest` — 230 passed, 3 skipped.
+The skips: 2 symlink tests (this machine cannot create symlinks) and the fixture
+recorder in `tests/test_proposer.py` (opt-in:
+`SAMT_RECORD=1 uv run pytest tests/test_proposer.py -k record -s`, one live
+call through OpenRouter). `tests/fixtures/proposer_response.json` is recorded,
+so the replay tests run. Phase 3's own acceptance criterion is
+`pytest tests/golden/`, which does not exist yet, so Phase 3 is UNVERIFIED by
+the product's own standard until `cli.py` and the golden projects land.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (openai, pydantic, typer, pytest)
@@ -72,10 +70,28 @@ standard until the remaining pieces land.
   `openai/gpt-4.1-mini`. The prompt never says "json" or names a verdict —
   tests assert both. Never reads the project disk; never imports
   `samt.verifier` — a test asserts it.
+- `src/samt/models.py` — added `CriterionReport`, `PhaseReport` and `Report`:
+  containers for what the report renders, no logic. `Report.schema_version`
+  (1) is the contract with `--json` consumers; `Report.contradictions` repeats
+  every CONTRADICTED result at the top level so a hook need not walk `phases`.
+- `src/samt/report.py` — `build(results, inputs)` folds `ClaimResult`s into a
+  `Report`; `render_text(report)` and `render_json(report)` print that one
+  object, so text and JSON cannot disagree. The fold: a criterion is met when
+  it has at least one claim and every claim on it is VERIFIED (no claims =
+  "unchecked", not met); a phase is complete when all its criteria are met;
+  the current phase is the first incomplete one in FINAL_RESULT.md order, and
+  the next step is its first unmet criterion. `PROJECT_STATE.md`'s own
+  "Current phase" text is quoted beside the derived answer, never used. Every
+  CONTRADICTED result is printed before any phase, with the Done line quoted
+  verbatim and the failing checks listed; the word appears nowhere in the
+  output when there was none. A claim outside the goal raises `ValueError`.
+  Imports only `json`, `re` and `samt.models`; a test asserts neither the SDK
+  nor any other pipeline stage is reachable from it.
 - `tests/test_models.py`, `tests/test_loader.py`, `tests/test_verifier.py`,
-  `tests/test_snapshot.py`, `tests/test_proposer.py` — 20 + 29 + 32 + 55 + 56
-  tests. Evidence: `uv run pytest` — 185 passed, 7 skipped, offline.
-Still missing from Core: the recorded fixture, report.py, cli.py, tests/golden/.
+  `tests/test_snapshot.py`, `tests/test_proposer.py`, `tests/test_report.py` —
+  20 + 29 + 32 + 55 + 56 + 41 tests. Evidence: `uv run pytest` — 230 passed,
+  3 skipped, offline.
+Still missing from Core: cli.py, tests/golden/.
 
 ## Structure notes
 src-layout: package at `src/samt/` (`__init__.py`, `models.py`, `loader.py`), built
@@ -85,8 +101,12 @@ stub, will need to move to `samt.cli:main` in Phase 3. Tests at `tests/`, flat, 
 `import samt` resolves. No `[tool.pytest.ini_options]` section exists.
 `test_loader.py` uses this repo's own FINAL_RESULT.md as its fixture, so editing
 that file's phases will fail the suite — that is intended.
-Input files are read as `utf-8-sig`; note for `report.py` that the Windows console
-codepage mangles em dashes on stdout even though the parsed data is correct.
+Input files are read as `utf-8-sig`. `report.py`'s own vocabulary is ASCII, but
+user text (this repo's own phase titles carry em dashes) passes through
+untouched, and the Windows console codepage mangles it on stdout — `cli.py`
+should reconfigure stdout to UTF-8 (`--json` is already ASCII-escaped).
+`report.build` raises `ValueError` for a claim outside the goal; `cli.py` can
+treat that as an internal error, since `parse_proposal` already rejects them.
 `snapshot.py` emits forward-slash paths on every platform, matching how the
 verifier normalises before comparing, so snapshot paths and evidence paths are
 the same strings on Windows. Its caps live in `Limits`, not in constants, so a
@@ -97,14 +117,17 @@ a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 the "Still missing from Core:" line above is safely invisible to the join.
 
 ## Next step
-Record the proposer fixture (one live call, command above), then pin the
-CONTRADICTED assertion in `test_recorded_claims_flow_through_the_verifier` to
-whatever the model actually claimed about the planted `src/app/report.py`.
-Then `report.py` (human output + `--json`; group `ClaimResult`s by
-`claim.phase`/`claim.criterion`), `cli.py` (one command, and the entry point
-moves off the `__init__.py` stub), and `tests/golden/` with 5 sample projects
-including the planted false claim — `tests/test_proposer.py::sample_project`
-is the first of them in miniature.
+`cli.py`: one Typer command — `load` → `snapshot.take`/`render` → `propose` →
+`verify` → `report.build`, then `render_text` or `render_json` behind `--json`;
+the entry point in `pyproject.toml` moves from the `__init__.py` stub to
+`samt.cli:main`. Proposed exit codes: 0 = report produced with no CONTRADICTED
+(UNVERIFIED is normal mid-project), 1 = at least one CONTRADICTED, 2 = no
+report (`LoaderError` / `SnapshotError` / `ProposerError` / bad arguments).
+Then `tests/golden/` with 5 sample projects including the planted false claim
+— `tests/test_proposer.py::sample_project` is the first of them in miniature.
+Still open from before: pin the CONTRADICTED assertion in
+`test_recorded_claims_flow_through_the_verifier` to what the recorded fixture
+actually claims about the planted `src/app/report.py`, if not already done.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.

@@ -1,0 +1,449 @@
+"""The report renders verdicts; these tests check it cannot do anything else.
+
+Everything is hand-built: `ClaimResult`s constructed directly, and an `Inputs`
+that mirrors the sample project in tests/test_proposer.py plus a third phase.
+No disk, no verifier, no network — `report.py` has nothing to look at but the
+results it is given, and the last test asserts its import graph agrees.
+
+The tests that matter most pin the fold (which phase is current, when a
+criterion counts as met) and the two CONTRADICTED promises: it comes before
+anything else in the text, and the word is absent entirely when there was none.
+"""
+
+import json
+import sys
+
+import pytest
+
+from samt.models import Claim, ClaimResult, Inputs, Phase, ProjectState, Report, Verdict
+from samt.report import build, render_json, render_text
+
+PHASES = [
+    Phase(
+        title="Phase 1 - Data model",
+        criteria=["src/app/models.py defines class Claim with a check method"],
+    ),
+    Phase(
+        title="Report",
+        criteria=[
+            "src/app/report.py exists and defines def render",
+            "README.md documents the report command",
+        ],
+    ),
+    Phase(title="Ship", criteria=["uvx samt prints a report"]),
+]
+
+DONE_ITEM = "src/app/report.py -- render() writes the report"
+
+
+def make_inputs(phases: list[Phase] = PHASES, current_phase: str = "Phase 2") -> Inputs:
+    return Inputs(
+        phases=phases,
+        state=ProjectState(
+            current_phase=current_phase,
+            done=[DONE_ITEM],
+            structure_notes="",
+            next_step="",
+            protected_rules="",
+        ),
+    )
+
+
+INPUTS = make_inputs()
+
+
+# --- hand-built results, one per verdict ---------------------------------------
+
+
+def verified(phase: int, criterion: int, path: str = "src/app/models.py") -> ClaimResult:
+    return ClaimResult(
+        claim=Claim(
+            statement=f"{path} is there",
+            evidence=[{"type": "file_exists", "path": path}],
+            phase=phase,
+            criterion=criterion,
+        ),
+        verdict=Verdict.VERIFIED,
+        checks=[
+            {
+                "evidence": {"type": "file_exists", "path": path},
+                "ok": True,
+                "detail": f"{path} exists",
+            }
+        ],
+    )
+
+
+def unverified(phase: int, criterion: int, path: str = "src/app/cli.py") -> ClaimResult:
+    return ClaimResult(
+        claim=Claim(
+            statement=f"{path} is there",
+            evidence=[{"type": "file_exists", "path": path}],
+            phase=phase,
+            criterion=criterion,
+        ),
+        verdict=Verdict.UNVERIFIED,
+        checks=[
+            {
+                "evidence": {"type": "file_exists", "path": path},
+                "ok": False,
+                "detail": f"{path} does not exist",
+            }
+        ],
+    )
+
+
+def contradicted(
+    phase: int, criterion: int, path: str = "src/app/report.py", done_item: str = DONE_ITEM
+) -> ClaimResult:
+    return ClaimResult(
+        claim=Claim(
+            statement=f"{path} exists and defines a function render",
+            evidence=[
+                {"type": "file_exists", "path": path},
+                {"type": "contains", "path": path, "text": "def render"},
+            ],
+            phase=phase,
+            criterion=criterion,
+        ),
+        verdict=Verdict.CONTRADICTED,
+        checks=[
+            {
+                "evidence": {"type": "file_exists", "path": path},
+                "ok": False,
+                "detail": f"{path} does not exist",
+            },
+            {
+                "evidence": {"type": "contains", "path": path, "text": "def render"},
+                "ok": False,
+                "detail": f"{path} could not be read as text",
+            },
+        ],
+        contradicted_item=done_item,
+    )
+
+
+def half_failed(phase: int, criterion: int) -> ClaimResult:
+    """One passing check and one failing one under a single claim."""
+    path = "src/app/models.py"
+    return ClaimResult(
+        claim=Claim(
+            statement=f"{path} defines render",
+            evidence=[
+                {"type": "file_exists", "path": path},
+                {"type": "contains", "path": path, "text": "def render"},
+            ],
+            phase=phase,
+            criterion=criterion,
+        ),
+        verdict=Verdict.UNVERIFIED,
+        checks=[
+            {
+                "evidence": {"type": "file_exists", "path": path},
+                "ok": True,
+                "detail": "PASSING-CHECK-MARKER",
+            },
+            {
+                "evidence": {"type": "contains", "path": path, "text": "def render"},
+                "ok": False,
+                "detail": "FAILING-CHECK-MARKER",
+            },
+        ],
+    )
+
+
+# The sample project's story: phase 1 real, phase 2 half done with one lie,
+# phase 3 never looked at.
+STORY = [verified(1, 1), contradicted(2, 1), unverified(2, 2)]
+EVERYTHING = [verified(1, 1), verified(2, 1), verified(2, 2), verified(3, 1)]
+
+
+# --- the fold: which phase we are in --------------------------------------------
+
+
+def test_current_phase_is_the_first_with_an_unmet_criterion():
+    report = build(STORY, INPUTS)
+    assert report.current_phase == 2
+    assert [phase.complete for phase in report.phases] == [True, False, False]
+
+
+def test_a_verified_claim_in_a_later_phase_does_not_move_the_current_phase():
+    report = build([verified(1, 1), unverified(2, 1), verified(2, 2), verified(3, 1)], INPUTS)
+    assert report.current_phase == 2
+    assert report.phases[2].complete is True
+
+
+def test_every_phase_complete_means_no_current_phase():
+    report = build(EVERYTHING, INPUTS)
+    assert report.current_phase is None
+    assert report.next_criterion is None
+    assert all(phase.complete for phase in report.phases)
+
+
+def test_no_results_at_all_puts_us_at_phase_one_with_everything_unchecked():
+    report = build([], INPUTS)
+    assert report.current_phase == 1
+    assert report.next_criterion == (1, 1)
+    for phase in report.phases:
+        assert not phase.complete
+        for criterion in phase.criteria:
+            assert criterion.met is False
+            assert criterion.results == []
+
+
+def test_a_criterion_is_met_only_when_every_claim_on_it_is_verified():
+    # Conjunction, one level up from the verifier.
+    report = build([verified(1, 1), unverified(1, 1)], INPUTS)
+    assert report.phases[0].criteria[0].met is False
+    assert build([verified(1, 1), verified(1, 1)], INPUTS).phases[0].criteria[0].met is True
+
+
+def test_a_contradicted_claim_leaves_the_criterion_unmet():
+    report = build([verified(1, 1), contradicted(2, 1)], INPUTS)
+    assert report.phases[1].criteria[0].met is False
+    assert report.current_phase == 2
+
+
+def test_contradictions_are_collected_at_the_top_level_in_order():
+    first = contradicted(2, 1)
+    second = contradicted(2, 2, path="README.md", done_item="README.md -- documents everything")
+    report = build([verified(1, 1), first, unverified(3, 1), second], INPUTS)
+    assert report.contradictions == [first, second]
+    assert report.contradictions[0].contradicted_item == DONE_ITEM
+
+
+def test_counts_equal_the_number_of_each_verdict():
+    report = build(STORY + [unverified(3, 1)], INPUTS)
+    assert (report.verified, report.unverified, report.contradicted) == (1, 2, 1)
+
+
+def test_results_keep_the_verifiers_order_within_a_criterion():
+    a = verified(1, 1, path="a.py")
+    b = unverified(1, 1, path="b.py")
+    c = verified(1, 1, path="c.py")
+    assert build([a, b, c], INPUTS).phases[0].criteria[0].results == [a, b, c]
+
+
+def test_next_criterion_is_the_first_unmet_one_in_the_current_phase():
+    report = build([verified(1, 1), verified(2, 1)], INPUTS)
+    assert report.current_phase == 2
+    assert report.next_criterion == (2, 2)
+
+
+def test_the_state_files_current_phase_is_carried_verbatim_and_not_used():
+    report = build(STORY, make_inputs(current_phase="Phase 3 (all done!)"))
+    assert report.state_says_current_phase == "Phase 3 (all done!)"
+    assert report.current_phase == 2
+
+
+def test_a_claim_outside_the_goal_is_an_error_naming_it():
+    with pytest.raises(ValueError, match=r"results\[1\] names criterion 4\.1"):
+        build([verified(1, 1), verified(4, 1)], INPUTS)
+    with pytest.raises(ValueError, match=r"names criterion 1\.2"):
+        build([verified(1, 2)], INPUTS)
+
+
+def test_build_does_not_alter_its_inputs():
+    results = list(STORY)
+    build(results, INPUTS)
+    assert results == STORY
+
+
+# --- text: CONTRADICTED is impossible to miss ----------------------------------
+
+
+def test_contradicted_is_printed_before_any_phase():
+    text = render_text(build(STORY, INPUTS))
+    assert text.index("!!! CONTRADICTED") < text.index("\nPhase 1")
+
+
+def test_the_contradicted_done_line_is_quoted_verbatim():
+    text = render_text(build(STORY, INPUTS))
+    assert f"> {DONE_ITEM}" in text
+
+
+def test_the_contradiction_lists_what_the_disk_said():
+    text = render_text(build(STORY, INPUTS))
+    banner = text.split("\nPhase 1")[0]
+    assert "- src/app/report.py does not exist" in banner
+    assert "- src/app/report.py could not be read as text" in banner
+    assert "claim: src/app/report.py exists and defines a function render" in banner
+
+
+def test_the_word_contradicted_is_absent_when_there_was_none():
+    text = render_text(build([verified(1, 1), unverified(2, 1)], INPUTS))
+    assert "CONTRADICTED" not in text
+    assert "!!!" not in text
+
+
+def test_the_summary_line_counts_contradictions_only_when_there_are_some():
+    assert "CONTRADICTED 1" in render_text(build(STORY, INPUTS))
+    assert "Verified 1   Unverified 1" in render_text(build(STORY, INPUTS))
+
+
+def test_every_contradiction_is_printed_not_just_the_first():
+    second = contradicted(2, 2, path="README.md", done_item="README.md -- documents everything")
+    text = render_text(build(STORY[:2] + [second], INPUTS))
+    assert "> README.md -- documents everything" in text
+    assert text.count("PROJECT_STATE.md says done:") == 2
+
+
+# --- text: where we are ---------------------------------------------------------
+
+
+def test_the_header_names_the_current_phase_and_quotes_the_state_file():
+    text = render_text(build(STORY, INPUTS))
+    assert text.startswith("Current phase: 2 of 3 -- Report")
+    assert '(PROJECT_STATE.md says: "Phase 2")' in text.splitlines()[0]
+
+
+def test_the_next_line_names_the_first_unmet_criterion():
+    text = render_text(build(STORY, INPUTS))
+    assert "Next: 2.1 src/app/report.py exists and defines def render" in text
+
+
+def test_a_finished_goal_says_so_and_has_no_next_step():
+    text = render_text(build(EVERYTHING, INPUTS))
+    assert text.startswith("Goal reached: all 3 phases complete")
+    assert "Next:" not in text
+
+
+def test_every_criterion_of_every_phase_is_printed_including_unchecked_ones():
+    text = render_text(build(STORY, INPUTS))
+    for phase in PHASES:
+        for criterion in phase.criteria:
+            assert criterion in text
+    assert "3.1 [unchecked] uvx samt prints a report" in text
+
+
+def test_phases_are_labelled_complete_current_and_later():
+    text = render_text(build(STORY, INPUTS))
+    assert "Phase 1 -- Data model  [complete]" in text
+    assert "Phase 2 -- Report  [current]" in text
+    assert "Phase 3 -- Ship  [later]" in text
+
+
+def test_criteria_are_labelled_met_and_not_met():
+    text = render_text(build(STORY, INPUTS))
+    assert "1.1 [met]" in text
+    assert "2.1 [NOT met]" in text
+    assert "2.2 [NOT met]" in text
+
+
+def test_each_claim_is_listed_under_its_criterion_with_its_verdict():
+    text = render_text(build(STORY, INPUTS))
+    lines = text.splitlines()
+    criterion = lines.index(next(line for line in lines if line.startswith("  2.2 ")))
+    assert lines[criterion + 1].strip().startswith("UNVERIFIED")
+    assert "src/app/cli.py is there" in lines[criterion + 1]
+    assert lines[criterion + 2].strip() == "- src/app/cli.py does not exist"
+
+
+def test_only_failing_checks_are_printed_under_a_failed_claim():
+    text = render_text(build([half_failed(1, 1)], INPUTS))
+    assert "FAILING-CHECK-MARKER" in text
+    assert "PASSING-CHECK-MARKER" not in text
+
+
+def test_a_verified_claim_prints_no_check_details():
+    text = render_text(build([verified(1, 1)], INPUTS))
+    assert "src/app/models.py exists" not in text
+
+
+def test_a_title_that_repeats_its_own_number_is_not_printed_twice():
+    phases = [Phase(title="Phase 1 — Data model", criteria=["x"])]
+    text = render_text(build([], make_inputs(phases=phases)))
+    assert "Phase 1 -- Data model" in text
+    assert "Phase 1 -- Phase 1" not in text
+
+
+def test_a_title_with_a_different_number_is_left_alone():
+    phases = [Phase(title="Phase 9 prep", criteria=["x"])]
+    text = render_text(build([], make_inputs(phases=phases)))
+    assert "Phase 1 -- Phase 9 prep" in text
+
+
+def test_a_long_current_phase_section_is_quoted_by_its_first_line():
+    inputs = make_inputs(current_phase="Phase 2\nwith a paragraph\nunder it")
+    text = render_text(build(STORY, inputs))
+    assert '(PROJECT_STATE.md says: "Phase 2 ...")' in text
+    assert "paragraph" not in text
+
+
+def test_the_reports_own_vocabulary_is_ascii():
+    # User text is all ASCII in these inputs, so anything else came from us.
+    for results in (STORY, EVERYTHING, []):
+        assert render_text(build(results, INPUTS)).isascii()
+
+
+def test_two_renders_are_identical():
+    assert render_text(build(STORY, INPUTS)) == render_text(build(STORY, INPUTS))
+
+
+# --- json -----------------------------------------------------------------------
+
+
+def test_json_round_trips_and_carries_a_schema_version():
+    data = json.loads(render_json(build(STORY, INPUTS)))
+    assert data["schema_version"] == 1
+    assert data["current_phase"] == 2
+    assert data["next_criterion"] == [2, 1]
+
+
+def test_json_verdicts_are_the_three_names_as_strings():
+    data = json.loads(render_json(build(STORY, INPUTS)))
+    claims = [
+        result
+        for phase in data["phases"]
+        for criterion in phase["criteria"]
+        for result in criterion["results"]
+    ]
+    assert [result["verdict"] for result in claims] == ["VERIFIED", "CONTRADICTED", "UNVERIFIED"]
+
+
+def test_json_contradictions_carry_the_done_item_and_typed_evidence():
+    data = json.loads(render_json(build(STORY, INPUTS)))
+    assert len(data["contradictions"]) == 1
+    lie = data["contradictions"][0]
+    assert lie["contradicted_item"] == DONE_ITEM
+    assert lie["claim"]["evidence"][0]["type"] == "file_exists"
+    assert lie["checks"][0]["ok"] is False
+
+
+def test_json_current_phase_is_null_when_the_goal_is_reached():
+    data = json.loads(render_json(build(EVERYTHING, INPUTS)))
+    assert data["current_phase"] is None
+    assert data["next_criterion"] is None
+
+
+def test_json_counts_agree_with_the_text_summary():
+    report = build(STORY + [unverified(3, 1)], INPUTS)
+    data = json.loads(render_json(report))
+    assert (data["verified"], data["unverified"], data["contradicted"]) == (1, 2, 1)
+    assert "Verified 1   Unverified 2   CONTRADICTED 1" in render_text(report)
+
+
+def test_json_validates_back_into_the_report_model():
+    report = build(STORY, INPUTS)
+    assert Report.model_validate(json.loads(render_json(report))) == report
+
+
+def test_json_is_ascii_safe_even_with_non_ascii_user_text():
+    phases = [Phase(title="Phase 1 — Données", criteria=["x"])]
+    assert render_json(build([], make_inputs(phases=phases))).isascii()
+
+
+# --- the boundary ---------------------------------------------------------------
+
+
+def test_importing_the_report_pulls_in_no_sdk_and_no_other_stage():
+    # The report renders what it is given. If the verifier, the proposer or
+    # the SDK appear in its import graph, it has a way to look for itself.
+    unwanted = ("openai", "samt.proposer", "samt.verifier", "samt.snapshot")
+    for module in list(sys.modules):
+        if module == "samt.report" or module in unwanted or module.startswith("openai."):
+            del sys.modules[module]
+    import samt.report  # noqa: F401
+
+    for module in unwanted:
+        assert module not in sys.modules

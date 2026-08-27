@@ -276,3 +276,73 @@ class Snapshot(BaseModel):
     notes: list[str] = []
     """One line per omission, in the model's words as well as the user's. These
     are put in front of the model verbatim: a partial view must announce itself."""
+
+
+# --- what the report renders --------------------------------------------------
+#
+# `report.build` folds `ClaimResult`s into these, and both renderers — text and
+# JSON — read the same `Report`, so the two outputs cannot disagree. Containers
+# only: `met`, `complete` and `current_phase` are computed in `report.py`, and
+# the tests there pin the arithmetic. No verdict is decided here; the verdict
+# names appear only inside the nested `ClaimResult`s, copied from the verifier.
+
+
+class CriterionReport(BaseModel):
+    """One acceptance criterion and every claim the verifier checked for it.
+
+    Empty `results` means unchecked — the proposer made no claim about this
+    criterion. That is reported as not met, never as met: "we did not look"
+    must not read as "nothing is missing".
+    """
+
+    model_config = _STRICT
+
+    number: int = Field(ge=1)
+    """1-based, the way `Claim.criterion` counts."""
+
+    text: str = Field(min_length=1)
+    met: bool
+    results: list[ClaimResult] = []
+
+
+class PhaseReport(BaseModel):
+    """One phase of the goal, with its criteria in FINAL_RESULT.md order."""
+
+    model_config = _STRICT
+
+    number: int = Field(ge=1)
+    title: str = Field(min_length=1)
+    complete: bool
+    criteria: list[CriterionReport] = Field(min_length=1)
+
+
+class Report(BaseModel):
+    """The answer to Samt's one question, as data.
+
+    `schema_version` is the contract with the scripts and hooks that read
+    `--json`: bump it on any change that would break a consumer.
+    `contradictions` repeats results that also sit inside `phases`, on purpose:
+    a hook that only cares about false claims reads one top-level key and never
+    walks the tree.
+    """
+
+    model_config = _STRICT
+
+    schema_version: int = 1
+
+    current_phase: int | None
+    """1-based number of the first phase that is not complete; None when every
+    phase is — the goal is reached."""
+
+    next_criterion: tuple[int, int] | None
+    """(phase, criterion) of the first unmet criterion in the current phase."""
+
+    state_says_current_phase: str
+    """PROJECT_STATE.md's own 'Current phase' text, verbatim. Shown beside the
+    derived answer as a claim to compare against — never used to compute it."""
+
+    verified: int = Field(ge=0)
+    unverified: int = Field(ge=0)
+    contradicted: int = Field(ge=0)
+    contradictions: list[ClaimResult] = []
+    phases: list[PhaseReport] = Field(min_length=1)
