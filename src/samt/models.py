@@ -13,7 +13,7 @@ rather than a request inside a prompt.
 from enum import Enum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Reject unknown keys instead of dropping them silently, and refuse attribute
 # reassignment so a proposed claim is not edited between proposal and verdict.
@@ -120,3 +120,55 @@ class Inputs(BaseModel):
 
     phases: list[Phase] = Field(min_length=1)
     state: ProjectState
+
+
+# --- what the verifier returns ------------------------------------------------
+#
+# The model proposes a `Claim`; only `verifier.py` builds a `ClaimResult`. Nothing
+# in the proposer's schema can produce one, which is what keeps rule 1 mechanical
+# rather than aspirational.
+
+
+class EvidenceCheck(BaseModel):
+    """One piece of evidence, checked against disk.
+
+    `detail` is written for a human reading the report — "src/samt/verifier.py
+    does not exist" — so a failure explains itself without re-running anything.
+    """
+
+    model_config = _STRICT
+
+    evidence: Evidence
+    ok: bool
+    detail: str = Field(min_length=1)
+
+
+class ClaimResult(BaseModel):
+    """A claim, its evidence checks, and the verdict those checks produced.
+
+    `contradicted_item` holds the PROJECT_STATE.md "Done" line the failure
+    contradicts, verbatim. The validator below pins it to the verdict in both
+    directions: a CONTRADICTED result must name the line it contradicts, and no
+    other verdict may name one. CONTRADICTED is an accusation — it does not get
+    to be vague about who it is accusing.
+    """
+
+    model_config = _STRICT
+
+    claim: Claim
+    verdict: Verdict
+    checks: list[EvidenceCheck] = Field(min_length=1)
+    contradicted_item: str | None = None
+
+    @model_validator(mode="after")
+    def _contradicted_item_matches_verdict(self) -> "ClaimResult":
+        contradicted = self.verdict is Verdict.CONTRADICTED
+        if contradicted and self.contradicted_item is None:
+            raise ValueError(
+                "a CONTRADICTED result must carry the 'Done' item it contradicts"
+            )
+        if not contradicted and self.contradicted_item is not None:
+            raise ValueError(
+                f"contradicted_item is only for CONTRADICTED, not {self.verdict.value}"
+            )
+        return self

@@ -8,6 +8,7 @@ would make the suite fail on honest edits.
 Against inline strings: the parser's edge cases, where exact assertions are safe.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -59,7 +60,9 @@ def test_all_five_state_sections_are_populated():
 
 
 def test_current_phase_names_a_phase():
-    assert "Phase 1" in load(REPO_ROOT).state.current_phase
+    # Structure, not wording: the phase number advances with every phase we
+    # finish, and an honest PROJECT_STATE.md edit must not fail the suite.
+    assert re.search(r"Phase \d", load(REPO_ROOT).state.current_phase)
 
 
 def test_done_items_are_separate_strings():
