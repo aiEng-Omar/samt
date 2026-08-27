@@ -395,9 +395,9 @@ def test_importing_the_snapshot_pulls_in_no_llm_sdk():
     # Rule 1 made mechanical, one module upstream: the snapshot is what the
     # model is shown, so it must be assembled by code that cannot ask a model.
     for module in list(sys.modules):
-        if module in ("anthropic", "samt.proposer") or module.startswith("anthropic."):
+        if module in ("openai", "samt.proposer") or module.startswith("openai."):
             del sys.modules[module]
     import samt.snapshot  # noqa: F401
 
-    assert "anthropic" not in sys.modules
+    assert "openai" not in sys.modules
     assert "samt.proposer" not in sys.modules

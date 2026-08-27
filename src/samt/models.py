@@ -5,9 +5,9 @@ VERIFIED / UNVERIFIED / CONTRADICTED, by checking each `Evidence` against the di
 
 These models are a gate, not documentation: a claim without machine-checkable
 evidence cannot be constructed at all, so nothing downstream needs to defend
-against one. The same schemas are handed to the Anthropic SDK as the tool-use
-schema for the proposer, which is what makes the constraint binding on the model
-rather than a request inside a prompt.
+against one. The same schemas are handed to the model provider as the
+function-calling schema for the proposer, which is what makes the constraint
+binding on the model rather than a request inside a prompt.
 
 `snapshot.py`'s output lives here too. `Snapshot` and friends are the input side
 of the same pipeline — what the disk actually contains, as opposed to what the
@@ -73,12 +73,19 @@ class Claim(BaseModel):
     `evidence` has no default, so omitting it is a validation error, and
     `min_length=1` rejects an empty list. There is no way to make a claim that
     stands on its own word.
+
+    `phase` and `criterion` say which acceptance criterion the claim is about,
+    counted from 1 the way FINAL_RESULT.md numbers its phases. That they point
+    inside the actual goal is checked by the proposer, which has the goal; a
+    schema only knows they are positive.
     """
 
     model_config = _STRICT
 
     statement: str = Field(min_length=1)
     evidence: list[Evidence] = Field(min_length=1)
+    phase: int = Field(ge=1)
+    criterion: int = Field(ge=1)
 
 
 # --- the two input files, once parsed -----------------------------------------

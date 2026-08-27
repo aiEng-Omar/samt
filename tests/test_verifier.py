@@ -37,6 +37,8 @@ def file_exists(path: str) -> Claim:
     return Claim(
         statement=f"{path} exists",
         evidence=[{"type": "file_exists", "path": path}],
+        phase=1,
+        criterion=1,
     )
 
 
@@ -44,6 +46,8 @@ def contains(path: str, text: str) -> Claim:
     return Claim(
         statement=f"{path} contains {text}",
         evidence=[{"type": "contains", "path": path, "text": text}],
+        phase=1,
+        criterion=1,
     )
 
 
@@ -125,6 +129,8 @@ def test_contains_finds_text_after_a_byte_order_mark(project: Path):
 def test_all_evidence_passing_is_verified(project: Path):
     claim = Claim(
         statement="the verifier is written",
+        phase=1,
+        criterion=1,
         evidence=[
             {"type": "file_exists", "path": "src/samt/verifier.py"},
             {"type": "contains", "path": "src/samt/verifier.py", "text": "def verify"},
@@ -138,6 +144,8 @@ def test_all_evidence_passing_is_verified(project: Path):
 def test_one_failing_piece_of_evidence_sinks_the_claim(project: Path):
     claim = Claim(
         statement="the verifier is finished",
+        phase=1,
+        criterion=1,
         evidence=[
             {"type": "file_exists", "path": "src/samt/verifier.py"},
             {"type": "contains", "path": "src/samt/verifier.py", "text": "def report"},
@@ -330,9 +338,9 @@ def test_importing_the_verifier_pulls_in_no_llm_sdk():
     # Rule 1 made mechanical: if the SDK — or the proposer, which imports it —
     # ever appears in the verifier's import graph, the model can reach a verdict.
     for module in list(sys.modules):
-        if module in ("anthropic", "samt.proposer") or module.startswith("anthropic."):
+        if module in ("openai", "samt.proposer") or module.startswith("openai."):
             del sys.modules[module]
     import samt.verifier  # noqa: F401
 
-    assert "anthropic" not in sys.modules
+    assert "openai" not in sys.modules
     assert "samt.proposer" not in sys.modules

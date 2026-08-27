@@ -229,8 +229,8 @@ def test_importing_the_loader_pulls_in_no_llm_sdk():
     # The loader reads disk. If the SDK ever appears in its import graph, the
     # "pull, never push" boundary has been crossed somewhere upstream.
     for module in list(sys.modules):
-        if module == "anthropic" or module.startswith("anthropic."):
+        if module == "openai" or module.startswith("openai."):
             del sys.modules[module]
     import samt.loader  # noqa: F401
 
-    assert "anthropic" not in sys.modules
+    assert "openai" not in sys.modules
