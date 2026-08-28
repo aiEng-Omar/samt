@@ -1,8 +1,9 @@
 """The one command: point Samt at a project, get the report.
 
-`samt [ROOT] [--json]` runs the pipeline in order — load the two input files,
-snapshot the disk, ask the model for claims, verify them, fold the verdicts
-into a report, print it — and exits with a code a hook can act on:
+`samt [ROOT] [--json] [--run-tests] [--timeout N]` runs the pipeline in
+order — load the two input files, snapshot the disk, ask the model for claims,
+verify them, fold the verdicts into a report, print it — and exits with a code
+a hook can act on:
 
     0  a report was produced and nothing was CONTRADICTED
     1  a report was produced and at least one claim was CONTRADICTED
@@ -16,6 +17,13 @@ This is the one module allowed to see every stage. The stages keep their own
 boundaries — the verifier still cannot reach the model, the proposer still
 cannot reach the disk — and this file adds no logic of its own: it orders the
 calls and translates outcomes into exit codes.
+
+`--run-tests` is the one switch that lets Samt execute anything, and this is
+the only place it is read. It reaches three stages as three plain arguments:
+the proposer is told commands may run (and prunes them otherwise), the
+verifier is handed a `CommandRunner` (and has none otherwise), the report is
+told how to label command criteria. No environment variable and no file in
+the project can stand in for the flag — see CLAUDE.md, "Command execution".
 """
 
 import sys
@@ -29,7 +37,7 @@ from samt.loader import LoaderError, load
 from samt.proposer import Proposed, ProposerError, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
-from samt.verifier import verify
+from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify
 
 EXIT_OK = 0
 EXIT_CONTRADICTED = 1
@@ -55,6 +63,31 @@ def run(
         bool,
         typer.Option("--json", help="Print the report as JSON instead of text."),
     ] = False,
+    run_tests: Annotated[
+        bool,
+        typer.Option(
+            "--run-tests",
+            help=(
+                "Run the test commands FINAL_RESULT.md names (pytest, npm test, "
+                "cargo test, ...) inside ROOT, so criteria like '`pytest tests/` "
+                "passes' can be met. Off by default: running a project's tests "
+                "runs its code, so pass this only for a project you trust as much "
+                "as if you typed the command yourself."
+            ),
+        ),
+    ] = False,
+    timeout: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            min=1,
+            help=(
+                "Seconds each command may take under --run-tests before its whole "
+                "process tree is killed. Worst case wall time is one timeout per "
+                "distinct command."
+            ),
+        ),
+    ] = COMMAND_TIMEOUT,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -72,14 +105,15 @@ def run(
         # before any walk of the disk and before anything reaches the network.
         inputs = load(root)
         snapshot_text = render(take(root))
-        proposed = propose(snapshot_text, inputs)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests)
         for line in _warnings(proposed):
             # Dropped claims and pruned evidence are visible, never silent —
             # but they are warnings, not outcomes: the exit code comes from
             # the report alone.
             print(f"samt: warning: {line}", file=sys.stderr)
-        results = verify(proposed.claims, inputs.state, root)
-        report = build(results, inputs)
+        runner = CommandRunner(root, timeout) if run_tests else None
+        results = verify(proposed.claims, inputs.state, root, runner)
+        report = build(results, inputs, run_enabled=run_tests)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None

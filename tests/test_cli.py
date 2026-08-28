@@ -25,6 +25,7 @@ from typer.testing import CliRunner
 import samt
 import samt.cli
 import samt.proposer
+import subprocess
 from samt.cli import _utf8, app, main
 from samt.loader import load
 from samt.models import Report
@@ -247,12 +248,100 @@ def test_an_unknown_option_is_a_usage_error():
 # --- plumbing ---------------------------------------------------------------------
 
 
-def test_help_names_the_flag_and_the_exit_codes():
+def test_help_names_the_flags_and_the_exit_codes():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     assert "--json" in result.stdout
+    assert "--run-tests" in result.stdout
+    assert "--timeout" in result.stdout
     assert "Exit codes" in result.stdout
     assert "install-completion" not in result.stdout
+
+
+def test_help_says_what_run_tests_actually_does():
+    # The honest limit, in the user's face at the moment of choosing.
+    result = runner.invoke(app, ["--help"])
+    text = " ".join(result.stdout.split())
+    assert "runs its code" in text
+
+
+# --- --run-tests: the one switch that executes anything ----------------------------
+
+COMMAND = ["python", "-m", "unittest", "tests/test_core.py"]
+COMMAND_CLAIM = {
+    "statement": "the unit tests pass",
+    "evidence": [{"type": "test_passes", "argv": COMMAND}],
+    "phase": 2,
+    "criterion": 3,
+}
+
+
+def commanded(tmp_path: Path, test_body: str) -> Path:
+    """The sample project plus a command-shaped criterion 2.3 and a tests/ dir."""
+    root, _, _ = sample_project(tmp_path)
+    goal = (root / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    write(root, "FINAL_RESULT.md", goal + f"- `{' '.join(COMMAND)}` passes\n")
+    write(root, "tests/__init__.py", "")
+    write(root, "tests/test_core.py", test_body)
+    return root
+
+
+PASSING = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+SLEEPING = "import time, unittest\n\nclass T(unittest.TestCase):\n    def test_slow(self):\n        time.sleep(30)\n"
+
+
+def test_without_run_tests_nothing_is_spawned_and_the_criterion_is_not_run(
+    monkeypatch, tmp_path: Path
+):
+    root = commanded(tmp_path, PASSING)
+    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a process was spawned without --run-tests: {args[0]}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == 0, result.stderr
+    assert "2.3 [not run: pass --run-tests]" in result.stdout
+    assert "Not run (pass --run-tests): 2.3" in result.stdout
+    assert (
+        "samt: warning: dropped claim 2 of 2: every piece of evidence was dropped: "
+        f"'{' '.join(COMMAND)}' (commands do not run without --run-tests)"
+    ) in result.stderr
+
+
+def test_with_run_tests_a_passing_command_meets_its_criterion(monkeypatch, tmp_path: Path):
+    root = commanded(tmp_path, PASSING)
+    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "2.3 [met]" in result.stdout
+    assert "Not run" not in result.stdout
+    assert "warning" not in result.stderr
+    data = json.loads(runner.invoke(app, [str(root), "--run-tests", "--json"]).stdout)
+    check = data["phases"][1]["criteria"][2]["results"][0]["checks"][0]
+    assert check == {
+        "evidence": {"type": "test_passes", "argv": COMMAND},
+        "ok": True,
+        "detail": f"`{' '.join(COMMAND)}` exited 0",
+        "inconclusive": False,
+    }
+
+
+def test_timeout_reaches_the_runner_and_a_timed_out_command_is_not_met(
+    monkeypatch, tmp_path: Path
+):
+    root = commanded(tmp_path, SLEEPING)
+    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+    result = runner.invoke(app, [str(root), "--run-tests", "--timeout", "1"])
+    assert result.exit_code == 0, result.stderr  # inconclusive: never a contradiction
+    assert "2.3 [NOT met]" in result.stdout
+    assert "timed out after 1s" in result.stdout
+
+
+def test_a_timeout_below_one_second_is_a_usage_error(tmp_path: Path):
+    result = runner.invoke(app, [str(tmp_path), "--run-tests", "--timeout", "0"])
+    assert result.exit_code == 2
 
 
 def test_utf8_reconfigures_a_legacy_codepage_stream():
