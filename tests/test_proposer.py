@@ -26,8 +26,8 @@ import openai
 import pytest
 from openai.types.chat import ChatCompletion
 
-from samt.loader import load
-from samt.models import Claim, Inputs, Verdict
+from samt.loader import load, parse_final_result
+from samt.models import Claim, Inputs, ProjectState, Verdict
 from samt.proposer import (
     KEY_ENV,
     MODEL,
@@ -38,6 +38,7 @@ from samt.proposer import (
     build_request,
     chat_completion_body,
     make_client,
+    parse_proposal,
     propose,
     tool_schema,
 )
@@ -348,7 +349,7 @@ def test_wire_body_puts_the_system_prompt_first_and_routes_only_to_capable_provi
 def test_recorded_response_replays_into_claims(project):
     _, inputs, text = project
     client = FakeClient(recorded())
-    claims = propose(text, inputs, client=client)
+    claims = propose(text, inputs, client=client).claims
     assert claims
     assert all(isinstance(each, Claim) for each in claims)
     # The fake sat exactly where the SDK sits: it received the whole wire body.
@@ -358,7 +359,7 @@ def test_recorded_response_replays_into_claims(project):
 @needs_fixture
 def test_every_recorded_claim_points_at_a_real_criterion(project):
     _, inputs, text = project
-    for each in propose(text, inputs, client=FakeClient(recorded())):
+    for each in propose(text, inputs, client=FakeClient(recorded())).claims:
         assert 1 <= each.phase <= len(inputs.phases)
         assert 1 <= each.criterion <= len(inputs.phases[each.phase - 1].criteria)
         assert {e.type for e in each.evidence} <= {"file_exists", "contains"}
@@ -367,7 +368,7 @@ def test_every_recorded_claim_points_at_a_real_criterion(project):
 @needs_fixture
 def test_recorded_claims_flow_through_the_verifier(project):
     root, inputs, text = project
-    claims = propose(text, inputs, client=FakeClient(recorded()))
+    claims = propose(text, inputs, client=FakeClient(recorded())).claims
     results = verify(claims, inputs.state, root)
     assert [result.claim for result in results] == claims
     verdicts = {result.verdict for result in results}
@@ -383,6 +384,279 @@ def test_recorded_claims_flow_through_the_verifier(project):
     for result in planted:
         assert result.verdict is Verdict.CONTRADICTED
         assert result.contradicted_item == inputs.state.done[1]
+
+
+# --- one bad claim is dropped, not fatal --------------------------------------
+
+
+def test_a_bad_claim_is_dropped_and_the_rest_survive(project):
+    _, inputs, text = project
+    payload = {"claims": [claim(), claim(statement="src/app/models.py is VERIFIED")]}
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert [each.statement for each in proposed.claims] == ["src/app/models.py defines Claim"]
+    (dropped,) = proposed.rejected
+    assert dropped.index == 1
+    assert "verdict" in dropped.reason
+    assert dropped.statement == "src/app/models.py is VERIFIED"
+
+
+def test_a_claim_failing_the_schema_is_dropped_naming_the_field(project):
+    _, inputs, text = project
+    bad = claim(evidence=[{"type": "test_passes", "command": "pytest"}])
+    proposed = propose(text, inputs, client=FakeClient(tool_call({"claims": [bad, claim()]})))
+    assert len(proposed.claims) == 1
+    (dropped,) = proposed.rejected
+    assert dropped.index == 0
+    assert "evidence" in dropped.reason
+
+
+def test_a_claim_outside_the_goal_is_dropped_naming_the_criterion(project):
+    _, inputs, text = project
+    payload = {"claims": [claim(), claim(phase=1, criterion=2)]}
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert len(proposed.claims) == 1
+    assert "1.2" in proposed.rejected[0].reason
+
+
+def test_survivors_keep_their_order(project):
+    _, inputs, text = project
+    payload = {
+        "claims": [
+            claim(statement="first"),
+            claim(statement="this one is VERIFIED"),
+            claim(statement="third"),
+        ]
+    }
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert [each.statement for each in proposed.claims] == ["first", "third"]
+    assert [each.index for each in proposed.rejected] == [1]
+
+
+def test_a_proposal_with_no_usable_claim_is_an_error_naming_each(project):
+    _, inputs, text = project
+    payload = {"claims": [claim(statement="this one is VERIFIED"), claim(phase=9)]}
+    with pytest.raises(ProposerError) as exc_info:
+        propose(text, inputs, client=FakeClient(tool_call(payload)))
+    message = str(exc_info.value)
+    assert "claims[0]" in message and "verdict" in message
+    assert "claims[1]" in message and "phase 9" in message
+
+
+def test_nothing_is_dropped_from_a_clean_proposal(project):
+    _, inputs, text = project
+    proposed = propose(text, inputs, client=FakeClient(tool_call({"claims": [claim()]})))
+    assert proposed.rejected == []
+
+
+# --- quoting the goal is not deciding -----------------------------------------
+#
+# This repository's own FINAL_RESULT.md is the fixture: its Phase 2 criterion
+# names all three verdicts, which is what killed the first live run. The rule
+# under test: a verdict word is tolerated exactly when the criterion the claim
+# is attached to uses that word — per word, per criterion, nowhere else.
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def samt_inputs() -> Inputs:
+    phases = parse_final_result((REPO / "FINAL_RESULT.md").read_text(encoding="utf-8-sig"))
+    state = ProjectState(
+        current_phase="Phase 3", done=[], structure_notes="", next_step="", protected_rules=""
+    )
+    return Inputs(phases=phases, state=state)
+
+
+def samt_claim(statement: str, phase: int, criterion: int) -> dict[str, Any]:
+    return {
+        "statement": statement,
+        "evidence": [{"type": "file_exists", "path": "src/samt/verifier.py"}],
+        "phase": phase,
+        "criterion": criterion,
+    }
+
+
+def test_the_repo_goal_really_names_the_verdicts():
+    criterion = samt_inputs().phases[1].criteria[0]
+    for verdict in Verdict:
+        assert verdict.value in criterion
+
+
+def test_quoting_the_attached_criterion_is_accepted():
+    inputs = samt_inputs()
+    criterion = inputs.phases[1].criteria[0]
+    proposed = parse_proposal({"claims": [samt_claim(criterion, 2, 1)]}, inputs, "")
+    assert proposed.rejected == []
+    assert proposed.claims[0].statement == criterion
+
+
+def test_the_same_words_under_another_criterion_are_a_leak():
+    inputs = samt_inputs()
+    criterion = inputs.phases[1].criteria[0]
+    with pytest.raises(ProposerError, match="reads like a verdict"):
+        parse_proposal({"claims": [samt_claim(criterion, 1, 1)]}, inputs, "")
+
+
+def test_a_verdict_asserted_under_a_silent_criterion_is_a_leak():
+    payload = {"claims": [samt_claim("src/samt/verifier.py is VERIFIED", 1, 1)]}
+    with pytest.raises(ProposerError, match="VERIFIED"):
+        parse_proposal(payload, samt_inputs(), "")
+
+
+def test_the_exemption_is_exactly_the_criterions_vocabulary():
+    # The documented cost of the rule: under a criterion that itself says
+    # VERIFIED, an asserted VERIFIED passes the gate. Pinned so it is a known
+    # property, not an accident — and harmless to the verdict, which the
+    # verifier decides and the report prints beside the statement.
+    payload = {"claims": [samt_claim("src/samt/verifier.py is VERIFIED", 2, 1)]}
+    assert parse_proposal(payload, samt_inputs(), "").rejected == []
+
+
+def test_the_exemption_is_per_word():
+    inputs = samt_inputs()
+    phase_3 = inputs.phases[2].criteria[0]
+    assert "CONTRADICTED" in phase_3 and "VERIFIED" not in phase_3
+    quoting = {"claims": [samt_claim("the planted claim comes out CONTRADICTED", 3, 1)]}
+    assert parse_proposal(quoting, inputs, "").rejected == []
+    deciding = {"claims": [samt_claim("every claim on it is VERIFIED", 3, 1)]}
+    with pytest.raises(ProposerError, match="VERIFIED"):
+        parse_proposal(deciding, inputs, "")
+
+
+def test_quoting_is_case_insensitive_on_both_sides():
+    payload = {"claims": [samt_claim("a failed done item yields contradicted", 2, 1)]}
+    assert parse_proposal(payload, samt_inputs(), "").rejected == []
+
+
+# --- guessed evidence is pruned, never verified -------------------------------
+#
+# The live defect: the model wrote `contains 'import pathlib'` for a file that
+# says `from pathlib import ...`. The check failed honestly, and the Done line
+# naming the file turned a guess into a false CONTRADICTED. The rule: a
+# `contains` string must be a symbol the outline lists under that exact path.
+
+
+def contains(path: str, text: str) -> dict[str, Any]:
+    return {"type": "contains", "path": path, "text": text}
+
+
+def exists(path: str) -> dict[str, Any]:
+    return {"type": "file_exists", "path": path}
+
+
+def test_the_live_defect_is_pruned_before_the_verifier():
+    inputs = samt_inputs()
+    snapshot_text = render(take(REPO))
+    guessed = samt_claim("verifier.py imports pathlib and the models", 2, 1)
+    guessed["evidence"] = [
+        contains("src/samt/verifier.py", "import pathlib"),
+        contains("src/samt/verifier.py", "import samt.models"),
+    ]
+    genuine = samt_claim("verifier.py defines verify", 2, 1)
+    genuine["evidence"] = [contains("src/samt/verifier.py", "def verify")]
+    proposed = parse_proposal({"claims": [guessed, genuine]}, inputs, snapshot_text)
+    assert [each.statement for each in proposed.claims] == ["verifier.py defines verify"]
+    (dropped,) = proposed.rejected
+    assert dropped.index == 0
+    assert "outline" in dropped.reason
+    assert "'import pathlib' in src/samt/verifier.py" in dropped.reason
+    assert "'import samt.models' in src/samt/verifier.py" in dropped.reason
+    # A wholly guessed claim is one dropped claim, not a claim plus two prunes.
+    assert proposed.pruned == []
+
+
+def test_a_mixed_claim_keeps_its_checkable_evidence(project):
+    _, inputs, text = project
+    payload = {
+        "claims": [
+            claim(
+                evidence=[
+                    exists("src/app/models.py"),
+                    contains("src/app/models.py", "def nothing_like_this"),
+                ]
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text)
+    (kept,) = proposed.claims
+    assert [each.type for each in kept.evidence] == ["file_exists"]
+    (pruned,) = proposed.pruned
+    assert (pruned.index, pruned.path, pruned.text) == (0, "src/app/models.py", "def nothing_like_this")
+    assert proposed.rejected == []
+
+
+def test_a_symbol_quoted_under_the_wrong_path_is_pruned(project):
+    _, inputs, text = project
+    # `def check` is listed under models.py; __init__.py shows nothing.
+    payload = {"claims": [claim(evidence=[contains("src/app/__init__.py", "def check")])]}
+    with pytest.raises(ProposerError, match="outline"):
+        parse_proposal(payload, inputs, text)
+
+
+def test_an_outline_symbol_matches_despite_backslashes_or_indentation(project):
+    _, inputs, text = project
+    payload = {
+        "claims": [
+            claim(
+                evidence=[
+                    contains("src\\app\\models.py", "  def check"),
+                    contains("./src/app/models.py", "class Claim"),
+                ]
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text)
+    assert proposed.pruned == []
+    assert len(proposed.claims[0].evidence) == 2
+
+
+def test_a_bare_symbol_name_from_the_outline_is_a_quote_not_a_guess(project):
+    # The second live run proposed only bare names — `check`, not `def check`.
+    _, inputs, text = project
+    payload = {
+        "claims": [
+            claim(
+                evidence=[
+                    contains("src/app/models.py", "check"),
+                    contains("src/app/models.py", "Claim"),
+                ]
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text)
+    assert proposed.pruned == []
+    assert len(proposed.claims[0].evidence) == 2
+
+
+def test_a_bare_name_the_outline_does_not_list_is_still_pruned(project):
+    _, inputs, text = project
+    payload = {"claims": [claim(evidence=[contains("src/app/models.py", "render")])]}
+    with pytest.raises(ProposerError, match="outline"):
+        parse_proposal(payload, inputs, text)
+
+
+def test_file_exists_on_an_unseen_path_is_never_pruned(project):
+    _, inputs, text = project
+    payload = {"claims": [claim(evidence=[exists("does/not/exist.py")])]}
+    proposed = parse_proposal(payload, inputs, text)
+    assert proposed.pruned == []
+    assert proposed.rejected == []
+
+
+@needs_fixture
+def test_the_recorded_readme_guess_is_dropped_and_the_planted_check_survives(project):
+    _, inputs, text = project
+    proposed = propose(text, inputs, client=FakeClient(recorded()))
+    # README.md is never outlined: `contains 'report'` was a guess about content.
+    (dropped,) = proposed.rejected
+    assert dropped.index == 2
+    assert "outline" in dropped.reason
+    # The planted claim lost its guessed `def render` and kept `file_exists`,
+    # which is the check that exposes the lie downstream.
+    (pruned,) = proposed.pruned
+    assert (pruned.index, pruned.text) == (1, "def render")
+    planted = proposed.claims[1]
+    assert [each.type for each in planted.evidence] == ["file_exists"]
+    assert planted.evidence[0].path == PLANTED
 
 
 # --- rejected on receipt ------------------------------------------------------
@@ -505,7 +779,7 @@ def test_evidence_naming_a_missing_file_passes_through_untouched(project):
             )
         ]
     }
-    (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload))).claims
     assert proposed.evidence[0].path == "does/not/exist.py"
     (result,) = verify([proposed], inputs.state, root)
     assert result.verdict is Verdict.UNVERIFIED
@@ -518,14 +792,14 @@ def test_a_claim_about_the_planted_done_item_is_contradicted_downstream(project)
     payload = {
         "claims": [
             claim(
-                statement="report.py defines render",
-                evidence=[{"type": "contains", "path": PLANTED, "text": "def render"}],
+                statement="report.py is written",
+                evidence=[{"type": "file_exists", "path": PLANTED}],
                 phase=2,
                 criterion=1,
             )
         ]
     }
-    (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload))).claims
     (result,) = verify([proposed], inputs.state, root)
     assert result.verdict is Verdict.CONTRADICTED
     assert result.contradicted_item is not None
@@ -656,7 +930,7 @@ def test_record_fixture(tmp_path: Path):
     tokens = f"{usage.prompt_tokens} in, {usage.completion_tokens} out" if usage else "no usage"
     print(f"\nrecorded {FIXTURE} from {completion.model} ({tokens})")
 
-    claims = propose(text, inputs, client=FakeClient(completion))
+    claims = propose(text, inputs, client=FakeClient(completion)).claims
     for result in verify(claims, inputs.state, root):
         paths = ", ".join(e.path for e in result.claim.evidence)
         where = f"{result.claim.phase}.{result.claim.criterion}"

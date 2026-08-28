@@ -12,11 +12,15 @@ anything else in the text, and the word is absent entirely when there was none.
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
+from samt.loader import parse_final_result
 from samt.models import Claim, ClaimResult, Inputs, Phase, ProjectState, Report, Verdict
-from samt.report import build, render_json, render_text
+from samt.report import build, command_shaped, render_json, render_text
+
+REPO = Path(__file__).resolve().parents[1]
 
 PHASES = [
     Phase(
@@ -431,6 +435,115 @@ def test_json_validates_back_into_the_report_model():
 def test_json_is_ascii_safe_even_with_non_ascii_user_text():
     phases = [Phase(title="Phase 1 — Données", criteria=["x"])]
     assert render_json(build([], make_inputs(phases=phases))).isascii()
+
+
+# --- criteria v1 cannot check ---------------------------------------------------
+#
+# A criterion that states a command result cannot be shown by `file_exists`
+# or `contains`. Whatever the model claims about it proves something weaker,
+# so it is reported as unverifiable and never as met.
+
+
+def samt_phases() -> list[Phase]:
+    return parse_final_result((REPO / "FINAL_RESULT.md").read_text(encoding="utf-8-sig"))
+
+
+COMMAND_PHASES = [
+    Phase(title="Tests", criteria=["`pytest tests/` passes offline"]),
+    Phase(title="Report", criteria=["src/app/report.py exists and defines def render"]),
+]
+
+
+@pytest.mark.parametrize("text", [c for p in samt_phases() for c in p.criteria])
+def test_this_repos_own_criteria_are_command_shaped(text: str):
+    assert command_shaped(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "npm test is green",
+        "exit code 0 from the build",
+        "Pytest passes on CI",
+        "run `uv run samt` and see a report",
+        "cargo test --all passes",
+    ],
+)
+def test_command_results_are_detected(text: str):
+    assert command_shaped(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "src/app/report.py exists and defines def render",
+        "make sure README documents the report command",
+        "go to settings and log in",
+        "pytest-cov is listed in pyproject.toml",
+        "tox.ini exists at the root",
+        "the endpoint /login returns a token",
+    ],
+)
+def test_prose_paths_and_package_names_are_not_command_shaped(text: str):
+    assert not command_shaped(text)
+
+
+def test_an_unverifiable_criterion_is_never_met_whatever_its_claims_say():
+    report = build([verified(1, 1), verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
+    criterion = report.phases[0].criteria[0]
+    assert criterion.verifiable is False
+    assert criterion.met is False
+    assert len(criterion.results) == 2  # the claims are still there, as facts
+    assert report.phases[0].complete is False
+    assert report.current_phase == 1
+
+
+def test_next_skips_unverifiable_criteria():
+    mixed = [Phase(title="Both", criteria=["`pytest tests/` passes", "src/app/report.py exists"])]
+    report = build([], make_inputs(phases=mixed))
+    assert report.next_criterion == (1, 2)
+    assert "Next: 1.2 src/app/report.py exists" in render_text(report)
+
+
+def test_the_header_says_when_nothing_in_the_phase_is_checkable():
+    report = build([verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
+    assert report.current_phase == 1
+    assert report.next_criterion is None
+    text = render_text(report)
+    assert (
+        "Next: nothing checkable in v1 in this phase -- 1.1 names a command result "
+        "(test_passes evidence is phase 2)"
+    ) in text
+
+
+def test_unverifiable_criteria_are_labelled_and_listed_in_the_header():
+    report = build([verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
+    text = render_text(report)
+    assert "1.1 [unverifiable in v1] `pytest tests/` passes offline" in text
+    assert "[met]" not in text
+    assert "Not checkable in v1: 1.1 (command results; test_passes evidence is phase 2)" in text
+    assert "VERIFIED      src/app/models.py is there" in text
+
+
+def test_the_not_checkable_line_is_absent_when_everything_is_checkable():
+    assert "Not checkable" not in render_text(build(STORY, INPUTS))
+
+
+def test_json_carries_verifiable_and_keeps_schema_version_1():
+    data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
+    assert data["schema_version"] == 1
+    assert data["phases"][0]["criteria"][0]["verifiable"] is False
+    assert data["phases"][1]["criteria"][0]["verifiable"] is True
+
+
+def test_this_repos_goal_is_entirely_unverifiable_in_v1():
+    # Samt applying its own standard to itself: every criterion here is a
+    # pytest command, so nothing in this goal can be met by v1 evidence.
+    report = build([], make_inputs(phases=samt_phases()))
+    assert all(not c.verifiable for p in report.phases for c in p.criteria)
+    assert report.current_phase == 1
+    assert report.next_criterion is None
+    assert "Not checkable in v1: 1.1, 2.1, 3.1" in render_text(report)
 
 
 # --- the boundary ---------------------------------------------------------------

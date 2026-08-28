@@ -127,6 +127,38 @@ def render(snapshot: Snapshot) -> str:
     return "\n".join(lines) + "\n"
 
 
+def symbols_by_path(text: str) -> dict[str, frozenset[str]]:
+    """Read a rendered snapshot back: for each listed file, the symbol lines
+    shown under it, stripped.
+
+    These are the only strings the model was shown as file *content*, and so
+    the only strings a `contains` claim may quote; the proposer discards any
+    other. The inverse of `render` for the `# files` section: an unindented
+    line is a path, an indented `def `/`class ` line belongs to the current
+    path, an indented `(...)` line is a note. The other sections list
+    directories and omissions, not content, and are skipped. A test pins the
+    round trip through `take` and `render`.
+    """
+    outline: dict[str, set[str]] = {}
+    current: str | None = None
+    in_files = False
+    for line in text.splitlines():
+        if line.startswith("# "):
+            in_files = line == "# files"
+            current = None
+            continue
+        if not in_files or not line.strip():
+            continue
+        if not line[0].isspace():
+            current = line.strip()
+            outline[current] = set()
+            continue
+        symbol = line.strip()
+        if current is not None and symbol.startswith(("def ", "class ")):
+            outline[current].add(symbol)
+    return {path: frozenset(symbols) for path, symbols in outline.items()}
+
+
 # --- the walk -----------------------------------------------------------------
 
 

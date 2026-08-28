@@ -22,6 +22,13 @@ changes is how loudly the text says so: every contradiction is printed before
 anything else, with the PROJECT_STATE.md line it contradicts quoted verbatim,
 and the word never appears in the output unless there was one.
 
+One class of criterion is outside that arithmetic: a criterion that states a
+command result (`pytest tests/ passes`). v1 evidence — a path exists, a file
+contains a symbol — cannot express one, so whatever claims the model attaches
+prove something weaker than the criterion. Such a criterion is reported as
+unverifiable in v1 and is never met; a criterion Samt cannot check must never
+read as done. Detection is a closed list of command phrases (`command_shaped`).
+
 No disk, no LLM: this module imports `json`, `re` and `samt.models`, and
 nothing else. A test asserts that neither the SDK nor any other stage of the
 pipeline is reachable from it.
@@ -54,8 +61,13 @@ def build(results: list[ClaimResult], inputs: Inputs) -> Report:
         criteria = []
         for c, text in enumerate(phase.criteria, start=1):
             here = placed.get((p, c), [])
-            met = bool(here) and all(r.verdict is Verdict.VERIFIED for r in here)
-            criteria.append(CriterionReport(number=c, text=text, met=met, results=here))
+            verifiable = not command_shaped(text)
+            met = verifiable and bool(here) and all(r.verdict is Verdict.VERIFIED for r in here)
+            criteria.append(
+                CriterionReport(
+                    number=c, text=text, met=met, verifiable=verifiable, results=here
+                )
+            )
         phases.append(
             PhaseReport(
                 number=p,
@@ -68,8 +80,13 @@ def build(results: list[ClaimResult], inputs: Inputs) -> Report:
     current = next((phase for phase in phases if not phase.complete), None)
     next_criterion = None
     if current is not None:
-        first_gap = next(criterion for criterion in current.criteria if not criterion.met)
-        next_criterion = (current.number, first_gap.number)
+        # The next step is something Samt can check. None means the phase
+        # is blocked only by criteria v1 cannot check; the header says so.
+        first_gap = next(
+            (c for c in current.criteria if c.verifiable and not c.met), None
+        )
+        if first_gap is not None:
+            next_criterion = (current.number, first_gap.number)
 
     return Report(
         current_phase=None if current is None else current.number,
@@ -102,6 +119,50 @@ def _count(results: list[ClaimResult], verdict: Verdict) -> int:
     return sum(1 for result in results if result.verdict is verdict)
 
 
+# --- criteria v1 cannot check -------------------------------------------------
+#
+# A closed list, like the evidence types table: extended on purpose when a
+# real criterion escapes it, never a grammar. Multi-word phrases avoid English
+# collisions — `go`, `make`, `run`, `python` alone would flag "make sure the
+# README ..." and "go to settings"; the single words here are not English.
+# The lookarounds keep `pytest-cov` (a package) and `tox.ini` (a file) out.
+
+_COMMAND_PHRASES = (
+    "pytest",
+    "uv run",
+    "npm test",
+    "npm run",
+    "npx",
+    "pnpm test",
+    "yarn test",
+    "cargo test",
+    "cargo run",
+    "go test",
+    "make test",
+    "make check",
+    "tox",
+    "python -m",
+    "dotnet test",
+    "mvn test",
+    "gradle test",
+    "exit code",
+    "exit status",
+)
+_COMMAND_SHAPED = re.compile(
+    r"(?<![\w.\-])(?:" + "|".join(re.escape(p) for p in _COMMAND_PHRASES) + r")(?![\w.\-])",
+    re.IGNORECASE,
+)
+
+
+def command_shaped(criterion: str) -> bool:
+    """True when the criterion states a command result — something v1
+    evidence cannot check, so it must never be reported as met."""
+    return _COMMAND_SHAPED.search(criterion) is not None
+
+
+_UNVERIFIABLE_WHY = "command results; test_passes evidence is phase 2"
+
+
 # --- text ---------------------------------------------------------------------
 #
 # The report's own vocabulary is ASCII (`--`, `!!!`, `[met]`): the Windows
@@ -113,7 +174,6 @@ HEADLINE = "!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwis
 BANNER = "!" * len(HEADLINE)
 
 _VERDICT_WIDTH = max(len(verdict.value) for verdict in Verdict)
-_TAG_WIDTH = len("[unchecked]")
 _DETAIL_INDENT = " " * (8 + _VERDICT_WIDTH + 2)
 
 
@@ -141,10 +201,25 @@ def _header(report: Report) -> list[str]:
         if report.next_criterion is not None:
             p, c = report.next_criterion
             lines.append(f"Next: {p}.{c} {phase.criteria[c - 1].text}")
+        else:
+            blocked = [f"{phase.number}.{c.number}" for c in phase.criteria if not c.verifiable]
+            verb = "names" if len(blocked) == 1 else "name"
+            lines.append(
+                f"Next: nothing checkable in v1 in this phase -- {', '.join(blocked)} "
+                f"{verb} a command result (test_passes evidence is phase 2)"
+            )
     summary = f"Verified {report.verified}   Unverified {report.unverified}"
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
     lines.append(summary)
+    unverifiable = [
+        f"{phase.number}.{criterion.number}"
+        for phase in report.phases
+        for criterion in phase.criteria
+        if not criterion.verifiable
+    ]
+    if unverifiable:
+        lines.append(f"Not checkable in v1: {', '.join(unverifiable)} ({_UNVERIFIABLE_WHY})")
     return lines
 
 
@@ -168,13 +243,15 @@ def _phase(phase: PhaseReport, current: bool) -> list[str]:
     label = "complete" if phase.complete else "current" if current else "later"
     lines = [f"Phase {phase.number} -- {_title(phase)}  [{label}]"]
     for criterion in phase.criteria:
-        if criterion.met:
+        if not criterion.verifiable:
+            tag = "[unverifiable in v1]"
+        elif criterion.met:
             tag = "[met]"
         elif criterion.results:
             tag = "[NOT met]"
         else:
             tag = "[unchecked]"
-        lines.append(f"  {phase.number}.{criterion.number} {tag:<{_TAG_WIDTH}} {criterion.text}")
+        lines.append(f"  {phase.number}.{criterion.number} {tag} {criterion.text}")
         for result in criterion.results:
             lines.append(
                 f"        {result.verdict.value:<{_VERDICT_WIDTH}}  {result.claim.statement}"

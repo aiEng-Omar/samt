@@ -20,6 +20,27 @@ Boundaries this module keeps, each asserted by a test:
   (`make_client`), handed to the SDK, and never logged, chained into an
   exception, or written anywhere.
 
+Statements are gated for verdict words. A statement is display-only, but a
+model that writes "x is VERIFIED" has tried to decide, and the report would
+echo it. The gate tolerates exactly one thing: the words the acceptance
+criterion the claim is attached to uses itself. A goal that says "yields
+VERIFIED and CONTRADICTED" is the user's vocabulary, and a claim quoting it is
+not a decision. The exemption is per word, per criterion, so under every
+criterion that never uses a verdict word — nearly all of them — the gate is
+unchanged. It is a set difference, not a grammar rule: a copula heuristic
+("is VERIFIED") would reject a quoted test name and miss "VERIFIED: it exists".
+
+`contains` evidence is gated too: its text must be a symbol the outline lists
+under that exact path. The model never sees file contents, so any other
+string is a guess — and a wrong guess about a file a Done line names becomes
+a false CONTRADICTED, the worst thing this tool can do. Guessed evidence is
+pruned from the claim before the verifier sees it; `file_exists` is left
+alone, since naming a path that should exist is a check, not a guess.
+
+A claim that fails any gate is dropped and reported, not fatal. Only a
+proposal with no usable claim is an error — one bad claim must not cost the
+user the whole report, and a wholly bad proposal must not pass as empty.
+
 The provider-specific code is `make_client`, `chat_completion_body` and
 `_send`; a second provider is a replacement for those (the ideas list). The
 neutral request from `build_request` and the gate in `parse_proposal` do not
@@ -35,7 +56,8 @@ import openai
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt.models import Claim, Inputs, Verdict
+from samt.models import Claim, ContainsEvidence, Evidence, Inputs, Verdict
+from samt.snapshot import symbols_by_path
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 KEY_ENV = "OPENROUTER_API_KEY"
@@ -71,6 +93,58 @@ class Proposal(BaseModel):
     claims: list[Claim] = Field(min_length=1)
 
 
+class Rejected(BaseModel):
+    """One claim dropped on receipt, and why.
+
+    `index` is the claim's position in the model's list, so a warning can say
+    "claim 3 of 7". `statement` is whatever the payload carried under that
+    key, when it was a string, so the warning can show what was dropped.
+    """
+
+    model_config = _STRICT
+
+    index: int = Field(ge=0)
+    reason: str = Field(min_length=1)
+    statement: str | None = None
+
+
+class Pruned(BaseModel):
+    """One piece of `contains` evidence removed from a claim: its text is not a
+    symbol the outline lists under that path, so the model never saw it as
+    file content. `index` is the claim's position in the model's list."""
+
+    model_config = _STRICT
+
+    index: int = Field(ge=0)
+    path: str
+    text: str
+
+
+class Proposed(BaseModel):
+    """What `propose` returns: the claims that passed the gate, and the rest.
+
+    `claims` is never empty — when nothing survives, `parse_proposal` raises
+    instead, because a run with no claims has nothing to report. `pruned`
+    lists evidence removed from claims that otherwise survived.
+    """
+
+    model_config = _STRICT
+
+    claims: list[Claim] = Field(min_length=1)
+    rejected: list[Rejected] = []
+    pruned: list[Pruned] = []
+
+
+class _Envelope(BaseModel):
+    """The payload's outer shape, checked before any claim is: exactly one key,
+    holding a non-empty list. An extra key is the model smuggling an opinion
+    past the schema, and fails the whole proposal rather than one claim."""
+
+    model_config = _STRICT
+
+    claims: list[Any] = Field(min_length=1)
+
+
 # --- the prompt ---------------------------------------------------------------
 #
 # Frozen text first, per-run text last, so a cache breakpoint after SYSTEM is a
@@ -99,7 +173,9 @@ to the numbers shown. Every claim must carry evidence the checker can test:
 
 Copy paths exactly as they appear in the listing. For `contains`, copy the \
 symbol exactly as the outline shows it — `def main`, `class Config` — never a \
-bare name. Prefer one specific piece of evidence over several vague ones.
+bare name. Prefer one specific piece of evidence over several vague ones. A \
+`contains` string that the listing does not show under that exact file is \
+discarded before checking, so never guess at what a file contains.
 
 Propose claims even for criteria you believe are not met: name the path where \
 the file would have to be, and the check will fail on its own. Do the same for \
@@ -120,17 +196,18 @@ def propose(
     *,
     client: openai.OpenAI | None = None,
     model: str | None = None,
-) -> list[Claim]:
+) -> Proposed:
     """Ask the model for claims about the project described by `snapshot_text`.
 
     `client` exists so tests can stand a fake where the SDK would be; left as
     None, `make_client` builds one from `OPENROUTER_API_KEY`. `model` falls
-    back to `SAMT_MODEL`, then to `MODEL`. Raises `ProposerError` for anything
-    short of a proposal that fits the schema.
+    back to `SAMT_MODEL`, then to `MODEL`. Returns the claims that passed the
+    gate alongside the ones dropped; raises `ProposerError` for anything
+    short of at least one usable claim.
     """
     request = build_request(snapshot_text, inputs, model or os.environ.get(MODEL_ENV) or MODEL)
     payload = _send(request, client)
-    return parse_proposal(payload, inputs)
+    return parse_proposal(payload, inputs, snapshot_text)
 
 
 # --- building the request (pure) ---------------------------------------------
@@ -362,41 +439,159 @@ _VERDICT_WORDS = re.compile(
 )
 
 
-def parse_proposal(payload: Any, inputs: Inputs) -> list[Claim]:
-    """Turn the function arguments into claims, or say precisely why not.
+def parse_proposal(payload: Any, inputs: Inputs, snapshot_text: str) -> Proposed:
+    """Turn the function arguments into claims, dropping what does not fit.
 
-    The schema gate runs first (unknown keys, missing evidence, an evidence type
-    not in the table, a payload that is not even an object). Then what a schema
-    cannot know: that `phase` and `criterion` point inside this goal, and that
-    no statement is a verdict.
+    The envelope — an object with exactly `claims`, a non-empty list — is
+    all-or-nothing. Each claim is then judged on its own: the schema gate
+    (unknown keys, missing evidence, an evidence type not in the table), then
+    what a schema cannot know — that `phase`/`criterion` point inside this
+    goal, that the statement is not a verdict, and that every `contains`
+    string is a symbol the outline in `snapshot_text` lists under its path.
+    A claim that fails is dropped into `rejected` with its reason; guessed
+    evidence is pruned from a claim that otherwise survives; the rest go
+    through. Only when nothing survives is the proposal an error.
     """
     try:
-        proposal = Proposal.model_validate(payload)
+        envelope = _Envelope.model_validate(payload)
     except ValidationError as exc:
-        problems = "; ".join(
-            f"{'.'.join(str(part) for part in error['loc']) or '<root>'}: {error['msg']}"
-            for error in exc.errors()
-        )
         raise ProposerError(
-            f"The model's proposal does not fit the claim schema: {problems}"
+            f"The model's proposal does not fit the claim schema: {_problems(exc)}"
         ) from None
 
-    for index, claim in enumerate(proposal.claims):
-        where = f"claims[{index}]"
-        if claim.phase > len(inputs.phases):
-            raise ProposerError(
-                f"{where} names phase {claim.phase}, "
-                f"but the goal has {len(inputs.phases)} phase(s)."
+    outline = symbols_by_path(snapshot_text)
+    claims: list[Claim] = []
+    rejected: list[Rejected] = []
+    pruned: list[Pruned] = []
+    for index, item in enumerate(envelope.claims):
+        try:
+            claim = Claim.model_validate(item)
+        except ValidationError as exc:
+            rejected.append(_rejection(index, item, f"does not fit the claim schema: {_problems(exc)}"))
+            continue
+        # Range before leak: the leak rule needs the criterion's text.
+        reason = _outside_the_goal(claim, inputs) or _verdict_leak(claim, inputs)
+        if reason:
+            rejected.append(_rejection(index, item, reason))
+            continue
+        kept, guessed = _prune_guessed(index, claim, outline)
+        if kept is None:
+            # One warning for one dropped claim: the rejection names what was
+            # guessed, and nothing goes in `pruned`.
+            quoted = ", ".join(f"{each.text!r} in {each.path}" for each in guessed)
+            rejected.append(
+                _rejection(
+                    index,
+                    item,
+                    "every piece of evidence quotes text the outline does not list "
+                    f"under that path: {quoted}",
+                )
             )
-        criteria = inputs.phases[claim.phase - 1].criteria
-        if claim.criterion > len(criteria):
-            raise ProposerError(
-                f"{where} names criterion {claim.phase}.{claim.criterion}, "
-                f"but that phase has {len(criteria)} criteria."
-            )
-        if _VERDICT_WORDS.search(claim.statement):
-            raise ProposerError(
-                f"{where} reads like a verdict: {claim.statement!r}. "
-                "The model proposes; it does not decide."
-            )
-    return list(proposal.claims)
+            continue
+        pruned.extend(guessed)
+        claims.append(kept)
+
+    if not claims:
+        problems = "; ".join(f"claims[{each.index}] {each.reason}" for each in rejected)
+        raise ProposerError(
+            f"None of the model's {len(rejected)} claim(s) could be used: {problems}"
+        )
+    return Proposed(claims=claims, rejected=rejected, pruned=pruned)
+
+
+def _prune_guessed(
+    index: int, claim: Claim, outline: dict[str, frozenset[str]]
+) -> tuple[Claim | None, list[Pruned]]:
+    """The rule for `contains`: its text must be a symbol the outline lists
+    under that exact path — the only strings the model was shown as file
+    content. Symbols only (not any substring of the snapshot, which would
+    accept `e`), under the same path (a symbol from another file is still a
+    guess about this one), and never prose from the goal or the state file.
+
+    Returns the claim with guessed evidence removed — None if nothing is
+    left — plus one `Pruned` per removal. `file_exists` is never pruned: the
+    prompt tells the model to name paths that should exist, and a missing one
+    is how a false Done line gets caught.
+    """
+    kept: list[Evidence] = []
+    guessed: list[Pruned] = []
+    for evidence in claim.evidence:
+        if isinstance(evidence, ContainsEvidence):
+            shown = outline.get(_normalise(evidence.path), frozenset())
+            if evidence.text.strip() not in _quotable(shown):
+                guessed.append(Pruned(index=index, path=evidence.path, text=evidence.text))
+                continue
+        kept.append(evidence)
+    if not kept:
+        return None, guessed
+    if guessed:
+        claim = claim.model_copy(update={"evidence": kept})
+    return claim, guessed
+
+
+def _quotable(shown: frozenset[str]) -> frozenset[str]:
+    """Each symbol line as the outline shows it, plus its bare name: `def check`
+    and `check`. The prompt asks for the whole line, but a model that drops
+    the keyword is still quoting the outline, not guessing at contents — the
+    first live run proposed nothing but bare names and would have died on
+    them. Anything that is not one of these two forms stays a guess."""
+    return shown | frozenset(line.split(" ", 1)[1] for line in shown if " " in line)
+
+
+def _normalise(path: str) -> str:
+    """Evidence paths as the snapshot writes them: forward slashes, no `./`."""
+    return path.replace("\\", "/").removeprefix("./")
+
+
+def _problems(exc: ValidationError) -> str:
+    """Pydantic's errors as one line: `field.path: message; ...`."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or '<root>'}: {error['msg']}"
+        for error in exc.errors()
+    )
+
+
+def _rejection(index: int, item: Any, reason: str) -> Rejected:
+    statement = item.get("statement") if isinstance(item, dict) else None
+    return Rejected(
+        index=index,
+        reason=reason,
+        statement=statement if isinstance(statement, str) else None,
+    )
+
+
+def _outside_the_goal(claim: Claim, inputs: Inputs) -> str | None:
+    """Why `phase`/`criterion` do not point inside this goal, or None."""
+    if claim.phase > len(inputs.phases):
+        return f"names phase {claim.phase}, but the goal has {len(inputs.phases)} phase(s)"
+    criteria = inputs.phases[claim.phase - 1].criteria
+    if claim.criterion > len(criteria):
+        return (
+            f"names criterion {claim.phase}.{claim.criterion}, "
+            f"but that phase has {len(criteria)} criteria"
+        )
+    return None
+
+
+def _verdict_leak(claim: Claim, inputs: Inputs) -> str | None:
+    """The rule: a verdict word in the statement is a leak unless the criterion
+    the claim is attached to uses that same word.
+
+    A set difference, per word: the words the goal itself uses are the user's
+    vocabulary and quoting them is not deciding; any other verdict word is the
+    model deciding, whatever the grammar around it. Under a criterion that
+    never mentions a verdict — nearly all of them — nothing is tolerated.
+    """
+    criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
+    leaked = _verdict_words(claim.statement) - _verdict_words(criterion)
+    if not leaked:
+        return None
+    return (
+        f"reads like a verdict ({', '.join(sorted(leaked))}): {claim.statement!r}. "
+        "The model proposes; it does not decide"
+    )
+
+
+def _verdict_words(text: str) -> set[str]:
+    """The verdict names appearing in `text`, upper-cased for comparison."""
+    return {word.upper() for word in _VERDICT_WORDS.findall(text)}

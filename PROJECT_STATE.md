@@ -2,7 +2,7 @@
 
 ## Current phase
 Phase 3 — every module is in: `snapshot.py`, `proposer.py`, `report.py` and
-`cli.py`, wired behind one command. `uv run pytest` — 247 passed, 3 skipped.
+`cli.py`, wired behind one command. `uv run pytest` — 294 passed, 3 skipped.
 The skips: 2 symlink tests (this machine cannot create symlinks) and the fixture
 recorder in `tests/test_proposer.py` (opt-in:
 `SAMT_RECORD=1 uv run pytest tests/test_proposer.py -k record -s`, one live
@@ -10,7 +10,22 @@ call through OpenRouter). `tests/fixtures/proposer_response.json` is recorded,
 so the replay tests run, including the CLI's. Phase 3's own acceptance
 criterion is `pytest tests/golden/`, which does not exist yet, so Phase 3 is
 UNVERIFIED by the product's own standard until the 5 golden projects land.
-`uv run samt` has not yet been run live against this repo.
+Live `uv run samt .` on this repo (2026-08-28), four attempts, each exposing
+one thing: (1) died at the verdict-leak gate — the model quoted Phase 2's
+criterion, which names all three verdicts; (2) exit 1 with a *false*
+CONTRADICTED — the model guessed `contains 'import pathlib'` for a file that
+says `from pathlib import`, and the Done bullet naming `verifier.py` turned the
+failed guess into an accusation — plus 3.1 [met] on `file_exists` claims while
+`tests/golden/` does not exist; (3) exit 2 — every claim was `contains` with a
+bare symbol name (`check`, not `def check`) and the new gate pruned them all;
+(4) exit 0 — 10 VERIFIED, 0 UNVERIFIED, no CONTRADICTED, no warnings, all three
+criteria `[unverifiable in v1]` because each states a pytest result, `Current
+phase: 1 of 3`. That last report is the honest one: this goal cannot be met
+by v1 evidence, and Samt now says so instead of saying done. All four are
+fixed, see Done. Known limit that remains: a statement can say more than its
+evidence checked (run 4 has "imports only re, pathlib and samt.models"
+VERIFIED on symbol evidence) — the verdict is about the evidence, the
+statement is the model's prose.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (openai, pydantic, typer, pytest)
@@ -108,9 +123,55 @@ UNVERIFIED by the product's own standard until the 5 golden projects land.
   loaded with the recorded fixture, and `OPENROUTER_API_KEY` is removed for
   every test. Two projects share the fixture: the planted one exits 1, the
   same project with the lie made true exits 0.
-- `tests/` — 250 tests across `test_models`, `test_loader`, `test_verifier`,
-  `test_snapshot`, `test_proposer` (54), `test_report` (41), `test_cli` (17).
-  Evidence: `uv run pytest` — 247 passed, 3 skipped, offline.
+- `src/samt/proposer.py` — the verdict-leak gate tolerates quoting: a verdict
+  word in a statement is a leak unless the acceptance criterion the claim is
+  attached to uses that same word (`_verdict_leak`, a set difference — per
+  word, per criterion, no grammar heuristic). Under every criterion that
+  never names a verdict the gate is unchanged. Known, pinned cost: under a
+  criterion that says VERIFIED, "x is VERIFIED" passes; harmless to the
+  verdict, which the verifier decides and the report prints beside it.
+- `src/samt/proposer.py` — one bad claim no longer kills the run.
+  `parse_proposal` checks the envelope (exactly `claims`, non-empty list)
+  all-or-nothing, then each claim on its own — schema, range, leak — and
+  returns `Proposed(claims, rejected)`; `propose` returns the same. Only a
+  proposal with no usable claim is a `ProposerError`, naming every reason.
+  `cli.py` prints `samt: warning: dropped claim N of M: <reason>` on stderr
+  per rejection; the exit code comes from the report alone.
+- `tests/test_cli.py` — `use_client()` patches `make_client` through the
+  globals of the `propose` that `samt.cli` bound, because
+  `test_importing_the_proposer_pulls_in_no_verifier` pops `samt.proposer`
+  from `sys.modules` and re-imports it; patching the module attribute made
+  the CLI tests fail whenever `test_proposer.py` ran first.
+- `src/samt/snapshot.py` — `symbols_by_path(text)` reads a rendered snapshot
+  back into `{path: {symbol lines}}`; a test round-trips it against `take` +
+  `render`. It is the proposer's gate on `contains` evidence.
+- `src/samt/proposer.py` — guessed evidence never reaches the verifier. A
+  `contains` text must be a symbol the outline lists under that exact path,
+  as the line (`def check`) or its bare name (`check`); anything else — a
+  substring, a symbol from another file, prose from the goal or the state
+  file — is a guess about content the model never saw. Guessed evidence is
+  pruned from the claim (`Proposed.pruned`), a claim with nothing left is
+  dropped with the guessed strings in its reason; `file_exists` is never
+  pruned, since a missing path is how a false Done line gets caught. The
+  prompt says so too. `parse_proposal` now takes the snapshot text.
+- `src/samt/report.py`, `src/samt/models.py` — command-shaped criteria are
+  `[unverifiable in v1]` and never met. Detection is `command_shaped()`: a
+  closed list of runner phrases (`pytest`, `uv run`, `npm test`, `cargo
+  test`, `exit code`, ...) matched as whole words; multi-word phrases so
+  `make`/`go`/`run` alone never fire, lookarounds so `pytest-cov` and
+  `tox.ini` do not. `CriterionReport.verifiable` (default True, JSON schema
+  still 1). Such a criterion blocks its phase; `Next:` skips it and says
+  "nothing checkable in v1" when the phase has only those; the header lists
+  them. Its claims are still printed as facts.
+- `src/samt/cli.py` — one stderr warning per pruned evidence
+  (`claim N of M: dropped contains evidence 'x' in path`) and per dropped
+  claim, in claim order.
+- `tests/` — 297 tests across `test_models`, `test_loader`, `test_verifier`,
+  `test_snapshot` (59), `test_proposer` (75), `test_report` (62), `test_cli`
+  (19). Evidence: `uv run pytest` — 294 passed, 3 skipped, offline. The live
+  defects are tests: the fabricated `import pathlib` claim against
+  `render(take(<this repo>))`, and this repo's three criteria as
+  `command_shaped` payloads.
 Still missing from Core: tests/golden/.
 
 ## Structure notes
@@ -131,7 +192,9 @@ ASCII-escaped regardless). `report.build` raises `ValueError` for a claim
 outside the goal; `cli.py`'s catch-all turns that into exit 2 with a traceback.
 `snapshot.py` emits forward-slash paths on every platform, matching how the
 verifier normalises before comparing, so snapshot paths and evidence paths are
-the same strings on Windows. Its caps live in `Limits`, not in constants, so a
+the same strings on Windows. `render`'s grammar is load-bearing twice: the
+model quotes it, and `symbols_by_path` parses it back to gate `contains`
+evidence — change one, change the other, and the round-trip test will say so. Its caps live in `Limits`, not in constants, so a
 test can prove truncation without building a huge tree.
 The CONTRADICTED join reads paths out of "Done" bullets, so a bullet must state
 what *is* done: a bullet naming a file in order to say it is missing would produce
@@ -144,8 +207,13 @@ one with a deliberately planted false claim that must come out CONTRADICTED —
 the acceptance test of the whole product. Each needs its own recorded
 proposer response (one live call per project, replayed offline the way
 `tests/test_proposer.py` does it), and `tests/test_proposer.py::sample_project`
-is the first of the five in miniature. When `pytest tests/golden/` passes
-offline on all five, Core is done by its own standard.
+is the first of the five in miniature. Their expected reports must reflect
+the two new behaviours: a `contains` guess about an un-outlined file (a
+README) is dropped, so such a criterion is `[unchecked]`, not met; and a
+criterion stating a command result is `[unverifiable in v1]`. When `pytest
+tests/golden/` passes offline on all five, Core is done by its own standard —
+note that this repo's own goal can never be met by v1 evidence, which is
+correct and not a bug.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from samt.models import FileEntry, Limits, Snapshot
-from samt.snapshot import SKIP_DIRS, SnapshotError, render, take
+from samt.snapshot import SKIP_DIRS, SnapshotError, render, symbols_by_path, take
 
 # A module with one of everything the outline has an opinion about: a plain
 # function, an async one, a class with a method, a function nested inside that
@@ -356,6 +356,47 @@ def test_a_wide_project_renders_a_fraction_of_its_own_size(tmp_path: Path):
 def test_two_runs_render_the_same_bytes(project: Path):
     # Deterministic ordering: the tests depend on it, and prompt caching will.
     assert render(take(project)) == render(take(project))
+
+
+# --- reading the render back --------------------------------------------------
+#
+# `symbols_by_path` is the proposer's gate on `contains` evidence: the only
+# strings the model was shown as file content. It has to agree with `render`
+# exactly, or a claim that quotes the outline verbatim would be pruned.
+
+
+def test_symbols_by_path_round_trips_the_outline(tmp_path: Path):
+    write(tmp_path, "app.py", SOURCE)
+    write(tmp_path, "pkg/other.py", "class Thing:\n    def method(self):\n        pass\n")
+    write(tmp_path, "README.md", "# app\n")
+    snapshot = take(tmp_path)
+    outline = symbols_by_path(render(snapshot))
+    assert set(outline) == {entry.path for entry in snapshot.files}
+    for entry in snapshot.files:
+        expected = {
+            ("class " if symbol.kind == "class" else "def ") + symbol.name
+            for symbol in entry.symbols
+        }
+        assert outline[entry.path] == expected
+    assert "def method" in outline["pkg/other.py"]
+    assert outline["README.md"] == frozenset()
+
+
+def test_symbols_by_path_skips_notes_and_the_other_sections(tmp_path: Path):
+    write(tmp_path, "broken.py", "def (\n")
+    write(tmp_path, "app.py", SOURCE)
+    (tmp_path / "empty").mkdir()
+    outline = symbols_by_path(render(take(tmp_path)))
+    assert outline["broken.py"] == frozenset()
+    assert "empty/" not in outline and "empty" not in outline
+    for symbols in outline.values():
+        for symbol in symbols:
+            assert symbol.startswith(("def ", "class "))
+
+
+def test_symbols_by_path_on_no_snapshot_is_empty():
+    assert symbols_by_path("") == {}
+    assert symbols_by_path("# project: x\n# files\n") == {}
 
 
 # --- a root Samt cannot walk --------------------------------------------------

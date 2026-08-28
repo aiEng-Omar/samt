@@ -26,7 +26,7 @@ from typing import Annotated, TextIO
 import typer
 
 from samt.loader import LoaderError, load
-from samt.proposer import ProposerError, propose
+from samt.proposer import Proposed, ProposerError, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.verifier import verify
@@ -72,8 +72,13 @@ def run(
         # before any walk of the disk and before anything reaches the network.
         inputs = load(root)
         snapshot_text = render(take(root))
-        claims = propose(snapshot_text, inputs)
-        results = verify(claims, inputs.state, root)
+        proposed = propose(snapshot_text, inputs)
+        for line in _warnings(proposed):
+            # Dropped claims and pruned evidence are visible, never silent —
+            # but they are warnings, not outcomes: the exit code comes from
+            # the report alone.
+            print(f"samt: warning: {line}", file=sys.stderr)
+        results = verify(proposed.claims, inputs.state, root)
         report = build(results, inputs)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
@@ -87,6 +92,23 @@ def run(
 
     print(render_json(report) if json_output else render_text(report), end="")
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
+
+
+def _warnings(proposed: Proposed) -> list[str]:
+    """One line per pruned evidence and per dropped claim, in claim order."""
+    total = len(proposed.claims) + len(proposed.rejected)
+    lines: list[tuple[int, str]] = []
+    for each in proposed.pruned:
+        lines.append(
+            (
+                each.index,
+                f"claim {each.index + 1} of {total}: dropped contains evidence "
+                f"{each.text!r} in {each.path} -- not in the outline the model was shown",
+            )
+        )
+    for each in proposed.rejected:
+        lines.append((each.index, f"dropped claim {each.index + 1} of {total}: {each.reason}"))
+    return [line for _, line in sorted(lines, key=lambda pair: pair[0])]
 
 
 def _utf8(stream: TextIO) -> None:

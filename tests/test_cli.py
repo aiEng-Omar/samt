@@ -32,7 +32,23 @@ from samt.proposer import KEY_ENV, propose
 from samt.report import build, render_text
 from samt.snapshot import render, take
 from samt.verifier import verify
-from test_proposer import PLANTED, FakeClient, needs_fixture, recorded, sample_project, write
+from test_proposer import (
+    PLANTED,
+    FakeClient,
+    needs_fixture,
+    recorded,
+    sample_project,
+    tool_call,
+    write,
+)
+
+GOOD_CLAIM = {
+    "statement": "src/app/models.py defines Claim",
+    "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "class Claim"}],
+    "phase": 1,
+    "criterion": 1,
+}
+LEAKING_CLAIM = {**GOOD_CLAIM, "statement": "src/app/models.py is VERIFIED"}
 
 runner = CliRunner()
 
@@ -43,10 +59,22 @@ def _offline(monkeypatch):
     monkeypatch.delenv(KEY_ENV, raising=False)
 
 
+def use_client(monkeypatch, client) -> None:
+    """Make `propose` build `client` instead of the SDK's.
+
+    Patched through the globals of the `propose` that `samt.cli` bound at
+    import, not through `samt.proposer`: the boundary tests in other files
+    delete `samt.proposer` from `sys.modules` and re-import it, so depending
+    on test order the module object `samt.proposer` names can differ from the
+    one the CLI holds. The function's own globals are the ones `_send` reads.
+    """
+    monkeypatch.setitem(samt.cli.propose.__globals__, "make_client", lambda: client)
+
+
 @pytest.fixture
 def replayed(monkeypatch):
     """The real `propose`, with the SDK client replaced by the recorded response."""
-    monkeypatch.setattr(samt.proposer, "make_client", lambda: FakeClient(recorded()))
+    use_client(monkeypatch, FakeClient(recorded()))
 
 
 @pytest.fixture
@@ -76,16 +104,26 @@ def test_a_planted_lie_exits_1_and_is_the_first_thing_printed(replayed, planted:
     assert result.stdout.index("!!! CONTRADICTED") < result.stdout.index("Phase 1")
     done_line = load(planted).state.done[1]
     assert f"> {done_line}" in result.stdout
-    assert result.stderr == ""
+    # The model guessed `def render` for a file it never saw, and guessed at
+    # README's content: both are warned about, neither reaches the verifier.
+    assert (
+        "samt: warning: claim 2 of 3: dropped contains evidence 'def render' "
+        "in src/app/report.py -- not in the outline the model was shown"
+    ) in result.stderr
+    assert "samt: warning: dropped claim 3 of 3:" in result.stderr
 
 
 @needs_fixture
 def test_an_honest_project_exits_0(replayed, honest: Path):
     result = runner.invoke(app, [str(honest)])
     assert result.exit_code == 0
-    assert result.stdout.startswith("Goal reached: all 2 phases complete")
+    # Not "Goal reached": the README claim was a guess about content the
+    # model never saw, so 2.2 is unchecked rather than met.
+    assert result.stdout.startswith("Current phase: 2 of 2 -- Report")
+    assert "2.2 [unchecked]" in result.stdout
     assert "CONTRADICTED" not in result.stdout
-    assert result.stderr == ""
+    assert "dropped claim 3 of 3" in result.stderr
+    assert "dropped contains evidence" not in result.stderr  # report.py is outlined here
 
 
 @needs_fixture
@@ -103,14 +141,16 @@ def test_json_output_is_the_report_document(replayed, planted: Path):
 def test_json_on_an_honest_project(replayed, honest: Path):
     result = runner.invoke(app, ["--json", str(honest)])
     assert result.exit_code == 0
-    assert json.loads(result.stdout)["current_phase"] is None
+    data = json.loads(result.stdout)
+    assert data["current_phase"] == 2
+    assert data["contradicted"] == 0
 
 
 @needs_fixture
 def test_stdout_is_exactly_the_rendered_report(replayed, planted: Path):
     # The CLI adds nothing: what it prints is what the pipeline renders.
     inputs = load(planted)
-    claims = propose(render(take(planted)), inputs, client=FakeClient(recorded()))
+    claims = propose(render(take(planted)), inputs, client=FakeClient(recorded())).claims
     expected = render_text(build(verify(claims, inputs.state, planted), inputs))
     result = runner.invoke(app, [str(planted)])
     assert result.stdout.splitlines() == expected.splitlines()
@@ -159,7 +199,7 @@ def test_no_credentials_exits_2_before_anything_is_built(planted: Path):
 def test_a_provider_failure_exits_2(planted: Path, monkeypatch):
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     error = openai.APIConnectionError(request=request)
-    monkeypatch.setattr(samt.proposer, "make_client", lambda: FakeClient(error=error))
+    use_client(monkeypatch, FakeClient(error=error))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == 2
     assert "Could not reach OpenRouter" in result.stderr
@@ -177,6 +217,26 @@ def test_a_bug_exits_2_with_the_traceback_on_stderr(planted: Path, monkeypatch):
     assert "BUG-MARKER" in result.stderr
     assert "RuntimeError" in result.stderr
     assert result.stdout == ""
+
+
+def test_a_dropped_claim_is_a_warning_not_a_failure(planted: Path, monkeypatch):
+    payload = {"claims": [GOOD_CLAIM, LEAKING_CLAIM]}
+    use_client(monkeypatch, FakeClient(tool_call(payload)))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 0  # the surviving claim holds; a drop is not an outcome
+    assert result.stdout.startswith("Current phase")
+    assert "is VERIFIED" not in result.stdout
+    assert "samt: warning: dropped claim 2 of 2: reads like a verdict" in result.stderr
+    assert result.stderr.count("dropped claim") == 1
+
+
+def test_a_proposal_with_nothing_usable_exits_2(planted: Path, monkeypatch):
+    payload = {"claims": [LEAKING_CLAIM]}
+    use_client(monkeypatch, FakeClient(tool_call(payload)))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "could be used" in result.stderr
 
 
 def test_an_unknown_option_is_a_usage_error():
