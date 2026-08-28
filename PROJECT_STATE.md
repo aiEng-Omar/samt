@@ -1,27 +1,22 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 3, complete by the product's own standard (2026-08-28): `tests/golden/`
-holds the 5 sample projects, each with its own recorded proposer response,
-and `uv run pytest tests/golden` passes offline — 16 passed, 5 skipped (the
-opt-in recorders). The planted project comes out CONTRADICTED, exit 1. Whole
-suite: `uv run pytest` — 310 passed, 8 skipped (2 symlink tests this machine
-cannot run, 6 opt-in recorders). What the five pinned reports say: `fresh` —
-Verified 0, three guessed `contains` claims dropped, 1.2 `[unchecked]`;
-`complete` — "Goal reached", no `Next:` line; `midway` — current phase 2 of 3,
-the missing `export.py` UNVERIFIED not CONTRADICTED because no Done line
-claims it; `unverifiable` — 2.2 `[unverifiable in v1]`, `Next: nothing
-checkable in v1`, the README guess `'fetch'` pruned with a stderr warning
-while 1.2 still comes out `[met]` on `file_exists README.md` alone (the known
-v1 limit: present file, unchecked content — the other outcome, `[unchecked]`
-when the model offers only the guess, is what `tests/test_cli.py`'s honest
-fixture pins); `planted` — `CONTRADICTED 1`, the Done line quoted verbatim.
-Four live `uv run samt .` runs on this repo earlier the same day shaped the
-gates (verdict-leak quoting, pruning of guessed `contains`, `command_shaped`)
-— see their Done bullets; this repo's own goal states pytest results, so its
-report is honestly `Current phase: 1 of 3`, all `[unverifiable in v1]`. Known
-limit that remains: a statement can say more than its evidence checked — the
-verdict is about the evidence, the statement is the model's prose.
+Phase 4 -- `test_passes` evidence -- complete by the product's own standard
+(2026-08-28). Live smoke on this repo, `uv run samt . --run-tests`: `Goal
+reached: all 4 phases complete`, Verified 13, exit 0, 31 s wall time -- Samt
+ran its own four `uv run pytest ...` criteria, nested through the golden tests
+that themselves spawn `python -m unittest`. Without the flag the same repo
+reports `Current phase: 1 of 4` and `Not run (pass --run-tests): 1.1, 2.1,
+3.1, 4.1`; the model volunteered one command anyway (`pytest tests/...`,
+without the `uv run` the criterion says) and the proposer pruned it with a
+stderr warning. Whole suite: `uv run pytest` -- 404 passed, 10 skipped (2
+symlink tests this machine cannot run, 8 opt-in recorders). Golden: 7 projects,
+`tested` met and `planted_tests` CONTRADICTED with exit 1. Known limits that
+remain: a statement can say more than its evidence checked (the smoke's
+"Importing the verifier pulls in no SDK" is VERIFIED on file evidence; the
+criterion is met because a `test_passes` claim beside it ran); `-k "a or b"`
+cannot be a token (no spaces); a Done line naming no file ("tests pass")
+cannot be contradicted by a failing command.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (openai, pydantic, typer, pytest)
@@ -182,20 +177,65 @@ verdict is about the evidence, the statement is the model's prose.
   honest gaps are missing files, never missing symbols (a present file with
   the symbol absent is `[met]` on `file_exists` — see the ideas list).
 
+- `test_passes` evidence (Phase 2 of the roadmap, first item) -- `samt --run-tests [--timeout N]`
+  runs the commands FINAL_RESULT.md names and a command criterion is met only by a
+  command that exited 0. Five layers (CLAUDE.md, "Command execution"), each with its test:
+  - opt-in: `--run-tests` is read in `cli.py` alone and reaches the proposer, verifier
+    and report as plain arguments; `test_cli.py` proves no `Popen` without it.
+  - argv, no shell: `models.TestPassesEvidence.argv` is a tuple of `ARGV_TOKEN` tokens
+    (ASCII, no whitespace/quotes/metacharacters); a validator, so a shell-shaped
+    command cannot be constructed (`test_models.py`).
+  - allowlist: `models.RUNNERS` behind an optional literal `uv run`; `npx`, `npm run`,
+    `python -c`, `uv publish`, `uv run --with x pytest` all fail the schema.
+  - grounding: `proposer._quoted` -- the joined argv must occur in the criterion's
+    text bounded by whitespace; `pytest tests` is not `pytest tests/`. Off the flag,
+    every command is pruned regardless.
+  - confinement: `verifier.CommandRunner` -- `cwd` root, no `..` component, no
+    absolute part (also after `=`), `shutil.which` for `argv[0]` (Windows needs
+    `npm.CMD`), env minus `OPENROUTER_API_KEY` and `SAMT_*`, stdin closed, output
+    captured, tree kill on timeout (`taskkill /T` / `killpg`) -- plain
+    `subprocess.run(timeout=)` hangs on Windows until grandchildren exit, and every
+    runner spawns one; the test starts a 60 s grandchild and returns in ~2 s.
+- Verdict semantics for commands -- `EvidenceCheck.inconclusive`: no runner, binary
+  not on PATH, timeout, an exit code the runner does not use for "tests failed"
+  (`{1}`, cargo `{101}`), or an environment line (`No module named`, `not
+  recognized`, `command not found`, `Python was not found`) is UNVERIFIED and never
+  CONTRADICTED. A conclusive failure joins Done lines through the path-shaped tokens
+  of its argv (`tests/test_core.py`), never through bare words. Check details never
+  name the resolved binary (golden reports are pinned across `.venv/Scripts` and
+  `.venv/bin`). `Report.schema_version` is 2.
+- Report -- `[not run: pass --run-tests]` and `Not run (pass --run-tests): ...`
+  replace `[unverifiable in v1]`; `build(..., run_enabled)`; a command-shaped
+  criterion with only file claims VERIFIED is `[unchecked]`, not met. `command_shaped`
+  gained `python3 -m`; a test asserts every `RUNNERS` head is command-shaped.
+- `tests/golden/tested` and `tests/golden/planted_tests` -- flat-layout projects with a
+  real `tests/test_core.py` run by `python -m unittest`; recorded WITH `--run-tests`
+  (`RUN` in `test_golden.py`), `unverifiable` stays recorded without it.
+  `tests/golden/conftest.py` keeps pytest from collecting the sample suites.
+- `FINAL_RESULT.md` -- criteria are `uv run pytest ...` (bare `pytest` is not on PATH
+  under `uvx samt`), Phase 4 added; `test_loader.py` pins four phases.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
-`samt = samt.cli:main`. Tests at `tests/`, no `conftest.py` and none
-needed: the project is installed editable into `.venv`, so `import samt`
-resolves, and pytest puts `tests/` on `sys.path`, so `test_cli.py` imports the
-sample project and fake client from `test_proposer.py`. `tests/golden/` is the
+`samt = samt.cli:main`. Tests at `tests/`; the only `conftest.py` is
+`tests/golden/conftest.py`, one line of `collect_ignore` for the two sample
+projects that carry a real `tests/` directory. The project is installed
+editable into `.venv`, so `import samt` resolves, and pytest puts `tests/` on
+`sys.path`, so `test_cli.py` imports the sample project and fake client from
+`test_proposer.py`. `tests/golden/` is the
 one subdirectory, made a package by an empty `__init__.py` so pytest's prepend
 import mode still puts `tests/` (the first parent without an `__init__.py`)
 on `sys.path` for it — module `golden.test_golden` — and it imports the same
-helpers. Inside the sample project roots: no `test_*.py` or `conftest.py`
-(pytest would collect them), no directory named in `snapshot.SKIP_DIRS`, no
-empty directory (git would not keep it and a clone would snapshot
-differently), ASCII text only; fixtures and expected reports live outside the
-roots so the snapshot the model saw is only the project. No
+helpers. Inside the sample project roots: no `conftest.py`, and `test_*.py`
+only in `tested` and `planted_tests` (ignored by the golden conftest), no
+directory named in `snapshot.SKIP_DIRS` (`__pycache__` written by a nested
+`unittest` run is in the list and gitignored), no empty directory (git would
+not keep it and a clone would snapshot differently), ASCII text only; fixtures
+and expected reports live outside the roots so the snapshot the model saw is
+only the project. A recording is only valid for the mode it was made in: the
+prompt differs under `--run-tests`. Test-only switches (`SAMT_RECORD`,
+`SAMT_GOLDEN_UPDATE`) are scrubbed from every child Samt spawns, so the nested
+`uv run pytest tests/golden/` in the live smoke can neither record nor rewrite. No
 `[tool.pytest.ini_options]` section exists. Typer 0.27 vendors Click as
 `typer._click`; `typer.testing.CliRunner` exposes `stdout` and `stderr`
 separately, which the CLI tests rely on.
@@ -218,12 +258,13 @@ a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 a note written there is invisible to the join.
 
 ## Next step
-Core acceptance is the developer's call: read the five reports in
-`tests/golden/expected/` against their projects and confirm each verdict is
-the right one. After acceptance, Phase 2 in CLAUDE.md order: auto-update of
-PROJECT_STATE.md from the snapshot (the original pain), then `test_passes`
-evidence — which is also what would make command-shaped criteria like this
-repo's own checkable — then Git-aware accuracy and prompt caching.
+Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
+PROJECT_STATE.md from the snapshot (the original pain -- `Snapshot` is already
+structured data for it), then Git-aware accuracy, then prompt caching (`SYSTEM`
+and the tool definition are frozen and first; with `--run-tests` the frozen
+prefix is `SYSTEM + RUN_TESTS`). Before the PyPI release, run the suite on
+Linux: the two symlink tests and the POSIX branch of the tree kill
+(`start_new_session` + `killpg`) have never executed on this machine.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
