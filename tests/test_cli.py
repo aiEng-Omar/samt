@@ -1,0 +1,220 @@
+"""One command, three exit codes, and no network anywhere in these tests.
+
+The real `propose` runs end to end: only `proposer.make_client` is swapped for
+a factory returning the fake client from tests/test_proposer.py, loaded with
+the recorded response. `OPENROUTER_API_KEY` is removed for every test, so a
+missed seam fails on credentials rather than reaching OpenRouter.
+
+Two projects share the one fixture. The planted one (the sample project as
+recorded, with a lie in its Done section) must exit 1 and shout. The honest
+one — the same project with the lie made true — must exit 0. Anything that
+stops a report from being produced exits 2 and leaves stdout empty, so a
+`--json` consumer never parses half a document.
+"""
+
+import io
+import json
+import tomllib
+from pathlib import Path
+
+import httpx2
+import openai
+import pytest
+from typer.testing import CliRunner
+
+import samt
+import samt.cli
+import samt.proposer
+from samt.cli import _utf8, app, main
+from samt.loader import load
+from samt.models import Report
+from samt.proposer import KEY_ENV, propose
+from samt.report import build, render_text
+from samt.snapshot import render, take
+from samt.verifier import verify
+from test_proposer import PLANTED, FakeClient, needs_fixture, recorded, sample_project, write
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    """No test here may hold credentials: a missed seam fails, it does not dial out."""
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+@pytest.fixture
+def replayed(monkeypatch):
+    """The real `propose`, with the SDK client replaced by the recorded response."""
+    monkeypatch.setattr(samt.proposer, "make_client", lambda: FakeClient(recorded()))
+
+
+@pytest.fixture
+def planted(tmp_path: Path) -> Path:
+    """The sample project as recorded: one Done line names a file that is not there."""
+    root, _, _ = sample_project(tmp_path)
+    return root
+
+
+@pytest.fixture
+def honest(tmp_path: Path) -> Path:
+    """The same project with the lie made true, so every recorded claim holds."""
+    root, _, _ = sample_project(tmp_path)
+    write(root, PLANTED, "def render(report):\n    return ''\n")
+    write(root, "README.md", "# app\n\nRun `app report` to print the report.\n")
+    return root
+
+
+# --- exit codes and output --------------------------------------------------------
+
+
+@needs_fixture
+def test_a_planted_lie_exits_1_and_is_the_first_thing_printed(replayed, planted: Path):
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 1
+    assert "!!! CONTRADICTED" in result.stdout
+    assert result.stdout.index("!!! CONTRADICTED") < result.stdout.index("Phase 1")
+    done_line = load(planted).state.done[1]
+    assert f"> {done_line}" in result.stdout
+    assert result.stderr == ""
+
+
+@needs_fixture
+def test_an_honest_project_exits_0(replayed, honest: Path):
+    result = runner.invoke(app, [str(honest)])
+    assert result.exit_code == 0
+    assert result.stdout.startswith("Goal reached: all 2 phases complete")
+    assert "CONTRADICTED" not in result.stdout
+    assert result.stderr == ""
+
+
+@needs_fixture
+def test_json_output_is_the_report_document(replayed, planted: Path):
+    result = runner.invoke(app, [str(planted), "--json"])
+    assert result.exit_code == 1
+    data = json.loads(result.stdout)
+    assert data["schema_version"] == 1
+    assert data["contradicted"] == 1
+    assert data["contradictions"][0]["contradicted_item"] == load(planted).state.done[1]
+    Report.model_validate(data)
+
+
+@needs_fixture
+def test_json_on_an_honest_project(replayed, honest: Path):
+    result = runner.invoke(app, ["--json", str(honest)])
+    assert result.exit_code == 0
+    assert json.loads(result.stdout)["current_phase"] is None
+
+
+@needs_fixture
+def test_stdout_is_exactly_the_rendered_report(replayed, planted: Path):
+    # The CLI adds nothing: what it prints is what the pipeline renders.
+    inputs = load(planted)
+    claims = propose(render(take(planted)), inputs, client=FakeClient(recorded()))
+    expected = render_text(build(verify(claims, inputs.state, planted), inputs))
+    result = runner.invoke(app, [str(planted)])
+    assert result.stdout.splitlines() == expected.splitlines()
+
+
+@needs_fixture
+def test_root_defaults_to_the_current_directory(replayed, planted: Path, monkeypatch):
+    monkeypatch.chdir(planted)
+    result = runner.invoke(app, [])
+    assert result.exit_code == 1
+    assert "!!! CONTRADICTED" in result.stdout
+
+
+# --- no report: exit 2, nothing on stdout -----------------------------------------
+
+
+def test_a_missing_goal_file_exits_2_with_nothing_on_stdout(replayed, tmp_path: Path):
+    result = runner.invoke(app, [str(tmp_path)])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr.startswith("samt: ")
+    assert "FINAL_RESULT.md" in result.stderr
+
+
+def test_json_never_gets_half_a_document(replayed, tmp_path: Path):
+    result = runner.invoke(app, [str(tmp_path), "--json"])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+
+
+def test_a_nonexistent_root_exits_2(replayed, tmp_path: Path):
+    result = runner.invoke(app, [str(tmp_path / "nope")])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "samt: " in result.stderr
+
+
+def test_no_credentials_exits_2_before_anything_is_built(planted: Path):
+    # No fake here: the real make_client runs, finds no key, and refuses.
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 2
+    assert KEY_ENV in result.stderr
+    assert result.stdout == ""
+
+
+def test_a_provider_failure_exits_2(planted: Path, monkeypatch):
+    request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    error = openai.APIConnectionError(request=request)
+    monkeypatch.setattr(samt.proposer, "make_client", lambda: FakeClient(error=error))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 2
+    assert "Could not reach OpenRouter" in result.stderr
+    assert result.stdout == ""
+
+
+def test_a_bug_exits_2_with_the_traceback_on_stderr(planted: Path, monkeypatch):
+    def boom(root):
+        raise RuntimeError("BUG-MARKER")
+
+    monkeypatch.setattr(samt.cli, "load", boom)
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 2
+    assert "internal error" in result.stderr
+    assert "BUG-MARKER" in result.stderr
+    assert "RuntimeError" in result.stderr
+    assert result.stdout == ""
+
+
+def test_an_unknown_option_is_a_usage_error():
+    result = runner.invoke(app, ["--bogus"])
+    assert result.exit_code == 2
+
+
+# --- plumbing ---------------------------------------------------------------------
+
+
+def test_help_names_the_flag_and_the_exit_codes():
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "--json" in result.stdout
+    assert "Exit codes" in result.stdout
+    assert "install-completion" not in result.stdout
+
+
+def test_utf8_reconfigures_a_legacy_codepage_stream():
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252")
+    _utf8(stream)
+    assert stream.encoding == "utf-8"
+    stream.write("السَّمْت")  # not encodable in cp1252
+    stream.flush()
+    assert buffer.getvalue().decode("utf-8") == "السَّمْت"
+
+
+def test_utf8_leaves_a_stream_without_reconfigure_alone():
+    stream = io.StringIO()
+    _utf8(stream)
+    stream.write("still works")
+    assert stream.getvalue() == "still works"
+
+
+def test_the_console_script_points_at_the_cli():
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    scripts = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["scripts"]
+    assert scripts["samt"] == "samt.cli:main"
+    assert callable(main)
+    assert not hasattr(samt, "main")  # the greeting stub is gone

@@ -1,0 +1,110 @@
+"""The one command: point Samt at a project, get the report.
+
+`samt [ROOT] [--json]` runs the pipeline in order — load the two input files,
+snapshot the disk, ask the model for claims, verify them, fold the verdicts
+into a report, print it — and exits with a code a hook can act on:
+
+    0  a report was produced and nothing was CONTRADICTED
+    1  a report was produced and at least one claim was CONTRADICTED
+    2  no report could be produced: a missing input file, an unwalkable root,
+       no credentials, a provider failure, or a bug in Samt itself
+
+Stdout carries the report and nothing else, so a `--json` consumer either gets
+a whole document or nothing. Every message goes to stderr, prefixed `samt:`.
+
+This is the one module allowed to see every stage. The stages keep their own
+boundaries — the verifier still cannot reach the model, the proposer still
+cannot reach the disk — and this file adds no logic of its own: it orders the
+calls and translates outcomes into exit codes.
+"""
+
+import sys
+import traceback
+from pathlib import Path
+from typing import Annotated, TextIO
+
+import typer
+
+from samt.loader import LoaderError, load
+from samt.proposer import ProposerError, propose
+from samt.report import build, render_json, render_text
+from samt.snapshot import SnapshotError, render, take
+from samt.verifier import verify
+
+EXIT_OK = 0
+EXIT_CONTRADICTED = 1
+EXIT_NO_REPORT = 2
+
+# `add_completion=False`: one command, two inputs, nothing else — no
+# `--install-completion` options. `pretty_exceptions_show_locals=False`: Typer
+# would otherwise print local variables on a crash, and the proposer's locals
+# include the SDK client that holds the API key.
+app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@app.command()
+def run(
+    root: Annotated[
+        Path,
+        typer.Argument(
+            help="Project directory holding FINAL_RESULT.md and PROJECT_STATE.md.",
+            show_default="current directory",
+        ),
+    ] = Path("."),
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the report as JSON instead of text."),
+    ] = False,
+) -> None:
+    """Where is this project relative to its goal, and what is the next step?
+
+    Reads FINAL_RESULT.md (the phased goal) and PROJECT_STATE.md (the claimed
+    state) from ROOT, checks the project's files against them, and prints a
+    report. Every verdict comes from the files on disk, never from the model.
+
+    Exit codes: 0 no contradiction. 1 at least one claim CONTRADICTED by the
+    disk. 2 no report could be produced.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    try:
+        # Cheapest failure first: a missing input file is found in milliseconds,
+        # before any walk of the disk and before anything reaches the network.
+        inputs = load(root)
+        snapshot_text = render(take(root))
+        claims = propose(snapshot_text, inputs)
+        results = verify(claims, inputs.state, root)
+        report = build(results, inputs)
+    except (LoaderError, SnapshotError, ProposerError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        # A bug, not an outcome. Still exit 2 — a hook must never mistake a
+        # crash for a contradiction — and hide nothing: the traceback follows.
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+
+    print(render_json(report) if json_output else render_text(report), end="")
+    raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
+
+
+def _utf8(stream: TextIO) -> None:
+    """Make `stream` UTF-8 where it can be reconfigured; leave anything else alone.
+
+    Windows consoles default to a legacy codepage that cannot encode the em
+    dashes people put in phase titles, and the report passes user text through
+    untouched. Elsewhere this is a no-op in effect.
+    """
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(encoding="utf-8")
+    except (ValueError, OSError):
+        pass  # a closed or exotic stream is not worth failing the run over
+
+
+def main() -> None:
+    """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
+    app()

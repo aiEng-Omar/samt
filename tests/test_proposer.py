@@ -377,12 +377,12 @@ def test_recorded_claims_flow_through_the_verifier(project):
         for result in results
         if any(evidence.path == PLANTED for evidence in result.claim.evidence)
     ]
-    # Pinned after recording: if the model claimed the planted path, the
-    # verifier must call the lie by its name.
-    if planted:
-        assert all(result.verdict is Verdict.CONTRADICTED for result in planted)
-    else:
-        assert Verdict.UNVERIFIED in verdicts
+    # Pinned after recording: the model did claim the planted path, and the
+    # verifier must call the lie by its name — the Done line, verbatim.
+    assert planted, f"the recorded proposal no longer claims {PLANTED}; re-record it"
+    for result in planted:
+        assert result.verdict is Verdict.CONTRADICTED
+        assert result.contradicted_item == inputs.state.done[1]
 
 
 # --- rejected on receipt ------------------------------------------------------

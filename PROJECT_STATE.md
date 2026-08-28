@@ -1,15 +1,16 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 3 — the rest of the pipeline. Three of its pieces, `snapshot.py`,
-`proposer.py` and `report.py`, are in: `uv run pytest` — 230 passed, 3 skipped.
+Phase 3 — every module is in: `snapshot.py`, `proposer.py`, `report.py` and
+`cli.py`, wired behind one command. `uv run pytest` — 247 passed, 3 skipped.
 The skips: 2 symlink tests (this machine cannot create symlinks) and the fixture
 recorder in `tests/test_proposer.py` (opt-in:
 `SAMT_RECORD=1 uv run pytest tests/test_proposer.py -k record -s`, one live
 call through OpenRouter). `tests/fixtures/proposer_response.json` is recorded,
-so the replay tests run. Phase 3's own acceptance criterion is
-`pytest tests/golden/`, which does not exist yet, so Phase 3 is UNVERIFIED by
-the product's own standard until `cli.py` and the golden projects land.
+so the replay tests run, including the CLI's. Phase 3's own acceptance
+criterion is `pytest tests/golden/`, which does not exist yet, so Phase 3 is
+UNVERIFIED by the product's own standard until the 5 golden projects land.
+`uv run samt` has not yet been run live against this repo.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (openai, pydantic, typer, pytest)
@@ -87,26 +88,47 @@ the product's own standard until `cli.py` and the golden projects land.
   output when there was none. A claim outside the goal raises `ValueError`.
   Imports only `json`, `re` and `samt.models`; a test asserts neither the SDK
   nor any other pipeline stage is reachable from it.
-- `tests/test_models.py`, `tests/test_loader.py`, `tests/test_verifier.py`,
-  `tests/test_snapshot.py`, `tests/test_proposer.py`, `tests/test_report.py` —
-  20 + 29 + 32 + 55 + 56 + 41 tests. Evidence: `uv run pytest` — 230 passed,
-  3 skipped, offline.
-Still missing from Core: cli.py, tests/golden/.
+- `src/samt/cli.py` — `samt [ROOT] [--json]`, one Typer command, no
+  subcommands, no completion options. Runs `load` → `snapshot.take`/`render`
+  → `propose` → `verify` → `report.build` → `render_text`/`render_json`.
+  Exit codes: 0 no contradiction, 1 at least one CONTRADICTED, 2 no report
+  (`LoaderError` / `SnapshotError` / `ProposerError`, and any other exception —
+  a crash exits 2 with its traceback on stderr, so a hook never mistakes a bug
+  for a lie). Stdout carries the report only; every message goes to stderr
+  prefixed `samt:`. `_utf8()` reconfigures stdout and stderr to UTF-8 where
+  the stream allows it. `pretty_exceptions_show_locals=False`, because
+  Typer's default would print the proposer's locals, SDK client included.
+- `src/samt/__init__.py`, `pyproject.toml` — the greeting stub is gone; the
+  console script is `samt = "samt.cli:main"`.
+- `tests/test_proposer.py` — `test_recorded_claims_flow_through_the_verifier`
+  now asserts the planted `src/app/report.py` claim is CONTRADICTED and names
+  the Done line verbatim; the pre-recording `if planted:` escape hatch is gone.
+- `tests/test_cli.py` — 17 tests through `typer.testing.CliRunner`. The real
+  `propose` runs; only `proposer.make_client` is swapped for the fake client
+  loaded with the recorded fixture, and `OPENROUTER_API_KEY` is removed for
+  every test. Two projects share the fixture: the planted one exits 1, the
+  same project with the lie made true exits 0.
+- `tests/` — 250 tests across `test_models`, `test_loader`, `test_verifier`,
+  `test_snapshot`, `test_proposer` (54), `test_report` (41), `test_cli` (17).
+  Evidence: `uv run pytest` — 247 passed, 3 skipped, offline.
+Still missing from Core: tests/golden/.
 
 ## Structure notes
-src-layout: package at `src/samt/` (`__init__.py`, `models.py`, `loader.py`), built
-by `uv_build`, entry point `samt = samt:main` — still points at the `__init__.py`
-stub, will need to move to `samt.cli:main` in Phase 3. Tests at `tests/`, flat, no
-`conftest.py` and none needed: the project is installed editable into `.venv`, so
-`import samt` resolves. No `[tool.pytest.ini_options]` section exists.
+src-layout: package at `src/samt/`, built by `uv_build`, entry point
+`samt = samt.cli:main`. Tests at `tests/`, flat, no `conftest.py` and none
+needed: the project is installed editable into `.venv`, so `import samt`
+resolves, and pytest puts `tests/` on `sys.path`, so `test_cli.py` imports the
+sample project and fake client from `test_proposer.py`. No
+`[tool.pytest.ini_options]` section exists. Typer 0.27 vendors Click as
+`typer._click`; `typer.testing.CliRunner` exposes `stdout` and `stderr`
+separately, which the CLI tests rely on.
 `test_loader.py` uses this repo's own FINAL_RESULT.md as its fixture, so editing
 that file's phases will fail the suite — that is intended.
-Input files are read as `utf-8-sig`. `report.py`'s own vocabulary is ASCII, but
-user text (this repo's own phase titles carry em dashes) passes through
-untouched, and the Windows console codepage mangles it on stdout — `cli.py`
-should reconfigure stdout to UTF-8 (`--json` is already ASCII-escaped).
-`report.build` raises `ValueError` for a claim outside the goal; `cli.py` can
-treat that as an internal error, since `parse_proposal` already rejects them.
+Input files are read as `utf-8-sig`. `report.py`'s own vocabulary is ASCII;
+user text passes through untouched, and `cli.py` reconfigures stdout and
+stderr to UTF-8 so the Windows console codepage cannot mangle it (`--json` is
+ASCII-escaped regardless). `report.build` raises `ValueError` for a claim
+outside the goal; `cli.py`'s catch-all turns that into exit 2 with a traceback.
 `snapshot.py` emits forward-slash paths on every platform, matching how the
 verifier normalises before comparing, so snapshot paths and evidence paths are
 the same strings on Windows. Its caps live in `Limits`, not in constants, so a
@@ -117,17 +139,13 @@ a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 the "Still missing from Core:" line above is safely invisible to the join.
 
 ## Next step
-`cli.py`: one Typer command — `load` → `snapshot.take`/`render` → `propose` →
-`verify` → `report.build`, then `render_text` or `render_json` behind `--json`;
-the entry point in `pyproject.toml` moves from the `__init__.py` stub to
-`samt.cli:main`. Proposed exit codes: 0 = report produced with no CONTRADICTED
-(UNVERIFIED is normal mid-project), 1 = at least one CONTRADICTED, 2 = no
-report (`LoaderError` / `SnapshotError` / `ProposerError` / bad arguments).
-Then `tests/golden/` with 5 sample projects including the planted false claim
-— `tests/test_proposer.py::sample_project` is the first of them in miniature.
-Still open from before: pin the CONTRADICTED assertion in
-`test_recorded_claims_flow_through_the_verifier` to what the recorded fixture
-actually claims about the planted `src/app/report.py`, if not already done.
+`tests/golden/`: 5 small sample projects with known expected reports, at least
+one with a deliberately planted false claim that must come out CONTRADICTED —
+the acceptance test of the whole product. Each needs its own recorded
+proposer response (one live call per project, replayed offline the way
+`tests/test_proposer.py` does it), and `tests/test_proposer.py::sample_project`
+is the first of the five in miniature. When `pytest tests/golden/` passes
+offline on all five, Core is done by its own standard.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
