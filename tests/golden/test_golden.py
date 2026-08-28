@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from openai.types.chat import ChatCompletion
 from test_cli import use_client
-from test_proposer import FakeClient
+from test_proposer import FakeClient, describe
 from typer.testing import CliRunner
 
 from samt.cli import app
@@ -214,7 +214,7 @@ def test_record_fixture(name: str):
 
     proposed = propose(text, inputs, client=FakeClient(completion))
     for result in verify(proposed.claims, inputs.state, root):
-        paths = ", ".join(e.path for e in result.claim.evidence)
+        paths = ", ".join(describe(e) for e in result.claim.evidence)
         where = f"{result.claim.phase}.{result.claim.criterion}"
         print(f"  {result.verdict.value:12} {where}  {paths}")
     for pruned in proposed.pruned:

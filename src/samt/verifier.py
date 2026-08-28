@@ -1,21 +1,31 @@
 """The heart: evidence is checked against disk, and verdicts are issued here.
 
 No LLM in this module's import graph — not the SDK, not `proposer.py`. A test
-asserts it. Everything below is a file read and a string comparison; the model's
-only contribution reached this module as data (a `Claim`) and is never consulted
-about the outcome.
+asserts it. Everything below is a file read, a string comparison, or — only
+when the caller hands in a `CommandRunner` — one allowlisted command run under
+a timeout. The model's only contribution reached this module as data (a
+`Claim`) and is never consulted about the outcome.
 
-Two rules decide a verdict:
+Three rules decide a verdict:
 
 **Conjunction.** Every piece of evidence must pass for VERIFIED. A claim is only
 as strong as its weakest evidence, so one failed check sinks the claim.
 
-**Contradiction.** A failed claim is CONTRADICTED — rather than UNVERIFIED — when
-PROJECT_STATE.md already listed that work as done. The join between a claim and a
-"Done" line is made here, in code, off the evidence path: path-shaped tokens are
-pulled out of the done line and compared component-wise against the paths the
-claim's evidence names. `models.py` written in prose matches evidence about
-`src/samt/models.py`; it never matches `tests/test_models.py`.
+**Inconclusive is not false.** A check that could not be made at all — a
+command with no runner, a binary not on PATH, a timeout, an environment failure
+like `No module named pytest` — fails the claim to UNVERIFIED and stops there:
+it never reaches the join below. Not knowing is not proof of a lie.
+
+**Contradiction.** A conclusively failed claim is CONTRADICTED — rather than
+UNVERIFIED — when PROJECT_STATE.md already listed that work as done. The join
+between a claim and a "Done" line is made here, in code, off the evidence path:
+path-shaped tokens are pulled out of the done line and compared component-wise
+against the paths the claim's evidence names. `models.py` written in prose
+matches evidence about `src/samt/models.py`; it never matches
+`tests/test_models.py`. For `test_passes` the paths are the path-shaped tokens
+of its argv, so a Done line naming `tests/test_core.py` is contradicted by
+`python -m unittest tests/test_core.py` failing — and "tests pass", naming no
+file, is not.
 
 That join is deliberately narrow. A done line naming no file at all ("tests pass
 offline") cannot be contradicted, and its failing claim stays UNVERIFIED. The
@@ -24,9 +34,32 @@ done line is a threshold nobody can defend, and letting the proposer tag its own
 claims would hand the model a switch that silently disarms CONTRADICTED — the one
 verdict the product exists for. Under-reporting is the safe direction; a false
 CONTRADICTED accuses the user of lying about their own project.
+
+Running a command
+-----------------
+`test_passes` is the only evidence that executes anything, and only through a
+`CommandRunner` — which only `--run-tests` constructs. The command was already
+shaped by `models.py` (argv tuple, ASCII tokens, allowlisted runner, no `..`, no
+absolute path); this module re-checks every one of those before running, then
+adds what needs a root: every path-shaped part of every token must resolve
+inside the project, `cwd` is the project root, `argv[0]` is resolved with
+`shutil.which`, the child's environment loses `OPENROUTER_API_KEY` and every
+`SAMT_*` variable, stdin is closed, output is captured (never streamed — stdout
+carries the report and nothing else), and on timeout the whole process tree is
+killed before the pipes are drained. That last point is not optional: on
+Windows `communicate()` blocks until every holder of the pipe exits, and every
+allowlisted runner spawns a grandchild.
+
+Running the tests is running the project's code. Nothing here pretends
+otherwise — see CLAUDE.md, "Command execution".
 """
 
+import os
 import re
+import shutil
+import signal
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from samt.models import (
@@ -37,26 +70,47 @@ from samt.models import (
     EvidenceCheck,
     FileExistsEvidence,
     ProjectState,
+    TestPassesEvidence,
     Verdict,
+    runner_of,
+    token_problem,
 )
+
+COMMAND_TIMEOUT = 120.0
+"""Seconds one command may take. The CLI's `--timeout` overrides it."""
 
 
 def verify(
-    claims: list[Claim], state: ProjectState, root: Path = Path(".")
+    claims: list[Claim],
+    state: ProjectState,
+    root: Path = Path("."),
+    runner: "CommandRunner | None" = None,
 ) -> list[ClaimResult]:
-    """Verify every claim against the files under `root`, in the order given."""
-    return [verify_claim(claim, state, root) for claim in claims]
+    """Verify every claim against the files under `root`, in the order given.
+
+    `runner` is the only way a command gets run. Left as None, `test_passes`
+    evidence is an inconclusive check — reported, never executed.
+    """
+    return [verify_claim(claim, state, root, runner) for claim in claims]
 
 
 def verify_claim(
-    claim: Claim, state: ProjectState, root: Path = Path(".")
+    claim: Claim,
+    state: ProjectState,
+    root: Path = Path("."),
+    runner: "CommandRunner | None" = None,
 ) -> ClaimResult:
     """Check one claim's evidence and issue its verdict."""
     root = Path(root)
-    checks = [_check(evidence, root) for evidence in claim.evidence]
+    checks = [_check(evidence, root, runner) for evidence in claim.evidence]
 
     if all(check.ok for check in checks):
         return ClaimResult(claim=claim, verdict=Verdict.VERIFIED, checks=checks)
+
+    if any(check.inconclusive for check in checks):
+        # Something could not be checked. Whatever a Done line says, this claim
+        # is not known to be false — so it is not allowed to accuse.
+        return ClaimResult(claim=claim, verdict=Verdict.UNVERIFIED, checks=checks)
 
     # The claim failed. Did PROJECT_STATE.md already call this work done?
     contradicted = _contradicted_item(claim, state)
@@ -73,12 +127,16 @@ def verify_claim(
 # --- checking one piece of evidence -------------------------------------------
 
 
-def _check(evidence: Evidence, root: Path) -> EvidenceCheck:
+def _check(evidence: Evidence, root: Path, runner: "CommandRunner | None") -> EvidenceCheck:
     """Run one evidence type against disk. Never raises — a problem is a failure.
 
-    Evidence paths are written by an LLM, so this is also the trust boundary: a
-    path that escapes the project root is a failed check, not a file read.
+    Evidence is written by an LLM, so this is also the trust boundary: a path
+    that escapes the project root is a failed check, not a file read, and a
+    command is re-validated here before anything is spawned.
     """
+    if isinstance(evidence, TestPassesEvidence):
+        return _check_command(evidence, root, runner)
+
     resolved = _resolve(evidence.path, root)
     if resolved is None:
         return EvidenceCheck(
@@ -150,6 +208,214 @@ def _read(path: Path) -> str | None:
         return None
 
 
+# --- test_passes ---------------------------------------------------------------
+
+
+def _check_command(
+    evidence: TestPassesEvidence, root: Path, runner: "CommandRunner | None"
+) -> EvidenceCheck:
+    """Run the command — or say precisely why it was not run."""
+    command = " ".join(evidence.argv)
+
+    def inconclusive(why: str) -> EvidenceCheck:
+        return EvidenceCheck(
+            evidence=evidence, ok=False, inconclusive=True, detail=f"`{command}` not run: {why}"
+        )
+
+    if runner is None:
+        return inconclusive("pass --run-tests to run commands")
+
+    # Defence in depth: the schema already refused these, and a model built with
+    # `model_construct` skips the schema. The same rules, the same constant.
+    for token in evidence.argv:
+        problem = token_problem(token)
+        if problem is not None:
+            return inconclusive(f"token {token!r} {problem}")
+    if runner_of(evidence.argv) is None:
+        return inconclusive("not an allowed test runner")
+    for token in evidence.argv[1:]:
+        for part in token.split("=", 1):
+            if ("/" in part or "\\" in part) and _resolve(part, root) is None:
+                return inconclusive(f"{part} is outside the project root")
+
+    run = runner.run(evidence.argv)
+    if run.problem is not None:
+        return inconclusive(run.problem)
+    if run.exit_code == 0:
+        return EvidenceCheck(evidence=evidence, ok=True, detail=f"`{command}` exited 0")
+
+    detail = f"`{command}` exited {run.exit_code}, expected 0"
+    environment = _environment_failure(run)
+    if environment is not None or run.exit_code not in _tests_failed_codes(evidence.argv):
+        # The runner did not report "tests failed": a usage error, no tests
+        # collected, a missing interpreter, a missing module. Not a verdict.
+        # The detail quotes the line that says so, not the runner's tally.
+        why = environment or run.last_line
+        return EvidenceCheck(
+            evidence=evidence,
+            ok=False,
+            inconclusive=True,
+            detail=detail + (f" -- {why}" if why else ""),
+        )
+    if run.last_line:
+        detail += f" -- {run.last_line}"
+    return EvidenceCheck(evidence=evidence, ok=False, detail=detail)
+
+
+# The exit code each runner documents for "tests ran and some failed". Anything
+# else — pytest's 2 (interrupted), 3 (internal error), 4 (usage), 5 (no tests);
+# Windows' 9009 (not recognised); POSIX 126/127; the Windows Store `python3`
+# stub's 49 — is an environment saying something else, and stays inconclusive.
+_TESTS_FAILED = {"cargo": frozenset({101})}
+_TESTS_FAILED_DEFAULT = frozenset({1})
+
+
+def _tests_failed_codes(argv: tuple[str, ...]) -> frozenset[int]:
+    runner = runner_of(argv)
+    return _TESTS_FAILED.get(runner[0] if runner else "", _TESTS_FAILED_DEFAULT)
+
+
+# Output that means the environment, not the tests, failed — with the same exit
+# code a failing suite uses. `python -m pytest` in an interpreter without pytest
+# is exit 1 and "No module named pytest". A closed list, like the runner
+# allowlist: extended when a real case escapes it, never a grammar.
+_ENVIRONMENT_FAILURE = (
+    "No module named",
+    "not recognized as an internal or external command",
+    "command not found",
+    "Python was not found",
+)
+
+
+def _environment_failure(run: "Run") -> str | None:
+    """The first output line naming an environment failure, trimmed, or None."""
+    for line in run.output.splitlines():
+        if any(phrase in line for phrase in _ENVIRONMENT_FAILURE):
+            return line.strip()[:120]
+    return None
+
+
+@dataclass(frozen=True)
+class Run:
+    """What happened when a command was run — or why it was not.
+
+    `problem` set means nothing conclusive happened: the binary was not on
+    PATH, the process could not start, or it was killed at the timeout.
+    """
+
+    argv: tuple[str, ...]
+    exit_code: int | None = None
+    output: str = ""
+    problem: str | None = None
+
+    @property
+    def last_line(self) -> str:
+        """The last non-empty output line, for a detail a person can read."""
+        for line in reversed(self.output.splitlines()):
+            if line.strip():
+                return line.strip()[:120]
+        return ""
+
+
+# The child must not see Samt's credential — or Samt's own switches: a nested
+# run under `SAMT_GOLDEN_UPDATE=1` would rewrite this repo's expected files.
+# `OPENROUTER_API_KEY` is spelled out because this module cannot import the
+# proposer's constant; a test asserts the two agree.
+_SCRUBBED_KEY = "OPENROUTER_API_KEY"
+_SCRUBBED_PREFIX = "SAMT_"
+
+_OUTPUT_KEEP = 64 * 1024
+"""Bytes of output kept per run: enough for a traceback, not a log flood."""
+
+
+class CommandRunner:
+    """Runs allowlisted commands inside `root`, each distinct argv once.
+
+    The only object in Samt that spawns a process. `verify` gets one from the
+    CLI when `--run-tests` is given, and from nowhere else.
+    """
+
+    def __init__(self, root: Path, timeout: float = COMMAND_TIMEOUT) -> None:
+        self.root = Path(root).resolve()
+        self.timeout = timeout
+        self._runs: dict[tuple[str, ...], Run] = {}
+
+    def run(self, argv: tuple[str, ...]) -> Run:
+        """Run `argv` once; a second claim naming the same command reuses it."""
+        if argv not in self._runs:
+            self._runs[argv] = run_command(argv, self.root, self.timeout)
+        return self._runs[argv]
+
+
+def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
+    """Spawn `argv` in `root` — no shell — and wait at most `timeout` seconds."""
+    binary = shutil.which(argv[0])
+    if binary is None:
+        return Run(argv=argv, problem=f"{argv[0]} is not on PATH")
+
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name != _SCRUBBED_KEY and not name.startswith(_SCRUBBED_PREFIX)
+    }
+    options: dict = {
+        "cwd": root,
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+    }
+    if os.name != "nt":
+        options["start_new_session"] = True  # so the whole tree can be signalled
+
+    try:
+        # `binary`, not `argv[0]`: Windows' CreateProcess only finds `.exe`, and
+        # `npm` is `npm.cmd`. The token class in models.py is what makes handing
+        # a `.cmd` to cmd.exe safe.
+        process = subprocess.Popen([binary, *argv[1:]], **options)
+    except OSError as exc:
+        return Run(argv=argv, problem=f"could not start {argv[0]}: {exc.strerror or exc}")
+
+    try:
+        raw, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        raw, _ = process.communicate()
+        return Run(
+            argv=argv,
+            output=_decode(raw),
+            problem=f"timed out after {timeout:g}s and was killed",
+        )
+    except BaseException:
+        _kill_tree(process)  # Ctrl-C must not leave the tests running
+        raise
+    return Run(argv=argv, exit_code=process.returncode, output=_decode(raw))
+
+
+def _decode(raw: bytes | None) -> str:
+    # Windows children write the OEM codepage as often as UTF-8; a report must
+    # not fail over a stray byte in a traceback.
+    return (raw or b"")[-_OUTPUT_KEEP:].decode("utf-8", errors="replace")
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    """Kill the process and everything it started."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.kill()  # harmless if the tree kill already got it
+
+
 # --- the CONTRADICTED join ----------------------------------------------------
 
 # A path-shaped token: something with a directory separator, or a bare filename
@@ -160,12 +426,26 @@ _PATH_TOKEN = re.compile(r"[\w][\w.\-/\\]*")
 
 def _contradicted_item(claim: Claim, state: ProjectState) -> str | None:
     """The first "Done" line naming a path this claim's evidence names, if any."""
-    claim_paths = [PurePosixPath(e.path.replace("\\", "/")) for e in claim.evidence]
+    claim_paths = _evidence_paths(claim)
     for item in state.done:
         for token in _path_tokens(item):
             if any(_same_tail(token, path) for path in claim_paths):
                 return item
     return None
+
+
+def _evidence_paths(claim: Claim) -> list[PurePosixPath]:
+    """Every path a claim's evidence names: `path` fields as they are, and the
+    path-shaped tokens of a command's argv (`tests/test_core.py` out of
+    `python -m unittest tests/test_core.py`; nothing out of `pytest -q`)."""
+    paths: list[PurePosixPath] = []
+    for evidence in claim.evidence:
+        if isinstance(evidence, TestPassesEvidence):
+            for token in evidence.argv[1:]:
+                paths.extend(_path_tokens(token))
+        else:
+            paths.append(PurePosixPath(evidence.path.replace("\\", "/")))
+    return paths
 
 
 def _path_tokens(text: str) -> list[PurePosixPath]:

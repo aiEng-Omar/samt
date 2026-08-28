@@ -9,14 +9,17 @@ join — a done line that names the failing path *does* contradict, and one that
 merely looks similar does *not*.
 """
 
+import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from samt.models import Claim, ClaimResult, ProjectState, Verdict
-from samt.verifier import verify, verify_claim
+from samt.models import Claim, ClaimResult, ProjectState, TestPassesEvidence, Verdict
+from samt.verifier import CommandRunner, verify, verify_claim
 
 
 def make_state(done: list[str]) -> ProjectState:
@@ -329,6 +332,262 @@ def test_a_non_contradicted_result_may_not_name_one():
             ],
             contradicted_item="`a.py` — done",
         )
+
+
+
+# --- test_passes ---------------------------------------------------------------
+#
+# Real processes, on purpose: the venv's `python` is on PATH under `uv run
+# pytest`, and `unittest` is stdlib, so nothing here needs a dependency the
+# child might lack. Every command is a `python -m unittest` on a file written
+# into the tmp project.
+
+PASSING = """\
+import unittest
+
+class Core(unittest.TestCase):
+    def test_add(self):
+        self.assertEqual(1 + 1, 2)
+    def test_sub(self):
+        self.assertEqual(2 - 1, 1)
+"""
+
+FAILING = """\
+import unittest
+
+class Core(unittest.TestCase):
+    def test_add(self):
+        self.assertEqual(1 + 1, 2)
+    def test_planted(self):
+        self.assertEqual(1 + 1, 3)
+"""
+
+
+def command(*argv: str, phase: int = 1, criterion: int = 1) -> Claim:
+    return Claim(
+        statement=f"{' '.join(argv)} passes",
+        evidence=[{"type": "test_passes", "argv": list(argv)}],
+        phase=phase,
+        criterion=criterion,
+    )
+
+
+UNITTEST = ("python", "-m", "unittest", "tests/test_core.py")
+
+
+def write_tests(root: Path, body: str) -> None:
+    (root / "tests").mkdir(exist_ok=True)
+    (root / "tests" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "tests" / "test_core.py").write_text(body, encoding="utf-8")
+
+
+@pytest.fixture
+def no_spawn(monkeypatch):
+    """Fail loudly if anything reaches `subprocess.Popen`."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError(f"a process was spawned: {args[0] if args else kwargs}")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+
+
+def test_without_a_runner_a_command_is_inconclusive_and_nothing_spawns(
+    tmp_path: Path, no_spawn
+):
+    write_tests(tmp_path, FAILING)
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path)
+    assert result.verdict is Verdict.UNVERIFIED
+    (check,) = result.checks
+    assert check.inconclusive and not check.ok
+    assert "not run" in check.detail and "--run-tests" in check.detail
+
+
+def test_without_a_runner_a_done_line_is_never_contradicted(tmp_path: Path, no_spawn):
+    # The tests genuinely fail — but Samt did not look, so it must not accuse.
+    write_tests(tmp_path, FAILING)
+    state = make_state(["tests/test_core.py -- 3 tests pass"])
+    result = verify_claim(command(*UNITTEST), state, tmp_path)
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.contradicted_item is None
+
+
+def test_a_passing_command_is_verified(tmp_path: Path):
+    write_tests(tmp_path, PASSING)
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.VERIFIED
+    assert result.checks[0].detail == "`python -m unittest tests/test_core.py` exited 0"
+
+
+def test_a_failing_command_is_unverified_with_the_runners_last_line(tmp_path: Path):
+    write_tests(tmp_path, FAILING)
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.UNVERIFIED
+    (check,) = result.checks
+    assert not check.ok and not check.inconclusive
+    assert check.detail == (
+        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)"
+    )
+
+
+def test_a_failing_command_contradicts_a_done_line_naming_the_test_file(tmp_path: Path):
+    write_tests(tmp_path, FAILING)
+    state = make_state(["`tests/test_core.py` -- 3 tests pass"])
+    result = verify_claim(command(*UNITTEST), state, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.CONTRADICTED
+    assert result.contradicted_item == "`tests/test_core.py` -- 3 tests pass"
+
+
+def test_a_done_line_naming_no_file_is_not_contradicted_by_a_failing_command(
+    tmp_path: Path,
+):
+    # "tests pass" and `tests/` (which strips to a bare word) name nothing to
+    # join on: under-reporting is the safe direction.
+    write_tests(tmp_path, FAILING)
+    state = make_state(["tests pass", "tests/ -- all green"])
+    result = verify_claim(command(*UNITTEST), state, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.UNVERIFIED
+
+
+def test_the_detail_never_names_the_resolved_binary(tmp_path: Path):
+    # The golden reports are pinned byte-exact across `.venv/Scripts` and
+    # `.venv/bin`; an absolute interpreter path in a detail would break that.
+    write_tests(tmp_path, FAILING)
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert ".venv" not in result.checks[0].detail
+    assert str(tmp_path) not in result.checks[0].detail
+
+
+def test_a_missing_module_is_inconclusive_not_a_failed_suite(tmp_path: Path):
+    # Exit 1 and "No module named": the same code a failing suite uses, and the
+    # single most likely environment failure under `uvx samt`.
+    write_tests(tmp_path, PASSING)
+    claim = command("python", "-m", "unittest", "tests/test_absent.py")
+    state = make_state(["tests/test_absent.py -- done"])
+    result = verify_claim(claim, state, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.checks[0].inconclusive
+    assert "No module named" in result.checks[0].detail  # the reason, not the tally
+
+
+def test_an_exit_code_the_runner_does_not_use_for_failures_is_inconclusive(tmp_path: Path):
+    # pytest exits 5 when it collected nothing. Not "tests failed".
+    (tmp_path / "empty").mkdir()
+    claim = command("python", "-m", "pytest", "empty", "-q", "-p", "no:cacheprovider")
+    result = verify_claim(claim, EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.checks[0].inconclusive
+    assert "exited 5" in result.checks[0].detail
+
+
+def test_a_runner_not_on_path_is_inconclusive(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    result = verify_claim(command("gradle", "test"), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.checks[0].inconclusive
+    assert "gradle is not on PATH" in result.checks[0].detail
+
+
+def test_a_command_built_around_the_schema_is_refused_before_it_spawns(
+    tmp_path: Path, no_spawn
+):
+    # `model_construct` skips validation. The verifier re-checks the same rules.
+    for argv in (("rm", "-rf", "."), ("pytest", "../other"), ("pytest", "/etc")):
+        evidence = TestPassesEvidence.model_construct(type="test_passes", argv=argv)
+        claim = Claim.model_construct(
+            statement="x", evidence=[evidence], phase=1, criterion=1
+        )
+        result = verify_claim(claim, EMPTY, tmp_path, CommandRunner(tmp_path))
+        assert result.checks[0].inconclusive, argv
+        assert "not run" in result.checks[0].detail
+
+
+def test_the_child_runs_in_the_project_root_without_samts_environment(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-not-for-children")
+    monkeypatch.setenv("SAMT_GOLDEN_UPDATE", "1")
+    monkeypatch.setenv("SAMT_MODEL", "x")
+    monkeypatch.setenv("UNRELATED", "kept")
+    write_tests(
+        tmp_path,
+        """\
+import os, pathlib, unittest
+
+class Env(unittest.TestCase):
+    def test_env(self):
+        pathlib.Path("cwd.txt").write_text(str(pathlib.Path.cwd().resolve()))
+        self.assertNotIn("OPENROUTER_API_KEY", os.environ)
+        self.assertFalse([k for k in os.environ if k.startswith("SAMT_")])
+        self.assertEqual(os.environ.get("UNRELATED"), "kept")
+""",
+    )
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.VERIFIED, result.checks[0].detail
+    assert (tmp_path / "cwd.txt").read_text() == str(tmp_path.resolve())
+
+
+def test_the_same_command_runs_once_per_verify_call(tmp_path: Path):
+    write_tests(
+        tmp_path,
+        """\
+import pathlib, unittest
+
+class Count(unittest.TestCase):
+    def test_count(self):
+        with open("runs.txt", "a") as f:
+            f.write("x")
+""",
+    )
+    claims = [command(*UNITTEST, criterion=1), command(*UNITTEST, criterion=2)]
+    results = verify(claims, EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert [r.verdict for r in results] == [Verdict.VERIFIED, Verdict.VERIFIED]
+    assert (tmp_path / "runs.txt").read_text() == "x"
+
+
+def test_a_timeout_kills_the_whole_tree_and_is_inconclusive(tmp_path: Path):
+    # The child starts a grandchild that inherits the output pipe and sleeps
+    # far longer than the timeout. Without a tree kill, `communicate()` would
+    # wait for the grandchild — on Windows, indefinitely. The bound below is
+    # loose enough for a slow machine and far below the grandchild's sleep.
+    write_tests(
+        tmp_path,
+        """\
+import subprocess, sys, time, unittest
+
+class Slow(unittest.TestCase):
+    def test_slow(self):
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        time.sleep(60)
+""",
+    )
+    state = make_state(["tests/test_core.py -- done"])
+    started = time.monotonic()
+    result = verify_claim(
+        command(*UNITTEST), state, tmp_path, CommandRunner(tmp_path, timeout=1)
+    )
+    elapsed = time.monotonic() - started
+    assert elapsed < 20, f"the process tree was not killed: {elapsed:.1f}s"
+    assert result.verdict is Verdict.UNVERIFIED  # never CONTRADICTED on a timeout
+    (check,) = result.checks
+    assert check.inconclusive
+    assert "timed out after 1s" in check.detail
+
+
+def test_argv_path_tokens_join_like_evidence_paths():
+    # The join is component-wise, as for `path` evidence: `test_core.py` in a
+    # Done line matches `tests/test_core.py` in argv; `core.py` does not.
+    claim = command("python", "-m", "unittest", "tests/test_core.py::Core.test_add")
+    from samt.verifier import _contradicted_item
+
+    assert _contradicted_item(claim, make_state(["test_core.py has 3 tests"])) is not None
+    assert _contradicted_item(claim, make_state(["src/core.py -- done"])) is None
+    assert _contradicted_item(command("pytest", "-q"), make_state(["q.py -- done"])) is None
+
+
+def test_the_scrubbed_key_is_the_proposers_key_env():
+    # The verifier cannot import the proposer, so the name is spelled twice.
+    from samt import proposer, verifier
+
+    assert verifier._SCRUBBED_KEY == proposer.KEY_ENV
 
 
 # --- the boundary -------------------------------------------------------------

@@ -191,6 +191,11 @@ def claim(**overrides: Any) -> dict[str, Any]:
     return {**base, **overrides}
 
 
+def describe(evidence) -> str:
+    """One piece of evidence for a recorder's console line: its path, or its command."""
+    return getattr(evidence, "path", None) or "`" + " ".join(evidence.argv) + "`"
+
+
 def recorded() -> ChatCompletion:
     return ChatCompletion.model_validate(json.loads(FIXTURE.read_text(encoding="utf-8")))
 
@@ -933,6 +938,6 @@ def test_record_fixture(tmp_path: Path):
 
     claims = propose(text, inputs, client=FakeClient(completion)).claims
     for result in verify(claims, inputs.state, root):
-        paths = ", ".join(e.path for e in result.claim.evidence)
+        paths = ", ".join(describe(e) for e in result.claim.evidence)
         where = f"{result.claim.phase}.{result.claim.criterion}"
         print(f"  {result.verdict.value:12} {where}  {paths}")
