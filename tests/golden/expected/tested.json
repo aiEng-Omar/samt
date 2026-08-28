@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 2,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Core",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "calc/core.py defines def add",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "calc/core.py defines def add",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "calc/core.py",
+                    "text": "def add"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "calc/core.py",
+                    "text": "def add"
+                  },
+                  "ok": true,
+                  "detail": "calc/core.py contains 'def add'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Tests",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_core.py` passes",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_core.py runs successfully with unittest",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_core.py"
+                    ]
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_core.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_core.py` exited 0",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

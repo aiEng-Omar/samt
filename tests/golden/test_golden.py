@@ -1,4 +1,4 @@
-"""The five golden projects: known reports, replayed offline from recorded responses.
+"""The seven golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
 and source files -- and the CLI runs on it in place. The recorded proposer
@@ -6,10 +6,17 @@ response for a project is tests/fixtures/golden/<name>.json; its expected
 reports are expected/<name>.txt and expected/<name>.json. Both live outside the
 project roots so the snapshot the model sees is only the project.
 
-The five cover a spread: nothing done, everything done, halfway with an honest
-gap, one with a README guess and a command-shaped criterion, and the planted
-lie -- a Done line naming a file that is not there. The planted one is the
-acceptance test of the whole product: it must come out CONTRADICTED.
+The first five cover a spread: nothing done, everything done, halfway with an
+honest gap, one with a README guess and a command-shaped criterion replayed
+WITHOUT --run-tests, and the planted lie -- a Done line naming a file that is
+not there. The planted one is the acceptance test of the whole product: it
+must come out CONTRADICTED.
+
+Two more are replayed WITH --run-tests and actually run `python -m unittest`
+on their own tests/ directory: `tested`, whose suite passes and whose command
+criterion is therefore met, and `planted_tests`, whose Done line says the
+tests pass while one fails -- the same lie, told about a command. It too must
+come out CONTRADICTED.
 """
 
 import json
@@ -36,13 +43,16 @@ from samt.proposer import (
 )
 from samt.report import command_shaped
 from samt.snapshot import render, take
-from samt.verifier import verify
+from samt.verifier import CommandRunner, verify
 
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted"]
-EXIT = {"planted": 1}  # the one report with a CONTRADICTED; every other exits 0
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests"]
+EXIT = {"planted": 1, "planted_tests": 1}  # the reports with a CONTRADICTED; the rest exit 0
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"]}
+"""Projects recorded and replayed with commands enabled. The prompt differs
+with the flag, so a recording is only valid for the mode it was made in."""
 RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/golden -k record -s"
 UPDATE_COMMAND = "SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden"
 
@@ -62,7 +72,7 @@ def run(monkeypatch, name: str, *args: str):
         json.loads(fixture(name).read_text(encoding="utf-8"))
     )
     use_client(monkeypatch, FakeClient(completion))
-    return runner.invoke(app, [str(GOLDEN / name), *args])
+    return runner.invoke(app, [str(GOLDEN / name), *RUN.get(name, []), *args])
 
 
 def check(name: str, suffix: str, actual: str) -> None:
@@ -171,9 +181,47 @@ def test_the_planted_lie_is_contradicted(monkeypatch):
     assert data["contradictions"][0]["contradicted_item"] == lie
 
 
-def test_only_unverifiable_states_a_command_result():
-    # Criteria are written with file and symbol evidence on purpose: a command
-    # result is [unverifiable in v1], and a project made of those proves nothing.
+def test_a_command_that_passes_meets_its_criterion(monkeypatch):
+    result = run(monkeypatch, "tested")
+    assert result.exit_code == 0, (
+        f"the recording must claim test_passes on 2.1 quoted from the criterion; "
+        f"re-record it: {RECORD_COMMAND}\n{result.stdout}\n{result.stderr}"
+    )
+    assert "2.1 [met] `python -m unittest tests/test_core.py` passes" in result.stdout
+    assert "Goal reached" in result.stdout
+    assert "Not run" not in result.stdout
+    data = json.loads(run(monkeypatch, "tested", "--json").stdout)
+    checks = [
+        check
+        for result in data["phases"][1]["criteria"][0]["results"]
+        for check in result["checks"]
+    ]
+    assert any(check["evidence"]["type"] == "test_passes" and check["ok"] for check in checks)
+
+
+def test_the_planted_failing_test_is_contradicted(monkeypatch):
+    result = run(monkeypatch, "planted_tests")
+    lie = load(GOLDEN / "planted_tests").state.done[1]
+    assert lie == "tests/test_core.py -- 3 tests pass"
+    assert result.exit_code == 1, (
+        f"no CONTRADICTED: the recording must claim test_passes on 2.1; "
+        f"re-record it: {RECORD_COMMAND}\n{result.stdout}\n{result.stderr}"
+    )
+    assert "!!! CONTRADICTED" in result.stdout
+    assert f"> {lie}" in result.stdout
+    assert (
+        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)"
+    ) in result.stdout
+    assert "CONTRADICTED 1" in result.stdout
+    assert "1.1 [met]" in result.stdout  # the truthful Done line stands
+    data = json.loads(run(monkeypatch, "planted_tests", "--json").stdout)
+    assert data["contradictions"][0]["contradicted_item"] == lie
+    assert data["contradictions"][0]["checks"][0]["inconclusive"] is False
+
+
+def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
+    # Elsewhere criteria are written with file and symbol evidence on purpose;
+    # these three state a command result, one of them replayed without the flag.
     shaped = {
         (name, p, c)
         for name in NAMES
@@ -181,7 +229,7 @@ def test_only_unverifiable_states_a_command_result():
         for c, criterion in enumerate(phase.criteria, start=1)
         if command_shaped(criterion)
     }
-    assert shaped == {("unverifiable", 2, 2)}
+    assert shaped == {("unverifiable", 2, 2), ("tested", 2, 1), ("planted_tests", 2, 1)}
 
 
 # --- recording -----------------------------------------------------------------------
@@ -202,7 +250,8 @@ def test_record_fixture(name: str):
     inputs = load(root)
     text = render(take(root))
     model = os.environ.get(MODEL_ENV) or MODEL
-    body = chat_completion_body(build_request(text, inputs, model))
+    run_tests = name in RUN
+    body = chat_completion_body(build_request(text, inputs, model, run_tests=run_tests))
     completion = make_client().chat.completions.create(**body)
     payload = json.dumps(completion.model_dump(mode="json"), indent=2) + "\n"
     assert "sk-or" not in payload
@@ -212,8 +261,9 @@ def test_record_fixture(name: str):
     tokens = f"{usage.prompt_tokens} in, {usage.completion_tokens} out" if usage else "no usage"
     print(f"\nrecorded {fixture(name)} from {completion.model} ({tokens})")
 
-    proposed = propose(text, inputs, client=FakeClient(completion))
-    for result in verify(proposed.claims, inputs.state, root):
+    proposed = propose(text, inputs, client=FakeClient(completion), run_tests=run_tests)
+    command_runner = CommandRunner(root) if run_tests else None
+    for result in verify(proposed.claims, inputs.state, root, command_runner):
         paths = ", ".join(describe(e) for e in result.claim.evidence)
         where = f"{result.claim.phase}.{result.claim.criterion}"
         print(f"  {result.verdict.value:12} {where}  {paths}")

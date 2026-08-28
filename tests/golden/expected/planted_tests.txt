@@ -1,0 +1,21 @@
+Current phase: 2 of 2 -- Tests   (PROJECT_STATE.md says: "Phase 2 -- done")
+Next: 2.1 `python -m unittest tests/test_core.py` passes
+Verified 1   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [2.1] PROJECT_STATE.md says done:
+        > tests/test_core.py -- 3 tests pass
+        disk says:
+        - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)
+        claim: `python -m unittest tests/test_core.py` passes
+
+Phase 1 -- Core  [complete]
+  1.1 [met] ledger/core.py defines def balance
+        VERIFIED      ledger/core.py defines def balance
+
+Phase 2 -- Tests  [current]
+  2.1 [NOT met] `python -m unittest tests/test_core.py` passes
+        CONTRADICTED  `python -m unittest tests/test_core.py` passes
+                      - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)

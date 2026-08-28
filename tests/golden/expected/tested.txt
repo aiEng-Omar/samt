@@ -1,0 +1,10 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Verified 2   Unverified 0
+
+Phase 1 -- Core  [complete]
+  1.1 [met] calc/core.py defines def add
+        VERIFIED      calc/core.py defines def add
+
+Phase 2 -- Tests  [complete]
+  2.1 [met] `python -m unittest tests/test_core.py` passes
+        VERIFIED      tests/test_core.py runs successfully with unittest
