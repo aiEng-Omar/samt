@@ -418,9 +418,9 @@ class CriterionReport(BaseModel):
     text: str = Field(min_length=1)
     met: bool
     verifiable: bool = True
-    """False when the criterion states a command result, which v1 evidence
-    cannot express. Such a criterion is never `met`, whatever its claims say:
-    a criterion Samt cannot check must never read as done."""
+    """False when the criterion states a command result and commands could not
+    run this time (no `--run-tests`). Such a criterion is never `met`, whatever
+    its claims say: a criterion Samt did not check must never read as done."""
 
     results: list[ClaimResult] = []
 

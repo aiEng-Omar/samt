@@ -1,7 +1,7 @@
 Current phase: 2 of 2 -- Quality   (PROJECT_STATE.md says: "Phase 2")
-Next: nothing checkable in v1 in this phase -- 2.2 names a command result (test_passes evidence is phase 2)
+Next: nothing to check in this phase without --run-tests -- 2.2 names a command result
 Verified 3   Unverified 1
-Not checkable in v1: 2.2 (command results; test_passes evidence is phase 2)
+Not run (pass --run-tests): 2.2
 
 Phase 1 -- Client  [complete]
   1.1 [met] src/weather/client.py defines def fetch
@@ -12,6 +12,6 @@ Phase 1 -- Client  [complete]
 Phase 2 -- Quality  [current]
   2.1 [met] src/weather/client.py defines class Cache
         VERIFIED      src/weather/client.py defines a class named Cache
-  2.2 [unverifiable in v1] pytest tests/ passes with exit code 0
+  2.2 [not run: pass --run-tests] pytest tests/ passes with exit code 0
         UNVERIFIED    pytest tests/ directory passes with exit code 0
                       - tests does not exist

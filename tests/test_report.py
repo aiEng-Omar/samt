@@ -437,11 +437,24 @@ def test_json_is_ascii_safe_even_with_non_ascii_user_text():
     assert render_json(build([], make_inputs(phases=phases))).isascii()
 
 
-# --- criteria v1 cannot check ---------------------------------------------------
+# --- criteria that state a command result ---------------------------------------
 #
 # A criterion that states a command result cannot be shown by `file_exists`
 # or `contains`. Whatever the model claims about it proves something weaker,
-# so it is reported as unverifiable and never as met.
+# so it is met only by a `test_passes` that ran — and without `--run-tests`
+# it is reported as not run, never as met.
+
+
+def ran(phase: int, criterion: int, *argv: str) -> ClaimResult:
+    """A VERIFIED result whose evidence is a command that exited 0."""
+    evidence = {"type": "test_passes", "argv": list(argv) or ["pytest", "tests/"]}
+    return ClaimResult(
+        claim=Claim(
+            statement="the tests pass", evidence=[evidence], phase=phase, criterion=criterion
+        ),
+        verdict=Verdict.VERIFIED,
+        checks=[{"evidence": evidence, "ok": True, "detail": "`pytest tests/` exited 0"}],
+    )
 
 
 def samt_phases() -> list[Phase]:
@@ -488,7 +501,17 @@ def test_prose_paths_and_package_names_are_not_command_shaped(text: str):
     assert not command_shaped(text)
 
 
-def test_an_unverifiable_criterion_is_never_met_whatever_its_claims_say():
+def test_every_allowed_runner_is_command_shaped():
+    # The drift that matters: a command Samt would run but the report does not
+    # recognise as command-shaped could be met on file evidence alone.
+    from samt.models import RUNNERS, WRAPPER
+
+    for runner in RUNNERS:
+        assert command_shaped(" ".join(runner) + " passes"), runner
+        assert command_shaped(" ".join(WRAPPER + runner) + " passes"), runner
+
+
+def test_without_run_tests_a_command_criterion_is_never_met_whatever_its_claims_say():
     report = build([verified(1, 1), verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
     criterion = report.phases[0].criteria[0]
     assert criterion.verifiable is False
@@ -498,6 +521,43 @@ def test_an_unverifiable_criterion_is_never_met_whatever_its_claims_say():
     assert report.current_phase == 1
 
 
+def test_with_run_tests_file_evidence_alone_does_not_meet_a_command_criterion():
+    # Both claims VERIFIED, neither ran anything: the criterion is checkable
+    # now, but what was checked is weaker than what it asks.
+    report = build(
+        [verified(1, 1), verified(1, 1)], make_inputs(phases=COMMAND_PHASES), run_enabled=True
+    )
+    criterion = report.phases[0].criteria[0]
+    assert criterion.verifiable is True
+    assert criterion.met is False
+    assert report.next_criterion == (1, 1)
+    text = render_text(report)
+    assert "1.1 [unchecked] `pytest tests/` passes offline" in text
+    assert "Not run" not in text
+
+
+def test_with_run_tests_a_command_that_ran_meets_its_criterion():
+    report = build([ran(1, 1), verified(1, 1)], make_inputs(phases=COMMAND_PHASES), run_enabled=True)
+    criterion = report.phases[0].criteria[0]
+    assert criterion.verifiable is True and criterion.met is True
+    assert report.phases[0].complete is True
+    assert report.current_phase == 2
+    assert "1.1 [met] `pytest tests/` passes offline" in render_text(report)
+
+
+def test_a_command_that_ran_beside_a_failed_claim_does_not_meet_the_criterion():
+    report = build([ran(1, 1), unverified(1, 1)], make_inputs(phases=COMMAND_PHASES), run_enabled=True)
+    assert report.phases[0].criteria[0].met is False
+    assert "1.1 [NOT met]" in render_text(report)
+
+
+def test_run_enabled_changes_no_verdict_and_no_count():
+    off = build(STORY, INPUTS)
+    on = build(STORY, INPUTS, run_enabled=True)
+    assert (off.verified, off.unverified, off.contradicted) == (on.verified, on.unverified, on.contradicted)
+    assert off.contradictions == on.contradictions
+
+
 def test_next_skips_unverifiable_criteria():
     mixed = [Phase(title="Both", criteria=["`pytest tests/` passes", "src/app/report.py exists"])]
     report = build([], make_inputs(phases=mixed))
@@ -505,28 +565,31 @@ def test_next_skips_unverifiable_criteria():
     assert "Next: 1.2 src/app/report.py exists" in render_text(report)
 
 
-def test_the_header_says_when_nothing_in_the_phase_is_checkable():
+def test_the_header_says_when_nothing_in_the_phase_could_run():
     report = build([verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
     assert report.current_phase == 1
     assert report.next_criterion is None
     text = render_text(report)
     assert (
-        "Next: nothing checkable in v1 in this phase -- 1.1 names a command result "
-        "(test_passes evidence is phase 2)"
+        "Next: nothing to check in this phase without --run-tests -- "
+        "1.1 names a command result"
     ) in text
 
 
-def test_unverifiable_criteria_are_labelled_and_listed_in_the_header():
+def test_not_run_criteria_are_labelled_and_listed_in_the_header():
     report = build([verified(1, 1)], make_inputs(phases=COMMAND_PHASES))
     text = render_text(report)
-    assert "1.1 [unverifiable in v1] `pytest tests/` passes offline" in text
+    assert "1.1 [not run: pass --run-tests] `pytest tests/` passes offline" in text
     assert "[met]" not in text
-    assert "Not checkable in v1: 1.1 (command results; test_passes evidence is phase 2)" in text
+    assert "Not run (pass --run-tests): 1.1" in text
     assert "VERIFIED      src/app/models.py is there" in text
 
 
-def test_the_not_checkable_line_is_absent_when_everything_is_checkable():
-    assert "Not checkable" not in render_text(build(STORY, INPUTS))
+def test_the_not_run_line_is_absent_when_everything_is_checkable():
+    assert "Not run" not in render_text(build(STORY, INPUTS))
+    assert "Not run" not in render_text(
+        build([ran(1, 1)], make_inputs(phases=COMMAND_PHASES), run_enabled=True)
+    )
 
 
 def test_json_carries_verifiable_and_schema_version_2():
@@ -536,14 +599,15 @@ def test_json_carries_verifiable_and_schema_version_2():
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
 
-def test_this_repos_goal_is_entirely_unverifiable_in_v1():
+def test_this_repos_goal_is_not_run_without_the_flag():
     # Samt applying its own standard to itself: every criterion here is a
-    # pytest command, so nothing in this goal can be met by v1 evidence.
+    # pytest command, so without --run-tests nothing in this goal can be met.
     report = build([], make_inputs(phases=samt_phases()))
     assert all(not c.verifiable for p in report.phases for c in p.criteria)
     assert report.current_phase == 1
     assert report.next_criterion is None
-    assert "Not checkable in v1: 1.1, 2.1, 3.1" in render_text(report)
+    numbers = ", ".join(f"{p}.{c}" for p, phase in enumerate(samt_phases(), 1) for c in range(1, len(phase.criteria) + 1))
+    assert f"Not run (pass --run-tests): {numbers}" in render_text(report)
 
 
 # --- the boundary ---------------------------------------------------------------

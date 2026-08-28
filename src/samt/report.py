@@ -22,12 +22,19 @@ changes is how loudly the text says so: every contradiction is printed before
 anything else, with the PROJECT_STATE.md line it contradicts quoted verbatim,
 and the word never appears in the output unless there was one.
 
-One class of criterion is outside that arithmetic: a criterion that states a
-command result (`pytest tests/ passes`). v1 evidence — a path exists, a file
-contains a symbol — cannot express one, so whatever claims the model attaches
-prove something weaker than the criterion. Such a criterion is reported as
-unverifiable in v1 and is never met; a criterion Samt cannot check must never
-read as done. Detection is a closed list of command phrases (`command_shaped`).
+One class of criterion gets a stricter rule: a criterion that states a
+command result (`pytest tests/ passes`). File evidence — a path exists, a file
+contains a symbol — proves something weaker than the criterion, so such a
+criterion is **met** only when, on top of every claim being VERIFIED, at least
+one of them carries `test_passes` evidence: the command actually ran and
+exited 0. And without `run_enabled` (the CLI's `--run-tests`) no command can
+have run, so the criterion is reported as not run and is never met; a
+criterion Samt did not check must never read as done. Detection is a closed
+list of command phrases (`command_shaped`), deliberately broader than the
+runner allowlist in `models.RUNNERS`: `npx jest` is command-shaped and may
+never run, which is the right way round — a test asserts every runner on the
+allowlist is command-shaped, so a runnable command can never be met on file
+evidence alone.
 
 No disk, no LLM: this module imports `json`, `re` and `samt.models`, and
 nothing else. A test asserts that neither the SDK nor any other stage of the
@@ -47,8 +54,11 @@ from samt.models import (
 )
 
 
-def build(results: list[ClaimResult], inputs: Inputs) -> Report:
+def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
+
+    `run_enabled` says whether commands could have run this time; it decides
+    only how a command-shaped criterion is labelled, never a verdict.
 
     Raises `ValueError` for a result whose claim points outside the goal. The
     proposer already rejects those, so reaching this means an upstream bug —
@@ -61,8 +71,14 @@ def build(results: list[ClaimResult], inputs: Inputs) -> Report:
         criteria = []
         for c, text in enumerate(phase.criteria, start=1):
             here = placed.get((p, c), [])
-            verifiable = not command_shaped(text)
-            met = verifiable and bool(here) and all(r.verdict is Verdict.VERIFIED for r in here)
+            commands = command_shaped(text)
+            verifiable = run_enabled or not commands
+            met = (
+                verifiable
+                and bool(here)
+                and all(r.verdict is Verdict.VERIFIED for r in here)
+                and (not commands or any(_ran_a_command(r) for r in here))
+            )
             criteria.append(
                 CriterionReport(
                     number=c, text=text, met=met, verifiable=verifiable, results=here
@@ -80,8 +96,9 @@ def build(results: list[ClaimResult], inputs: Inputs) -> Report:
     current = next((phase for phase in phases if not phase.complete), None)
     next_criterion = None
     if current is not None:
-        # The next step is something Samt can check. None means the phase
-        # is blocked only by criteria v1 cannot check; the header says so.
+        # The next step is something Samt could check this run. None means
+        # the phase is blocked only by commands that did not run; the header
+        # says so.
         first_gap = next(
             (c for c in current.criteria if c.verifiable and not c.met), None
         )
@@ -119,7 +136,11 @@ def _count(results: list[ClaimResult], verdict: Verdict) -> int:
     return sum(1 for result in results if result.verdict is verdict)
 
 
-# --- criteria v1 cannot check -------------------------------------------------
+def _ran_a_command(result: ClaimResult) -> bool:
+    return any(evidence.type == "test_passes" for evidence in result.claim.evidence)
+
+
+# --- criteria that state a command result -------------------------------------
 #
 # A closed list, like the evidence types table: extended on purpose when a
 # real criterion escapes it, never a grammar. Multi-word phrases avoid English
@@ -142,6 +163,7 @@ _COMMAND_PHRASES = (
     "make check",
     "tox",
     "python -m",
+    "python3 -m",
     "dotnet test",
     "mvn test",
     "gradle test",
@@ -155,12 +177,12 @@ _COMMAND_SHAPED = re.compile(
 
 
 def command_shaped(criterion: str) -> bool:
-    """True when the criterion states a command result — something v1
-    evidence cannot check, so it must never be reported as met."""
+    """True when the criterion states a command result — met only by a
+    command that ran, never by file evidence alone."""
     return _COMMAND_SHAPED.search(criterion) is not None
 
 
-_UNVERIFIABLE_WHY = "command results; test_passes evidence is phase 2"
+NOT_RUN = "[not run: pass --run-tests]"
 
 
 # --- text ---------------------------------------------------------------------
@@ -205,8 +227,8 @@ def _header(report: Report) -> list[str]:
             blocked = [f"{phase.number}.{c.number}" for c in phase.criteria if not c.verifiable]
             verb = "names" if len(blocked) == 1 else "name"
             lines.append(
-                f"Next: nothing checkable in v1 in this phase -- {', '.join(blocked)} "
-                f"{verb} a command result (test_passes evidence is phase 2)"
+                f"Next: nothing to check in this phase without --run-tests -- "
+                f"{', '.join(blocked)} {verb} a command result"
             )
     summary = f"Verified {report.verified}   Unverified {report.unverified}"
     if report.contradicted:
@@ -219,7 +241,7 @@ def _header(report: Report) -> list[str]:
         if not criterion.verifiable
     ]
     if unverifiable:
-        lines.append(f"Not checkable in v1: {', '.join(unverifiable)} ({_UNVERIFIABLE_WHY})")
+        lines.append(f"Not run (pass --run-tests): {', '.join(unverifiable)}")
     return lines
 
 
@@ -244,12 +266,14 @@ def _phase(phase: PhaseReport, current: bool) -> list[str]:
     lines = [f"Phase {phase.number} -- {_title(phase)}  [{label}]"]
     for criterion in phase.criteria:
         if not criterion.verifiable:
-            tag = "[unverifiable in v1]"
+            tag = NOT_RUN
         elif criterion.met:
             tag = "[met]"
-        elif criterion.results:
+        elif any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
             tag = "[NOT met]"
         else:
+            # Nothing claimed — or, for a command criterion, nothing ran: every
+            # claim passed but none of them was the command.
             tag = "[unchecked]"
         lines.append(f"  {phase.number}.{criterion.number} {tag} {criterion.text}")
         for result in criterion.results:

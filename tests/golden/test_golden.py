@@ -136,13 +136,13 @@ def test_midway_stops_at_the_first_honest_gap(monkeypatch):
     assert "CONTRADICTED" not in result.stdout
 
 
-def test_unverifiable_is_tagged_and_the_readme_guess_is_dropped(monkeypatch):
+def test_unverifiable_is_tagged_not_run_and_the_readme_guess_is_dropped(monkeypatch):
+    # Recorded and replayed WITHOUT --run-tests: this project pins what a
+    # command criterion looks like when the user has not opted in.
     result = run(monkeypatch, "unverifiable")
     assert result.exit_code == 0
-    assert "2.2 [unverifiable in v1] pytest tests/ passes with exit code 0" in result.stdout
-    assert "Not checkable in v1: 2.2 (command results; test_passes evidence is phase 2)" in (
-        result.stdout
-    )
+    assert "2.2 [not run: pass --run-tests] pytest tests/ passes with exit code 0" in result.stdout
+    assert "Not run (pass --run-tests): 2.2" in result.stdout
     assert "2.2 [met]" not in result.stdout
     assert "CONTRADICTED" not in result.stdout
     # README.md is never outlined, so a `contains` about it is a guess: pruned, or the
