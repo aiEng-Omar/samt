@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "current_phase": 2,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2",
@@ -41,7 +41,8 @@
                     "text": "def fetch"
                   },
                   "ok": true,
-                  "detail": "src/weather/client.py contains 'def fetch'"
+                  "detail": "src/weather/client.py contains 'def fetch'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -74,7 +75,8 @@
                     "path": "README.md"
                   },
                   "ok": true,
-                  "detail": "README.md exists"
+                  "detail": "README.md exists",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -116,7 +118,8 @@
                     "text": "class Cache"
                   },
                   "ok": true,
-                  "detail": "src/weather/client.py contains 'class Cache'"
+                  "detail": "src/weather/client.py contains 'class Cache'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -149,7 +152,8 @@
                     "path": "tests"
                   },
                   "ok": false,
-                  "detail": "tests does not exist"
+                  "detail": "tests does not exist",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null

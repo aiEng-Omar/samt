@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -30,7 +30,8 @@
             "path": "src/app/report.py"
           },
           "ok": false,
-          "detail": "src/app/report.py does not exist"
+          "detail": "src/app/report.py does not exist",
+          "inconclusive": false
         }
       ],
       "contradicted_item": "src/app/report.py -- render() writes the report"
@@ -75,7 +76,8 @@
                     "text": "class Claim"
                   },
                   "ok": true,
-                  "detail": "src/app/models.py contains 'class Claim'"
+                  "detail": "src/app/models.py contains 'class Claim'",
+                  "inconclusive": false
                 },
                 {
                   "evidence": {
@@ -84,7 +86,8 @@
                     "text": "def check"
                   },
                   "ok": true,
-                  "detail": "src/app/models.py contains 'def check'"
+                  "detail": "src/app/models.py contains 'def check'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -124,7 +127,8 @@
                     "path": "src/app/report.py"
                   },
                   "ok": false,
-                  "detail": "src/app/report.py does not exist"
+                  "detail": "src/app/report.py does not exist",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": "src/app/report.py -- render() writes the report"
@@ -159,7 +163,8 @@
                     "text": "def main"
                   },
                   "ok": true,
-                  "detail": "src/app/cli.py contains 'def main'"
+                  "detail": "src/app/cli.py contains 'def main'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null

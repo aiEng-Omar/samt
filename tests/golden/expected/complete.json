@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "current_phase": null,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2 -- done",
@@ -41,7 +41,8 @@
                     "text": "def greet"
                   },
                   "ok": true,
-                  "detail": "src/greet/core.py contains 'def greet'"
+                  "detail": "src/greet/core.py contains 'def greet'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -81,7 +82,8 @@
                     "text": "class Greeter"
                   },
                   "ok": true,
-                  "detail": "src/greet/core.py contains 'class Greeter'"
+                  "detail": "src/greet/core.py contains 'class Greeter'",
+                  "inconclusive": false
                 },
                 {
                   "evidence": {
@@ -90,7 +92,8 @@
                     "text": "def say"
                   },
                   "ok": true,
-                  "detail": "src/greet/core.py contains 'def say'"
+                  "detail": "src/greet/core.py contains 'def say'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -130,7 +133,8 @@
                     "path": "src/greet/__init__.py"
                   },
                   "ok": true,
-                  "detail": "src/greet/__init__.py exists"
+                  "detail": "src/greet/__init__.py exists",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -165,7 +169,8 @@
                     "text": "def main"
                   },
                   "ok": true,
-                  "detail": "src/greet/cli.py contains 'def main'"
+                  "detail": "src/greet/cli.py contains 'def main'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null

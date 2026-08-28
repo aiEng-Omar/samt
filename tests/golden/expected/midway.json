@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -44,7 +44,8 @@
                     "text": "class Item"
                   },
                   "ok": true,
-                  "detail": "src/inventory/models.py contains 'class Item'"
+                  "detail": "src/inventory/models.py contains 'class Item'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -86,7 +87,8 @@
                     "text": "def save"
                   },
                   "ok": true,
-                  "detail": "src/inventory/store.py contains 'def save'"
+                  "detail": "src/inventory/store.py contains 'def save'",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -119,7 +121,8 @@
                     "path": "src/inventory/export.py"
                   },
                   "ok": false,
-                  "detail": "src/inventory/export.py does not exist"
+                  "detail": "src/inventory/export.py does not exist",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -159,7 +162,8 @@
                     "path": "src/inventory/cli.py"
                   },
                   "ok": false,
-                  "detail": "src/inventory/cli.py does not exist"
+                  "detail": "src/inventory/cli.py does not exist",
+                  "inconclusive": false
                 }
               ],
               "contradicted_item": null

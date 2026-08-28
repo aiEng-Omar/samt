@@ -15,10 +15,11 @@ model claims about it. Both sides sit in one file so there is one place to look
 for a schema.
 """
 
+import re
 from enum import Enum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Reject unknown keys instead of dropping them silently, and refuse attribute
 # reassignment so a proposed claim is not edited between proposal and verdict.
@@ -57,12 +58,113 @@ class ContainsEvidence(BaseModel):
     text: str = Field(min_length=1)
 
 
+# --- test_passes: the only evidence that runs anything ------------------------
+#
+# The command reaches this module from a file, shaped by a model. Two of the
+# five layers in CLAUDE.md's "Command execution" are enforced right here, as
+# validators, so an out-of-shape command is not discouraged — it cannot exist:
+#
+# - argv, never a shell: every token must match `ARGV_TOKEN`, an ASCII class with
+#   no whitespace, quotes or shell metacharacters. `subprocess` on Windows hands
+#   `.cmd` runners to cmd.exe; this class is what keeps that from being an
+#   injection path. `re.ASCII` because `\w` is Unicode by default, and cmd.exe is
+#   not.
+# - a closed allowlist of runners (`RUNNERS`), optionally behind a literal
+#   `uv run`. Test runners only: nothing that publishes, installs from a name, or
+#   evaluates a string. Extended on purpose, never by pattern.
+#
+# Two confinement rules are also cheap enough to check without a root: no `..`
+# path component, no absolute path in any token (also after `KEY=`). The
+# verifier resolves relative tokens against the root before running.
+
+ARGV_TOKEN = re.compile(r"[\w./\\\-=:@,+]+", re.ASCII)
+"""One command-line token. No space, quote, `& | ; < > ^ % $ !`, backtick,
+newline, or non-ASCII — the characters a shell, cmd.exe included, interprets."""
+
+RUNNERS: tuple[tuple[str, ...], ...] = (
+    ("pytest",),
+    ("python", "-m", "pytest"),
+    ("python", "-m", "unittest"),
+    ("python3", "-m", "pytest"),
+    ("python3", "-m", "unittest"),
+    ("npm", "test"),
+    ("pnpm", "test"),
+    ("yarn", "test"),
+    ("cargo", "test"),
+    ("go", "test"),
+    ("make", "test"),
+    ("make", "check"),
+    ("tox",),
+    ("dotnet", "test"),
+    ("mvn", "test"),
+    ("gradle", "test"),
+)
+"""What argv may start with, after `WRAPPER`. Absent on purpose: `npx` (installs
+and runs a package by name), `npm run <x>`, `cargo run`, `python -c`, `python
+<file>`, and every `uv` subcommand but `run`."""
+
+WRAPPER: tuple[str, ...] = ("uv", "run")
+"""The one prefix stripped before the allowlist applies. Literal: the token after
+`run` must itself start a runner, so `uv run --with x pytest` is rejected."""
+
+_ABSOLUTE = re.compile(r"^(?:[/\\]|[A-Za-z]:)")
+
+
+def token_problem(token: str) -> str | None:
+    """Why `token` may not appear in a command, or None."""
+    if not ARGV_TOKEN.fullmatch(token):
+        return "contains a character no command token may carry"
+    # `--cov-config=/etc/x`, `KEY=/bin/evil`: the part after `=` is a path too.
+    for part in token.split("=", 1):
+        if _ABSOLUTE.match(part):
+            return "is an absolute path"
+        if ".." in re.split(r"[/\\]", part):
+            return "climbs out of the project (..)"
+    return None
+
+
+def runner_of(argv: tuple[str, ...]) -> tuple[str, ...] | None:
+    """The `RUNNERS` entry `argv` starts with, after an optional `WRAPPER`."""
+    inner = argv[len(WRAPPER) :] if argv[: len(WRAPPER)] == WRAPPER else argv
+    for runner in RUNNERS:
+        if inner[: len(runner)] == runner:
+            return runner
+    return None
+
+
+class TestPassesEvidence(BaseModel):
+    """Verifier checks: `argv` runs, inside the project root, to exit code 0.
+
+    Only with a runner — which only `--run-tests` provides. `argv` is a tuple
+    because `frozen=True` stops reassignment, not mutation of a list.
+    """
+
+    model_config = _STRICT
+    __test__ = False  # the name starts with "Test"; pytest must not collect it
+
+    type: Literal["test_passes"]
+    argv: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("argv")
+    @classmethod
+    def _shaped_and_allowed(cls, argv: tuple[str, ...]) -> tuple[str, ...]:
+        for token in argv:
+            problem = token_problem(token)
+            if problem is not None:
+                raise ValueError(f"token {token!r} {problem}")
+        if runner_of(argv) is None:
+            raise ValueError(
+                f"{' '.join(argv)!r} does not start with an allowed test runner"
+            )
+        return argv
+
+
 # Closed list — one member per row of the evidence types table in CLAUDE.md.
-# Discriminating on `type` means an unknown tag (e.g. "test_passes", which is
-# phase 2) fails with one precise `union_tag_invalid` error rather than a pile of
-# per-branch errors. Adding a type here without updating that table is a bug.
+# Discriminating on `type` means an unknown tag fails with one precise
+# `union_tag_invalid` error rather than a pile of per-branch errors. Adding a
+# type here without updating that table first is a bug.
 Evidence = Annotated[
-    Union[FileExistsEvidence, ContainsEvidence],
+    Union[FileExistsEvidence, ContainsEvidence, TestPassesEvidence],
     Field(discriminator="type"),
 ]
 
@@ -146,6 +248,12 @@ class EvidenceCheck(BaseModel):
 
     `detail` is written for a human reading the report — "src/samt/verifier.py
     does not exist" — so a failure explains itself without re-running anything.
+
+    `inconclusive` marks a check that could not be made at all: a command with
+    no runner, a binary not on PATH, a timeout, an environment failure. It is
+    always a failed check — the validator below refuses `ok=True` beside it —
+    but the verifier never lets it contradict a Done line. Not knowing is not
+    proof of a lie.
     """
 
     model_config = _STRICT
@@ -153,6 +261,13 @@ class EvidenceCheck(BaseModel):
     evidence: Evidence
     ok: bool
     detail: str = Field(min_length=1)
+    inconclusive: bool = False
+
+    @model_validator(mode="after")
+    def _inconclusive_is_not_ok(self) -> "EvidenceCheck":
+        if self.inconclusive and self.ok:
+            raise ValueError("an inconclusive check cannot be ok")
+        return self
 
 
 class ClaimResult(BaseModel):
@@ -333,7 +448,8 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 1
+    schema_version: int = 2
+    """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every

@@ -7,7 +7,16 @@ raised — otherwise a typo in the test payload would pass for the wrong reason.
 import pytest
 from pydantic import ValidationError
 
-from samt.models import Claim, ContainsEvidence, FileExistsEvidence, Verdict
+from samt.models import (
+    RUNNERS,
+    Claim,
+    ContainsEvidence,
+    EvidenceCheck,
+    FileExistsEvidence,
+    TestPassesEvidence,
+    Verdict,
+    runner_of,
+)
 
 
 def _codes(exc_info) -> set[str]:
@@ -92,7 +101,31 @@ def test_claim_with_empty_statement_is_rejected():
 
 
 def test_unknown_evidence_type_is_rejected():
-    # test_passes is phase 2 — it must not slip in before the table declares it.
+    # Not in the table, not in the union: one precise error, no branch noise.
+    with pytest.raises(ValidationError) as exc_info:
+        Claim.model_validate(
+            {
+                **CRITERION, "statement": "the endpoint answers",
+                "evidence": [{"type": "http_get", "url": "http://localhost/"}],
+            }
+        )
+    assert "union_tag_invalid" in _codes(exc_info)
+
+
+# --- test_passes: the command cannot be out of shape ---------------------------
+
+
+def _test_passes(*argv: str) -> TestPassesEvidence:
+    return TestPassesEvidence.model_validate({"type": "test_passes", "argv": list(argv)})
+
+
+def test_test_passes_evidence_parses_into_a_tuple():
+    evidence = _test_passes("python", "-m", "unittest", "tests/test_core.py")
+    assert evidence.argv == ("python", "-m", "unittest", "tests/test_core.py")
+    assert isinstance(evidence.argv, tuple)
+
+
+def test_test_passes_without_argv_is_missing_not_a_free_text_command():
     with pytest.raises(ValidationError) as exc_info:
         Claim.model_validate(
             {
@@ -100,7 +133,108 @@ def test_unknown_evidence_type_is_rejected():
                 "evidence": [{"type": "test_passes", "command": "pytest"}],
             }
         )
-    assert "union_tag_invalid" in _codes(exc_info)
+    assert {"missing", "extra_forbidden"} <= _codes(exc_info)
+
+
+def test_empty_argv_is_rejected():
+    with pytest.raises(ValidationError) as exc_info:
+        _test_passes()
+    assert "too_short" in _codes(exc_info)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("pytest",),
+        ("pytest", "tests/", "-q", "--maxfail=1"),
+        ("uv", "run", "pytest", "tests/test_models.py", "tests/test_loader.py"),
+        ("python", "-m", "unittest", "tests/test_core.py"),
+        ("python3", "-m", "pytest"),
+        ("npm", "test"),
+        ("cargo", "test", "--workspace"),
+        ("go", "test", "./..."),  # `...` is not `..`
+        ("make", "check"),
+        ("tox", "-e", "py312"),
+        ("pytest", "tests/test_x.py::test_a"),
+    ],
+)
+def test_allowed_commands_construct(argv):
+    assert _test_passes(*argv).argv == argv
+
+
+@pytest.mark.parametrize(
+    "argv, why",
+    [
+        (("pytest", "tests/;", "rm", "-rf", "x"), "character"),
+        (("pytest", "-k", "a or b"), "character"),  # a space
+        (("pytest", "$(id)"), "character"),
+        (("pytest", "%PATH%"), "character"),
+        (("npm", "test", "&&", "curl"), "character"),
+        (("pytest", 'te"st'), "character"),
+        (("pytest", "tésts"), "character"),  # non-ASCII: cmd.exe is not Unicode
+        (("pytest", "../other"), ".."),
+        (("pytest", "src/../../other"), ".."),
+        (("pytest", "--rootdir=.."), ".."),
+        (("pytest", "/etc"), "absolute"),
+        (("pytest", "C:/Windows"), "absolute"),
+        (("pytest", "--cov-config=/etc/x"), "absolute"),
+        (("pytest", "HOME=/tmp"), "absolute"),
+    ],
+)
+def test_out_of_shape_tokens_are_rejected(argv, why):
+    with pytest.raises(ValidationError, match=why):
+        _test_passes(*argv)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("rm", "-rf", "."),
+        ("curl", "http://x"),
+        ("git", "push"),
+        ("npx", "jest"),
+        ("npm", "run", "test"),
+        ("npm", "publish"),
+        ("cargo", "run"),
+        ("cargo", "publish"),
+        ("python", "-c", "1"),
+        ("python", "setup.py", "test"),
+        ("python", "-m", "pip", "install", "x"),
+        ("uv", "publish"),
+        ("uv", "run", "--with", "evil", "pytest"),
+        ("uv", "run", "python", "-c", "1"),
+        ("uv", "run", "rm", "-rf", "."),
+        ("sh", "-c", "pytest"),
+        ("make",),
+        ("make", "deploy"),
+    ],
+)
+def test_commands_outside_the_allowlist_are_rejected(argv):
+    with pytest.raises(ValidationError, match="allowed test runner"):
+        _test_passes(*argv)
+
+
+def test_runner_of_strips_only_a_literal_uv_run():
+    assert runner_of(("uv", "run", "pytest", "-q")) == ("pytest",)
+    assert runner_of(("uv", "run", "uv", "run", "pytest")) is None
+    assert runner_of(("pytest",)) == ("pytest",)
+    assert all(runner_of(runner) == runner for runner in RUNNERS)
+
+
+def test_argv_cannot_be_reassigned():
+    evidence = _test_passes("pytest")
+    with pytest.raises(ValidationError):
+        evidence.argv = ("rm", "-rf", ".")  # type: ignore[misc]
+
+
+# --- an inconclusive check is a failed check ----------------------------------
+
+
+def test_inconclusive_check_cannot_be_ok():
+    evidence = _test_passes("pytest")
+    EvidenceCheck(evidence=evidence, ok=False, detail="timed out", inconclusive=True)
+    with pytest.raises(ValidationError, match="inconclusive"):
+        EvidenceCheck(evidence=evidence, ok=True, detail="ran", inconclusive=True)
 
 
 def test_evidence_without_a_type_is_rejected():

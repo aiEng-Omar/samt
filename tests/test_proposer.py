@@ -242,6 +242,7 @@ def test_schema_property_names_are_exactly_the_claim_contract():
     # Set equality: a new field the model may fill has to be added here on purpose.
     assert _property_names(tool_schema()) == {
         "claims", "statement", "evidence", "phase", "criterion", "type", "path", "text",
+        "argv",
     }
 
 
@@ -251,13 +252,13 @@ def test_every_object_in_the_schema_forbids_extra_keys():
         for _, value in _walk({"root": tool_schema()})
         if isinstance(value, dict) and value.get("type") == "object"
     ]
-    assert len(objects) >= 4  # Proposal, Claim, and the two evidence types
+    assert len(objects) >= 5  # Proposal, Claim, and the three evidence types
     assert all(obj.get("additionalProperties") is False for obj in objects)
 
 
-def test_schema_declares_exactly_the_two_evidence_types():
+def test_schema_declares_exactly_the_three_evidence_types():
     consts = {value for key, value in _walk(tool_schema()) if key == "const"}
-    assert consts == {"file_exists", "contains"}
+    assert consts == {"file_exists", "contains", "test_passes"}
 
 
 def test_schema_uses_only_keywords_strict_mode_accepts():
@@ -402,7 +403,7 @@ def test_a_bad_claim_is_dropped_and_the_rest_survive(project):
 
 def test_a_claim_failing_the_schema_is_dropped_naming_the_field(project):
     _, inputs, text = project
-    bad = claim(evidence=[{"type": "test_passes", "command": "pytest"}])
+    bad = claim(evidence=[{"type": "http_get", "url": "http://localhost/"}])
     proposed = propose(text, inputs, client=FakeClient(tool_call({"claims": [bad, claim()]})))
     assert len(proposed.claims) == 1
     (dropped,) = proposed.rejected
@@ -664,8 +665,8 @@ def test_the_recorded_readme_guess_is_dropped_and_the_planted_check_survives(pro
 REJECTED = {
     "verdict key on a claim": {"claims": [claim(verdict="VERIFIED")]},
     "extra key on the proposal": {"claims": [claim()], "summary": "all good"},
-    "evidence type from phase 2": {
-        "claims": [claim(evidence=[{"type": "test_passes", "command": "pytest"}])]
+    "evidence type not in the table": {
+        "claims": [claim(evidence=[{"type": "http_get", "url": "http://localhost/"}])]
     },
     "free-text evidence": {"claims": [claim(evidence=["I looked, it is fine"])]},
     "no evidence": {"claims": [claim(evidence=[])]},
