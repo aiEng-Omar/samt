@@ -22,8 +22,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # --- this repo's FINAL_RESULT.md ---------------------------------------------
 
 
-def test_load_returns_this_repo_three_phases():
-    assert len(load(REPO_ROOT).phases) == 3
+def test_load_returns_this_repo_four_phases():
+    assert len(load(REPO_ROOT).phases) == 4
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -32,6 +32,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 1 — Claim/evidence contracts and the two input files parse",
         "Phase 2 — Verifier: three verdicts decided from disk, zero LLM imports",
         "Phase 3 — Full pipeline behind one CLI command, with --json",
+        "Phase 4 — test_passes evidence: commands quoted from the goal run only under --run-tests",
     ]
 
 
@@ -43,7 +44,7 @@ def test_a_wrapped_criterion_is_rejoined_into_one_string():
     # In the file this criterion spans two lines; it must come back as one.
     (criterion,) = load(REPO_ROOT).phases[0].criteria
     assert "tests/test_loader.py" in criterion
-    assert "returns this file's 3 phases" in criterion
+    assert "returns this file's 4 phases" in criterion
     assert "\n" not in criterion
 
 
@@ -219,7 +220,7 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 3
+    assert len(load(str(REPO_ROOT)).phases) == 4
 
 
 # --- the guardrail ------------------------------------------------------------
