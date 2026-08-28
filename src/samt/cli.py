@@ -99,12 +99,13 @@ def _warnings(proposed: Proposed) -> list[str]:
     total = len(proposed.claims) + len(proposed.rejected)
     lines: list[tuple[int, str]] = []
     for each in proposed.pruned:
+        what = (
+            f"contains evidence {each.text!r} in {each.path}"
+            if each.path is not None
+            else f"test_passes evidence `{each.text}`"
+        )
         lines.append(
-            (
-                each.index,
-                f"claim {each.index + 1} of {total}: dropped contains evidence "
-                f"{each.text!r} in {each.path} -- not in the outline the model was shown",
-            )
+            (each.index, f"claim {each.index + 1} of {total}: dropped {what} -- {each.reason}")
         )
     for each in proposed.rejected:
         lines.append((each.index, f"dropped claim {each.index + 1} of {total}: {each.reason}"))

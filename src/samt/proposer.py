@@ -37,6 +37,14 @@ a false CONTRADICTED, the worst thing this tool can do. Guessed evidence is
 pruned from the claim before the verifier sees it; `file_exists` is left
 alone, since naming a path that should exist is a check, not a guess.
 
+`test_passes` evidence is gated the same way, against a different source: the
+command must appear verbatim, token-bounded, in the acceptance criterion the
+claim is attached to. The model transcribes commands from FINAL_RESULT.md; it
+never invents, shortens or extends one. And without `run_tests` — the CLI's
+`--run-tests` — every `test_passes` is pruned regardless, so a command the
+user did not opt into never reaches the verifier at all. (The verifier would
+refuse it anyway; two gates, both on purpose.)
+
 A claim that fails any gate is dropped and reported, not fatal. Only a
 proposal with no usable claim is an error — one bad claim must not cost the
 user the whole report, and a wholly bad proposal must not pass as empty.
@@ -56,7 +64,7 @@ import openai
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt.models import Claim, ContainsEvidence, Evidence, Inputs, Verdict
+from samt.models import Claim, ContainsEvidence, Evidence, Inputs, TestPassesEvidence, Verdict
 from samt.snapshot import symbols_by_path
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -109,15 +117,20 @@ class Rejected(BaseModel):
 
 
 class Pruned(BaseModel):
-    """One piece of `contains` evidence removed from a claim: its text is not a
-    symbol the outline lists under that path, so the model never saw it as
-    file content. `index` is the claim's position in the model's list."""
+    """One piece of evidence removed from a claim, and why.
+
+    A `contains` whose text is not a symbol the outline lists under `path`, or
+    a `test_passes` (no `path`; `text` is the command) not quoted from its
+    criterion — or proposed while commands may not run. `index` is the claim's
+    position in the model's list.
+    """
 
     model_config = _STRICT
 
     index: int = Field(ge=0)
-    path: str
+    path: str | None
     text: str
+    reason: str = Field(min_length=1)
 
 
 class Proposed(BaseModel):
@@ -181,8 +194,30 @@ Propose claims even for criteria you believe are not met: name the path where \
 the file would have to be, and the check will fail on its own. Do the same for \
 each item the state file says is done — a claim that turns out false is more \
 useful than one you withheld. Do not describe outcomes, do not say whether a \
-claim holds, and do not claim anything you cannot back with a path.
+claim holds, and do not claim anything you cannot back with evidence of the \
+kinds above.
 """
+
+RUN_TESTS = """\
+
+This run may also execute test commands, so a third kind of evidence is \
+available:
+
+- `test_passes` with `argv`, the command as a list of tokens — \
+["uv", "run", "pytest", "tests/"].
+
+Use it only for a criterion that itself states a command, and copy that command \
+exactly, token by token, from the criterion's own text, without backticks. A \
+command that does not appear word for word in the criterion is discarded before \
+checking, so never invent, shorten or extend one. Only test runners are \
+accepted — pytest, python -m pytest, python -m unittest, npm/pnpm/yarn test, \
+cargo test, go test, make test, tox, dotnet/mvn/gradle test, optionally behind \
+uv run — and anything else is discarded too. Split tokens on spaces; a token \
+must not contain a space or a quote.
+"""
+"""Appended to `SYSTEM` only when commands may run. The model is not told about
+a capability that is off: it would propose commands that get pruned, and the
+criterion would come out unchecked instead of getting file evidence."""
 
 TOOL_DESCRIPTION = (
     "Record the claims you propose about the project, each with evidence a "
@@ -196,18 +231,23 @@ def propose(
     *,
     client: openai.OpenAI | None = None,
     model: str | None = None,
+    run_tests: bool = False,
 ) -> Proposed:
     """Ask the model for claims about the project described by `snapshot_text`.
 
     `client` exists so tests can stand a fake where the SDK would be; left as
     None, `make_client` builds one from `OPENROUTER_API_KEY`. `model` falls
-    back to `SAMT_MODEL`, then to `MODEL`. Returns the claims that passed the
-    gate alongside the ones dropped; raises `ProposerError` for anything
-    short of at least one usable claim.
+    back to `SAMT_MODEL`, then to `MODEL`. `run_tests` is the CLI's
+    `--run-tests`: only then is the model told about `test_passes`, and only
+    then does one survive the gate. Returns the claims that passed the gate
+    alongside the ones dropped; raises `ProposerError` for anything short of
+    at least one usable claim.
     """
-    request = build_request(snapshot_text, inputs, model or os.environ.get(MODEL_ENV) or MODEL)
+    request = build_request(
+        snapshot_text, inputs, model or os.environ.get(MODEL_ENV) or MODEL, run_tests=run_tests
+    )
     payload = _send(request, client)
-    return parse_proposal(payload, inputs, snapshot_text)
+    return parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
 
 
 # --- building the request (pure) ---------------------------------------------
@@ -219,12 +259,16 @@ def tool_schema() -> dict[str, Any]:
     return _strict(Proposal.model_json_schema())
 
 
-def build_request(snapshot_text: str, inputs: Inputs, model: str = MODEL) -> dict[str, Any]:
+def build_request(
+    snapshot_text: str, inputs: Inputs, model: str = MODEL, *, run_tests: bool = False
+) -> dict[str, Any]:
     """The one call, as provider-neutral data: what is asked, of whom, with
     which tool. `chat_completion_body` puts it on the wire.
 
     Pure, so a test can inspect the exact request — and so the request is
-    byte-identical for identical inputs, which caching will need later.
+    byte-identical for identical inputs, which caching will need later. The
+    tool schema is the same either way (it is generated from the models, which
+    know nothing of a flag); only the prompt says whether commands may run.
     """
     user_text = "\n\n".join(
         [_goal_text(inputs), _done_text(inputs), "# files on disk\n" + snapshot_text]
@@ -232,7 +276,7 @@ def build_request(snapshot_text: str, inputs: Inputs, model: str = MODEL) -> dic
     return {
         "model": model,
         "max_tokens": MAX_TOKENS,
-        "system": SYSTEM,
+        "system": SYSTEM + (RUN_TESTS if run_tests else ""),
         "messages": [{"role": "user", "content": user_text}],
         "tools": [
             {
@@ -439,18 +483,22 @@ _VERDICT_WORDS = re.compile(
 )
 
 
-def parse_proposal(payload: Any, inputs: Inputs, snapshot_text: str) -> Proposed:
+def parse_proposal(
+    payload: Any, inputs: Inputs, snapshot_text: str, *, run_tests: bool = False
+) -> Proposed:
     """Turn the function arguments into claims, dropping what does not fit.
 
     The envelope — an object with exactly `claims`, a non-empty list — is
     all-or-nothing. Each claim is then judged on its own: the schema gate
-    (unknown keys, missing evidence, an evidence type not in the table), then
-    what a schema cannot know — that `phase`/`criterion` point inside this
-    goal, that the statement is not a verdict, and that every `contains`
-    string is a symbol the outline in `snapshot_text` lists under its path.
-    A claim that fails is dropped into `rejected` with its reason; guessed
-    evidence is pruned from a claim that otherwise survives; the rest go
-    through. Only when nothing survives is the proposal an error.
+    (unknown keys, missing evidence, an evidence type not in the table, a
+    command out of shape or off the allowlist), then what a schema cannot
+    know — that `phase`/`criterion` point inside this goal, that the statement
+    is not a verdict, that every `contains` string is a symbol the outline in
+    `snapshot_text` lists under its path, and that every `test_passes` command
+    is quoted from its criterion while `run_tests` is on. A claim that fails is
+    dropped into `rejected` with its reason; ungrounded evidence is pruned from
+    a claim that otherwise survives; the rest go through. Only when nothing
+    survives is the proposal an error.
     """
     try:
         envelope = _Envelope.model_validate(payload)
@@ -474,21 +522,21 @@ def parse_proposal(payload: Any, inputs: Inputs, snapshot_text: str) -> Proposed
         if reason:
             rejected.append(_rejection(index, item, reason))
             continue
-        kept, guessed = _prune_guessed(index, claim, outline)
+        criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
+        kept, dropped = _prune(index, claim, outline, criterion, run_tests)
         if kept is None:
             # One warning for one dropped claim: the rejection names what was
-            # guessed, and nothing goes in `pruned`.
-            quoted = ", ".join(f"{each.text!r} in {each.path}" for each in guessed)
+            # dropped, and nothing goes in `pruned`.
             rejected.append(
                 _rejection(
                     index,
                     item,
-                    "every piece of evidence quotes text the outline does not list "
-                    f"under that path: {quoted}",
+                    "every piece of evidence was dropped: "
+                    + "; ".join(_dropped_line(each) for each in dropped),
                 )
             )
             continue
-        pruned.extend(guessed)
+        pruned.extend(dropped)
         claims.append(kept)
 
     if not claims:
@@ -499,34 +547,74 @@ def parse_proposal(payload: Any, inputs: Inputs, snapshot_text: str) -> Proposed
     return Proposed(claims=claims, rejected=rejected, pruned=pruned)
 
 
-def _prune_guessed(
-    index: int, claim: Claim, outline: dict[str, frozenset[str]]
-) -> tuple[Claim | None, list[Pruned]]:
-    """The rule for `contains`: its text must be a symbol the outline lists
-    under that exact path — the only strings the model was shown as file
-    content. Symbols only (not any substring of the snapshot, which would
-    accept `e`), under the same path (a symbol from another file is still a
-    guess about this one), and never prose from the goal or the state file.
+GUESSED = "not in the outline the model was shown"
+NOT_QUOTED = "not quoted word for word from the criterion"
+RUN_OFF = "commands do not run without --run-tests"
 
-    Returns the claim with guessed evidence removed — None if nothing is
+
+def _prune(
+    index: int,
+    claim: Claim,
+    outline: dict[str, frozenset[str]],
+    criterion: str,
+    run_tests: bool,
+) -> tuple[Claim | None, list[Pruned]]:
+    """Remove evidence the model had no grounds for.
+
+    The rule for `contains`: its text must be a symbol the outline lists under
+    that exact path — the only strings the model was shown as file content.
+    Symbols only (not any substring of the snapshot, which would accept `e`),
+    under the same path (a symbol from another file is still a guess about
+    this one), and never prose from the goal or the state file.
+
+    The rule for `test_passes`: the command, tokens joined by one space, must
+    occur in `criterion` bounded by whitespace (backticks stripped, whitespace
+    collapsed). `pytest tests/` is quoted from "`pytest tests/` passes";
+    `pytest tests` and `pytest -x tests/` are not. And with `run_tests` off,
+    every command is pruned: nothing the user did not opt into gets as far as
+    the verifier.
+
+    Returns the claim with pruned evidence removed — None if nothing is
     left — plus one `Pruned` per removal. `file_exists` is never pruned: the
     prompt tells the model to name paths that should exist, and a missing one
     is how a false Done line gets caught.
     """
     kept: list[Evidence] = []
-    guessed: list[Pruned] = []
+    dropped: list[Pruned] = []
     for evidence in claim.evidence:
         if isinstance(evidence, ContainsEvidence):
             shown = outline.get(_normalise(evidence.path), frozenset())
             if evidence.text.strip() not in _quotable(shown):
-                guessed.append(Pruned(index=index, path=evidence.path, text=evidence.text))
+                dropped.append(
+                    Pruned(index=index, path=evidence.path, text=evidence.text, reason=GUESSED)
+                )
+                continue
+        elif isinstance(evidence, TestPassesEvidence):
+            command = " ".join(evidence.argv)
+            reason = None if run_tests else RUN_OFF
+            if reason is None and not _quoted(command, criterion):
+                reason = NOT_QUOTED
+            if reason is not None:
+                dropped.append(Pruned(index=index, path=None, text=command, reason=reason))
                 continue
         kept.append(evidence)
     if not kept:
-        return None, guessed
-    if guessed:
+        return None, dropped
+    if dropped:
         claim = claim.model_copy(update={"evidence": kept})
-    return claim, guessed
+    return claim, dropped
+
+
+def _dropped_line(pruned: Pruned) -> str:
+    where = f" in {pruned.path}" if pruned.path is not None else ""
+    return f"{pruned.text!r}{where} ({pruned.reason})"
+
+
+def _quoted(command: str, criterion: str) -> bool:
+    """True when `command` occurs in `criterion` as whole whitespace-separated
+    words. Backticks are the goal file's own quoting, not part of a command."""
+    prose = " ".join(criterion.replace("`", " ").split())
+    return re.search(r"(?<!\S)" + re.escape(command) + r"(?!\S)", prose) is not None
 
 
 def _quotable(shown: frozenset[str]) -> frozenset[str]:

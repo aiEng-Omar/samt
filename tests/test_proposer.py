@@ -29,6 +29,8 @@ from openai.types.chat import ChatCompletion
 from samt.loader import load, parse_final_result
 from samt.models import Claim, Inputs, ProjectState, Verdict
 from samt.proposer import (
+    NOT_QUOTED,
+    RUN_OFF,
     KEY_ENV,
     MODEL,
     MODEL_ENV,
@@ -321,6 +323,163 @@ def test_prompt_carries_every_criterion_the_done_items_and_the_snapshot(project)
 def test_request_is_byte_identical_for_identical_inputs(project):
     _, inputs, text = project
     assert build_request(text, inputs) == build_request(text, inputs)
+    assert build_request(text, inputs, run_tests=True) == build_request(
+        text, inputs, run_tests=True
+    )
+
+
+# --- test_passes: told only when it may run, kept only when quoted ------------
+
+
+def test_prompt_names_test_passes_only_when_commands_may_run(project):
+    _, inputs, text = project
+    off = build_request(text, inputs)["system"]
+    on = build_request(text, inputs, run_tests=True)["system"]
+    assert "test_passes" not in off
+    assert "test_passes" in on
+    assert on.startswith(off)  # frozen text first: the paragraph is appended
+    assert build_request(text, inputs)["tools"] == build_request(text, inputs, run_tests=True)["tools"]
+
+
+def test_prompt_with_commands_still_asks_for_no_format_and_names_no_verdict(project):
+    _, inputs, text = project
+    system = build_request(text, inputs, run_tests=True)["system"].lower()
+    assert "json" not in system
+    for verdict in Verdict:
+        assert verdict.value.lower() not in system
+
+
+COMMAND_CRITERION = "`pytest tests/` passes with exit code 0"
+
+
+@pytest.fixture
+def command_project(tmp_path: Path) -> tuple[Path, Inputs, str]:
+    """The sample project with a command-shaped criterion 2.3."""
+    root, _, _ = sample_project(tmp_path)
+    write(root, "FINAL_RESULT.md", FINAL_RESULT + f"- {COMMAND_CRITERION}\n")
+    return root, load(root), render(take(root))
+
+
+def command_evidence(*argv: str) -> dict[str, Any]:
+    return {"type": "test_passes", "argv": list(argv)}
+
+
+def test_a_command_quoted_from_its_criterion_is_kept(command_project):
+    _, inputs, text = command_project
+    payload = {
+        "claims": [
+            claim(
+                statement="the tests pass",
+                evidence=[command_evidence("pytest", "tests/")],
+                phase=2,
+                criterion=3,
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text, run_tests=True)
+    (kept,) = proposed.claims
+    assert kept.evidence[0].argv == ("pytest", "tests/")
+    assert proposed.pruned == [] and proposed.rejected == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("pytest", "tests"),  # a prefix of a token is not the token
+        ("pytest", "-x", "tests/"),  # extended
+        ("pytest", "tests/", "-q"),  # extended
+        ("uv", "run", "pytest", "tests/"),  # wrapped: not what the criterion says
+        ("python", "-m", "pytest", "tests/"),
+    ],
+    ids=lambda argv: " ".join(argv),
+)
+def test_a_command_not_quoted_word_for_word_is_pruned(command_project, argv):
+    _, inputs, text = command_project
+    payload = {
+        "claims": [
+            claim(
+                statement="the tests pass",
+                evidence=[command_evidence(*argv), exists("src/app/models.py")],
+                phase=2,
+                criterion=3,
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text, run_tests=True)
+    (kept,) = proposed.claims
+    assert [each.type for each in kept.evidence] == ["file_exists"]
+    (pruned,) = proposed.pruned
+    assert (pruned.path, pruned.text) == (None, " ".join(argv))
+    assert pruned.reason == NOT_QUOTED
+
+
+def test_a_command_under_another_criterion_is_not_quoted(command_project):
+    # The command exists in the goal — under 2.3. Attached to 2.1 it is a guess.
+    _, inputs, text = command_project
+    payload = {
+        "claims": [
+            claim(
+                statement="the tests pass",
+                evidence=[command_evidence("pytest", "tests/")],
+                phase=2,
+                criterion=1,
+            )
+        ]
+    }
+    with pytest.raises(ProposerError, match=NOT_QUOTED):
+        parse_proposal(payload, inputs, text, run_tests=True)
+
+
+def test_quoting_ignores_backticks_and_wrapped_whitespace():
+    from samt.proposer import _quoted
+
+    assert _quoted("uv run pytest tests/", "`uv run pytest tests/` passes")
+    assert _quoted("uv run pytest tests/", "run  `uv run\n  pytest tests/`, green")
+    assert not _quoted("pytest tests", "`pytest tests/` passes")
+    assert not _quoted("pytest", "`pytest-cov` is installed")
+    assert _quoted("pytest", "`pytest` passes")
+
+
+def test_without_run_tests_every_command_is_pruned_even_when_quoted(command_project):
+    # Layer one: the user did not opt in, so nothing reaches the verifier — and
+    # the claim that had nothing else is dropped with the reason on it.
+    _, inputs, text = command_project
+    payload = {
+        "claims": [
+            claim(
+                statement="the tests pass",
+                evidence=[command_evidence("pytest", "tests/")],
+                phase=2,
+                criterion=3,
+            ),
+            claim(),
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text)
+    assert len(proposed.claims) == 1
+    (dropped,) = proposed.rejected
+    assert dropped.index == 0
+    assert RUN_OFF in dropped.reason and "'pytest tests/'" in dropped.reason
+    assert proposed.pruned == []
+
+
+def test_a_command_off_the_allowlist_fails_the_schema_gate(command_project):
+    # Rule 2: not pruned, not rejected by prose — the claim does not parse.
+    _, inputs, text = command_project
+    payload = {
+        "claims": [
+            claim(
+                statement="x",
+                evidence=[command_evidence("rm", "-rf", "tests/")],
+                phase=2,
+                criterion=3,
+            ),
+            claim(),
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text, run_tests=True)
+    (dropped,) = proposed.rejected
+    assert "allowed test runner" in dropped.reason
 
 
 # --- the wire shape -----------------------------------------------------------

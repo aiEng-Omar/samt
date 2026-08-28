@@ -218,6 +218,7 @@ def test_record_fixture(name: str):
         where = f"{result.claim.phase}.{result.claim.criterion}"
         print(f"  {result.verdict.value:12} {where}  {paths}")
     for pruned in proposed.pruned:
-        print(f"  pruned       claim {pruned.index}: {pruned.text!r} in {pruned.path}")
+        where = f" in {pruned.path}" if pruned.path else ""
+        print(f"  pruned       claim {pruned.index}: {pruned.text!r}{where} -- {pruned.reason}")
     for rejected in proposed.rejected:
         print(f"  dropped      claim {rejected.index}: {rejected.reason}")
