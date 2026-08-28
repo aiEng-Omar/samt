@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "current_phase": 2,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2",
+  "verified": 3,
+  "unverified": 1,
+  "contradicted": 0,
+  "contradictions": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Client",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/weather/client.py defines def fetch",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/weather/client.py defines a function named fetch",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/weather/client.py",
+                    "text": "def fetch"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/weather/client.py",
+                    "text": "def fetch"
+                  },
+                  "ok": true,
+                  "detail": "src/weather/client.py contains 'def fetch'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "README.md documents the fetch command",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "README.md documents the fetch command",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  },
+                  "ok": true,
+                  "detail": "README.md exists"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Quality",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/weather/client.py defines class Cache",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/weather/client.py defines a class named Cache",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/weather/client.py",
+                    "text": "class Cache"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/weather/client.py",
+                    "text": "class Cache"
+                  },
+                  "ok": true,
+                  "detail": "src/weather/client.py contains 'class Cache'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "pytest tests/ passes with exit code 0",
+          "met": false,
+          "verifiable": false,
+          "results": [
+            {
+              "claim": {
+                "statement": "pytest tests/ directory passes with exit code 0",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "tests"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "tests"
+                  },
+                  "ok": false,
+                  "detail": "tests does not exist"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

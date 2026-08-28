@@ -1,0 +1,67 @@
+{
+  "id": "gen-1787936268-1f9pc6NpbLBP8g7iF1qc",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_7VltZMOnVoDo1kii5nbxPmjV",
+            "function": {
+              "arguments": "{\"claims\":[{\"statement\":\"src/todo/store.py exists\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"}],\"phase\":1,\"criterion\":1},{\"statement\":\"src/todo/store.py defines class Store with an add method\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"class Store\"},{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"def add\"}],\"phase\":1,\"criterion\":1},{\"statement\":\"src/todo/store.py defines a function load\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"def load\"}],\"phase\":1,\"criterion\":2},{\"statement\":\"src/todo/cli.py exists\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/cli.py\"}],\"phase\":2,\"criterion\":1},{\"statement\":\"src/todo/cli.py defines a main function\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/todo/cli.py\",\"text\":\"def main\"}],\"phase\":2,\"criterion\":1}]}",
+              "name": "propose_claims"
+            },
+            "type": "function",
+            "index": 0
+          }
+        ],
+        "reasoning": null
+      },
+      "native_finish_reason": "completed"
+    }
+  ],
+  "created": 1787936268,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": "default",
+  "system_fingerprint": null,
+  "usage": {
+    "completion_tokens": 226,
+    "prompt_tokens": 830,
+    "total_tokens": 1056,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": 0,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null,
+      "image_tokens": 0
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null,
+      "video_tokens": 0
+    },
+    "cost": 0.0006936,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 0.0006936,
+      "upstream_inference_prompt_cost": 0.000332,
+      "upstream_inference_completions_cost": 0.0003616
+    }
+  },
+  "provider": "OpenAI"
+}

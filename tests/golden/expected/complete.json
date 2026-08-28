@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 4,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Core",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/greet/core.py defines def greet",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/greet/core.py defines function greet",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "def greet"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "def greet"
+                  },
+                  "ok": true,
+                  "detail": "src/greet/core.py contains 'def greet'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/greet/core.py defines class Greeter with a say method",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/greet/core.py defines class Greeter with a say method",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "class Greeter"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "def say"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "class Greeter"
+                  },
+                  "ok": true,
+                  "detail": "src/greet/core.py contains 'class Greeter'"
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/greet/core.py",
+                    "text": "def say"
+                  },
+                  "ok": true,
+                  "detail": "src/greet/core.py contains 'def say'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Package",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/greet/__init__.py exists",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/greet/__init__.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/greet/__init__.py"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/greet/__init__.py"
+                  },
+                  "ok": true,
+                  "detail": "src/greet/__init__.py exists"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/greet/cli.py defines def main",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/greet/cli.py defines function main",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/greet/cli.py",
+                    "text": "def main"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/greet/cli.py",
+                    "text": "def main"
+                  },
+                  "ok": true,
+                  "detail": "src/greet/cli.py contains 'def main'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

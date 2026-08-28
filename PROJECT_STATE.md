@@ -1,31 +1,27 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 3 — every module is in: `snapshot.py`, `proposer.py`, `report.py` and
-`cli.py`, wired behind one command. `uv run pytest` — 294 passed, 3 skipped.
-The skips: 2 symlink tests (this machine cannot create symlinks) and the fixture
-recorder in `tests/test_proposer.py` (opt-in:
-`SAMT_RECORD=1 uv run pytest tests/test_proposer.py -k record -s`, one live
-call through OpenRouter). `tests/fixtures/proposer_response.json` is recorded,
-so the replay tests run, including the CLI's. Phase 3's own acceptance
-criterion is `pytest tests/golden/`, which does not exist yet, so Phase 3 is
-UNVERIFIED by the product's own standard until the 5 golden projects land.
-Live `uv run samt .` on this repo (2026-08-28), four attempts, each exposing
-one thing: (1) died at the verdict-leak gate — the model quoted Phase 2's
-criterion, which names all three verdicts; (2) exit 1 with a *false*
-CONTRADICTED — the model guessed `contains 'import pathlib'` for a file that
-says `from pathlib import`, and the Done bullet naming `verifier.py` turned the
-failed guess into an accusation — plus 3.1 [met] on `file_exists` claims while
-`tests/golden/` does not exist; (3) exit 2 — every claim was `contains` with a
-bare symbol name (`check`, not `def check`) and the new gate pruned them all;
-(4) exit 0 — 10 VERIFIED, 0 UNVERIFIED, no CONTRADICTED, no warnings, all three
-criteria `[unverifiable in v1]` because each states a pytest result, `Current
-phase: 1 of 3`. That last report is the honest one: this goal cannot be met
-by v1 evidence, and Samt now says so instead of saying done. All four are
-fixed, see Done. Known limit that remains: a statement can say more than its
-evidence checked (run 4 has "imports only re, pathlib and samt.models"
-VERIFIED on symbol evidence) — the verdict is about the evidence, the
-statement is the model's prose.
+Phase 3, complete by the product's own standard (2026-08-28): `tests/golden/`
+holds the 5 sample projects, each with its own recorded proposer response,
+and `uv run pytest tests/golden` passes offline — 16 passed, 5 skipped (the
+opt-in recorders). The planted project comes out CONTRADICTED, exit 1. Whole
+suite: `uv run pytest` — 310 passed, 8 skipped (2 symlink tests this machine
+cannot run, 6 opt-in recorders). What the five pinned reports say: `fresh` —
+Verified 0, three guessed `contains` claims dropped, 1.2 `[unchecked]`;
+`complete` — "Goal reached", no `Next:` line; `midway` — current phase 2 of 3,
+the missing `export.py` UNVERIFIED not CONTRADICTED because no Done line
+claims it; `unverifiable` — 2.2 `[unverifiable in v1]`, `Next: nothing
+checkable in v1`, the README guess `'fetch'` pruned with a stderr warning
+while 1.2 still comes out `[met]` on `file_exists README.md` alone (the known
+v1 limit: present file, unchecked content — the other outcome, `[unchecked]`
+when the model offers only the guess, is what `tests/test_cli.py`'s honest
+fixture pins); `planted` — `CONTRADICTED 1`, the Done line quoted verbatim.
+Four live `uv run samt .` runs on this repo earlier the same day shaped the
+gates (verdict-leak quoting, pruning of guessed `contains`, `command_shaped`)
+— see their Done bullets; this repo's own goal states pytest results, so its
+report is honestly `Current phase: 1 of 3`, all `[unverifiable in v1]`. Known
+limit that remains: a statement can say more than its evidence checked — the
+verdict is about the evidence, the statement is the model's prose.
 
 ## Done
 - `pyproject.toml`, `.python-version` — Python 3.12, deps declared (openai, pydantic, typer, pytest)
@@ -172,14 +168,34 @@ statement is the model's prose.
   defects are tests: the fabricated `import pathlib` claim against
   `render(take(<this repo>))`, and this repo's three criteria as
   `command_shaped` payloads.
-Still missing from Core: tests/golden/.
+- `tests/golden/` — the 5 sample projects (`fresh`, `complete`, `midway`,
+  `unverifiable`, `planted`), each a complete Samt input run in place by the
+  CLI; `tests/fixtures/golden/<name>.json` the recorded response per project
+  (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, 5 live calls);
+  `tests/golden/expected/<name>.txt` and `.json` the exact stdout, compared
+  line-wise (`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden` rewrites them,
+  review by `git diff`). `tests/golden/test_golden.py` — 21 tests: the 10
+  exact-report comparisons, 5 intent tests that hold independently of the
+  expected files (so a recording that missed the point fails even after an
+  update), one guard that only `unverifiable` 2.2 is `command_shaped`, and the
+  5 recorders. Criteria are written as file and symbol evidence on purpose;
+  honest gaps are missing files, never missing symbols (a present file with
+  the symbol absent is `[met]` on `file_exists` — see the ideas list).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
-`samt = samt.cli:main`. Tests at `tests/`, flat, no `conftest.py` and none
+`samt = samt.cli:main`. Tests at `tests/`, no `conftest.py` and none
 needed: the project is installed editable into `.venv`, so `import samt`
 resolves, and pytest puts `tests/` on `sys.path`, so `test_cli.py` imports the
-sample project and fake client from `test_proposer.py`. No
+sample project and fake client from `test_proposer.py`. `tests/golden/` is the
+one subdirectory, made a package by an empty `__init__.py` so pytest's prepend
+import mode still puts `tests/` (the first parent without an `__init__.py`)
+on `sys.path` for it — module `golden.test_golden` — and it imports the same
+helpers. Inside the sample project roots: no `test_*.py` or `conftest.py`
+(pytest would collect them), no directory named in `snapshot.SKIP_DIRS`, no
+empty directory (git would not keep it and a clone would snapshot
+differently), ASCII text only; fixtures and expected reports live outside the
+roots so the snapshot the model saw is only the project. No
 `[tool.pytest.ini_options]` section exists. Typer 0.27 vendors Click as
 `typer._click`; `typer.testing.CliRunner` exposes `stdout` and `stderr`
 separately, which the CLI tests rely on.
@@ -199,21 +215,15 @@ test can prove truncation without building a huge tree.
 The CONTRADICTED join reads paths out of "Done" bullets, so a bullet must state
 what *is* done: a bullet naming a file in order to say it is missing would produce
 a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
-the "Still missing from Core:" line above is safely invisible to the join.
+a note written there is invisible to the join.
 
 ## Next step
-`tests/golden/`: 5 small sample projects with known expected reports, at least
-one with a deliberately planted false claim that must come out CONTRADICTED —
-the acceptance test of the whole product. Each needs its own recorded
-proposer response (one live call per project, replayed offline the way
-`tests/test_proposer.py` does it), and `tests/test_proposer.py::sample_project`
-is the first of the five in miniature. Their expected reports must reflect
-the two new behaviours: a `contains` guess about an un-outlined file (a
-README) is dropped, so such a criterion is `[unchecked]`, not met; and a
-criterion stating a command result is `[unverifiable in v1]`. When `pytest
-tests/golden/` passes offline on all five, Core is done by its own standard —
-note that this repo's own goal can never be met by v1 evidence, which is
-correct and not a bug.
+Core acceptance is the developer's call: read the five reports in
+`tests/golden/expected/` against their projects and confirm each verdict is
+the right one. After acceptance, Phase 2 in CLAUDE.md order: auto-update of
+PROJECT_STATE.md from the snapshot (the original pain), then `test_passes`
+evidence — which is also what would make command-shaped criteria like this
+repo's own checkable — then Git-aware accuracy and prompt caching.
 
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.

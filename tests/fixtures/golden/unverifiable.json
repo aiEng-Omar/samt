@@ -1,0 +1,67 @@
+{
+  "id": "gen-1787936289-pS1IcclzEhgSmzYfdC8U",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_MJnd6NGkGLDg2EdhT7VjCSgb",
+            "function": {
+              "arguments": "{\"claims\":[{\"statement\":\"src/weather/client.py defines a function named fetch\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"def fetch\"}],\"phase\":1,\"criterion\":1},{\"statement\":\"README.md documents the fetch command\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"},{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"fetch\"}],\"phase\":1,\"criterion\":2},{\"statement\":\"src/weather/client.py defines a class named Cache\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"class Cache\"}],\"phase\":2,\"criterion\":1},{\"statement\":\"pytest tests/ directory passes with exit code 0\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"tests\"}],\"phase\":2,\"criterion\":2}]}",
+              "name": "propose_claims"
+            },
+            "type": "function",
+            "index": 0
+          }
+        ],
+        "reasoning": null
+      },
+      "native_finish_reason": "completed"
+    }
+  ],
+  "created": 1787936289,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": "default",
+  "system_fingerprint": null,
+  "usage": {
+    "completion_tokens": 168,
+    "prompt_tokens": 882,
+    "total_tokens": 1050,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": 0,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null,
+      "image_tokens": 0
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null,
+      "video_tokens": 0
+    },
+    "cost": 0.0006216,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 0.0006216,
+      "upstream_inference_prompt_cost": 0.0003528,
+      "upstream_inference_completions_cost": 0.0002688
+    }
+  },
+  "provider": "OpenAI"
+}

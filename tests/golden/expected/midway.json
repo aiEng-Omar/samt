@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    2
+  ],
+  "state_says_current_phase": "Phase 2",
+  "verified": 2,
+  "unverified": 2,
+  "contradicted": 0,
+  "contradictions": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Models",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/inventory/models.py defines class Item",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/models.py defines class Item",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/inventory/models.py",
+                    "text": "class Item"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/inventory/models.py",
+                    "text": "class Item"
+                  },
+                  "ok": true,
+                  "detail": "src/inventory/models.py contains 'class Item'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Storage",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/inventory/store.py defines def save",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/store.py defines def save",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/inventory/store.py",
+                    "text": "def save"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/inventory/store.py",
+                    "text": "def save"
+                  },
+                  "ok": true,
+                  "detail": "src/inventory/store.py contains 'def save'"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/inventory/export.py defines def to_csv",
+          "met": false,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/export.py defines def to_csv",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/export.py"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/export.py"
+                  },
+                  "ok": false,
+                  "detail": "src/inventory/export.py does not exist"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Phase 3 -- CLI",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/inventory/cli.py defines def main",
+          "met": false,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/cli.py defines def main",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/cli.py"
+                  }
+                ],
+                "phase": 3,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/cli.py"
+                  },
+                  "ok": false,
+                  "detail": "src/inventory/cli.py does not exist"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

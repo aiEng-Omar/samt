@@ -1,0 +1,14 @@
+Current phase: 1 of 2 -- Storage   (PROJECT_STATE.md says: "Phase 1 -- not started")
+Next: 1.1 src/todo/store.py defines class Store with an add method
+Verified 0   Unverified 2
+
+Phase 1 -- Storage  [current]
+  1.1 [NOT met] src/todo/store.py defines class Store with an add method
+        UNVERIFIED    src/todo/store.py exists
+                      - src/todo/store.py does not exist
+  1.2 [unchecked] src/todo/store.py defines def load
+
+Phase 2 -- CLI  [later]
+  2.1 [NOT met] src/todo/cli.py defines def main
+        UNVERIFIED    src/todo/cli.py exists
+                      - src/todo/cli.py does not exist

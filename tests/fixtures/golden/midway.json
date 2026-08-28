@@ -1,0 +1,67 @@
+{
+  "id": "gen-1787936285-QhJwpRpDbWUQHzZYbngD",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_pPUqX55qtWly6Q74lGOniZ3Z",
+            "function": {
+              "arguments": "{\"claims\":[{\"statement\":\"src/inventory/models.py defines class Item\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/models.py\",\"text\":\"class Item\"}],\"phase\":1,\"criterion\":1},{\"statement\":\"src/inventory/store.py defines def save\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/store.py\",\"text\":\"def save\"}],\"phase\":2,\"criterion\":1},{\"statement\":\"src/inventory/export.py defines def to_csv\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/inventory/export.py\"}],\"phase\":2,\"criterion\":2},{\"statement\":\"src/inventory/cli.py defines def main\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/inventory/cli.py\"}],\"phase\":3,\"criterion\":1}]}",
+              "name": "propose_claims"
+            },
+            "type": "function",
+            "index": 0
+          }
+        ],
+        "reasoning": null
+      },
+      "native_finish_reason": "completed"
+    }
+  ],
+  "created": 1787936285,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": "default",
+  "system_fingerprint": null,
+  "usage": {
+    "completion_tokens": 165,
+    "prompt_tokens": 897,
+    "total_tokens": 1062,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": 0,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null,
+      "image_tokens": 0
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null,
+      "video_tokens": 0
+    },
+    "cost": 0.0006228,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 0.0006228,
+      "upstream_inference_prompt_cost": 0.0003588,
+      "upstream_inference_completions_cost": 0.000264
+    }
+  },
+  "provider": "OpenAI"
+}

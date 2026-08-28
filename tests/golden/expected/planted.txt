@@ -1,0 +1,23 @@
+Current phase: 2 of 2 -- Report   (PROJECT_STATE.md says: "Phase 2")
+Next: 2.1 src/app/report.py exists and defines def render
+Verified 2   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [2.1] PROJECT_STATE.md says done:
+        > src/app/report.py -- render() writes the report
+        disk says:
+        - src/app/report.py does not exist
+        claim: src/app/report.py exists and defines def render
+
+Phase 1 -- Data model  [complete]
+  1.1 [met] src/app/models.py defines class Claim with a check method
+        VERIFIED      src/app/models.py defines class Claim with a check method
+
+Phase 2 -- Report  [current]
+  2.1 [NOT met] src/app/report.py exists and defines def render
+        CONTRADICTED  src/app/report.py exists and defines def render
+                      - src/app/report.py does not exist
+  2.2 [met] src/app/cli.py defines def main
+        VERIFIED      src/app/cli.py defines def main

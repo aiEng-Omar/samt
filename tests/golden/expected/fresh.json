@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    1
+  ],
+  "state_says_current_phase": "Phase 1 -- not started",
+  "verified": 0,
+  "unverified": 2,
+  "contradicted": 0,
+  "contradictions": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Storage",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/todo/store.py defines class Store with an add method",
+          "met": false,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/todo/store.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/todo/store.py"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/todo/store.py"
+                  },
+                  "ok": false,
+                  "detail": "src/todo/store.py does not exist"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/todo/store.py defines def load",
+          "met": false,
+          "verifiable": true,
+          "results": []
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- CLI",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/todo/cli.py defines def main",
+          "met": false,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/todo/cli.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/todo/cli.py"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/todo/cli.py"
+                  },
+                  "ok": false,
+                  "detail": "src/todo/cli.py does not exist"
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
