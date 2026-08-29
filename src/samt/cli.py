@@ -24,6 +24,9 @@ the proposer is told commands may run (and prunes them otherwise), the
 verifier is handed a `CommandRunner` (and has none otherwise), the report is
 told how to label command criteria. No environment variable and no file in
 the project can stand in for the flag — see CLAUDE.md, "Command execution".
+That includes `ROOT/.env`, which is read here before anything needs a
+credential: it may set the two names in `env.ALLOWED` and nothing else, so it
+can spare the user an `export` without gaining a say in what Samt runs.
 """
 
 import sys
@@ -33,6 +36,7 @@ from typing import Annotated, TextIO
 
 import typer
 
+from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
 from samt.proposer import Proposed, ProposerError, propose
 from samt.report import build, render_json, render_text
@@ -95,11 +99,20 @@ def run(
     state) from ROOT, checks the project's files against them, and prints a
     report. Every verdict comes from the files on disk, never from the model.
 
+    Credentials: OPENROUTER_API_KEY from the environment, or from ROOT/.env
+    when the environment does not set it. SAMT_MODEL picks the model.
+
     Exit codes: 0 no contradiction. 1 at least one claim CONTRADICTED by the
     disk. 2 no report could be produced.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    # Before anything reads a credential, and outside the try: a `.env` that is
+    # missing, unreadable or full of variables Samt does not know is never a
+    # reason to fail a run.
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
     try:
         # Cheapest failure first: a missing input file is found in milliseconds,
         # before any walk of the disk and before anything reaches the network.

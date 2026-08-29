@@ -1,0 +1,102 @@
+"""`ROOT/.env`, read once at startup so a key is set per project, not per shell.
+
+A convenience, and deliberately a small one. Two rules keep it from becoming
+anything else:
+
+**The shell wins.** A variable already in the environment is never overwritten.
+`.env` fills gaps; it does not override the terminal the user is standing in.
+Presence decides, not truth: an exported empty value is still something the
+user exported, and `.env` does not second-guess it.
+
+**A closed list of names.** `.env` sits inside the project Samt was pointed at,
+which may be a repository the user cloned five minutes ago. `ALLOWED` is
+exactly the variables Samt itself reads, so what a `.env` can do is a finite,
+checkable statement rather than "set anything in our process". Every other
+line is ignored, including `SAMT_RECORD` and `SAMT_GOLDEN_UPDATE` — the test
+switches — and including anything a project keeps there for its own runtime.
+
+What a `.env` still cannot do is make Samt run commands: `--run-tests` is read
+from argv in `cli.py` and from nowhere else (CLAUDE.md, "Command execution").
+Nor can it reach a test runner Samt spawns — `verifier.py` strips
+`OPENROUTER_API_KEY` and every `SAMT_*` from the child.
+
+No value read here is ever returned, logged or put in a message. `apply` hands
+back the *names* it set, which is all a caller needs and all that is safe to
+print.
+"""
+
+import os
+from pathlib import Path
+
+ENV_FILE = ".env"
+
+ALLOWED = ("OPENROUTER_API_KEY", "SAMT_MODEL")
+"""The only names a `.env` may set: the credential and the model. Spelled out
+rather than imported from `proposer.py`, which would drag the SDK into every
+startup; a test asserts the two spellings agree."""
+
+
+def apply(root: Path = Path(".")) -> tuple[list[str], str | None]:
+    """Set allowed variables from `ROOT/.env` that the environment lacks.
+
+    Returns the names set — never their values — and a problem to warn about,
+    or None. A missing `.env` is the normal case and is not a problem: most
+    projects have none, and Samt must run on a plain folder. A `.env` that
+    exists but cannot be read is worth one warning, because the user clearly
+    meant it to be used.
+    """
+    path = Path(root) / ENV_FILE
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return [], None
+    except (OSError, UnicodeDecodeError) as exc:
+        # The reason, never a line of the file: it holds credentials.
+        reason = getattr(exc, "strerror", None) or type(exc).__name__
+        return [], f"{ENV_FILE} could not be read ({reason}); continuing without it"
+
+    applied = []
+    for name, value in parse(text).items():
+        if name in os.environ:
+            continue  # the shell wins
+        os.environ[name] = value
+        applied.append(name)
+    return applied, None
+
+
+def parse(text: str) -> dict[str, str]:
+    """The allowed `NAME=value` pairs in `.env` text, last occurrence winning.
+
+    A deliberately small grammar, the way the loader's is small: one pair per
+    line, `#` starts a comment line, blank lines are skipped, a leading
+    `export ` is dropped, and one layer of matching quotes is stripped. A line
+    without `=`, or naming something outside `ALLOWED`, is skipped in silence —
+    a project's own `.env` is full of variables that are none of Samt's
+    business.
+
+    A `#` after a value is *not* treated as a comment. Trailing-comment
+    stripping would silently truncate a secret that happens to contain one,
+    and a key cut in half fails as "bad credentials", which sends the user
+    looking in the wrong place entirely.
+    """
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].lstrip()
+        name, separator, value = line.partition("=")
+        if not separator:
+            continue
+        name = name.strip()
+        if name in ALLOWED:
+            values[name] = _unquote(value.strip())
+    return values
+
+
+def _unquote(value: str) -> str:
+    """Strip one layer of matching quotes — `KEY="abc"` is the key `abc`."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value

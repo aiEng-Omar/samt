@@ -9,7 +9,7 @@ that themselves spawn `python -m unittest`. Without the flag the same repo
 reports `Current phase: 1 of 4` and `Not run (pass --run-tests): 1.1, 2.1,
 3.1, 4.1`; the model volunteered one command anyway (`pytest tests/...`,
 without the `uv run` the criterion says) and the proposer pruned it with a
-stderr warning. Whole suite: `uv run pytest` -- 404 passed, 10 skipped (2
+stderr warning. Whole suite: `uv run pytest` -- 449 passed, 10 skipped (2
 symlink tests this machine cannot run, 8 opt-in recorders). Golden: 7 projects,
 `tested` met and `planted_tests` CONTRADICTED with exit 1. Known limits that
 remain: a statement can say more than its evidence checked (the smoke's
@@ -214,6 +214,21 @@ cannot be contradicted by a failing command.
   `tests/golden/conftest.py` keeps pytest from collecting the sample suites.
 - `FINAL_RESULT.md` -- criteria are `uv run pytest ...` (bare `pytest` is not on PATH
   under `uvx samt`), Phase 4 added; `test_loader.py` pins four phases.
+- `src/samt/env.py` + `.env.example` -- `ROOT/.env` read once in `cli.py`, before
+  anything needs a credential and outside the `try`: missing is the normal case,
+  unreadable is one warning and the run continues. `env.ALLOWED` is a closed list of
+  the two names Samt reads (`OPENROUTER_API_KEY`, `SAMT_MODEL`) -- a `.env` sits
+  inside the project Samt was pointed at, so a project's own file passes through
+  untouched and `SAMT_RECORD` / `SAMT_GOLDEN_UPDATE` cannot be set from it. The shell
+  always wins, on presence not truth (an exported empty value stands). Grammar is one
+  pair per line, `#` comment lines, optional `export `, one layer of quotes stripped;
+  a `#` inside a value is part of the value, because truncating a secret fails as
+  "bad credentials" and sends the user looking in the wrong place. `apply` returns the
+  *names* it set, never a value. `.env` is gitignored (a test asserts the line is
+  still there); `.env.example` is committed and a test pins it to `ALLOWED`.
+- `README.md` -- was 0 bytes, now the user-facing docs `pyproject.toml` already
+  pointed at: install, the two input files, configuration and `.env` precedence, the
+  three verdicts, the evidence table, `--run-tests` with its honest limit, exit codes.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -222,7 +237,12 @@ src-layout: package at `src/samt/`, built by `uv_build`, entry point
 projects that carry a real `tests/` directory. The project is installed
 editable into `.venv`, so `import samt` resolves, and pytest puts `tests/` on
 `sys.path`, so `test_cli.py` imports the sample project and fake client from
-`test_proposer.py`. `tests/golden/` is the
+`test_proposer.py`, and `test_env.py` imports from both. `env.apply` writes to
+`os.environ` directly, which monkeypatch cannot undo, so `test_env.py` restores
+the two names itself — and a test there must never pop a name it did not set:
+popping `PATH` to prove it is ignored broke `shutil.which` for the verifier's
+subprocess tests, three files later. Assert unchanged, do not mutate.
+`tests/golden/` is the
 one subdirectory, made a package by an empty `__init__.py` so pytest's prepend
 import mode still puts `tests/` (the first parent without an `__init__.py`)
 on `sys.path` for it — module `golden.test_golden` — and it imports the same
