@@ -51,6 +51,30 @@ GOOD_CLAIM = {
 }
 LEAKING_CLAIM = {**GOOD_CLAIM, "statement": "src/app/models.py is VERIFIED"}
 
+# The two claims that decide whether a `contains` string is a quote or a guess.
+# Hand-built, not taken from the recording: whether the model guesses at a
+# file's contents on the day it was recorded is luck, and these rules have to
+# hold every day. Shaped like the claims the recording happens to make today,
+# so what it covers by accident is covered here on purpose.
+PLANTED_CLAIM = {
+    "statement": "src/app/report.py exists and defines def render",
+    "evidence": [
+        {"type": "file_exists", "path": PLANTED},
+        {"type": "contains", "path": PLANTED, "text": "def render"},
+    ],
+    "phase": 2,
+    "criterion": 1,
+}
+README_CLAIM = {
+    "statement": "README.md documents the report command",
+    "evidence": [{"type": "contains", "path": "README.md", "text": "report command"}],
+    "phase": 2,
+    "criterion": 2,
+}
+PROPOSAL = {"claims": [GOOD_CLAIM, PLANTED_CLAIM, README_CLAIM]}
+"""One proposal, run against both projects: the words never change, only the
+disk does, which is the only thing allowed to decide what is a guess."""
+
 runner = CliRunner()
 
 
@@ -105,26 +129,90 @@ def test_a_planted_lie_exits_1_and_is_the_first_thing_printed(replayed, planted:
     assert result.stdout.index("!!! CONTRADICTED") < result.stdout.index("Phase 1")
     done_line = load(planted).state.done[1]
     assert f"> {done_line}" in result.stdout
-    # The model guessed `def render` for a file it never saw, and guessed at
-    # README's content: both are warned about, neither reaches the verifier.
-    assert (
-        "samt: warning: claim 2 of 3: dropped contains evidence 'def render' "
-        "in src/app/report.py -- not in the outline the model was shown"
-    ) in result.stderr
-    assert "samt: warning: dropped claim 3 of 3:" in result.stderr
+    # What the model guessed at on the day this was recorded is not this test's
+    # business; that the recorded proposal claims the planted path at all is
+    # guarded in test_proposer.py, and what happens to a guess is pinned below
+    # with claims we wrote ourselves.
 
 
 @needs_fixture
 def test_an_honest_project_exits_0(replayed, honest: Path):
     result = runner.invoke(app, [str(honest)])
     assert result.exit_code == 0
-    # Not "Goal reached": the README claim was a guess about content the
-    # model never saw, so 2.2 is unchecked rather than met.
-    assert result.stdout.startswith("Current phase: 2 of 2 -- Report")
-    assert "2.2 [unchecked]" in result.stdout
     assert "CONTRADICTED" not in result.stdout
-    assert "dropped claim 3 of 3" in result.stderr
-    assert "dropped contains evidence" not in result.stderr  # report.py is outlined here
+    assert "Phase 2" in result.stdout  # a report was produced, not just an exit code
+
+
+# --- what makes a `contains` string a quote or a guess ------------------------------
+#
+# Three rules the recording used to cover only by accident: it happened to
+# guess at `def render` and at README's contents, so removing either mistake in
+# a re-recording silently removed the coverage -- and changing it broke the
+# tests. Same proposal every time now, written here, run against both projects.
+
+
+def test_a_guess_about_a_missing_file_is_pruned_but_the_lie_is_still_caught(
+    monkeypatch, planted: Path
+):
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    result = runner.invoke(app, [str(planted)])
+    # `def render` cannot have come from the outline: the file is not there to
+    # outline. Warned about, and gone before the verifier.
+    assert (
+        "samt: warning: claim 2 of 3: dropped contains evidence 'def render' "
+        f"in {PLANTED} -- not in the outline the model was shown"
+    ) in result.stderr
+    # The `file_exists` beside it is never pruned, so the Done line still falls.
+    assert result.exit_code == 1
+    assert "!!! CONTRADICTED" in result.stdout
+    assert f"- {PLANTED} does not exist" in result.stdout
+
+
+def test_the_same_quote_is_no_longer_a_guess_once_the_file_is_there(
+    monkeypatch, honest: Path
+):
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    result = runner.invoke(app, [str(honest)])
+    # The same claim, word for word, against a disk where report.py exists and
+    # is outlined: `def render` is a quote now, and is checked and verified.
+    assert "dropped contains evidence" not in result.stderr
+    assert result.exit_code == 0
+    assert "CONTRADICTED" not in result.stdout
+    assert "2.1 [met]" in result.stdout
+    # Positively, so this cannot pass on a `file_exists` that met 2.1 alone:
+    # the pruned-in-the-other-project evidence really did reach the verifier.
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    data = json.loads(runner.invoke(app, [str(honest), "--json"]).stdout)
+    checks = [
+        check
+        for phase in data["phases"]
+        for criterion in phase["criteria"]
+        for claim_result in criterion["results"]
+        for check in claim_result["checks"]
+    ]
+    assert any(
+        check["evidence"] == {"type": "contains", "path": PLANTED, "text": "def render"}
+        and check["ok"]
+        for check in checks
+    )
+
+
+@pytest.mark.parametrize("project_name", ["planted", "honest"])
+def test_a_claim_that_is_only_a_guess_is_dropped_and_its_criterion_unchecked(
+    monkeypatch, request, project_name: str
+):
+    root = request.getfixturevalue(project_name)
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    result = runner.invoke(app, [str(root)])
+    # README.md gets no outline in any language, so nothing can be quoted from
+    # it -- in either project, whatever the README happens to say.
+    assert (
+        "samt: warning: dropped claim 3 of 3: every piece of evidence was dropped: "
+        "'report command' in README.md (not in the outline the model was shown)"
+    ) in result.stderr
+    # "We did not look" must never read as "nothing is missing".
+    assert "2.2 [unchecked]" in result.stdout
+    assert "2.2 [met]" not in result.stdout
 
 
 @needs_fixture
