@@ -64,7 +64,7 @@
           "results": [
             {
               "claim": {
-                "statement": "tests/test_core.py runs successfully with unittest",
+                "statement": "The command `python -m unittest tests/test_core.py` passes",
                 "evidence": [
                   {
                     "type": "test_passes",

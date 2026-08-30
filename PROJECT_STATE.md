@@ -1,6 +1,14 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Multi-language symbol outline (2026-08-29): `languages.py` outlines
+TypeScript/TSX, JavaScript/JSX, Go and Rust beside Python, so a web project no
+longer reaches the model as a bare file tree. Whole suite: `uv run pytest` --
+green offline; `tests/golden/web` (TypeScript, planted missing
+`src/api/client.ts`) is registered but its recording has not been made yet, so
+it skips until `SAMT_RECORD=1 uv run pytest tests/golden -k record -s` and
+`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden` are run with a key.
+
 Phase 4 -- `test_passes` evidence -- complete by the product's own standard
 (2026-08-28). Live smoke on this repo, `uv run samt . --run-tests`: `Goal
 reached: all 4 phases complete`, Verified 13, exit 0, 31 s wall time -- Samt
@@ -43,17 +51,41 @@ cannot be contradicted by a failing command.
 - `src/samt/models.py` — added `EvidenceCheck` and `ClaimResult`. A validator pins
   `contradicted_item` to the verdict in both directions.
 - `src/samt/snapshot.py` — `take(root, limits)` walks the project breadth-first
-  and returns a `Snapshot`: file paths plus, for Python files, module-level
-  functions and classes and the methods on those classes. Never file contents.
-  `render(snapshot)` formats it as flat relative paths with symbols written the
-  way they appear in the source (`def load`, `class Verdict`), so a `contains`
-  claim can quote one verbatim. Size is capped six ways (depth, files, entries
+  and returns a `Snapshot`: file paths plus, for the languages `languages.py`
+  knows, top-level declarations and the members of their containers. Never
+  file contents. `render(snapshot)` formats it as flat relative paths with
+  symbols written the way they appear in the source (`def load`, `export
+  function login`), so a `contains` claim can quote one verbatim. Size is capped six ways (depth, files, entries
   per directory, outlined files, symbols per file, bytes worth parsing) and every
   cap that fires appends a note carried in the output. Dependency directories,
   caches and build output are pruned by name before descending — no `.gitignore`
   is read, so a plain folder works. Nothing inside the walk raises; only an
-  unwalkable root does, as `SnapshotError`. Imports only `ast`, `collections`,
-  `pathlib` and `samt.models`; a test asserts no SDK is reachable.
+  unwalkable root does, as `SnapshotError`. Imports only `collections`,
+  `pathlib`, `samt.languages` and `samt.models`; a test asserts no SDK is
+  reachable.
+- `src/samt/languages.py` — the outline beyond Python (2026-08-29): a
+  `Language` registry keyed by extension, `ast` for `.py`, tree-sitter grammars
+  (`tree-sitter-javascript`, `-typescript` for `.ts`/`.tsx`, `-go`, `-rust`;
+  ~0.7 MB of abi3 wheels on Windows, ~1.2 MB on Linux) for the rest. One rule
+  for every grammar: walk the top level, record each definition node, walk a
+  container's body once more for members. A symbol's `text` is its *head*, the
+  source slice from the declaration's start (the `export`, the `pub`, the
+  decorator-free line) to the end of its name -- `func (s *Server) Start`,
+  `impl fmt::Display for Point`, `constructor(` -- and every head passes a
+  `head in source` guard before it is returned, Python's synthesised `def x`
+  included. A head spanning lines (decorator above, Go `type (` group, generics
+  broken across lines) falls back to the name's own line. Grammars load lazily
+  and any failure marks the language unavailable: each such file is noted
+  `not outlined: Go parser unavailable` and the run gets one `Go files not
+  outlined: <reason>` note. A tree-sitter parse never raises, so a file with
+  syntax errors yields what it could plus a note. Not outlined by policy:
+  constants (a `const` counts only when it holds a function), class fields,
+  computed/string member names, `*.min.js`. `SKIP_DIRS` gained `target`,
+  `vendor`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `coverage`. The
+  proposer's bare-name rule became "the last word of the head, minus a
+  trailing `(`". Python rendering is byte-identical to before, so the seven
+  existing recordings stayed valid. `tests/test_languages.py`: 55 tests, one
+  realistic sample per language, the round-trip guarantee asserted per file.
 - `src/samt/models.py` — added `Symbol`, `FileEntry`, `Limits` and `Snapshot`.
   Caps are a model rather than constants so truncation is testable with
   `max_files=2` instead of two thousand real files.
@@ -270,7 +302,14 @@ outside the goal; `cli.py`'s catch-all turns that into exit 2 with a traceback.
 verifier normalises before comparing, so snapshot paths and evidence paths are
 the same strings on Windows. `render`'s grammar is load-bearing twice: the
 model quotes it, and `symbols_by_path` parses it back to gate `contains`
-evidence — change one, change the other, and the round-trip test will say so. Its caps live in `Limits`, not in constants, so a
+evidence — change one, change the other, and the round-trip test will say so.
+That grammar is now language-neutral: under a path, an indented line starting
+with `(` is a note and any other indented line is a head, verbatim. A head
+must therefore never start with `(`; `test_languages.py` asserts it. Adding a
+language means one `Language` entry in `languages.LANGUAGES` and its wheel in
+`pyproject.toml` -- the walker, the renderer and the gate do not change.
+`tests/golden/web` is the first non-Python golden project; a `.tsx` file there
+is ASCII like the rest. Its caps live in `Limits`, not in constants, so a
 test can prove truncation without building a huge tree.
 The CONTRADICTED join reads paths out of "Done" bullets, so a bullet must state
 what *is* done: a bullet naming a file in order to say it is missing would produce
@@ -278,7 +317,9 @@ a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 a note written there is invisible to the join.
 
 ## Next step
-Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
+Record `tests/golden/web` live and pin its expected report (a VERIFIED
+`contains` on `export function login`, a CONTRADICTED on the planted
+`src/api/client.ts`); then Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
 PROJECT_STATE.md from the snapshot (the original pain -- `Snapshot` is already
 structured data for it), then Git-aware accuracy, then prompt caching (`SYSTEM`
 and the tool definition are frozen and first; with `--run-tests` the frozen

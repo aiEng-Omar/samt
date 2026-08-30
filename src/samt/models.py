@@ -313,20 +313,32 @@ class ClaimResult(BaseModel):
 
 
 class Symbol(BaseModel):
-    """One name defined in a source file: a function, a class, or a method.
+    """One name defined in a source file, and the words that define it.
 
-    Rendered as it literally appears in the source — `def load`, `class Verdict`
-    — so a `contains` claim built from an outline can be copied verbatim and
-    still match. An outline that emitted a bare `load` would invite evidence
-    weak enough to pass against almost any file.
+    `text` is what the outline shows: `def load`, `export function login`,
+    `func (s *Server) Start`, `impl Display for Point`. It is a literal slice
+    of the file, from where the declaration starts to where its name ends, so a
+    `contains` claim built from an outline can be copied verbatim and still
+    match — in every language, by construction rather than by convention.
+    An outline that emitted a bare `load` would invite evidence weak enough to
+    pass against almost any file.
+
+    `kind` is a small closed set every language maps into. `class` is any named
+    container whose members are listed beneath it (a class, a Rust `impl`,
+    `trait` or `mod`, a TypeScript `namespace`); `type` is a named declaration
+    with nothing listed beneath (a struct, enum, interface or alias).
     """
 
     model_config = _STRICT
 
-    kind: Literal["function", "class", "method"]
+    kind: Literal["function", "class", "method", "type"]
     name: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    """The declaration head exactly as the file spells it. The only part that
+    is rendered; `snapshot.render` prints it verbatim under the file's path."""
+
     parent: str | None = None
-    """The owning class, for a method. None for anything defined at module level."""
+    """The owning container, for a member. None for anything at the top level."""
 
 
 class FileEntry(BaseModel):

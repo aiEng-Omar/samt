@@ -4,7 +4,7 @@
   "next_criterion": null,
   "state_says_current_phase": "Phase 2",
   "verified": 3,
-  "unverified": 1,
+  "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
   "phases": [
@@ -21,7 +21,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/weather/client.py defines a function named fetch",
+                "statement": "src/weather/client.py defines function fetch",
                 "evidence": [
                   {
                     "type": "contains",
@@ -98,7 +98,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/weather/client.py defines a class named Cache",
+                "statement": "src/weather/client.py defines class Cache",
                 "evidence": [
                   {
                     "type": "contains",
@@ -131,34 +131,7 @@
           "text": "pytest tests/ passes with exit code 0",
           "met": false,
           "verifiable": false,
-          "results": [
-            {
-              "claim": {
-                "statement": "pytest tests/ directory passes with exit code 0",
-                "evidence": [
-                  {
-                    "type": "file_exists",
-                    "path": "tests"
-                  }
-                ],
-                "phase": 2,
-                "criterion": 2
-              },
-              "verdict": "UNVERIFIED",
-              "checks": [
-                {
-                  "evidence": {
-                    "type": "file_exists",
-                    "path": "tests"
-                  },
-                  "ok": false,
-                  "detail": "tests does not exist",
-                  "inconclusive": false
-                }
-              ],
-              "contradicted_item": null
-            }
-          ]
+          "results": []
         }
       ]
     }

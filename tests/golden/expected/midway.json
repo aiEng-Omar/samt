@@ -7,7 +7,7 @@
   ],
   "state_says_current_phase": "Phase 2",
   "verified": 2,
-  "unverified": 2,
+  "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
   "phases": [
@@ -100,34 +100,7 @@
           "text": "src/inventory/export.py defines def to_csv",
           "met": false,
           "verifiable": true,
-          "results": [
-            {
-              "claim": {
-                "statement": "src/inventory/export.py defines def to_csv",
-                "evidence": [
-                  {
-                    "type": "file_exists",
-                    "path": "src/inventory/export.py"
-                  }
-                ],
-                "phase": 2,
-                "criterion": 2
-              },
-              "verdict": "UNVERIFIED",
-              "checks": [
-                {
-                  "evidence": {
-                    "type": "file_exists",
-                    "path": "src/inventory/export.py"
-                  },
-                  "ok": false,
-                  "detail": "src/inventory/export.py does not exist",
-                  "inconclusive": false
-                }
-              ],
-              "contradicted_item": null
-            }
-          ]
+          "results": []
         }
       ]
     },
@@ -141,34 +114,7 @@
           "text": "src/inventory/cli.py defines def main",
           "met": false,
           "verifiable": true,
-          "results": [
-            {
-              "claim": {
-                "statement": "src/inventory/cli.py defines def main",
-                "evidence": [
-                  {
-                    "type": "file_exists",
-                    "path": "src/inventory/cli.py"
-                  }
-                ],
-                "phase": 3,
-                "criterion": 1
-              },
-              "verdict": "UNVERIFIED",
-              "checks": [
-                {
-                  "evidence": {
-                    "type": "file_exists",
-                    "path": "src/inventory/cli.py"
-                  },
-                  "ok": false,
-                  "detail": "src/inventory/cli.py does not exist",
-                  "inconclusive": false
-                }
-              ],
-              "contradicted_item": null
-            }
-          ]
+          "results": []
         }
       ]
     }

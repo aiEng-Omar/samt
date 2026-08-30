@@ -1,6 +1,6 @@
 Current phase: 2 of 3 -- Storage   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.2 src/inventory/export.py defines def to_csv
-Verified 2   Unverified 2
+Verified 2   Unverified 0
 
 Phase 1 -- Models  [complete]
   1.1 [met] src/inventory/models.py defines class Item
@@ -9,11 +9,7 @@ Phase 1 -- Models  [complete]
 Phase 2 -- Storage  [current]
   2.1 [met] src/inventory/store.py defines def save
         VERIFIED      src/inventory/store.py defines def save
-  2.2 [NOT met] src/inventory/export.py defines def to_csv
-        UNVERIFIED    src/inventory/export.py defines def to_csv
-                      - src/inventory/export.py does not exist
+  2.2 [unchecked] src/inventory/export.py defines def to_csv
 
 Phase 3 -- CLI  [later]
-  3.1 [NOT met] src/inventory/cli.py defines def main
-        UNVERIFIED    src/inventory/cli.py defines def main
-                      - src/inventory/cli.py does not exist
+  3.1 [unchecked] src/inventory/cli.py defines def main

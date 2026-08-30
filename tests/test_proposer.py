@@ -37,6 +37,7 @@ from samt.proposer import (
     SYSTEM,
     TOOL_NAME,
     ProposerError,
+    _quotable,
     build_request,
     chat_completion_body,
     make_client,
@@ -1100,3 +1101,60 @@ def test_record_fixture(tmp_path: Path):
         paths = ", ".join(describe(e) for e in result.claim.evidence)
         where = f"{result.claim.phase}.{result.claim.criterion}"
         print(f"  {result.verdict.value:12} {where}  {paths}")
+
+
+# --- heads from other languages -------------------------------------------------
+#
+# The outline now shows heads like `pub fn new` and `func (s *Server) Start`.
+# The bare form the gate also accepts is the name at the end of the head — the
+# last word, with a JavaScript method's parenthesis dropped.
+
+
+@pytest.mark.parametrize(
+    ("head", "bare"),
+    [
+        ("def check", "check"),
+        ("class Claim", "Claim"),
+        ("export function login", "login"),
+        ("export default async function* gen", "gen"),
+        ("pub(crate) async fn run", "run"),
+        ("func (s *Server) Start", "Start"),
+        ("impl fmt::Display for Point", "Point"),
+        ("constructor(", "constructor"),
+        ("static async load", "load"),
+    ],
+)
+def test_the_bare_name_of_a_head_is_its_last_word(head: str, bare: str):
+    assert _quotable(frozenset({head})) == {head, bare}
+
+
+def test_a_head_from_a_typescript_file_is_quotable_whole_or_bare(project):
+    root, inputs, _ = project
+    (root / "src" / "auth.ts").write_text(
+        "export function login(u: string) { return u; }\n", encoding="utf-8"
+    )
+    text = render(take(root))
+    payload = {
+        "claims": [
+            claim(
+                evidence=[
+                    contains("src/auth.ts", "export function login"),
+                    contains("src/auth.ts", "login"),
+                ]
+            )
+        ]
+    }
+    proposed = parse_proposal(payload, inputs, text)
+    assert proposed.pruned == []
+    assert len(proposed.claims[0].evidence) == 2
+
+
+def test_a_head_the_typescript_outline_does_not_show_is_pruned(project):
+    root, inputs, _ = project
+    (root / "src" / "auth.ts").write_text(
+        "export function login(u: string) { return u; }\n", encoding="utf-8"
+    )
+    text = render(take(root))
+    payload = {"claims": [claim(evidence=[contains("src/auth.ts", "function logout")])]}
+    with pytest.raises(ProposerError, match="outline"):
+        parse_proposal(payload, inputs, text)

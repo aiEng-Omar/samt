@@ -12,7 +12,7 @@
   "contradictions": [
     {
       "claim": {
-        "statement": "`python -m unittest tests/test_core.py` passes",
+        "statement": "running `python -m unittest tests/test_core.py` passes",
         "evidence": [
           {
             "type": "test_passes",
@@ -61,7 +61,7 @@
           "results": [
             {
               "claim": {
-                "statement": "ledger/core.py defines def balance",
+                "statement": "ledger/core.py defines the function balance",
                 "evidence": [
                   {
                     "type": "contains",
@@ -104,7 +104,7 @@
           "results": [
             {
               "claim": {
-                "statement": "`python -m unittest tests/test_core.py` passes",
+                "statement": "running `python -m unittest tests/test_core.py` passes",
                 "evidence": [
                   {
                     "type": "test_passes",

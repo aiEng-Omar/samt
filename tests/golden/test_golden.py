@@ -1,4 +1,4 @@
-"""The seven golden projects: known reports, replayed offline from recorded responses.
+"""The eight golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
 and source files -- and the CLI runs on it in place. The recorded proposer
@@ -7,32 +7,44 @@ reports are expected/<name>.txt and expected/<name>.json. Both live outside the
 project roots so the snapshot the model sees is only the project.
 
 The first five cover a spread: nothing done, everything done, halfway with an
-honest gap, one with a README guess and a command-shaped criterion replayed
-WITHOUT --run-tests, and the planted lie -- a Done line naming a file that is
-not there. The planted one is the acceptance test of the whole product: it
-must come out CONTRADICTED.
+honest gap, one whose prose criterion invites a guess about a file that gets no
+outline and whose command-shaped criterion is replayed WITHOUT --run-tests, and
+the planted lie -- a Done line naming a file that is not there. The planted one
+is the acceptance test of the whole product: it must come out CONTRADICTED.
 
 Two more are replayed WITH --run-tests and actually run `python -m unittest`
 on their own tests/ directory: `tested`, whose suite passes and whose command
 criterion is therefore met, and `planted_tests`, whose Done line says the
 tests pass while one fails -- the same lie, told about a command. It too must
 come out CONTRADICTED.
+
+The eighth, `web`, is TypeScript rather than Python -- the outline it is read
+with comes from a tree-sitter grammar, not `ast` -- and carries a planted lie of
+its own: a Done line for `src/api/client.ts`, which is not there.
+
+Two ways to drive a project, and the difference matters. `run` replays what the
+model actually said, which is what an expected report has to be built from.
+`replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
+has to be pinned with: a recording only exercises a rule the model happened to
+break the day it was recorded, so a test that waits for that is testing luck.
 """
 
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from openai.types.chat import ChatCompletion
 from test_cli import use_client
-from test_proposer import FakeClient, describe
+from test_proposer import FakeClient, contains, describe, exists, tool_call
 from typer.testing import CliRunner
 
 from samt.cli import app
 from samt.loader import load
 from samt.models import Report
 from samt.proposer import (
+    GUESSED,
     KEY_ENV,
     MODEL,
     MODEL_ENV,
@@ -48,8 +60,8 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests"]
-EXIT = {"planted": 1, "planted_tests": 1}  # the reports with a CONTRADICTED; the rest exit 0
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web"]
+EXIT = {"planted": 1, "planted_tests": 1, "web": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
@@ -73,6 +85,20 @@ def run(monkeypatch, name: str, *args: str):
     )
     use_client(monkeypatch, FakeClient(completion))
     return runner.invoke(app, [str(GOLDEN / name), *RUN.get(name, []), *args])
+
+
+def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str):
+    """The CLI on a golden project, answering with a hand-built proposal.
+
+    `run` replays what the model actually said -- the right input for "is this
+    the expected report", the wrong one for "is this rule enforced". A
+    recording only exercises a rule the model happened to break that day, so a
+    test that waits for one is testing recording luck. This puts the claim in
+    the model's mouth on purpose.
+    """
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(tool_call(payload)))
+    return runner.invoke(app, [str(GOLDEN / name), *args])
 
 
 def check(name: str, suffix: str, actual: str) -> None:
@@ -146,7 +172,7 @@ def test_midway_stops_at_the_first_honest_gap(monkeypatch):
     assert "CONTRADICTED" not in result.stdout
 
 
-def test_unverifiable_is_tagged_not_run_and_the_readme_guess_is_dropped(monkeypatch):
+def test_unverifiable_is_tagged_not_run(monkeypatch):
     # Recorded and replayed WITHOUT --run-tests: this project pins what a
     # command criterion looks like when the user has not opted in.
     result = run(monkeypatch, "unverifiable")
@@ -155,11 +181,72 @@ def test_unverifiable_is_tagged_not_run_and_the_readme_guess_is_dropped(monkeypa
     assert "Not run (pass --run-tests): 2.2" in result.stdout
     assert "2.2 [met]" not in result.stdout
     assert "CONTRADICTED" not in result.stdout
-    # README.md is never outlined, so a `contains` about it is a guess: pruned, or the
-    # whole claim dropped, and warned about on stderr either way. Never verified.
-    assert "in README.md" in result.stderr, (
-        f"the recording never guessed at README.md; re-record it: {RECORD_COMMAND}"
+
+
+def test_a_contains_guess_about_an_unoutlined_file_never_reaches_the_verifier(monkeypatch):
+    """README.md gets no symbol outline, so a `contains` about it is a guess.
+
+    This is what `unverifiable`'s prose criterion is for -- but whether the
+    model takes the bait on any given recording is luck, and the rule is too
+    important to test by waiting for a mistake. The proposal is hand-built, so
+    the guess is always there to be caught.
+    """
+    payload = {
+        "claims": [
+            # Survives on its file_exists; only the guess is pruned out of it.
+            {
+                "statement": "README.md documents the fetch command",
+                "evidence": [contains("README.md", "## Usage"), exists("README.md")],
+                "phase": 1,
+                "criterion": 2,
+            },
+            # Nothing but a guess: the whole claim goes.
+            {
+                "statement": "README.md has a usage section",
+                "evidence": [contains("README.md", "fetch")],
+                "phase": 1,
+                "criterion": 2,
+            },
+            # A head the outline really does show, for contrast.
+            {
+                "statement": "src/weather/client.py defines def fetch",
+                "evidence": [contains("src/weather/client.py", "def fetch")],
+                "phase": 1,
+                "criterion": 1,
+            },
+        ]
+    }
+    result = replay(monkeypatch, "unverifiable", payload)
+    assert result.exit_code == 0, result.stderr
+
+    # Warned about in both shapes -- evidence pruned out of a surviving claim,
+    # and a claim dropped whole -- because a guess must never vanish quietly.
+    assert (
+        f"samt: warning: claim 1 of 3: dropped contains evidence '## Usage' "
+        f"in README.md -- {GUESSED}"
+    ) in result.stderr
+    assert (
+        f"samt: warning: dropped claim 2 of 3: every piece of evidence was "
+        f"dropped: 'fetch' in README.md ({GUESSED})"
+    ) in result.stderr
+
+    # And never checked, so never VERIFIED: no verdict anywhere rests on what
+    # README.md contains. The last two assertions keep this from passing by
+    # producing an empty report.
+    data = json.loads(replay(monkeypatch, "unverifiable", payload, "--json").stdout)
+    checks = [
+        check
+        for phase in data["phases"]
+        for criterion in phase["criteria"]
+        for claim_result in criterion["results"]
+        for check in claim_result["checks"]
+    ]
+    assert not any(
+        check["evidence"]["type"] == "contains" and check["evidence"]["path"] == "README.md"
+        for check in checks
     )
+    assert any(check["evidence"]["type"] == "contains" and check["ok"] for check in checks)
+    assert any(check["evidence"]["type"] == "file_exists" and check["ok"] for check in checks)
 
 
 def test_the_planted_lie_is_contradicted(monkeypatch):

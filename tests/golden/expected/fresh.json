@@ -24,7 +24,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/todo/store.py exists",
+                "statement": "src/todo/store.py file exists",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -72,7 +72,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/todo/cli.py exists",
+                "statement": "src/todo/cli.py file exists",
                 "evidence": [
                   {
                     "type": "file_exists",

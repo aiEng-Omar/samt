@@ -4,14 +4,16 @@ This is the grounding half of the pipeline. Everything the model is allowed to
 know about reality arrives through here, so the shape of a snapshot decides two
 things at once — which claims are proposable, and what the call costs.
 
-File contents never travel. A snapshot carries the file tree plus, for Python
-files, the names defined at module level and the methods on those classes.
-Bodies would make the model look better informed while burying the signal under
-thousands of tokens of implementation — the context rot Samt exists to expose.
+File contents never travel. A snapshot carries the file tree plus, for the
+languages `languages.py` knows (Python, TypeScript, JavaScript, Go, Rust), the
+names declared at the top level and the members of the containers among them,
+each written the way the file itself writes it. Bodies would make the model
+look better informed while burying the signal under thousands of tokens of
+implementation — the context rot Samt exists to expose.
 
 Size is controlled in five layers, cheapest first:
 
-1. Never read contents. Names and `ast` symbol names only: a 500-line file
+1. Never read contents. Paths and declaration heads only: a 500-line file
    becomes about ten tokens.
 2. Prune directories by name *before* descending, so `node_modules` is never
    entered. That bounds wall-clock as much as it bounds tokens.
@@ -33,10 +35,10 @@ never a requirement (rule 5), and a plain folder has no `.gitignore` to read.
 No LLM anywhere in this module: it reads disk and returns data.
 """
 
-import ast
 from collections import deque
 from pathlib import Path
 
+from samt import languages
 from samt.models import FileEntry, Limits, Snapshot, Symbol
 
 DEFAULT_LIMITS = Limits()
@@ -66,8 +68,19 @@ SKIP_DIRS = frozenset(
         "htmlcov",
         ".idea",
         ".vscode",
+        "target",
+        "vendor",
+        ".next",
+        ".nuxt",
+        ".svelte-kit",
+        ".turbo",
+        "coverage",
     }
 )
+
+# A minified bundle fits under the byte cap and parses, and its outline would be
+# a hundred one-letter names: generated output, listed but never outlined.
+_MINIFIED = ".min"
 
 # `foo.egg-info` carries a project name, so it cannot go in the set above.
 _EGG_INFO = ".egg-info"
@@ -108,8 +121,9 @@ def render(snapshot: Snapshot) -> str:
     emit exact paths as evidence, and reassembling `src/samt/loader.py` out of
     indentation is a step it does not need to be asked to take.
 
-    Symbols are written the way they appear in the file — `def load`, `class
-    Verdict` — so a `contains` claim can copy one verbatim and still match.
+    Symbols are written the way they appear in the file — `def load`, `export
+    function login`, `func (s *Server) Start` — so a `contains` claim can copy
+    one verbatim and still match.
     """
     lines = [f"# project: {snapshot.root}", "# files"]
     for entry in snapshot.files:
@@ -134,10 +148,11 @@ def symbols_by_path(text: str) -> dict[str, frozenset[str]]:
     These are the only strings the model was shown as file *content*, and so
     the only strings a `contains` claim may quote; the proposer discards any
     other. The inverse of `render` for the `# files` section: an unindented
-    line is a path, an indented `def `/`class ` line belongs to the current
-    path, an indented `(...)` line is a note. The other sections list
-    directories and omissions, not content, and are skipped. A test pins the
-    round trip through `take` and `render`.
+    line is a path, an indented `(...)` line is a note, and any other indented
+    line is a symbol head belonging to the current path — whatever language it
+    is written in. The other sections list directories and omissions, not
+    content, and are skipped. A test pins the round trip through `take` and
+    `render`.
     """
     outline: dict[str, set[str]] = {}
     current: str | None = None
@@ -154,7 +169,7 @@ def symbols_by_path(text: str) -> dict[str, frozenset[str]]:
             outline[current] = set()
             continue
         symbol = line.strip()
-        if current is not None and symbol.startswith(("def ", "class ")):
+        if current is not None and not symbol.startswith("("):
             outline[current].add(symbol)
     return {path: frozenset(symbols) for path, symbols in outline.items()}
 
@@ -258,9 +273,26 @@ def _outline(
     entries: list[FileEntry] = []
     parsed = 0
     announced = False
+    missing: set[str] = set()
     for path, location in found:
-        if not path.endswith(".py"):
+        language = languages.for_path(path)
+        if language is None:
             entries.append(FileEntry(path=path))
+            continue
+        if path.rsplit("/", 1)[-1].rsplit(".", 1)[0].endswith(_MINIFIED):
+            entries.append(FileEntry(path=path, note="not outlined: minified"))
+            continue
+        reason = languages.unavailable(language)
+        if reason is not None:
+            # Said twice on purpose: under the file, for the model reading the
+            # listing, and once in the notes, with the reason, for whoever is
+            # asking why a whole language went dark.
+            if language.name not in missing:
+                notes.append(f"{language.name} files not outlined: {reason}")
+                missing.add(language.name)
+            entries.append(
+                FileEntry(path=path, note=f"not outlined: {language.name} parser unavailable")
+            )
             continue
         if parsed >= limits.max_outlined_files:
             if not announced:
@@ -272,12 +304,14 @@ def _outline(
             entries.append(FileEntry(path=path, note="not outlined: budget spent"))
             continue
         parsed += 1
-        symbols, note = _symbols(location, limits)
+        symbols, note = _symbols(location, language, limits)
         entries.append(FileEntry(path=path, symbols=symbols, note=note))
     return entries
 
 
-def _symbols(location: Path, limits: Limits) -> tuple[list[Symbol], str | None]:
+def _symbols(
+    location: Path, language: languages.Language, limits: Limits
+) -> tuple[list[Symbol], str | None]:
     """One file's symbols, plus the reason the list is short or empty.
 
     Never raises. A file Samt cannot parse is a file Samt says it cannot parse.
@@ -294,53 +328,24 @@ def _symbols(location: Path, limits: Limits) -> tuple[list[Symbol], str | None]:
         text = location.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return [], "not outlined: could not be read as text"
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError):
-        return [], "not outlined: not valid Python"
 
-    symbols = _defined(tree)
+    symbols, note = languages.outline(text, language)
     shown = limits.max_symbols_per_file
     if len(symbols) > shown:
-        note = f"outline truncated: {shown} of {len(symbols)} symbols shown"
+        truncated = f"outline truncated: {shown} of {len(symbols)} symbols shown"
+        note = f"{truncated}; {note}" if note else truncated
         return symbols[:shown], note
-    return symbols, None
-
-
-def _defined(tree: ast.Module) -> list[Symbol]:
-    """Module-level functions and classes, and the methods directly on those.
-
-    `tree.body`, not `ast.walk`: walking would drag in every inner helper and
-    comprehension scope, noise the model pays for by the token. A method follows
-    its class immediately, so the renderer can nest it without a second pass.
-
-    An `async def` is recorded as a function and rendered `def name`, which is
-    still a literal substring of the source — evidence copied from the outline
-    has to match.
-    """
-    symbols: list[Symbol] = []
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            symbols.append(Symbol(kind="function", name=node.name))
-        elif isinstance(node, ast.ClassDef):
-            symbols.append(Symbol(kind="class", name=node.name))
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    symbols.append(
-                        Symbol(kind="method", name=child.name, parent=node.name)
-                    )
-    return symbols
+    return symbols, note
 
 
 # --- rendering ----------------------------------------------------------------
 
 
 def _symbol_line(symbol: Symbol) -> str:
-    """One symbol, indented under its file and under its class if it has one."""
-    if symbol.kind == "class":
-        return f"  class {symbol.name}"
-    indent = "    " if symbol.kind == "method" else "  "
-    return f"{indent}def {symbol.name}"
+    """One symbol's head, verbatim, indented under its file and further under
+    its container if it has one."""
+    indent = "    " if symbol.parent is not None else "  "
+    return f"{indent}{symbol.text}"
 
 
 def _dirs_without_files(snapshot: Snapshot) -> list[str]:

@@ -21,7 +21,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/greet/core.py defines function greet",
+                "statement": "src/greet/core.py defines def greet",
                 "evidence": [
                   {
                     "type": "contains",
@@ -149,7 +149,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/greet/cli.py defines function main",
+                "statement": "src/greet/cli.py defines def main",
                 "evidence": [
                   {
                     "type": "contains",

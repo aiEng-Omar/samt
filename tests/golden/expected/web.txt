@@ -1,0 +1,24 @@
+Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
+Next: 1.2 src/api/client.ts exists and defines export function request
+Verified 3   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [1.2] PROJECT_STATE.md says done:
+        > src/api/client.ts -- request() wraps fetch
+        disk says:
+        - src/api/client.ts does not exist
+        claim: src/api/client.ts exists and defines export function request
+
+Phase 1 -- Auth  [current]
+  1.1 [met] src/auth.ts defines export function login and class Session
+        VERIFIED      src/auth.ts defines export function login
+        VERIFIED      src/auth.ts defines class Session
+  1.2 [NOT met] src/api/client.ts exists and defines export function request
+        CONTRADICTED  src/api/client.ts exists and defines export function request
+                      - src/api/client.ts does not exist
+
+Phase 2 -- UI  [complete]
+  2.1 [met] src/components/App.tsx defines export default function App
+        VERIFIED      src/components/App.tsx defines export default function App

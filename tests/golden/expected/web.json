@@ -1,0 +1,190 @@
+{
+  "schema_version": 2,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    2
+  ],
+  "state_says_current_phase": "Phase 2",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "src/api/client.ts exists and defines export function request",
+        "evidence": [
+          {
+            "type": "file_exists",
+            "path": "src/api/client.ts"
+          }
+        ],
+        "phase": 1,
+        "criterion": 2
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "file_exists",
+            "path": "src/api/client.ts"
+          },
+          "ok": false,
+          "detail": "src/api/client.ts does not exist",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "src/api/client.ts -- request() wraps fetch"
+    }
+  ],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Auth",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/auth.ts defines export function login and class Session",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/auth.ts defines export function login",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/auth.ts",
+                    "text": "export function login"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/auth.ts",
+                    "text": "export function login"
+                  },
+                  "ok": true,
+                  "detail": "src/auth.ts contains 'export function login'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "src/auth.ts defines class Session",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/auth.ts",
+                    "text": "export class Session"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/auth.ts",
+                    "text": "export class Session"
+                  },
+                  "ok": true,
+                  "detail": "src/auth.ts contains 'export class Session'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/api/client.ts exists and defines export function request",
+          "met": false,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/api/client.ts exists and defines export function request",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/api/client.ts"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/api/client.ts"
+                  },
+                  "ok": false,
+                  "detail": "src/api/client.ts does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "src/api/client.ts -- request() wraps fetch"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- UI",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/components/App.tsx defines export default function App",
+          "met": true,
+          "verifiable": true,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/components/App.tsx defines export default function App",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/components/App.tsx",
+                    "text": "export default function App"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/components/App.tsx",
+                    "text": "export default function App"
+                  },
+                  "ok": true,
+                  "detail": "src/components/App.tsx contains 'export default function App'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

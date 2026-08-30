@@ -174,8 +174,8 @@ things to check.
 You are shown the project's goal as numbered phases, each with numbered \
 acceptance criteria; what the project's own state file says is already done \
 (not yet checked — treat it as a set of assertions to test, not as fact); and \
-a listing of the files that actually exist, with the functions and classes \
-defined in each Python file.
+a listing of the files that actually exist, with the functions, classes and \
+types declared in each source file (Python, TypeScript, JavaScript, Go, Rust).
 
 For every acceptance criterion of every phase, propose one to three claims \
 which, if true, would show that criterion is met. Set `phase` and `criterion` \
@@ -185,8 +185,8 @@ to the numbers shown. Every claim must carry evidence the checker can test:
 - `contains` with a path and a string that must appear in that file.
 
 Copy paths exactly as they appear in the listing. For `contains`, copy the \
-symbol exactly as the outline shows it — `def main`, `class Config` — never a \
-bare name. Prefer one specific piece of evidence over several vague ones. A \
+symbol exactly as the outline shows it — `def main`, `class Config`, `export \
+function login` — never a bare name. Prefer one specific piece of evidence over several vague ones. A \
 `contains` string that the listing does not show under that exact file is \
 discarded before checking, so never guess at what a file contains.
 
@@ -620,10 +620,17 @@ def _quoted(command: str, criterion: str) -> bool:
 def _quotable(shown: frozenset[str]) -> frozenset[str]:
     """Each symbol line as the outline shows it, plus its bare name: `def check`
     and `check`. The prompt asks for the whole line, but a model that drops
-    the keyword is still quoting the outline, not guessing at contents — the
+    the keywords is still quoting the outline, not guessing at contents — the
     first live run proposed nothing but bare names and would have died on
     them. Anything that is not one of these two forms stays a guess."""
-    return shown | frozenset(line.split(" ", 1)[1] for line in shown if " " in line)
+    return shown | frozenset(_bare(line) for line in shown) - {""}
+
+
+def _bare(line: str) -> str:
+    """The name at the end of a head: `def check` -> `check`, `pub fn new` ->
+    `new`, `func (s *Server) Start` -> `Start`, `constructor(` -> `constructor`.
+    The name is always the last word — every language puts its keywords first."""
+    return line.rsplit(None, 1)[-1].rstrip("(")
 
 
 def _normalise(path: str) -> str:
