@@ -1,6 +1,22 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 6 -- samt sync -- complete by the product's own standard (2026-08-30).
+`samt sync [ROOT] [--write]` derives the disk half of this file into the
+fenced block at its end (`src/samt/sync.py`): files, directories two deep,
+counts, test functions by name. Without `--write` it prints the diff and
+exits 1; with it, it writes that one file and nothing else. It calls no model.
+`loader.strip_derived` removes the block before the grammar runs, so nothing
+inside it can be a Done item, and `cli.pipeline` warns on stderr when the
+block is behind the disk (the MCP `report` tool relays the same warning; the
+server has no sync tool). The crux test,
+`test_the_planted_lie_is_still_contradicted_after_samt_sync` in
+`tests/golden/test_golden.py`, runs `samt sync --write` on a copy of each
+planted project and expects the identical `--json` report. Whole suite:
+`uv run pytest` -- green, offline. Counts are not written in this section on
+purpose: the number of test functions by name is in the derived block, and
+the number pytest collects is what pytest prints.
+
 Phase 5 -- MCP server -- complete by the product's own standard (2026-08-30).
 `samt mcp [ROOT] [--run-tests] [--timeout N]` serves five read-only tools
 (report, snapshot, goal, state, check_claim) over local stdio from
@@ -206,28 +222,31 @@ cannot be contradicted by a failing command.
 - `src/samt/cli.py` — one stderr warning per pruned evidence
   (`claim N of M: dropped contains evidence 'x' in path`) and per dropped
   claim, in claim order.
-- `tests/` — 551 tests across `test_models` (69), `test_loader` (29),
-  `test_verifier` (49), `test_snapshot` (66), `test_languages` (55),
-  `test_proposer` (98), `test_report` (69), `test_cli` (28), `test_env` (45),
-  `test_server` (43), plus the 33 in `tests/golden/`. Evidence: `uv run pytest`
-  — 573 passed, 11 skipped, offline. The live defects are tests: the fabricated
+- `tests/` — one module per `src/samt/` module (`test_models`, `test_loader`,
+  `test_verifier`, `test_snapshot`, `test_languages`, `test_proposer`,
+  `test_report`, `test_cli`, `test_env`, `test_server`, `test_sync`) plus
+  `tests/golden/`. Evidence: `uv run pytest`, offline. No counts here: the
+  test functions by name are in the derived block at the end of this file,
+  and a number typed here would be invisible to the CONTRADICTED join (see
+  Structure notes). The live defects are tests: the fabricated
   `import pathlib` claim against `render(take(<this repo>))`
   (`test_proposer.py:698`), and this repo's five criteria as `command_shaped`
   payloads (`test_report.py:471`, parametrized off FINAL_RESULT.md itself, so
   it tracks the goal file rather than restating a count).
-- `tests/golden/` — the 8 sample projects (`fresh`, `complete`, `midway`,
-  `unverifiable`, `planted`, `tested`, `planted_tests`, `web`), each a complete
-  Samt input run in place by the CLI; `tests/fixtures/golden/<name>.json` the
-  recorded response per project
-  (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, 8 live calls);
-  `tests/golden/expected/<name>.txt` and `.json` the exact stdout, compared
-  line-wise (`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden` rewrites them,
-  review by `git diff`). `tests/golden/test_golden.py` — 33 tests: the 16
-  exact-report comparisons, 8 intent tests that hold independently of the
-  expected files (so a recording that missed the point fails even after an
-  update), one guard that the command-shaped criteria are exactly
-  `unverifiable` 2.2, `tested` 2.1 and `planted_tests` 2.1, and the
-  8 recorders. Criteria are written as file and symbol evidence on purpose;
+- `tests/golden/` — the sample projects (`fresh`, `complete`, `midway`,
+  `unverifiable`, `planted`, `tested`, `planted_tests`, `web`; the derived
+  block below counts them), each a complete Samt input run in place by the
+  CLI; `tests/fixtures/golden/<name>.json` the recorded response per project
+  (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, one live call
+  each); `tests/golden/expected/<name>.txt` and `.json` the exact stdout,
+  compared line-wise (`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden`
+  rewrites them, review by `git diff`). `tests/golden/test_golden.py`: the
+  exact-report comparisons (text and JSON per project), the intent tests that
+  hold independently of the expected files (so a recording that missed the
+  point fails even after an update), one guard that the command-shaped
+  criteria are exactly `unverifiable` 2.2, `tested` 2.1 and
+  `planted_tests` 2.1, the after-sync test on each planted project, and the
+  recorders. Criteria are written as file and symbol evidence on purpose;
   honest gaps are missing files, never missing symbols (a present file with
   the symbol absent is `[met]` on `file_exists` — see the ideas list).
 
@@ -285,7 +304,28 @@ cannot be contradicted by a failing command.
   three verdicts, the evidence table, `--run-tests` with its honest limit, exit codes.
 
 - `server.py` — `samt mcp`: `build(root, run_tests, timeout)` registers five read-only tools on an `MCPServer`; `ReportResult` is the `--json` document plus `text`/`honest`/`run_tests`/`warnings`; `check_claim` goes through `parse_proposal` then `verify_claim`; `serve` runs stdio. `cli.pipeline` is the one place the stages are ordered, shared by `run` and `report`.
-- `tests/test_server.py` — 43 tests: surface, results equal the golden expected documents, verdicts copied not computed, run-tests boundary (extra argument, `.env`, timeout), gate rejections, confinement, key never in a result, no writes, stdio handshake, `samt mcp` dispatch, SDK not imported by `samt .`.
+- `tests/test_server.py` — surface, results equal the golden expected documents, verdicts copied not computed, run-tests boundary (extra argument, `.env`, timeout), gate rejections, confinement, key never in a result, no writes, stdio handshake, `samt mcp` dispatch, SDK not imported by `samt .`, the stale-block warning relayed by `report` and hidden by `state`.
+
+- `samt sync` (Phase 6; the roadmap's "auto-update of PROJECT_STATE.md from the
+  snapshot") -- `src/samt/sync.py`: `plan(root, today)` takes a snapshot with the
+  outline caps lifted (`sync.LIMITS`), `derive` renders the block (heading, two
+  lines of prose, one bullet per fact: totals, `./`, every directory to depth 2
+  with names up to 12 then counts, files not outlined, snapshot notes), and the
+  splice replaces the block between the fences or appends it once, keeping every
+  other line's bytes, the BOM and the dominant line ending; `write` is the only
+  write in Samt and skips an unchanged file (the date on the begin fence marks
+  when the body last changed); `stale` is what `cli.pipeline` asks. Unpaired
+  fences are `SyncError`/`LoaderError` with the file untouched. `cli.py`:
+  `sync_app` dispatched on the bare word like `mcp`, exit 0/1/2
+  (`EXIT_WOULD_CHANGE`), a missing state file created with the five headings
+  empty. Evidence: `tests/test_sync.py` (the block, the splice byte for byte
+  incl. CRLF/BOM, exactly one file touched, stale, the command, the boundary),
+  the fence tests in `tests/test_loader.py`, and the after-sync crux test in
+  `tests/golden/test_golden.py`.
+
+- `CLAUDE.md` — added a fourth bullet to "Working with the developer": after a
+  task that creates or changes files, append what was produced to this Done
+  section.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -340,14 +380,22 @@ The CONTRADICTED join reads paths out of "Done" bullets, so a bullet must state
 what *is* done: a bullet naming a file in order to say it is missing would produce
 a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 a note written there is invisible to the join.
+The fenced block at the end of this file is `samt sync`'s, not ours: run
+`uv run samt sync --write` after adding or removing files (`samt .` warns
+when it is behind). Counts belong there and nowhere else in this file -- a
+number typed into a Done bullet names no path and can never be contradicted,
+which is how 294 sat next to 573 for three phases.
+`test_loader.py` pins this repo's phase titles, so adding a phase to
+FINAL_RESULT.md means updating that list -- intended, like the criterion pin.
 
 ## Next step
 Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
 <repo> samt mcp <repo>`; ask "where are we?", "is the state file honest?",
 "does server.py define build?") and note which tool the client picks for each
--- the descriptions are what it reads. Then Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
-PROJECT_STATE.md from the snapshot (the original pain -- `Snapshot` is already
-structured data for it), then Git-aware accuracy, then prompt caching (`SYSTEM`
+-- the descriptions are what it reads. Run `samt sync` on a real project
+that has no state file yet and see whether the empty skeleton is a help or a
+trap. Then Phase 2 of the roadmap continues in CLAUDE.md order: Git-aware
+accuracy, then prompt caching (`SYSTEM`
 and the tool definition are frozen and first; with `--run-tests` the frozen
 prefix is `SYSTEM + RUN_TESTS`). Before the PyPI release, run the suite on
 Linux: the two symlink tests and the POSIX branch of the tree kill
@@ -356,3 +404,19 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
+
+<!-- samt:derived begin 2026-08-30 -->
+## Derived from the disk
+Written by `samt sync --write`; edits inside this block are overwritten.
+Observations, not claims: nothing here says an acceptance criterion is met.
+
+- 105 files in 31 directories; 440 test functions by name (`test_*`, Go `Test*`)
+- `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
+- `.claude/` — 1 file: settings.local.json
+- `docs/` — 1 file
+- `src/` — 12 files; 1 subdirectory: samt
+- `src/samt/` — 12 files: __init__.py, cli.py, env.py, languages.py, loader.py, models.py, proposer.py, report.py, server.py, snapshot.py, sync.py, verifier.py
+- `tests/` — 79 files, 440 test functions; 2 subdirectories: fixtures, golden; 11 files here: test_cli.py, test_env.py, test_languages.py, test_loader.py, test_models.py, test_proposer.py, test_report.py, test_server.py, test_snapshot.py, test_sync.py, test_verifier.py
+- `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
+- `tests/golden/` — 59 files, 18 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py
+<!-- samt:derived end -->

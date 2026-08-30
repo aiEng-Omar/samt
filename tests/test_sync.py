@@ -1,0 +1,432 @@
+"""`samt sync`: the disk half of PROJECT_STATE.md derived by code, written only on --write.
+
+Three things are pinned here. What the block says (counts and names, never a
+phase or a Done line). What a write does to the file (the block and nothing
+else: every other byte, line ending and BOM included, comes through as it was,
+and nothing else on disk is touched). And what the command does without
+`--write`: prints, exits 1, writes nothing.
+
+The crux — that a synced state file is still caught lying — lives with the
+planted golden projects in tests/golden/test_golden.py, because that is where
+the lies are.
+"""
+
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from samt.cli import EXIT_NO_REPORT, EXIT_OK, EXIT_WOULD_CHANGE, app, main, sync_app
+from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, load
+from samt.proposer import KEY_ENV
+from samt.snapshot import take
+from samt.sync import HEADING, LIMITS, PROSE, STALE, SyncError, derive, plan, stale, write
+from test_cli import use_client
+from test_proposer import FakeClient, needs_fixture, recorded, sample_project
+from test_proposer import write as put
+
+TODAY = date(2026, 8, 30)
+LATER = date(2026, 9, 1)
+BOM = b"\xef\xbb\xbf"
+
+STATE = """\
+# PROJECT_STATE -- app
+
+## Current phase
+Phase 2
+
+## Done
+- src/app/models.py -- Claim with check()
+- src/app/report.py -- render() writes the report
+
+## Structure notes
+src layout.
+
+## Next step
+Ship.
+
+## Protected rules
+See CLAUDE.md.
+"""
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+def project(root: Path) -> Path:
+    """The sample project from test_proposer (the planted lie included), with a
+    state file of known bytes: LF line endings, no BOM."""
+    sample_project(root)
+    put_state(root, STATE)
+    return root
+
+
+def put_state(root: Path, text: str) -> None:
+    # Bytes, not `write_text`: on Windows text mode would turn every "\n"
+    # into "\r\n", and these tests are about which line ending survives.
+    (root / PROJECT_STATE).write_bytes(text.encode("utf-8"))
+
+
+def state_bytes(root: Path) -> bytes:
+    return (root / PROJECT_STATE).read_bytes()
+
+
+def block_of(text: str) -> str:
+    """The fenced block, fences included, as it appears in `text`."""
+    lines = text.splitlines()
+    begin = next(index for index, line in enumerate(lines) if line.startswith(DERIVED_BEGIN))
+    return "\n".join(lines[begin : lines.index(DERIVED_END) + 1]) + "\n"
+
+
+def listing(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `root`: size and mtime, keyed by relative path."""
+    return {
+        str(path.relative_to(root)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+# --- what the block says -------------------------------------------------------
+
+
+def test_derive_counts_files_directories_and_test_functions_by_name(tmp_path):
+    root = project(tmp_path)
+    put(
+        root,
+        "tests/test_models.py",
+        "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n\n\n"
+        "class TestClaim:\n    def test_c(self):\n        pass\n\n\ndef helper():\n    pass\n",
+    )
+    put(root, "pkg/server_test.go", "package pkg\n\nfunc TestStart(t *testing.T) {}\n\nfunc helper() {}\n")
+    lines = derive(take(root, LIMITS)).splitlines()
+    assert lines[0] == HEADING
+    assert lines[1:3] == list(PROSE)
+    assert lines[3] == ""
+    assert lines[4] == "- 7 files in 4 directories; 4 test functions by name (`test_*`, Go `Test*`)"
+    assert "- `./` — 3 files here: FINAL_RESULT.md, PROJECT_STATE.md, README.md" in lines
+    assert "- `pkg/` — 1 file, 1 test function: server_test.go" in lines
+    assert "- `src/` — 2 files; 1 subdirectory: app" in lines
+    assert "- `src/app/` — 2 files: __init__.py, models.py" in lines
+    assert "- `tests/` — 1 file, 3 test functions: test_models.py" in lines
+
+
+def test_derive_is_deterministic(tmp_path):
+    root = project(tmp_path)
+    assert derive(take(root, LIMITS)) == derive(take(root, LIMITS))
+
+
+def test_derive_lists_directories_two_deep_and_folds_the_rest_into_them(tmp_path):
+    root = project(tmp_path)
+    put(root, "src/app/deep/er/test_x.py", "def test_x():\n    pass\n")
+    lines = derive(take(root, LIMITS)).splitlines()
+    assert "- `src/` — 3 files, 1 test function; 1 subdirectory: app" in lines
+    assert (
+        "- `src/app/` — 3 files, 1 test function; 1 subdirectory: deep; "
+        "2 files here: __init__.py, models.py"
+    ) in lines
+    assert not any(line.startswith("- `src/app/deep") for line in lines)
+
+
+def test_derive_names_up_to_twelve_entries_and_counts_past_that(tmp_path):
+    root = project(tmp_path)
+    for index in range(13):
+        put(root, f"assets/{index:02}.txt", "")
+    for index in range(12):
+        put(root, f"docs/{index:02}.md", "")
+    (root / "empty").mkdir()
+    lines = derive(take(root, LIMITS)).splitlines()
+    assert "- `assets/` — 13 files" in lines
+    assert "- `docs/` — 12 files: 00.md, 01.md, 02.md, 03.md, 04.md, 05.md, 06.md, 07.md, 08.md, 09.md, 10.md, 11.md" in lines
+    assert "- `empty/` — empty" in lines
+
+
+def test_derive_says_when_a_file_was_not_outlined(tmp_path):
+    root = project(tmp_path)
+    put(root, "static/app.min.js", "function test_x(){}\n")
+    lines = derive(take(root, LIMITS)).splitlines()
+    assert lines[4].startswith("- 6 files in 3 directories; 0 test functions")
+    assert "- 1 file listed but not outlined, so test functions there are not counted" in lines
+
+
+def test_derive_carries_the_snapshot_notes(tmp_path):
+    root = project(tmp_path)
+    lines = derive(take(root, LIMITS.model_copy(update={"max_files": 2}))).splitlines()
+    assert "- note: listing stopped at 2 files; the project holds more" in lines
+
+
+def test_derive_lifts_the_outline_caps_so_counts_are_not_truncated(tmp_path):
+    root = project(tmp_path)
+    put(root, "tests/test_many.py", "".join(f"def test_{i}():\n    pass\n\n" for i in range(100)))
+    lines = derive(take(root, LIMITS)).splitlines()
+    assert "- `tests/` — 1 file, 100 test functions: test_many.py" in lines
+
+
+def test_derive_never_mentions_the_goal(tmp_path):
+    # Observations only. The words a Done line or a phase would use are absent
+    # by construction: the derivation has never read FINAL_RESULT.md.
+    body = derive(take(project(tmp_path), LIMITS)).lower()
+    assert "phase" not in body
+    assert "done" not in body
+    assert "verified" not in body
+
+
+# --- what a write does to the file -----------------------------------------------
+
+
+def test_planning_writes_nothing_and_the_first_write_appends_after_everything(tmp_path):
+    root = project(tmp_path)
+    before = state_bytes(root)
+    planned = plan(root, TODAY)
+    assert planned.changed and not planned.had_block and planned.before == before
+    assert state_bytes(root) == before
+    assert planned.after.startswith(before)
+    tail = planned.after[len(before) :].decode("utf-8").splitlines()
+    assert tail[0] == ""
+    assert tail[1] == f"{DERIVED_BEGIN} 2026-08-30 -->"
+    assert tail[2] == HEADING
+    assert tail[-1] == DERIVED_END
+    assert write(planned) is True
+    assert state_bytes(root) == planned.after
+
+
+def test_a_file_without_a_final_newline_still_gets_the_block_on_its_own_line(tmp_path):
+    root = project(tmp_path)
+    (root / PROJECT_STATE).write_bytes(state_bytes(root).rstrip(b"\n"))
+    before = state_bytes(root)
+    planned = plan(root, TODAY)
+    assert planned.after.startswith(before + b"\n\n" + DERIVED_BEGIN.encode())
+
+
+def test_crlf_and_a_bom_are_kept_and_the_block_uses_the_same_line_ending(tmp_path):
+    root = project(tmp_path)
+    original = BOM + state_bytes(root).replace(b"\n", b"\r\n")
+    (root / PROJECT_STATE).write_bytes(original)
+    state = load(root).state
+    write(plan(root, TODAY))
+    after = state_bytes(root)
+    assert after.startswith(original)
+    assert BOM not in after[len(BOM) :]
+    tail = after[len(original) :]
+    assert tail.count(b"\r\n") == tail.count(b"\n") > 0
+    assert load(root).state == state
+
+
+def test_regeneration_replaces_the_block_where_the_user_moved_it(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY))
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    block = block_of(text)
+    assert text.endswith("\n" + block)
+    moved = text.removesuffix("\n" + block).replace("src layout.\n", "src layout.\n" + block)
+    put_state(root, moved)
+    put(root, "src/app/extra.py", "")
+
+    planned = plan(root, LATER)
+    assert planned.changed and planned.had_block
+    after = planned.after.decode("utf-8")
+    fresh = block_of(after)
+    assert f"{DERIVED_BEGIN} 2026-09-01 -->" in fresh
+    assert "extra.py" in fresh
+    assert after.split(fresh) == moved.split(block)  # everything around it is untouched
+    assert after.endswith("## Protected rules\nSee CLAUDE.md.\n")
+
+
+def test_an_unchanged_disk_is_never_rewritten_and_the_date_stays(tmp_path):
+    root = project(tmp_path)
+    assert write(plan(root, TODAY)) is True
+    written = state_bytes(root)
+    again = plan(root, LATER)
+    assert not again.changed and again.had_block and again.diff == ""
+    assert again.after == written
+    assert write(again) is False
+    assert state_bytes(root) == written
+    assert f"{DERIVED_BEGIN} 2026-08-30 -->" in written.decode("utf-8")
+
+
+def test_an_edit_inside_the_block_is_overwritten_and_an_edit_outside_is_kept(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY))
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    put_state(root, text.replace(HEADING, "## My own heading").replace("Ship.", "Ship it tomorrow."))
+    planned = plan(root, LATER)
+    assert planned.changed
+    after = planned.after.decode("utf-8")
+    assert "## My own heading" not in after
+    assert HEADING in after
+    assert "Ship it tomorrow." in after
+
+
+def test_a_missing_state_file_is_created_with_the_five_headings_empty(tmp_path):
+    put(tmp_path, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- something\n")
+    planned = plan(tmp_path, TODAY)
+    assert planned.before is None and planned.changed and not planned.had_block
+    assert planned.diff.startswith("--- (no file)")
+    assert not (tmp_path / PROJECT_STATE).exists()
+    write(planned)
+    text = (tmp_path / PROJECT_STATE).read_text(encoding="utf-8")
+    assert text.startswith(
+        "# PROJECT_STATE\n\n## Current phase\n\n## Done\n\n## Structure notes\n\n"
+        "## Next step\n\n## Protected rules\n\n"
+    )
+    state = load(tmp_path).state
+    assert state.done == []
+    assert state.current_phase == state.next_step == ""
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        f"{DERIVED_BEGIN} 2026-08-30 -->\n",
+        f"{DERIVED_END}\n",
+        f"{DERIVED_BEGIN} x -->\n{DERIVED_BEGIN} x -->\n{DERIVED_END}\n",
+        f"{DERIVED_END}\n{DERIVED_BEGIN} x -->\n",
+    ],
+    ids=["begin-only", "end-only", "two-begins", "end-before-begin"],
+)
+def test_unpaired_fences_refuse_to_write(tmp_path, extra: str):
+    root = project(tmp_path)
+    (root / PROJECT_STATE).write_bytes(state_bytes(root) + extra.encode("utf-8"))
+    original = state_bytes(root)
+    with pytest.raises(SyncError) as exc_info:
+        plan(root, TODAY)
+    assert "nothing was written" in str(exc_info.value)
+    result = runner.invoke(sync_app, [str(root), "--write"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "Fix the fences by hand" in result.stderr
+    assert state_bytes(root) == original
+
+
+def test_write_touches_exactly_one_file(tmp_path):
+    root = project(tmp_path)
+    put(root, "tests/test_a.py", "def test_a():\n    pass\n")
+    before = listing(root)
+    result = runner.invoke(sync_app, [str(root), "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    after = listing(root)
+    assert set(after) == set(before)
+    assert [name for name in before if before[name] != after[name]] == [PROJECT_STATE]
+
+
+# --- stale -----------------------------------------------------------------------
+
+
+def test_stale_is_false_without_a_block_and_tracks_the_disk_with_one(tmp_path):
+    root = project(tmp_path)
+    assert stale(root) is False
+    put(root, "src/app/new.py", "")
+    assert stale(root) is False  # no block: the project has not opted in
+    write(plan(root, TODAY))
+    assert stale(root) is False
+    put(root, "src/app/newer.py", "")
+    assert stale(root) is True
+    write(plan(root, TODAY))
+    assert stale(root) is False
+
+
+def test_stale_is_false_with_no_state_file(tmp_path):
+    assert stale(tmp_path) is False
+
+
+# --- the command -----------------------------------------------------------------
+
+
+def test_without_write_the_diff_is_printed_nothing_is_written_and_the_exit_code_says_so(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(sync_app, [str(root)])
+    assert result.exit_code == EXIT_WOULD_CHANGE
+    assert f"+{DERIVED_BEGIN}" in result.stdout
+    assert f"+{HEADING}" in result.stdout
+    assert f"+{DERIVED_END}" in result.stdout
+    assert "samt: PROJECT_STATE.md is behind the disk; pass --write to apply" in result.stderr
+    assert listing(root) == before
+
+
+def test_write_then_up_to_date(tmp_path):
+    root = project(tmp_path)
+    first = runner.invoke(sync_app, [str(root), "--write"])
+    assert first.exit_code == EXIT_OK, first.stderr
+    assert first.stdout == ""
+    assert "samt: PROJECT_STATE.md: derived block written" in first.stderr
+    second = runner.invoke(sync_app, [str(root)])
+    assert second.exit_code == EXIT_OK
+    assert second.stdout == ""
+    assert "samt: PROJECT_STATE.md: derived block up to date" in second.stderr
+
+
+def test_write_creates_a_missing_state_file(tmp_path):
+    put(tmp_path, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- something\n")
+    result = runner.invoke(sync_app, [str(tmp_path), "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt: PROJECT_STATE.md: derived block created" in result.stderr
+    assert (tmp_path / PROJECT_STATE).exists()
+
+
+def test_an_unwalkable_root_exits_2(tmp_path):
+    result = runner.invoke(sync_app, [str(tmp_path / "nope")])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "is not a directory" in result.stderr
+
+
+def test_the_word_sync_is_dispatched_before_typer_sees_it(monkeypatch, tmp_path, capsys):
+    root = project(tmp_path)
+    before = state_bytes(root)
+    monkeypatch.setattr(sys, "argv", ["samt", "sync", str(root)])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == EXIT_WOULD_CHANGE
+    assert f"+{DERIVED_BEGIN}" in capsys.readouterr().out
+    assert state_bytes(root) == before
+
+
+def test_a_directory_named_sync_is_still_a_root(monkeypatch, tmp_path, capsys):
+    # Only the bare word dispatches; `samt ./sync` is the report on that folder.
+    root = project(tmp_path / "sync")
+    monkeypatch.setattr(sys, "argv", ["samt", str(root)])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == EXIT_NO_REPORT  # the report needs a key; sync would not
+    assert KEY_ENV in capsys.readouterr().err
+    assert DERIVED_BEGIN not in state_bytes(root).decode("utf-8")
+
+
+@needs_fixture
+def test_samt_warns_once_when_the_block_is_behind_and_never_otherwise(monkeypatch, tmp_path):
+    root = project(tmp_path)
+    use_client(monkeypatch, FakeClient(recorded()))
+
+    def report():
+        return runner.invoke(app, [str(root)])
+
+    assert STALE not in report().stderr  # no block: not opted in, nothing to say
+    assert runner.invoke(sync_app, [str(root), "--write"]).exit_code == EXIT_OK
+    assert STALE not in report().stderr
+
+    put(root, "src/app/extra.py", "")
+    result = report()
+    assert result.stderr.count(f"samt: warning: {STALE}") == 1
+    assert result.exit_code == 1  # the planted lie is still a lie; the warning changes no verdict
+    assert "CONTRADICTED" in result.stdout
+
+    assert runner.invoke(sync_app, [str(root), "--write"]).exit_code == EXIT_OK
+    assert STALE not in report().stderr
+
+
+# --- the guardrail ---------------------------------------------------------------
+
+
+def test_importing_sync_pulls_in_no_llm_sdk_and_not_the_proposer():
+    for module in list(sys.modules):
+        if module in ("openai", "samt.sync", "samt.proposer") or module.startswith("openai."):
+            del sys.modules[module]
+    import samt.sync  # noqa: F401
+
+    assert "openai" not in sys.modules
+    assert "samt.proposer" not in sys.modules

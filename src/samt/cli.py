@@ -20,6 +20,14 @@ one Click group — an optional positional would swallow the word `mcp` — and
 `samt .` must keep working exactly as it does. A project directory literally
 named `mcp` is reached as `samt ./mcp`.
 
+`samt sync [ROOT] [--write]` is the one thing in Samt that writes, and it
+writes one file: the fenced block of PROJECT_STATE.md that `sync.py` derives
+from the disk. Without `--write` it prints the diff and exits 1 if there is
+one, like `git diff --exit-code`; with it, it writes and exits 0. Dispatched
+by name like `mcp`, for the same reason. It calls no model and needs no key.
+`samt .` never writes; it re-derives the block in memory and warns on stderr
+when the file's copy is behind.
+
 This module and `server.py` are the two allowed to see every stage. The stages
 keep their own boundaries — the verifier still cannot reach the model, the
 proposer still cannot reach the disk — and this file adds no logic of its own:
@@ -52,11 +60,17 @@ from samt.models import Report
 from samt.proposer import Proposed, ProposerError, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
+from samt.sync import STALE, SyncError, stale
+from samt.sync import plan as plan_sync
+from samt.sync import write as write_sync
 from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify
 
 EXIT_OK = 0
 EXIT_CONTRADICTED = 1
 EXIT_NO_REPORT = 2
+EXIT_WOULD_CHANGE = 1
+"""`samt sync` without --write: the file is behind the disk. The same number
+as CONTRADICTED on purpose — for a hook, both mean "the state file is wrong"."""
 
 # `add_completion=False`: one command, two inputs, nothing else — no
 # `--install-completion` options. `pretty_exceptions_show_locals=False`: Typer
@@ -164,6 +178,10 @@ def pipeline(
     # Cheapest failure first: a missing input file is found in milliseconds,
     # before any walk of the disk and before anything reaches the network.
     inputs = load(root)
+    # A state file that opted into `samt sync` and fell behind is a fact
+    # about the file, said once here. Not a verdict: the block holds no claim.
+    if stale(root):
+        warn(STALE)
     snapshot_text = render(take(root))
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
@@ -246,9 +264,75 @@ def mcp(
     serve(root, run_tests=run_tests, timeout=timeout)
 
 
+# --- samt sync ----------------------------------------------------------------
+
+sync_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@sync_app.command()
+def sync(
+    root: RootArgument = Path("."),
+    write: Annotated[
+        bool,
+        typer.Option(
+            "--write",
+            help=(
+                "Write the block into ROOT/PROJECT_STATE.md (creating the file, "
+                "with empty sections, if there is none). Without this flag "
+                "nothing is written: the diff is printed and the exit code says "
+                "whether there is one."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Derive the disk half of PROJECT_STATE.md: files, directories, counts.
+
+    The result is one fenced block (`<!-- samt:derived begin -->` ... `<!--
+    samt:derived end -->`), replaced where it stands or appended once at the
+    end. Everything you wrote is left byte for byte as it was. The block holds
+    observations, never claims: it names no phase and no criterion, and `samt`
+    ignores it when it reads the state file, so a Done line still has to be
+    yours.
+
+    No model is called and no key is needed. Exit codes: 0 the file is up to
+    date (or was just written). 1 the file is behind the disk and --write was
+    not given. 2 nothing could be derived.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    try:
+        planned = plan_sync(root)
+    except (SnapshotError, SyncError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+
+    name = planned.path.name
+    if not planned.changed:
+        print(f"samt: {name}: derived block up to date", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK)
+    if write:
+        try:
+            write_sync(planned)
+        except SyncError as exc:
+            print(f"samt: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
+        did = "created" if planned.before is None else "written"
+        print(f"samt: {name}: derived block {did}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK)
+    print(planned.diff)
+    print(f"samt: {name} is behind the disk; pass --write to apply", file=sys.stderr)
+    raise typer.Exit(code=EXIT_WOULD_CHANGE)
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:2] == ["mcp"]:
         mcp_app(sys.argv[2:], prog_name="samt mcp")
+    elif sys.argv[1:2] == ["sync"]:
+        sync_app(sys.argv[2:], prog_name="samt sync")
     else:
         app()

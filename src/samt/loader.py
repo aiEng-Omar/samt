@@ -14,6 +14,12 @@ The parser is deliberately dumb — one rule for bullets, applied to both files:
 That is the whole grammar. When a document needs something this cannot express,
 the fix is to simplify the document, not to grow this file (CLAUDE.md).
 
+One thing is removed before the grammar runs: the block `samt sync` writes,
+between two HTML-comment fences. It holds observations about the disk (paths,
+counts), never assertions about the goal, and stripping it here — not in the
+sync command, not in the prompt — is what guarantees a line inside it can never
+become a "Done" item. See `sync.py` for why that matters.
+
 No LLM anywhere in this module: it reads disk and returns data.
 """
 
@@ -23,6 +29,12 @@ from samt.models import Inputs, Phase, ProjectState
 
 FINAL_RESULT = "FINAL_RESULT.md"
 PROJECT_STATE = "PROJECT_STATE.md"
+
+# The fences around the block `samt sync` derives from the disk. The begin
+# fence carries a date after the marker (`<!-- samt:derived begin 2026-08-30 -->`),
+# so it is matched by prefix; the end fence is matched whole.
+DERIVED_BEGIN = "<!-- samt:derived begin"
+DERIVED_END = "<!-- samt:derived end -->"
 
 # Heading -> field on ProjectState. All five are required; the error names the
 # missing one so a typo'd heading fails loudly instead of silently emptying a
@@ -72,9 +84,13 @@ def parse_final_result(text: str) -> list[Phase]:
 
 
 def parse_project_state(text: str) -> ProjectState:
-    """Parse PROJECT_STATE.md into its five sections."""
+    """Parse PROJECT_STATE.md into its five sections.
+
+    The derived block is stripped first, so whatever it contains — bullets,
+    a `## ` heading of its own, a path — is invisible to every section below.
+    """
     found: dict[str, str | list[str]] = {}
-    for title, lines in _sections(text):
+    for title, lines in _sections(strip_derived(text)):
         field = _STATE_SECTIONS_BY_LOWER.get(title.strip().lower())
         if field is None:
             continue  # an extra heading is the user's business, not an error
@@ -85,6 +101,39 @@ def parse_project_state(text: str) -> ProjectState:
         if field not in found:
             raise LoaderError(f"{PROJECT_STATE} is missing the '## {heading}' section.")
     return ProjectState(**found)
+
+
+def strip_derived(text: str) -> str:
+    """Remove every fenced derived block, fences included, line by line.
+
+    Raises `LoaderError` for a fence without its partner or a begin inside a
+    block: the user's own lines are on either side, and guessing where a block
+    ends means guessing which of them to drop.
+    """
+    kept: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        marker = line.strip()
+        if marker.startswith(DERIVED_BEGIN):
+            if inside:
+                raise LoaderError(_fence_problem("a second begin fence inside a block"))
+            inside = True
+        elif marker == DERIVED_END:
+            if not inside:
+                raise LoaderError(_fence_problem("an end fence with no begin"))
+            inside = False
+        elif not inside:
+            kept.append(line)
+    if inside:
+        raise LoaderError(_fence_problem("a begin fence with no end"))
+    return "\n".join(kept)
+
+
+def _fence_problem(what: str) -> str:
+    return (
+        f"{PROJECT_STATE}: {what} (`{DERIVED_BEGIN} ... -->` / `{DERIVED_END}`). "
+        "Fix the fences by hand; Samt does not guess which lines are yours."
+    )
 
 
 # --- the dumb bits ------------------------------------------------------------

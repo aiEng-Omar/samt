@@ -109,6 +109,36 @@ named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof o
 | `1` | a report was produced, at least one claim `CONTRADICTED` |
 | `2` | no report: a missing input file, no credentials, a provider failure |
 
+`samt sync` uses the same numbers: `0` the state file is up to date (or was just
+written), `1` it is behind the disk and `--write` was not given, `2` nothing could
+be derived.
+
+## Keeping PROJECT_STATE.md current
+
+Hand-written numbers drift — "294 tests" stays in the file long after the suite
+has 573 — and a stale number names no path, so no verdict can reach it. `samt sync`
+writes the numbers instead:
+
+```sh
+samt sync             # show what would change; write nothing; exit 1 if behind
+samt sync --write     # write it
+```
+
+It derives one fenced block from the disk — files and directories two levels
+deep, counts, test functions by name — and puts it at the end of
+`PROJECT_STATE.md`, or wherever you move it. Everything you wrote stays byte for
+byte; only the lines between `<!-- samt:derived begin -->` and
+`<!-- samt:derived end -->` are Samt's, and edits there are overwritten. No model
+is called, no key is needed, and nothing but that one file is written. With no
+state file yet, `--write` creates one with the five headings empty.
+
+The block holds observations, never claims: it names no phase and no criterion,
+and `samt` strips it before reading the state file. A Done line is still yours to
+write — and still yours to be caught on. That is the point: a file half-written
+by Samt is exactly as easy to contradict as one written by hand. `samt .` warns
+when the block is behind the disk. Write Done lines that name files and criteria,
+not counts; a count belongs to the block.
+
 ## MCP server
 
 Ask about your project in plain language inside Claude Code or Cursor instead of
@@ -159,6 +189,7 @@ in no tool result. A project directory literally named `mcp` is reached as
 uv sync
 uv run pytest          # offline; no test ever calls a live model
 uv run samt .          # Samt on itself
+uv run samt sync       # is this repo's PROJECT_STATE.md behind the disk?
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds

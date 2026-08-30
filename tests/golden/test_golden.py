@@ -31,6 +31,7 @@ break the day it was recorded, so a test that waits for that is testing luck.
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -40,8 +41,8 @@ from test_cli import use_client
 from test_proposer import FakeClient, contains, describe, exists, tool_call
 from typer.testing import CliRunner
 
-from samt.cli import app
-from samt.loader import load
+from samt.cli import app, sync_app
+from samt.loader import DERIVED_BEGIN, load
 from samt.models import Report
 from samt.proposer import (
     GUESSED,
@@ -55,6 +56,7 @@ from samt.proposer import (
 )
 from samt.report import command_shaped
 from samt.snapshot import render, take
+from samt.sync import STALE
 from samt.verifier import CommandRunner, verify
 
 GOLDEN = Path(__file__).resolve().parent
@@ -317,6 +319,40 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         if command_shaped(criterion)
     }
     assert shaped == {("unverifiable", 2, 2), ("tested", 2, 1), ("planted_tests", 2, 1)}
+
+
+# --- after samt sync -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(EXIT))
+def test_the_planted_lie_is_still_contradicted_after_samt_sync(monkeypatch, tmp_path, name: str):
+    """The crux of `samt sync`. A state file whose disk half Samt wrote, from
+    the very disk Samt then verifies against, must still be caught lying.
+
+    It is, because the block is observations and the lie is an assertion:
+    `load` strips the block, so the Done list the verifier joins against is
+    the one the human wrote, and the report is the expected one to the byte.
+    """
+    if not fixture(name).exists():
+        pytest.skip(f"no recorded response for {name}; run: {RECORD_COMMAND}")
+    root = tmp_path / name
+    shutil.copytree(GOLDEN / name, root)
+    synced = runner.invoke(sync_app, [str(root), "--write"])
+    assert synced.exit_code == 0, synced.stderr
+    assert DERIVED_BEGIN in (root / "PROJECT_STATE.md").read_text(encoding="utf-8")
+    assert load(root).state == load(GOLDEN / name).state
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    completion = ChatCompletion.model_validate(
+        json.loads(fixture(name).read_text(encoding="utf-8"))
+    )
+    use_client(monkeypatch, FakeClient(completion))
+    result = runner.invoke(app, [str(root), *RUN.get(name, []), "--json"])
+    assert result.exit_code == 1, result.stderr
+    assert STALE not in result.stderr
+    document = json.loads(result.stdout)
+    assert document == json.loads((EXPECTED / f"{name}.json").read_text(encoding="utf-8"))
+    assert document["contradicted"] == 1
 
 
 # --- recording -----------------------------------------------------------------------

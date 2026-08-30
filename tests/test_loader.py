@@ -14,7 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from samt.loader import LoaderError, load, parse_final_result, parse_project_state
+from samt.loader import (
+    DERIVED_BEGIN,
+    DERIVED_END,
+    LoaderError,
+    load,
+    parse_final_result,
+    parse_project_state,
+    strip_derived,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,8 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # --- this repo's FINAL_RESULT.md ---------------------------------------------
 
 
-def test_load_returns_this_repo_five_phases():
-    assert len(load(REPO_ROOT).phases) == 5
+def test_load_returns_this_repo_six_phases():
+    assert len(load(REPO_ROOT).phases) == 6
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -34,6 +42,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 3 — Full pipeline behind one CLI command, with --json",
         "Phase 4 — test_passes evidence: commands quoted from the goal run only under --run-tests",
         "Phase 5 — Samt as an MCP server: five read-only tools, verdicts from the verifier only",
+        "Phase 6 — samt sync: the disk half of PROJECT_STATE.md derived by code, written only on --write",
     ]
 
 
@@ -45,7 +54,7 @@ def test_a_wrapped_criterion_is_rejoined_into_one_string():
     # In the file this criterion spans two lines; it must come back as one.
     (criterion,) = load(REPO_ROOT).phases[0].criteria
     assert "tests/test_loader.py" in criterion
-    assert "returns this file's 5 phases" in criterion
+    assert "returns all of this file's phases" in criterion
     assert "\n" not in criterion
 
 
@@ -221,7 +230,64 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 5
+    assert len(load(str(REPO_ROOT)).phases) == 6
+
+
+# --- the derived block --------------------------------------------------------
+#
+# What `samt sync` writes is stripped before the grammar runs. These pin the
+# one property the whole feature rests on: nothing inside the fences can
+# become a Done item, so the list CONTRADICTED joins against is the human's.
+
+_BLOCK = (
+    f"{DERIVED_BEGIN} 2026-08-30 -->\n"
+    "## Derived from the disk\n"
+    "- src/app/report.py -- listed here as an observation\n"
+    "- 12 files in 3 directories\n"
+    f"{DERIVED_END}\n"
+)
+
+
+def test_a_bullet_inside_the_derived_block_is_not_a_done_item():
+    state = parse_project_state(_state(done="- something\n" + _BLOCK))
+    assert state.done == ["something"]
+
+
+def test_the_block_inside_another_section_leaves_that_sections_text_intact():
+    state = parse_project_state(_state(structure_notes="src-layout\n" + _BLOCK + "flat tests/"))
+    assert state.structure_notes == "src-layout\nflat tests/"
+
+
+def test_the_blocks_own_heading_does_not_start_a_section():
+    block = _BLOCK.replace("## Derived from the disk", "## Done\n- planted inside the block")
+    state = parse_project_state(_state(done="- real\n") + "\n" + block)
+    assert state.done == ["real"]
+
+
+def test_a_required_heading_inside_the_block_does_not_count():
+    text = _state(next_step="").replace("## Next step\n", "")
+    with pytest.raises(LoaderError, match="missing the '## Next step'"):
+        parse_project_state(text + "\n" + _BLOCK.replace("## Derived from the disk", "## Next step"))
+
+
+def test_strip_derived_returns_everything_else_in_order():
+    assert strip_derived("a\n" + _BLOCK + "b\n" + _BLOCK + "c") == "a\nb\nc"
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (f"{DERIVED_BEGIN} -->\n- x\n", "no end"),
+        (f"{DERIVED_END}\n", "no begin"),
+        (f"{DERIVED_BEGIN} -->\n{DERIVED_BEGIN} -->\n{DERIVED_END}\n", "second begin"),
+    ],
+    ids=["begin-only", "end-only", "nested-begin"],
+)
+def test_unpaired_fences_are_an_error_not_a_guess(text: str, problem: str):
+    with pytest.raises(LoaderError) as exc_info:
+        parse_project_state(_state() + "\n" + text)
+    assert problem in str(exc_info.value)
+    assert "PROJECT_STATE.md" in str(exc_info.value)
 
 
 # --- the guardrail ------------------------------------------------------------

@@ -2,8 +2,8 @@
 
 ## Phase 1 — Claim/evidence contracts and the two input files parse
 - `uv run pytest tests/test_models.py tests/test_loader.py` passes: a Claim with no
-  evidence raises ValidationError, and load() returns this file's 5 phases with their
-  criteria.
+  evidence raises ValidationError, and load() returns all of this file's phases with
+  their criteria.
 
 ## Phase 2 — Verifier: three verdicts decided from disk, zero LLM imports
 - `uv run pytest tests/test_verifier.py` passes: file_exists/contains yield VERIFIED and
@@ -22,3 +22,9 @@
 - `uv run pytest tests/test_server.py` passes: `samt mcp` lists exactly report, snapshot,
   goal, state and check_claim; the planted lie comes out CONTRADICTED through the server;
   no tool argument turns --run-tests on; the API key appears in no tool result.
+
+## Phase 6 — samt sync: the disk half of PROJECT_STATE.md derived by code, written only on --write
+- `uv run pytest tests/test_sync.py tests/test_loader.py tests/golden/` passes: the planted
+  lies still come out CONTRADICTED after `samt sync --write` has run on the project, a
+  line inside the derived block never becomes a Done item, and `--write` changes exactly
+  one file.

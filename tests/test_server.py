@@ -19,6 +19,7 @@ server elsewhere, that the key never crosses, and that nothing is written.
 """
 
 import json
+import shutil
 import os
 import subprocess
 import sys
@@ -51,6 +52,9 @@ from samt.env import ALLOWED
 from samt.models import Claim, ClaimResult, EvidenceCheck, Report, Verdict
 from samt.proposer import GUESSED, KEY_ENV, NOT_QUOTED, RUN_OFF
 from samt.server import TOOLS, build
+from samt.sync import STALE
+from samt.sync import plan as plan_sync
+from samt.sync import write as write_sync
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "golden"
@@ -280,6 +284,25 @@ def test_report_carries_dropped_claims_as_warnings_not_outcomes(monkeypatch):
     ]
     assert result["verified"] == 1
     assert "is VERIFIED" not in result["text"]
+
+
+def test_report_relays_a_stale_derived_block_as_a_warning_and_state_hides_it(monkeypatch, tmp_path):
+    # `samt sync` is CLI-only -- no tool writes -- but a block that fell behind
+    # is a fact about the file, and `report` says so the way the CLI does:
+    # a warning, no verdict moved. `state` never shows the block at all.
+    root = tmp_path / "planted"
+    shutil.copytree(GOLDEN / "planted", root)
+    write_sync(plan_sync(root))
+    (root / "src" / "app" / "extra.py").write_text("", encoding="utf-8")
+    replay(monkeypatch, {"claims": [PLANTED_GOOD, PLANTED_FILE]})
+    server = build(root)
+    result = data(call(server, "report"))
+    assert STALE in result["warnings"]
+    assert result["verified"] == 1
+    assert result["contradicted"] == 1
+    assert result["honest"] is False
+    assert data(call(server, "state")) == data(call(build(GOLDEN / "planted"), "state"))
+    assert [tool.name for tool in tools(server)] == list(TOOLS)
 
 
 def test_report_verdicts_are_the_verifiers_word_copied_not_computed(monkeypatch):
