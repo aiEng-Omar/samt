@@ -206,23 +206,28 @@ cannot be contradicted by a failing command.
 - `src/samt/cli.py` — one stderr warning per pruned evidence
   (`claim N of M: dropped contains evidence 'x' in path`) and per dropped
   claim, in claim order.
-- `tests/` — 297 tests across `test_models`, `test_loader`, `test_verifier`,
-  `test_snapshot` (59), `test_proposer` (75), `test_report` (62), `test_cli`
-  (19). Evidence: `uv run pytest` — 294 passed, 3 skipped, offline. The live
-  defects are tests: the fabricated `import pathlib` claim against
-  `render(take(<this repo>))`, and this repo's three criteria as
-  `command_shaped` payloads.
-- `tests/golden/` — the 5 sample projects (`fresh`, `complete`, `midway`,
-  `unverifiable`, `planted`), each a complete Samt input run in place by the
-  CLI; `tests/fixtures/golden/<name>.json` the recorded response per project
-  (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, 5 live calls);
+- `tests/` — 551 tests across `test_models` (69), `test_loader` (29),
+  `test_verifier` (49), `test_snapshot` (66), `test_languages` (55),
+  `test_proposer` (98), `test_report` (69), `test_cli` (28), `test_env` (45),
+  `test_server` (43), plus the 33 in `tests/golden/`. Evidence: `uv run pytest`
+  — 573 passed, 11 skipped, offline. The live defects are tests: the fabricated
+  `import pathlib` claim against `render(take(<this repo>))`
+  (`test_proposer.py:698`), and this repo's five criteria as `command_shaped`
+  payloads (`test_report.py:471`, parametrized off FINAL_RESULT.md itself, so
+  it tracks the goal file rather than restating a count).
+- `tests/golden/` — the 8 sample projects (`fresh`, `complete`, `midway`,
+  `unverifiable`, `planted`, `tested`, `planted_tests`, `web`), each a complete
+  Samt input run in place by the CLI; `tests/fixtures/golden/<name>.json` the
+  recorded response per project
+  (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, 8 live calls);
   `tests/golden/expected/<name>.txt` and `.json` the exact stdout, compared
   line-wise (`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden` rewrites them,
-  review by `git diff`). `tests/golden/test_golden.py` — 21 tests: the 10
-  exact-report comparisons, 5 intent tests that hold independently of the
+  review by `git diff`). `tests/golden/test_golden.py` — 33 tests: the 16
+  exact-report comparisons, 8 intent tests that hold independently of the
   expected files (so a recording that missed the point fails even after an
-  update), one guard that only `unverifiable` 2.2 is `command_shaped`, and the
-  5 recorders. Criteria are written as file and symbol evidence on purpose;
+  update), one guard that the command-shaped criteria are exactly
+  `unverifiable` 2.2, `tested` 2.1 and `planted_tests` 2.1, and the
+  8 recorders. Criteria are written as file and symbol evidence on purpose;
   honest gaps are missing files, never missing symbols (a present file with
   the symbol absent is `[met]` on `file_exists` — see the ideas list).
 
