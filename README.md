@@ -109,6 +109,50 @@ named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof o
 | `1` | a report was produced, at least one claim `CONTRADICTED` |
 | `2` | no report: a missing input file, no credentials, a provider failure |
 
+## MCP server
+
+Ask about your project in plain language inside Claude Code or Cursor instead of
+reading the report:
+
+```sh
+samt mcp                      # serve the current directory
+samt mcp /path/to/project     # or one project, by path
+samt mcp --run-tests          # let the goal's test commands run (see above)
+```
+
+Local stdio only — no network port, no account. The server reads the same `.env`
+as the CLI. It serves one project for its lifetime; no tool can point it elsewhere.
+
+Claude Code:
+
+```sh
+claude mcp add samt -- uvx samt mcp /path/to/project
+```
+
+Cursor — `.cursor/mcp.json` in the project:
+
+```json
+{ "mcpServers": { "samt": { "command": "uvx", "args": ["samt", "mcp", "."] } } }
+```
+
+Five tools, all read-only:
+
+| tool | |
+|---|---|
+| `report` | the full check — current phase, next step, counts, every contradiction, `honest`; the same data as `--json` plus the printed text. Calls the model. |
+| `snapshot` | file tree and symbol outline, never file contents. No model. |
+| `goal` | `FINAL_RESULT.md` as parsed; marks which criteria need `--run-tests`. |
+| `state` | `PROJECT_STATE.md` as parsed — the project's own claims, unverified. |
+| `check_claim` | verify one hand-built claim on the spot: through the same admission gate as model claims, then the verifier. |
+
+The chat model narrates verdicts; it never issues them. Every verdict in every
+result comes from the verifier, exactly as on the command line. `--run-tests` is
+decided when you launch the server and nowhere else: no tool argument, chat
+message, environment variable or file in the project can turn command execution
+on — relaunch to change it. The API key stays in the server process; it appears
+in no tool result. A project directory literally named `mcp` is reached as
+`samt ./mcp`.
+
 ## Development
 
 ```sh
@@ -118,7 +162,8 @@ uv run samt .          # Samt on itself
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds
-seven sample projects with pinned reports, two of which plant a false claim that
-must come out `CONTRADICTED`.
+eight sample projects with pinned reports, three of which plant a false claim that
+must come out `CONTRADICTED`. `tests/test_server.py` drives the MCP server
+in-process through the SDK's in-memory client, offline like everything else.
 
 See `CLAUDE.md` for the rules this project is built to.

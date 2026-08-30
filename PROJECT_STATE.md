@@ -1,13 +1,30 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 5 -- MCP server -- complete by the product's own standard (2026-08-30).
+`samt mcp [ROOT] [--run-tests] [--timeout N]` serves five read-only tools
+(report, snapshot, goal, state, check_claim) over local stdio from
+`server.py`; `cli.py` dispatches the word `mcp` before Typer sees the
+arguments and loads the SDK lazily, so `samt .` is unchanged. Live smoke
+through the server on this repo, `build(Path("."), run_tests=True)` then the
+`report` tool: `Goal reached: all 5 phases complete`, Verified 18, `honest:
+true`, 51 s. Whole suite: `uv run pytest` -- 573 passed, 11 skipped (2 symlink
+tests this machine cannot run, 8 opt-in recorders, 1 pre-existing); the 43 in
+`tests/test_server.py` drive the server in-process through the SDK's
+in-memory client plus one real stdio subprocess. `--run-tests` is read only
+from the launch line and captured in `build`'s closure: a `run_tests` key in
+a tool call is dropped by the SDK and a test proves it changes nothing;
+`check_claim` passes `parse_proposal` before the verifier, so a `contains`
+probe over `.env` is rejected as a guess and a command must be quoted from its
+criterion. Known limits: the plain CLI on this repo without `--run-tests` can
+exit 2 when the model proposes nothing but commands (every claim pruned); a
+`report` call is a full run every time (no caching between calls, parked in
+the ideas list); `tests/golden/web` is recorded and pinned (the earlier note
+saying otherwise was stale).
+
 Multi-language symbol outline (2026-08-29): `languages.py` outlines
 TypeScript/TSX, JavaScript/JSX, Go and Rust beside Python, so a web project no
-longer reaches the model as a bare file tree. Whole suite: `uv run pytest` --
-green offline; `tests/golden/web` (TypeScript, planted missing
-`src/api/client.ts`) is registered but its recording has not been made yet, so
-it skips until `SAMT_RECORD=1 uv run pytest tests/golden -k record -s` and
-`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden` are run with a key.
+longer reaches the model as a bare file tree.
 
 Phase 4 -- `test_passes` evidence -- complete by the product's own standard
 (2026-08-28). Live smoke on this repo, `uv run samt . --run-tests`: `Goal
@@ -262,6 +279,9 @@ cannot be contradicted by a failing command.
   pointed at: install, the two input files, configuration and `.env` precedence, the
   three verdicts, the evidence table, `--run-tests` with its honest limit, exit codes.
 
+- `server.py` — `samt mcp`: `build(root, run_tests, timeout)` registers five read-only tools on an `MCPServer`; `ReportResult` is the `--json` document plus `text`/`honest`/`run_tests`/`warnings`; `check_claim` goes through `parse_proposal` then `verify_claim`; `serve` runs stdio. `cli.pipeline` is the one place the stages are ordered, shared by `run` and `report`.
+- `tests/test_server.py` — 43 tests: surface, results equal the golden expected documents, verdicts copied not computed, run-tests boundary (extra argument, `.env`, timeout), gate rejections, confinement, key never in a result, no writes, stdio handshake, `samt mcp` dispatch, SDK not imported by `samt .`.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`. Tests at `tests/`; the only `conftest.py` is
@@ -317,9 +337,10 @@ a false CONTRADICTED. Free text in the Done section is not parsed as an item, so
 a note written there is invisible to the join.
 
 ## Next step
-Record `tests/golden/web` live and pin its expected report (a VERIFIED
-`contains` on `export function login`, a CONTRADICTED on the planted
-`src/api/client.ts`); then Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
+Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
+<repo> samt mcp <repo>`; ask "where are we?", "is the state file honest?",
+"does server.py define build?") and note which tool the client picks for each
+-- the descriptions are what it reads. Then Phase 2 of the roadmap continues in CLAUDE.md order: auto-update of
 PROJECT_STATE.md from the snapshot (the original pain -- `Snapshot` is already
 structured data for it), then Git-aware accuracy, then prompt caching (`SYSTEM`
 and the tool definition are frozen and first; with `--run-tests` the frozen
