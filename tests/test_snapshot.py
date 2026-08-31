@@ -420,7 +420,9 @@ def test_a_directory_symlink_is_listed_but_not_followed(tmp_path: Path):
     try:
         (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
     except (OSError, NotImplementedError):
-        pytest.skip("this platform does not allow creating symlinks")
+        if sys.platform != "win32":
+            raise  # on POSIX an unprivileged symlink always works; this is a failure
+        pytest.skip("Windows: creating symlinks needs a privilege this account lacks")
     snapshot = take(tmp_path)
     # Listed, because it exists; not followed, because a loop never terminates
     # and a link out of the project reports on someone else's code.

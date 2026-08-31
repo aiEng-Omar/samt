@@ -265,7 +265,9 @@ def test_a_symlink_pointing_out_of_the_project_fails(project: Path):
     try:
         link.symlink_to(target)
     except (OSError, NotImplementedError):
-        pytest.skip("this platform does not allow creating symlinks unprivileged")
+        if sys.platform != "win32":
+            raise  # on POSIX an unprivileged symlink always works; this is a failure
+        pytest.skip("Windows: creating symlinks needs a privilege this account lacks")
     result = verify_claim(contains("escape.txt", "secret"), EMPTY, project)
     assert result.verdict is Verdict.UNVERIFIED
     assert "outside the project root" in result.checks[0].detail

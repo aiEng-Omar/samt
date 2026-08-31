@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      # Offline by construction: no `secrets` context appears in this file.
+      # This step makes that a checked fact rather than a reading of it.
+      - name: Refuse to run with a key or a recording switch in the environment
+        run: |
+          set -u
+          for name in OPENROUTER_API_KEY SAMT_RECORD SAMT_GOLDEN_UPDATE; do
+            if [ -n "${!name:-}" ]; then
+              echo "::error::$name is set; this workflow must be offline"; exit 1
+            fi
+          done
+          if env | grep -q '^SAMT_'; then
+            echo "::error::a SAMT_* variable is set"; env | grep '^SAMT_'; exit 1
+          fi
+
+      - run: uv sync --locked
+
+      # `uv run`, not `.venv/bin/pytest`: the tests spawn the literal token
+      # `python`, which only exists on PATH inside the venv on Linux.
+      - run: uv run pytest tests -ra

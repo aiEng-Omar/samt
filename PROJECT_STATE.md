@@ -383,6 +383,13 @@ cannot be contradicted by a failing command.
   produces a file that is already current instead of one file behind itself.
   Regression test `test_a_created_state_file_is_already_current` in
   `tests/test_sync.py`.
+- `.github/workflows/ci.yml` -- new: one GitHub Actions job, ubuntu-latest,
+  Python 3.12, on every push; `uv sync --locked` then `uv run pytest tests -ra`.
+  Offline by construction (no `secrets` context) and a guard step that fails
+  if `OPENROUTER_API_KEY`, `SAMT_RECORD`, `SAMT_GOLDEN_UPDATE` or any `SAMT_*`
+  is set. `tests/test_verifier.py`, `tests/test_snapshot.py` -- the two
+  symlink tests now skip only on `win32`; on POSIX a failed `symlink_to`
+  re-raises, so Linux CI cannot skip them.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
