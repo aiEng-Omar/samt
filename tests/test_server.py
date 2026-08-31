@@ -33,7 +33,7 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, Tool
 from openai.types.chat import ChatCompletion
-from test_cli import COMMAND, SLEEPING, commanded, use_client
+from test_cli import COMMAND, SLEEPING, commanded, declared_options, plain, use_client
 from test_proposer import (
     PLANTED,
     FakeClient,
@@ -47,7 +47,7 @@ from test_proposer import (
 
 import samt.cli
 import samt.server
-from samt.cli import main
+from samt.cli import main, mcp_app
 from samt.env import ALLOWED
 from samt.models import Claim, ClaimResult, EvidenceCheck, Report, Verdict
 from samt.proposer import GUESSED, KEY_ENV, NOT_QUOTED, RUN_OFF
@@ -668,9 +668,15 @@ def test_samt_mcp_help_names_the_launch_switches(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == 0
-    out = " ".join(capsys.readouterr().out.split())
+    out = plain(capsys.readouterr().out)
     assert "samt mcp" in out
-    assert "--run-tests" in out and "--timeout" in out
+    # As options, not as words: the mcp docstring says "--run-tests is decided
+    # here", so a substring test would pass with the flag deleted.
+    options = declared_options(mcp_app)
+    for flag in ("--run-tests", "--timeout"):
+        assert options.get(flag) is True, f"{flag} is not a visible option of samt mcp"
+        assert flag in out
+    assert "--json" not in options
     assert "--json" not in out
     assert "stdio" in out
 

@@ -390,6 +390,20 @@ cannot be contradicted by a failing command.
   is set. `tests/test_verifier.py`, `tests/test_snapshot.py` -- the two
   symlink tests now skip only on `win32`; on POSIX a failed `symlink_to`
   re-raises, so Linux CI cannot skip them.
+- `tests/test_cli.py` -- new helper `plain(text)`: strips ANSI escapes and
+  box-drawing characters and collapses whitespace, because Rich colours and
+  boxes `--help` on Linux CI. The four help tests (`test_cli.py` x2,
+  `tests/test_hooks.py`, `tests/test_server.py`) assert on `plain(...)`
+  instead of raw stdout; `test_hooks.py` and `test_server.py` import it.
+- `tests/test_cli.py` -- new helper `declared_options(typer_app)`: the flags a
+  command declares, read from Click's parameter list, with whether each is
+  shown in help. `tests/test_hooks.py` -- the hooks help test asserts
+  `--install`, `--uninstall`, `--verify` through it (and `--stop-hook` as
+  hidden), because `--install`'s prose mentions `--verify` and the old
+  substring check passed with the flag deleted.
+- `tests/test_server.py` -- the `samt mcp --help` test asserts `--run-tests`
+  and `--timeout` through `declared_options(mcp_app)` too (the mcp docstring
+  names `--run-tests` in prose), and that `--json` is not declared at all.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

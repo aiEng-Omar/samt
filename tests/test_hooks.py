@@ -29,6 +29,7 @@ from samt.hooks import (
 from samt.proposer import KEY_ENV
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
+from test_cli import declared_options, plain
 from test_proposer import sample_project
 from test_proposer import write as put
 
@@ -387,11 +388,18 @@ def test_samt_hooks_help_names_the_flags_and_the_price_of_verify(monkeypatch, ca
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code in (0, None)
-    out = capsys.readouterr().out
+    out = plain(capsys.readouterr().out)
     assert "samt hooks" in out
-    assert "--install" in out and "--uninstall" in out and "--verify" in out
+    # As options, not as words: --install's own help mentions --verify, so a
+    # substring test would pass with the flag deleted.
+    options = declared_options(hooks_app)
+    for flag in ("--install", "--uninstall", "--verify"):
+        assert options.get(flag) is True, f"{flag} is not a visible option of samt hooks"
+        assert flag in out
     assert "model call" in out
-    assert "--stop-hook" not in out  # hidden: it is the installed command, not a user flag
+    # Hidden: it is the installed command, not a user flag.
+    assert options["--stop-hook"] is False
+    assert "--stop-hook" not in out
 
 
 # --- guardrails -----------------------------------------------------------------

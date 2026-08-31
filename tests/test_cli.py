@@ -20,11 +20,14 @@ from pathlib import Path
 import httpx2
 import openai
 import pytest
+import typer
+from typer.main import get_command
 from typer.testing import CliRunner
 
 import samt
 import samt.cli
 import samt.proposer
+import re
 import subprocess
 from samt.cli import _utf8, app, main
 from samt.loader import load
@@ -76,6 +79,35 @@ PROPOSAL = {"claims": [GOOD_CLAIM, PLANTED_CLAIM, README_CLAIM]}
 disk does, which is the only thing allowed to decide what is a guess."""
 
 runner = CliRunner()
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+BOX = re.compile(r"[─-╿]")
+
+
+def plain(text: str) -> str:
+    """Help output as words: ANSI escapes and box-drawing gone, whitespace one space.
+
+    Rich colours and boxes `--help` on a terminal it likes (Linux CI does, this
+    Windows shell does not), and wraps a sentence across table rows. The help
+    tests assert on what the help says, never on how it is dressed.
+    """
+    return " ".join(BOX.sub(" ", ANSI.sub("", text)).split())
+
+
+def declared_options(typer_app: typer.Typer) -> dict[str, bool]:
+    """Every option a single-command Typer app declares: flag -> shown in --help.
+
+    Read off the command's parameter list, not the rendered help: a flag that one
+    option's prose mentions ("unless --verify is typed") is a substring of the
+    help, not an option of the command, and a substring test cannot tell.
+    """
+    command = get_command(typer_app)
+    return {
+        flag: not param.hidden
+        for param in command.params
+        if param.param_type_name == "option"
+        for flag in (*param.opts, *param.secondary_opts)
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -339,18 +371,18 @@ def test_an_unknown_option_is_a_usage_error():
 def test_help_names_the_flags_and_the_exit_codes():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    assert "--json" in result.stdout
-    assert "--run-tests" in result.stdout
-    assert "--timeout" in result.stdout
-    assert "Exit codes" in result.stdout
-    assert "install-completion" not in result.stdout
+    text = plain(result.stdout)
+    assert "--json" in text
+    assert "--run-tests" in text
+    assert "--timeout" in text
+    assert "Exit codes" in text
+    assert "install-completion" not in text
 
 
 def test_help_says_what_run_tests_actually_does():
     # The honest limit, in the user's face at the moment of choosing.
     result = runner.invoke(app, ["--help"])
-    text = " ".join(result.stdout.split())
-    assert "runs its code" in text
+    assert "runs its code" in plain(result.stdout)
 
 
 # --- --run-tests: the one switch that executes anything ----------------------------
