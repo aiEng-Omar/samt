@@ -20,13 +20,25 @@ one Click group — an optional positional would swallow the word `mcp` — and
 `samt .` must keep working exactly as it does. A project directory literally
 named `mcp` is reached as `samt ./mcp`.
 
-`samt sync [ROOT] [--write]` is the one thing in Samt that writes, and it
-writes one file: the fenced block of PROJECT_STATE.md that `sync.py` derives
-from the disk. Without `--write` it prints the diff and exits 1 if there is
-one, like `git diff --exit-code`; with it, it writes and exits 0. Dispatched
-by name like `mcp`, for the same reason. It calls no model and needs no key.
-`samt .` never writes; it re-derives the block in memory and warns on stderr
-when the file's copy is behind.
+`samt sync [ROOT] [--write] [--report]` is the one thing in Samt that writes
+the state file, and it writes that one file: the fenced blocks of
+PROJECT_STATE.md that `sync.py` derives. Without `--write` it prints the diff
+and exits 1 if there is one, like `git diff --exit-code`; with it, it writes
+and exits 0. Dispatched by name like `mcp`, for the same reason. Bare, it
+calls no model and needs no key; `--report` — only ever the typed flag, never
+an environment variable or a file in the project — runs the pipeline once and
+derives the second block, a phase pointer with a date and never a verdict.
+`samt .` never writes; it re-derives the disk block in memory and warns on
+stderr when the file's copy is behind (the report block advertises its own
+age with its date instead).
+
+`samt hooks [ROOT] [--install|--uninstall] [--verify]` writes the only other
+files Samt ever touches — a git pre-commit script and a Claude Code Stop
+entry in `.claude/settings.local.json` — and only when one of those flags is
+typed. Bare, it prints what is installed and writes nothing. What it installs
+warns or blocks and never writes the state file, and never calls a model
+unless `--verify` was typed at install (see hooks.py and CLAUDE.md, "The
+hooks boundary"). `--stop-hook` is the installed Claude Code command itself.
 
 This module and `server.py` are the two allowed to see every stage. The stages
 keep their own boundaries — the verifier still cannot reach the model, the
@@ -55,6 +67,9 @@ from typing import Annotated, TextIO
 import typer
 
 from samt.env import apply as apply_env_file
+from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
+from samt.hooks import apply as apply_hooks
+from samt.hooks import status as hooks_status
 from samt.loader import LoaderError, load
 from samt.models import Report
 from samt.proposer import Proposed, ProposerError, propose
@@ -284,6 +299,21 @@ def sync(
             ),
         ),
     ] = False,
+    report: Annotated[
+        bool,
+        typer.Option(
+            "--report",
+            help=(
+                "Also derive the goal-facing block: run the full pipeline (one "
+                "model call; needs OPENROUTER_API_KEY) and store which phase the "
+                "project is heading toward, the first unmet criterion, and the "
+                "date. Never a verdict. Without this flag no model is called and "
+                "no key is read."
+            ),
+        ),
+    ] = False,
+    run_tests: RunTestsOption = False,
+    timeout: TimeoutOption = COMMAND_TIMEOUT,
 ) -> None:
     """Derive the disk half of PROJECT_STATE.md: files, directories, counts.
 
@@ -294,15 +324,30 @@ def sync(
     ignores it when it reads the state file, so a Done line still has to be
     yours.
 
-    No model is called and no key is needed. Exit codes: 0 the file is up to
-    date (or was just written). 1 the file is behind the disk and --write was
-    not given. 2 nothing could be derived.
+    Without --report no model is called and no key is needed. With it, the
+    pipeline runs once (like `samt .`) and a second fenced block records where
+    the project is heading — a pointer and a date, never a verdict; `samt`
+    strips it too when it reads the state file. This exit code never encodes
+    verdicts: run `samt .` for verdicts and their exit code.
+
+    Exit codes: 0 the file is up to date (or was just written). 1 the file is
+    behind the disk and --write was not given. 2 nothing could be derived.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    if run_tests and not report:
+        print("samt: --run-tests needs --report; bare `samt sync` runs nothing", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     try:
-        planned = plan_sync(root)
-    except (SnapshotError, SyncError) as exc:
+        built = None
+        if report:
+            # The one sync path that may read a credential; same order as `run`.
+            _, env_problem = apply_env_file(root)
+            if env_problem:
+                print(f"samt: warning: {env_problem}", file=sys.stderr)
+            built = pipeline(root, run_tests=run_tests, timeout=timeout, warn=_sync_warn)
+        planned = plan_sync(root, report=built)
+    except (LoaderError, SnapshotError, ProposerError, SyncError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
@@ -311,8 +356,9 @@ def sync(
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     name = planned.path.name
+    blocks = "derived and report blocks" if report else "derived block"
     if not planned.changed:
-        print(f"samt: {name}: derived block up to date", file=sys.stderr)
+        print(f"samt: {name}: {blocks} up to date", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     if write:
         try:
@@ -321,11 +367,134 @@ def sync(
             print(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         did = "created" if planned.before is None else "written"
-        print(f"samt: {name}: derived block {did}", file=sys.stderr)
+        print(f"samt: {name}: {blocks} {did}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     print(planned.diff)
     print(f"samt: {name} is behind the disk; pass --write to apply", file=sys.stderr)
     raise typer.Exit(code=EXIT_WOULD_CHANGE)
+
+
+def _sync_warn(line: str) -> None:
+    """Pipeline warnings during `sync --report`, minus the nag to run sync."""
+    if line != STALE:
+        _warn(line)
+
+
+# --- samt hooks ---------------------------------------------------------------
+
+hooks_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@hooks_app.command()
+def hooks(
+    root: RootArgument = Path("."),
+    install: Annotated[
+        bool,
+        typer.Option(
+            "--install",
+            help=(
+                "Install both hooks: a git pre-commit running `samt sync` "
+                "(skipped on a plain folder), and a Claude Code Stop hook in "
+                ".claude/settings.local.json. Both warn or block; neither ever "
+                "writes PROJECT_STATE.md, and neither calls a model unless "
+                "--verify is typed here."
+            ),
+        ),
+    ] = False,
+    uninstall: Annotated[
+        bool,
+        typer.Option(
+            "--uninstall",
+            help=(
+                "Remove what --install wrote and nothing else: a pre-commit "
+                "without Samt's marker line and every foreign settings entry "
+                "are left alone."
+            ),
+        ),
+    ] = False,
+    verify: Annotated[
+        bool,
+        typer.Option(
+            "--verify",
+            help=(
+                "With --install: the pre-commit also runs `samt .` -- one model "
+                "call per commit, key from the environment or ROOT/.env at "
+                "commit time. CONTRADICTED blocks; no key warns and passes."
+            ),
+        ),
+    ] = False,
+    stop_hook: Annotated[bool, typer.Option("--stop-hook", hidden=True)] = False,
+) -> None:
+    """Ask Samt automatically: at git commit, and when a Claude Code turn ends.
+
+    Bare `samt hooks` prints what is installed; it writes nothing. Exit codes:
+    0 done (or nothing to do), 2 refused -- a pre-commit Samt did not write,
+    or settings JSON it cannot parse, and then nothing at all was written.
+
+    The hidden stop_hook option is the command the installed Claude Code hook
+    runs; it speaks Claude Code's Stop protocol, where exit 2 means "keep
+    working" -- not samt's, where 2 means "no report".
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    if stop_hook and (install or uninstall or verify):
+        print("samt: --stop-hook is the installed command itself and takes no other option", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if install and uninstall:
+        print("samt: --install and --uninstall are opposites; pick one", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if verify and not install:
+        print("samt: --verify only means something at install time: samt hooks --install --verify", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    if stop_hook:
+        # Claude Code's protocol inverts the house rule on purpose: exit 2
+        # blocks the agent, so a bug in Samt must exit 0 -- fail open, never
+        # hold the agent hostage.
+        try:
+            code, line = stop_hook_check(root, sys.stdin.read())
+        except Exception:
+            traceback.print_exc()
+            raise typer.Exit(code=EXIT_OK) from None
+        if line is not None:
+            print(f"samt: {line}", file=sys.stderr)
+        raise typer.Exit(code=code)
+
+    if not install and not uninstall:
+        print(hooks_status(root), end="")
+        raise typer.Exit(code=EXIT_OK)
+
+    try:
+        planned = plan_install(root, verify=verify) if install else plan_uninstall(root)
+        if planned.refusals:
+            for refusal in planned.refusals:
+                print(f"samt: {refusal}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        apply_hooks(planned)
+    except typer.Exit:
+        raise
+    except HooksError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+
+    for line in (*planned.skips, *(artifact.note for artifact in planned.artifacts)):
+        print(f"samt: {line}", file=sys.stderr)
+    if install and _sync_would_change(root):
+        print("samt: note: the next commit will ask for `samt sync --write`", file=sys.stderr)
+    raise typer.Exit(code=EXIT_OK)
+
+
+def _sync_would_change(root: Path) -> bool:
+    """Would the freshly installed pre-commit block right now? Best effort:
+    any failure is "no hint", never a failed install."""
+    try:
+        return plan_sync(root).changed
+    except Exception:
+        return False
 
 
 def main() -> None:
@@ -334,5 +503,7 @@ def main() -> None:
         mcp_app(sys.argv[2:], prog_name="samt mcp")
     elif sys.argv[1:2] == ["sync"]:
         sync_app(sys.argv[2:], prog_name="samt sync")
+    elif sys.argv[1:2] == ["hooks"]:
+        hooks_app(sys.argv[2:], prog_name="samt hooks")
     else:
         app()

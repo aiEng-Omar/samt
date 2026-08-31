@@ -19,10 +19,33 @@ import pytest
 from typer.testing import CliRunner
 
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, EXIT_WOULD_CHANGE, app, main, sync_app
-from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, load
+from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END, load
+from samt.models import (
+    Claim,
+    ClaimResult,
+    CriterionReport,
+    EvidenceCheck,
+    FileExistsEvidence,
+    PhaseReport,
+    Report,
+    Verdict,
+)
 from samt.proposer import KEY_ENV
 from samt.snapshot import take
-from samt.sync import HEADING, LIMITS, PROSE, STALE, SyncError, derive, plan, stale, write
+from samt.sync import (
+    HEADING,
+    LIMITS,
+    PROSE,
+    REPORT_HEADING,
+    REPORT_PROSE,
+    STALE,
+    SyncError,
+    derive,
+    derive_report,
+    plan,
+    stale,
+    write,
+)
 from test_cli import use_client
 from test_proposer import FakeClient, needs_fixture, recorded, sample_project
 from test_proposer import write as put
@@ -77,11 +100,76 @@ def state_bytes(root: Path) -> bytes:
     return (root / PROJECT_STATE).read_bytes()
 
 
-def block_of(text: str) -> str:
-    """The fenced block, fences included, as it appears in `text`."""
+def block_of(text: str, begin: str = DERIVED_BEGIN, end: str = DERIVED_END) -> str:
+    """One fenced block, fences included, as it appears in `text`."""
     lines = text.splitlines()
-    begin = next(index for index, line in enumerate(lines) if line.startswith(DERIVED_BEGIN))
-    return "\n".join(lines[begin : lines.index(DERIVED_END) + 1]) + "\n"
+    first = next(index for index, line in enumerate(lines) if line.startswith(begin))
+    return "\n".join(lines[first : lines.index(end) + 1]) + "\n"
+
+
+LIE = "src/app/report.py -- render() writes the report"
+
+
+def fake_report(
+    current_phase: int | None = 2, next_criterion: tuple[int, int] | None = (2, 2)
+) -> Report:
+    """A hand-built report, deliberately loaded with verdicts and a
+    contradiction, so a test can prove the report block omits them."""
+    claim = Claim(
+        statement="render is defined in src/app/report.py",
+        evidence=[FileExistsEvidence(type="file_exists", path="src/app/report.py")],
+        phase=2,
+        criterion=2,
+    )
+    contradiction = ClaimResult(
+        claim=claim,
+        verdict=Verdict.CONTRADICTED,
+        checks=[
+            EvidenceCheck(
+                evidence=claim.evidence[0], ok=False, detail="src/app/report.py does not exist"
+            )
+        ],
+        contradicted_item=LIE,
+    )
+    return Report(
+        current_phase=current_phase,
+        next_criterion=next_criterion,
+        state_says_current_phase="Phase 2",
+        verified=3,
+        unverified=1,
+        contradicted=1,
+        contradictions=[contradiction],
+        phases=[
+            PhaseReport(
+                number=1,
+                title="Phase 1 -- Models",
+                complete=True,
+                criteria=[
+                    CriterionReport(number=1, text="src/app/models.py defines class Claim", met=True)
+                ],
+            ),
+            PhaseReport(
+                number=2,
+                title="Phase 2 -- Storage layer",
+                complete=False,
+                criteria=[
+                    CriterionReport(number=1, text="src/app/store.py exists", met=True),
+                    CriterionReport(
+                        number=2,
+                        text="src/inventory/export.py defines def to_csv",
+                        met=False,
+                        results=[contradiction],
+                    ),
+                ],
+            ),
+            PhaseReport(
+                number=3,
+                title="Phase 3 -- Report",
+                complete=False,
+                criteria=[CriterionReport(number=1, text="src/app/report.py exists", met=False)],
+            ),
+        ],
+    )
 
 
 def listing(root: Path) -> dict[str, tuple[int, int]]:
@@ -110,11 +198,12 @@ def test_derive_counts_files_directories_and_test_functions_by_name(tmp_path):
     assert lines[1:3] == list(PROSE)
     assert lines[3] == ""
     assert lines[4] == "- 7 files in 4 directories; 4 test functions by name (`test_*`, Go `Test*`)"
+    assert lines[5] == "- languages by extension: 3 .md, 3 .py, 1 .go"
     assert "- `./` — 3 files here: FINAL_RESULT.md, PROJECT_STATE.md, README.md" in lines
-    assert "- `pkg/` — 1 file, 1 test function: server_test.go" in lines
-    assert "- `src/` — 2 files; 1 subdirectory: app" in lines
-    assert "- `src/app/` — 2 files: __init__.py, models.py" in lines
-    assert "- `tests/` — 1 file, 3 test functions: test_models.py" in lines
+    assert "- `pkg/` — 1 file, 1 test function: server_test.go (2 top-level symbols)" in lines
+    assert "- `src/` — 2 files; 1 subdirectory: app (1 top-level symbol)" in lines
+    assert "- `src/app/` — 2 files: __init__.py, models.py (1 top-level symbol)" in lines
+    assert "- `tests/` — 1 file, 3 test functions: test_models.py (4 top-level symbols)" in lines
 
 
 def test_derive_is_deterministic(tmp_path):
@@ -126,10 +215,10 @@ def test_derive_lists_directories_two_deep_and_folds_the_rest_into_them(tmp_path
     root = project(tmp_path)
     put(root, "src/app/deep/er/test_x.py", "def test_x():\n    pass\n")
     lines = derive(take(root, LIMITS)).splitlines()
-    assert "- `src/` — 3 files, 1 test function; 1 subdirectory: app" in lines
+    assert "- `src/` — 3 files, 1 test function; 1 subdirectory: app (2 top-level symbols)" in lines
     assert (
         "- `src/app/` — 3 files, 1 test function; 1 subdirectory: deep; "
-        "2 files here: __init__.py, models.py"
+        "2 files here: __init__.py, models.py (2 top-level symbols)"
     ) in lines
     assert not any(line.startswith("- `src/app/deep") for line in lines)
 
@@ -165,7 +254,7 @@ def test_derive_lifts_the_outline_caps_so_counts_are_not_truncated(tmp_path):
     root = project(tmp_path)
     put(root, "tests/test_many.py", "".join(f"def test_{i}():\n    pass\n\n" for i in range(100)))
     lines = derive(take(root, LIMITS)).splitlines()
-    assert "- `tests/` — 1 file, 100 test functions: test_many.py" in lines
+    assert "- `tests/` — 1 file, 100 test functions: test_many.py (100 top-level symbols)" in lines
 
 
 def test_derive_never_mentions_the_goal(tmp_path):
@@ -280,6 +369,19 @@ def test_a_missing_state_file_is_created_with_the_five_headings_empty(tmp_path):
     assert state.current_phase == state.next_step == ""
 
 
+def test_a_created_state_file_is_already_current(tmp_path):
+    # Regression: the block used to be derived before the file existed, so a
+    # fresh `--write` was one file behind itself, and the very next
+    # `samt sync` — or a freshly installed pre-commit hook — asked for a
+    # second write. First run, first commit, no surprise.
+    put(tmp_path, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- something\n")
+    write(plan(tmp_path, TODAY))
+    assert stale(tmp_path) is False
+    assert plan(tmp_path, LATER).changed is False
+    text = (tmp_path / PROJECT_STATE).read_text(encoding="utf-8")
+    assert "- `./` — 2 files here: FINAL_RESULT.md, PROJECT_STATE.md" in text
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -287,8 +389,23 @@ def test_a_missing_state_file_is_created_with_the_five_headings_empty(tmp_path):
         f"{DERIVED_END}\n",
         f"{DERIVED_BEGIN} x -->\n{DERIVED_BEGIN} x -->\n{DERIVED_END}\n",
         f"{DERIVED_END}\n{DERIVED_BEGIN} x -->\n",
+        f"{REPORT_BEGIN} 2026-08-30 -->\n",
+        f"{REPORT_END}\n",
+        f"{REPORT_BEGIN} x -->\n{REPORT_BEGIN} x -->\n{REPORT_END}\n",
+        f"{REPORT_END}\n{REPORT_BEGIN} x -->\n",
+        f"{DERIVED_BEGIN} x -->\n{REPORT_BEGIN} x -->\n{DERIVED_END}\n{REPORT_END}\n",
     ],
-    ids=["begin-only", "end-only", "two-begins", "end-before-begin"],
+    ids=[
+        "begin-only",
+        "end-only",
+        "two-begins",
+        "end-before-begin",
+        "report-begin-only",
+        "report-end-only",
+        "two-report-begins",
+        "report-end-before-begin",
+        "interleaved",
+    ],
 )
 def test_unpaired_fences_refuse_to_write(tmp_path, extra: str):
     root = project(tmp_path)
@@ -417,6 +534,184 @@ def test_samt_warns_once_when_the_block_is_behind_and_never_otherwise(monkeypatc
 
     assert runner.invoke(sync_app, [str(root), "--write"]).exit_code == EXIT_OK
     assert STALE not in report().stderr
+
+
+# --- the report block --------------------------------------------------------------
+
+
+def test_derive_report_names_the_phase_and_the_first_unmet_criterion():
+    lines = derive_report(fake_report(), TODAY).splitlines()
+    assert lines[0] == REPORT_HEADING
+    assert lines[1:3] == list(REPORT_PROSE)
+    assert lines[3] == ""
+    assert lines[4] == "- heading toward: phase 2 of 3 -- Storage layer"
+    assert lines[5] == "- first unmet: 2.2 src/inventory/export.py defines def to_csv"
+    assert lines[6] == "- as of 2026-08-30; run `samt .` for a fresh answer"
+    assert len(lines) == 7
+
+
+def test_derive_report_stores_no_verdicts():
+    # The pointer and nothing else. A verdict stored in the state file would be
+    # the model's proposals returning as the next run's claims; the block's
+    # format has no place for one, and this pins that it stays without one.
+    body = derive_report(fake_report(), TODAY).upper()
+    for verdict in Verdict:
+        assert verdict.value not in body
+    assert LIE.upper() not in body  # no contradicted Done line
+    assert "RENDER IS DEFINED" not in body  # no claim statement
+    assert "DOES NOT EXIST" not in body  # no check detail
+
+
+def test_derive_report_when_the_goal_is_reached():
+    lines = derive_report(fake_report(current_phase=None, next_criterion=None), TODAY).splitlines()
+    assert lines[4] == "- heading toward: goal reached -- all 3 phases complete"
+    assert not any(line.startswith("- first unmet") for line in lines)
+
+
+def test_derive_report_when_the_phase_is_blocked_without_run_tests():
+    lines = derive_report(fake_report(next_criterion=None), TODAY).splitlines()
+    assert lines[5] == "- first unmet: nothing checkable in this phase without --run-tests"
+
+
+def test_plan_with_a_report_appends_the_report_block_after_the_derived_block(tmp_path):
+    root = project(tmp_path)
+    state = load(root).state
+    write(plan(root, TODAY, report=fake_report()))
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    assert 0 < text.index(DERIVED_BEGIN) < text.index(REPORT_BEGIN)
+    assert f"{REPORT_BEGIN} 2026-08-30 -->" in text
+    assert text.endswith(REPORT_END + "\n")
+    assert load(root).state == state  # both blocks are invisible to the loader
+
+
+def test_a_report_block_is_replaced_where_the_user_moved_it(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY, report=fake_report()))
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    block = block_of(text, REPORT_BEGIN, REPORT_END)
+    moved = text.removesuffix("\n" + block).replace("src layout.\n", "src layout.\n" + block)
+    put_state(root, moved)
+
+    planned = plan(root, LATER, report=fake_report(next_criterion=(2, 1)))
+    assert planned.changed
+    after = planned.after.decode("utf-8")
+    fresh = block_of(after, REPORT_BEGIN, REPORT_END)
+    assert f"{REPORT_BEGIN} 2026-09-01 -->" in fresh
+    assert "- first unmet: 2.1 src/app/store.py exists" in fresh
+    assert after.split(fresh) == moved.split(block)  # everything around it is untouched
+
+
+def test_bare_sync_preserves_a_stale_report_block_verbatim(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY, report=fake_report()))
+    old = block_of((root / PROJECT_STATE).read_text(encoding="utf-8"), REPORT_BEGIN, REPORT_END)
+    put(root, "src/app/extra.py", "")
+
+    planned = plan(root, LATER)  # bare: no report handed in
+    assert planned.changed
+    write(planned)
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    assert block_of(text, REPORT_BEGIN, REPORT_END) == old  # date and body kept
+    assert f"{REPORT_BEGIN} 2026-08-30 -->" in old
+    assert "extra.py" in block_of(text)  # while the derived block moved on
+
+
+def test_a_same_day_report_rerun_changes_nothing_and_a_later_day_updates_the_date(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY, report=fake_report()))
+    written = state_bytes(root)
+    again = plan(root, TODAY, report=fake_report())
+    assert not again.changed
+    assert write(again) is False
+    assert state_bytes(root) == written
+
+    later = plan(root, LATER, report=fake_report())
+    assert later.changed  # `as of` is part of the body: the date records the run
+    after = later.after.decode("utf-8")
+    assert f"{REPORT_BEGIN} 2026-09-01 -->" in after
+    assert "- as of 2026-09-01" in after
+    assert f"{DERIVED_BEGIN} 2026-08-30 -->" in after  # the disk block's date stays
+
+
+def test_done_is_never_touched_in_any_mode(tmp_path):
+    # The one section sync must never write: Done is the human's assertion, and
+    # a Done line sync wrote would agree with the disk by construction.
+    root = project(tmp_path)
+    state = load(root).state
+    assert state.done  # the pin is worthless on an empty list
+
+    write(plan(root, TODAY))
+    assert load(root).state == state
+    write(plan(root, LATER, report=fake_report()))
+    assert load(root).state == state
+    # Byte for byte: the whole file is the human's text plus the two blocks.
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    derived = block_of(text)
+    pointer = block_of(text, REPORT_BEGIN, REPORT_END)
+    assert text == STATE + "\n" + derived + "\n" + pointer
+
+
+def test_stale_ignores_the_report_block(tmp_path):
+    root = project(tmp_path)
+    write(plan(root, TODAY, report=fake_report()))
+    assert stale(root) is False  # an aging report block is not staleness
+    text = (root / PROJECT_STATE).read_text(encoding="utf-8")
+    put_state(root, text.replace("\n" + block_of(text, REPORT_BEGIN, REPORT_END), ""))
+    assert stale(root) is False  # neither is its absence
+
+
+def test_sync_report_without_a_key_exits_2_and_writes_nothing(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(sync_app, [str(root), "--report", "--write"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert KEY_ENV in result.stderr
+    assert listing(root) == before
+
+
+def test_run_tests_without_report_is_refused(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(sync_app, [str(root), "--run-tests", "--write"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "--report" in result.stderr
+    assert listing(root) == before
+
+
+@needs_fixture
+def test_sync_report_without_write_previews_both_blocks(monkeypatch, tmp_path):
+    root = project(tmp_path)
+    use_client(monkeypatch, FakeClient(recorded()))
+    before = listing(root)
+    result = runner.invoke(sync_app, [str(root), "--report"])
+    assert result.exit_code == EXIT_WOULD_CHANGE
+    assert f"+{DERIVED_BEGIN}" in result.stdout
+    assert f"+{REPORT_BEGIN}" in result.stdout
+    assert f"+{REPORT_HEADING}" in result.stdout
+    assert listing(root) == before
+
+
+@needs_fixture
+def test_sync_report_write_then_up_to_date(monkeypatch, tmp_path):
+    root = project(tmp_path)
+    use_client(monkeypatch, FakeClient(recorded()))
+    first = runner.invoke(sync_app, [str(root), "--report", "--write"])
+    assert first.exit_code == EXIT_OK, first.stderr
+    assert "samt: PROJECT_STATE.md: derived and report blocks written" in first.stderr
+    second = runner.invoke(sync_app, [str(root), "--report"])
+    assert second.exit_code == EXIT_OK
+    assert "samt: PROJECT_STATE.md: derived and report blocks up to date" in second.stderr
+
+
+@needs_fixture
+def test_sync_report_does_not_warn_stale(monkeypatch, tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(sync_app, [str(root), "--write"]).exit_code == EXIT_OK
+    put(root, "src/app/extra.py", "")  # the derived block is now behind
+    use_client(monkeypatch, FakeClient(recorded()))
+    result = runner.invoke(sync_app, [str(root), "--report", "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert STALE not in result.stderr  # sync fixes staleness; nagging about it here is noise
 
 
 # --- the guardrail ---------------------------------------------------------------

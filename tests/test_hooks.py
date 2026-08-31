@@ -1,0 +1,422 @@
+"""`samt hooks`: what --install writes (exactly two files), what it refuses to
+touch, and that nothing it installs writes the state or calls a model without
+--verify typed.
+
+The stop-hook tests speak Claude Code's protocol on purpose: there, exit 2
+means "block the stop and keep working", and every failure of the check itself
+must exit 0 — a broken check never holds the agent hostage.
+"""
+
+import json
+import os
+import stat
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
+from samt.hooks import (
+    MARKER,
+    PRE_COMMIT,
+    SETTINGS,
+    STOP_COMMAND,
+    script,
+    stop_hook_check,
+)
+from samt.proposer import KEY_ENV
+from samt.sync import plan as plan_sync
+from samt.sync import write as write_sync
+from test_proposer import sample_project
+from test_proposer import write as put
+
+TODAY = date(2026, 8, 30)
+
+runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+def sampled(root: Path) -> Path:
+    """The sample project from test_proposer, by its path (its return value
+    is the proposer fixture tuple, not the root)."""
+    sample_project(root)
+    return root
+
+
+def project(root: Path) -> Path:
+    """The sample project, with a git directory faked by mkdir — no real
+    `git init`, the installer only looks at the tree."""
+    sampled(root)
+    git_dir(root)
+    return root
+
+
+def git_dir(root: Path) -> Path:
+    (root / ".git" / "hooks").mkdir(parents=True)
+    return root
+
+
+def listing(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `root`: size and mtime, keyed by relative path."""
+    return {
+        str(path.relative_to(root)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def synced_then_stale(root: Path) -> Path:
+    """A project whose derived block is behind the disk."""
+    write_sync(plan_sync(root, TODAY))
+    put(root, "src/app/extra.py", "")
+    return root
+
+
+# --- install --------------------------------------------------------------------
+
+
+def test_install_writes_exactly_the_two_artifacts(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    after = listing(root)
+    assert set(after) - set(before) == {str(PRE_COMMIT), str(SETTINGS)}
+    assert [name for name in before if before[name] != after[name]] == []
+    assert "pre-commit hook installed" in result.stderr
+    assert "Stop hook installed" in result.stderr
+
+
+def test_install_on_a_plain_folder_writes_only_the_claude_half_and_says_why(tmp_path):
+    sampled(tmp_path)
+    before = listing(tmp_path)
+    result = runner.invoke(hooks_app, [str(tmp_path), "--install"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert set(listing(tmp_path)) - set(before) == {str(SETTINGS)}
+    assert "Samt never assumes git" in result.stderr
+
+
+def test_the_pre_commit_script_is_posix_sh_with_lf_and_the_marker(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    raw = (root / PRE_COMMIT).read_bytes()
+    assert raw.startswith(b"#!/bin/sh\n")
+    assert b"\r" not in raw  # CRLF after the shebang is "bad interpreter" on Linux
+    assert MARKER.encode() in raw
+    assert b"samt sync >" in raw
+    assert b"samt sync --write && git add PROJECT_STATE.md" in raw
+    assert b"git commit --no-verify" in raw
+    assert b"samt . >" not in raw  # no model call without --verify
+
+
+def test_the_pre_commit_script_is_executable(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    if os.name != "nt":  # the bit does not exist on Windows; git-for-windows uses sh anyway
+        assert (root / PRE_COMMIT).stat().st_mode & stat.S_IXUSR
+
+
+def test_verify_adds_the_model_call_and_says_its_price_in_the_file(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
+    raw = (root / PRE_COMMIT).read_bytes()
+    assert b"samt . >" in raw
+    assert b"one model call per commit" in raw
+    assert b"CONTRADICTED" in raw
+    assert script(verify=False).encode() != raw == script(verify=True).encode()
+
+
+def test_reinstall_is_idempotent_byte_for_byte(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    before = listing(root)
+    again = runner.invoke(hooks_app, [str(root), "--install"])
+    assert again.exit_code == EXIT_OK
+    assert listing(root) == before  # mtimes included: nothing was rewritten
+    assert again.stderr.count("already installed, unchanged") == 2
+
+
+def test_reinstall_toggling_verify_rewrites_the_script(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    added = runner.invoke(hooks_app, [str(root), "--install", "--verify"])
+    assert added.exit_code == EXIT_OK
+    assert "rewritten (--verify added)" in added.stderr
+    assert b"samt . >" in (root / PRE_COMMIT).read_bytes()
+    removed = runner.invoke(hooks_app, [str(root), "--install"])
+    assert "rewritten (--verify removed)" in removed.stderr
+    assert b"samt . >" not in (root / PRE_COMMIT).read_bytes()
+
+
+def test_a_foreign_pre_commit_refuses_and_nothing_anywhere_is_written(tmp_path):
+    root = project(tmp_path)
+    (root / PRE_COMMIT).write_bytes(b"#!/bin/sh\nexec my-own-checks\n")
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "was not written by samt" in result.stderr
+    assert "nothing was installed" in result.stderr
+    assert listing(root) == before  # the Claude half was not written either
+
+
+# --- the settings file ----------------------------------------------------------
+
+
+def test_install_creates_settings_local_json_with_exactly_the_stop_entry(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    raw = (root / SETTINGS).read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert raw.endswith(b"}\n")
+    assert json.loads(raw) == {
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": STOP_COMMAND}]}]}
+    }
+
+
+def test_install_merges_into_existing_settings_preserving_everything_else(tmp_path):
+    root = project(tmp_path)
+    seeded = {
+        "permissions": {"allow": ["Bash(uv run *)"]},
+        "hooks": {
+            "PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "fmt"}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": "echo hi"}]}],
+        },
+    }
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps(seeded), encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    assert data["permissions"] == seeded["permissions"]
+    assert data["hooks"]["PostToolUse"] == seeded["hooks"]["PostToolUse"]
+    assert data["hooks"]["Stop"][0] == seeded["hooks"]["Stop"][0]
+    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": STOP_COMMAND}]}
+
+
+def test_install_never_duplicates_the_stop_entry(tmp_path):
+    root = project(tmp_path)
+    (root / SETTINGS).parent.mkdir()
+    edited = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"uv run {STOP_COMMAND}"}]}]}}
+    (root / SETTINGS).write_text(json.dumps(edited), encoding="utf-8")
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_OK
+    assert "Stop hook already installed, unchanged" in result.stderr
+    data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    assert data == edited  # the user's wrapper form is respected, not replaced
+
+
+def test_broken_settings_json_refuses_with_nothing_written(tmp_path):
+    root = project(tmp_path)
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text("{not json", encoding="utf-8")
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "could not be parsed as JSON" in result.stderr
+    assert listing(root) == before  # the git half was not written either
+
+
+def test_uninstall_removes_only_our_entry_and_cleans_empty_structure(tmp_path):
+    root = project(tmp_path)
+    seeded = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo hi"}]}]}}
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps(seeded), encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    assert data == seeded  # foreign entry intact, ours gone, no empty leftovers
+
+
+def test_uninstall_deletes_a_settings_file_that_held_nothing_but_ours(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    result = runner.invoke(hooks_app, [str(root), "--uninstall"])
+    assert result.exit_code == EXIT_OK
+    assert not (root / SETTINGS).exists()
+    assert "held nothing but Samt's entry" in result.stderr
+
+
+def test_uninstall_removes_both_halves_and_is_a_noop_the_second_time(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    assert listing(root) == before
+    again = runner.invoke(hooks_app, [str(root), "--uninstall"])
+    assert again.exit_code == EXIT_OK
+    assert again.stderr.count("nothing to remove") == 2
+    assert listing(root) == before
+
+
+def test_uninstall_leaves_a_foreign_pre_commit_alone(tmp_path):
+    root = project(tmp_path)
+    foreign = b"#!/bin/sh\nexec my-own-checks\n"
+    (root / PRE_COMMIT).write_bytes(foreign)
+    result = runner.invoke(hooks_app, [str(root), "--uninstall"])
+    assert result.exit_code == EXIT_OK
+    assert "left alone" in result.stderr
+    assert (root / PRE_COMMIT).read_bytes() == foreign
+
+
+# --- git edge cases -------------------------------------------------------------
+
+
+def test_a_git_file_is_a_note_not_a_hook(tmp_path):
+    sampled(tmp_path)
+    (tmp_path / ".git").write_text("gitdir: ../elsewhere/.git/worktrees/x\n", encoding="utf-8")
+    result = runner.invoke(hooks_app, [str(tmp_path), "--install"])
+    assert result.exit_code == EXIT_OK
+    assert "worktree or submodule" in result.stderr
+    assert (tmp_path / SETTINGS).exists()
+
+
+def test_core_hookspath_skips_the_git_half_with_a_note(tmp_path):
+    root = project(tmp_path)
+    (root / ".git" / "config").write_text("[core]\n\thooksPath = .husky\n", encoding="utf-8")
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_OK
+    assert "core.hooksPath" in result.stderr
+    assert not (root / PRE_COMMIT).exists()
+    assert (root / SETTINGS).exists()
+
+
+# --- status and option guards ---------------------------------------------------
+
+
+def test_bare_hooks_prints_status_and_writes_nothing(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    fresh = runner.invoke(hooks_app, [str(root)])
+    assert fresh.exit_code == EXIT_OK
+    assert listing(root) == before
+    assert str(PRE_COMMIT) in fresh.stdout and str(SETTINGS) in fresh.stdout
+    assert "not installed" in fresh.stdout
+    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
+    installed = runner.invoke(hooks_app, [str(root)])
+    assert "one model call per commit" in installed.stdout
+    assert "installed (runs the free sync check)" in installed.stdout
+
+
+def test_install_and_uninstall_together_are_refused(tmp_path):
+    result = runner.invoke(hooks_app, [str(tmp_path), "--install", "--uninstall"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "opposites" in result.stderr
+
+
+def test_verify_without_install_is_refused(tmp_path):
+    result = runner.invoke(hooks_app, [str(tmp_path), "--verify"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt hooks --install --verify" in result.stderr
+
+
+def test_stop_hook_takes_no_other_option(tmp_path):
+    result = runner.invoke(hooks_app, [str(tmp_path), "--stop-hook", "--install"], input="{}")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "takes no other option" in result.stderr
+
+
+# --- the stop hook --------------------------------------------------------------
+
+
+def test_stop_hook_active_true_exits_0_before_touching_the_disk(tmp_path):
+    # The root does not even exist: the loop guard answers first.
+    code, line = stop_hook_check(tmp_path / "nope", '{"stop_hook_active": true}')
+    assert (code, line) == (0, None)
+
+
+def test_stop_hook_exits_2_with_the_fix_when_the_block_is_behind(tmp_path):
+    root = synced_then_stale(sampled(tmp_path))
+    result = runner.invoke(
+        hooks_app, [str(root), "--stop-hook"], input='{"stop_hook_active": false}'
+    )
+    assert result.exit_code == 2
+    assert "samt sync --write" in result.stderr
+    assert "Done section" in result.stderr
+
+
+def test_stop_hook_exits_0_when_up_to_date_and_when_never_opted_in(tmp_path):
+    root = sampled(tmp_path)
+    assert stop_hook_check(root, "{}") == (0, None)  # no block: never opted in, never nagged
+    write_sync(plan_sync(root, TODAY))
+    assert stop_hook_check(root, "{}") == (0, None)
+
+
+def test_stop_hook_fails_open_on_garbage_stdin_and_on_a_sync_error(tmp_path):
+    root = synced_then_stale(sampled(tmp_path))
+    assert stop_hook_check(root, "") == (0, None)
+    assert stop_hook_check(root, "not json") == (0, None)
+    assert stop_hook_check(root, '["a list"]')[0] in (0, 2)  # non-dict payload never crashes
+    state = root / "PROJECT_STATE.md"
+    state.write_bytes(state.read_bytes() + b"<!-- samt:derived end -->\n")  # unpaired fence
+    assert stop_hook_check(root, "{}") == (0, None)  # stale() error: allow, never block
+    result = runner.invoke(hooks_app, [str(root), "--stop-hook"], input="")
+    assert result.exit_code == 0
+
+
+# --- dispatch and help ----------------------------------------------------------
+
+
+def test_the_word_hooks_is_dispatched_before_typer_sees_it(monkeypatch, tmp_path, capsys):
+    root = project(tmp_path)
+    before = listing(root)
+    monkeypatch.setattr(sys, "argv", ["samt", "hooks", str(root)])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code in (EXIT_OK, None)
+    assert str(PRE_COMMIT) in capsys.readouterr().out
+    assert listing(root) == before
+
+
+def test_a_directory_named_hooks_is_still_a_root(monkeypatch, tmp_path, capsys):
+    # Only the bare word dispatches; `samt ./hooks` is the report on that folder.
+    root = sampled(tmp_path / "hooks")
+    monkeypatch.setattr(sys, "argv", ["samt", str(root)])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == EXIT_NO_REPORT  # the report needs a key; hooks would not
+    assert KEY_ENV in capsys.readouterr().err
+
+
+def test_samt_hooks_help_names_the_flags_and_the_price_of_verify(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["samt", "hooks", "--help"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code in (0, None)
+    out = capsys.readouterr().out
+    assert "samt hooks" in out
+    assert "--install" in out and "--uninstall" in out and "--verify" in out
+    assert "model call" in out
+    assert "--stop-hook" not in out  # hidden: it is the installed command, not a user flag
+
+
+# --- guardrails -----------------------------------------------------------------
+
+
+def test_importing_hooks_pulls_in_no_llm_sdk_and_not_the_proposer():
+    for module in list(sys.modules):
+        if module in ("openai", "samt.hooks", "samt.proposer") or module.startswith("openai."):
+            del sys.modules[module]
+    import samt.hooks  # noqa: F401
+
+    assert "openai" not in sys.modules
+    assert "samt.proposer" not in sys.modules
+
+
+def test_the_installed_artifacts_never_run_write_or_carry_a_key_name(tmp_path):
+    # The negative pin on rules 1 and 2 of the module: nothing installed runs
+    # `samt sync --write` (the script may *advise* it, in an echo) or carries
+    # a credential name.
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
+    for line in (root / PRE_COMMIT).read_text(encoding="utf-8").splitlines():
+        if "--write" in line:
+            assert line.strip().startswith("echo "), line
+    settings_raw = (root / SETTINGS).read_bytes()
+    assert b"--write" not in settings_raw
+    for artifact in (root / PRE_COMMIT, root / SETTINGS):
+        assert KEY_ENV.encode() not in artifact.read_bytes()

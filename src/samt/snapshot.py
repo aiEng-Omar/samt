@@ -44,7 +44,8 @@ from samt.models import FileEntry, Limits, Snapshot, Symbol
 DEFAULT_LIMITS = Limits()
 
 # Directory names that are never the user's code: version control internals,
-# dependencies, virtual environments, caches, build output, editor state.
+# dependencies, virtual environments, caches, build output, editor and agent
+# state (`.claude` holds settings and hooks, not work to report on).
 # Matched by name and checked before descending, so a node_modules-heavy project
 # costs nothing to skip rather than costing a great deal and then being dropped.
 SKIP_DIRS = frozenset(
@@ -68,6 +69,7 @@ SKIP_DIRS = frozenset(
         "htmlcov",
         ".idea",
         ".vscode",
+        ".claude",
         "target",
         "vendor",
         ".next",

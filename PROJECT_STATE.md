@@ -1,6 +1,22 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 7 -- samt hooks -- complete by the product's own standard (2026-08-30).
+`samt hooks [ROOT] [--install|--uninstall] [--verify]` (`src/samt/hooks.py`)
+installs the two places Samt gets asked automatically: a git pre-commit that
+runs bare `samt sync` and refuses the commit while this file's derived block
+is behind the disk (with `--verify`, also `samt .` -- one model call per
+commit, refused on CONTRADICTED), and a Claude Code Stop hook in
+`.claude/settings.local.json` that tells the agent to run `samt sync --write`
+before stopping. Both warn or block and never write; both fail open (samt
+missing, exit 2, broken JSON: warn and pass -- only "behind" or CONTRADICTED
+blocks, and `git commit --no-verify` is always the escape). A pre-commit
+without Samt's marker line is refused, never overwritten; `--uninstall`
+removes only Samt's own entries. Live-smoked end to end in a scratch git
+repo on 2026-08-30: install, blocked commit with fix lines, bypass, stop
+hook 2/0/0 (stale/loop-guard/fresh), clean uninstall. Whole suite:
+`uv run pytest` -- green, offline.
+
 Phase 6 -- samt sync -- complete by the product's own standard (2026-08-30).
 `samt sync [ROOT] [--write]` derives the disk half of this file into the
 fenced block at its end (`src/samt/sync.py`): files, directories two deep,
@@ -327,6 +343,47 @@ cannot be contradicted by a failing command.
   task that creates or changes files, append what was produced to this Done
   section.
 
+- `samt sync --report` (the goal-facing half) -- `src/samt/sync.py`: `derive`
+  gained a languages-by-extension line and per-directory top-level symbol
+  counts; `derive_report(report, today)` renders a second fenced block (the
+  `samt:report` pair) holding only the current phase, the first unmet
+  criterion and an `as of` date -- never a verdict; `plan(root, today,
+  report)` splices both blocks, preserving a report block verbatim when no
+  `Report` is handed in. `src/samt/loader.py`: `REPORT_BEGIN`/`REPORT_END`,
+  `strip_derived` strips both pairs and rejects a wrong-kind end.
+  `src/samt/report.py`: `_title` renamed to public `phase_title`.
+  `src/samt/cli.py`: `sync` gained `--report`/`--run-tests`/`--timeout`,
+  runs `pipeline` only under the typed flag and hands the `Report` to
+  `plan_sync`; `_sync_warn` drops the stale nag. `CLAUDE.md`: the sync
+  boundary rewritten for two blocks. Tests: report-block, Done-untouched,
+  preserve-verbatim, fence and no-verdict pins in `tests/test_sync.py` and
+  `tests/test_loader.py`; the `--report` variant of the planted-lie crux in
+  `tests/golden/test_golden.py`.
+
+- `samt hooks` (Phase 7) -- new `src/samt/hooks.py`: `script(verify)` renders
+  the POSIX-sh pre-commit (LF only, marker line, fail-open branches, the
+  `--verify` stanza with its price comment); `plan_install`/`plan_uninstall`
+  compute frozen `Artifact`/`Plan` objects before `apply` writes (both halves
+  planned before either is written, so a refusal writes nothing);
+  `stop_hook_check` reads the Stop-hook stdin JSON, honors `stop_hook_active`
+  and answers from `sync.stale()`. New `tests/test_hooks.py` (31 tests:
+  exactly-two-files, foreign-file refusal, settings merge round-trip,
+  idempotence, git edge cases, stop-hook protocol, dispatch trio, import
+  guardrail). `src/samt/cli.py`: `hooks_app`, guards, hidden `--stop-hook`,
+  dispatch elif, docstring re-scope. `src/samt/snapshot.py`: `.claude` added
+  to `SKIP_DIRS`. `FINAL_RESULT.md`: Phase 7. `tests/test_loader.py`: phase
+  pins now seven. `CLAUDE.md`: "The hooks boundary" section, scope moves,
+  "one command that writes the state file" re-scope. `README.md`: `## Hooks`
+  section, exit-code line, sync section now mentions `--report`.
+
+- `src/samt/sync.py` -- create-then-stale fix: when `plan` creates the state
+  file, the block is derived from a snapshot that already includes the
+  PROJECT_STATE.md it is about to write (a phantom `FileEntry`, identical to
+  what the next real walk lists for a markdown file), so a first `--write`
+  produces a file that is already current instead of one file behind itself.
+  Regression test `test_a_created_state_file_is_already_current` in
+  `tests/test_sync.py`.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`. Tests at `tests/`; the only `conftest.py` is
@@ -410,13 +467,13 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 105 files in 31 directories; 440 test functions by name (`test_*`, Go `Test*`)
+- 106 files in 30 directories; 491 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 47 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
-- `.claude/` — 1 file: settings.local.json
 - `docs/` — 1 file
-- `src/` — 12 files; 1 subdirectory: samt
-- `src/samt/` — 12 files: __init__.py, cli.py, env.py, languages.py, loader.py, models.py, proposer.py, report.py, server.py, snapshot.py, sync.py, verifier.py
-- `tests/` — 79 files, 440 test functions; 2 subdirectories: fixtures, golden; 11 files here: test_cli.py, test_env.py, test_languages.py, test_loader.py, test_models.py, test_proposer.py, test_report.py, test_server.py, test_snapshot.py, test_sync.py, test_verifier.py
+- `src/` — 13 files; 1 subdirectory: samt (172 top-level symbols)
+- `src/samt/` — 13 files (172 top-level symbols)
+- `tests/` — 80 files, 491 test functions; 2 subdirectories: fixtures, golden; 12 files here: test_cli.py, test_env.py, test_hooks.py, test_languages.py, test_loader.py, test_models.py, test_proposer.py, test_report.py, test_server.py, test_snapshot.py, test_sync.py, test_verifier.py (589 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
-- `tests/golden/` — 59 files, 18 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py
+- `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (34 top-level symbols)
 <!-- samt:derived end -->

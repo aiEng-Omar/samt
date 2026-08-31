@@ -28,3 +28,10 @@
   lies still come out CONTRADICTED after `samt sync --write` has run on the project, a
   line inside the derived block never becomes a Done item, and `--write` changes exactly
   one file.
+
+## Phase 7 — samt hooks: commit and stop-turn gates that warn or block, and never write the state
+- `uv run pytest tests/test_hooks.py tests/test_loader.py` passes: --install writes exactly
+  the pre-commit script and the settings entry (only the entry on a plain folder), a
+  pre-commit Samt did not write refuses with nothing installed, no installed artifact runs
+  `samt sync --write` or calls a model unless --verify was typed at install, and the stop
+  hook blocks only when the derived block is behind the disk.

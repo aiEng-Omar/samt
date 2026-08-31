@@ -219,7 +219,7 @@ def _header(report: Report) -> list[str]:
         lines = [f"Goal reached: all {total} phase{plural} complete   {says}"]
     else:
         phase = report.phases[report.current_phase - 1]
-        lines = [f"Current phase: {phase.number} of {total} -- {_title(phase)}   {says}"]
+        lines = [f"Current phase: {phase.number} of {total} -- {phase_title(phase)}   {says}"]
         if report.next_criterion is not None:
             p, c = report.next_criterion
             lines.append(f"Next: {p}.{c} {phase.criteria[c - 1].text}")
@@ -263,7 +263,7 @@ def _contradictions(results: list[ClaimResult]) -> list[str]:
 
 def _phase(phase: PhaseReport, current: bool) -> list[str]:
     label = "complete" if phase.complete else "current" if current else "later"
-    lines = [f"Phase {phase.number} -- {_title(phase)}  [{label}]"]
+    lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{label}]"]
     for criterion in phase.criteria:
         if not criterion.verifiable:
             tag = NOT_RUN
@@ -297,7 +297,7 @@ def _phase(phase: PhaseReport, current: bool) -> list[str]:
 _PHASE_PREFIX = re.compile(r"^phase\s+(\d+)\s*[-:.–—]*\s*", re.IGNORECASE)
 
 
-def _title(phase: PhaseReport) -> str:
+def phase_title(phase: PhaseReport) -> str:
     match = _PHASE_PREFIX.match(phase.title)
     if match and int(match.group(1)) == phase.number and match.end() < len(phase.title):
         return phase.title[match.end() :]

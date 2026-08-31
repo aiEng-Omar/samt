@@ -111,7 +111,8 @@ named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof o
 
 `samt sync` uses the same numbers: `0` the state file is up to date (or was just
 written), `1` it is behind the disk and `--write` was not given, `2` nothing could
-be derived.
+be derived. `samt hooks`: `0` installed, removed, or nothing to do; `2` it refused
+to touch a file it does not own — and then nothing at all was written.
 
 ## Keeping PROJECT_STATE.md current
 
@@ -129,8 +130,11 @@ deep, counts, test functions by name — and puts it at the end of
 `PROJECT_STATE.md`, or wherever you move it. Everything you wrote stays byte for
 byte; only the lines between `<!-- samt:derived begin -->` and
 `<!-- samt:derived end -->` are Samt's, and edits there are overwritten. No model
-is called, no key is needed, and nothing but that one file is written. With no
-state file yet, `--write` creates one with the five headings empty.
+is called, no key is needed, and `PROJECT_STATE.md` is the only file it writes.
+With no state file yet, `--write` creates one with the five headings empty.
+`samt sync --report` (one model call, key required) additionally maintains a
+second stripped block holding the last run's phase pointer — which phase you are
+heading toward, the first unmet criterion, and the date; never a verdict.
 
 The block holds observations, never claims: it names no phase and no criterion,
 and `samt` strips it before reading the state file. A Done line is still yours to
@@ -182,6 +186,44 @@ message, environment variable or file in the project can turn command execution
 on — relaunch to change it. The API key stays in the server process; it appears
 in no tool result. A project directory literally named `mcp` is reached as
 `samt ./mcp`.
+
+## Hooks
+
+Have Samt asked automatically instead of remembering to ask:
+
+```sh
+samt hooks                      # what is installed; writes nothing
+samt hooks --install            # both hooks; free checks only
+samt hooks --install --verify   # pre-commit also runs `samt .` — one model call per commit
+samt hooks --uninstall          # removes exactly what --install wrote
+```
+
+`--install` writes two small files, and only when you type it:
+
+- **`.git/hooks/pre-commit`** — runs `samt sync` and refuses the commit while
+  `PROJECT_STATE.md` is behind the disk. The message names the fix
+  (`samt sync --write && git add PROJECT_STATE.md`) and the escape
+  (`git commit --no-verify`). With `--verify`, it also runs `samt .` and
+  refuses on `CONTRADICTED` — that is one model call per commit, and the
+  script says so in a comment. Skipped with a note on a plain folder: git is
+  never assumed.
+- **`.claude/settings.local.json`** — a Claude Code Stop hook: when the agent
+  finishes a turn with the derived block behind the disk, the agent is told to
+  run `samt sync --write` and update Done before stopping — visibly, in the
+  transcript. Never a model call. The file is personal and untracked; each
+  developer installs their own.
+
+Both hooks fail open: samt missing from PATH, no key, a broken state file —
+warn and pass. Only a definite finding blocks: the state is behind, or a Done
+line is contradicted. Not knowing is not proof of a lie. Neither hook ever
+writes a file, and neither can be enabled by anything but the flags you type.
+A pre-commit Samt did not write is refused, never overwritten; `--uninstall`
+removes only Samt's own entries and leaves everything else byte for byte.
+
+If your project only runs Samt via `uv run`, the hook will not find `samt` on
+PATH and will skip with a warning on every commit — `uv tool install samt` (or
+an activated venv) fixes that. A project directory literally named `hooks` is
+reached as `samt ./hooks`.
 
 ## Development
 

@@ -17,6 +17,8 @@ import pytest
 from samt.loader import (
     DERIVED_BEGIN,
     DERIVED_END,
+    REPORT_BEGIN,
+    REPORT_END,
     LoaderError,
     load,
     parse_final_result,
@@ -30,8 +32,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # --- this repo's FINAL_RESULT.md ---------------------------------------------
 
 
-def test_load_returns_this_repo_six_phases():
-    assert len(load(REPO_ROOT).phases) == 6
+def test_load_returns_this_repo_seven_phases():
+    assert len(load(REPO_ROOT).phases) == 7
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -43,6 +45,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 4 — test_passes evidence: commands quoted from the goal run only under --run-tests",
         "Phase 5 — Samt as an MCP server: five read-only tools, verdicts from the verifier only",
         "Phase 6 — samt sync: the disk half of PROJECT_STATE.md derived by code, written only on --write",
+        "Phase 7 — samt hooks: commit and stop-turn gates that warn or block, and never write the state",
     ]
 
 
@@ -230,7 +233,7 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 6
+    assert len(load(str(REPO_ROOT)).phases) == 7
 
 
 # --- the derived block --------------------------------------------------------
@@ -274,14 +277,55 @@ def test_strip_derived_returns_everything_else_in_order():
     assert strip_derived("a\n" + _BLOCK + "b\n" + _BLOCK + "c") == "a\nb\nc"
 
 
+# The second block `samt sync --report` writes: the last run's phase pointer.
+# Same property, same reason — a stored pointer must never become a claim.
+_REPORT_BLOCK = (
+    f"{REPORT_BEGIN} 2026-08-30 -->\n"
+    "## Derived from the last run\n"
+    "- heading toward: phase 2 of 3 -- Storage layer\n"
+    "- first unmet: 2.2 src/inventory/export.py defines def to_csv\n"
+    f"{REPORT_END}\n"
+)
+
+
+def test_a_bullet_inside_the_report_block_is_not_a_done_item():
+    state = parse_project_state(_state(done="- something\n" + _REPORT_BLOCK))
+    assert state.done == ["something"]
+
+
+def test_the_report_blocks_own_heading_does_not_start_a_section():
+    block = _REPORT_BLOCK.replace(
+        "## Derived from the last run", "## Done\n- planted inside the block"
+    )
+    state = parse_project_state(_state(done="- real\n") + "\n" + block)
+    assert state.done == ["real"]
+
+
+def test_strip_removes_derived_and_report_blocks_in_any_order():
+    assert strip_derived("a\n" + _REPORT_BLOCK + "b\n" + _BLOCK + "c") == "a\nb\nc"
+    assert strip_derived("a\n" + _BLOCK + _REPORT_BLOCK + "b") == "a\nb"
+
+
 @pytest.mark.parametrize(
     ("text", "problem"),
     [
         (f"{DERIVED_BEGIN} -->\n- x\n", "no end"),
         (f"{DERIVED_END}\n", "no begin"),
         (f"{DERIVED_BEGIN} -->\n{DERIVED_BEGIN} -->\n{DERIVED_END}\n", "second begin"),
+        (f"{REPORT_BEGIN} -->\n", "no end"),
+        (f"{REPORT_END}\n", "no begin"),
+        (f"{DERIVED_BEGIN} -->\n{REPORT_BEGIN} -->\n{DERIVED_END}\n{REPORT_END}\n", "second begin"),
+        (f"{DERIVED_BEGIN} -->\n{REPORT_END}\n", "wrong kind"),
     ],
-    ids=["begin-only", "end-only", "nested-begin"],
+    ids=[
+        "begin-only",
+        "end-only",
+        "nested-begin",
+        "report-begin-only",
+        "report-end-only",
+        "report-begin-inside-derived",
+        "wrong-kind-end",
+    ],
 )
 def test_unpaired_fences_are_an_error_not_a_guess(text: str, problem: str):
     with pytest.raises(LoaderError) as exc_info:
