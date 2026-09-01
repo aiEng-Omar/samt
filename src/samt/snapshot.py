@@ -219,7 +219,7 @@ def _walk(
                     return directories, files
                 files.append((path, entry))
                 continue
-            if _skipped(entry.name):
+            if skipped(entry.name):
                 continue
             directories.append(path)
             if entry.is_symlink():
@@ -245,7 +245,7 @@ def _entries(directory: Path) -> list[Path] | None:
         return None
 
 
-def _skipped(name: str) -> bool:
+def skipped(name: str) -> bool:
     """True for a directory that is dependencies, cache, or build output."""
     return name in SKIP_DIRS or name.endswith(_EGG_INFO)
 

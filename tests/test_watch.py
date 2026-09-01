@@ -1,0 +1,818 @@
+"""`samt watch` shows verdicts; these tests check it cannot make one, cannot
+spend money on its own, and cannot write.
+
+Three layers, cheapest first. `Session` is plain state, so the rules — a
+change while busy waits, `r` while busy is ignored, `--run` fires once after
+the first check — are asserted without a terminal. `check` runs against a
+real sample project with hand-built claims, so "the verifier looked again" is
+the real verifier looking. The app tests drive Textual headless with the
+model, the watcher and the clock replaced by fakes; the fake run's call list
+is the proof that no file event ever reaches the model.
+
+No test here holds credentials, and none imports the SDK's network path: a
+missed seam fails on `OPENROUTER_API_KEY` being absent, never by dialling out.
+"""
+
+import os
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from textual.widgets import Static
+from typer.testing import CliRunner
+
+import samt.cli
+import samt.watch
+from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
+from samt.loader import PROJECT_STATE, REPORT_BEGIN, REPORT_END, load
+from samt.models import Claim, Verdict
+from samt.proposer import KEY_ENV, Proposed, ProposerError
+from samt.report import HEADLINE, build, goal_lines, phase_lines
+from samt.snapshot import take
+from samt.verifier import verify
+from samt.watch import (
+    FILE_EVENTS,
+    Checked,
+    EchoGuard,
+    Session,
+    Tier,
+    View,
+    WatchApp,
+    Watcher,
+    banner,
+    body,
+    check,
+    header,
+    paint,
+    relevant,
+    status,
+)
+from test_cli import PROPOSAL, declared_options, plain
+from test_proposer import PLANTED, sample_project, write
+
+REPO = Path(__file__).resolve().parents[1]
+GOLDEN_TEXT = sorted((REPO / "tests" / "golden" / "expected").glob("*.txt"))
+
+CLAIMS = [Claim(**claim) for claim in PROPOSAL["claims"]]
+"""The three hand-built claims from test_cli: one VERIFIED on the sample
+project, one CONTRADICTED (the planted lie), one UNVERIFIED (README)."""
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+@pytest.fixture
+def planted(tmp_path: Path) -> Path:
+    root, _, _ = sample_project(tmp_path)
+    return root
+
+
+def judged(root: Path, claims: list[Claim] = CLAIMS) -> Run:
+    """A `Run` the verifier built from hand-written claims: no proposer anywhere."""
+    inputs = load(root)
+    results = verify(claims, inputs.state, root, None)
+    proposed = Proposed(claims=claims, pruned=[], rejected=[])
+    return Run(inputs=inputs, proposed=proposed, report=build(results, inputs), warnings=())
+
+
+def never(*args, **kwargs):
+    raise AssertionError("the model must not be called here")
+
+
+def tree(root: Path) -> dict[str, tuple[int, int]]:
+    return {
+        str(path.relative_to(root)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+
+# --- the session: rules without a terminal ----------------------------------------
+
+
+def session(**overrides) -> Session:
+    return Session(**{"root": Path("."), "run_tests": False, **overrides})
+
+
+def test_a_change_while_idle_starts_a_check():
+    s = session()
+    assert s.on_change() is Tier.CHECK
+    assert s.changes == 1 and s.changed_at is not None
+
+
+def test_a_change_while_busy_marks_dirty_and_starts_nothing():
+    s = session()
+    s.on_started(Tier.RUN)
+    assert s.on_change() is None
+    assert s.dirty
+
+
+def test_n_changes_during_a_run_collapse_to_one_check_after():
+    s = session()
+    s.on_started(Tier.RUN)
+    for _ in range(5):
+        s.on_change()
+    assert s.after(Tier.RUN) is Tier.CHECK
+    assert s.busy is None and not s.dirty
+    assert s.after(Tier.CHECK) is None
+
+
+def test_r_while_busy_is_ignored_and_says_so():
+    s = session()
+    s.on_started(Tier.CHECK)
+    assert s.on_run_requested() is None
+    assert "busy" in (s.note or "")
+    assert not s.dirty and not s.run_pending
+
+
+def test_r_while_idle_is_one_run():
+    assert session().on_run_requested() is Tier.RUN
+
+
+def test_the_launch_run_fires_once_after_the_first_check():
+    s = session(run_pending=True)
+    s.on_started(Tier.CHECK)
+    assert s.after(Tier.CHECK) is Tier.RUN
+    s.on_started(Tier.RUN)
+    assert s.after(Tier.RUN) is None
+
+
+def test_a_full_run_counts_and_clears_the_stale_goal_flag(planted: Path):
+    s = session(goal_changed=True, note="old", problem="old")
+    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    assert s.runs == 1 and s.run_at == datetime(2026, 8, 31, 14, 2)
+    assert not s.goal_changed and s.note is None and s.problem is None
+    assert s.inputs == s.run.inputs
+
+
+def test_a_check_with_a_second_look_replaces_the_report(planted: Path):
+    s = session()
+    first = judged(planted)
+    s.on_run_done(first)
+    at = datetime(2026, 8, 31, 14, 31)
+    again = judged(planted)
+    s.on_check_done(Checked(at, first.inputs, None, None, True, None, again, False))
+    assert s.run is again and s.rechecked_at == at and s.behind
+
+
+def test_a_problem_keeps_the_last_report_and_shows_it(planted: Path):
+    s = session()
+    run = judged(planted)
+    s.on_run_done(run)
+    s.on_check_done(Checked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, None, False))
+    assert s.run is run
+    assert "FINAL_RESULT.md is missing" in "\n".join(header(s))
+
+
+def test_an_outcome_is_a_note_and_a_bug_is_kept_for_stderr():
+    s = session()
+    s.on_error(Tier.RUN, ProposerError("no credentials"))
+    assert s.note == "run: no credentials" and s.crashes == []
+    s.on_error(Tier.CHECK, RuntimeError("boom"))
+    assert len(s.crashes) == 1 and "boom" in s.crashes[0]
+    assert "bug" in s.note
+
+
+# --- check: the free tier, on a real project ---------------------------------------
+
+
+def test_before_any_run_a_check_reads_the_goal_and_never_looks_again(planted: Path):
+    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert checked.problem is None and checked.run is None and not checked.goal_changed
+    assert [p.title.split()[-1] for p in checked.inputs.phases] == ["model", "Report"]
+    assert checked.snapshot is not None and checked.behind is False
+
+
+def test_after_a_run_the_verifier_looks_again_and_the_disk_decides(planted: Path, monkeypatch):
+    monkeypatch.setattr(samt.cli, "propose", never)
+    run = judged(planted)
+    assert run.report.contradicted == 1
+
+    write(planted, PLANTED, "def render():\n    pass\n")
+    checked = check(View(run, run.inputs, None), planted, run_tests=False, timeout=5)
+    assert checked.run is not None
+    assert checked.run.report.contradicted == 0 and checked.run.report.verified == 2
+    assert checked.run.proposed is run.proposed  # the same claims, judged again
+
+    (planted / PLANTED).unlink()
+    checked = check(View(checked.run, checked.inputs, checked.snapshot), planted, run_tests=False, timeout=5)
+    assert checked.run.report.contradicted == 1
+
+
+def test_nothing_observable_changed_means_no_second_look(planted: Path):
+    run = judged(planted)
+    view = View(run, load(planted), take(planted))
+    checked = check(view, planted, run_tests=False, timeout=5, recheck=never)
+    assert checked.run is None and not checked.goal_changed
+
+
+def test_a_goal_change_marks_the_verdicts_stale_and_skips_the_second_look(planted: Path):
+    run = judged(planted)
+    goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
+    checked = check(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5, recheck=never)
+    assert checked.goal_changed and checked.run is None
+    assert checked.inputs.phases != run.inputs.phases
+
+
+def test_a_done_line_added_since_the_proposal_is_judged_without_a_model(planted: Path, monkeypatch):
+    monkeypatch.setattr(samt.cli, "propose", never)
+    run = judged(planted)
+    state = (planted / PROJECT_STATE).read_text(encoding="utf-8")
+    write(planted, PROJECT_STATE, state.replace("## Done\n", "## Done\n- README.md documents the report command\n"))
+    checked = check(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5)
+    assert checked.run.report.contradicted == 2  # README's claim now has an accuser
+
+
+def test_an_unreadable_input_is_a_problem_not_an_exception(planted: Path):
+    (planted / "FINAL_RESULT.md").unlink()
+    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert checked.inputs is None and "FINAL_RESULT.md" in checked.problem
+
+
+# --- the watcher -------------------------------------------------------------------
+
+
+class FakeObserver:
+    def __init__(self, fail: Exception | None = None) -> None:
+        self.scheduled: list[tuple] = []
+        self.started = self.stopped = False
+        self.joined: float | None = None
+        self.fail = fail
+
+    def schedule(self, handler, path, *, recursive=False, event_filter=None):
+        self.scheduled.append((handler, path, recursive, event_filter))
+
+    def start(self):
+        if self.fail is not None:
+            raise self.fail
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def join(self, timeout=None):
+        self.joined = timeout
+
+
+class Event:
+    def __init__(self, src_path, event_type="modified", is_directory=False, dest_path=""):
+        self.src_path = str(src_path)
+        self.event_type = event_type
+        self.is_directory = is_directory
+        self.dest_path = str(dest_path) if dest_path else ""
+
+
+def watching(root: Path, notify=lambda: None) -> tuple[Watcher, FakeObserver]:
+    observer = FakeObserver()
+    return Watcher(root, notify, observer_factory=lambda: observer), observer
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        (".git/HEAD", False),
+        (".git/refs/heads/main", False),
+        (".venv/Lib/site-packages/x.py", False),
+        ("node_modules/a/b.js", False),
+        ("src/app/node_modules/x.js", False),
+        ("PROJECT_STATE.md", True),
+        ("FINAL_RESULT.md", True),
+        ("src/app/models.py", True),
+        ("build", True),  # a *file* named like a skipped directory
+    ],
+)
+def test_relevant_follows_the_snapshots_skip_list(tmp_path: Path, path: str, expected: bool):
+    assert relevant(tmp_path, str(tmp_path / path)) is expected
+
+
+def test_the_schedule_is_one_recursive_watch_filtered_to_file_events(tmp_path: Path):
+    watcher, observer = watching(tmp_path)
+    assert watcher.start() is None
+    (handler, path, recursive, event_filter), = observer.scheduled
+    assert path == str(tmp_path.resolve()) and recursive is True
+    assert event_filter == FILE_EVENTS
+    assert observer.started
+
+
+def test_events_under_skipped_directories_and_directory_events_never_notify(tmp_path: Path):
+    calls = []
+    watcher, observer = watching(tmp_path, lambda: calls.append(1))
+    watcher.start()
+    handler = observer.scheduled[0][0]
+    root = tmp_path.resolve()
+    handler.on_any_event(Event(root / ".git" / "index", "created"))
+    handler.on_any_event(Event(root / ".venv" / "x.py", "created"))
+    handler.on_any_event(Event(root / "src", "modified", is_directory=True))
+    assert calls == []
+    handler.on_any_event(Event(root / "src" / "app" / "models.py", "created"))
+    handler.on_any_event(Event(root / PROJECT_STATE, "deleted"))
+    handler.on_any_event(Event(root / ".git" / "x", "moved", dest_path=root / "README.md"))
+    assert calls == [1, 1, 1]
+
+
+def test_a_modified_event_with_the_same_mtime_is_an_echo(tmp_path: Path):
+    path = tmp_path / "a.py"
+    path.write_text("x", encoding="utf-8")
+    guard = EchoGuard()
+    assert guard.changed(str(path), "modified")
+    assert not guard.changed(str(path), "modified")  # our own read, or a second event
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
+    assert guard.changed(str(path), "modified")
+    assert guard.changed(str(path), "created")  # never an echo
+    assert guard.changed(str(tmp_path / "gone.py"), "modified")  # vanished: a change
+
+
+def test_a_watcher_that_cannot_start_is_a_note(tmp_path: Path):
+    observer = FakeObserver(fail=OSError(28, "inotify watch limit reached"))
+    watcher = Watcher(tmp_path, lambda: None, observer_factory=lambda: observer)
+    note = watcher.start()
+    assert note is not None and "not watching" in note and "inotify" in note and "c re-checks" in note
+    watcher.stop()  # nothing started, nothing to join
+    assert not observer.stopped
+
+
+def test_stop_stops_and_joins_with_a_timeout(tmp_path: Path):
+    watcher, observer = watching(tmp_path)
+    watcher.start()
+    watcher.stop()
+    watcher.stop()
+    assert observer.stopped and observer.joined == 2
+
+
+def test_a_notification_before_the_app_runs_is_swallowed(planted: Path):
+    app = WatchApp(planted, run_tests=False, timeout=5, watcher_factory=lambda r, n: watching(r, n)[0])
+    app._changed_from_thread()  # the loop does not exist yet: RuntimeError inside, nothing outside
+
+
+# --- lines to text -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("expected", GOLDEN_TEXT, ids=lambda path: path.stem)
+def test_paint_preserves_every_golden_line_verbatim(expected: Path):
+    for line in expected.read_text(encoding="utf-8").splitlines():
+        assert paint(line).plain == line
+
+
+def test_paint_parses_no_markup_in_user_text():
+    line = "  2.1 [met] the [bold]title[/bold] has [brackets] and [/]"
+    assert paint(line).plain == line
+
+
+def test_the_contradicted_style_survives_a_monochrome_terminal():
+    styles = {str(span.style) for span in paint(HEADLINE).spans}
+    assert any("reverse" in style and "bold" in style for style in styles)
+    verified_styles = {str(span.style) for span in paint("        VERIFIED      x").spans}
+    unverified_styles = {str(span.style) for span in paint("        UNVERIFIED    x").spans}
+    assert "green" in "".join(verified_styles) and "green" not in "".join(unverified_styles)
+
+
+def styles_at(line: str, at: int) -> list[str]:
+    """The styles covering the character at `at` — what the eye sees there."""
+    return [str(span.style) for span in paint(line).spans if span.start <= at < span.end]
+
+
+def test_a_verdict_named_in_a_criterion_is_prose_not_a_verdict():
+    # This repo's own goal file says CONTRADICTED inside its criteria. Painting
+    # those would be the window claiming a verdict the verifier never issued.
+    mentions = [line for line in goal_lines(load(REPO).phases) if "CONTRADICTED" in line]
+    assert len(mentions) >= 3, "this repo's goal file no longer exercises the case"
+    for line in mentions:
+        assert styles_at(line, line.index("CONTRADICTED")) == []
+
+
+def test_a_criterion_that_mentions_a_verdict_keeps_its_tag_painted_and_its_text_plain():
+    line = "  3.1 [NOT met] the planted false claim is reported as CONTRADICTED"
+    assert styles_at(line, line.index("[NOT met]")) == ["yellow"]
+    assert styles_at(line, line.index("CONTRADICTED")) == []
+
+
+def test_every_verdict_is_painted_in_the_claim_column_and_nowhere_else_on_the_line():
+    for verdict in Verdict:
+        # The column report.py prints a claim's verdict in, with a statement
+        # beside it that happens to name a verdict of its own.
+        line = f"        {verdict.value:<12}  a claim about CONTRADICTED handling"
+        assert styles_at(line, line.index(verdict.value)), line
+        assert styles_at(line, line.rindex("CONTRADICTED")) == []
+        assert styles_at(line, 0) == []  # the indent is an anchor, not a highlight
+
+
+def test_the_summary_count_and_the_banner_are_still_painted():
+    summary = "Verified 12   Unverified 3   CONTRADICTED 1"
+    assert styles_at(summary, summary.index("CONTRADICTED"))
+    assert styles_at(HEADLINE, HEADLINE.index("CONTRADICTED"))
+
+
+def test_the_golden_reports_paint_the_verdicts_report_py_actually_printed():
+    # The anchors are positions in report.py's output; these pin them against
+    # the real thing, so a spacing change there cannot silently unpaint them.
+    columns = summaries = 0
+    for expected in GOLDEN_TEXT:
+        for line in expected.read_text(encoding="utf-8").splitlines():
+            for verdict in Verdict:
+                if line.startswith(f"        {verdict.value}"):
+                    painted_as = styles_at(line, 8)
+                    assert painted_as, line
+                    assert ("reverse" in painted_as[0]) is (verdict is Verdict.CONTRADICTED)
+                    columns += 1
+            if line.startswith("Verified ") and "CONTRADICTED" in line:
+                assert styles_at(line, line.index("CONTRADICTED")), line
+                summaries += 1
+    assert columns and summaries
+
+
+def test_goal_lines_carry_no_tag_and_the_reports_numbering(planted: Path):
+    inputs = load(planted)
+    lines = goal_lines(inputs.phases)
+    assert lines == [
+        "Phase 1 -- Data model",
+        "  1.1 src/app/models.py defines class Claim with a check method",
+        "",
+        "Phase 2 -- Report",
+        "  2.1 src/app/report.py exists and defines def render",
+        "  2.2 README.md documents the report command",
+    ]
+    assert not any("[" in line for line in lines)
+
+
+def test_the_body_is_report_py_lines_and_nothing_else(planted: Path):
+    s = session(root=planted)
+    s.inputs = load(planted)
+    assert body(s) == goal_lines(s.inputs.phases)
+    run = judged(planted)
+    s.on_run_done(run)
+    expected: list[str] = []
+    for phase in run.report.phases:
+        if expected:
+            expected.append("")
+        expected.extend(phase_lines(phase, current=phase.number == run.report.current_phase))
+    assert body(s) == expected
+    assert banner(s)[1] == HEADLINE and "> src/app/report.py" in "\n".join(banner(s))
+
+
+def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
+    s = session(root=planted)
+    text = "\n".join(header(s))
+    assert "no full run yet" in text and "one model call" in text
+    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    text = "\n".join(header(s))
+    assert "1 full run this session" in text and "14:02:00" in text
+    assert "Verified 1   Unverified 1   CONTRADICTED 1" in text
+    s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, None, judged(planted), False))
+    text = "\n".join(header(s))
+    assert "verifier looked again 14:31:00" in text and "BEHIND THE DISK" in text
+    s.goal_changed = True
+    assert "goal changed since the last run" in "\n".join(header(s))
+
+
+def test_the_header_shows_the_state_files_pointer_before_the_first_run():
+    from samt.sync import Pointer
+
+    s = session(pointer=Pointer("phase 2 of 7 -- Verifier", "2.1 the verifier", "2026-08-30"))
+    text = "\n".join(header(s))
+    assert "as of 2026-08-30" in text and "phase 2 of 7 -- Verifier" in text and "2.1 the verifier" in text
+    assert "VERIFIED" not in text.upper().replace("UNVERIFIED", "") or "Verified" not in text
+
+
+def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price():
+    s = session(run_tests=True)
+    s.watching = "not watching (x); c re-checks by hand"
+    s.on_started(Tier.RUN)
+    line = status(s)[0]
+    assert "running (model call)" in line and "not watching" in line and "--run-tests" in line
+
+
+# --- the app, headless -------------------------------------------------------------
+
+
+def make_app(root: Path, full_run=None, **overrides):
+    calls: list[Path] = []
+    observer = FakeObserver()
+
+    def fake_run(root_, *, run_tests, timeout, warn):
+        calls.append(root_)
+        return judged(root_)
+
+    factory = overrides.pop(
+        "watcher_factory", lambda r, n: Watcher(r, n, observer_factory=lambda: observer)
+    )
+    app = WatchApp(
+        root,
+        run_tests=False,
+        timeout=5,
+        debounce=0.01,
+        full_run=full_run or fake_run,
+        watcher_factory=factory,
+        **overrides,
+    )
+    return app, calls, observer
+
+
+async def settle(app, pilot, delay: float | None = None) -> None:
+    await pilot.pause(delay)
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+def shown(app, selector: str) -> str:
+    content = app.query_one(selector, Static).content
+    return content.plain if hasattr(content, "plain") else str(content)
+
+
+@pytest.mark.anyio
+async def test_launch_shows_the_goal_and_the_state_files_pointer_and_calls_nothing(planted: Path):
+    state = (planted / PROJECT_STATE).read_text(encoding="utf-8")
+    block = (
+        f"{REPORT_BEGIN} 2026-08-30 -->\n## Derived from the last run\n\n"
+        "- heading toward: phase 2 of 2 -- Report\n"
+        "- first unmet: 2.1 src/app/report.py exists and defines def render\n"
+        f"- as of 2026-08-30; run `samt .` for a fresh answer\n{REPORT_END}\n"
+    )
+    write(planted, PROJECT_STATE, state + "\n" + block)
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        head = shown(app, "#header")
+        assert "no full run yet" in head and "as of 2026-08-30" in head and "phase 2 of 2" in head
+        assert "Phase 2 -- Report" in shown(app, "#lines") and "[" not in shown(app, "#lines")
+        assert not app.query_one("#banner").has_class("-shown")
+    assert calls == [] and app.session.runs == 0
+
+
+@pytest.mark.anyio
+async def test_r_runs_once_and_the_screen_shouts_the_lie(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert calls == [planted] and app.session.runs == 1
+        assert "1 full run this session" in shown(app, "#header")
+        assert app.query_one("#banner").has_class("-shown")
+        assert HEADLINE in shown(app, "#banner") and "src/app/report.py does not exist" in shown(app, "#banner")
+        assert "2.1 [NOT met]" in shown(app, "#lines") and "CONTRADICTED" in shown(app, "#lines")
+
+
+@pytest.mark.anyio
+async def test_the_run_flag_runs_once_at_launch(planted: Path):
+    app, calls, _ = make_app(planted, run_at_launch=True)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await settle(app, pilot)
+    assert calls == [planted] and app.session.runs == 1 and not app.session.run_pending
+
+
+@pytest.mark.anyio
+async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
+    gate = threading.Event()
+    calls: list[Path] = []
+
+    def slow_run(root, *, run_tests, timeout, warn):
+        calls.append(root)
+        gate.wait(5)
+        return judged(root)
+
+    app, _, _ = make_app(planted, full_run=slow_run)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.pause(0.05)
+        await pilot.press("r")
+        await pilot.pause(0.05)
+        assert app.session.busy is Tier.RUN and "busy" in shown(app, "#header")
+        gate.set()
+        await settle(app, pilot)
+    assert calls == [planted] and app.session.runs == 1
+
+
+@pytest.mark.anyio
+async def test_file_changes_check_and_never_call_the_model(planted: Path, monkeypatch):
+    checks: list[View] = []
+    real_check = samt.watch.check
+
+    def counting_check(view, root, **kwargs):
+        checks.append(view)
+        return real_check(view, root, **kwargs)
+
+    monkeypatch.setattr(samt.watch, "check", counting_check)
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert len(checks) == 1  # the one at launch
+        for _ in range(5):
+            app._changed()
+        await settle(app, pilot, 0.1)
+        assert len(checks) == 2  # five events, one quiet period, one check
+        assert app.session.changes == 0 and app.session.changed_at is not None
+    assert calls == [] and app.session.runs == 0
+
+
+@pytest.mark.anyio
+async def test_changes_during_a_run_collapse_into_one_check_after_it(planted: Path, monkeypatch):
+    checks: list[View] = []
+    real_check = samt.watch.check
+    monkeypatch.setattr(samt.watch, "check", lambda v, r, **k: (checks.append(v), real_check(v, r, **k))[1])
+    gate = threading.Event()
+
+    def slow_run(root, *, run_tests, timeout, warn):
+        gate.wait(5)
+        return judged(root)
+
+    app, _, _ = make_app(planted, full_run=slow_run)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.pause(0.05)
+        for _ in range(3):
+            app._changed()
+        await pilot.pause(0.05)
+        assert app.session.dirty and len(checks) == 1
+        gate.set()
+        await settle(app, pilot)
+        await settle(app, pilot)
+    assert len(checks) == 2 and app.session.runs == 1 and not app.session.dirty
+
+
+@pytest.mark.anyio
+async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path, monkeypatch):
+    monkeypatch.setattr(samt.cli, "propose", never)
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert app.session.report.contradicted == 1
+        write(planted, PLANTED, "def render():\n    pass\n")
+        app._changed()
+        await settle(app, pilot, 0.1)
+        assert app.session.report.contradicted == 0
+        assert not app.query_one("#banner").has_class("-shown")
+        assert "verifier looked again" in shown(app, "#header")
+    assert calls == [planted]  # still the one model call
+
+
+@pytest.mark.anyio
+async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted: Path):
+    def failing(root, *, run_tests, timeout, warn):
+        raise ProposerError("no credentials: set OPENROUTER_API_KEY")
+
+    app, _, _ = make_app(planted, full_run=failing)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert app.session.run is None and app.session.busy is None
+        assert "no credentials" in shown(app, "#header")
+        before = app.session.checked_at
+        await pilot.press("c")
+        await settle(app, pilot)
+        assert app.session.checked_at != before
+    assert app.session.crashes == []
+
+
+@pytest.mark.anyio
+async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(planted: Path):
+    def buggy(root, *, run_tests, timeout, warn):
+        raise RuntimeError("boom")
+
+    app, _, _ = make_app(planted, full_run=buggy)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert "internal error" in shown(app, "#header")
+        await pilot.press("c")
+        await settle(app, pilot)
+        assert app.session.busy is None
+    assert len(app.session.crashes) == 1 and "boom" in app.session.crashes[0]
+
+
+@pytest.mark.anyio
+async def test_a_watcher_that_cannot_start_leaves_c_and_r_working(planted: Path):
+    failing = FakeObserver(fail=OSError(28, "inotify watch limit reached"))
+    app, calls, _ = make_app(
+        planted, watcher_factory=lambda r, n: Watcher(r, n, observer_factory=lambda: failing)
+    )
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert "not watching" in shown(app, "#status")
+        await pilot.press("c")
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+    assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_a_tiny_terminal_still_renders_and_takes_keys(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(40, 12)) as pilot:
+        await settle(app, pilot)
+        await pilot.resize_terminal(20, 5)
+        await pilot.pause()
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert app.screen.has_class("-narrow")
+        assert "samt watch" in shown(app, "#header")
+        await pilot.resize_terminal(100, 30)
+        await pilot.pause()
+        assert app.screen.has_class("-wide")
+    assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_q_stops_the_watcher_and_nothing_was_written(planted: Path):
+    before = tree(planted)
+    app, _, observer = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        app._changed()
+        await settle(app, pilot, 0.1)
+        await pilot.press("q")
+        await pilot.pause()
+    assert observer.stopped and observer.joined == 2
+    assert tree(planted) == before
+
+
+# --- the command --------------------------------------------------------------------
+
+
+def test_the_plain_command_never_loads_textual_or_watchdog():
+    script = (
+        "import sys, samt.cli; "
+        "assert 'textual' not in sys.modules, 'textual imported'; "
+        "assert 'watchdog' not in sys.modules, 'watchdog imported'; "
+        "assert 'samt.watch' not in sys.modules, 'watch imported'"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+def test_watch_is_the_only_module_that_imports_textual_or_watchdog():
+    package = Path(samt.watch.__file__).parent
+    importers = sorted(
+        path.name
+        for path in package.glob("*.py")
+        if "from textual" in path.read_text(encoding="utf-8")
+        or "from watchdog" in path.read_text(encoding="utf-8")
+    )
+    assert importers == ["watch.py"]
+
+
+def test_the_word_watch_is_dispatched_to_the_app(monkeypatch, planted: Path):
+    opened: list[WatchApp] = []
+
+    def fake_run(self):
+        opened.append(self)
+
+    monkeypatch.setattr(WatchApp, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["samt", "watch", str(planted), "--run-tests"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code in (0, None)
+    (app,) = opened
+    assert app.session.root == planted and app.session.run_tests is True
+    assert app.session.crashes == []
+
+
+def test_a_crash_kept_by_the_window_reaches_stderr_after_it_closes(monkeypatch, planted: Path):
+    def crashing_run(self):
+        self.session.crashes.append("Traceback (most recent call last):\n  boom\n")
+
+    monkeypatch.setattr(WatchApp, "run", crashing_run)
+    result = CliRunner().invoke(watch_app, [str(planted)])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "boom" in result.stderr and "bug in Samt" in result.stderr
+
+
+def test_samt_watch_help_declares_its_flags_and_not_json():
+    options = declared_options(watch_app)
+    assert options["--run-tests"] and options["--timeout"] and options["--run"]
+    assert "--json" not in options
+    text = plain(CliRunner().invoke(watch_app, ["--help"]).stdout)
+    assert "one model call" in text and "never decides one" in text
+
+
+def test_a_missing_directory_exits_2_before_anything_loads(tmp_path: Path):
+    result = CliRunner().invoke(watch_app, [str(tmp_path / "nope")])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "is not a directory" in result.stderr
+
+
+def test_a_changed_goal_is_refused_by_recheck_itself(planted: Path):
+    run = judged(planted)
+    goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
+    with pytest.raises(GoalChanged):
+        samt.cli.recheck(run, planted, run_tests=False, timeout=5)

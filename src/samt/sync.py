@@ -246,6 +246,65 @@ def stale(root: Path = Path(".")) -> bool:
     return planned.had_block and planned.changed
 
 
+@dataclass(frozen=True)
+class Pointer:
+    """The report block, read back: where the last run said the project was
+    heading, and when. A pointer, not a verdict — the block holds nothing else,
+    so nothing else can be read out of it."""
+
+    heading: str
+    """`phase 2 of 7 -- Verifier`, or `goal reached -- all 7 phases complete`."""
+
+    first_unmet: str | None
+    """`2.1 <criterion as written>`; None when the goal was reached."""
+
+    as_of: str
+    """The date the block was written, as written."""
+
+
+_POINTER_BULLETS = {
+    "heading": "- heading toward: ",
+    "first_unmet": "- first unmet: ",
+    "as_of": "- as of ",
+}
+
+
+def read_report(text: str) -> Pointer | None:
+    """The three bullets `derive_report` wrote, or None when the file has no
+    report block. Raises nothing: mispaired fences and a block missing its
+    bullets are also None — the loader is where a broken file is reported."""
+    lines = [_bare(line) for line in text.splitlines()]
+    try:
+        span = _fences(lines, REPORT_BEGIN, REPORT_END, "report")
+    except SyncError:
+        return None
+    if span is None:
+        return None
+    found: dict[str, str] = {}
+    for line in lines[span[0] + 1 : span[1]]:
+        stripped = line.strip()
+        for key, bullet in _POINTER_BULLETS.items():
+            if stripped.startswith(bullet):
+                found[key] = stripped[len(bullet) :]
+    if "heading" not in found or "as_of" not in found:
+        return None
+    return Pointer(
+        heading=found["heading"],
+        first_unmet=found.get("first_unmet"),
+        as_of=found["as_of"].split(";", 1)[0].strip(),
+    )
+
+
+def pointer(root: Path = Path(".")) -> Pointer | None:
+    """`read_report` over `root`'s state file; None when there is no file or it
+    cannot be read."""
+    try:
+        raw = (Path(root) / PROJECT_STATE).read_bytes()
+    except OSError:
+        return None
+    return read_report(raw.removeprefix(_BOM).decode("utf-8", errors="replace"))
+
+
 # --- deriving -------------------------------------------------------------------
 
 

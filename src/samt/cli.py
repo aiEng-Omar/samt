@@ -40,10 +40,18 @@ warns or blocks and never writes the state file, and never calls a model
 unless `--verify` was typed at install (see hooks.py and CLAUDE.md, "The
 hooks boundary"). `--stop-hook` is the installed Claude Code command itself.
 
-This module and `server.py` are the two allowed to see every stage. The stages
-keep their own boundaries — the verifier still cannot reach the model, the
-proposer still cannot reach the disk — and this file adds no logic of its own:
-`pipeline` orders the calls, once, for both entry points, and `run` translates
+`samt watch [ROOT] [--run-tests] [--timeout N] [--run]` keeps the same report
+on a full screen and current as the project changes (see `watch.py`).
+Dispatched by name like `mcp`. A file change refreshes what code can refresh
+for free — the inputs, the disk, and the verifier's look at the last proposal
+(`recheck`) — and the model is called only on the `r` key or, once, `--run`.
+Nothing it does writes to disk.
+
+This module, `server.py` and `watch.py` are the three allowed to see every
+stage. The stages keep their own boundaries — the verifier still cannot reach
+the model, the proposer still cannot reach the disk — and this file adds no
+logic of its own: `full_run` orders the calls, once, for every entry point,
+`recheck` re-orders the tail of them without the model, and `run` translates
 outcomes into exit codes.
 
 `--run-tests` is the one switch that lets Samt execute anything, and the two
@@ -61,6 +69,7 @@ two names in `env.ALLOWED` and nothing else, so it can spare the user an
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TextIO
 
@@ -71,7 +80,7 @@ from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
 from samt.loader import LoaderError, load
-from samt.models import Report
+from samt.models import Inputs, Report
 from samt.proposer import Proposed, ProposerError, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
@@ -178,10 +187,29 @@ def run(
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
 
 
-def pipeline(
+@dataclass(frozen=True)
+class Run:
+    """One pass of the pipeline, with the intermediates a re-check needs.
+
+    `proposed` is kept so the verifier can be asked to look at the same claims
+    again after the disk changed (`recheck`) without a second model call.
+    `warnings` is every line `warn` received, in order.
+    """
+
+    inputs: Inputs
+    proposed: Proposed
+    report: Report
+    warnings: tuple[str, ...]
+
+
+class GoalChanged(ValueError):
+    """FINAL_RESULT.md is no longer the goal the proposal was made against."""
+
+
+def full_run(
     root: Path, *, run_tests: bool, timeout: float, warn: Callable[[str], None]
-) -> Report:
-    """The whole run, in order, for both entry points.
+) -> Run:
+    """The whole run, in order, for every entry point.
 
     Raises what the stages raise (`LoaderError`, `SnapshotError`,
     `ProposerError`); the caller decides what an error looks like. `warn`
@@ -190,20 +218,62 @@ def pipeline(
     swallow them. Dropped claims are visible, never silent, but they are
     warnings, not outcomes: the verdicts come from the report alone.
     """
+    warnings: list[str] = []
+
+    def note(line: str) -> None:
+        warnings.append(line)
+        warn(line)
+
     # Cheapest failure first: a missing input file is found in milliseconds,
     # before any walk of the disk and before anything reaches the network.
     inputs = load(root)
     # A state file that opted into `samt sync` and fell behind is a fact
     # about the file, said once here. Not a verdict: the block holds no claim.
     if stale(root):
-        warn(STALE)
+        note(STALE)
     snapshot_text = render(take(root))
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
-        warn(line)
+        note(line)
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(proposed.claims, inputs.state, root, runner)
-    return build(results, inputs, run_enabled=run_tests)
+    report = build(results, inputs, run_enabled=run_tests)
+    return Run(inputs=inputs, proposed=proposed, report=report, warnings=tuple(warnings))
+
+
+def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
+    """The verifier looks again: the same claims, the disk as it is now.
+
+    No model is involved — the proposal is `run.proposed`, unchanged — so this
+    is free, and it is still the verifier's word: a file that appeared since
+    turns UNVERIFIED into VERIFIED, a Done line added since that names a path a
+    failing claim names turns it CONTRADICTED. What it cannot do is propose a
+    claim for anything the model never saw, so a re-checked report may say
+    less than a fresh run would; it never says more.
+
+    Claims point at criteria by number, so the goal must be the one the
+    proposal was made against: `GoalChanged` otherwise (a rewritten criterion
+    with the same number would silently take over the old claims, and a
+    command's grounding in its criterion text would be void). The state file
+    needs no such guard — the verifier joins Done lines by path each time.
+    """
+    inputs = load(root)
+    if inputs.phases != run.inputs.phases:
+        raise GoalChanged(
+            "the goal file changed since the proposal was made; run again for a fresh proposal"
+        )
+    runner = CommandRunner(root, timeout) if run_tests else None
+    results = verify(run.proposed.claims, inputs.state, root, runner)
+    report = build(results, inputs, run_enabled=run_tests)
+    return Run(inputs=inputs, proposed=run.proposed, report=report, warnings=run.warnings)
+
+
+def pipeline(
+    root: Path, *, run_tests: bool, timeout: float, warn: Callable[[str], None]
+) -> Report:
+    """`full_run`, keeping only the report: what `samt .`, `samt sync --report`
+    and the MCP `report` tool need."""
+    return full_run(root, run_tests=run_tests, timeout=timeout, warn=warn).report
 
 
 def warning_lines(proposed: Proposed) -> list[str]:
@@ -497,6 +567,73 @@ def _sync_would_change(root: Path) -> bool:
         return False
 
 
+# --- samt watch ---------------------------------------------------------------
+
+watch_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@watch_app.command()
+def watch(
+    root: RootArgument = Path("."),
+    run_tests: RunTestsOption = False,
+    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    run: Annotated[
+        bool,
+        typer.Option(
+            "--run",
+            help=(
+                "Do one full run (one model call) as the window opens. Without "
+                "it nothing calls the model until you press r."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Keep the report on screen, current as the project changes.
+
+    A full-screen view of what `samt` prints: the phases, each criterion's
+    state, the verdict counts, whether PROJECT_STATE.md is behind the disk,
+    and when the last run was. Every verdict is the verifier's, shown as
+    issued; the window never decides one.
+
+    What costs what: a file change refreshes the free half at once (the two
+    input files, the disk, the stale check) and asks the verifier to look at
+    the last proposal again against the new disk -- still no model. Only `r`
+    (or --run, once, at launch) makes a fresh proposal, which is one model
+    call; the header counts them. Under --run-tests each re-check runs the
+    goal's test commands again, one at a time, inside ROOT.
+
+    Keys: r full run, c re-check now, q quit. Nothing is written to disk.
+    """
+    _utf8(sys.stderr)
+    if not root.is_dir():
+        print(f"samt: {root} is not a directory", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    # Once, before the screen is taken: under the TUI stderr is invisible, so
+    # the problem also becomes a note on screen.
+    _, env_problem = apply_env_file(root)
+    # Lazy on purpose: `samt .` never loads Textual or watchdog.
+    from samt.watch import WatchApp
+
+    window = WatchApp(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        run_at_launch=run,
+        notes=(env_problem,) if env_problem else (),
+    )
+    try:
+        window.run()
+    finally:
+        window.close()
+        # A bug inside the window is kept, not shown over the screen; it is
+        # printed once the terminal is ours again. Hide nothing.
+        for crash in window.session.crashes:
+            print(crash, file=sys.stderr, end="")
+    if window.session.crashes:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:2] == ["mcp"]:
@@ -505,5 +642,7 @@ def main() -> None:
         sync_app(sys.argv[2:], prog_name="samt sync")
     elif sys.argv[1:2] == ["hooks"]:
         hooks_app(sys.argv[2:], prog_name="samt hooks")
+    elif sys.argv[1:2] == ["watch"]:
+        watch_app(sys.argv[2:], prog_name="samt watch")
     else:
         app()

@@ -725,3 +725,49 @@ def test_importing_sync_pulls_in_no_llm_sdk_and_not_the_proposer():
 
     assert "openai" not in sys.modules
     assert "samt.proposer" not in sys.modules
+
+
+# --- reading the report block back: a pointer, nothing more --------------------------------
+
+
+def _fenced(body: str) -> str:
+    return f"# PROJECT_STATE\n\n## Done\n- x\n\n{REPORT_BEGIN} {TODAY} -->\n{body}\n{REPORT_END}\n"
+
+
+def test_read_report_round_trips_what_derive_report_wrote():
+    from samt.sync import read_report
+
+    point = read_report(_fenced(derive_report(fake_report(), TODAY)))
+    assert point is not None
+    assert point.as_of == str(TODAY)
+    assert point.heading.startswith("phase 2 of ")
+    assert point.first_unmet is not None and point.first_unmet.startswith("2.2 ")
+    assert "VERDICT" not in repr(point).upper() and "CONTRADICTED" not in repr(point)
+
+
+def test_read_report_when_the_goal_was_reached_has_no_first_unmet():
+    from samt.sync import read_report
+
+    point = read_report(_fenced(derive_report(fake_report(current_phase=None, next_criterion=None), TODAY)))
+    assert point.heading.startswith("goal reached") and point.first_unmet is None
+
+
+def test_read_report_is_none_without_a_block_or_with_broken_fences():
+    from samt.sync import read_report
+
+    assert read_report("# PROJECT_STATE\n\n## Done\n- x\n") is None
+    assert read_report(f"# x\n{REPORT_BEGIN} {TODAY} -->\n- as of {TODAY}\n") is None  # no end
+    assert read_report(_fenced("## Derived from the last run\n\nnothing here")) is None
+
+
+def test_pointer_reads_the_root_state_file_and_is_none_without_one(tmp_path):
+    from samt.sync import plan as plan_sync
+    from samt.sync import pointer
+    from samt.sync import write as write_sync
+
+    assert pointer(tmp_path) is None
+    root = project(tmp_path)
+    assert pointer(root) is None  # a state file with no report block
+    write_sync(plan_sync(root, today=TODAY, report=fake_report()))
+    point = pointer(root)
+    assert point is not None and point.as_of == str(TODAY)

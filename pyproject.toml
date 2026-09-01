@@ -14,6 +14,8 @@ dependencies = [
     "tree-sitter-rust>=0.23,<1",
     "tree-sitter-typescript>=0.23,<1",
     "typer>=0.27.1",
+    "textual>=8,<9",
+    "watchdog>=6,<7",
 ]
 
 [project.scripts]

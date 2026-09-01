@@ -487,3 +487,44 @@ def test_the_console_script_points_at_the_cli():
     assert scripts["samt"] == "samt.cli:main"
     assert callable(main)
     assert not hasattr(samt, "main")  # the greeting stub is gone
+
+
+# --- full_run and recheck: the pipeline in two halves ----------------------------------
+
+
+def test_pipeline_is_full_runs_report(replayed, planted: Path):
+    from samt.cli import full_run, pipeline
+
+    warned: list[str] = []
+    run = full_run(planted, run_tests=False, timeout=5, warn=warned.append)
+    assert run.report == pipeline(planted, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.proposed.claims and run.inputs == load(planted)
+    assert run.warnings == tuple(warned)
+    assert run.report.contradicted == 1
+
+
+def test_recheck_judges_the_same_claims_again_without_the_proposer(replayed, planted: Path, monkeypatch):
+    from samt.cli import full_run, recheck
+
+    run = full_run(planted, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.report.contradicted == 1
+
+    def never(*args, **kwargs):
+        raise AssertionError("recheck must not propose")
+
+    monkeypatch.setattr(samt.cli, "propose", never)
+    write(planted, PLANTED, "def render():\n    pass\n")
+    again = recheck(run, planted, run_tests=False, timeout=5)
+    assert again.proposed is run.proposed and again.warnings == run.warnings
+    assert again.report.contradicted == 0
+    assert again.report.verified == run.report.verified + 1
+
+
+def test_recheck_refuses_a_goal_that_changed_even_with_the_same_numbering(replayed, planted: Path):
+    from samt.cli import GoalChanged, full_run, recheck
+
+    run = full_run(planted, run_tests=False, timeout=5, warn=lambda line: None)
+    goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
+    with pytest.raises(GoalChanged):
+        recheck(run, planted, run_tests=False, timeout=5)

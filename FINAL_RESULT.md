@@ -35,3 +35,9 @@
   pre-commit Samt did not write refuses with nothing installed, no installed artifact runs
   `samt sync --write` or calls a model unless --verify was typed at install, and the stop
   hook blocks only when the derived block is behind the disk.
+
+## Phase 8 — samt watch: the report kept current on one screen, every verdict the verifier's
+- `uv run pytest tests/test_watch.py tests/test_cli.py tests/test_loader.py` passes: the window
+  computes no verdict (every content line is report.py's), a file change never calls the
+  model, `r` calls it once, the verifier's second look after a change is the real verifier's,
+  nothing is written to disk, and `samt .` loads neither Textual nor watchdog.

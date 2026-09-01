@@ -624,3 +624,48 @@ def test_importing_the_report_pulls_in_no_sdk_and_no_other_stage():
 
     for module in unwanted:
         assert module not in sys.modules
+
+
+# --- the public line lists: what `samt watch` composes ------------------------------------
+
+
+def test_render_text_is_the_three_public_line_lists_joined():
+    from samt.report import contradiction_lines, header_lines, phase_lines
+
+    report = build([verified(1, 1), contradicted(2, 1), unverified(2, 2)], INPUTS)
+    lines = header_lines(report)
+    lines.append("")
+    lines.extend(contradiction_lines(report.contradictions))
+    for phase in report.phases:
+        lines.append("")
+        lines.extend(phase_lines(phase, current=phase.number == report.current_phase))
+    assert render_text(report) == "\n".join(lines) + "\n"
+
+
+def test_goal_lines_list_the_goal_with_no_tag_and_no_label():
+    from samt.report import goal_lines
+
+    assert goal_lines(PHASES) == [
+        "Phase 1 -- Data model",
+        "  1.1 src/app/models.py defines class Claim with a check method",
+        "",
+        "Phase 2 -- Report",
+        "  2.1 src/app/report.py exists and defines def render",
+        "  2.2 README.md documents the report command",
+        "",
+        "Phase 3 -- Ship",
+        "  3.1 uvx samt prints a report",
+    ]
+
+
+def test_goal_lines_number_criteria_exactly_as_the_report_does():
+    import re
+
+    from samt.report import goal_lines
+
+    numbers = re.compile(r"^  (\d+\.\d+) ")
+    in_goal = [m.group(1) for line in goal_lines(PHASES) if (m := numbers.match(line))]
+    in_report = [
+        m.group(1) for line in render_text(build([], INPUTS)).splitlines() if (m := numbers.match(line))
+    ]
+    assert in_goal == in_report == ["1.1", "2.1", "2.2", "3.1"]

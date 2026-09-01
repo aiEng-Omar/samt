@@ -48,6 +48,7 @@ from samt.models import (
     ClaimResult,
     CriterionReport,
     Inputs,
+    Phase,
     PhaseReport,
     Report,
     Verdict,
@@ -200,18 +201,24 @@ _DETAIL_INDENT = " " * (8 + _VERDICT_WIDTH + 2)
 
 
 def render_text(report: Report) -> str:
-    """The report for a person at a terminal."""
-    lines = _header(report)
+    """The report for a person at a terminal.
+
+    Three line lists, joined. They are public so that `samt watch` can put the
+    same lines in its own regions (a pinned banner, a scrolling body) — the
+    display composes them and never writes a line of report content itself.
+    """
+    lines = header_lines(report)
     if report.contradictions:
         lines.append("")
-        lines.extend(_contradictions(report.contradictions))
+        lines.extend(contradiction_lines(report.contradictions))
     for phase in report.phases:
         lines.append("")
-        lines.extend(_phase(phase, current=phase.number == report.current_phase))
+        lines.extend(phase_lines(phase, current=phase.number == report.current_phase))
     return "\n".join(lines) + "\n"
 
 
-def _header(report: Report) -> list[str]:
+def header_lines(report: Report) -> list[str]:
+    """Current phase, next step, the verdict counts, and what could not run."""
     total = len(report.phases)
     says = f'(PROJECT_STATE.md says: "{_first_line(report.state_says_current_phase)}")'
     if report.current_phase is None:
@@ -245,7 +252,7 @@ def _header(report: Report) -> list[str]:
     return lines
 
 
-def _contradictions(results: list[ClaimResult]) -> list[str]:
+def contradiction_lines(results: list[ClaimResult]) -> list[str]:
     """Every CONTRADICTED result, before anything else, naming its accuser."""
     lines = [BANNER, HEADLINE, BANNER]
     for index, result in enumerate(results):
@@ -261,7 +268,8 @@ def _contradictions(results: list[ClaimResult]) -> list[str]:
     return lines
 
 
-def _phase(phase: PhaseReport, current: bool) -> list[str]:
+def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
+    """One phase: its label, every criterion with its tag, every claim under it."""
     label = "complete" if phase.complete else "current" if current else "later"
     lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{label}]"]
     for criterion in phase.criteria:
@@ -298,10 +306,31 @@ _PHASE_PREFIX = re.compile(r"^phase\s+(\d+)\s*[-:.–—]*\s*", re.IGNORECASE)
 
 
 def phase_title(phase: PhaseReport) -> str:
-    match = _PHASE_PREFIX.match(phase.title)
-    if match and int(match.group(1)) == phase.number and match.end() < len(phase.title):
-        return phase.title[match.end() :]
-    return phase.title
+    return _trim_title(phase.number, phase.title)
+
+
+def _trim_title(number: int, title: str) -> str:
+    match = _PHASE_PREFIX.match(title)
+    if match and int(match.group(1)) == number and match.end() < len(title):
+        return title[match.end() :]
+    return title
+
+
+def goal_lines(phases: list[Phase]) -> list[str]:
+    """The goal as written, before anyone has judged it: phases and criteria,
+    numbered the way the report numbers them, with no tag and no label.
+
+    For `samt watch` before its first run — the screen must show what will be
+    checked without implying that anything was. The only vocabulary shared
+    with `phase_lines` is the numbering, so a reader can match the two.
+    """
+    lines: list[str] = []
+    for p, phase in enumerate(phases, start=1):
+        if p > 1:
+            lines.append("")
+        lines.append(f"Phase {p} -- {_trim_title(p, phase.title)}")
+        lines.extend(f"  {p}.{c} {text}" for c, text in enumerate(phase.criteria, start=1))
+    return lines
 
 
 def _first_line(text: str) -> str:

@@ -1,6 +1,20 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 8 -- samt watch -- the display half built (2026-08-31); the chat field
+is the next step. `samt watch [ROOT] [--run-tests] [--timeout N] [--run]`
+(`src/samt/watch.py`, Textual + watchdog, loaded only by that command) keeps
+the report on a full screen: phases and criteria, the verdict counts, the
+CONTRADICTED banner docked where it cannot scroll away, whether this file is
+behind the disk, and when the last run was. A file change (debounced, `.git`
+and the snapshot's skip list filtered, our own reads guarded against) refreshes
+the free tier and asks the verifier to look at the last proposal again
+(`cli.recheck` -- no model); only `r`, or `--run` once at launch, makes a new
+proposal, and the header counts the model calls. Before the first run it shows
+the goal as written and this file's report-block pointer. Nothing writes.
+Headless Textual tests drive it with fakes; the fake run's call list proves no
+event reaches the model. Not yet smoked in a real terminal beside an agent.
+
 Phase 7 -- samt hooks -- complete by the product's own standard (2026-08-30).
 `samt hooks [ROOT] [--install|--uninstall] [--verify]` (`src/samt/hooks.py`)
 installs the two places Samt gets asked automatically: a git pre-commit that
@@ -404,6 +418,63 @@ cannot be contradicted by a failing command.
 - `tests/test_server.py` -- the `samt mcp --help` test asserts `--run-tests`
   and `--timeout` through `declared_options(mcp_app)` too (the mcp docstring
   names `--run-tests` in prose), and that `--json` is not declared at all.
+- `src/samt/report.py` -- `_header`, `_contradictions`, `_phase` made public as
+  `header_lines`, `contradiction_lines`, `phase_lines` (`render_text` joins
+  them; output unchanged); new `goal_lines(phases)` renders the goal with no
+  tag, and `_trim_title` holds the title-prefix rule both share.
+- `src/samt/cli.py` -- `pipeline` split into `full_run` (returns a `Run`:
+  inputs, proposed, report, warnings) and `recheck` (the verifier again on the
+  same claims, no model; raises `GoalChanged` when the goal file differs);
+  `pipeline` is `full_run(...).report`. New `watch_app` with the `watch`
+  command (`--run-tests`, `--timeout`, `--run`), dispatched by the word `watch`
+  in `main`; it reads `ROOT/.env` once, imports `samt.watch` lazily, and prints
+  any traceback the window kept after the screen is released.
+- `src/samt/sync.py` -- new `Pointer`, `read_report(text)` and `pointer(root)`:
+  the report block read back (heading, first unmet, as of), None without one.
+- `src/samt/snapshot.py` -- `_skipped` made public as `skipped` for the watcher.
+- `src/samt/watch.py` -- new: `Session` (plain state and the tier rules),
+  `check` (the free tier on a thread), `Watcher`/`EchoGuard`/`relevant`
+  (one recursive watchdog schedule filtered to file create/modify/delete/move,
+  the skip list, an mtime echo guard), `paint`/`header`/`banner`/`body`/`status`
+  (report.py lines to styled text), `WatchApp` (Textual: docked header, banner
+  and bottom, scrolling body, `r`/`c`/`q`, one worker at a time, debounce).
+- `pyproject.toml`, `uv.lock` -- `textual>=8,<9` and `watchdog>=6,<7` added as
+  dependencies (installed with `uv pip install` this once: the running MCP
+  server held `samt.exe`, so `uv sync` could not reinstall the project).
+- `tests/test_watch.py` -- new, 65 tests: session rules, `check` on the sample
+  project (the lie made true drops CONTRADICTED with `propose` patched to
+  raise), the watcher with a fake observer, `paint` over every golden line,
+  headless app tests under anyio's pytest plugin (launch, `r`, `--run`, `r`
+  while busy, changes without the model, changes collapsing during a run, the
+  second look, provider failure, a bug, a dead watcher, 20x5, `q`, nothing
+  written), the import boundary, dispatch, help, exit 2.
+- `tests/test_cli.py` -- `full_run`/`pipeline` equality, `recheck` without the
+  proposer, `GoalChanged`. `tests/test_report.py` -- `render_text` is the
+  public lists joined; `goal_lines`. `tests/test_sync.py` -- `read_report` and
+  `pointer`. `tests/test_loader.py` -- pins moved to eight phases.
+- `FINAL_RESULT.md` -- Phase 8 added. `CLAUDE.md` -- `watch.py` in the tree,
+  "The watch boundary", `samt watch` in "Done beyond Core" (scope is
+  protected; the developer's request for the interface is the approval).
+  the ideas list -- the server watch note updated; per-directory watches, an
+  auto-run budget, persisting the last run, one walk for `stale`, and the chat
+  field parked.
+- `src/samt/watch.py` -- `paint`'s styles re-anchored to report.py's grammar
+  instead of its words: a verdict is painted in the claim column
+  (`_CLAIM_COLUMN`, one style per `Verdict` in `_VERDICT_STYLE`), in the
+  summary's `CONTRADICTED n` count and in the `!!!` banner, and nowhere else,
+  so a criterion that merely names a verdict -- as four of this repo's own do
+  -- stays plain. Criterion tags and phase labels are anchored the same way
+  (after the number, at the end of the heading). Patterns may now carry a
+  group; only the group is painted, so an anchor is never coloured. `paint`
+  still returns `Text(line)` with spans laid over it, so
+  `paint(line).plain == line`.
+- `tests/test_watch.py` -- new helper `styles_at(line, at)` and five tests: a
+  verdict named in this repo's own criteria is unpainted, a criterion keeps
+  its tag painted while its text stays plain, every `Verdict` member is
+  painted in the claim column and not in the statement beside it, the summary
+  count and banner are still painted, and every golden report's claim columns
+  and summary counts are painted (pinning the anchors against a spacing change
+  in report.py).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -465,9 +536,19 @@ number typed into a Done bullet names no path and can never be contradicted,
 which is how 294 sat next to 573 for three phases.
 `test_loader.py` pins this repo's phase titles, so adding a phase to
 FINAL_RESULT.md means updating that list -- intended, like the criterion pin.
+`tests/test_watch.py` drives Textual headless (`App.run_test`) under anyio's
+pytest plugin, which anyio registers itself (the `anyio_backend` fixture there
+pins asyncio); after a key press, `pause` -> `workers.wait_for_complete` ->
+`pause` before asserting, or the worker's result has not been handled yet. A
+`Static` given a `str` parses Textual markup, so `[met]` would vanish: the
+window only ever hands widgets `rich.text.Text`.
 
 ## Next step
-Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
+Open `uv run samt watch .` in a real terminal beside an agent session and
+watch a task land: does the second look read right, is the banner loud
+enough, does 40 columns hold. Then the chat field: an `Input` in `#bottom`,
+one more worker kind behind `Session.busy`, narrating verdicts and never
+issuing one. Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
 <repo> samt mcp <repo>`; ask "where are we?", "is the state file honest?",
 "does server.py define build?") and note which tool the client picks for each
 -- the descriptions are what it reads. Run `samt sync` on a real project
@@ -483,18 +564,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-08-30 -->
+<!-- samt:derived begin 2026-09-01 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 106 files in 30 directories; 491 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 47 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx
+- 109 files in 32 directories; 556 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 49 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
+- `.github/` — 1 file; 1 subdirectory: workflows
+- `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 13 files; 1 subdirectory: samt (172 top-level symbols)
-- `src/samt/` — 13 files (172 top-level symbols)
-- `tests/` — 80 files, 491 test functions; 2 subdirectories: fixtures, golden; 12 files here: test_cli.py, test_env.py, test_hooks.py, test_languages.py, test_loader.py, test_models.py, test_proposer.py, test_report.py, test_server.py, test_snapshot.py, test_sync.py, test_verifier.py (589 top-level symbols)
+- `src/` — 14 files; 1 subdirectory: samt (199 top-level symbols)
+- `src/samt/` — 14 files (199 top-level symbols)
+- `tests/` — 81 files, 556 test functions; 2 subdirectories: fixtures, golden; 13 files here (671 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (34 top-level symbols)
 <!-- samt:derived end -->
