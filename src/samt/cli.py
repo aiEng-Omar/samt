@@ -602,7 +602,9 @@ def watch(
     call; the header counts them. Under --run-tests each re-check runs the
     goal's test commands again, one at a time, inside ROOT.
 
-    Keys: r full run, c re-check now, q quit. Nothing is written to disk.
+    Keys: r full run, c re-check now, / ask (a model answers from the last
+    report over read-only tools; at least one model call, the field states
+    the cap), q quit. Nothing is written to disk.
     """
     _utf8(sys.stderr)
     if not root.is_dir():

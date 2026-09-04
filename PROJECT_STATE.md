@@ -1,8 +1,15 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
-Phase 8 -- samt watch -- the display half built (2026-08-31); the chat field
-is the next step. `samt watch [ROOT] [--run-tests] [--timeout N] [--run]`
+Phase 8 -- samt watch -- the display half built (2026-08-31), the chat field
+built (2026-09-03, `src/samt/chat.py`; not yet smoked in a real terminal):
+`/` focuses an Input in `#bottom`, Enter is one `Tier.CHAT` worker behind
+`Session.busy` -- a model narrating over the five tools served from the
+session's own data, at least one and at most `chat.MAX_CALLS` model calls per
+turn, the price in the placeholder, the spend counted in the header. Its
+`report` tool is the report already on screen; no chat path reaches
+`propose`, and nothing typed can enable --run-tests.
+`samt watch [ROOT] [--run-tests] [--timeout N] [--run]`
 (`src/samt/watch.py`, Textual + watchdog, loaded only by that command) keeps
 the report on a full screen: phases and criteria, the verdict counts, the
 CONTRADICTED banner docked where it cannot scroll away, whether this file is
@@ -458,6 +465,33 @@ cannot be contradicted by a failing command.
   the ideas list -- the server watch note updated; per-directory watches, an
   auto-run budget, persisting the last run, one walk for `stale`, and the chat
   field parked.
+- The chat field (Phase 8's last piece, 2026-09-03) -- new `src/samt/chat.py`:
+  `ChatView` (frozen per-turn copy of the session), `Turn` (answer or error,
+  model calls always counted), the five tools over the view (`report` is the
+  run on screen, free; `check_claim` is `parse_proposal` then `verify_claim`,
+  runner only under the launch flag), `system_prompt` (the narration rule with
+  the report text inlined, so most questions cost one call), `tool_definitions`
+  (`check_claim`'s parameters are `models.Claim`'s schema through
+  `strict_schema`), `chat_body` (`tool_choice` auto, `"none"` on the last
+  allowed call so the cap ends in prose), `exchanges` (only question-answer
+  text pairs re-enter the wire), `ask` (the loop; every failure is a
+  `Turn.error` with the spend kept). `src/samt/proposer.py`: the SDK call and
+  error mapping extracted from `_send` into public `complete` (response-level
+  embedded errors and empty choices refused there); `_strict` and
+  `_embedded_error` made public as `strict_schema` and `embedded_error`.
+  `src/samt/watch.py`: `Tier.CHAT`; `Session` gained `transcript`,
+  `chat_calls`, `chat_pending`, `chat_call_now`, `on_ask`, `on_chat_done`,
+  `chat_view`, the `-- report updated --` divider, and `after` answers a
+  queued question last (fresh verdicts first); `transcript_text`; the `#chat`
+  transcript and the `#ask` Input in `#bottom` (border none, height 1, price
+  in the placeholder); `/` focuses the field, Escape returns to the body; the
+  header counts chat calls, the status line names the call in flight.
+  `src/samt/cli.py`: the watch docstring's Keys line. New `tests/test_chat.py`
+  (tools, gate, wire, loop, boundaries); `tests/test_watch.py`: the chat
+  section (session rules, render, headless app tests). `CLAUDE.md`: `chat.py`
+  in the tree, the chat bullet in the watch boundary, the see-every-stage
+  sentence, the scope line (updated with approval). the ideas list: the chat
+  idea marked shipped.
 - `src/samt/watch.py` -- `paint`'s styles re-anchored to report.py's grammar
   instead of its words: a verdict is painted in the claim column
   (`_CLAIM_COLUMN`, one style per `Verdict` in `_VERDICT_STYLE`), in the
@@ -475,6 +509,19 @@ cannot be contradicted by a failing command.
   count and banner are still painted, and every golden report's claim columns
   and summary counts are painted (pinning the anchors against a spacing change
   in report.py).
+- `src/samt/chat.py` -- the voice paragraph in `system_prompt`, from the first
+  live smoke (2026-09-04): attribute, never testify (a verdict is the report's
+  or a tool result's -- "the report has 8.1 as met", never "the tests pass" as
+  the model's own finding) and answer at the question's altitude ("where are
+  we" is phases and criteria, not internal names). `tests/test_chat.py` --
+  `test_the_system_prompt_pins_attribution_and_altitude` pins both rules'
+  phrases in the prompt, with a run and without one.
+- `src/samt/server.py` -- the same voice paragraph ported into
+  `_instructions` (the MCP client model narrates too, same rule), plus a
+  docstring cross-referencing `chat.system_prompt` as its hand-kept
+  counterpart. `tests/test_server.py` --
+  `test_instructions_pin_attribution_and_altitude` pins the phrases in both
+  launch modes.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -542,13 +589,19 @@ pins asyncio); after a key press, `pause` -> `workers.wait_for_complete` ->
 `pause` before asserting, or the worker's result has not been handled yet. A
 `Static` given a `str` parses Textual markup, so `[met]` would vanish: the
 window only ever hands widgets `rich.text.Text`.
+While the chat Input is focused, letters are text, not keys -- Escape returns
+focus to the body where `r`/`c`/`q` work. Ctrl+C in the focused Input is
+Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
+3-row border; `#ask` overrides it to one row or a 20x5 terminal loses the
+body.
 
 ## Next step
 Open `uv run samt watch .` in a real terminal beside an agent session and
 watch a task land: does the second look read right, is the banner loud
-enough, does 40 columns hold. Then the chat field: an `Input` in `#bottom`,
-one more worker kind behind `Session.busy`, narrating verdicts and never
-issuing one. Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
+enough, does 40 columns hold. Now with the chat: `/`, "where are we?",
+"is the state file honest?" -- does the narration relay the verdicts
+faithfully, does a queued question read right, is `chat.MAX_CALLS` enough
+for "why is 3.2 unchecked". Try `samt mcp` from a real client (`claude mcp add samt -- uv run --directory
 <repo> samt mcp <repo>`; ask "where are we?", "is the state file honest?",
 "does server.py define build?") and note which tool the client picks for each
 -- the descriptions are what it reads. Run `samt sync` on a real project
@@ -564,20 +617,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-01 -->
+<!-- samt:derived begin 2026-09-03 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 109 files in 32 directories; 556 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 49 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 111 files in 32 directories; 598 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 51 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 14 files; 1 subdirectory: samt (199 top-level symbols)
-- `src/samt/` — 14 files (199 top-level symbols)
-- `tests/` — 81 files, 556 test functions; 2 subdirectories: fixtures, golden; 13 files here (671 top-level symbols)
+- `src/` — 15 files; 1 subdirectory: samt (217 top-level symbols)
+- `src/samt/` — 15 files (217 top-level symbols)
+- `tests/` — 82 files, 598 test functions; 2 subdirectories: fixtures, golden; 14 files here (720 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (34 top-level symbols)
 <!-- samt:derived end -->

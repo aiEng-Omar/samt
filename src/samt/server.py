@@ -300,6 +300,9 @@ def _inputs(root: Path) -> Inputs:
 
 
 def _instructions(root: Path, run_tests: bool) -> str:
+    """What the client model is told. Kept in step with `chat.system_prompt`
+    by hand — the two cannot share a module without dragging the MCP SDK into
+    the chat's import graph."""
     mode = (
         "This server was launched with --run-tests: test commands quoted from the "
         "goal may run inside the project."
@@ -315,6 +318,14 @@ def _instructions(root: Path, run_tests: bool) -> str:
         "the files on disk, never by a model. Relay verdicts; do not re-derive or "
         "soften them. A CONTRADICTED claim means a Done line in PROJECT_STATE.md that "
         "the disk disproves: say so plainly and quote the line. "
+        "Two rules of voice. Attribute, never testify: a verdict or a met tag is the "
+        "report's or a tool result's, and your sentence must say whose — \"the report "
+        "has 8.1 as met\", \"check_claim came back CONTRADICTED\" — never restated as "
+        "your own finding. \"The tests pass\" testifies to something you never did: "
+        "you ran nothing and checked nothing. And answer at the question's altitude: "
+        "\"where are we\" is a question about phases, criteria and the next step, so "
+        "answer with those — file names, symbols and internal machinery belong in an "
+        "answer only when the question asks for that level of detail. "
         "Start with `report` for 'where are we', 'what's next' or 'is the state file "
         "honest' (it calls a model; call it once). Use `goal`, `state` and `snapshot` "
         "for cheap lookups, and `check_claim` to test one specific thing someone said "

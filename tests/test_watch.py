@@ -21,11 +21,12 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from textual.widgets import Static
+from textual.widgets import Input, Static
 from typer.testing import CliRunner
 
 import samt.cli
 import samt.watch
+from samt.chat import MAX_CALLS, Turn
 from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
 from samt.loader import PROJECT_STATE, REPORT_BEGIN, REPORT_END, load
 from samt.models import Claim, Verdict
@@ -34,7 +35,9 @@ from samt.report import HEADLINE, build, goal_lines, phase_lines
 from samt.snapshot import take
 from samt.verifier import verify
 from samt.watch import (
+    ASK_PLACEHOLDER,
     FILE_EVENTS,
+    HINTS,
     Checked,
     EchoGuard,
     Session,
@@ -49,6 +52,7 @@ from samt.watch import (
     paint,
     relevant,
     status,
+    transcript_text,
 )
 from test_cli import PROPOSAL, declared_options, plain
 from test_proposer import PLANTED, sample_project, write
@@ -744,6 +748,251 @@ async def test_q_stops_the_watcher_and_nothing_was_written(planted: Path):
         await pilot.pause()
     assert observer.stopped and observer.joined == 2
     assert tree(planted) == before
+
+
+# --- the chat: one more worker kind, narrating only ---------------------------------
+
+
+def test_a_question_while_idle_starts_a_chat_turn():
+    s = session()
+    assert s.on_ask("  where are we?  ") is Tier.CHAT
+    assert s.chat_pending == "where are we?"
+    assert s.transcript == (("you", "where are we?"),)
+
+
+def test_an_empty_question_is_nothing():
+    s = session()
+    assert s.on_ask("   ") is None
+    assert s.transcript == () and s.chat_pending is None
+
+
+def test_a_question_while_busy_queues_and_is_answered_after_the_fresh_check(planted: Path):
+    s = session(root=planted)
+    s.on_started(Tier.RUN)
+    assert s.on_ask("is it honest?") is None and s.chat_pending == "is it honest?"
+    s.on_change()  # a file changed during the run too
+    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 30, 0))
+    assert s.after(Tier.RUN) is Tier.CHECK  # the disk first
+    s.on_started(Tier.CHECK)
+    s.on_check_done(
+        Checked(datetime(2026, 1, 1, 14, 31, 0), load(planted), None, None, False, None, None, False)
+    )
+    assert s.after(Tier.CHECK) is Tier.CHAT  # then the answer, against fresh verdicts
+    s.on_started(Tier.CHAT)
+    s.on_chat_done(Turn("is it honest?", "no", None, 1, ()))
+    assert s.after(Tier.CHAT) is None
+    assert s.chat_calls == 1 and s.chat_pending is None
+    assert s.transcript[-1] == ("samt", "no")
+
+
+def test_the_launch_run_outranks_a_queued_question():
+    s = session(run_pending=True)
+    s.on_started(Tier.CHECK)
+    s.on_ask("well?")
+    assert s.after(Tier.CHECK) is Tier.RUN
+    assert s.chat_pending == "well?"  # still queued, answered after
+
+
+def test_a_second_question_while_one_is_pending_is_refused_with_a_line():
+    s = session()
+    s.on_started(Tier.RUN)
+    s.on_ask("one?")
+    assert s.on_ask("two?") is None
+    assert s.chat_pending == "one?"
+    assert s.transcript[-1] == ("info", "one question at a time; wait for the answer")
+
+
+def test_a_failed_turn_is_an_error_line_with_its_cost_counted():
+    s = session()
+    s.on_ask("q?")
+    s.on_started(Tier.CHAT)
+    s.on_chat_done(Turn("q?", None, "no key", 2, ()))
+    assert s.transcript[-1] == ("error", "no key")
+    assert s.chat_calls == 2 and s.chat_pending is None
+
+
+def test_a_chat_bug_clears_the_question_and_keeps_the_traceback():
+    s = session()
+    s.on_ask("q?")
+    s.on_started(Tier.CHAT)
+    s.on_error(Tier.CHAT, RuntimeError("boom"))
+    assert s.chat_pending is None
+    assert s.after(Tier.CHAT) is None  # never re-fired
+    assert len(s.crashes) == 1 and "internal error" in s.note
+
+
+def test_the_divider_marks_each_report_update_once(planted: Path):
+    s = session(root=planted)
+    s.on_run_done(judged(planted))
+    assert s.transcript == ()  # an empty chat gets no divider
+    s.on_ask("q?")
+    s.on_started(Tier.CHAT)
+    s.on_chat_done(Turn("q?", "a", None, 1, ()))
+    s.after(Tier.CHAT)
+    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 32, 0))
+    assert s.transcript[-1] == ("info", "-- report updated 14:32:00 --")
+    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 33, 0))
+    assert [kind for kind, _ in s.transcript].count("info") == 1  # never two in a row
+    s.transcript += (("samt", "another answer"),)
+    s.on_check_done(  # the verifier's second look is an update too
+        Checked(
+            datetime(2026, 1, 1, 14, 34, 0),
+            load(planted),
+            None,
+            None,
+            False,
+            None,
+            judged(planted),
+            False,
+        )
+    )
+    assert s.transcript[-1] == ("info", "-- report updated 14:34:00 --")
+
+
+def test_the_header_and_status_price_the_chat(planted: Path):
+    s = session(root=planted)
+    s.chat_calls = 2
+    assert "2 chat model calls" in "\n".join(header(s))
+    s.on_started(Tier.CHAT)
+    s.chat_call_now = 3
+    assert "answering (model call 3)..." in status(s)[0]
+    queued = session()
+    queued.on_started(Tier.CHECK)
+    queued.on_ask("q?")
+    assert "question queued" in status(queued)[0]
+
+
+def test_the_price_is_stated_before_it_is_paid():
+    assert "1 model call" in ASK_PLACEHOLDER and str(MAX_CALLS) in ASK_PLACEHOLDER
+    assert "/ ask" in HINTS
+
+
+def test_transcript_text_never_parses_markup():
+    s = session()
+    s.transcript = (
+        ("you", "is [met] painted?"),
+        ("samt", "the tag [met] is report.py's"),
+        ("error", "no key"),
+        ("info", "-- report updated 14:32:00 --"),
+    )
+    assert transcript_text(s).plain == (
+        "you> is [met] painted?\n"
+        "the tag [met] is report.py's\n"
+        "error: no key\n"
+        "-- report updated 14:32:00 --"
+    )
+
+
+def make_ask(answer: str = "all good."):
+    asked: list[tuple] = []
+
+    def fake_ask(question, history, view, *, progress=lambda n: None, **kwargs):
+        asked.append((question, history, view))
+        progress(1)
+        return Turn(question=question, answer=answer, error=None, calls=1, tools_used=())
+
+    return fake_ask, asked
+
+
+@pytest.mark.anyio
+async def test_slash_focuses_the_field_and_letters_stop_being_keys(planted: Path):
+    fake_ask, asked = make_ask()
+    app, calls, _ = make_app(planted, ask=fake_ask)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
+        await pilot.press("slash")
+        assert app.focused is app.query_one("#ask")
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert calls == [] and app.query_one("#ask", Input).value == "r"
+        await pilot.press("escape")
+        assert app.focused is app.query_one("#body")
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert calls == [planted]
+    assert asked == []
+
+
+@pytest.mark.anyio
+async def test_enter_asks_once_with_the_sessions_view(planted: Path):
+    fake_ask, asked = make_ask("the state file lies.")
+    app, calls, _ = make_app(planted, ask=fake_ask)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert not app.query_one("#chat").has_class("-shown")
+        await pilot.press("slash")
+        await pilot.press("h", "i", "enter")
+        await settle(app, pilot)
+        assert [question for question, _, _ in asked] == ["hi"]
+        _, history, view = asked[0]
+        assert history == () and view.run is app.session.run and view.run_tests is False
+        assert app.query_one("#ask", Input).value == ""
+        assert app.query_one("#chat").has_class("-shown")
+        transcript = shown(app, "#transcript")
+        assert "you> hi" in transcript and "the state file lies." in transcript
+        assert "1 chat model call" in shown(app, "#header")
+    assert calls == [planted] and app.session.chat_calls == 1
+
+
+@pytest.mark.anyio
+async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_report(planted: Path):
+    gate = threading.Event()
+
+    def slow_run(root, *, run_tests, timeout, warn):
+        gate.wait(5)
+        return judged(root)
+
+    fake_ask, asked = make_ask()
+    app, _, _ = make_app(planted, full_run=slow_run, ask=fake_ask)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.pause(0.05)
+        await pilot.press("slash")
+        await pilot.press("h", "enter")
+        await pilot.pause(0.05)
+        assert asked == [] and "question queued" in shown(app, "#status")
+        gate.set()
+        await settle(app, pilot)
+        await settle(app, pilot)
+        assert len(asked) == 1 and asked[0][2].run is not None
+    assert app.session.chat_calls == 1 and app.session.chat_pending is None
+
+
+@pytest.mark.anyio
+async def test_a_chat_turn_writes_nothing_and_survives_20x5(planted: Path):
+    before = tree(planted)
+    fake_ask, asked = make_ask()
+    app, _, _ = make_app(planted, ask=fake_ask)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("slash")
+        await pilot.press("h", "enter")
+        await settle(app, pilot)
+        assert len(asked) == 1
+        await pilot.resize_terminal(20, 5)
+        await pilot.pause()
+        assert "samt watch" in shown(app, "#header")
+        await pilot.press("escape")
+        await pilot.press("q")
+        await pilot.pause()
+    assert tree(planted) == before
+
+
+@pytest.mark.anyio
+async def test_no_event_and_no_key_reaches_the_chat_model(planted: Path):
+    app, _, _ = make_app(planted, ask=never)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        app._changed()
+        await settle(app, pilot, 0.1)
+        await pilot.press("r")
+        await settle(app, pilot)
+    # `never` would have landed in crashes had any event or key asked the chat.
+    assert app.session.crashes == []
 
 
 # --- the command --------------------------------------------------------------------

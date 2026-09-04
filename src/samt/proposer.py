@@ -50,9 +50,11 @@ proposal with no usable claim is an error — one bad claim must not cost the
 user the whole report, and a wholly bad proposal must not pass as empty.
 
 The provider-specific code is `make_client`, `chat_completion_body` and
-`_send`; a second provider is a replacement for those (the ideas list). The
-neutral request from `build_request` and the gate in `parse_proposal` do not
-know what is on the wire.
+`complete` (`_send` is the proposing call through them); a second provider is
+a replacement for those (the ideas list). The neutral request from
+`build_request` and the gate in `parse_proposal` do not know what is on the
+wire. `chat.py` speaks to the provider only through `complete`, so this stays
+the one module that imports the SDK.
 """
 
 import json
@@ -256,7 +258,7 @@ def propose(
 def tool_schema() -> dict[str, Any]:
     """The tool's parameter schema: generated from the models, reduced to what
     strict mode accepts."""
-    return _strict(Proposal.model_json_schema())
+    return strict_schema(Proposal.model_json_schema())
 
 
 def build_request(
@@ -318,10 +320,13 @@ _UNSUPPORTED = frozenset(
 )
 
 
-def _strict(schema: dict[str, Any]) -> dict[str, Any]:
+def strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """Reduce a Pydantic JSON schema to the subset strict function calling
     accepts: `oneOf` becomes `anyOf`, `minItems` survives only at 0 or 1, every
-    object forbids extra keys, and the keywords in `_UNSUPPORTED` go."""
+    object forbids extra keys, and the keywords in `_UNSUPPORTED` go.
+
+    Public because `chat.py` generates its `check_claim` tool schema the same
+    way; the rule set is this module's, stated once."""
     out: dict[str, Any] = {}
     for key, value in schema.items():
         if key in _UNSUPPORTED or (key == "minItems" and value > 1):
@@ -329,11 +334,11 @@ def _strict(schema: dict[str, Any]) -> dict[str, Any]:
         if key == "oneOf":
             key = "anyOf"
         if key in ("$defs", "properties"):
-            value = {name: _strict(sub) for name, sub in value.items()}
+            value = {name: strict_schema(sub) for name, sub in value.items()}
         elif key in ("anyOf", "allOf"):
-            value = [_strict(sub) for sub in value]
+            value = [strict_schema(sub) for sub in value]
         elif key == "items":
-            value = _strict(value)
+            value = strict_schema(value)
         out[key] = value
     if out.get("type") == "object":
         out["additionalProperties"] = False
@@ -386,27 +391,40 @@ def make_client() -> openai.OpenAI:
     return openai.OpenAI(base_url=OPENROUTER_URL, api_key=key)
 
 
-def _send(request: dict[str, Any], client: openai.OpenAI | None) -> Any:
-    """Make the one API call and hand back the function arguments as data.
+def complete(body: dict[str, Any], client: openai.OpenAI | None = None) -> ChatCompletion:
+    """One chat-completions body to the provider, the completion back.
 
-    The single function in Samt that talks to a model provider. Everything the
-    SDK raises becomes a `ProposerError` with a message for the user — and is
-    not chained, because the SDK's exceptions hold the request, `Authorization`
-    header included.
+    The single function in Samt that talks to a model provider — the proposer's
+    one call and every chat turn's calls go through here. Everything the SDK
+    raises becomes a `ProposerError` with a message for the user — and is not
+    chained, because the SDK's exceptions hold the request, `Authorization`
+    header included. OpenRouter can also report a failure inside a 200: the
+    response-level `error` and an empty `choices` are refused here; what a
+    caller reads out of a choice is its own business.
     """
     if client is None:
         client = make_client()
     try:
-        completion = client.chat.completions.create(**chat_completion_body(request))
+        completion = client.chat.completions.create(**body)
     except openai.AuthenticationError:
         raise ProposerError(f"OpenRouter rejected the credentials. Check {KEY_ENV}.") from None
     except openai.RateLimitError:
         raise ProposerError("OpenRouter rate limit reached. Wait, then retry.") from None
     except openai.APIStatusError as exc:
-        raise ProposerError(_status_message(exc.status_code, exc.message, request["model"])) from None
+        raise ProposerError(_status_message(exc.status_code, exc.message, body["model"])) from None
     except openai.APIConnectionError:
         raise ProposerError("Could not reach OpenRouter. Check the network connection.") from None
-    return _tool_input(completion)
+    error = embedded_error(completion)
+    if error:
+        raise ProposerError(f"OpenRouter reported an error: {error}")
+    if not completion.choices:
+        raise ProposerError("OpenRouter returned no choices.")
+    return completion
+
+
+def _send(request: dict[str, Any], client: openai.OpenAI | None) -> Any:
+    """Make the one proposing call and hand back the function arguments as data."""
+    return _tool_input(complete(chat_completion_body(request), client))
 
 
 def _status_message(status: int, message: str, model: str) -> str:
@@ -429,16 +447,12 @@ def _status_message(status: int, message: str, model: str) -> str:
 def _tool_input(completion: ChatCompletion) -> Any:
     """The `propose_claims` call out of the response, or the reason there is none.
 
-    OpenRouter can report a provider failure inside a 200 — on the response
-    or on a choice — so both are checked before anything is read.
+    `complete` already refused a response-level error and an empty `choices`;
+    a provider can still fail on the choice itself, so that is checked before
+    anything is read.
     """
-    error = _embedded_error(completion)
-    if error:
-        raise ProposerError(f"OpenRouter reported an error: {error}")
-    if not completion.choices:
-        raise ProposerError("OpenRouter returned no choices.")
     choice = completion.choices[0]
-    error = _embedded_error(choice)
+    error = embedded_error(choice)
     if error:
         raise ProposerError(f"The provider failed mid-request: {error}")
     if choice.finish_reason == "length":
@@ -463,8 +477,10 @@ def _tool_input(completion: ChatCompletion) -> Any:
     raise ProposerError(f"The model answered in prose instead of calling {TOOL_NAME}{hint}")
 
 
-def _embedded_error(part: Any) -> str | None:
-    """An `error` object OpenRouter attached to a 200 response or a choice."""
+def embedded_error(part: Any) -> str | None:
+    """An `error` object OpenRouter attached to a 200 response or a choice.
+
+    Public because `chat.py` checks its choices the same way."""
     extra = getattr(part, "model_extra", None) or {}
     error = extra.get("error")
     if not error:

@@ -21,6 +21,12 @@ Three tiers, each with its price stated:
 - **run** — one model call. Only on `r`, or once at launch with `--run`.
   Nothing else calls the model: not a save, not a commit, not a timer. The
   header counts the runs so the cost is visible.
+- **chat** — at least one model call, at most `chat.MAX_CALLS`, and only on
+  Enter in the field `/` focuses. A model narrates the verdicts already on
+  screen over `chat.py`'s five tools (the MCP server's, served from the
+  session's own data); it issues none, and it cannot start a run. The price
+  is in the field's placeholder before it is paid, the status line while it
+  is being paid, and the header's count after.
 - The check is skipped when nothing observable changed (same inputs, same
   snapshot), so a re-check whose tests wrote an artifact converges instead of
   cycling, and it is refused when the goal file changed (claims point at
@@ -58,7 +64,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.timer import Timer
-from textual.widgets import Static
+from textual.widgets import Input, Static
 from textual.worker import Worker, WorkerState
 from watchdog.events import (
     FileCreatedEvent,
@@ -70,6 +76,8 @@ from watchdog.events import (
 )
 from watchdog.observers import Observer
 
+from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
+from samt.chat import ask as chat_ask
 from samt.cli import GoalChanged, Run, full_run, recheck
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
@@ -88,6 +96,9 @@ class Tier(Enum):
 
     RUN = "run"
     """One model call."""
+
+    CHAT = "chat"
+    """One question answered: at least one model call, at most `chat.MAX_CALLS`."""
 
 
 # --- the session: plain state, plain transitions --------------------------------
@@ -159,12 +170,42 @@ class Session:
     crashes: list[str] = field(default_factory=list)
     """Tracebacks of bugs, printed to stderr once the screen is released."""
 
+    transcript: tuple[tuple[str, str], ...] = ()
+    """The chat as shown: ("you" | "samt" | "error" | "info", text) per line."""
+
+    chat_calls: int = 0
+    """Model calls the chat has spent this session; the header counts them."""
+
+    chat_pending: str | None = None
+    """The question being answered, or queued until the busy tier finishes."""
+
+    chat_call_now: int = 0
+    """Which model call of the turn is in flight; 0 outside a turn."""
+
     @property
     def report(self):
         return None if self.run is None else self.run.report
 
     def view(self) -> View:
         return View(run=self.run, inputs=self.inputs, snapshot=self.snapshot)
+
+    def chat_view(self, timeout: float) -> ChatView:
+        """What one chat turn may read, frozen so the thread never touches the
+        live session. `run_tests` is the launch flag, captured here as it was
+        for the pipeline — nothing typed in the chat can change it."""
+        return ChatView(
+            root=self.root,
+            run_tests=self.run_tests,
+            timeout=timeout,
+            run=self.run,
+            run_at=self.run_at,
+            rechecked_at=self.rechecked_at,
+            inputs=self.inputs,
+            snapshot=self.snapshot,
+            goal_changed=self.goal_changed,
+            behind=self.behind,
+            problem=self.problem,
+        )
 
     def on_change(self, at: datetime | None = None) -> Tier | None:
         """A relevant file changed."""
@@ -187,6 +228,19 @@ class Session:
             return None
         return Tier.RUN
 
+    def on_ask(self, question: str) -> Tier | None:
+        """Enter in the chat field: one question queued at most, answered when
+        nothing else is running — against the verdicts as they are then."""
+        question = question.strip()
+        if not question:
+            return None
+        if self.chat_pending is not None:
+            self.transcript += (("info", "one question at a time; wait for the answer"),)
+            return None
+        self.transcript += (("you", question),)
+        self.chat_pending = question
+        return None if self.busy is not None else Tier.CHAT
+
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
 
@@ -204,6 +258,7 @@ class Session:
         if checked.run is not None:
             self.run = checked.run
             self.rechecked_at = checked.at
+            self._report_updated(checked.at)
 
     def on_run_done(self, run: Run, at: datetime | None = None) -> None:
         self.runs += 1
@@ -215,10 +270,36 @@ class Session:
         self.problem = None
         self.note = None
         self.notes = ()
+        self._report_updated(self.run_at)
+
+    def _report_updated(self, at: datetime | None) -> None:
+        """A dim line in the transcript: the answers above it were made
+        against an older report. Never two in a row, never in an empty chat."""
+        if not self.transcript:
+            return
+        kind, text = self.transcript[-1]
+        if kind == "info" and text.startswith("-- report updated"):
+            return
+        self.transcript += (("info", f"-- report updated {_clock(at)} --"),)
+
+    def on_chat_done(self, turn: Turn) -> None:
+        """The turn is over either way; what it spent is counted either way."""
+        self.chat_pending = None
+        self.chat_calls += turn.calls
+        self.chat_call_now = 0
+        if turn.error is None:
+            self.transcript += (("samt", turn.answer or ""),)
+        else:
+            self.transcript += (("error", turn.error),)
 
     def on_error(self, tier: Tier, error: BaseException) -> None:
         """An outcome is a note and the last report stays; a bug is kept for
         stderr and the window keeps working — nothing ends the session but q."""
+        if tier is Tier.CHAT:
+            # `ask` returns its failures as a `Turn`, so this is a bug — and a
+            # pending question must not re-fire it forever from `after`.
+            self.chat_pending = None
+            self.chat_call_now = 0
         if isinstance(error, (LoaderError, SnapshotError, ProposerError, GoalChanged)):
             self.note = f"{tier.value}: {error}"
         else:
@@ -227,7 +308,8 @@ class Session:
 
     def after(self, tier: Tier) -> Tier | None:
         """What follows a finished tier: the launch run, a check the busy
-        period held back, or nothing."""
+        period held back, a queued question, or nothing. The question comes
+        last on purpose — it is answered against the freshest verdicts."""
         self.busy = None
         if self.run_pending:
             self.run_pending = False
@@ -235,6 +317,8 @@ class Session:
         if self.dirty:
             self.dirty = False
             return Tier.CHECK
+        if self.chat_pending is not None:
+            return Tier.CHAT
         return None
 
 
@@ -465,10 +549,13 @@ def header(session: Session) -> list[str]:
     root = session.root.resolve().name or str(session.root)
     state = "BEHIND THE DISK (samt sync --write)" if session.behind else "in step with the disk"
     lines = [f"samt watch  {root}   {PROJECT_STATE} {state}"]
+    chat = ""
+    if session.chat_calls:
+        chat = f"   {session.chat_calls} chat model call{'' if session.chat_calls == 1 else 's'}"
     if session.run is None:
         lines.append(
             f"no full run yet this session -- r runs one (one model call)   "
-            f"checked {_clock(session.checked_at)}"
+            f"checked {_clock(session.checked_at)}" + chat
         )
         if session.pointer is not None:
             point = session.pointer
@@ -482,7 +569,9 @@ def header(session: Session) -> list[str]:
         if session.rechecked_at is not None:
             when += f" -- verifier looked again {_clock(session.rechecked_at)}"
         plural = "" if session.runs == 1 else "s"
-        lines.append(f"{session.runs} full run{plural} this session (one model call each)   {when}")
+        lines.append(
+            f"{session.runs} full run{plural} this session (one model call each)   {when}" + chat
+        )
     if session.goal_changed:
         lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")
     for note in session.notes:
@@ -526,6 +615,10 @@ def status(session: Session) -> list[str]:
         parts.append("running (model call)...")
     elif session.busy is Tier.CHECK:
         parts.append("checking...")
+    elif session.busy is Tier.CHAT:
+        parts.append(f"answering (model call {session.chat_call_now or 1})...")
+    if session.chat_pending is not None and session.busy is not Tier.CHAT:
+        parts.append("question queued")
     parts.append("watching" if session.watching is None else session.watching)
     if session.changed_at is not None:
         plural = "" if session.changes == 1 else "s"
@@ -540,7 +633,28 @@ def status(session: Session) -> list[str]:
     return ["  ".join(parts)]
 
 
-HINTS = "r run (one model call)   c check   q quit"
+def transcript_text(session: Session) -> Text:
+    """The chat as styled lines. Assembled from `Text(str)` parts only, so
+    nothing a person or a model typed is ever parsed as markup."""
+    lines: list[Text] = []
+    for kind, text in session.transcript:
+        if kind == "you":
+            line = Text("you> ", style="bold")
+            line.append(Text(text))
+        elif kind == "error":
+            line = Text("error: " + text, style="yellow")
+        elif kind == "info":
+            line = Text(text, style="dim")
+        else:
+            line = Text(text)
+        lines.append(line)
+    return Text("\n").join(lines)
+
+
+HINTS = "r run (one model call)   c check   / ask   q quit"
+
+ASK_PLACEHOLDER = f"ask about the project -- 1 model call, up to {MAX_CALLS} with lookups"
+"""The price, stated where it is read before it is paid."""
 
 
 # --- the app ------------------------------------------------------------------------
@@ -556,11 +670,16 @@ class WatchApp(App[None]):
     #banner.-shown { display: block; }
     #body { height: 1fr; min-height: 1; padding: 0 1; }
     #bottom { dock: bottom; height: auto; padding: 0 1; background: $panel; }
+    #chat { display: none; height: auto; max-height: 40vh; }
+    #chat.-shown { display: block; }
+    #ask { border: none; height: 1; padding: 0 1; background: $panel; }
     Screen.-narrow #hints { display: none; }
     """
     BINDINGS = [
         Binding("r", "run", "Run (one model call)"),
         Binding("c", "check", "Check"),
+        Binding("slash", "ask", "Ask"),
+        Binding("escape", "unfocus_ask", "Back", show=False),
         Binding("q", "quit", "Quit"),
     ]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (60, "-wide")]
@@ -576,6 +695,7 @@ class WatchApp(App[None]):
         debounce: float = DEBOUNCE,
         full_run: Callable[..., Run] = full_run,
         recheck: Callable[..., Run] = recheck,
+        ask: Callable[..., Turn] = chat_ask,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
     ) -> None:
         super().__init__()
@@ -589,6 +709,7 @@ class WatchApp(App[None]):
         self._debounce_delay = debounce
         self._full_run = full_run
         self._recheck = recheck
+        self._ask = ask
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
 
@@ -599,9 +720,12 @@ class WatchApp(App[None]):
         yield Static(id="banner")
         with VerticalScroll(id="body"):
             yield Static(id="lines")
-        # The bottom dock: status now, and the place a chat field mounts next.
+        # The bottom dock: the chat above the status, the field beneath both.
         with Vertical(id="bottom"):
+            with VerticalScroll(id="chat"):
+                yield Static(id="transcript")
             yield Static(id="status")
+            yield Input(id="ask", placeholder=ASK_PLACEHOLDER)
             yield Static(HINTS, id="hints", markup=False)
 
     def on_mount(self) -> None:
@@ -624,6 +748,18 @@ class WatchApp(App[None]):
         except RuntimeError:
             pass
 
+    def _chat_progress_from_thread(self, n: int) -> None:
+        """The turn's thread → the app's loop: model call `n` is being made,
+        so the status line can price the turn while it happens."""
+        try:
+            self.call_from_thread(self._chat_progress, n)
+        except RuntimeError:
+            pass
+
+    def _chat_progress(self, n: int) -> None:
+        self.session.chat_call_now = n
+        self._render()
+
     def _changed(self) -> None:
         if self._debounce is not None:
             self._debounce.stop()
@@ -640,6 +776,19 @@ class WatchApp(App[None]):
 
     def action_check(self) -> None:
         self._start(self.session.on_check_requested())
+        self._render()
+
+    def action_ask(self) -> None:
+        self.query_one("#ask", Input).focus()
+
+    def action_unfocus_ask(self) -> None:
+        self.query_one("#body").focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id != "ask":
+            return
+        event.input.clear()
+        self._start(self.session.on_ask(event.value))
         self._render()
 
     def action_quit(self) -> None:
@@ -661,6 +810,14 @@ class WatchApp(App[None]):
                 run_tests=self.session.run_tests,
                 timeout=self._timeout,
                 recheck=self._recheck,
+            )
+        elif tier is Tier.CHAT:
+            work = partial(
+                self._ask,
+                self.session.chat_pending or "",
+                exchanges(self.session.transcript),
+                self.session.chat_view(self._timeout),
+                progress=self._chat_progress_from_thread,
             )
         else:
             # `Run.warnings` keeps what `warn` is told; the screen reads it there.
@@ -685,6 +842,8 @@ class WatchApp(App[None]):
         if event.state is WorkerState.SUCCESS:
             if tier is Tier.CHECK:
                 self.session.on_check_done(event.worker.result)
+            elif tier is Tier.CHAT:
+                self.session.on_chat_done(event.worker.result)
             else:
                 self.session.on_run_done(event.worker.result)
         elif event.state is WorkerState.ERROR:
@@ -704,4 +863,8 @@ class WatchApp(App[None]):
         banner_widget.set_class(bool(shout), "-shown")
         banner_widget.update(painted(shout))
         self.query_one("#lines", Static).update(painted(body(self.session)))
+        chat = self.query_one("#chat", VerticalScroll)
+        chat.set_class(bool(self.session.transcript), "-shown")
+        self.query_one("#transcript", Static).update(transcript_text(self.session))
+        chat.scroll_end(animate=False)
         self.query_one("#status", Static).update(painted(status(self.session)))

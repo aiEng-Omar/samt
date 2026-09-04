@@ -247,6 +247,17 @@ def test_instructions_say_which_mode_the_server_is_in():
     assert "never by a model" in samt.server._instructions(root, False)
 
 
+def test_instructions_pin_attribution_and_altitude():
+    """The same voice rules as the chat field's prompt (`chat.system_prompt`):
+    the MCP client model narrates verdicts too, and is held to the same rule."""
+    for run_tests in (False, True):
+        text = samt.server._instructions(GOLDEN / "midway", run_tests)
+        assert "Attribute, never testify" in text
+        assert "the report has 8.1 as met" in text
+        assert "you ran nothing and checked nothing" in text
+        assert "question's altitude" in text
+
+
 # --- report: the --json document, narrated -------------------------------------------
 
 
