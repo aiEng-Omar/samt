@@ -196,6 +196,22 @@ class Claim(BaseModel):
 # frozen for the same reason the claim models are: the goal must not drift between
 # being read and being reported against.
 
+PLACEHOLDER = "TODO"
+"""The word that marks a criterion as not written yet: `samt init`'s scaffold
+line, or a human's own note to self."""
+
+_PLACEHOLDER = re.compile(rf"{PLACEHOLDER}\b")
+
+
+def placeholder(criterion: str) -> bool:
+    """True when the criterion is a line still to be written — it starts with
+    `TODO`. A placeholder admits no claim (the proposer's gate rejects them) and
+    is never met (the report ignores results on it): a criterion nobody has
+    written cannot be satisfied by facts the model finds, however true they
+    are. Without this rule the first run after `samt init` reads "goal
+    reached" on a stub goal — the false success Samt exists to expose."""
+    return _PLACEHOLDER.match(criterion.lstrip()) is not None
+
 
 class Phase(BaseModel):
     """One phase of FINAL_RESULT.md: a title plus its acceptance criteria.

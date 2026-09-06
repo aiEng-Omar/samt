@@ -1,6 +1,15 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 9 -- samt init -- built (2026-09-05, `src/samt/init.py`): `samt init
+[ROOT] [--write]` scaffolds whichever input file is missing. The state half
+is `samt sync --write` on a missing file (Done empty, derived block current
+via `sync.plan(pending=)`); the goal half is one TODO phase plus the test
+command a root manifest names. A criterion starting with TODO is a
+placeholder in code (`models.placeholder`): the proposer rejects claims on it
+and the report never marks it met. No model, no key, never overwrites.
+Smoked on scratch projects, including one live `samt .` run with and without
+--run-tests. Before that:
 Phase 8 -- samt watch -- the display half built (2026-08-31), the chat field
 built (2026-09-03, `src/samt/chat.py`; not yet smoked in a real terminal):
 `/` focuses an Input in `#bottom`, Enter is one `Tier.CHAT` worker behind
@@ -522,6 +531,46 @@ cannot be contradicted by a failing command.
   counterpart. `tests/test_server.py` --
   `test_instructions_pin_attribution_and_altitude` pins the phrases in both
   launch modes.
+- `src/samt/init.py` -- new (2026-09-05): `plan`/`write` for `samt init`
+  (goal file first, then the state half through `sync.plan`/`sync.write`;
+  a file that exists is a skip, one that appears mid-write is an
+  `InitError`), `detect_runner` (closed table `COMMANDS`: cargo/go/npm-
+  family/pytest, `uv run` under uv.lock, npm's stub script is no signal),
+  `goal_text` (header comment the loader drops, one TODO phase, the runner
+  bullet). Imports no LLM SDK and not the proposer.
+- `src/samt/sync.py` -- `plan` gained a keyword `pending` (files the caller
+  is about to create, listed in the block as already on disk); the created
+  state file's self-listing is now the `PROJECT_STATE` case of that rule.
+- `src/samt/models.py` -- `PLACEHOLDER` and `placeholder(criterion)`: a
+  criterion starting with TODO is unwritten. `src/samt/proposer.py` --
+  `_placeholder_target` in `parse_proposal`'s gate rejects claims against
+  one; `checkable(inputs)` is False when every criterion is one, and then
+  `propose` returns an empty `Proposed` with no request built and no key
+  read (`Proposed.claims` may now be empty for that one case);
+  `_goal_text` labels a placeholder line for the model. `src/samt/report.py`
+  -- `build` never marks a placeholder met. `src/samt/cli.py` -- `full_run`
+  notes `NOTHING_TO_PROPOSE` on stderr for such a goal. (Regression from
+  the first live run: the model attached true disk facts to the TODO line
+  and the stub goal read "reached"; the second run rejected every claim and
+  exited 2 with no report.)
+- `src/samt/cli.py` -- `init_app`/`init` (`--write` only; exit 0/1/2 as
+  `samt sync`), dispatched by name in `main`; docstring paragraph.
+- `tests/test_init.py` -- new: bare init prints and writes nothing; `--write`
+  creates exactly the missing files and they load with Done empty; the state
+  half equals sync's; the block is current and lists the goal file; existing
+  files keep every byte (goal with BOM+CRLF, state with garbage or mispaired
+  fences); race guard; help declares `--write` alone; runner detection
+  parametrized over the table, the npm stub and sub-root manifests; every
+  `COMMANDS` argv is valid `TestPassesEvidence`; the runner bullet is
+  command-shaped and grounded, the TODO bullet neither; `placeholder`
+  parametrized; the proposer rejects TODO claims; a smuggled VERIFIED result
+  on the TODO line is not met; first run without a model contradicts nothing
+  and points at 1.1; dispatch (`samt init`, a folder named `init`); import
+  boundary.
+- `README.md` -- `samt init` in "Install and run". `CLAUDE.md` -- `init.py`
+  in the tree, "The init boundary", Phase 9 in "Done beyond Core", the
+  hooks sentence about which files Samt writes. `FINAL_RESULT.md` -- Phase 9.
+  the ideas list -- `--propose`, a TODO stderr note, more runner signals.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -617,20 +666,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-03 -->
+<!-- samt:derived begin 2026-09-05 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 111 files in 32 directories; 598 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 51 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 113 files in 32 directories; 629 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 53 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 15 files; 1 subdirectory: samt (217 top-level symbols)
-- `src/samt/` — 15 files (217 top-level symbols)
-- `tests/` — 82 files, 598 test functions; 2 subdirectories: fixtures, golden; 14 files here (720 top-level symbols)
+- `src/` — 16 files; 1 subdirectory: samt (231 top-level symbols)
+- `src/samt/` — 16 files (231 top-level symbols)
+- `tests/` — 83 files, 629 test functions; 2 subdirectories: fixtures, golden; 15 files here (756 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (34 top-level symbols)
 <!-- samt:derived end -->

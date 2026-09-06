@@ -16,12 +16,19 @@ are and where you are heading.
 ## Install and run
 
 ```sh
+uvx samt init         # no goal file yet? see what Samt would scaffold
+uvx samt init --write # create the two files below (existing ones are never touched)
 uvx samt              # in the project you want a report on
 uvx samt ../other     # or point it somewhere
 uvx samt --json       # the same report as data
 ```
 
-Samt reads two files from the project root.
+Samt reads two files from the project root. `samt init --write` creates whichever
+is missing: a goal file with one phase marked `TODO` for you to replace (plus the
+project's test command as a criterion when a manifest names one), and a state
+file with its five sections empty and the derived block beneath them. No model is
+called. Done stays yours — Samt never writes a Done line, because a Done line is
+the claim it checks.
 
 **`FINAL_RESULT.md`** — the goal, as phases with observable acceptance criteria:
 

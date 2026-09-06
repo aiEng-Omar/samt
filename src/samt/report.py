@@ -52,6 +52,7 @@ from samt.models import (
     PhaseReport,
     Report,
     Verdict,
+    placeholder,
 )
 
 
@@ -74,8 +75,11 @@ def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False)
             here = placed.get((p, c), [])
             commands = command_shaped(text)
             verifiable = run_enabled or not commands
+            # A TODO line is not a criterion yet: the proposer rejects claims
+            # against it, and should one arrive anyway it still cannot be met.
             met = (
-                verifiable
+                not placeholder(text)
+                and verifiable
                 and bool(here)
                 and all(r.verdict is Verdict.VERIFIED for r in here)
                 and (not commands or any(_ran_a_command(r) for r in here))

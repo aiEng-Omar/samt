@@ -41,3 +41,10 @@
   computes no verdict (every content line is report.py's), a file change never calls the
   model, `r` calls it once, the verifier's second look after a change is the real verifier's,
   nothing is written to disk, and `samt .` loads neither Textual nor watchdog.
+
+## Phase 9 — samt init: both input files scaffolded for an existing project, never a Done line
+- `uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py` passes: bare
+  `samt init` writes nothing, `--write` creates exactly the missing files and leaves an
+  existing one byte for byte, the created state file has an empty Done and a derived block
+  already current, every criterion init writes passes the evidence schemas, and importing
+  init pulls in no LLM SDK.

@@ -32,6 +32,14 @@ derives the second block, a phase pointer with a date and never a verdict.
 stderr when the file's copy is behind (the report block advertises its own
 age with its date instead).
 
+`samt init [ROOT] [--write]` scaffolds the two input files for a project that
+has neither (see `init.py`). Dispatched by name like `mcp`. The state half is
+`samt sync --write` on a missing file — five empty sections and the derived
+block, planned and written by `sync.py`, Done empty — and the goal half is one
+phase marked TODO plus, when a root manifest names one, the project's test
+command as a criterion. No model, no key. A file that exists is left byte for
+byte; without `--write` the files are printed and nothing is written.
+
 `samt hooks [ROOT] [--install|--uninstall] [--verify]` writes the only other
 files Samt ever touches — a git pre-commit script and a Claude Code Stop
 entry in `.claude/settings.local.json` — and only when one of those flags is
@@ -79,9 +87,12 @@ from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
-from samt.loader import LoaderError, load
+from samt.init import InitError
+from samt.init import plan as plan_init
+from samt.init import write as write_init
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Report
-from samt.proposer import Proposed, ProposerError, propose
+from samt.proposer import NOTHING_TO_PROPOSE, Proposed, ProposerError, checkable, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.sync import STALE, SyncError, stale
@@ -232,6 +243,11 @@ def full_run(
     if stale(root):
         note(STALE)
     snapshot_text = render(take(root))
+    if not checkable(inputs):
+        # The goal `samt init` leaves behind: `propose` answers it with no
+        # model call, and the report says so rather than looking like a run
+        # that found nothing.
+        note(NOTHING_TO_PROPOSE)
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
         note(line)
@@ -567,6 +583,88 @@ def _sync_would_change(root: Path) -> bool:
         return False
 
 
+# --- samt init ----------------------------------------------------------------
+
+init_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@init_app.command()
+def init(
+    root: RootArgument = Path("."),
+    write: Annotated[
+        bool,
+        typer.Option(
+            "--write",
+            help=(
+                "Create the missing file(s) in ROOT. Without this flag nothing "
+                "is written: each file is printed as it would be created and "
+                "the exit code says whether there is anything to create."
+            ),
+        ),
+    ] = False,
+) -> None:
+    """Scaffold FINAL_RESULT.md and PROJECT_STATE.md for a project that has neither.
+
+    PROJECT_STATE.md is created exactly as `samt sync --write` creates it: the
+    five sections empty and the derived block of observations (files,
+    directories, counts) beneath them. Done stays empty -- Samt never writes a
+    Done line, because a Done line is the claim the verifier judges, and only
+    yours can be checked.
+
+    FINAL_RESULT.md is one phase marked TODO for you to replace: Samt does not
+    guess what you are building. When a manifest in ROOT names a test runner
+    (pyproject.toml, package.json, Cargo.toml, go.mod), the project's test
+    command is added as one criterion you can keep or delete.
+
+    A file that already exists is left byte for byte; there is no --force. No
+    model is called and no key is needed.
+
+    Exit codes: 0 nothing to create (or it was just created). 1 something
+    would be created and --write was not given. 2 nothing could be planned.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    try:
+        planned = plan_init(root)
+    except (SnapshotError, SyncError, InitError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+
+    if not planned.changed:
+        print(f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK)
+    for line in planned.skips:
+        print(f"samt: {line}", file=sys.stderr)
+    missing = [name for name, half in ((FINAL_RESULT, planned.goal), (PROJECT_STATE, planned.state)) if half is not None]
+    if not write:
+        print(planned.diff)
+        print(f"samt: nothing written; pass --write to create {' and '.join(missing)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_WOULD_CHANGE)
+
+    try:
+        created = write_init(planned)
+    except (SyncError, InitError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    if FINAL_RESULT in created:
+        print(f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace", file=sys.stderr)
+    if PROJECT_STATE in created:
+        print(f"samt: {PROJECT_STATE} created: five sections empty, derived block current", file=sys.stderr)
+        print(
+            "samt: Done is empty on purpose -- Samt never writes a Done line; only yours can be checked",
+            file=sys.stderr,
+        )
+    step = f"edit {FINAL_RESULT}, then run `samt .`" if FINAL_RESULT in created else "run `samt .`"
+    if planned.runner is not None:
+        step += f" (--run-tests to check `{planned.runner.command}`)"
+    print(f"samt: next: {step}", file=sys.stderr)
+    raise typer.Exit(code=EXIT_OK)
+
+
 # --- samt watch ---------------------------------------------------------------
 
 watch_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -644,6 +742,8 @@ def main() -> None:
         sync_app(sys.argv[2:], prog_name="samt sync")
     elif sys.argv[1:2] == ["hooks"]:
         hooks_app(sys.argv[2:], prog_name="samt hooks")
+    elif sys.argv[1:2] == ["init"]:
+        init_app(sys.argv[2:], prog_name="samt init")
     elif sys.argv[1:2] == ["watch"]:
         watch_app(sys.argv[2:], prog_name="samt watch")
     else:

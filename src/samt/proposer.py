@@ -66,7 +66,15 @@ import openai
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt.models import Claim, ContainsEvidence, Evidence, Inputs, TestPassesEvidence, Verdict
+from samt.models import (
+    Claim,
+    ContainsEvidence,
+    Evidence,
+    Inputs,
+    TestPassesEvidence,
+    Verdict,
+    placeholder,
+)
 from samt.snapshot import symbols_by_path
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
@@ -138,14 +146,17 @@ class Pruned(BaseModel):
 class Proposed(BaseModel):
     """What `propose` returns: the claims that passed the gate, and the rest.
 
-    `claims` is never empty — when nothing survives, `parse_proposal` raises
-    instead, because a run with no claims has nothing to report. `pruned`
-    lists evidence removed from claims that otherwise survived.
+    When a model was asked, `claims` is never empty — if nothing survives,
+    `parse_proposal` raises instead, because a run with no claims has nothing
+    to report. The one empty `Proposed` is the goal with nothing to claim
+    against (`checkable` is False: every criterion is a TODO placeholder), and
+    then no model was asked. `pruned` lists evidence removed from claims that
+    otherwise survived.
     """
 
     model_config = _STRICT
 
-    claims: list[Claim] = Field(min_length=1)
+    claims: list[Claim]
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
 
@@ -243,13 +254,30 @@ def propose(
     `--run-tests`: only then is the model told about `test_passes`, and only
     then does one survive the gate. Returns the claims that passed the gate
     alongside the ones dropped; raises `ProposerError` for anything short of
-    at least one usable claim.
+    at least one usable claim. A goal with nothing to claim against — every
+    criterion a TODO placeholder, as `samt init` leaves it — is answered
+    without a model: an empty proposal, no request built, no key read.
     """
+    if not checkable(inputs):
+        return Proposed(claims=[])
     request = build_request(
         snapshot_text, inputs, model or os.environ.get(MODEL_ENV) or MODEL, run_tests=run_tests
     )
     payload = _send(request, client)
     return parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
+
+
+NOTHING_TO_PROPOSE = (
+    "nothing to propose: every criterion in FINAL_RESULT.md is a TODO placeholder, "
+    "so no model was called"
+)
+
+
+def checkable(inputs: Inputs) -> bool:
+    """True when at least one criterion is written — not a TODO placeholder —
+    so a claim could attach to it. False is the state `samt init` leaves a
+    goal in until the human writes it."""
+    return any(not placeholder(criterion) for phase in inputs.phases for criterion in phase.criteria)
 
 
 # --- building the request (pure) ---------------------------------------------
@@ -297,9 +325,12 @@ def _goal_text(inputs: Inputs) -> str:
     lines = ["# goal"]
     for p, phase in enumerate(inputs.phases, start=1):
         lines.append(f"Phase {p}: {phase.title}")
-        lines.extend(
-            f"  {p}.{c} {criterion}" for c, criterion in enumerate(phase.criteria, start=1)
-        )
+        for c, criterion in enumerate(phase.criteria, start=1):
+            line = f"  {p}.{c} {criterion}"
+            if placeholder(criterion):
+                # Said, and also enforced: the gate rejects a claim against it.
+                line += "  (a placeholder, not written yet: propose nothing for it)"
+            lines.append(line)
     return "\n".join(lines)
 
 
@@ -533,8 +564,12 @@ def parse_proposal(
         except ValidationError as exc:
             rejected.append(_rejection(index, item, f"does not fit the claim schema: {_problems(exc)}"))
             continue
-        # Range before leak: the leak rule needs the criterion's text.
-        reason = _outside_the_goal(claim, inputs) or _verdict_leak(claim, inputs)
+        # Range before the rest: the other rules need the criterion's text.
+        reason = (
+            _outside_the_goal(claim, inputs)
+            or _placeholder_target(claim, inputs)
+            or _verdict_leak(claim, inputs)
+        )
         if reason:
             rejected.append(_rejection(index, item, reason))
             continue
@@ -682,6 +717,19 @@ def _outside_the_goal(claim: Claim, inputs: Inputs) -> str | None:
             f"but that phase has {len(criteria)} criteria"
         )
     return None
+
+
+def _placeholder_target(claim: Claim, inputs: Inputs) -> str | None:
+    """A criterion that starts with TODO has not been written; no fact about
+    the disk can be evidence for it. `samt init` writes such a line so the
+    goal file parses; a claim against it would make a stub read as met."""
+    criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
+    if not placeholder(criterion):
+        return None
+    return (
+        f"names criterion {claim.phase}.{claim.criterion}, which is a TODO placeholder: "
+        "write the criterion first"
+    )
 
 
 def _verdict_leak(claim: Claim, inputs: Inputs) -> str | None:

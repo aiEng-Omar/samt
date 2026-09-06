@@ -124,14 +124,24 @@ class Plan:
     """A unified diff of the change, empty when there is none."""
 
 
-def plan(root: Path = Path("."), today: date | None = None, report: Report | None = None) -> Plan:
+def plan(
+    root: Path = Path("."),
+    today: date | None = None,
+    report: Report | None = None,
+    *,
+    pending: tuple[str, ...] = (),
+) -> Plan:
     """Derive the blocks for `root` and splice them into its PROJECT_STATE.md in memory.
 
     With `report` (built by `cli.py` under `samt sync --report`), the report
     block is derived too; without it, an existing report block is kept
-    verbatim where it stands — its own date says how old it is. Raises
-    `SnapshotError` for a root that cannot be walked and `SyncError` for a
-    state file that cannot be read or whose fences do not pair.
+    verbatim where it stands — its own date says how old it is. `pending`
+    names files the caller is about to create in the same step (`samt init`
+    writes FINAL_RESULT.md beside the state file): relative paths, listed in
+    the block as if they were already on disk, for the same reason a created
+    state file lists itself. Raises `SnapshotError` for a root that cannot be
+    walked and `SyncError` for a state file that cannot be read or whose
+    fences do not pair.
     """
     root = Path(root)
     today = today or date.today()
@@ -140,15 +150,18 @@ def plan(root: Path = Path("."), today: date | None = None, report: Report | Non
     path = root / PROJECT_STATE
     before = _read(path)
 
-    if before is None:
-        # The file this plan creates is part of the disk it describes. Derive
-        # as if it were already there — a real walk would list a markdown file
-        # with no symbols and no note, exactly this entry — or the block is
-        # one file behind the moment the write lands, and the first
-        # `samt sync` after `--write` (or the pre-commit hook) says so.
+    # A file this plan (or its caller) creates is part of the disk it
+    # describes. Derive as if it were already there — a real walk would list
+    # a markdown file with no symbols and no note, exactly this entry — or the
+    # block is one file behind the moment the write lands, and the first
+    # `samt sync` after `--write` (or the pre-commit hook) says so.
+    listed = [*pending, *(() if before is not None else (PROJECT_STATE,))]
+    if listed:
         snapshot = snapshot.model_copy(
-            update={"files": [*snapshot.files, FileEntry(path=PROJECT_STATE)]}
+            update={"files": [*snapshot.files, *(FileEntry(path=name) for name in listed)]}
         )
+
+    if before is None:
         bom, newline, lines = b"", "\n", [f"{line}\n" for line in SKELETON]
         derived_span = report_span = None
     else:

@@ -1,0 +1,296 @@
+"""`samt init`: both input files scaffolded for a project that has neither, written only on --write.
+
+Samt's first minute has a trap in it. A user points it at a project that is
+already half built, with no goal file and nothing recorded, and gets either
+"FINAL_RESULT.md not found" or — after writing a vague goal — a report that is
+entirely UNVERIFIED. This module writes the two files so the first real run
+says something true. What it may write is bounded by the same rule that shaped
+`samt sync`: a Done line is the assertion the verifier judges, so init never
+writes one. A generated Done would be code's own observations dressed as a
+human's word, and CONTRADICTED — a Done line the disk disproves — could never
+reach it.
+
+What each half is, and where it comes from:
+
+- **PROJECT_STATE.md is `samt sync --write` on a missing file**, byte for
+  byte: the five headings with every human line blank (`sync.SKELETON`) and
+  the derived block of observations — files, directories, counts — beneath
+  them. It is planned by `sync.plan` and written by `sync.write`, so the one
+  module that writes the state file is still the one module that writes it,
+  and init cannot grow a Done-writing path without going through sync, where
+  Done is never written in any mode. Done is empty, and the CLI says so.
+- **FINAL_RESULT.md refuses to guess intent.** A wrong goal file is worse than
+  an empty one, and the loader needs at least one phase with one bullet, so
+  the file holds one phase whose title and first criterion are marked `TODO`.
+  What keeps that line from ever reading as met is code, not wording: a
+  criterion starting with TODO is a *placeholder* (`models.placeholder`) — the
+  proposer's gate rejects every claim against it and the report never marks it
+  met, so a model that finds true facts about the disk cannot make a stub goal
+  read "reached". (The first live run did exactly that before the rule
+  existed.) The wording still names no path and no command phrase, so the
+  line reads as a note to the human, never as "not run". Example shapes live in
+  an HTML comment above the first heading, which the loader drops.
+- **One criterion is derived, from manifests, never from a model:** the
+  project's own test command, when a root-level manifest names one
+  (`detect_runner`). "The tests pass" states a goal without guessing what is
+  being built. The table is closed; every argv in it constructs a valid
+  `TestPassesEvidence`, and the joined argv appears verbatim in the bullet so
+  the proposer's grounding rule holds. The header comment names the manifest
+  and says to delete the line if it is wrong.
+
+No model, no key, no `.env`: nothing here is derivable by a model that is not
+derivable by code, and CLAUDE.md parks "goal generation from a rough idea"
+under Later. This module imports no LLM SDK and not the proposer.
+
+Existing files are never touched. A file that exists is a *skip* (the other
+half is still created; a note says so); both existing is "nothing to do". There
+is no `--force`: the escape is deleting the file yourself. Both halves are
+planned before either is written, and the goal file is written first so the
+state file's derived block already lists it (`sync.plan(..., pending=...)`).
+Without `--write` nothing is written: the files are printed as diffs from
+nothing and the exit code says whether there is anything to create.
+"""
+
+import difflib
+import json
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from samt import sync
+from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.models import PLACEHOLDER, WRAPPER
+
+TODO = PLACEHOLDER
+"""The marker on every line of the goal file the human must replace — the same
+word `models.placeholder` keys on, so the report knows these lines are unwritten."""
+
+PHASE_TITLE = f"Phase 1 — {TODO}: name the first milestone"
+CRITERION = f"{TODO}: replace this line with one observable fact about the finished phase"
+"""The one bullet every scaffolded phase needs to parse. A placeholder to the
+proposer and the report (it starts with TODO), and by its words a note to the
+human: no path, no command phrase."""
+
+CARGO = ("cargo", "test")
+GO = ("go", "test", "./...")
+NPM = ("npm", "test")
+PNPM = ("pnpm", "test")
+YARN = ("yarn", "test")
+PYTEST = ("pytest",)
+COMMANDS: tuple[tuple[str, ...], ...] = (CARGO, GO, NPM, PNPM, YARN, PYTEST, (*WRAPPER, *PYTEST))
+"""Every argv `detect_runner` can return. Closed: a test constructs
+`TestPassesEvidence` from each, so the table cannot drift from `models.RUNNERS`."""
+
+_PYTEST_MANIFESTS = ("pyproject.toml", "setup.cfg", "tox.ini")
+_NPM_STUB = "no test specified"
+"""What `npm init` puts in `scripts.test`; a project that kept it has no tests."""
+
+
+class InitError(Exception):
+    """A file init would create cannot be written, or appeared since the plan."""
+
+
+@dataclass(frozen=True)
+class Runner:
+    """A test command found on disk and the manifest that named it."""
+
+    argv: tuple[str, ...]
+    source: str
+    """`pyproject.toml names pytest`, `package.json has a scripts.test` — the
+    words the header comment uses to say why the line is there."""
+
+    @property
+    def command(self) -> str:
+        return " ".join(self.argv)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What `samt init` would do, computed without doing it.
+
+    Both halves are planned before either is written. A half whose file exists
+    is None here and a line in `skips`; nothing is ever planned over a file.
+    """
+
+    root: Path
+    goal: bytes | None
+    """FINAL_RESULT.md as it would be created; None when the file exists."""
+
+    state: sync.Plan | None
+    """sync's plan for the missing state file; None when the file exists."""
+
+    skips: tuple[str, ...]
+    """stderr notes for the halves left alone."""
+
+    runner: Runner | None
+    changed: bool
+    diff: str
+    """Each file to create, as a unified diff from nothing."""
+
+
+def plan(root: Path = Path("."), today: date | None = None) -> Plan:
+    """Plan both files for `root` in memory. Raises `SnapshotError` for a root
+    that cannot be walked (the state half needs the derived block)."""
+    root = Path(root)
+    today = today or date.today()
+    skips: list[str] = []
+    diffs: list[str] = []
+
+    goal = runner = None
+    if (root / FINAL_RESULT).exists():
+        skips.append(f"{FINAL_RESULT} exists; left as it is")
+    else:
+        runner = detect_runner(root)
+        text = goal_text(_name(root), runner, today)
+        goal = text.encode("utf-8")
+        diffs.append(
+            "\n".join(
+                difflib.unified_diff(
+                    [],
+                    text.splitlines(),
+                    fromfile="(no file)",
+                    tofile=f"{FINAL_RESULT} (after samt init --write)",
+                    lineterm="",
+                )
+            )
+        )
+
+    state = None
+    if (root / PROJECT_STATE).exists():
+        skips.append(f"{PROJECT_STATE} exists; left as it is (`samt sync --write` adds the derived block)")
+    else:
+        # The goal file is written first, so the block lists it: a created
+        # state file that is one file behind itself would nag on the next run.
+        state = sync.plan(root, today, pending=(FINAL_RESULT,) if goal is not None else ())
+        diffs.append(state.diff)
+
+    return Plan(
+        root=root,
+        goal=goal,
+        state=state,
+        skips=tuple(skips),
+        runner=runner,
+        changed=goal is not None or state is not None,
+        diff="\n".join(diffs),
+    )
+
+
+def write(planned: Plan) -> tuple[str, ...]:
+    """Create what the plan says, goal first; the names created, in order.
+
+    A file that appeared since the plan was made stops the write with nothing
+    of it touched: init never overwrites, not even by a race. Raises
+    `InitError` (goal half) or `SyncError` (state half) when a write fails.
+    """
+    created: list[str] = []
+    if planned.goal is not None:
+        path = planned.root / FINAL_RESULT
+        if path.exists():
+            raise InitError(f"{path} appeared since the plan was made; nothing was written")
+        try:
+            path.write_bytes(planned.goal)
+        except OSError as exc:
+            raise InitError(f"{path} could not be written: {exc}") from None
+        created.append(FINAL_RESULT)
+    if planned.state is not None:
+        if planned.state.path.exists():
+            raise InitError(f"{planned.state.path} appeared since the plan was made; left as it is")
+        sync.write(planned.state)
+        created.append(PROJECT_STATE)
+    return tuple(created)
+
+
+# --- the goal file ----------------------------------------------------------------
+
+
+def goal_text(name: str, runner: Runner | None, today: date) -> str:
+    """FINAL_RESULT.md for a project called `name`: a header comment the loader
+    drops, one TODO phase, and the runner's bullet when there is one."""
+    comment = [
+        f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt .`.",
+        "A phase is a `## ` heading. Each `- ` bullet under it is one acceptance criterion,",
+        "and Samt checks exactly three shapes:",
+        "  a path exists            — `src/todo/store.py` exists",
+        "  a file contains a symbol — `src/todo/store.py` defines `class Store`",
+        "  a test command passes    — `pytest tests/` passes   (runs only under --run-tests)",
+        "Write what must be true when the phase is finished, not what is true today.",
+        f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes one.",
+    ]
+    if runner is not None:
+        comment.append(
+            f"`{runner.command}` below is there because {runner.source}; delete the line if that"
+        )
+        comment.append("is not your test command.")
+    comment[-1] += " -->"
+    criteria = [f"- {CRITERION}"]
+    if runner is not None:
+        criteria.append(f"- `{runner.command}` passes")
+    lines = [f"# FINAL_RESULT — {name}", "", *comment, "", f"## {PHASE_TITLE}", *criteria]
+    return "\n".join(lines) + "\n"
+
+
+def _name(root: Path) -> str:
+    return root.resolve().name or "project"
+
+
+# --- the one derived criterion ------------------------------------------------------
+
+
+def detect_runner(root: Path) -> Runner | None:
+    """The project's test command, from root-level manifests; None when no
+    manifest names one. First match wins, in this order: Cargo, Go, npm-family,
+    pytest. Reads nothing below the root but `tests/` (for `test_*.py`)."""
+    root = Path(root)
+    if (root / "Cargo.toml").is_file():
+        return Runner(CARGO, "Cargo.toml is here")
+    if (root / "go.mod").is_file():
+        return Runner(GO, "go.mod is here")
+    npm = _npm_runner(root)
+    if npm is not None:
+        return npm
+    pytest_source = _pytest_signal(root)
+    if pytest_source is not None:
+        argv = (*WRAPPER, *PYTEST) if (root / "uv.lock").is_file() else PYTEST
+        return Runner(argv, pytest_source)
+    return None
+
+
+def _npm_runner(root: Path) -> Runner | None:
+    manifest = root / "package.json"
+    if not manifest.is_file():
+        return None
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    script = scripts.get("test") if isinstance(scripts, dict) else None
+    if not isinstance(script, str) or not script.strip() or _NPM_STUB in script:
+        return None
+    if (root / "pnpm-lock.yaml").is_file():
+        return Runner(PNPM, "package.json has a scripts.test and pnpm-lock.yaml is here")
+    if (root / "yarn.lock").is_file():
+        return Runner(YARN, "package.json has a scripts.test and yarn.lock is here")
+    return Runner(NPM, "package.json has a scripts.test")
+
+
+def _pytest_signal(root: Path) -> str | None:
+    if (root / "pytest.ini").is_file():
+        return "pytest.ini is here"
+    if (root / "conftest.py").is_file():
+        return "conftest.py is here"
+    for manifest in _PYTEST_MANIFESTS:
+        path = root / manifest
+        if not path.is_file():
+            continue
+        try:
+            if "pytest" in path.read_text(encoding="utf-8-sig"):
+                return f"{manifest} names pytest"
+        except (OSError, UnicodeDecodeError):
+            continue
+    tests = root / "tests"
+    if tests.is_dir() and next(tests.rglob("test_*.py"), None) is not None:
+        return "tests/ holds test_*.py files"
+    if next(root.glob("test_*.py"), None) is not None:
+        return "test_*.py files are here"
+    return None
