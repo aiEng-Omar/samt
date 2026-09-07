@@ -37,11 +37,13 @@
   hook blocks only when the derived block is behind the disk.
 
 ## Phase 8 — samt watch: the report kept current on one screen, every verdict the verifier's
-- `uv run pytest tests/test_watch.py tests/test_cli.py tests/test_loader.py` passes: the window
+- `uv run pytest tests/test_watch.py tests/test_tree.py tests/test_cli.py tests/test_loader.py` passes: the window
   computes no verdict (every content line is report.py's), a file change never calls the
   model, `r` calls it once, the verifier's second look after a change is the real verifier's,
-  nothing but the history entry a full run leaves behind is written to disk, and `samt .`
-  loads neither Textual nor watchdog.
+  nothing but the history entry a full run leaves behind is written to disk, `samt .`
+  loads neither Textual nor watchdog, and the tree screen behind `t` shows on every file
+  exactly the verdicts the report issued on claims naming it — a file no claim named reads
+  `[unexamined]`, a directory reads counts and never a verdict of its own.
 
 ## Phase 9 — samt init: both input files scaffolded for an existing project, never a Done line
 - `uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py` passes: bare

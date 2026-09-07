@@ -86,7 +86,12 @@ placeholder in code (`models.placeholder`): the proposer rejects claims on it
 and the report never marks it met. No model, no key, never overwrites.
 Smoked on scratch projects, including one live `samt .` run with and without
 --run-tests. Before that:
-Phase 8 -- samt watch -- the display half built (2026-08-31), the chat field
+Phase 8 -- samt watch -- the display half built (2026-08-31), the tree screen
+built (2026-09-07, `src/samt/tree.py`: `t` swaps the body for the project's
+files with the report's verdicts placed beside the ones the claims' evidence
+names, `[unexamined]` on a file no claim named, counts on directories, folded
+to the marked paths; headless-smoked on this repo, not yet in a real
+terminal), the chat field
 built (2026-09-03, `src/samt/chat.py`; not yet smoked in a real terminal):
 `/` focuses an Input in `#bottom`, Enter is one `Tier.CHAT` worker behind
 `Session.busy` -- a model narrating over the five tools served from the
@@ -806,6 +811,30 @@ cannot be contradicted by a failing command.
   the wrapped hint, folding vs `--verbose`, the summary line's six shapes,
   the JSON fields, alignment over every line kind. `README.md` -- the Doctor
   example and prose.
+- The tree screen in `samt watch` (Phase 8 follow-on, 2026-09-07) -- new
+  `src/samt/tree.py` (pure; imports `models` only): `Mark`, `Tally`, `File`,
+  `Dir`, `Built`; `marks_by_path` walks the report's results and places each
+  claim's verdict on every path its evidence names (a command claim on none,
+  counted); `build` joins those with the snapshot's files and directories,
+  adds every marked path the walk did not find as not-on-disk, tallies files
+  by worst mark per directory, sorts worst-first-then-name, and writes the
+  legend; `lines` is a text rendering. `src/samt/watch.py` -- `Session.screen`
+  and `on_toggle_tree`; `t` binding, `escape` now `action_back`; a
+  `#treeview` (`#legend` + a Textual `Tree`) shown in `#body`'s place by CSS
+  class; `label_text` and `_PART_STYLE` style label parts by kind with the
+  claim column's verdict colours; `_render_tree` rebuilds only when `build`'s
+  result changed and carries the reader's folds and cursor over
+  (`_tree_state`, `_grow`). `src/samt/cli.py` -- the watch docstring's Keys
+  line. New `tests/test_tree.py` (the planted lie on its file, `[unexamined]`
+  never blank, the (path, verdict) join pinned as a property over every
+  golden `--json`, directory counts and order, command claims, no snapshot,
+  the walk's notes, the import boundary); `tests/test_watch.py` -- six tests
+  for `t`/`escape`, the body untouched, `r` from the tree, folds surviving a
+  refresh, `q` writing only history, label text and colour. `CLAUDE.md` --
+  `tree.py` in the tree, the tree bullet in the watch boundary.
+  `FINAL_RESULT.md` -- Phase 8's command gains `tests/test_tree.py` and the
+  tree's guarantees. the ideas list -- command claims on the tree, a filter
+  key, open-in-editor.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -909,15 +938,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 117 files in 32 directories; 787 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 57 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 119 files in 32 directories; 817 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 59 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 18 files; 1 subdirectory: samt (306 top-level symbols)
-- `src/samt/` — 18 files (306 top-level symbols)
-- `tests/` — 85 files, 787 test functions; 2 subdirectories: fixtures, golden; 17 files here (934 top-level symbols)
+- `src/` — 19 files; 1 subdirectory: samt (330 top-level symbols)
+- `src/samt/` — 19 files (330 top-level symbols)
+- `tests/` — 86 files, 817 test functions; 2 subdirectories: fixtures, golden; 18 files here (975 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->

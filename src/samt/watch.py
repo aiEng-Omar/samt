@@ -48,6 +48,12 @@ imports it lazily, so `samt .` never pays for either.
 `Session` is the whole state and is plain Python: every transition is a method
 that returns which tier, if any, to start next, so the rules above are tested
 without a terminal. `WatchApp` is the thin shell that runs them.
+
+`t` swaps the body for the file tree (`tree.py`): the snapshot's files with
+the report's verdicts placed beside the ones the claims' evidence names,
+directories folded to counts, a file no claim named tagged `[unexamined]`.
+The same session data, joined on the path — the tree computes no verdict and
+writes nothing, and the report body it hides is not touched.
 """
 
 from __future__ import annotations
@@ -67,7 +73,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.timer import Timer
-from textual.widgets import Input, Static
+from textual.widgets import Input, Static, Tree
+from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
 from watchdog.events import (
     FileCreatedEvent,
@@ -100,6 +107,8 @@ from samt.report import (
 )
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, Pointer, pointer, stale
+from samt.tree import Built, Dir, Part
+from samt.tree import build as build_tree
 
 DEBOUNCE = 0.3
 """Seconds of quiet after the last file event before one check runs."""
@@ -197,6 +206,10 @@ class Session:
     chat_call_now: int = 0
     """Which model call of the turn is in flight; 0 outside a turn."""
 
+    screen: str = "report"
+    """What the body shows: the report, or the file tree behind `t`. Display
+    state only — no tier reads it, and nothing a verdict depends on does."""
+
     @property
     def report(self):
         return None if self.run is None else self.run.report
@@ -255,6 +268,10 @@ class Session:
         self.transcript += (("you", question),)
         self.chat_pending = question
         return None if self.busy is not None else Tier.CHAT
+
+    def on_toggle_tree(self) -> None:
+        """`t`: the tree, or back to the report. Starts nothing."""
+        self.screen = "report" if self.screen == "tree" else "tree"
 
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
@@ -561,6 +578,27 @@ def painted(lines: Iterable[str]) -> Text:
     return Text("\n").join(paint(line) for line in lines)
 
 
+_PART_STYLE: dict[str, str] = {
+    **{verdict.value: style for verdict, style in _VERDICT_STYLE.items()},
+    "unexamined": "dim",
+    "note": "dim",
+    "criterion": "bold",
+    "detail": "yellow",
+}
+"""How the tree's label parts are styled, by kind (`tree.Part`). The verdict
+kinds take the claim column's styles, so a verdict is the same colour on both
+screens; a kind not listed is left as it is."""
+
+
+def label_text(parts: Iterable[Part]) -> Text:
+    """A tree label from its parts: each run appended as plain text with its
+    kind's style, nothing parsed as markup, so the label's text is the parts'."""
+    text = Text()
+    for run, kind in parts:
+        text.append(run, style=_PART_STYLE.get(kind))
+    return text
+
+
 def _clock(at: datetime | None) -> str:
     return "--:--:--" if at is None else at.strftime("%H:%M:%S")
 
@@ -672,7 +710,7 @@ def transcript_text(session: Session) -> Text:
     return Text("\n").join(lines)
 
 
-HINTS = "r run (one model call)   c check   / ask   q quit"
+HINTS = "r run (one model call)   c check   t tree   / ask   q quit"
 
 ASK_PLACEHOLDER = f"ask about the project -- 1 model call, up to {MAX_CALLS} with lookups"
 """The price, stated where it is read before it is paid."""
@@ -690,6 +728,11 @@ class WatchApp(App[None]):
               padding: 0 1; display: none; }
     #banner.-shown { display: block; }
     #body { height: 1fr; min-height: 1; padding: 0 1; }
+    #body.-hidden { display: none; }
+    #treeview { display: none; height: 1fr; min-height: 1; padding: 0 1; }
+    #treeview.-shown { display: block; }
+    #legend { height: auto; text-style: dim; }
+    #tree { height: 1fr; padding: 0; }
     #bottom { dock: bottom; height: auto; padding: 0 1; background: $panel; }
     #chat { display: none; height: auto; max-height: 40vh; }
     #chat.-shown { display: block; }
@@ -699,8 +742,9 @@ class WatchApp(App[None]):
     BINDINGS = [
         Binding("r", "run", "Run (one model call)"),
         Binding("c", "check", "Check"),
+        Binding("t", "tree", "Tree"),
         Binding("slash", "ask", "Ask"),
-        Binding("escape", "unfocus_ask", "Back", show=False),
+        Binding("escape", "back", "Back", show=False),
         Binding("q", "quit", "Quit"),
     ]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (60, "-wide")]
@@ -735,6 +779,8 @@ class WatchApp(App[None]):
         self._record = record
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
+        self._built: Built | None = None
+        """The tree as last built, so a render that changes nothing rebuilds nothing."""
 
     # -- layout --
 
@@ -743,6 +789,10 @@ class WatchApp(App[None]):
         yield Static(id="banner")
         with VerticalScroll(id="body"):
             yield Static(id="lines")
+        # The second screen, shown in the body's place while `t` is on.
+        with Vertical(id="treeview"):
+            yield Static(id="legend", markup=False)
+            yield Tree("", id="tree")
         # The bottom dock: the chat above the status, the field beneath both.
         with Vertical(id="bottom"):
             with VerticalScroll(id="chat"):
@@ -804,8 +854,26 @@ class WatchApp(App[None]):
     def action_ask(self) -> None:
         self.query_one("#ask", Input).focus()
 
-    def action_unfocus_ask(self) -> None:
-        self.query_one("#body").focus()
+    def action_tree(self) -> None:
+        self.session.on_toggle_tree()
+        self._render()
+        self._focus_screen()
+
+    def action_back(self) -> None:
+        """Escape: out of the field; then from the tree back to the report."""
+        if self.query_one("#ask", Input).has_focus:
+            self._focus_screen()
+            return
+        if self.session.screen == "tree":
+            self.session.on_toggle_tree()
+            self._render()
+        self._focus_screen()
+
+    def _focus_screen(self) -> None:
+        if self.session.screen == "tree":
+            self.query_one("#tree", Tree).focus()
+        else:
+            self.query_one("#body").focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "ask":
@@ -907,3 +975,90 @@ class WatchApp(App[None]):
         self.query_one("#transcript", Static).update(transcript_text(self.session))
         chat.scroll_end(animate=False)
         self.query_one("#status", Static).update(painted(status(self.session)))
+        tree_shown = self.session.screen == "tree"
+        self.query_one("#body").set_class(tree_shown, "-hidden")
+        self.query_one("#treeview").set_class(tree_shown, "-shown")
+        if tree_shown:
+            self._render_tree()
+
+    # -- the tree screen --
+    #
+    # Built from `Session.snapshot` and `Session.report` by `tree.build`, and
+    # nothing else: the same two objects the header and the body read. Rebuilt
+    # only when that build differs from the last, with what the reader opened
+    # or closed by hand carried over, so a refresh keeps their place.
+
+    def _render_tree(self) -> None:
+        built = build_tree(self.session.snapshot, self.session.report)
+        if built == self._built:
+            return
+        widget = self.query_one("#tree", Tree)
+        opened, closed, cursor = self._tree_state(widget)
+        self._built = built
+        self.query_one("#legend", Static).update("\n".join(built.legend))
+        widget.reset(label_text(built.root.parts()), ("dir", ""))
+        nodes: dict[tuple[str, str], TreeNode] = {("dir", ""): widget.root}
+        _grow(widget.root, built.root, opened, closed, nodes)
+        widget.root.expand()
+        if cursor in nodes:
+            widget.move_cursor(nodes[cursor])
+
+    def _tree_state(
+        self, widget: Tree
+    ) -> tuple[set[tuple[str, str]], set[tuple[str, str]], tuple[str, str] | None]:
+        """What the reader changed by hand, relative to the last build's defaults:
+        directories opened that default closed, closed that default open, files
+        opened to their claims — and where the cursor is."""
+        opened: set[tuple[str, str]] = set()
+        closed: set[tuple[str, str]] = set()
+        if self._built is None:
+            return opened, closed, None
+        defaults = {("dir", d.path): d.expanded_by_default for d in self._built.root.walk()}
+
+        def walk(node: TreeNode) -> None:
+            key = node.data
+            if node.parent is not None and key is not None and node.allow_expand:
+                default = defaults.get(key, False)
+                if node.is_expanded and not default:
+                    opened.add(key)
+                if not node.is_expanded and default:
+                    closed.add(key)
+            for child in node.children:
+                walk(child)
+
+        walk(widget.root)
+        cursor = widget.cursor_node.data if widget.cursor_node is not None else None
+        return opened, closed, cursor
+
+
+def _grow(
+    parent: TreeNode,
+    node: Dir,
+    opened: set[tuple[str, str]],
+    closed: set[tuple[str, str]],
+    nodes: dict[tuple[str, str], TreeNode],
+) -> None:
+    """One directory's children as tree nodes, in `tree.py`'s order. A file with
+    marks opens to one line per claim (the verdict, the criterion, the
+    statement) and, under a claim, the verifier's detail for every check on
+    that file that did not pass."""
+    for sub in node.dirs:
+        key = ("dir", sub.path)
+        expand = (sub.expanded_by_default and key not in closed) or key in opened
+        child = parent.add(label_text(sub.parts()), data=key, expand=expand)
+        nodes[key] = child
+        _grow(child, sub, opened, closed, nodes)
+    for file in node.files:
+        key = ("file", file.path)
+        if not file.marks:
+            nodes[key] = parent.add_leaf(label_text(file.parts()), data=key)
+            continue
+        child = parent.add(label_text(file.parts()), data=key, expand=key in opened)
+        nodes[key] = child
+        for mark in file.marks:
+            if not mark.failed:
+                child.add_leaf(label_text(mark.parts()))
+                continue
+            claim = child.add(label_text(mark.parts()), expand=True)
+            for detail in mark.failed:
+                claim.add_leaf(label_text(((f"- {detail}", "detail"),)))

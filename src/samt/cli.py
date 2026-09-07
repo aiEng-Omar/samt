@@ -789,7 +789,9 @@ def watch(
     call; the header counts them. Under --run-tests each re-check runs the
     goal's test commands again, one at a time, inside ROOT.
 
-    Keys: r full run, c re-check now, / ask (a model answers from the last
+    Keys: r full run, c re-check now, t the file tree (the report's verdicts
+    beside the files their evidence names; a file no claim named reads
+    [unexamined], never approved), / ask (a model answers from the last
     report over read-only tools; at least one model call, the field states
     the cap), q quit. The only thing written is one .samt/history/ entry per
     full run; a re-check and a question write nothing.

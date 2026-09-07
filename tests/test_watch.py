@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from textual.widgets import Input, Static
+from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
 import samt.cli
@@ -33,8 +33,11 @@ from samt.models import Claim, Verdict
 from samt.proposer import KEY_ENV, Proposed, ProposerError
 from samt.report import HEADLINE, build, goal_lines, phase_lines
 from samt.snapshot import take
+from samt.tree import UNEXAMINED
+from samt.tree import build as build_tree
 from samt.verifier import verify
 from samt.watch import (
+    _VERDICT_STYLE,
     ASK_PLACEHOLDER,
     FILE_EVENTS,
     HINTS,
@@ -49,6 +52,7 @@ from samt.watch import (
     body,
     check,
     header,
+    label_text,
     paint,
     relevant,
     status,
@@ -1126,3 +1130,149 @@ def test_a_changed_goal_is_refused_by_recheck_itself(planted: Path):
     write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
     with pytest.raises(GoalChanged):
         samt.cli.recheck(run, planted, run_tests=False, timeout=5)
+
+
+# --- the tree screen: the same two objects, joined on the path, nothing judged ------
+
+
+def walk_nodes(node):
+    yield node
+    for child in node.children:
+        yield from walk_nodes(child)
+
+
+def labels(app) -> list[str]:
+    return [node.label.plain for node in walk_nodes(app.query_one("#tree", Tree).root)]
+
+
+def nodes_by_key(app) -> dict:
+    return {node.data: node for node in walk_nodes(app.query_one("#tree", Tree).root) if node.data}
+
+
+def test_the_hints_and_the_session_know_the_tree_and_it_starts_nothing():
+    assert "t tree" in HINTS
+    s = session()
+    assert s.screen == "report"
+    s.on_toggle_tree()
+    assert s.screen == "tree" and s.busy is None and s.dirty is False
+    s.on_toggle_tree()
+    assert s.screen == "report"
+
+
+@pytest.mark.anyio
+async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouched(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        before = shown(app, "#lines")
+        await pilot.press("t")
+        await pilot.pause()
+        assert app.session.screen == "tree"
+        assert app.query_one("#treeview").has_class("-shown")
+        assert app.query_one("#body").has_class("-hidden")
+        assert app.query_one("#tree", Tree).has_focus
+        legend = shown(app, "#legend")
+        assert "no full run yet" in legend and UNEXAMINED in legend
+        seen = labels(app)
+        assert seen[0] == f"{planted.name}/  files: 5 unexamined"
+        assert f"README.md  {UNEXAMINED}" in seen
+        assert not any(verdict.value in label for verdict in Verdict for label in seen)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.session.screen == "report"
+        assert not app.query_one("#treeview").has_class("-shown")
+        assert not app.query_one("#body").has_class("-hidden")
+        assert shown(app, "#lines") == before
+        await pilot.press("t")
+        await pilot.press("t")
+        await pilot.pause()
+        assert app.session.screen == "report" and app.query_one("#body").has_focus
+    assert calls == [] and app.session.runs == 0
+
+
+@pytest.mark.anyio
+async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("t")
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert calls == [planted]
+        seen = labels(app)
+        assert "report.py  claims: 1 CONTRADICTED  (not on disk)" in seen
+        assert "models.py  claims: 1 VERIFIED" in seen
+        assert "README.md  claims: 1 UNVERIFIED" in seen
+        assert f"__init__.py  {UNEXAMINED}" in seen
+        # Every label is tree.py's, built from the session's own snapshot and report.
+        expected = build_tree(app.session.snapshot, app.session.report)
+        want = {node.label() for node in expected.root.walk()}
+        want |= {file.label() for node in expected.root.walk() for file in node.files}
+        want |= {mark.label() for node in expected.root.walk() for file in node.files for mark in file.marks}
+        assert want <= set(seen)
+        assert "verdicts on the claims naming it" in shown(app, "#legend")
+        assert app.query_one("#banner").has_class("-shown")  # the banner docks above both screens
+        # `c` and a file change stay on the free tier from this screen too.
+        await pilot.press("c")
+        await settle(app, pilot)
+        write(planted, "src/app/new.py", "x = 1\n")
+        app._changed()
+        await settle(app, pilot, 0.1)
+        assert calls == [planted]
+        assert f"new.py  {UNEXAMINED}" in labels(app)
+    assert app.session.runs == 1
+
+
+@pytest.mark.anyio
+async def test_a_fold_made_by_hand_survives_a_refresh(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("t")
+        await pilot.press("r")
+        await settle(app, pilot)
+        by_key = nodes_by_key(app)
+        assert by_key[("dir", "src")].is_expanded  # a marked directory opens by default
+        by_key[("dir", "src")].collapse()
+        by_key[("file", "README.md")].expand()
+        write(planted, "src/app/new.py", "x = 1\n")
+        app._changed()
+        await settle(app, pilot, 0.1)
+        by_key = nodes_by_key(app)
+        assert ("file", "src/app/new.py") in by_key
+        assert not by_key[("dir", "src")].is_expanded
+        assert by_key[("file", "README.md")].is_expanded
+
+
+@pytest.mark.anyio
+async def test_q_from_the_tree_writes_only_the_history_entry(planted: Path):
+    before = tree(planted)
+    app, _, observer = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("t")
+        await pilot.press("r")
+        await settle(app, pilot)
+        await pilot.press("q")
+        await pilot.pause()
+    assert observer.stopped
+    after = tree(planted)
+    assert {name: after[name] for name in before} == before
+    added = {Path(name) for name in set(after) - set(before)}
+    assert all(path.parts[0] == ".samt" for path in added)
+    assert len([path for path in added if path.suffix == ".json"]) == 1
+
+
+def test_tree_labels_keep_their_text_and_colour_a_verdict_as_the_claim_column_does(planted: Path):
+    built = build_tree(take(planted), judged(planted).report)
+    for node in built.root.walk():
+        assert label_text(node.parts()).plain == node.label()
+        for file in node.files:
+            assert label_text(file.parts()).plain == file.label()
+            for mark in file.marks:
+                assert label_text(mark.parts()).plain == mark.label()
+    lie = next(file for node in built.root.walk() for file in node.files if file.path == PLANTED)
+    styles = {str(span.style) for span in label_text(lie.parts()).spans}
+    assert _VERDICT_STYLE[Verdict.CONTRADICTED] in styles
+    unexamined = next(file for node in built.root.walk() for file in node.files if not file.marks)
+    assert {str(span.style) for span in label_text(unexamined.parts()).spans} == {"dim"}
