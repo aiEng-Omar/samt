@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 2,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2",
@@ -7,6 +7,8 @@
   "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -18,10 +20,11 @@
           "text": "src/weather/client.py defines def fetch",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/weather/client.py defines function fetch",
+                "statement": "src/weather/client.py defines a function named fetch",
                 "evidence": [
                   {
                     "type": "contains",
@@ -54,6 +57,7 @@
           "text": "README.md documents the fetch command",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
@@ -95,10 +99,11 @@
           "text": "src/weather/client.py defines class Cache",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/weather/client.py defines class Cache",
+                "statement": "src/weather/client.py defines a class named Cache",
                 "evidence": [
                   {
                     "type": "contains",
@@ -131,6 +136,7 @@
           "text": "pytest tests/ passes with exit code 0",
           "met": false,
           "verifiable": false,
+          "proposed": 0,
           "results": []
         }
       ]

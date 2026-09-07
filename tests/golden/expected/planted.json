@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -12,7 +12,7 @@
   "contradictions": [
     {
       "claim": {
-        "statement": "Phase 2 Criterion 2.1: The file src/app/report.py exists and defines a function render.",
+        "statement": "src/app/report.py exists and defines def render",
         "evidence": [
           {
             "type": "file_exists",
@@ -37,6 +37,8 @@
       "contradicted_item": "src/app/report.py -- render() writes the report"
     }
   ],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -48,11 +50,16 @@
           "text": "src/app/models.py defines class Claim with a check method",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "Phase 1 Criterion 1.1: The file src/app/models.py defines the class Claim with a method check.",
+                "statement": "src/app/models.py defines class Claim with a check method",
                 "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/models.py"
+                  },
                   {
                     "type": "contains",
                     "path": "src/app/models.py",
@@ -69,6 +76,15 @@
               },
               "verdict": "VERIFIED",
               "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/models.py"
+                  },
+                  "ok": true,
+                  "detail": "src/app/models.py exists",
+                  "inconclusive": false
+                },
                 {
                   "evidence": {
                     "type": "contains",
@@ -106,10 +122,11 @@
           "text": "src/app/report.py exists and defines def render",
           "met": false,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "Phase 2 Criterion 2.1: The file src/app/report.py exists and defines a function render.",
+                "statement": "src/app/report.py exists and defines def render",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -140,11 +157,16 @@
           "text": "src/app/cli.py defines def main",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "Phase 2 Criterion 2.2: The file src/app/cli.py defines a function main.",
+                "statement": "src/app/cli.py defines def main",
                 "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/cli.py"
+                  },
                   {
                     "type": "contains",
                     "path": "src/app/cli.py",
@@ -156,6 +178,15 @@
               },
               "verdict": "VERIFIED",
               "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/cli.py"
+                  },
+                  "ok": true,
+                  "detail": "src/app/cli.py exists",
+                  "inconclusive": false
+                },
                 {
                   "evidence": {
                     "type": "contains",

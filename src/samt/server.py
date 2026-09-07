@@ -19,7 +19,7 @@ current phase, the next criterion, `honest`, and each contradiction with the
 Done line it contradicts arrive complete.
 
 `check_claim` is where the chat model gets to propose. Its claim goes through
-`proposer.parse_proposal` — the admission gate every model-proposed claim
+`proposer.admit_claim` — the admission gate every model-proposed claim
 passes: phase and criterion inside the goal, no verdict words in the
 statement, a `contains` string that is a symbol head the outline lists under
 that path (so the tool cannot be used as a yes/no probe over any file's bytes,
@@ -59,7 +59,7 @@ from samt.cli import pipeline, warning_lines
 from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
 from samt.models import ClaimResult, Evidence, Inputs, ProjectState, Report, Snapshot, Verdict
-from samt.proposer import ProposerError, parse_proposal
+from samt.proposer import ProposerError, admit_claim
 from samt.report import command_shaped, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify_claim
@@ -253,24 +253,14 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
             shown = render(take(root))
         except SnapshotError as exc:
             raise ToolError(str(exc)) from None
-        payload: dict[str, Any] = {
-            "claims": [
-                {
-                    "statement": statement,
-                    "evidence": [each.model_dump(mode="json") for each in evidence],
-                    "phase": phase,
-                    "criterion": criterion,
-                }
-            ]
+        item = {
+            "statement": statement,
+            "evidence": [each.model_dump(mode="json") for each in evidence],
         }
         try:
-            proposed = parse_proposal(payload, inputs, shown, run_tests=run_tests)
+            proposed = admit_claim(item, (phase, criterion), inputs, shown, run_tests=run_tests)
         except ProposerError as exc:
-            # One claim in, so the envelope message names exactly one rejection;
-            # keep the part that says why.
-            return CheckClaimResult(
-                admitted=False, reason=str(exc).split("claims[0] ", 1)[-1], run_tests=run_tests
-            )
+            return CheckClaimResult(admitted=False, reason=str(exc), run_tests=run_tests)
         (claim,) = proposed.claims
         runner = CommandRunner(root, timeout) if run_tests else None
         result = verify_claim(claim, inputs.state, root, runner)

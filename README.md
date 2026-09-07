@@ -43,6 +43,19 @@ the claim it checks.
 
 Both formats are deliberately tiny — a phase should take two lines to write.
 
+**The first run.** Most goals are written as test commands, and commands do not
+run unless you say so. So plain `samt` on such a goal makes no model call, needs
+no key, and prints a report that says exactly that:
+
+```
+Verified 0   Unverified 0
+Not run (pass --run-tests): 1.1, 2.1
+```
+
+with one line on stderr inviting you to pass `--run-tests` — never an error. A
+criterion that names a command result reads `[not run: pass --run-tests]` until
+the command actually ran; no amount of file evidence marks it met.
+
 ## Configuration
 
 | Variable | |
@@ -74,6 +87,51 @@ cp .env.example .env    # then paste your key into .env
 
 `CONTRADICTED` is the point of the tool: it exposes false success. It is printed
 first, quoting the "Done" line it contradicts.
+
+### What a criterion reads
+
+Verdicts are on claims. A criterion gets one tag, from the verdicts on it — or,
+when it has none, from *why* it has none:
+
+| | |
+|---|---|
+| `[met]` | at least one claim, every claim `VERIFIED` (and, for a command criterion, the command ran) |
+| `[NOT met]` | checked, and at least one claim failed |
+| `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it |
+| `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
+| `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |
+| `[placeholder]` | a `TODO` line from `samt init`; nothing is asked about it |
+| `[not run: pass --run-tests]` | a command criterion, and commands may not run this time |
+
+When a run leaves criteria `[not proposed]`, the header says so before anything
+else can be misread:
+
+```
+Verified 3   Unverified 0
+Not proposed: 9 of 10 criteria got no claim from the model -- 2.1, 3.1, 4.1, ...
+```
+
+That line is a fact about the run, not a verdict on the project: `current
+phase` still means the first phase not *proven* complete, and a run that looked
+at one criterion in ten must not read as a project that regressed. Coverage
+never touches a verdict, a count or an exit code — a test pins that.
+
+It should also be rare. The tool the model fills in is built per run with one
+required entry per criterion, so under strict function calling a proposal that
+skips one cannot be constructed; coverage is enforced by the schema, not asked
+for in prose. `[not proposed]` is what you see when a provider ignores that.
+
+## Cost
+
+One model call per run, whatever the size of the goal. What it costs is mostly
+input: the system prompt, the goal, the whole `Done` list, and the file outline.
+Output is at most three claims per criterion at roughly fifty tokens each, capped
+at 16,000 — room for about a hundred criteria, beyond which the run fails with
+a message that names the count, rather than reporting half a goal. Every
+history entry records the tokens the provider counted (`samt history` shows
+them), so the cost of a run is a number you can read, not an estimate. On this
+repository, ten criteria and seventy-odd `Done` lines, a run is about 26,000
+tokens in and 1,000 out.
 
 ## Evidence
 
@@ -107,6 +165,11 @@ only for a project you trust as much as if you typed the command yourself.
 
 A command that could not be run — no runner, binary missing, timed out, `No module
 named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof of a lie.
+
+Without the flag, a command criterion is simply not asked about: the model's
+schema leaves it out, the report tags it `[not run: pass --run-tests]`, and the
+run exits 0 like any other report. A goal made only of such criteria is answered
+without a model at all.
 
 ## Exit codes
 
@@ -250,9 +313,9 @@ samt history --json              # the same as a summary document
 ```
 .samt/history: 14 runs, 2026-08-30 09:12Z to 2026-09-06 14:03Z (keeps the last 500)
 
-date               commit   phase  met  V  U  C  model
-2026-08-30 09:12Z  e704b06  9/9    8/9  8  1  0  openai/gpt-4.1-mini
-2026-09-03 09:40Z  1a2b3c4  9/9    7/9  7  0  1  openai/gpt-4.1-mini  --run-tests
+date               commit   phase  met  looked  V  U  C  tokens      model
+2026-08-30 09:12Z  e704b06  9/9    8/9  9/9     8  1  0  21837/612   openai/gpt-4.1-mini
+2026-09-03 09:40Z  1a2b3c4  9/9    7/9  9/9     7  0  1  22105/640   openai/gpt-4.1-mini  --run-tests
 
 CONTRADICTED first seen:
   2.1  2026-09-03 09:40Z (1a2b3c4); still contradicted in the last run
@@ -261,8 +324,10 @@ CONTRADICTED first seen:
 
 An entry holds the `--json` report and the circumstances you need to read it
 against: the time, the commit if the project is in Git, whether `--run-tests`
-was on, and which model proposed. It never holds your API key or the file
-outline. The directory keeps the last 500 runs and ignores itself — the first
+was on, which model proposed, and what the call cost in tokens. It never holds
+your API key or the file outline. The `looked` column is criteria the run had
+a verdict on: `1/10` beside `10/10` is a run where the model stopped short, not
+a project that fell apart. The directory keeps the last 500 runs and ignores itself — the first
 write drops a `.gitignore` holding `*`, so history never reaches `git status`
 and Samt never edits a file you wrote.
 

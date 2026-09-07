@@ -38,6 +38,7 @@ from test_proposer import (
     PLANTED,
     FakeClient,
     needs_fixture,
+    proposal,
     recorded,
     sample_project,
     status_error,
@@ -287,11 +288,14 @@ def test_report_on_an_honest_project(monkeypatch):
 
 def test_report_carries_dropped_claims_as_warnings_not_outcomes(monkeypatch):
     leaking = {**PLANTED_GOOD, "statement": "src/app/models.py is VERIFIED"}
-    replay(monkeypatch, {"claims": [PLANTED_GOOD, leaking]})
+    replay(monkeypatch, proposal(PLANTED_GOOD, leaking))
     result = data(call(build(GOLDEN / "planted"), "report"))
     assert result["warnings"] == [
+        # A hand-built proposal about one criterion of three: the note about
+        # what it never covered comes first, and is a warning like the rest.
+        "the provider returned 1 of 3 required entries; nothing was proposed for 2.1, 2.2",
         "dropped claim 2 of 2: reads like a verdict (VERIFIED): "
-        "'src/app/models.py is VERIFIED'. The model proposes; it does not decide"
+        "'src/app/models.py is VERIFIED'. The model proposes; it does not decide",
     ]
     assert result["verified"] == 1
     assert "is VERIFIED" not in result["text"]
@@ -305,7 +309,7 @@ def test_report_relays_a_stale_derived_block_as_a_warning_and_state_hides_it(mon
     shutil.copytree(GOLDEN / "planted", root)
     write_sync(plan_sync(root))
     (root / "src" / "app" / "extra.py").write_text("", encoding="utf-8")
-    replay(monkeypatch, {"claims": [PLANTED_GOOD, PLANTED_FILE]})
+    replay(monkeypatch, proposal(PLANTED_GOOD, PLANTED_FILE))
     server = build(root)
     result = data(call(server, "report"))
     assert STALE in result["warnings"]
@@ -319,7 +323,7 @@ def test_report_relays_a_stale_derived_block_as_a_warning_and_state_hides_it(mon
 def test_report_verdicts_are_the_verifiers_word_copied_not_computed(monkeypatch):
     # The disk contradicts this claim. A verifier that says otherwise is obeyed:
     # the server relays, it does not judge.
-    replay(monkeypatch, {"claims": [PLANTED_FILE]})
+    replay(monkeypatch, proposal(PLANTED_FILE))
 
     def stubbed(claims, state, root, runner):
         return [
@@ -386,7 +390,7 @@ def test_snapshot_lists_files_and_heads_never_contents():
 
 
 def test_a_missing_goal_file_is_a_tool_error_with_the_cli_message(tmp_path: Path, monkeypatch):
-    replay(monkeypatch, {"claims": [PLANTED_GOOD]})
+    replay(monkeypatch, proposal(PLANTED_GOOD))
     server = build(tmp_path)
     for name in ("report", "goal", "state"):
         result = call(server, name)
@@ -497,14 +501,16 @@ def test_a_command_out_of_shape_is_refused_by_the_schema_before_any_code_runs(re
 def test_without_the_flag_commands_are_pruned_and_the_criterion_is_not_run(
     monkeypatch, refuse_to_spawn
 ):
-    replay(monkeypatch, {"claims": [TESTED_CORE, TESTED_COMMAND]})
+    replay(monkeypatch, proposal(TESTED_CORE, TESTED_COMMAND))
     result = data(call(build(GOLDEN / "tested"), "report"))
     assert result["run_tests"] is False
     command_criterion = result["phases"][1]["criteria"][0]
     assert command_criterion["verifiable"] is False
     assert command_criterion["met"] is False
     assert result["current_phase"] == 2
-    assert any(RUN_OFF in line for line in result["warnings"])
+    # The withheld command is not a warning: the flag is the user's, and the
+    # text says once which criteria were not run.
+    assert not any(RUN_OFF in line for line in result["warnings"])
     assert "Not run (pass --run-tests)" in result["text"]
 
 
@@ -521,7 +527,7 @@ def test_a_run_tests_argument_in_a_call_changes_nothing(monkeypatch, refuse_to_s
     server = build(GOLDEN / "tested")
     result = data(call(server, "check_claim", {**claim_args(TESTED_COMMAND), "run_tests": True}))
     assert result["admitted"] is False and RUN_OFF in result["reason"]
-    replay(monkeypatch, {"claims": [TESTED_CORE]})
+    replay(monkeypatch, proposal(TESTED_CORE))
     result = data(call(server, "report", {"run_tests": True, "run-tests": True}))
     assert result["run_tests"] is False
     assert result["phases"][1]["criteria"][0]["verifiable"] is False
@@ -554,7 +560,7 @@ def test_with_the_flag_a_lie_about_passing_tests_is_contradicted():
 
 
 def test_with_the_flag_the_report_meets_the_command_criterion(monkeypatch):
-    replay(monkeypatch, {"claims": [TESTED_CORE, TESTED_COMMAND]})
+    replay(monkeypatch, proposal(TESTED_CORE, TESTED_COMMAND))
     result = data(call(build(GOLDEN / "tested", run_tests=True), "report"))
     assert result["run_tests"] is True
     assert result["phases"][1]["criteria"][0]["met"] is True
@@ -649,7 +655,7 @@ def test_a_bug_reaches_the_client_as_nothing_but_a_shrug(tmp_path: Path, monkeyp
 
 def test_no_tool_writes_to_the_project(monkeypatch):
     root = GOLDEN / "tested"
-    replay(monkeypatch, {"claims": [TESTED_CORE, TESTED_COMMAND]})
+    replay(monkeypatch, proposal(TESTED_CORE, TESTED_COMMAND))
     before = tree(root)
     results = every_result(build(root, run_tests=True), TESTED_COMMAND)
     assert not any(result.is_error for result in results)

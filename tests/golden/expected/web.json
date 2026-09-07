@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 1,
   "next_criterion": [
     1,
@@ -12,7 +12,7 @@
   "contradictions": [
     {
       "claim": {
-        "statement": "src/api/client.ts exists and defines export function request",
+        "statement": "src/api/client.ts exists",
         "evidence": [
           {
             "type": "file_exists",
@@ -37,6 +37,8 @@
       "contradicted_item": "src/api/client.ts -- request() wraps fetch"
     }
   ],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -48,6 +50,7 @@
           "text": "src/auth.ts defines export function login and class Session",
           "met": true,
           "verifiable": true,
+          "proposed": 2,
           "results": [
             {
               "claim": {
@@ -112,10 +115,11 @@
           "text": "src/api/client.ts exists and defines export function request",
           "met": false,
           "verifiable": true,
+          "proposed": 2,
           "results": [
             {
               "claim": {
-                "statement": "src/api/client.ts exists and defines export function request",
+                "statement": "src/api/client.ts exists",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -153,6 +157,7 @@
           "text": "src/components/App.tsx defines export default function App",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {

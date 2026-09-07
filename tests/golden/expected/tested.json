@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": null,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2 -- done",
@@ -7,6 +7,8 @@
   "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -18,10 +20,11 @@
           "text": "calc/core.py defines def add",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "calc/core.py defines def add",
+                "statement": "calc/core.py defines the function add",
                 "evidence": [
                   {
                     "type": "contains",
@@ -61,10 +64,11 @@
           "text": "`python -m unittest tests/test_core.py` passes",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "The command `python -m unittest tests/test_core.py` passes",
+                "statement": "The unittest tests in tests/test_core.py pass successfully",
                 "evidence": [
                   {
                     "type": "test_passes",

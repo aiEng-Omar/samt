@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from test_cli import GOOD_CLAIM, runner, use_client
-from test_proposer import FakeClient, sample_project, tool_call
+from test_proposer import FakeClient, proposal, sample_project, tool_call
 
 from samt import env
 from samt.cli import app
@@ -230,7 +230,7 @@ def test_the_cli_reads_the_key_from_the_projects_env_file(monkeypatch, tmp_path:
     root, _, _ = sample_project(tmp_path)
     os.environ.pop(KEY, None)
     write_env(root, f"{KEY}={SECRET}\n")
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
     result = runner.invoke(app, [str(root)])
     assert result.exit_code == 0, result.stderr
     assert os.environ[KEY] == SECRET  # the run had a credential to use
@@ -243,12 +243,12 @@ def test_a_model_named_in_the_env_file_reaches_the_request(monkeypatch, tmp_path
     root, _, _ = sample_project(tmp_path)
     os.environ.pop(MODEL, None)
     write_env(root, f"{MODEL}=anthropic/claude-3.5-haiku\n")
-    client = FakeClient(tool_call({"claims": [GOOD_CLAIM]}))
+    client = FakeClient(tool_call(proposal(GOOD_CLAIM)))
     use_client(monkeypatch, client)
     result = runner.invoke(app, [str(root), "--json"])
     assert result.exit_code == 0, result.stderr
     assert client.calls[0]["model"] == "anthropic/claude-3.5-haiku"
-    assert json.loads(result.stdout)["schema_version"] == 2
+    assert json.loads(result.stdout)["schema_version"] == 3
 
 
 def test_the_cli_warns_but_still_reports_when_the_env_file_is_unreadable(
@@ -256,7 +256,7 @@ def test_the_cli_warns_but_still_reports_when_the_env_file_is_unreadable(
 ):
     root, _, _ = sample_project(tmp_path)
     (root / ENV_FILE).mkdir()
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
     result = runner.invoke(app, [str(root)])
     assert result.exit_code == 0
     assert f"samt: warning: {ENV_FILE} could not be read" in result.stderr
@@ -266,7 +266,7 @@ def test_the_cli_warns_but_still_reports_when_the_env_file_is_unreadable(
 def test_no_env_file_leaves_the_environment_alone(monkeypatch, tmp_path: Path):
     root, _, _ = sample_project(tmp_path)
     os.environ.pop(KEY, None)
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
     assert runner.invoke(app, [str(root)]).exit_code == 0
     assert KEY not in os.environ
 

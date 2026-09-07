@@ -60,6 +60,7 @@ the one module that imports the SDK.
 import json
 import os
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 import openai
@@ -69,6 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from samt.models import (
     Claim,
     ContainsEvidence,
+    command_shaped,
     Evidence,
     Inputs,
     TestPassesEvidence,
@@ -99,16 +101,30 @@ class ProposerError(Exception):
     """
 
 
-class Proposal(BaseModel):
-    """The tool's input: the claims, and nothing else.
+class _WireClaim(BaseModel):
+    """A claim as the model writes it: a statement and its evidence, no numbers.
 
-    A schema root has to be an object, so the list gets one key around it.
-    There is no second key — no summary, no status, nowhere for an opinion.
+    Which criterion a claim is about is the key it sits under in the proposal
+    (`tool_schema`), and the numbers are set from that key by code. So a model
+    cannot misattribute a claim, and an item that carries its own `phase` is
+    refused as an extra key rather than silently overruled. A test pins that
+    these are `models.Claim`'s fields minus the two numbers.
     """
 
     model_config = _STRICT
 
-    claims: list[Claim] = Field(min_length=1)
+    statement: str = Field(min_length=1)
+    evidence: list[Evidence] = Field(min_length=1)
+
+
+MAX_PER_CRITERION = 3
+"""Claims kept per criterion; the prompt asks for one to three, and strict
+mode may not honour `maxItems`, so the cap is code. Beyond it, claims are
+rejected with a reason, never silently dropped."""
+
+_TOKENS_PER_CLAIM = 50
+"""What one claim costs in output, roughly, from the recorded fixtures. Only
+ever used to word the out-of-room error."""
 
 
 class Rejected(BaseModel):
@@ -146,17 +162,33 @@ class Pruned(BaseModel):
 class Proposed(BaseModel):
     """What `propose` returns: the claims that passed the gate, and the rest.
 
-    When a model was asked, `claims` is never empty — if nothing survives,
-    `parse_proposal` raises instead, because a run with no claims has nothing
-    to report. The one empty `Proposed` is the goal with nothing to claim
-    against (`checkable` is False: every criterion is a TODO placeholder), and
-    then no model was asked. `pruned` lists evidence removed from claims that
-    otherwise survived.
+    An empty `Proposed` with nothing rejected is the goal with nothing to
+    claim against this run (`checkable` is False: every criterion a TODO
+    placeholder, or every written one a command result while commands may
+    not run), and then no model was asked. `pruned` lists evidence removed
+    from claims that otherwise survived.
 
     `model` is the name that was actually resolved and sent, so a record of the
     run can say who proposed. None means no model was asked. It is set by
     `propose` after the gate, never by the payload: a model does not get to
     name itself.
+
+    `proposed_for` is one (phase, criterion) per claim the model sent, with
+    multiplicity, counted before the gate and inside the goal only. It is how
+    the report tells "the model proposed and every claim was dropped" from
+    "the model never looked": coverage, not a verdict, and consulted for a
+    label only. `notes` are warnings about the proposal as a whole — an entry
+    the schema required and the provider left out — for the CLI to print
+    beside the per-claim ones. `usage` is the provider's own token count for
+    the call, `{"in": prompt, "out": completion}`, so a record of the run can
+    say what it cost; None when the provider sent none.
+
+    `withheld` is one (phase, criterion) per claim whose every piece of
+    evidence was a command while commands may not run: not the model's
+    mistake, so not a rejection and not a warning — the report says once,
+    per criterion, that it was not run. `claims` may be empty: a run whose
+    every claim was withheld or dropped is a report that says so, not an
+    error.
     """
 
     model_config = _STRICT
@@ -164,17 +196,11 @@ class Proposed(BaseModel):
     claims: list[Claim]
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
+    withheld: list[tuple[int, int]] = []
     model: str | None = None
-
-
-class _Envelope(BaseModel):
-    """The payload's outer shape, checked before any claim is: exactly one key,
-    holding a non-empty list. An extra key is the model smuggling an opinion
-    past the schema, and fails the whole proposal rather than one claim."""
-
-    model_config = _STRICT
-
-    claims: list[Any] = Field(min_length=1)
+    proposed_for: list[tuple[int, int]] = []
+    notes: list[str] = []
+    usage: dict[str, int] | None = None
 
 
 # --- the prompt ---------------------------------------------------------------
@@ -196,9 +222,11 @@ acceptance criteria; what the project's own state file says is already done \
 a listing of the files that actually exist, with the functions, classes and \
 types declared in each source file (Python, TypeScript, JavaScript, Go, Rust).
 
-For every acceptance criterion of every phase, propose one to three claims \
-which, if true, would show that criterion is met. Set `phase` and `criterion` \
-to the numbers shown. Every claim must carry evidence the checker can test:
+The tool takes one entry per acceptance criterion, keyed by the criterion's \
+number exactly as shown (`1.1`, `2.3`); every key is required, so every \
+criterion of every phase gets looked at. Under each key, propose one to three \
+claims which, if true, would show that criterion is met. Every claim must \
+carry evidence the checker can test:
 
 - `file_exists` with a path, or
 - `contains` with a path and a string that must appear in that file.
@@ -239,8 +267,9 @@ a capability that is off: it would propose commands that get pruned, and the
 criterion would come out unchecked instead of getting file evidence."""
 
 TOOL_DESCRIPTION = (
-    "Record the claims you propose about the project, each with evidence a "
-    "checker can test against the files on disk."
+    "Record the claims you propose about the project: one entry per acceptance "
+    "criterion, keyed by its number, each claim with evidence a checker can test "
+    "against the files on disk."
 )
 
 
@@ -265,15 +294,16 @@ def propose(
     criterion a TODO placeholder, as `samt init` leaves it — is answered
     without a model: an empty proposal, no request built, no key read.
     """
-    if not checkable(inputs):
+    if not checkable(inputs, run_tests):
         return Proposed(claims=[])
     name = model or os.environ.get(MODEL_ENV) or MODEL
     request = build_request(snapshot_text, inputs, name, run_tests=run_tests)
-    payload = _send(request, client)
+    payload, usage = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
     proposed = parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
     # After the gate, never from the payload: the name is what Samt resolved and
-    # sent, not something a model could claim about itself.
-    return proposed.model_copy(update={"model": name})
+    # sent, and the spend is what the provider counted — neither is something
+    # a model could claim about itself.
+    return proposed.model_copy(update={"model": name, "usage": usage})
 
 
 NOTHING_TO_PROPOSE = (
@@ -282,20 +312,103 @@ NOTHING_TO_PROPOSE = (
 )
 
 
-def checkable(inputs: Inputs) -> bool:
-    """True when at least one criterion is written — not a TODO placeholder —
-    so a claim could attach to it. False is the state `samt init` leaves a
-    goal in until the human writes it."""
-    return any(not placeholder(criterion) for phase in inputs.phases for criterion in phase.criteria)
+def askable(criterion: str, run_tests: bool) -> bool:
+    """Whether this run can ask the model about a criterion at all: it is
+    written (not a TODO placeholder), and either commands may run or it does
+    not state a command result. A command criterion without `--run-tests`
+    cannot be met whatever a model says, so the schema does not ask about it
+    and no output is spent inventing file evidence for "the tests pass"."""
+    return not placeholder(criterion) and (run_tests or not command_shaped(criterion))
+
+
+def checkable(inputs: Inputs, run_tests: bool = False) -> bool:
+    """True when at least one criterion is askable this run — so a model call
+    could change the report. False is the state `samt init` leaves a goal in
+    until the human writes it, and the state a goal of test commands is in
+    until `--run-tests` is typed: both are answered without a model."""
+    return any(askable(criterion, run_tests) for phase in inputs.phases for criterion in phase.criteria)
+
+
+def nothing_to_check(inputs: Inputs, run_tests: bool) -> str | None:
+    """Why no model will be called for this run, in the user's terms — or None
+    when one will. The run-tests case is the first-run trap: a goal written
+    as test commands, the plain command, and an answer that must be an
+    invitation rather than an error."""
+    if checkable(inputs, run_tests):
+        return None
+    criteria = [criterion for phase in inputs.phases for criterion in phase.criteria]
+    written = [criterion for criterion in criteria if not placeholder(criterion)]
+    if not written:
+        return NOTHING_TO_PROPOSE
+    todo = len(criteria) - len(written)
+    unwritten = f" ({todo} more {'is a' if todo == 1 else 'are'} TODO placeholder{'s' if todo != 1 else ''})" if todo else ""
+    return (
+        f"nothing to check without --run-tests: every written criterion in FINAL_RESULT.md "
+        f"({len(written)}) names a command result{unwritten}, so no model was called. "
+        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+    )
 
 
 # --- building the request (pure) ---------------------------------------------
 
 
-def tool_schema() -> dict[str, Any]:
-    """The tool's parameter schema: generated from the models, reduced to what
-    strict mode accepts."""
-    return strict_schema(Proposal.model_json_schema())
+def tool_schema(inputs: Inputs, run_tests: bool = False) -> dict[str, Any]:
+    """The tool's parameter schema for this goal and this run: one required
+    entry per askable criterion, each a non-empty list of claims.
+
+    Coverage is enforced here, by the same mechanism that makes a claim
+    without evidence unconstructible, and not by the prompt: under strict
+    function calling a proposal that leaves a criterion out cannot be built.
+    The keys are the numbers the goal text shows (`1.1`), so the grounding is
+    the same words in both places. Placeholder criteria are not asked about —
+    the prompt says to propose nothing for them, and the schema agrees — and
+    neither are command criteria while commands may not run (`askable`). The
+    claim itself is generated from `_WireClaim`, reduced to what strict mode
+    accepts, and lifted into `$defs` so every entry shares one definition.
+    """
+    claim = strict_schema(_WireClaim.model_json_schema())
+    definitions = claim.pop("$defs", {})
+    definitions["Claim"] = claim
+    keys = expected_keys(inputs, run_tests)
+    return {
+        "type": "object",
+        "properties": {
+            key: {
+                "type": "array",
+                "items": {"$ref": "#/$defs/Claim"},
+                "minItems": 1,
+                "description": f"Claims about criterion {key}.",
+            }
+            for key in keys
+        },
+        "required": keys,
+        "additionalProperties": False,
+        "$defs": definitions,
+    }
+
+
+def expected_keys(inputs: Inputs, run_tests: bool = False) -> list[str]:
+    """Every criterion the model is asked about this run, as its key, in goal order."""
+    return [
+        _key(p, c)
+        for p, phase in enumerate(inputs.phases, start=1)
+        for c, criterion in enumerate(phase.criteria, start=1)
+        if askable(criterion, run_tests)
+    ]
+
+
+def _key(phase: int, criterion: int) -> str:
+    """`1.1`: the one place the key's format is decided."""
+    return f"{phase}.{criterion}"
+
+
+_KEY = re.compile(r"^(\d+)\.(\d+)$")
+
+
+def _unkey(key: str) -> tuple[int, int] | None:
+    """The numbers a key names, or None for a key that is not one."""
+    match = _KEY.match(key) if isinstance(key, str) else None
+    return (int(match.group(1)), int(match.group(2))) if match else None
 
 
 def build_request(
@@ -305,9 +418,9 @@ def build_request(
     which tool. `chat_completion_body` puts it on the wire.
 
     Pure, so a test can inspect the exact request — and so the request is
-    byte-identical for identical inputs, which caching will need later. The
-    tool schema is the same either way (it is generated from the models, which
-    know nothing of a flag); only the prompt says whether commands may run.
+    byte-identical for identical inputs and flag, which caching will need
+    later. The tool schema depends on the goal and the flag (one entry per
+    criterion this run can check); the prompt says whether commands may run.
     """
     user_text = "\n\n".join(
         [_goal_text(inputs), _done_text(inputs), "# files on disk\n" + snapshot_text]
@@ -322,7 +435,7 @@ def build_request(
                 "name": TOOL_NAME,
                 "description": TOOL_DESCRIPTION,
                 "strict": True,
-                "input_schema": tool_schema(),
+                "input_schema": tool_schema(inputs, run_tests),
             }
         ],
         "tool_choice": {"type": "tool", "name": TOOL_NAME},
@@ -462,9 +575,22 @@ def complete(body: dict[str, Any], client: openai.OpenAI | None = None) -> ChatC
     return completion
 
 
-def _send(request: dict[str, Any], client: openai.OpenAI | None) -> Any:
-    """Make the one proposing call and hand back the function arguments as data."""
-    return _tool_input(complete(chat_completion_body(request), client))
+def _send(
+    request: dict[str, Any], client: openai.OpenAI | None, *, criteria: int
+) -> tuple[Any, dict[str, int] | None]:
+    """Make the one proposing call; hand back the function arguments as data,
+    and what the provider says the call cost."""
+    completion = complete(chat_completion_body(request), client)
+    return _tool_input(completion, criteria=criteria), _usage(completion)
+
+
+def _usage(completion: ChatCompletion) -> dict[str, int] | None:
+    """`{"in": prompt tokens, "out": completion tokens}`, as the provider
+    counted them; None when it sent no count. Recorded, never acted on."""
+    usage = completion.usage
+    if usage is None:
+        return None
+    return {"in": usage.prompt_tokens, "out": usage.completion_tokens}
 
 
 def _status_message(status: int, message: str, model: str) -> str:
@@ -484,20 +610,25 @@ def _status_message(status: int, message: str, model: str) -> str:
     return f"OpenRouter error {status}: {message}"
 
 
-def _tool_input(completion: ChatCompletion) -> Any:
+def _tool_input(completion: ChatCompletion, *, criteria: int = 0) -> Any:
     """The `propose_claims` call out of the response, or the reason there is none.
 
     `complete` already refused a response-level error and an empty `choices`;
     a provider can still fail on the choice itself, so that is checked before
-    anything is read.
+    anything is read. `criteria` is how many entries the schema required, so
+    a proposal cut off by `MAX_TOKENS` can say what it was asked to cover.
     """
     choice = completion.choices[0]
     error = embedded_error(choice)
     if error:
         raise ProposerError(f"The provider failed mid-request: {error}")
     if choice.finish_reason == "length":
+        asked = f" while covering {criteria} criteria" if criteria else ""
         raise ProposerError(
-            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its proposal."
+            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its "
+            f"proposal{asked}. At about {_TOKENS_PER_CLAIM} tokens a claim and up to "
+            f"{MAX_PER_CRITERION} claims a criterion, that cap covers roughly "
+            f"{MAX_TOKENS // (_TOKENS_PER_CLAIM * MAX_PER_CRITERION)} criteria; split the goal."
         )
     if choice.finish_reason == "content_filter":
         raise ProposerError("The model declined to propose (content filter).")
@@ -544,67 +675,186 @@ def parse_proposal(
 ) -> Proposed:
     """Turn the function arguments into claims, dropping what does not fit.
 
-    The envelope — an object with exactly `claims`, a non-empty list — is
-    all-or-nothing. Each claim is then judged on its own: the schema gate
-    (unknown keys, missing evidence, an evidence type not in the table, a
-    command out of shape or off the allowlist), then what a schema cannot
-    know — that `phase`/`criterion` point inside this goal, that the statement
-    is not a verdict, that every `contains` string is a symbol the outline in
-    `snapshot_text` lists under its path, and that every `test_passes` command
-    is quoted from its criterion while `run_tests` is on. A claim that fails is
-    dropped into `rejected` with its reason; ungrounded evidence is pruned from
-    a claim that otherwise survives; the rest go through. Only when nothing
-    survives is the proposal an error.
-    """
-    try:
-        envelope = _Envelope.model_validate(payload)
-    except ValidationError as exc:
-        raise ProposerError(
-            f"The model's proposal does not fit the claim schema: {_problems(exc)}"
-        ) from None
+    The payload is an object keyed by criterion number (`tool_schema`). Its
+    shape is judged first and all-or-nothing: not an object, or a key that is
+    not a criterion number, is the model smuggling an opinion past the schema
+    and fails the whole proposal. A key that *is* a number but points outside
+    the goal, or at a placeholder, is judged per claim, like any other bad
+    claim. A key the schema required and the payload lacks — or holds an
+    empty list under — is a fact about the provider, not a failure: those
+    criteria come out not proposed, and one note says how many were missing.
 
+    Each claim is then judged on its own by `_admit`: the wire schema (unknown
+    keys, missing evidence, an evidence type not in the table, a command out
+    of shape or off the allowlist), then what a schema cannot know — that the
+    statement is not a verdict, that every `contains` string is a symbol the
+    outline in `snapshot_text` lists under its path, and that every
+    `test_passes` command is quoted from its criterion while `run_tests` is
+    on. A claim that fails is dropped into `rejected` with its reason;
+    ungrounded evidence is pruned from a claim that otherwise survives; a
+    claim that was nothing but a command while commands may not run is
+    `withheld` — the user's choice, not the model's mistake; the rest go
+    through, at most `MAX_PER_CRITERION` per key.
+
+    Nothing surviving is not an error. The report says, per criterion, that
+    every claim was dropped or that the criterion was not run, and the exit
+    code says a report was produced — which it was. The error cases are the
+    shape failures above and the provider's own.
+
+    Coverage (`proposed_for`) is read off the raw items before any of that:
+    a claim the gate drops still counts as the model having looked there.
+    """
+    if not isinstance(payload, dict):
+        raise ProposerError(
+            "The model's proposal does not fit the claim schema: "
+            "expected an object with one entry per criterion"
+        )
+    for key in payload:
+        if _unkey(key) is None:
+            raise ProposerError(
+                f"The model's proposal does not fit the claim schema: "
+                f"{key!r} is not a criterion number"
+            )
+    for key, items in payload.items():
+        if not isinstance(items, list):
+            raise ProposerError(
+                f"The model's proposal does not fit the claim schema: {key}: expected a list of claims"
+            )
+
+    expected = expected_keys(inputs, run_tests)
     outline = symbols_by_path(snapshot_text)
     claims: list[Claim] = []
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
-    for index, item in enumerate(envelope.claims):
-        try:
-            claim = Claim.model_validate(item)
-        except ValidationError as exc:
-            rejected.append(_rejection(index, item, f"does not fit the claim schema: {_problems(exc)}"))
-            continue
-        # Range before the rest: the other rules need the criterion's text.
-        reason = (
-            _outside_the_goal(claim, inputs)
-            or _placeholder_target(claim, inputs)
-            or _verdict_leak(claim, inputs)
-        )
-        if reason:
-            rejected.append(_rejection(index, item, reason))
-            continue
-        criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
-        kept, dropped = _prune(index, claim, outline, criterion, run_tests)
-        if kept is None:
-            # One warning for one dropped claim: the rejection names what was
-            # dropped, and nothing goes in `pruned`.
-            rejected.append(
-                _rejection(
-                    index,
-                    item,
-                    "every piece of evidence was dropped: "
-                    + "; ".join(_dropped_line(each) for each in dropped),
+    withheld: list[tuple[int, int]] = []
+    proposed_for: list[tuple[int, int]] = []
+    index = 0
+    # Numeric order, whatever order the model wrote the keys in, so a claim's
+    # index in a warning follows the goal's own numbering.
+    for key in sorted(payload, key=_unkey):
+        pair = _unkey(key)
+        assert pair is not None  # every key passed the check above
+        inside = _outside_the_goal(pair, inputs) is None
+        for position, item in enumerate(payload[key]):
+            if inside:
+                proposed_for.append(pair)
+            if position >= MAX_PER_CRITERION:
+                rejected.append(
+                    _rejection(
+                        index,
+                        item,
+                        f"more than {MAX_PER_CRITERION} claims for {key}; "
+                        f"only the first {MAX_PER_CRITERION} are considered",
+                    )
                 )
-            )
-            continue
-        pruned.extend(dropped)
-        claims.append(kept)
+            else:
+                admitted = _admit(index, item, pair, inputs, outline, run_tests)
+                if admitted.withheld:
+                    withheld.append(pair)
+                elif admitted.claim is None:
+                    assert admitted.rejection is not None
+                    rejected.append(admitted.rejection)
+                else:
+                    claims.append(admitted.claim)
+                    pruned.extend(admitted.pruned)
+            index += 1
 
-    if not claims:
-        problems = "; ".join(f"claims[{each.index}] {each.reason}" for each in rejected)
-        raise ProposerError(
-            f"None of the model's {len(rejected)} claim(s) could be used: {problems}"
+    notes: list[str] = []
+    missing = [key for key in expected if not payload.get(key)]
+    if missing:
+        notes.append(
+            f"the provider returned {len(expected) - len(missing)} of {len(expected)} "
+            f"required entries; nothing was proposed for {', '.join(missing)}"
         )
-    return Proposed(claims=claims, rejected=rejected, pruned=pruned)
+    return Proposed(
+        claims=claims,
+        rejected=rejected,
+        pruned=pruned,
+        withheld=withheld,
+        proposed_for=proposed_for,
+        notes=notes,
+    )
+
+
+def admit_claim(
+    item: Any,
+    pair: tuple[int, int],
+    inputs: Inputs,
+    snapshot_text: str,
+    *,
+    run_tests: bool = False,
+) -> Proposed:
+    """One hand-built claim through the gate every model-proposed claim passes.
+
+    For `check_claim` in the MCP server and the chat: the chat model is a
+    model, so its claim gets the same admission — the wire shape, the numbers
+    inside the goal, no verdict in the statement, `contains` strings that are
+    symbols the outline lists, commands quoted from their criterion. `item` is
+    the claim without its numbers; `pair` is where it points. Returns a
+    one-claim `Proposed` (its `pruned` carries what was stripped), or raises
+    `ProposerError` with the reason.
+    """
+    admitted = _admit(0, item, pair, inputs, symbols_by_path(snapshot_text), run_tests)
+    if admitted.claim is None:
+        # A withheld claim is refused here too: a one-claim gate has to say
+        # why the claim did not reach the verifier, and the reason names the
+        # flag.
+        assert admitted.rejection is not None
+        raise ProposerError(admitted.rejection.reason)
+    inside = _outside_the_goal(pair, inputs) is None
+    return Proposed(
+        claims=[admitted.claim], pruned=admitted.pruned, proposed_for=[pair] if inside else []
+    )
+
+
+@dataclass(frozen=True)
+class _Admission:
+    """What the per-claim gate decided: exactly one of a claim (with what was
+    pruned from it), a rejection, or a rejection that is `withheld` — every
+    piece of evidence a command while commands may not run, which is the
+    user's choice and not the model's mistake."""
+
+    claim: Claim | None = None
+    rejection: Rejected | None = None
+    pruned: list[Pruned] = field(default_factory=list)
+    withheld: bool = False
+
+
+def _admit(
+    index: int,
+    item: Any,
+    pair: tuple[int, int],
+    inputs: Inputs,
+    outline: dict[str, frozenset[str]],
+    run_tests: bool,
+) -> _Admission:
+    """The per-claim gate."""
+    try:
+        wire = _WireClaim.model_validate(item)
+    except ValidationError as exc:
+        reason = f"does not fit the claim schema: {_problems(exc)}"
+        return _Admission(rejection=_rejection(index, item, reason))
+    # Range before the rest: the other rules need the criterion's text.
+    reason = _outside_the_goal(pair, inputs) or _placeholder_target(pair, inputs)
+    if reason:
+        return _Admission(rejection=_rejection(index, item, reason))
+    claim = Claim(
+        statement=wire.statement, evidence=wire.evidence, phase=pair[0], criterion=pair[1]
+    )
+    reason = _verdict_leak(claim, inputs)
+    if reason:
+        return _Admission(rejection=_rejection(index, item, reason))
+    criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
+    kept, dropped = _prune(index, claim, outline, criterion, run_tests)
+    if kept is None:
+        # One warning for one dropped claim: the rejection names what was
+        # dropped, and nothing goes in `pruned`.
+        reason = "every piece of evidence was dropped: " + "; ".join(
+            _dropped_line(each) for each in dropped
+        )
+        withheld = all(each.reason == RUN_OFF for each in dropped)
+        return _Admission(rejection=_rejection(index, item, reason), withheld=withheld)
+    return _Admission(claim=kept, pruned=dropped)
 
 
 GUESSED = "not in the outline the model was shown"
@@ -715,30 +965,25 @@ def _rejection(index: int, item: Any, reason: str) -> Rejected:
     )
 
 
-def _outside_the_goal(claim: Claim, inputs: Inputs) -> str | None:
-    """Why `phase`/`criterion` do not point inside this goal, or None."""
-    if claim.phase > len(inputs.phases):
-        return f"names phase {claim.phase}, but the goal has {len(inputs.phases)} phase(s)"
-    criteria = inputs.phases[claim.phase - 1].criteria
-    if claim.criterion > len(criteria):
-        return (
-            f"names criterion {claim.phase}.{claim.criterion}, "
-            f"but that phase has {len(criteria)} criteria"
-        )
+def _outside_the_goal(pair: tuple[int, int], inputs: Inputs) -> str | None:
+    """Why (phase, criterion) does not point inside this goal, or None."""
+    phase, criterion = pair
+    if not 1 <= phase <= len(inputs.phases):
+        return f"names phase {phase}, but the goal has {len(inputs.phases)} phase(s)"
+    criteria = inputs.phases[phase - 1].criteria
+    if not 1 <= criterion <= len(criteria):
+        return f"names criterion {phase}.{criterion}, but that phase has {len(criteria)} criteria"
     return None
 
 
-def _placeholder_target(claim: Claim, inputs: Inputs) -> str | None:
+def _placeholder_target(pair: tuple[int, int], inputs: Inputs) -> str | None:
     """A criterion that starts with TODO has not been written; no fact about
     the disk can be evidence for it. `samt init` writes such a line so the
     goal file parses; a claim against it would make a stub read as met."""
-    criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
-    if not placeholder(criterion):
+    phase, criterion = pair
+    if not placeholder(inputs.phases[phase - 1].criteria[criterion - 1]):
         return None
-    return (
-        f"names criterion {claim.phase}.{claim.criterion}, which is a TODO placeholder: "
-        "write the criterion first"
-    )
+    return f"names criterion {phase}.{criterion}, which is a TODO placeholder: write the criterion first"
 
 
 def _verdict_leak(claim: Claim, inputs: Inputs) -> str | None:

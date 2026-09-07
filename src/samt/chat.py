@@ -47,9 +47,9 @@ from samt.proposer import (
     MODEL,
     MODEL_ENV,
     ProposerError,
+    admit_claim,
     complete,
     embedded_error,
-    parse_proposal,
     strict_schema,
 )
 from samt.report import command_shaped, render_text
@@ -216,15 +216,19 @@ def _snapshot(view: ChatView) -> str:
 def _check_claim(args: dict[str, Any], view: ChatView) -> str:
     if view.inputs is None or view.snapshot is None:
         return _unreadable(view)
+    # The tool's schema is `models.Claim`'s, numbers included; the gate takes
+    # the numbers apart from the claim, as it does for a proposal's keys.
+    phase, criterion = args.get("phase"), args.get("criterion")
+    if not all(isinstance(each, int) and not isinstance(each, bool) for each in (phase, criterion)):
+        reason = "phase and criterion must be the numbers the goal shows"
+        return json.dumps({"admitted": False, "reason": reason, "run_tests": view.run_tests})
+    item = {key: value for key, value in args.items() if key not in ("phase", "criterion")}
     try:
-        proposed = parse_proposal(
-            {"claims": [args]}, view.inputs, render(view.snapshot), run_tests=view.run_tests
+        proposed = admit_claim(
+            item, (phase, criterion), view.inputs, render(view.snapshot), run_tests=view.run_tests
         )
     except ProposerError as exc:
-        # One claim in, so the envelope message names exactly one rejection;
-        # keep the part that says why — as `server.py`'s check_claim does.
-        reason = str(exc).split("claims[0] ", 1)[-1]
-        return json.dumps({"admitted": False, "reason": reason, "run_tests": view.run_tests})
+        return json.dumps({"admitted": False, "reason": str(exc), "run_tests": view.run_tests})
     (claim,) = proposed.claims
     runner = CommandRunner(view.root, view.timeout) if view.run_tests else None
     result = verify_claim(claim, view.inputs.state, view.root, runner)

@@ -102,7 +102,7 @@ from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Report
-from samt.proposer import NOTHING_TO_PROPOSE, Proposed, ProposerError, checkable, propose
+from samt.proposer import RUN_OFF, Proposed, ProposerError, nothing_to_check, propose
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.sync import STALE, SyncError, stale
@@ -260,17 +260,18 @@ def full_run(
     if stale(root):
         note(STALE)
     snapshot_text = render(take(root))
-    if not checkable(inputs):
-        # The goal `samt init` leaves behind: `propose` answers it with no
-        # model call, and the report says so rather than looking like a run
-        # that found nothing.
-        note(NOTHING_TO_PROPOSE)
+    # The goal `samt init` leaves behind, or a goal written as test commands
+    # without `--run-tests`: `propose` answers either with no model call, and
+    # the report says so rather than looking like a run that found nothing.
+    reason = nothing_to_check(inputs, run_tests)
+    if reason:
+        note(reason)
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
         note(line)
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(proposed.claims, inputs.state, root, runner)
-    report = build(results, inputs, run_enabled=run_tests)
+    report = build(results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for)
     return Run(inputs=inputs, proposed=proposed, report=report, warnings=tuple(warnings))
 
 
@@ -297,7 +298,9 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
         )
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(run.proposed.claims, inputs.state, root, runner)
-    report = build(results, inputs, run_enabled=run_tests)
+    report = build(
+        results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for
+    )
     return Run(inputs=inputs, proposed=run.proposed, report=report, warnings=run.warnings)
 
 
@@ -338,6 +341,7 @@ def record(
             source=source,
             run_tests=run_tests,
             model=run.proposed.model,
+            tokens=run.proposed.usage,
         )
     except OSError as exc:
         return (f"history not written: {exc}",)
@@ -349,10 +353,19 @@ def record(
 
 
 def warning_lines(proposed: Proposed) -> list[str]:
-    """One line per pruned evidence and per dropped claim, in claim order."""
+    """One line per note about the proposal as a whole, then one per pruned
+    evidence and per dropped claim, in claim order.
+
+    Nothing for a command dropped because commands may not run: that is the
+    user's flag, not the model's mistake, and the report already says once,
+    per criterion, `[not run: pass --run-tests]`. Ten warnings saying the
+    same thing would bury the one that matters.
+    """
     total = len(proposed.claims) + len(proposed.rejected)
-    lines: list[tuple[int, str]] = []
+    lines: list[tuple[int, str]] = [(-1, note) for note in proposed.notes]
     for each in proposed.pruned:
+        if each.reason == RUN_OFF:
+            continue
         what = (
             f"contains evidence {each.text!r} in {each.path}"
             if each.path is not None

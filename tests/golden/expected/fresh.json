@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 1,
   "next_criterion": [
     1,
@@ -7,9 +7,11 @@
   ],
   "state_says_current_phase": "Phase 1 -- not started",
   "verified": 0,
-  "unverified": 2,
+  "unverified": 3,
   "contradicted": 0,
   "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -21,10 +23,11 @@
           "text": "src/todo/store.py defines class Store with an add method",
           "met": false,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/todo/store.py file exists",
+                "statement": "src/todo/store.py defines class Store with an add method",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -55,7 +58,35 @@
           "text": "src/todo/store.py defines def load",
           "met": false,
           "verifiable": true,
-          "results": []
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/todo/store.py defines def load",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/todo/store.py"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/todo/store.py"
+                  },
+                  "ok": false,
+                  "detail": "src/todo/store.py does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
         }
       ]
     },
@@ -69,10 +100,11 @@
           "text": "src/todo/cli.py defines def main",
           "met": false,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/todo/cli.py file exists",
+                "statement": "src/todo/cli.py defines def main",
                 "evidence": [
                   {
                     "type": "file_exists",

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -12,8 +12,12 @@
   "contradictions": [
     {
       "claim": {
-        "statement": "running `python -m unittest tests/test_core.py` passes",
+        "statement": "tests/test_core.py exists and can be run with unittest to pass tests",
         "evidence": [
+          {
+            "type": "file_exists",
+            "path": "tests/test_core.py"
+          },
           {
             "type": "test_passes",
             "argv": [
@@ -29,6 +33,15 @@
       },
       "verdict": "CONTRADICTED",
       "checks": [
+        {
+          "evidence": {
+            "type": "file_exists",
+            "path": "tests/test_core.py"
+          },
+          "ok": true,
+          "detail": "tests/test_core.py exists",
+          "inconclusive": false
+        },
         {
           "evidence": {
             "type": "test_passes",
@@ -47,6 +60,8 @@
       "contradicted_item": "tests/test_core.py -- 3 tests pass"
     }
   ],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -58,6 +73,7 @@
           "text": "ledger/core.py defines def balance",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
@@ -101,11 +117,16 @@
           "text": "`python -m unittest tests/test_core.py` passes",
           "met": false,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "running `python -m unittest tests/test_core.py` passes",
+                "statement": "tests/test_core.py exists and can be run with unittest to pass tests",
                 "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "tests/test_core.py"
+                  },
                   {
                     "type": "test_passes",
                     "argv": [
@@ -121,6 +142,15 @@
               },
               "verdict": "CONTRADICTED",
               "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "tests/test_core.py"
+                  },
+                  "ok": true,
+                  "detail": "tests/test_core.py exists",
+                  "inconclusive": false
+                },
                 {
                   "evidence": {
                     "type": "test_passes",

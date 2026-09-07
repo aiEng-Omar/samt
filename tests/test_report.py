@@ -312,12 +312,12 @@ def test_a_finished_goal_says_so_and_has_no_next_step():
     assert "Next:" not in text
 
 
-def test_every_criterion_of_every_phase_is_printed_including_unchecked_ones():
+def test_every_criterion_of_every_phase_is_printed_including_ones_nobody_looked_at():
     text = render_text(build(STORY, INPUTS))
     for phase in PHASES:
         for criterion in phase.criteria:
             assert criterion in text
-    assert "3.1 [unchecked] uvx samt prints a report" in text
+    assert "3.1 [not proposed] uvx samt prints a report" in text
 
 
 def test_phases_are_labelled_complete_current_and_later():
@@ -389,7 +389,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -532,8 +532,9 @@ def test_with_run_tests_file_evidence_alone_does_not_meet_a_command_criterion():
     assert criterion.met is False
     assert report.next_criterion == (1, 1)
     text = render_text(report)
-    assert "1.1 [unchecked] `pytest tests/` passes offline" in text
+    assert "1.1 [command not claimed] `pytest tests/` passes offline" in text
     assert "Not run" not in text
+    assert (1, 1) not in report.not_proposed and (1, 1) not in report.dropped  # the model did look
 
 
 def test_with_run_tests_a_command_that_ran_meets_its_criterion():
@@ -592,9 +593,9 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
     )
 
 
-def test_json_carries_verifiable_and_schema_version_2():
+def test_json_carries_verifiable_and_schema_version_3():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -669,3 +670,130 @@ def test_goal_lines_number_criteria_exactly_as_the_report_does():
         m.group(1) for line in render_text(build([], INPUTS)).splitlines() if (m := numbers.match(line))
     ]
     assert in_goal == in_report == ["1.1", "2.1", "2.2", "3.1"]
+
+
+# --- coverage: what the run looked at, never a verdict -----------------------------
+
+
+def test_coverage_changes_no_verdict_no_count_and_no_phase():
+    # Rule 1, applied to coverage: `proposed` decides a label and one header
+    # line, and nothing a hook or a verdict reads. Every combination of
+    # results and proposals must fold to the same answer with it and without.
+    proposals = [(), [(1, 1)], [(3, 1), (3, 1), (2, 2)], [(1, 1), (2, 1), (2, 2), (3, 1)]]
+    for results in ([], STORY, EVERYTHING, [verified(1, 1), verified(1, 1)]):
+        plain = build(results, INPUTS)
+        for proposed in proposals:
+            covered = build(results, INPUTS, proposed=proposed)
+            for name in ("current_phase", "next_criterion", "verified", "unverified", "contradicted", "contradictions"):
+                assert getattr(plain, name) == getattr(covered, name), name
+            for before, after in zip(plain.phases, covered.phases):
+                assert before.complete == after.complete
+                assert [c.met for c in before.criteria] == [c.met for c in after.criteria]
+                assert [c.results for c in before.criteria] == [c.results for c in after.criteria]
+
+
+def test_a_criterion_nobody_looked_at_says_so_and_the_header_counts_it():
+    report = build(STORY, INPUTS)  # nothing was proposed for 3.1
+    assert report.not_proposed == [(3, 1)] and report.dropped == []
+    assert report.phases[2].criteria[0].proposed == 0
+    text = render_text(report)
+    assert "Not proposed: 1 of 4 criteria got no claim from the model -- 3.1" in text
+    assert "3.1 [not proposed] uvx samt prints a report" in text
+    assert "Dropped" not in text
+
+
+def test_a_criterion_the_model_proposed_and_the_gate_emptied_reads_dropped():
+    report = build(STORY, INPUTS, proposed=[(1, 1), (2, 1), (2, 2), (3, 1), (3, 1)])
+    assert report.not_proposed == [] and report.dropped == [(3, 1)]
+    assert report.phases[2].criteria[0].proposed == 2
+    text = render_text(report)
+    assert "Dropped: 3.1 -- every claim failed the gate (see warnings)" in text
+    assert "3.1 [dropped] uvx samt prints a report" in text
+    assert "Not proposed" not in text
+
+
+def test_the_next_step_says_when_nobody_looked_at_it():
+    # The shape of the run that exposed this: every claim on 1.1, all of them
+    # VERIFIED, nothing else. The next step is 2.1 by the arithmetic, and the
+    # report must not present it as a gap this run found.
+    results = [verified(1, 1), verified(1, 1), verified(1, 1)]
+    report = build(results, INPUTS, proposed=[(1, 1)] * 3)
+    assert report.current_phase == 2 and report.next_criterion == (2, 1)
+    assert report.not_proposed == [(2, 1), (2, 2), (3, 1)]
+    text = render_text(report)
+    assert "Next: 2.1 src/app/report.py exists and defines def render -- not proposed this run" in text
+    assert "Not proposed: 3 of 4 criteria got no claim from the model -- 2.1, 2.2, 3.1" in text
+    # And the same run's verdict counts are what they were: three VERIFIED.
+    assert (report.verified, report.unverified, report.contradicted) == (3, 0, 0)
+
+
+def test_a_next_step_the_model_did_look_at_carries_no_note():
+    text = render_text(build(STORY, INPUTS, proposed=[(1, 1), (2, 1), (2, 2)]))
+    assert "Next: 2.1 src/app/report.py exists and defines def render\n" in text
+
+
+def test_a_command_criterion_that_could_not_run_is_not_run_rather_than_not_proposed():
+    # Without --run-tests the command criterion is already labelled as not
+    # run; counting it as "not proposed" too would blame the model for the
+    # user's flag. Only the file criterion is something this run could see.
+    report = build([], make_inputs(phases=COMMAND_PHASES))
+    assert report.not_proposed == [(2, 1)]
+    text = render_text(report)
+    assert "Not proposed: 1 of 1 criteria got no claim from the model -- 2.1" in text
+    assert "1.1 [not run: pass --run-tests]" in text
+
+
+def test_a_placeholder_is_a_placeholder_and_never_not_proposed():
+    phases = [Phase(title="Phase 1", criteria=["TODO: write the first criterion"])]
+    report = build([], make_inputs(phases=phases))
+    assert report.not_proposed == [] and report.dropped == []
+    text = render_text(report)
+    assert "1.1 [placeholder] TODO: write the first criterion" in text
+    assert "Not proposed" not in text
+
+
+def test_tag_precedence_the_most_specific_fact_wins():
+    from samt.models import CriterionReport
+    from samt.report import (
+        COMMAND_NOT_CLAIMED,
+        DROPPED,
+        MET,
+        NOT_MET,
+        NOT_PROPOSED,
+        NOT_RUN,
+        PLACEHOLDER_TAG,
+        tag,
+    )
+
+    def criterion(**fields) -> CriterionReport:
+        base = {"number": 1, "text": "src/app/x.py exists", "met": False}
+        return CriterionReport(**{**base, **fields})
+
+    assert tag(criterion(text="TODO: later", results=[verified(1, 1)])) == PLACEHOLDER_TAG
+    assert tag(criterion(verifiable=False, results=[unverified(1, 1)])) == NOT_RUN
+    assert tag(criterion(met=True, results=[verified(1, 1)])) == MET
+    # A verdict beats coverage: the model looked, whatever `proposed` says.
+    assert tag(criterion(results=[unverified(1, 1)], proposed=0)) == NOT_MET
+    assert tag(criterion(results=[verified(1, 1)], proposed=0)) == COMMAND_NOT_CLAIMED
+    assert tag(criterion(proposed=2)) == DROPPED
+    assert tag(criterion()) == NOT_PROPOSED
+
+
+def test_json_carries_coverage_per_criterion_and_per_report():
+    data = json.loads(render_json(build(STORY, INPUTS, proposed=[(1, 1), (2, 1), (2, 2)])))
+    assert [c["proposed"] for p in data["phases"] for c in p["criteria"]] == [1, 1, 1, 0]
+    assert data["not_proposed"] == [[3, 1]] and data["dropped"] == []
+    Report.model_validate(data)
+
+
+def test_an_older_report_document_still_loads():
+    # A schema_version 2 document -- a history entry from before coverage --
+    # has none of the new keys and must still read: every one has a default.
+    data = json.loads(render_json(build(STORY, INPUTS)))
+    data["schema_version"] = 2
+    for phase in data["phases"]:
+        for criterion in phase["criteria"]:
+            del criterion["proposed"]
+    del data["not_proposed"], data["dropped"]
+    older = Report.model_validate(data)
+    assert older.not_proposed == [] and older.phases[2].criteria[0].proposed == 0

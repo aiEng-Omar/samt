@@ -1,6 +1,36 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 10 follow-on -- the first run without --run-tests -- built (2026-09-07).
+Plain `samt .` on a goal written as test commands exited 2 with no report:
+every claim a command, every command pruned, nothing usable. Now: a command
+criterion is not askable without the flag (`proposer.askable`), so the schema
+leaves it out and a goal of commands alone is answered without a model -- no
+call, no key, exit 0, every criterion `[not run: pass --run-tests]`, one
+stderr line saying what to type. A command the model volunteers anyway is
+withheld (`Proposed.withheld`): not a rejection, not a warning. And zero
+usable claims is a report, not an error -- every criterion says why, exit 0;
+exit 2 is for a run that could produce no report at all (hooks already fail
+open on it, so nothing moved there). Smoked live on this repo without a key:
+exit 0, the invitation once, ten `[not run]`, a history entry with no model.
+Before that:
+Phase 10 follow-on -- coverage -- built (2026-09-07). History exposed a run
+that looked at one criterion in ten and read as a collapse; not truncation
+(three claims, ~600 tokens) but a prompt asking for "every criterion" in prose
+against 86k chars of input. Two changes. The report now *states* coverage:
+`CriterionReport.proposed`, `Report.not_proposed`/`dropped`, `schema_version`
+3, `[unchecked]` split into `[not proposed]` / `[dropped]` / `[placeholder]` /
+`[command not claimed]`, a `Not proposed:` header line, and `samt history`
+gained `looked` and `tokens` columns -- none of which touches a verdict, a
+count or an exit code (a property test pins it). And coverage is enforced by
+the schema: `tool_schema(inputs)` requires one non-empty entry per
+non-placeholder criterion, keyed `1.1`; the wire claim carries no numbers;
+`parse_proposal` walks keys, caps at 3 per criterion, notes missing entries
+without failing; `admit_claim` is the one gate for `check_claim` too. All
+nine fixtures re-recorded (every golden project now fully covered, every
+planted lie still CONTRADICTED); expected reports regenerated and reviewed.
+Live on this repo with --run-tests: Goal reached, looked 10/10, 26528 in /
+1037 out. Before that:
 Phase 10 -- samt history -- built (2026-09-06, `src/samt/history.py`): every
 completed full run is appended to `.samt/history/` as one JSON entry (the
 `--json` report plus the time, the commit read from `.git` without running
@@ -91,11 +121,11 @@ from the launch line and captured in `build`'s closure: a `run_tests` key in
 a tool call is dropped by the SDK and a test proves it changes nothing;
 `check_claim` passes `parse_proposal` before the verifier, so a `contains`
 probe over `.env` is rejected as a guess and a command must be quoted from its
-criterion. Known limits: the plain CLI on this repo without `--run-tests` can
-exit 2 when the model proposes nothing but commands (every claim pruned); a
-`report` call is a full run every time (no caching between calls, parked in
-the ideas list); `tests/golden/web` is recorded and pinned (the earlier note
-saying otherwise was stale).
+criterion. Known limits: a `report` call is a full run every time (no caching
+between calls, parked in the ideas list); `tests/golden/web` is recorded and
+pinned (the earlier note saying otherwise was stale). (The limit once noted
+here -- the plain CLI on this repo exiting 2 without `--run-tests` -- was
+resolved on 2026-09-07: such a goal is answered without a model, exit 0.)
 
 Multi-language symbol outline (2026-08-29): `languages.py` outlines
 TypeScript/TSX, JavaScript/JSX, Go and Rust beside Python, so a web project no
@@ -619,6 +649,70 @@ cannot be contradicted by a failing command.
   "nothing is written to disk". the ideas list -- `--keep`, worktree commits,
   a dirty-tree flag, a history count in the watch header, `--since`, and the
   watch-cache entry marked half-answered. `.gitignore` -- `.samt/`.
+- `src/samt/models.py` -- `CriterionReport.proposed`, `Report.not_proposed`,
+  `Report.dropped`, `schema_version` 3 with its docstring line.
+  `src/samt/report.py` -- `build(..., proposed=)`, `checkable`, the tag
+  constants (`MET`, `NOT_MET`, `NOT_PROPOSED`, `DROPPED`,
+  `COMMAND_NOT_CLAIMED`, `PLACEHOLDER_TAG`), `tag` (the precedence ladder),
+  `coverage_lines`, the `Next:` suffix; module docstring.
+- `src/samt/proposer.py` -- `_WireClaim` replaces `Proposal`/`_Envelope`;
+  `tool_schema(inputs)`, `expected_keys`, `_key`/`_unkey`;
+  `MAX_PER_CRITERION`; `parse_proposal` rewritten to walk keys in numeric
+  order; `admit_claim` + `_admit` extracted; `_outside_the_goal` /
+  `_placeholder_target` take a pair; `Proposed.proposed_for`/`notes`/`usage`;
+  `_send` returns usage; `SYSTEM`/`TOOL_DESCRIPTION` describe the keyed
+  shape; the `length` error names the criteria count.
+- `src/samt/cli.py` -- `full_run`/`recheck` pass `proposed_for` to `build`;
+  `warning_lines` prints `notes` first; `record` passes tokens.
+  `src/samt/server.py`, `src/samt/chat.py` -- `check_claim` through
+  `admit_claim`; the `split("claims[0] ")` hacks deleted.
+  `src/samt/watch.py` -- styles for the new tags and the coverage line.
+  `src/samt/history.py` -- `Entry.tokens`, `write(tokens=)`, `looked` and
+  `tokens` trend columns.
+- `tests/test_report.py` -- the rule-1 property test (coverage changes no
+  verdict, count or phase), the 08:48Z shape replayed against `INPUTS`, tag
+  precedence, header lines, an older document still loading.
+  `tests/test_proposer.py` -- `proposal(*claims)` helper, `sample_inputs`,
+  the schema tests rewritten for the keyed shape, the rejection table's new
+  cases, and the coverage gate tests (missing entry is a note, empty entry,
+  cap of three, numbers from the key, key outside the goal, numeric order,
+  usage, the out-of-room message, `admit_claim`). `tests/test_history.py` --
+  tokens key, `looked`/`tokens` columns, a v2 entry still reads.
+  `tests/test_cli.py`, `tests/test_env.py`, `tests/test_init.py`,
+  `tests/test_server.py`, `tests/test_watch.py`, `tests/golden/test_golden.py`
+  -- payloads through `proposal()`, tags and `schema_version` updated, the
+  honest project now reaches its goal. `tests/fixtures/*.json` -- all nine
+  re-recorded (2026-09-07); `tests/golden/expected/*` -- regenerated.
+- `README.md` -- "What a criterion reads", "Cost", the history paragraph.
+  `CLAUDE.md` -- the coverage bullet under Architecture, tokens in the
+  history entry. the ideas list -- the pointer-block coverage bullet parked.
+- `src/samt/models.py` -- `command_shaped` and `_COMMAND_PHRASES` moved here
+  beside `placeholder`; `src/samt/report.py` re-exports it.
+  `src/samt/proposer.py` -- `askable(criterion, run_tests)`,
+  `checkable(inputs, run_tests=False)`, `nothing_to_check(inputs,
+  run_tests)`; `expected_keys`/`tool_schema`/`build_request` take the flag;
+  `Proposed.withheld`; `_Admission` and `_admit` returning it; the
+  zero-survivors raise in `parse_proposal` removed; `admit_claim` still
+  refuses a withheld claim with the reason. `src/samt/cli.py` -- `full_run`
+  notes `nothing_to_check`; `warning_lines` skips `RUN_OFF`.
+- `tests/test_proposer.py` -- REJECTED split into FATAL / DROPPED / EMPTY;
+  `only_rejection` helper; the raise-expecting tests assert the reason;
+  withheld vs pruned vs rejected for commands without the flag; `askable`,
+  `expected_keys` without the flag, a goal of commands alone answered
+  without a model, `nothing_to_check`'s three messages. `tests/test_cli.py`
+  -- nothing usable is a report (exit 0, `[dropped]`); a goal of test
+  commands gets a report without the flag and without a model (an
+  `_Untouchable` client, the invitation exactly once, `model: null` in the
+  entry); no per-claim warning for a withheld command. `tests/test_init.py`
+  -- the lone TODO claim is a rejection; `checkable` on the runner-only
+  scaffold is True only with the flag. `tests/test_server.py` -- `RUN_OFF`
+  absent from the report tool's warnings. `tests/fixtures/golden/
+  unverifiable.json` re-recorded (the schema no longer asks about 2.2);
+  `tests/golden/expected/unverifiable.*` regenerated.
+- `README.md` -- "The first run" under Install and run, a paragraph under
+  `--run-tests`. `CLAUDE.md` -- layer 1 of Command execution, the MCP
+  boundary's `admit_claim`, the coverage bullet's last sentences on exit
+  codes. the ideas list -- the file-evidence side-channel parked.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -717,20 +811,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-06 -->
+<!-- samt:derived begin 2026-09-07 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 115 files in 32 directories; 694 test functions by name (`test_*`, Go `Test*`)
+- 115 files in 32 directories; 728 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 55 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 17 files; 1 subdirectory: samt (264 top-level symbols)
-- `src/samt/` — 17 files (264 top-level symbols)
-- `tests/` — 84 files, 694 test functions; 2 subdirectories: fixtures, golden; 16 files here (830 top-level symbols)
+- `src/` — 17 files; 1 subdirectory: samt (278 top-level symbols)
+- `src/samt/` — 17 files (278 top-level symbols)
+- `tests/` — 84 files, 728 test functions; 2 subdirectories: fixtures, golden; 16 files here (868 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->

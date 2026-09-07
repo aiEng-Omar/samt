@@ -213,6 +213,51 @@ def placeholder(criterion: str) -> bool:
     return _PLACEHOLDER.match(criterion.lstrip()) is not None
 
 
+# A criterion that states a command result -- `pytest tests/` passes -- is met
+# only by a command that ran, never by file evidence alone, and cannot be met
+# at all while commands may not run. Detection is a closed list, like the
+# evidence types table: extended on purpose when a real criterion escapes it,
+# never a grammar. Multi-word phrases avoid English collisions — `go`, `make`,
+# `run`, `python` alone would flag "make sure the README ..." and "go to
+# settings"; the single words here are not English. The lookarounds keep
+# `pytest-cov` (a package) and `tox.ini` (a file) out.
+
+_COMMAND_PHRASES = (
+    "pytest",
+    "uv run",
+    "npm test",
+    "npm run",
+    "npx",
+    "pnpm test",
+    "yarn test",
+    "cargo test",
+    "cargo run",
+    "go test",
+    "make test",
+    "make check",
+    "tox",
+    "python -m",
+    "python3 -m",
+    "dotnet test",
+    "mvn test",
+    "gradle test",
+    "exit code",
+    "exit status",
+)
+_COMMAND_SHAPED = re.compile(
+    r"(?<![\w.\-])(?:" + "|".join(re.escape(p) for p in _COMMAND_PHRASES) + r")(?![\w.\-])",
+    re.IGNORECASE,
+)
+
+
+def command_shaped(criterion: str) -> bool:
+    """True when the criterion states a command result — met only by a
+    command that ran, never by file evidence alone. Deliberately broader than
+    the runner allowlist (`RUNNERS`): `npx jest` is command-shaped and may
+    never run, which is the right way round."""
+    return _COMMAND_SHAPED.search(criterion) is not None
+
+
 class Phase(BaseModel):
     """One phase of FINAL_RESULT.md: a title plus its acceptance criteria.
 
@@ -433,9 +478,11 @@ class Snapshot(BaseModel):
 class CriterionReport(BaseModel):
     """One acceptance criterion and every claim the verifier checked for it.
 
-    Empty `results` means unchecked — the proposer made no claim about this
-    criterion. That is reported as not met, never as met: "we did not look"
-    must not read as "nothing is missing".
+    Empty `results` is reported as not met, never as met: "we did not look"
+    must not read as "nothing is missing". `proposed` says *why* nothing was
+    looked at — whether the model sent claims that the gate then dropped, or
+    never sent one at all. The second is the tool failing to look, not the
+    project failing to be done, and the report has to be able to say which.
     """
 
     model_config = _STRICT
@@ -449,6 +496,12 @@ class CriterionReport(BaseModel):
     """False when the criterion states a command result and commands could not
     run this time (no `--run-tests`). Such a criterion is never `met`, whatever
     its claims say: a criterion Samt did not check must never read as done."""
+
+    proposed: int = Field(default=0, ge=0)
+    """How many claims the model sent for this criterion, counted *before* the
+    gate. Zero with empty `results` means the model never looked here. A
+    coverage fact about the run, never a verdict: it decides a label, and it
+    is not consulted for `met`."""
 
     results: list[ClaimResult] = []
 
@@ -476,8 +529,10 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 2
-    """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`."""
+    schema_version: int = 3
+    """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
+    3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
+    report can say which criteria the model never looked at."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -494,4 +549,15 @@ class Report(BaseModel):
     unverified: int = Field(ge=0)
     contradicted: int = Field(ge=0)
     contradictions: list[ClaimResult] = []
+
+    not_proposed: list[tuple[int, int]] = []
+    """(phase, criterion) of every checkable criterion the model sent no claim
+    for. The run did not look there; the criterion is not met because it was
+    not looked at, not because anything is missing. Not a verdict."""
+
+    dropped: list[tuple[int, int]] = []
+    """(phase, criterion) of every criterion the model did send claims for,
+    all of which the gate dropped — guesses, leaks, ungrounded commands. The
+    stderr warnings name each one."""
+
     phases: list[PhaseReport] = Field(min_length=1)

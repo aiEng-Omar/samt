@@ -139,6 +139,7 @@ def test_an_entry_holds_the_report_and_the_circumstances_and_nothing_else(tmp_pa
         "commit",
         "run_tests",
         "model",
+        "tokens",
         "samt_version",
         "report",
     }
@@ -351,9 +352,36 @@ def test_the_trend_has_one_row_per_run_and_says_what_the_window_holds():
     assert lines[0] == (
         ".samt/history: 2 runs, 2026-09-01 09:12Z to 2026-09-01 10:12Z (keeps the last 500)"
     )
-    assert lines[2].split() == ["date", "commit", "phase", "met", "V", "U", "C", "model"]
-    assert lines[3].startswith("2026-09-01 09:12Z  e704b06  1/1    1/2  1  1  0")
-    assert lines[4].startswith("2026-09-01 10:12Z  e704b06  1/1    1/2  1  0  1")
+    assert lines[2].split() == ["date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "model"]
+    assert lines[3].split() == ["2026-09-01", "09:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "1", "0", "-", "openai/gpt-4.1-mini"]
+    assert lines[4].split() == ["2026-09-01", "10:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "0", "1", "-", "openai/gpt-4.1-mini"]
+
+
+def test_the_trend_shows_what_each_run_cost_when_the_provider_said():
+    priced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 21837, "out": 612})
+    assert history.trend([priced])[3].split()[9] == "21837/612"
+
+
+def test_the_trend_tells_a_coverage_collapse_from_a_project_collapse():
+    # The run that exposed the defect: one criterion looked at, everything
+    # VERIFIED, and a `met` column that read like a regression. `looked` is
+    # the number that says which it was.
+    whole = make_report([(True, Verdict.VERIFIED), (True, Verdict.VERIFIED)], current=None)
+    partial = make_report([(True, Verdict.VERIFIED), (False, None)])
+    lines = history.trend([entry(whole, 0), entry(partial, 60)])
+    assert lines[3].split()[3:6] == ["done", "2/2", "2/2"]
+    assert lines[4].split()[3:6] == ["1/1", "1/2", "1/2"]
+
+
+def test_an_entry_written_before_coverage_still_reads():
+    raw = entry(make_report([(True, Verdict.VERIFIED)]), 0).model_dump(mode="json")
+    raw["report"]["schema_version"] = 2
+    del raw["report"]["not_proposed"], raw["report"]["dropped"]
+    for phase in raw["report"]["phases"]:
+        for criterion in phase["criteria"]:
+            del criterion["proposed"]
+    loaded = Entry.model_validate(raw)
+    assert loaded.report.not_proposed == [] and history._looked(loaded) == "1/1"
 
 
 def test_the_trend_names_the_run_a_contradiction_started_in_and_whether_it_still_holds():

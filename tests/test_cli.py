@@ -40,6 +40,7 @@ from test_proposer import (
     PLANTED,
     FakeClient,
     needs_fixture,
+    proposal,
     recorded,
     sample_project,
     tool_call,
@@ -74,7 +75,8 @@ README_CLAIM = {
     "phase": 2,
     "criterion": 2,
 }
-PROPOSAL = {"claims": [GOOD_CLAIM, PLANTED_CLAIM, README_CLAIM]}
+CLAIMS = [GOOD_CLAIM, PLANTED_CLAIM, README_CLAIM]
+PROPOSAL = proposal(*CLAIMS)
 """One proposal, run against both projects: the words never change, only the
 disk does, which is the only thing allowed to decide what is a guess."""
 
@@ -230,7 +232,7 @@ def test_the_same_quote_is_no_longer_a_guess_once_the_file_is_there(
 
 
 @pytest.mark.parametrize("project_name", ["planted", "honest"])
-def test_a_claim_that_is_only_a_guess_is_dropped_and_its_criterion_unchecked(
+def test_a_claim_that_is_only_a_guess_is_dropped_and_its_criterion_says_so(
     monkeypatch, request, project_name: str
 ):
     root = request.getfixturevalue(project_name)
@@ -242,8 +244,11 @@ def test_a_claim_that_is_only_a_guess_is_dropped_and_its_criterion_unchecked(
         "samt: warning: dropped claim 3 of 3: every piece of evidence was dropped: "
         "'report command' in README.md (not in the outline the model was shown)"
     ) in result.stderr
-    # "We did not look" must never read as "nothing is missing".
-    assert "2.2 [unchecked]" in result.stdout
+    # "We did not look" must never read as "nothing is missing" -- and here
+    # the model did look and said only a guess, which is the tag's own word.
+    assert "2.2 [dropped]" in result.stdout
+    assert "Dropped: 2.2 -- every claim failed the gate (see warnings)" in result.stdout
+    assert "Not proposed" not in result.stdout
     assert "2.2 [met]" not in result.stdout
 
 
@@ -252,7 +257,7 @@ def test_json_output_is_the_report_document(replayed, planted: Path):
     result = runner.invoke(app, [str(planted), "--json"])
     assert result.exit_code == 1
     data = json.loads(result.stdout)
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["contradicted"] == 1
     assert data["contradictions"][0]["contradicted_item"] == load(planted).state.done[1]
     Report.model_validate(data)
@@ -263,7 +268,10 @@ def test_json_on_an_honest_project(replayed, honest: Path):
     result = runner.invoke(app, ["--json", str(honest)])
     assert result.exit_code == 0
     data = json.loads(result.stdout)
-    assert data["current_phase"] == 2
+    # With every criterion covered and the lie made true, the honest project
+    # reaches its goal: nothing left for a current phase to point at.
+    assert data["current_phase"] is None
+    assert data["not_proposed"] == [] and data["dropped"] == []
     assert data["contradicted"] == 0
 
 
@@ -271,8 +279,12 @@ def test_json_on_an_honest_project(replayed, honest: Path):
 def test_stdout_is_exactly_the_rendered_report(replayed, planted: Path):
     # The CLI adds nothing: what it prints is what the pipeline renders.
     inputs = load(planted)
-    claims = propose(render(take(planted)), inputs, client=FakeClient(recorded())).claims
-    expected = render_text(build(verify(claims, inputs.state, planted), inputs))
+    proposed = propose(render(take(planted)), inputs, client=FakeClient(recorded()))
+    expected = render_text(
+        build(
+            verify(proposed.claims, inputs.state, planted), inputs, proposed=proposed.proposed_for
+        )
+    )
     result = runner.invoke(app, [str(planted)])
     assert result.stdout.splitlines() == expected.splitlines()
 
@@ -341,7 +353,7 @@ def test_a_bug_exits_2_with_the_traceback_on_stderr(planted: Path, monkeypatch):
 
 
 def test_a_dropped_claim_is_a_warning_not_a_failure(planted: Path, monkeypatch):
-    payload = {"claims": [GOOD_CLAIM, LEAKING_CLAIM]}
+    payload = proposal(GOOD_CLAIM, LEAKING_CLAIM)
     use_client(monkeypatch, FakeClient(tool_call(payload)))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == 0  # the surviving claim holds; a drop is not an outcome
@@ -351,13 +363,58 @@ def test_a_dropped_claim_is_a_warning_not_a_failure(planted: Path, monkeypatch):
     assert result.stderr.count("dropped claim") == 1
 
 
-def test_a_proposal_with_nothing_usable_exits_2(planted: Path, monkeypatch):
-    payload = {"claims": [LEAKING_CLAIM]}
+def test_a_proposal_with_nothing_usable_is_a_report_that_says_so(planted: Path, monkeypatch):
+    # Exit 2 means no report could be produced. One was: every criterion says
+    # why it has no verdict, the reason is on stderr, and nothing is met.
+    payload = proposal(LEAKING_CLAIM)
     use_client(monkeypatch, FakeClient(tool_call(payload)))
     result = runner.invoke(app, [str(planted)])
-    assert result.exit_code == 2
-    assert result.stdout == ""
-    assert "could be used" in result.stderr
+    assert result.exit_code == 0, result.stderr
+    assert "1.1 [dropped]" in result.stdout
+    assert "Dropped: 1.1 -- every claim failed the gate (see warnings)" in result.stdout
+    assert "Not proposed: 2 of 3 criteria got no claim from the model -- 2.1, 2.2" in result.stdout
+    assert "Verified 0   Unverified 0" in result.stdout
+    assert "[met]" not in result.stdout
+    assert "samt: warning: dropped claim 1 of 1: reads like a verdict (VERIFIED)" in result.stderr
+
+
+class _Untouchable:
+    """A client no code path may reach: the first attribute access fails the test."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the client was used ({name}); no model may be called")
+
+
+def test_a_goal_of_test_commands_gets_a_report_without_the_flag_and_without_a_model(
+    monkeypatch, planted: Path
+):
+    # The first run most people make: criteria written as test commands, the
+    # plain command, no key exported. The answer is a report and an invitation,
+    # not an error -- and it costs nothing, because the goal file alone says
+    # that nothing here can be checked without the flag.
+    write(
+        planted,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1\n- `pytest tests/` passes\n\n## Phase 2\n- `uv run pytest` exits 0\n",
+    )
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == 0, result.stderr
+    invitation = (
+        "samt: warning: nothing to check without --run-tests: every written criterion in "
+        "FINAL_RESULT.md (2) names a command result, so no model was called. "
+        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+    )
+    assert result.stderr.count(invitation) == 1
+    assert "dropped" not in result.stderr  # nothing to warn about per claim
+    assert "1.1 [not run: pass --run-tests] `pytest tests/` passes" in result.stdout
+    assert "2.1 [not run: pass --run-tests] `uv run pytest` exits 0" in result.stdout
+    assert "Not run (pass --run-tests): 1.1, 2.1" in result.stdout
+    assert "Verified 0   Unverified 0" in result.stdout
+    assert "[met]" not in result.stdout and "Not proposed" not in result.stdout
+    (entry,) = (planted / ".samt" / "history").glob("*.json")
+    recorded_run = json.loads(entry.read_text(encoding="utf-8"))
+    assert recorded_run["model"] is None and recorded_run["tokens"] is None
 
 
 def test_an_unknown_option_is_a_usage_error():
@@ -414,7 +471,7 @@ def test_without_run_tests_nothing_is_spawned_and_the_criterion_is_not_run(
     monkeypatch, tmp_path: Path
 ):
     root = commanded(tmp_path, PASSING)
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
 
     def refuse(*args, **kwargs):
         raise AssertionError(f"a process was spawned without --run-tests: {args[0]}")
@@ -424,7 +481,11 @@ def test_without_run_tests_nothing_is_spawned_and_the_criterion_is_not_run(
     assert result.exit_code == 0, result.stderr
     assert "2.3 [not run: pass --run-tests]" in result.stdout
     assert "Not run (pass --run-tests): 2.3" in result.stdout
-    assert (
+    # Said once, by the report, never once per claim: the withheld command is
+    # the user's flag, not the model's mistake.
+    assert "commands do not run without --run-tests" not in result.stderr
+    assert "dropped" not in result.stderr
+    assert not (
         "samt: warning: dropped claim 2 of 2: every piece of evidence was dropped: "
         f"'{' '.join(COMMAND)}' (commands do not run without --run-tests)"
     ) in result.stderr
@@ -432,12 +493,12 @@ def test_without_run_tests_nothing_is_spawned_and_the_criterion_is_not_run(
 
 def test_with_run_tests_a_passing_command_meets_its_criterion(monkeypatch, tmp_path: Path):
     root = commanded(tmp_path, PASSING)
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
     result = runner.invoke(app, [str(root), "--run-tests"])
     assert result.exit_code == 0, result.stderr
     assert "2.3 [met]" in result.stdout
     assert "Not run" not in result.stdout
-    assert "warning" not in result.stderr
+    assert "dropped" not in result.stderr  # the command reached the verifier whole
     data = json.loads(runner.invoke(app, [str(root), "--run-tests", "--json"]).stdout)
     check = data["phases"][1]["criteria"][2]["results"][0]["checks"][0]
     assert check == {
@@ -452,7 +513,7 @@ def test_timeout_reaches_the_runner_and_a_timed_out_command_is_not_met(
     monkeypatch, tmp_path: Path
 ):
     root = commanded(tmp_path, SLEEPING)
-    use_client(monkeypatch, FakeClient(tool_call({"claims": [GOOD_CLAIM, COMMAND_CLAIM]})))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
     result = runner.invoke(app, [str(root), "--run-tests", "--timeout", "1"])
     assert result.exit_code == 0, result.stderr  # inconclusive: never a contradiction
     assert "2.3 [NOT met]" in result.stdout

@@ -29,6 +29,7 @@ from openai.types.chat import ChatCompletion
 from samt.loader import load, parse_final_result
 from samt.models import Claim, Inputs, ProjectState, Verdict
 from samt.proposer import (
+    GUESSED,
     NOT_QUOTED,
     RUN_OFF,
     KEY_ENV,
@@ -36,11 +37,18 @@ from samt.proposer import (
     MODEL_ENV,
     SYSTEM,
     TOOL_NAME,
+    NOTHING_TO_PROPOSE,
+    Proposed,
     ProposerError,
     _quotable,
+    admit_claim,
+    askable,
     build_request,
     chat_completion_body,
+    checkable,
+    expected_keys,
     make_client,
+    nothing_to_check,
     parse_proposal,
     propose,
     tool_schema,
@@ -194,6 +202,29 @@ def claim(**overrides: Any) -> dict[str, Any]:
     return {**base, **overrides}
 
 
+def proposal(*claims: dict[str, Any]) -> dict[str, Any]:
+    """Claims as the tool schema wants them: grouped under their criterion's key.
+
+    Each claim dict carries `phase` and `criterion` the way the tests have
+    always written them; here they become the key, and the wire claim is what
+    is left. A claim without numbers has no key to sit under -- write that
+    payload by hand.
+    """
+    payload: dict[str, list[dict[str, Any]]] = {}
+    for each in claims:
+        key = f"{each['phase']}.{each['criterion']}"
+        wire = {name: value for name, value in each.items() if name not in ("phase", "criterion")}
+        payload.setdefault(key, []).append(wire)
+    return payload
+
+
+def only_rejection(proposed) -> str:
+    """The reason a proposal of exactly one claim was left with none."""
+    assert proposed.claims == [], "expected nothing to survive"
+    (rejected,) = proposed.rejected
+    return rejected.reason
+
+
 def describe(evidence) -> str:
     """One piece of evidence for a recorder's console line: its path, or its command."""
     return getattr(evidence, "path", None) or "`" + " ".join(evidence.argv) + "`"
@@ -238,48 +269,97 @@ def _property_names(schema: dict[str, Any]) -> set[str]:
 # --- the schema is the guardrail ---------------------------------------------
 
 
+def sample_inputs() -> Inputs:
+    """The sample project's inputs without a disk: for the schema tests."""
+    return Inputs(
+        phases=parse_final_result(FINAL_RESULT),
+        state=ProjectState(
+            current_phase="Phase 2",
+            done=[f"{PLANTED} — render() writes the report"],
+            structure_notes="",
+            next_step="",
+            protected_rules="",
+        ),
+    )
+
+
+SAMPLE_KEYS = ["1.1", "2.1", "2.2"]
+"""Every criterion of the sample goal, as the schema keys it."""
+
+
 def test_schema_has_no_field_shaped_like_a_verdict():
     verdict_shaped = {"verdict", "status", "ok", "passed", "result", "done", "verified"}
-    assert _property_names(tool_schema()).isdisjoint(verdict_shaped)
-    text = json.dumps(tool_schema())
+    assert _property_names(tool_schema(sample_inputs())).isdisjoint(verdict_shaped)
+    text = json.dumps(tool_schema(sample_inputs()))
     for verdict in Verdict:
         assert verdict.value not in text
 
 
-def test_schema_property_names_are_exactly_the_claim_contract():
+def test_schema_property_names_are_exactly_the_criteria_and_the_claim_contract():
     # Set equality: a new field the model may fill has to be added here on purpose.
-    assert _property_names(tool_schema()) == {
-        "claims", "statement", "evidence", "phase", "criterion", "type", "path", "text",
-        "argv",
+    assert _property_names(tool_schema(sample_inputs())) == {
+        *SAMPLE_KEYS, "statement", "evidence", "type", "path", "text", "argv",
     }
 
 
 def test_every_object_in_the_schema_forbids_extra_keys():
     objects = [
         value
-        for _, value in _walk({"root": tool_schema()})
+        for _, value in _walk({"root": tool_schema(sample_inputs())})
         if isinstance(value, dict) and value.get("type") == "object"
     ]
-    assert len(objects) >= 5  # Proposal, Claim, and the three evidence types
+    assert len(objects) >= 5  # the proposal, the claim, and the three evidence types
     assert all(obj.get("additionalProperties") is False for obj in objects)
 
 
 def test_schema_declares_exactly_the_three_evidence_types():
-    consts = {value for key, value in _walk(tool_schema()) if key == "const"}
+    consts = {value for key, value in _walk(tool_schema(sample_inputs())) if key == "const"}
     assert consts == {"file_exists", "contains", "test_passes"}
 
 
 def test_schema_uses_only_keywords_strict_mode_accepts():
-    keys = {key for key, _ in _walk(tool_schema())}
+    keys = {key for key, _ in _walk(tool_schema(sample_inputs()))}
     assert keys.isdisjoint(
         {"minLength", "maxLength", "pattern", "minimum", "maximum", "discriminator", "oneOf"}
     )
     assert "anyOf" in keys  # the evidence union survived the rename
 
 
-def test_schema_requires_phase_and_criterion_on_every_claim():
-    claim_schema = tool_schema()["$defs"]["Claim"]
-    assert set(claim_schema["required"]) == {"statement", "evidence", "phase", "criterion"}
+def test_schema_requires_one_non_empty_entry_per_criterion():
+    # Coverage is the schema's business, not the prompt's: a proposal that
+    # skips a criterion cannot be constructed under strict function calling.
+    schema = tool_schema(sample_inputs())
+    assert schema["required"] == SAMPLE_KEYS
+    assert list(schema["properties"]) == SAMPLE_KEYS
+    assert schema["additionalProperties"] is False
+    for key in SAMPLE_KEYS:
+        entry = schema["properties"][key]
+        assert entry["type"] == "array" and entry["minItems"] == 1
+        assert entry["items"] == {"$ref": "#/$defs/Claim"}
+
+
+def test_a_claim_on_the_wire_carries_no_numbers():
+    # The key says which criterion; a claim that named its own would be a
+    # second opinion on the matter, and the schema leaves it no field for one.
+    from samt.proposer import _WireClaim
+
+    claim_schema = tool_schema(sample_inputs())["$defs"]["Claim"]
+    assert set(claim_schema["required"]) == {"statement", "evidence"}
+    assert set(_WireClaim.model_fields) == set(Claim.model_fields) - {"phase", "criterion"}
+
+
+def test_a_placeholder_criterion_is_not_asked_about():
+    inputs = sample_inputs().model_copy(
+        update={
+            "phases": [
+                *sample_inputs().phases[:1],
+                sample_inputs().phases[1].model_copy(
+                    update={"criteria": ["TODO: write this one", "README.md documents the report command"]}
+                ),
+            ]
+        }
+    )
+    assert tool_schema(inputs)["required"] == ["1.1", "2.2"]
 
 
 # --- the request --------------------------------------------------------------
@@ -291,7 +371,7 @@ def test_request_forces_one_strict_tool(project):
     (tool,) = request["tools"]
     assert tool["name"] == TOOL_NAME
     assert tool["strict"] is True
-    assert tool["input_schema"] == tool_schema()
+    assert tool["input_schema"] == tool_schema(inputs)
     assert request["tool_choice"] == {"type": "tool", "name": TOOL_NAME}
     assert request["model"] == "some/model"
 
@@ -367,16 +447,14 @@ def command_evidence(*argv: str) -> dict[str, Any]:
 
 def test_a_command_quoted_from_its_criterion_is_kept(command_project):
     _, inputs, text = command_project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="the tests pass",
                 evidence=[command_evidence("pytest", "tests/")],
                 phase=2,
                 criterion=3,
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text, run_tests=True)
     (kept,) = proposed.claims
     assert kept.evidence[0].argv == ("pytest", "tests/")
@@ -396,16 +474,14 @@ def test_a_command_quoted_from_its_criterion_is_kept(command_project):
 )
 def test_a_command_not_quoted_word_for_word_is_pruned(command_project, argv):
     _, inputs, text = command_project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="the tests pass",
                 evidence=[command_evidence(*argv), exists("src/app/models.py")],
                 phase=2,
                 criterion=3,
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text, run_tests=True)
     (kept,) = proposed.claims
     assert [each.type for each in kept.evidence] == ["file_exists"]
@@ -417,18 +493,15 @@ def test_a_command_not_quoted_word_for_word_is_pruned(command_project, argv):
 def test_a_command_under_another_criterion_is_not_quoted(command_project):
     # The command exists in the goal — under 2.3. Attached to 2.1 it is a guess.
     _, inputs, text = command_project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="the tests pass",
                 evidence=[command_evidence("pytest", "tests/")],
                 phase=2,
                 criterion=1,
             )
-        ]
-    }
-    with pytest.raises(ProposerError, match=NOT_QUOTED):
-        parse_proposal(payload, inputs, text, run_tests=True)
+        )
+    assert NOT_QUOTED in only_rejection(parse_proposal(payload, inputs, text, run_tests=True))
 
 
 def test_quoting_ignores_backticks_and_wrapped_whitespace():
@@ -441,12 +514,13 @@ def test_quoting_ignores_backticks_and_wrapped_whitespace():
     assert _quoted("pytest", "`pytest` passes")
 
 
-def test_without_run_tests_every_command_is_pruned_even_when_quoted(command_project):
-    # Layer one: the user did not opt in, so nothing reaches the verifier — and
-    # the claim that had nothing else is dropped with the reason on it.
+def test_without_run_tests_every_command_is_withheld_even_when_quoted(command_project):
+    # Layer one: the user did not opt in, so nothing reaches the verifier. The
+    # claim that had nothing else is *withheld*, not rejected: the model did
+    # what a flag-off run allows, and the report says once, per criterion,
+    # that it was not run. No warning names it.
     _, inputs, text = command_project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="the tests pass",
                 evidence=[command_evidence("pytest", "tests/")],
@@ -454,21 +528,53 @@ def test_without_run_tests_every_command_is_pruned_even_when_quoted(command_proj
                 criterion=3,
             ),
             claim(),
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text)
     assert len(proposed.claims) == 1
-    (dropped,) = proposed.rejected
-    assert dropped.index == 0
-    assert RUN_OFF in dropped.reason and "'pytest tests/'" in dropped.reason
-    assert proposed.pruned == []
+    assert proposed.rejected == [] and proposed.pruned == []
+    assert proposed.withheld == [(2, 3)]
+    assert proposed.proposed_for == [(1, 1), (2, 3)]  # the model looked at both
+
+
+def test_a_command_beside_file_evidence_is_pruned_quietly_without_the_flag(command_project):
+    _, inputs, text = command_project
+    payload = proposal(
+        claim(
+            statement="the tests pass and the file is there",
+            evidence=[command_evidence("pytest", "tests/"), {"type": "file_exists", "path": "src/app/models.py"}],
+            phase=2,
+            criterion=3,
+        )
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    (kept,) = proposed.claims
+    assert [each.type for each in kept.evidence] == ["file_exists"]
+    (pruned,) = proposed.pruned
+    assert pruned.reason == RUN_OFF  # recorded for `check_claim`; the CLI says nothing
+    assert proposed.withheld == []
+
+
+def test_only_a_claim_that_was_nothing_but_a_command_is_withheld(command_project):
+    # A command plus a guess is a rejection like any other: the guess was the
+    # model's, and the reason must name it.
+    _, inputs, text = command_project
+    payload = proposal(
+        claim(
+            statement="the tests pass",
+            evidence=[command_evidence("pytest", "tests/"), contains("src/app/models.py", "def nope")],
+            phase=2,
+            criterion=3,
+        )
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    assert proposed.withheld == []
+    assert GUESSED in only_rejection(proposed)
 
 
 def test_a_command_off_the_allowlist_fails_the_schema_gate(command_project):
     # Rule 2: not pruned, not rejected by prose — the claim does not parse.
     _, inputs, text = command_project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="x",
                 evidence=[command_evidence("rm", "-rf", "tests/")],
@@ -476,8 +582,7 @@ def test_a_command_off_the_allowlist_fails_the_schema_gate(command_project):
                 criterion=3,
             ),
             claim(),
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text, run_tests=True)
     (dropped,) = proposed.rejected
     assert "allowed test runner" in dropped.reason
@@ -493,7 +598,7 @@ def test_wire_body_is_one_strict_function_forced_by_tool_choice(project):
     assert tool["type"] == "function"
     assert tool["function"]["name"] == TOOL_NAME
     assert tool["function"]["strict"] is True
-    assert tool["function"]["parameters"] == tool_schema()
+    assert tool["function"]["parameters"] == tool_schema(inputs)
     assert body["tool_choice"] == {"type": "function", "function": {"name": TOOL_NAME}}
     assert body["model"] == "some/model"
 
@@ -557,7 +662,7 @@ def test_recorded_claims_flow_through_the_verifier(project):
 
 def test_a_bad_claim_is_dropped_and_the_rest_survive(project):
     _, inputs, text = project
-    payload = {"claims": [claim(), claim(statement="src/app/models.py is VERIFIED")]}
+    payload = proposal(claim(), claim(statement="src/app/models.py is VERIFIED"))
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert [each.statement for each in proposed.claims] == ["src/app/models.py defines Claim"]
     (dropped,) = proposed.rejected
@@ -569,7 +674,7 @@ def test_a_bad_claim_is_dropped_and_the_rest_survive(project):
 def test_a_claim_failing_the_schema_is_dropped_naming_the_field(project):
     _, inputs, text = project
     bad = claim(evidence=[{"type": "http_get", "url": "http://localhost/"}])
-    proposed = propose(text, inputs, client=FakeClient(tool_call({"claims": [bad, claim()]})))
+    proposed = propose(text, inputs, client=FakeClient(tool_call(proposal(bad, claim()))))
     assert len(proposed.claims) == 1
     (dropped,) = proposed.rejected
     assert dropped.index == 0
@@ -578,7 +683,7 @@ def test_a_claim_failing_the_schema_is_dropped_naming_the_field(project):
 
 def test_a_claim_outside_the_goal_is_dropped_naming_the_criterion(project):
     _, inputs, text = project
-    payload = {"claims": [claim(), claim(phase=1, criterion=2)]}
+    payload = proposal(claim(), claim(phase=1, criterion=2))
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert len(proposed.claims) == 1
     assert "1.2" in proposed.rejected[0].reason
@@ -586,31 +691,34 @@ def test_a_claim_outside_the_goal_is_dropped_naming_the_criterion(project):
 
 def test_survivors_keep_their_order(project):
     _, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(statement="first"),
             claim(statement="this one is VERIFIED"),
             claim(statement="third"),
-        ]
-    }
+        )
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert [each.statement for each in proposed.claims] == ["first", "third"]
     assert [each.index for each in proposed.rejected] == [1]
 
 
-def test_a_proposal_with_no_usable_claim_is_an_error_naming_each(project):
+def test_a_proposal_with_no_usable_claim_is_an_empty_proposal_naming_each(project):
+    # Not an error: the report says, per criterion, that every claim was
+    # dropped, and each reason reaches the user as a warning. Exit 2 is for a
+    # run that could produce no report at all.
     _, inputs, text = project
-    payload = {"claims": [claim(statement="this one is VERIFIED"), claim(phase=9)]}
-    with pytest.raises(ProposerError) as exc_info:
-        propose(text, inputs, client=FakeClient(tool_call(payload)))
-    message = str(exc_info.value)
-    assert "claims[0]" in message and "verdict" in message
-    assert "claims[1]" in message and "phase 9" in message
+    payload = proposal(claim(statement="this one is VERIFIED"), claim(phase=9))
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert proposed.claims == []
+    assert [(each.index, each.reason.split(":")[0]) for each in proposed.rejected] == [
+        (0, "reads like a verdict (VERIFIED)"),
+        (1, "names phase 9, but the goal has 2 phase(s)"),
+    ]
+    assert proposed.proposed_for == [(1, 1)]  # phase 9 is not coverage of this goal
 
 
 def test_nothing_is_dropped_from_a_clean_proposal(project):
     _, inputs, text = project
-    proposed = propose(text, inputs, client=FakeClient(tool_call({"claims": [claim()]})))
+    proposed = propose(text, inputs, client=FakeClient(tool_call(proposal(claim()))))
     assert proposed.rejected == []
 
 
@@ -650,7 +758,7 @@ def test_the_repo_goal_really_names_the_verdicts():
 def test_quoting_the_attached_criterion_is_accepted():
     inputs = samt_inputs()
     criterion = inputs.phases[1].criteria[0]
-    proposed = parse_proposal({"claims": [samt_claim(criterion, 2, 1)]}, inputs, "")
+    proposed = parse_proposal(proposal(samt_claim(criterion, 2, 1)), inputs, "")
     assert proposed.rejected == []
     assert proposed.claims[0].statement == criterion
 
@@ -658,14 +766,13 @@ def test_quoting_the_attached_criterion_is_accepted():
 def test_the_same_words_under_another_criterion_are_a_leak():
     inputs = samt_inputs()
     criterion = inputs.phases[1].criteria[0]
-    with pytest.raises(ProposerError, match="reads like a verdict"):
-        parse_proposal({"claims": [samt_claim(criterion, 1, 1)]}, inputs, "")
+    reason = only_rejection(parse_proposal(proposal(samt_claim(criterion, 1, 1)), inputs, ""))
+    assert "reads like a verdict" in reason
 
 
 def test_a_verdict_asserted_under_a_silent_criterion_is_a_leak():
-    payload = {"claims": [samt_claim("src/samt/verifier.py is VERIFIED", 1, 1)]}
-    with pytest.raises(ProposerError, match="VERIFIED"):
-        parse_proposal(payload, samt_inputs(), "")
+    payload = proposal(samt_claim("src/samt/verifier.py is VERIFIED", 1, 1))
+    assert "VERIFIED" in only_rejection(parse_proposal(payload, samt_inputs(), ""))
 
 
 def test_the_exemption_is_exactly_the_criterions_vocabulary():
@@ -673,7 +780,7 @@ def test_the_exemption_is_exactly_the_criterions_vocabulary():
     # VERIFIED, an asserted VERIFIED passes the gate. Pinned so it is a known
     # property, not an accident — and harmless to the verdict, which the
     # verifier decides and the report prints beside the statement.
-    payload = {"claims": [samt_claim("src/samt/verifier.py is VERIFIED", 2, 1)]}
+    payload = proposal(samt_claim("src/samt/verifier.py is VERIFIED", 2, 1))
     assert parse_proposal(payload, samt_inputs(), "").rejected == []
 
 
@@ -681,15 +788,14 @@ def test_the_exemption_is_per_word():
     inputs = samt_inputs()
     phase_3 = inputs.phases[2].criteria[0]
     assert "CONTRADICTED" in phase_3 and "VERIFIED" not in phase_3
-    quoting = {"claims": [samt_claim("the planted claim comes out CONTRADICTED", 3, 1)]}
+    quoting = proposal(samt_claim("the planted claim comes out CONTRADICTED", 3, 1))
     assert parse_proposal(quoting, inputs, "").rejected == []
-    deciding = {"claims": [samt_claim("every claim on it is VERIFIED", 3, 1)]}
-    with pytest.raises(ProposerError, match="VERIFIED"):
-        parse_proposal(deciding, inputs, "")
+    deciding = proposal(samt_claim("every claim on it is VERIFIED", 3, 1))
+    assert "VERIFIED" in only_rejection(parse_proposal(deciding, inputs, ""))
 
 
 def test_quoting_is_case_insensitive_on_both_sides():
-    payload = {"claims": [samt_claim("a failed done item yields contradicted", 2, 1)]}
+    payload = proposal(samt_claim("a failed done item yields contradicted", 2, 1))
     assert parse_proposal(payload, samt_inputs(), "").rejected == []
 
 
@@ -719,7 +825,7 @@ def test_the_live_defect_is_pruned_before_the_verifier():
     ]
     genuine = samt_claim("verifier.py defines verify", 2, 1)
     genuine["evidence"] = [contains("src/samt/verifier.py", "def verify")]
-    proposed = parse_proposal({"claims": [guessed, genuine]}, inputs, snapshot_text)
+    proposed = parse_proposal(proposal(guessed, genuine), inputs, snapshot_text)
     assert [each.statement for each in proposed.claims] == ["verifier.py defines verify"]
     (dropped,) = proposed.rejected
     assert dropped.index == 0
@@ -732,16 +838,14 @@ def test_the_live_defect_is_pruned_before_the_verifier():
 
 def test_a_mixed_claim_keeps_its_checkable_evidence(project):
     _, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 evidence=[
                     exists("src/app/models.py"),
                     contains("src/app/models.py", "def nothing_like_this"),
                 ]
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text)
     (kept,) = proposed.claims
     assert [each.type for each in kept.evidence] == ["file_exists"]
@@ -753,23 +857,20 @@ def test_a_mixed_claim_keeps_its_checkable_evidence(project):
 def test_a_symbol_quoted_under_the_wrong_path_is_pruned(project):
     _, inputs, text = project
     # `def check` is listed under models.py; __init__.py shows nothing.
-    payload = {"claims": [claim(evidence=[contains("src/app/__init__.py", "def check")])]}
-    with pytest.raises(ProposerError, match="outline"):
-        parse_proposal(payload, inputs, text)
+    payload = proposal(claim(evidence=[contains("src/app/__init__.py", "def check")]))
+    assert "outline" in only_rejection(parse_proposal(payload, inputs, text))
 
 
 def test_an_outline_symbol_matches_despite_backslashes_or_indentation(project):
     _, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 evidence=[
                     contains("src\\app\\models.py", "  def check"),
                     contains("./src/app/models.py", "class Claim"),
                 ]
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text)
     assert proposed.pruned == []
     assert len(proposed.claims[0].evidence) == 2
@@ -778,16 +879,14 @@ def test_an_outline_symbol_matches_despite_backslashes_or_indentation(project):
 def test_a_bare_symbol_name_from_the_outline_is_a_quote_not_a_guess(project):
     # The second live run proposed only bare names — `check`, not `def check`.
     _, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 evidence=[
                     contains("src/app/models.py", "check"),
                     contains("src/app/models.py", "Claim"),
                 ]
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text)
     assert proposed.pruned == []
     assert len(proposed.claims[0].evidence) == 2
@@ -795,72 +894,100 @@ def test_a_bare_symbol_name_from_the_outline_is_a_quote_not_a_guess(project):
 
 def test_a_bare_name_the_outline_does_not_list_is_still_pruned(project):
     _, inputs, text = project
-    payload = {"claims": [claim(evidence=[contains("src/app/models.py", "render")])]}
-    with pytest.raises(ProposerError, match="outline"):
-        parse_proposal(payload, inputs, text)
+    payload = proposal(claim(evidence=[contains("src/app/models.py", "render")]))
+    assert "outline" in only_rejection(parse_proposal(payload, inputs, text))
 
 
 def test_file_exists_on_an_unseen_path_is_never_pruned(project):
     _, inputs, text = project
-    payload = {"claims": [claim(evidence=[exists("does/not/exist.py")])]}
+    payload = proposal(claim(evidence=[exists("does/not/exist.py")]))
     proposed = parse_proposal(payload, inputs, text)
     assert proposed.pruned == []
     assert proposed.rejected == []
 
 
 @needs_fixture
-def test_the_recorded_readme_guess_is_dropped_and_the_planted_check_survives(project):
+def test_the_recorded_proposal_covers_every_criterion_and_names_the_planted_path(project):
+    # What a recording is allowed to prove: that the schema made the model look
+    # at every criterion, and that the planted path is claimed with the one
+    # kind of evidence that exposes the lie downstream. What it guessed on the
+    # day -- and so what got pruned -- is luck; the guess rules are pinned with
+    # hand-built claims in tests/test_cli.py.
     _, inputs, text = project
     proposed = propose(text, inputs, client=FakeClient(recorded()))
-    # README.md is never outlined: `contains 'report'` was a guess about content.
-    (dropped,) = proposed.rejected
-    assert dropped.index == 2
-    assert "outline" in dropped.reason
-    # The planted claim lost its guessed `def render` and kept `file_exists`,
-    # which is the check that exposes the lie downstream.
-    (pruned,) = proposed.pruned
-    assert (pruned.index, pruned.text) == (1, "def render")
-    planted = proposed.claims[1]
-    assert [each.type for each in planted.evidence] == ["file_exists"]
-    assert planted.evidence[0].path == PLANTED
+    assert sorted(set(proposed.proposed_for)) == [(1, 1), (2, 1), (2, 2)]
+    assert proposed.notes == []
+    planted = [each for each in proposed.claims if (each.phase, each.criterion) == (2, 1)]
+    assert planted, "the recording must claim the planted criterion"
+    assert any(
+        evidence.type == "file_exists" and evidence.path == PLANTED
+        for claim_ in planted
+        for evidence in claim_.evidence
+    )
 
 
 # --- rejected on receipt ------------------------------------------------------
 
-REJECTED = {
-    "verdict key on a claim": {"claims": [claim(verdict="VERIFIED")]},
-    "extra key on the proposal": {"claims": [claim()], "summary": "all good"},
-    "evidence type not in the table": {
-        "claims": [claim(evidence=[{"type": "http_get", "url": "http://localhost/"}])]
-    },
-    "free-text evidence": {"claims": [claim(evidence=["I looked, it is fine"])]},
-    "no evidence": {"claims": [claim(evidence=[])]},
-    "no phase": {"claims": [{k: v for k, v in claim().items() if k != "phase"}]},
-    "phase zero": {"claims": [claim(phase=0)]},
-    "phase beyond the goal": {"claims": [claim(phase=3)]},
-    "criterion beyond the phase": {"claims": [claim(phase=1, criterion=2)]},
-    "statement that is a verdict": {
-        "claims": [claim(statement="src/app/models.py is VERIFIED")]
-    },
-    "lower-case verdict": {"claims": [claim(statement="this one is contradicted")]},
-    "no claims": {"claims": []},
-    "claims not a list": {"claims": claim()},
+FATAL = {
+    # The proposal's shape, judged all-or-nothing: an opinion smuggled past the
+    # schema fails the run, because nothing in it can be trusted to be a claim.
+    "extra key on the proposal": {**proposal(claim()), "summary": "all good"},
+    "a key that is not a criterion number": {"first": proposal(claim())["1.1"]},
+    "an entry that is not a list": {"1.1": proposal(claim())["1.1"][0]},
     "not an object": ["a", "list"],
 }
 
+DROPPED = {
+    # One claim, judged on its own and dropped with a reason that names the
+    # fault. The run goes on: the report reads `[dropped]` for the criterion,
+    # the reason is a warning, and nothing is ever met on a dropped claim.
+    "verdict key on a claim": (proposal(claim(verdict="VERIFIED")), "verdict"),
+    "a claim carrying its own numbers": ({"1.1": [claim()]}, "phase"),
+    "evidence type not in the table": (
+        proposal(claim(evidence=[{"type": "http_get", "url": "http://localhost/"}])),
+        "type",
+    ),
+    "free-text evidence": (proposal(claim(evidence=["I looked, it is fine"])), "evidence"),
+    "no evidence": (proposal(claim(evidence=[])), "evidence"),
+    "phase zero": (proposal(claim(phase=0)), "phase 0"),
+    "phase beyond the goal": (proposal(claim(phase=3)), "phase 3"),
+    "criterion beyond the phase": (proposal(claim(phase=1, criterion=2)), "criterion 1.2"),
+    "statement that is a verdict": (
+        proposal(claim(statement="src/app/models.py is VERIFIED")),
+        "VERIFIED",
+    ),
+    "lower-case verdict": (proposal(claim(statement="this one is contradicted")), "CONTRADICTED"),
+}
 
-@pytest.mark.parametrize("payload", REJECTED.values(), ids=REJECTED.keys())
-def test_a_proposal_that_does_not_fit_is_rejected(project, payload):
+EMPTY = {
+    # Nothing to judge at all: an empty proposal with a note, never an error.
+    "no claims": proposal(),
+    "every entry empty": {key: [] for key in SAMPLE_KEYS},
+}
+
+
+@pytest.mark.parametrize("payload", FATAL.values(), ids=FATAL.keys())
+def test_a_proposal_whose_shape_does_not_fit_is_an_error(project, payload):
     _, inputs, text = project
-    with pytest.raises(ProposerError):
+    with pytest.raises(ProposerError, match="does not fit the claim schema"):
         propose(text, inputs, client=FakeClient(tool_call(payload)))
 
 
-def test_the_rejection_names_the_offending_field(project):
+@pytest.mark.parametrize("payload, names", DROPPED.values(), ids=DROPPED.keys())
+def test_a_claim_that_does_not_fit_is_dropped_naming_the_fault(project, payload, names):
     _, inputs, text = project
-    with pytest.raises(ProposerError) as exc_info:
-        propose(text, inputs, client=FakeClient(tool_call(REJECTED["verdict key on a claim"])))
-    assert "verdict" in str(exc_info.value)
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert names in only_rejection(proposed)
+
+
+@pytest.mark.parametrize("payload", EMPTY.values(), ids=EMPTY.keys())
+def test_a_proposal_with_nothing_in_it_is_empty_and_noted(project, payload):
+    _, inputs, text = project
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert proposed.claims == [] and proposed.rejected == []
+    assert proposed.notes == [
+        "the provider returned 0 of 3 required entries; nothing was proposed for 1.1, 2.1, 2.2"
+    ]
 
 
 def test_malformed_argument_text_is_rejected(project):
@@ -881,7 +1008,7 @@ def test_prose_instead_of_a_tool_call_is_rejected(project):
 def test_a_call_to_some_other_tool_is_rejected(project):
     _, inputs, text = project
     with pytest.raises(ProposerError, match=TOOL_NAME):
-        propose(text, inputs, client=FakeClient(tool_call({"claims": [claim()]}, name="judge")))
+        propose(text, inputs, client=FakeClient(tool_call(proposal(claim()), name="judge")))
 
 
 def test_a_content_filter_stop_is_rejected(project):
@@ -893,7 +1020,7 @@ def test_a_content_filter_stop_is_rejected(project):
 def test_running_out_of_tokens_is_rejected(project):
     # Truncated arguments might still parse; the finish reason says they are partial.
     _, inputs, text = project
-    completion = tool_call({"claims": [claim()]}, finish_reason="length")
+    completion = tool_call(proposal(claim()), finish_reason="length")
     with pytest.raises(ProposerError, match="room"):
         propose(text, inputs, client=FakeClient(completion))
 
@@ -902,7 +1029,7 @@ def test_a_provider_error_inside_a_200_is_rejected(project):
     # OpenRouter's documented shape: HTTP 200, error object on the choice.
     _, inputs, text = project
     completion = tool_call(
-        {"claims": [claim()]},
+        proposal(claim()),
     )
     failed = completion_with(
         {"tool_calls": completion.choices[0].message.model_dump()["tool_calls"]},
@@ -935,16 +1062,14 @@ def test_evidence_naming_a_missing_file_passes_through_untouched(project):
     # The proposer does not look at the disk, so it cannot know the file is
     # missing — and must not try. The verifier knows.
     root, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="the report module exists",
                 evidence=[{"type": "file_exists", "path": "does/not/exist.py"}],
                 phase=2,
                 criterion=1,
             )
-        ]
-    }
+        )
     (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload))).claims
     assert proposed.evidence[0].path == "does/not/exist.py"
     (result,) = verify([proposed], inputs.state, root)
@@ -955,16 +1080,14 @@ def test_a_claim_about_the_planted_done_item_is_contradicted_downstream(project)
     # The whole pipeline, offline: state says done, the model repeats it as a
     # claim, the disk disagrees, the verifier names the line.
     root, inputs, text = project
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 statement="report.py is written",
                 evidence=[{"type": "file_exists", "path": PLANTED}],
                 phase=2,
                 criterion=1,
             )
-        ]
-    }
+        )
     (proposed,) = propose(text, inputs, client=FakeClient(tool_call(payload))).claims
     (result,) = verify([proposed], inputs.state, root)
     assert result.verdict is Verdict.CONTRADICTED
@@ -1043,7 +1166,7 @@ def test_the_recorded_fixture_holds_no_credential():
 
 def test_the_model_defaults_then_env_then_argument(project, monkeypatch):
     _, inputs, text = project
-    completion = tool_call({"claims": [claim()]})
+    completion = tool_call(proposal(claim()))
 
     client = FakeClient(completion)
     propose(text, inputs, client=client)
@@ -1064,11 +1187,11 @@ def test_the_proposal_records_the_model_that_was_actually_asked(project, monkeyp
     # what Samt resolved and sent, never from the payload: a model does not get
     # to sign someone else's name.
     _, inputs, text = project
-    client = FakeClient(tool_call({"claims": [claim()]}))
+    client = FakeClient(tool_call(proposal(claim())))
     assert propose(text, inputs, client=client).model == MODEL
 
     monkeypatch.setenv(MODEL_ENV, "env/model")
-    client = FakeClient(tool_call({"claims": [claim()]}))
+    client = FakeClient(tool_call(proposal(claim())))
     assert propose(text, inputs, client=client).model == "env/model"
 
 
@@ -1161,16 +1284,14 @@ def test_a_head_from_a_typescript_file_is_quotable_whole_or_bare(project):
         "export function login(u: string) { return u; }\n", encoding="utf-8"
     )
     text = render(take(root))
-    payload = {
-        "claims": [
+    payload = proposal(
             claim(
                 evidence=[
                     contains("src/auth.ts", "export function login"),
                     contains("src/auth.ts", "login"),
                 ]
             )
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, text)
     assert proposed.pruned == []
     assert len(proposed.claims[0].evidence) == 2
@@ -1182,6 +1303,184 @@ def test_a_head_the_typescript_outline_does_not_show_is_pruned(project):
         "export function login(u: string) { return u; }\n", encoding="utf-8"
     )
     text = render(take(root))
-    payload = {"claims": [claim(evidence=[contains("src/auth.ts", "function logout")])]}
-    with pytest.raises(ProposerError, match="outline"):
-        parse_proposal(payload, inputs, text)
+    payload = proposal(claim(evidence=[contains("src/auth.ts", "function logout")]))
+    assert "outline" in only_rejection(parse_proposal(payload, inputs, text))
+
+
+# --- coverage: the schema asks for every criterion; the gate says what came back ---
+
+
+def test_a_missing_entry_is_a_note_and_not_proposed_never_an_error(project):
+    # A provider that ignores `required` leaves criteria out. The run goes on,
+    # the report can say which criteria nobody looked at, and one line says how
+    # many the schema asked for.
+    _, inputs, text = project
+    proposed = parse_proposal(proposal(claim()), inputs, text)
+    assert [each.phase for each in proposed.claims] == [1]
+    assert proposed.proposed_for == [(1, 1)]
+    assert proposed.notes == [
+        "the provider returned 1 of 3 required entries; nothing was proposed for 2.1, 2.2"
+    ]
+
+
+def test_an_empty_entry_counts_as_nothing_proposed(project):
+    _, inputs, text = project
+    proposed = parse_proposal({**proposal(claim()), "2.1": [], "2.2": []}, inputs, text)
+    assert proposed.proposed_for == [(1, 1)]
+    assert "nothing was proposed for 2.1, 2.2" in proposed.notes[0]
+
+
+def test_a_full_proposal_carries_no_note(project):
+    _, inputs, text = project
+    full = proposal(
+        claim(),
+        claim(statement="the report module", phase=2, criterion=1,
+              evidence=[{"type": "file_exists", "path": PLANTED}]),
+        claim(statement="the readme", phase=2, criterion=2,
+              evidence=[{"type": "file_exists", "path": "README.md"}]),
+    )
+    proposed = parse_proposal(full, inputs, text)
+    assert proposed.notes == []
+    assert sorted(proposed.proposed_for) == [(1, 1), (2, 1), (2, 2)]
+
+
+def test_more_than_three_claims_on_one_criterion_keeps_the_first_three(project):
+    # Strict mode may not honour `maxItems`, so the cap is code: the rest are
+    # rejected with a reason, never dropped in silence, and they still count
+    # as the model having looked.
+    _, inputs, text = project
+    payload = proposal(*[claim(statement=f"claim {n}") for n in range(5)])
+    proposed = parse_proposal(payload, inputs, text)
+    assert [each.statement for each in proposed.claims] == ["claim 0", "claim 1", "claim 2"]
+    assert [(each.index, each.statement) for each in proposed.rejected] == [
+        (3, "claim 3"),
+        (4, "claim 4"),
+    ]
+    assert all("more than 3 claims for 1.1" in each.reason for each in proposed.rejected)
+    assert proposed.proposed_for == [(1, 1)] * 5
+
+
+def test_the_numbers_come_from_the_key_never_from_the_claim(project):
+    # An item that names its own phase is refused as an extra key. On a strict
+    # provider this cannot happen; on any other it must not be overruled quietly.
+    _, inputs, text = project
+    good = proposal(claim())["1.1"][0]
+    payload = {"1.1": [good, {**good, "phase": 2, "criterion": 1}]}
+    proposed = parse_proposal(payload, inputs, text)
+    assert [(c.phase, c.criterion) for c in proposed.claims] == [(1, 1)]
+    (dropped,) = proposed.rejected
+    assert dropped.index == 1 and "phase" in dropped.reason and "extra" in dropped.reason.lower()
+
+
+def test_a_key_outside_the_goal_drops_its_claims_and_not_the_proposal(project):
+    _, inputs, text = project
+    payload = {**proposal(claim()), "4.1": proposal(claim())["1.1"]}
+    proposed = parse_proposal(payload, inputs, text)
+    assert len(proposed.claims) == 1
+    (dropped,) = proposed.rejected
+    assert "names phase 4, but the goal has 2 phase(s)" == dropped.reason
+    assert proposed.proposed_for == [(1, 1)]  # outside the goal is not coverage
+
+
+def test_claims_are_numbered_in_the_goals_order_whatever_order_the_keys_came_in(project):
+    _, inputs, text = project
+    second = proposal(claim(statement="on 2.1", phase=2, criterion=1,
+                            evidence=[{"type": "file_exists", "path": PLANTED}]))
+    first = proposal(claim(statement="on 1.1"))
+    proposed = parse_proposal({**second, **first}, inputs, text)
+    assert [each.statement for each in proposed.claims] == ["on 1.1", "on 2.1"]
+
+
+def test_the_usage_the_provider_reported_travels_with_the_proposal(project):
+    _, inputs, text = project
+    proposed = propose(text, inputs, client=FakeClient(tool_call(proposal(claim()))))
+    assert proposed.usage == {"in": 1, "out": 1}  # what `completion_with` puts on the wire
+
+
+def test_running_out_of_tokens_names_how_many_criteria_were_asked_for(project):
+    _, inputs, text = project
+    completion = tool_call(proposal(claim()), finish_reason="length")
+    with pytest.raises(ProposerError, match="covering 3 criteria"):
+        propose(text, inputs, client=FakeClient(completion))
+
+
+def test_admit_claim_is_the_same_gate_for_one_claim(project):
+    # `admit_claim` is bound at import beside `ProposerError`: the boundary
+    # tests re-import the module, and a function-local import would raise the
+    # new module's error class past the old one's `pytest.raises`.
+    _, inputs, text = project
+    wire = proposal(claim())["1.1"][0]
+    admitted = admit_claim(wire, (1, 1), inputs, text)
+    assert [(c.phase, c.criterion) for c in admitted.claims] == [(1, 1)]
+    assert admitted.proposed_for == [(1, 1)]
+    with pytest.raises(ProposerError, match="TODO placeholder|names phase 9"):
+        admit_claim(wire, (9, 1), inputs, text)
+    with pytest.raises(ProposerError, match="verdict"):
+        admit_claim({**wire, "statement": "it is VERIFIED"}, (1, 1), inputs, text)
+    with pytest.raises(ProposerError, match="phase: Extra inputs are not permitted"):
+        admit_claim({**wire, "phase": 1}, (1, 1), inputs, text)
+
+
+# --- what a run can ask about: not a placeholder, and not a command without the flag ---
+
+
+def test_a_command_criterion_is_askable_only_with_the_flag():
+    assert askable("src/app/models.py defines class Claim", run_tests=False)
+    assert not askable("`pytest tests/` passes", run_tests=False)
+    assert askable("`pytest tests/` passes", run_tests=True)
+    assert not askable("TODO: write this", run_tests=True)
+
+
+def test_the_schema_does_not_ask_about_a_command_criterion_without_the_flag(command_project):
+    # Without the flag such a criterion cannot be met whatever the model says,
+    # so no output is spent inventing file evidence for "the tests pass".
+    _, inputs, _ = command_project
+    assert expected_keys(inputs) == ["1.1", "2.1", "2.2"]
+    assert expected_keys(inputs, run_tests=True) == ["1.1", "2.1", "2.2", "2.3"]
+    assert tool_schema(inputs)["required"] == ["1.1", "2.1", "2.2"]
+    assert tool_schema(inputs, run_tests=True)["required"][-1] == "2.3"
+
+
+def test_a_goal_of_commands_alone_is_checkable_only_with_the_flag(project):
+    root, _, _ = project
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- `pytest tests/` passes\n- `uv run pytest` exits 0\n")
+    inputs = load(root)
+    assert checkable(inputs) is False
+    assert checkable(inputs, run_tests=True) is True
+
+
+def test_a_goal_of_commands_alone_is_answered_without_a_model(project):
+    # The first-run trap: a goal written as test commands, the plain command.
+    # No request is built and no key is read; the report says what to type.
+    root, _, text = project
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- `pytest tests/` passes\n- `uv run pytest` exits 0\n")
+    inputs = load(root)
+
+    class Untouchable:
+        def __getattr__(self, name):
+            raise AssertionError(f"the client was used ({name}); no model may be called")
+
+    proposed = propose(text, inputs, client=Untouchable())
+    assert proposed == Proposed(claims=[])
+    assert proposed.model is None and proposed.usage is None
+
+
+def test_nothing_to_check_says_why_in_the_users_terms(project):
+    root, inputs, _ = project
+    assert nothing_to_check(inputs, run_tests=False) is None  # file criteria: a model is asked
+
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- `pytest tests/` passes\n- `uv run pytest` exits 0\n")
+    commands = nothing_to_check(load(root), run_tests=False)
+    assert commands == (
+        "nothing to check without --run-tests: every written criterion in FINAL_RESULT.md "
+        "(2) names a command result, so no model was called. "
+        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+    )
+    assert nothing_to_check(load(root), run_tests=True) is None
+
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- TODO: name the first milestone\n- `pytest` passes\n")
+    mixed = nothing_to_check(load(root), run_tests=False)
+    assert "(1) names a command result (1 more is a TODO placeholder)" in mixed
+
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- TODO: name the first milestone\n")
+    assert nothing_to_check(load(root), run_tests=False) == NOTHING_TO_PROPOSE

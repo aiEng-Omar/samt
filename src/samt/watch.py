@@ -85,7 +85,19 @@ from samt.cli import GoalChanged, Run, full_run, recheck, record
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError
-from samt.report import NOT_RUN, contradiction_lines, goal_lines, header_lines, phase_lines
+from samt.report import (
+    COMMAND_NOT_CLAIMED,
+    DROPPED,
+    MET,
+    NOT_MET,
+    NOT_PROPOSED,
+    NOT_RUN,
+    PLACEHOLDER_TAG,
+    contradiction_lines,
+    goal_lines,
+    header_lines,
+    phase_lines,
+)
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, Pointer, pointer, stale
 
@@ -510,11 +522,17 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     # The count that is absent unless there was one, at the end of the summary.
     (re.compile(r"^Verified \d+ +Unverified \d+ +(CONTRADICTED \d+)$"), _ALARM),
-    # A criterion's tag, between its number and its text.
-    (re.compile(r"^  \d+\.\d+ (\[met\])"), "green"),
-    (re.compile(r"^  \d+\.\d+ (\[NOT met\])"), "yellow"),
-    (re.compile(r"^  \d+\.\d+ (\[unchecked\])"), "dim"),
+    # A criterion's tag, between its number and its text. Coverage tags are
+    # dim where nothing happened and yellow where the model tried and failed.
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(MET)})"), "green"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_MET)})"), "yellow"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_PROPOSED)})"), "dim"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(PLACEHOLDER_TAG)})"), "dim"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(DROPPED)})"), "yellow"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(COMMAND_NOT_CLAIMED)})"), "yellow"),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_RUN)})"), "dim"),
+    # What this run did not look at: a tool failure, said in the tool's voice.
+    (re.compile(r"^(Not proposed|Dropped):"), "bold yellow"),
     # A phase's label, at the end of its heading.
     (re.compile(r"^Phase \d+ -- .*(\[complete\])$"), "green"),
     (re.compile(r"^Phase \d+ -- .*(\[current\])$"), "bold"),

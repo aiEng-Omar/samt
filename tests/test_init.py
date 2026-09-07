@@ -53,7 +53,7 @@ from samt.sync import SKELETON, stale
 from samt.sync import plan as plan_sync
 from samt.verifier import verify
 from test_cli import declared_options, plain
-from test_proposer import sample_project
+from test_proposer import proposal, sample_project
 from test_proposer import write as put
 from test_sync import block_of, listing
 
@@ -395,8 +395,7 @@ def test_the_proposer_rejects_every_claim_against_the_todo_line(tmp_path):
     root = pytest_project(tmp_path)
     write(plan(root, TODAY))
     inputs = load(root)
-    payload = {
-        "claims": [
+    payload = proposal(
             {
                 "statement": "src/app.py defines a main function",
                 "evidence": [{"type": "contains", "path": "src/app.py", "text": "def main"}],
@@ -409,16 +408,18 @@ def test_the_proposer_rejects_every_claim_against_the_todo_line(tmp_path):
                 "phase": 1,
                 "criterion": 2,
             },
-        ]
-    }
+        )
     proposed = parse_proposal(payload, inputs, render(take(root)), run_tests=True)
     assert [claim.criterion for claim in proposed.claims] == [2]
     [dropped] = proposed.rejected
     assert dropped.index == 0
     assert "1.1" in dropped.reason and "TODO placeholder" in dropped.reason
-    # With the TODO claim alone, nothing survives -- and the error says why.
-    with pytest.raises(ProposerError, match="TODO placeholder"):
-        parse_proposal({"claims": payload["claims"][:1]}, inputs, render(take(root)), run_tests=True)
+    # With the TODO claim alone, nothing survives -- an empty proposal, and the
+    # rejection says why; the report will read `[placeholder]` and exit 0.
+    alone = parse_proposal({"1.1": payload["1.1"]}, inputs, render(take(root)), run_tests=True)
+    assert alone.claims == []
+    (only,) = alone.rejected
+    assert "TODO placeholder" in only.reason
 
 
 def test_a_verified_result_on_the_todo_line_still_does_not_meet_it(tmp_path):
@@ -455,10 +456,13 @@ def test_a_goal_of_placeholders_alone_is_proposed_without_a_model(tmp_path):
 
     proposed = propose(render(take(root)), inputs, client=Untouchable())
     assert proposed.claims == [] and proposed.rejected == [] and proposed.pruned == []
-    # One written criterion -- the runner bullet -- and the goal is checkable again.
+    # One written criterion -- the runner bullet -- and the goal is checkable
+    # again, but only once commands may run: the bullet names a command
+    # result, and without the flag there is still nothing a model could add.
     other = pytest_project(tmp_path / "with_runner")
     write(plan(other, TODAY))
-    assert checkable(load(other)) is True
+    assert checkable(load(other)) is False
+    assert checkable(load(other), run_tests=True) is True
 
 
 def test_the_first_samt_run_after_init_needs_no_key_and_points_at_the_todo(tmp_path):
@@ -470,7 +474,8 @@ def test_the_first_samt_run_after_init_needs_no_key_and_points_at_the_todo(tmp_p
     assert result.exit_code == EXIT_OK, result.stderr
     assert f"samt: warning: {NOTHING_TO_PROPOSE}" in result.stderr
     assert f"Next: 1.1 {CRITERION}" in result.stdout
-    assert f"1.1 [unchecked] {CRITERION}" in result.stdout
+    assert f"1.1 [placeholder] {CRITERION}" in result.stdout
+    assert "Not proposed" not in result.stdout  # nobody was asked about a TODO line
     assert "Verified 0   Unverified 0" in result.stdout
     assert "CONTRADICTED" not in result.stdout and "Goal reached" not in result.stdout
 

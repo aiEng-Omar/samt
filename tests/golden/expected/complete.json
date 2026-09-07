@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": null,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2 -- done",
@@ -7,6 +7,8 @@
   "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -18,10 +20,11 @@
           "text": "src/greet/core.py defines def greet",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/greet/core.py defines def greet",
+                "statement": "src/greet/core.py defines function greet.",
                 "evidence": [
                   {
                     "type": "contains",
@@ -54,10 +57,11 @@
           "text": "src/greet/core.py defines class Greeter with a say method",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/greet/core.py defines class Greeter with a say method",
+                "statement": "src/greet/core.py defines class Greeter with a say method.",
                 "evidence": [
                   {
                     "type": "contains",
@@ -112,10 +116,11 @@
           "text": "src/greet/__init__.py exists",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/greet/__init__.py exists",
+                "statement": "The file src/greet/__init__.py exists as a package marker.",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -146,10 +151,11 @@
           "text": "src/greet/cli.py defines def main",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/greet/cli.py defines def main",
+                "statement": "src/greet/cli.py defines function main.",
                 "evidence": [
                   {
                     "type": "contains",

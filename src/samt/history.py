@@ -127,6 +127,11 @@ class Entry(BaseModel):
     model: str | None = None
     """The model that proposed, as resolved. None when none was asked."""
 
+    tokens: dict[str, int] | None = None
+    """What the provider counted for the call, `{"in": prompt, "out":
+    completion}`. None when no model was asked or none was reported. The cost
+    of a run as a fact on its entry, so "predictable" can be checked."""
+
     samt_version: str = UNKNOWN
     report: Report
     """Exactly what `--json` prints."""
@@ -164,6 +169,7 @@ def write(
     source: Literal["cli", "watch"],
     run_tests: bool,
     model: str | None,
+    tokens: dict[str, int] | None = None,
     now: datetime | None = None,
     keep: int = KEEP,
 ) -> Written:
@@ -186,6 +192,7 @@ def write(
         commit=head(root),
         run_tests=run_tests,
         model=model,
+        tokens=tokens,
         samt_version=version(),
         report=report,
     )
@@ -457,15 +464,22 @@ def trend(entries: list[Entry], *, keep: int = KEEP) -> list[str]:
             _short(entry.commit),
             _phase(entry),
             _met(entry),
+            _looked(entry),
             str(entry.report.verified),
             str(entry.report.unverified),
             str(entry.report.contradicted),
+            _tokens(entry),
             entry.model or "-",
             "--run-tests" if entry.run_tests else "",
         )
         for entry in entries
     ]
-    lines.extend(_table(("date", "commit", "phase", "met", "V", "U", "C", "model", ""), rows))
+    lines.extend(
+        _table(
+            ("date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "model", ""),
+            rows,
+        )
+    )
     lines.extend(contradiction_lines(entries))
     return lines
 
@@ -647,6 +661,23 @@ def _phase(entry: Entry) -> str:
 def _met(entry: Entry) -> str:
     criteria = [item for phase in entry.report.phases for item in phase.criteria]
     return f"{sum(1 for item in criteria if item.met)}/{len(criteria)}"
+
+
+def _tokens(entry: Entry) -> str:
+    """`in/out` as the provider counted them, or `-`."""
+    if not entry.tokens:
+        return "-"
+    return f"{entry.tokens.get('in', 0)}/{entry.tokens.get('out', 0)}"
+
+
+def _looked(entry: Entry) -> str:
+    """Criteria the run had at least one verdict on, over all of them. A run
+    that looked at one criterion in ten reads `1/10` here, however its `met`
+    column looks -- the number that tells a collapse of coverage from a
+    collapse of the project. Read off `results`, so entries written before
+    coverage was recorded show it too."""
+    criteria = [item for phase in entry.report.phases for item in phase.criteria]
+    return f"{sum(1 for item in criteria if item.results)}/{len(criteria)}"
 
 
 def _table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> list[str]:

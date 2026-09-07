@@ -5,11 +5,11 @@ Not run (pass --run-tests): 2.2
 
 Phase 1 -- Client  [complete]
   1.1 [met] src/weather/client.py defines def fetch
-        VERIFIED      src/weather/client.py defines function fetch
+        VERIFIED      src/weather/client.py defines a function named fetch
   1.2 [met] README.md documents the fetch command
         VERIFIED      README.md documents the fetch command
 
 Phase 2 -- Quality  [current]
   2.1 [met] src/weather/client.py defines class Cache
-        VERIFIED      src/weather/client.py defines class Cache
+        VERIFIED      src/weather/client.py defines a class named Cache
   2.2 [not run: pass --run-tests] pytest tests/ passes with exit code 0

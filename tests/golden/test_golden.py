@@ -43,7 +43,7 @@ import pytest
 from openai.types.chat import ChatCompletion
 from test_cli import use_client
 from test_history import make_report
-from test_proposer import FakeClient, contains, describe, exists, tool_call
+from test_proposer import FakeClient, contains, describe, exists, proposal, tool_call
 from typer.testing import CliRunner
 
 from samt import history
@@ -60,7 +60,7 @@ from samt.proposer import (
     make_client,
     propose,
 )
-from samt.report import command_shaped
+from samt.report import COMMAND_NOT_CLAIMED, DROPPED, NOT_PROPOSED, command_shaped
 from samt.snapshot import render, take
 from samt.sync import STALE
 from samt.verifier import CommandRunner, verify
@@ -192,7 +192,8 @@ def test_complete_reaches_the_goal(monkeypatch):
     assert result.stdout.startswith("Goal reached: all 2 phases complete")
     assert "Next:" not in result.stdout
     assert "[NOT met]" not in result.stdout
-    assert "[unchecked]" not in result.stdout
+    for absent in (NOT_PROPOSED, DROPPED, COMMAND_NOT_CLAIMED, "Not proposed:", "Dropped:"):
+        assert absent not in result.stdout  # every criterion was looked at and met
     assert "CONTRADICTED" not in result.stdout
     data = json.loads(run(monkeypatch, "complete", "--json").stdout)
     assert data["current_phase"] is None
@@ -231,8 +232,7 @@ def test_a_contains_guess_about_an_unoutlined_file_never_reaches_the_verifier(mo
     important to test by waiting for a mistake. The proposal is hand-built, so
     the guess is always there to be caught.
     """
-    payload = {
-        "claims": [
+    payload = proposal(*[
             # Survives on its file_exists; only the guess is pruned out of it.
             {
                 "statement": "README.md documents the fetch command",
@@ -254,19 +254,19 @@ def test_a_contains_guess_about_an_unoutlined_file_never_reaches_the_verifier(mo
                 "phase": 1,
                 "criterion": 1,
             },
-        ]
-    }
+        ])
     result = replay(monkeypatch, "unverifiable", payload)
     assert result.exit_code == 0, result.stderr
 
     # Warned about in both shapes -- evidence pruned out of a surviving claim,
     # and a claim dropped whole -- because a guess must never vanish quietly.
+    # Claims are numbered in the goal's order, so the 1.1 claim is claim 1.
     assert (
-        f"samt: warning: claim 1 of 3: dropped contains evidence '## Usage' "
+        f"samt: warning: claim 2 of 3: dropped contains evidence '## Usage' "
         f"in README.md -- {GUESSED}"
     ) in result.stderr
     assert (
-        f"samt: warning: dropped claim 2 of 3: every piece of evidence was "
+        f"samt: warning: dropped claim 3 of 3: every piece of evidence was "
         f"dropped: 'fetch' in README.md ({GUESSED})"
     ) in result.stderr
 

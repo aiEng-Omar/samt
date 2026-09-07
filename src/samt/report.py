@@ -9,13 +9,24 @@ Three facts are derived, each a count over verdicts and nothing else:
 - a criterion is **met** when it has at least one claim and every claim on it
   is VERIFIED. One failed claim sinks the criterion, the way one failed piece
   of evidence sinks a claim in the verifier. No claims at all is not met
-  either — "unchecked" — because "we did not look" must never read as
-  "nothing is missing";
+  either, because "we did not look" must never read as "nothing is missing";
 - a phase is **complete** when every one of its criteria is met;
 - the **current phase** is the first, in FINAL_RESULT.md order, that is not
   complete. VERIFIED claims further ahead do not move it: you are where the
   first gap is, not where the furthest success is. The next step is the first
   unmet criterion of that phase.
+
+One more fact is *stated*, and it is not a verdict: **coverage** — which
+criteria the model sent at least one claim for. A criterion with no claims is
+labelled by why: `[not proposed]` when the model never looked (the tool
+failed to look, not the project to be done), `[dropped]` when it proposed and
+the gate dropped every claim, `[placeholder]` for a TODO line, `[command not
+claimed]` when file evidence passed but the command the criterion names was
+never claimed. The header counts the first of those, loudly: a run that
+looked at one criterion in ten must not read as a project that regressed.
+Coverage decides labels and one header line only — `met`, the verdicts, the
+counts and the current phase are computed exactly as if it did not exist, and
+a test pins that.
 
 CONTRADICTED is a failed claim like any other in that arithmetic. What it
 changes is how loudly the text says so: every contradiction is printed before
@@ -36,13 +47,15 @@ never run, which is the right way round — a test asserts every runner on the
 allowlist is command-shaped, so a runnable command can never be met on file
 evidence alone.
 
-No disk, no LLM: this module imports `json`, `re` and `samt.models`, and
-nothing else. A test asserts that neither the SDK nor any other stage of the
-pipeline is reachable from it.
+No disk, no LLM: this module imports the standard library and `samt.models`,
+and nothing else. A test asserts that neither the SDK nor any other stage of
+the pipeline is reachable from it.
 """
 
 import json
 import re
+from collections import Counter
+from collections.abc import Sequence
 
 from samt.models import (
     ClaimResult,
@@ -52,21 +65,36 @@ from samt.models import (
     PhaseReport,
     Report,
     Verdict,
+    command_shaped,  # noqa: F401  re-exported: this is where its readers found it
     placeholder,
 )
 
 
-def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False) -> Report:
+def build(
+    results: list[ClaimResult],
+    inputs: Inputs,
+    run_enabled: bool = False,
+    proposed: Sequence[tuple[int, int]] = (),
+) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
 
     `run_enabled` says whether commands could have run this time; it decides
     only how a command-shaped criterion is labelled, never a verdict.
+
+    `proposed` is one (phase, criterion) per claim the model sent, before the
+    gate (`Proposed.proposed_for`). It is coverage: it fills each criterion's
+    `proposed` count and the report's `not_proposed`/`dropped` lists, and
+    nothing else reads it — `met`, the verdicts, the counts and the current
+    phase come out identical with it and without it. Left empty, every
+    criterion with no results reads as never looked at, which is the honest
+    default for a caller that knows nothing more.
 
     Raises `ValueError` for a result whose claim points outside the goal. The
     proposer already rejects those, so reaching this means an upstream bug —
     fail loudly rather than drop the claim.
     """
     placed = _place(results, inputs)
+    sent = Counter(proposed)
 
     phases: list[PhaseReport] = []
     for p, phase in enumerate(inputs.phases, start=1):
@@ -86,7 +114,12 @@ def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False)
             )
             criteria.append(
                 CriterionReport(
-                    number=c, text=text, met=met, verifiable=verifiable, results=here
+                    number=c,
+                    text=text,
+                    met=met,
+                    verifiable=verifiable,
+                    proposed=sent[(p, c)],
+                    results=here,
                 )
             )
         phases.append(
@@ -110,6 +143,15 @@ def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False)
         if first_gap is not None:
             next_criterion = (current.number, first_gap.number)
 
+    # Coverage, over the criteria a run could have looked at: a placeholder
+    # was never asked about, and a command criterion without --run-tests is
+    # already labelled as not run.
+    unlooked = [
+        (phase.number, criterion.number)
+        for phase in phases
+        for criterion in phase.criteria
+        if checkable(criterion) and not criterion.results
+    ]
     return Report(
         current_phase=None if current is None else current.number,
         next_criterion=next_criterion,
@@ -118,8 +160,18 @@ def build(results: list[ClaimResult], inputs: Inputs, run_enabled: bool = False)
         unverified=_count(results, Verdict.UNVERIFIED),
         contradicted=_count(results, Verdict.CONTRADICTED),
         contradictions=[r for r in results if r.verdict is Verdict.CONTRADICTED],
+        not_proposed=[
+            (p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed == 0
+        ],
+        dropped=[(p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed > 0],
         phases=phases,
     )
+
+
+def checkable(criterion: CriterionReport) -> bool:
+    """Whether this run could have looked at the criterion at all: not a TODO
+    placeholder, and not a command criterion while commands may not run."""
+    return criterion.verifiable and not placeholder(criterion.text)
 
 
 def _place(
@@ -145,49 +197,27 @@ def _ran_a_command(result: ClaimResult) -> bool:
     return any(evidence.type == "test_passes" for evidence in result.claim.evidence)
 
 
-# --- criteria that state a command result -------------------------------------
-#
-# A closed list, like the evidence types table: extended on purpose when a
-# real criterion escapes it, never a grammar. Multi-word phrases avoid English
-# collisions — `go`, `make`, `run`, `python` alone would flag "make sure the
-# README ..." and "go to settings"; the single words here are not English.
-# The lookarounds keep `pytest-cov` (a package) and `tox.ini` (a file) out.
+# `command_shaped` lives in `models.py` beside `placeholder` -- both are facts
+# about a criterion's text that the proposer's schema and this fold share -- and
+# is re-exported here because this is where its readers first found it.
 
-_COMMAND_PHRASES = (
-    "pytest",
-    "uv run",
-    "npm test",
-    "npm run",
-    "npx",
-    "pnpm test",
-    "yarn test",
-    "cargo test",
-    "cargo run",
-    "go test",
-    "make test",
-    "make check",
-    "tox",
-    "python -m",
-    "python3 -m",
-    "dotnet test",
-    "mvn test",
-    "gradle test",
-    "exit code",
-    "exit status",
-)
-_COMMAND_SHAPED = re.compile(
-    r"(?<![\w.\-])(?:" + "|".join(re.escape(p) for p in _COMMAND_PHRASES) + r")(?![\w.\-])",
-    re.IGNORECASE,
-)
-
-
-def command_shaped(criterion: str) -> bool:
-    """True when the criterion states a command result — met only by a
-    command that ran, never by file evidence alone."""
-    return _COMMAND_SHAPED.search(criterion) is not None
-
-
+# A criterion's tag: the one word between its number and its text. Named here
+# so `samt watch` styles names, not strings, and so a tag cannot drift between
+# the renderer and the painter.
+MET = "[met]"
+NOT_MET = "[NOT met]"
+"""Checked, and at least one claim failed."""
 NOT_RUN = "[not run: pass --run-tests]"
+NOT_PROPOSED = "[not proposed]"
+"""The model sent no claim for it: nothing was checked. The tool did not look;
+this says nothing about whether the project has done it."""
+DROPPED = "[dropped]"
+"""The model sent claims and the gate dropped every one; the warnings say why."""
+COMMAND_NOT_CLAIMED = "[command not claimed]"
+"""Every claim passed on file evidence, but the criterion names a command
+result and no claim ran the command."""
+PLACEHOLDER_TAG = "[placeholder]"
+"""A TODO line from `samt init`; the model was told to propose nothing."""
 
 
 # --- text ---------------------------------------------------------------------
@@ -233,7 +263,11 @@ def header_lines(report: Report) -> list[str]:
         lines = [f"Current phase: {phase.number} of {total} -- {phase_title(phase)}   {says}"]
         if report.next_criterion is not None:
             p, c = report.next_criterion
-            lines.append(f"Next: {p}.{c} {phase.criteria[c - 1].text}")
+            # The next step may be one nobody looked at: then it is not a gap
+            # in the project that this run found, and the line must not read
+            # as one.
+            looked = "" if (p, c) not in report.not_proposed else " -- not proposed this run"
+            lines.append(f"Next: {p}.{c} {phase.criteria[c - 1].text}{looked}")
         else:
             blocked = [f"{phase.number}.{c.number}" for c in phase.criteria if not c.verifiable]
             verb = "names" if len(blocked) == 1 else "name"
@@ -245,6 +279,7 @@ def header_lines(report: Report) -> list[str]:
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
     lines.append(summary)
+    lines.extend(coverage_lines(report))
     unverifiable = [
         f"{phase.number}.{criterion.number}"
         for phase in report.phases
@@ -254,6 +289,35 @@ def header_lines(report: Report) -> list[str]:
     if unverifiable:
         lines.append(f"Not run (pass --run-tests): {', '.join(unverifiable)}")
     return lines
+
+
+def coverage_lines(report: Report) -> list[str]:
+    """What this run did not look at, said once and out loud.
+
+    `Not proposed` is the tool's failure to look, counted against every
+    criterion it could have looked at, so a run that covered one criterion in
+    ten cannot pass for a project that regressed. `Dropped` is the model
+    having looked and said only things the gate refused; the stderr warnings
+    carry each reason.
+    """
+    lines: list[str] = []
+    if report.not_proposed:
+        total = sum(
+            1 for phase in report.phases for criterion in phase.criteria if checkable(criterion)
+        )
+        lines.append(
+            f"Not proposed: {len(report.not_proposed)} of {total} criteria got no claim "
+            f"from the model -- {_numbers(report.not_proposed)}"
+        )
+    if report.dropped:
+        lines.append(
+            f"Dropped: {_numbers(report.dropped)} -- every claim failed the gate (see warnings)"
+        )
+    return lines
+
+
+def _numbers(pairs: list[tuple[int, int]]) -> str:
+    return ", ".join(f"{p}.{c}" for p, c in pairs)
 
 
 def contradiction_lines(results: list[ClaimResult]) -> list[str]:
@@ -277,17 +341,7 @@ def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
     label = "complete" if phase.complete else "current" if current else "later"
     lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{label}]"]
     for criterion in phase.criteria:
-        if not criterion.verifiable:
-            tag = NOT_RUN
-        elif criterion.met:
-            tag = "[met]"
-        elif any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
-            tag = "[NOT met]"
-        else:
-            # Nothing claimed — or, for a command criterion, nothing ran: every
-            # claim passed but none of them was the command.
-            tag = "[unchecked]"
-        lines.append(f"  {phase.number}.{criterion.number} {tag} {criterion.text}")
+        lines.append(f"  {phase.number}.{criterion.number} {tag(criterion)} {criterion.text}")
         for result in criterion.results:
             lines.append(
                 f"        {result.verdict.value:<{_VERDICT_WIDTH}}  {result.claim.statement}"
@@ -301,6 +355,30 @@ def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
                     if not check.ok
                 )
     return lines
+
+
+def tag(criterion: CriterionReport) -> str:
+    """The one word a criterion gets, most specific fact first.
+
+    A TODO line is a placeholder whatever else is true of it; a command
+    criterion that could not run is not run; then the verdicts decide; and
+    only when there is no verdict at all does coverage say why not.
+    """
+    if placeholder(criterion.text):
+        return PLACEHOLDER_TAG
+    if not criterion.verifiable:
+        return NOT_RUN
+    if criterion.met:
+        return MET
+    if any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
+        return NOT_MET
+    if criterion.results:
+        # Every claim passed, and the criterion is still not met: it names a
+        # command result and no claim ran the command.
+        return COMMAND_NOT_CLAIMED
+    if criterion.proposed:
+        return DROPPED
+    return NOT_PROPOSED
 
 
 # A title that starts with its own number — "Phase 2 — Report" — would print as

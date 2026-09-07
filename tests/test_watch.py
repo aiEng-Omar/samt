@@ -54,13 +54,14 @@ from samt.watch import (
     status,
     transcript_text,
 )
-from test_cli import PROPOSAL, declared_options, plain
+from test_cli import CLAIMS as WIRE_CLAIMS
+from test_cli import declared_options, plain
 from test_proposer import PLANTED, sample_project, write
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN_TEXT = sorted((REPO / "tests" / "golden" / "expected").glob("*.txt"))
 
-CLAIMS = [Claim(**claim) for claim in PROPOSAL["claims"]]
+CLAIMS = [Claim(**claim) for claim in WIRE_CLAIMS]
 """The three hand-built claims from test_cli: one VERIFIED on the sample
 project, one CONTRADICTED (the planted lie), one UNVERIFIED (README)."""
 

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -7,9 +7,11 @@
   ],
   "state_says_current_phase": "Phase 2",
   "verified": 2,
-  "unverified": 0,
+  "unverified": 2,
   "contradicted": 0,
   "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
   "phases": [
     {
       "number": 1,
@@ -21,11 +23,16 @@
           "text": "src/inventory/models.py defines class Item",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
                 "statement": "src/inventory/models.py defines class Item",
                 "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/models.py"
+                  },
                   {
                     "type": "contains",
                     "path": "src/inventory/models.py",
@@ -37,6 +44,15 @@
               },
               "verdict": "VERIFIED",
               "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/models.py"
+                  },
+                  "ok": true,
+                  "detail": "src/inventory/models.py exists",
+                  "inconclusive": false
+                },
                 {
                   "evidence": {
                     "type": "contains",
@@ -64,11 +80,16 @@
           "text": "src/inventory/store.py defines def save",
           "met": true,
           "verifiable": true,
+          "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "src/inventory/store.py defines def save",
+                "statement": "src/inventory/store.py defines the function save",
                 "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/store.py"
+                  },
                   {
                     "type": "contains",
                     "path": "src/inventory/store.py",
@@ -80,6 +101,15 @@
               },
               "verdict": "VERIFIED",
               "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/store.py"
+                  },
+                  "ok": true,
+                  "detail": "src/inventory/store.py exists",
+                  "inconclusive": false
+                },
                 {
                   "evidence": {
                     "type": "contains",
@@ -100,7 +130,35 @@
           "text": "src/inventory/export.py defines def to_csv",
           "met": false,
           "verifiable": true,
-          "results": []
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/export.py defines the function to_csv",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/export.py"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/export.py"
+                  },
+                  "ok": false,
+                  "detail": "src/inventory/export.py does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
         }
       ]
     },
@@ -114,7 +172,35 @@
           "text": "src/inventory/cli.py defines def main",
           "met": false,
           "verifiable": true,
-          "results": []
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/inventory/cli.py defines the function main",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/inventory/cli.py"
+                  }
+                ],
+                "phase": 3,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/inventory/cli.py"
+                  },
+                  "ok": false,
+                  "detail": "src/inventory/cli.py does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
         }
       ]
     }

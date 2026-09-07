@@ -3,12 +3,12 @@ Verified 4   Unverified 0
 
 Phase 1 -- Core  [complete]
   1.1 [met] src/greet/core.py defines def greet
-        VERIFIED      src/greet/core.py defines def greet
+        VERIFIED      src/greet/core.py defines function greet.
   1.2 [met] src/greet/core.py defines class Greeter with a say method
-        VERIFIED      src/greet/core.py defines class Greeter with a say method
+        VERIFIED      src/greet/core.py defines class Greeter with a say method.
 
 Phase 2 -- Package  [complete]
   2.1 [met] src/greet/__init__.py exists
-        VERIFIED      src/greet/__init__.py exists
+        VERIFIED      The file src/greet/__init__.py exists as a package marker.
   2.2 [met] src/greet/cli.py defines def main
-        VERIFIED      src/greet/cli.py defines def main
+        VERIFIED      src/greet/cli.py defines function main.

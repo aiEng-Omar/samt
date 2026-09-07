@@ -1,5 +1,5 @@
 {
-  "id": "gen-1788050146-TggH6mnBzUYTdGRRStFH",
+  "id": "gen-1788773159-KPmFTAmgRcyGE0AApRvD",
   "choices": [
     {
       "finish_reason": "tool_calls",
@@ -14,9 +14,9 @@
         "function_call": null,
         "tool_calls": [
           {
-            "id": "call_OTGRRaOWZ1nXbQp1XUTJsZU5",
+            "id": "call_9o2NTNmZcB3PGOE2J5mUFmYM",
             "function": {
-              "arguments": "{\"claims\":[{\"statement\":\"ledger/core.py defines the function balance\",\"evidence\":[{\"type\":\"contains\",\"path\":\"ledger/core.py\",\"text\":\"def balance\"}],\"phase\":1,\"criterion\":1},{\"statement\":\"running `python -m unittest tests/test_core.py` passes\",\"evidence\":[{\"type\":\"test_passes\",\"argv\":[\"python\",\"-m\",\"unittest\",\"tests/test_core.py\"]}],\"phase\":2,\"criterion\":1}]}",
+              "arguments": "{\"1.1\":[{\"statement\":\"ledger/core.py defines the function balance\",\"evidence\":[{\"type\":\"contains\",\"path\":\"ledger/core.py\",\"text\":\"def balance\"}]}],\"2.1\":[{\"statement\":\"tests/test_core.py exists and can be run with unittest to pass tests\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"tests/test_core.py\"},{\"type\":\"test_passes\",\"argv\":[\"python\",\"-m\",\"unittest\",\"tests/test_core.py\"]}]}]}",
               "name": "propose_claims"
             },
             "type": "function",
@@ -28,7 +28,7 @@
       "native_finish_reason": "completed"
     }
   ],
-  "created": 1788050146,
+  "created": 1788773159,
   "model": "openai/gpt-4.1-mini",
   "object": "chat.completion",
   "metadata": null,
@@ -36,9 +36,9 @@
   "service_tier": "default",
   "system_fingerprint": null,
   "usage": {
-    "completion_tokens": 94,
-    "prompt_tokens": 1172,
-    "total_tokens": 1266,
+    "completion_tokens": 100,
+    "prompt_tokens": 1464,
+    "total_tokens": 1564,
     "completion_tokens_details": {
       "accepted_prediction_tokens": null,
       "audio_tokens": 0,
@@ -55,12 +55,12 @@
       "text_tokens": null,
       "video_tokens": 0
     },
-    "cost": 0.0006192,
+    "cost": 0.0007456,
     "is_byok": false,
     "cost_details": {
-      "upstream_inference_cost": 0.0006192,
-      "upstream_inference_prompt_cost": 0.0004688,
-      "upstream_inference_completions_cost": 0.0001504
+      "upstream_inference_cost": 0.0007456,
+      "upstream_inference_prompt_cost": 0.0005856,
+      "upstream_inference_completions_cost": 0.00016
     }
   },
   "provider": "OpenAI"
