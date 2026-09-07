@@ -37,7 +37,7 @@ from test_sync import listing
 import samt.doctor
 from samt import doctor, languages
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, doctor_app, main
-from samt.doctor import NAME_WIDTH, Check, Status
+from samt.doctor import CONTINUATION, GROUPS, INDENT, NAME_WIDTH, STATUS_WIDTH, Check, Status
 from samt.env import ENV_FILE, apply
 from samt.models import Limits, Verdict
 from samt.proposer import (
@@ -120,6 +120,21 @@ def by_name(checks, name):
 def one(checks, name) -> Check:
     (check,) = by_name(checks, name)
     return check
+
+
+def labelled(checks, label) -> Check:
+    (check,) = [check for check in checks if check.label == label]
+    return check
+
+
+def row(status: str, label: str, detail: str = "") -> str:
+    """A check line as the grid prints it: indent, status, label, detail."""
+    return f"{INDENT}{status:<{STATUS_WIDTH}}  {label:<{NAME_WIDTH}}  {detail}"
+
+
+def check(name, status, detail="x", **rest) -> Check:
+    group = "connection" if name in (".env", "key", "model", "provider") else "project" if name in ("goal", "state") else "outline"
+    return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
 
 
 # --- nothing written, nothing judged --------------------------------------------
@@ -396,29 +411,30 @@ def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
     goal = one(doctor.inputs(REPO), "goal")
-    assert goal.detail.startswith(
-        "FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO placeholders"
-    )
+    assert goal.detail == "FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO"
 
 
-def test_a_goal_of_commands_alone_is_a_warn_that_names_the_flag():
+def test_a_goal_of_commands_alone_is_a_warn_whose_hint_names_the_flag():
+    # The counts stay on the check line; the advice is a hint beneath it.
     goal = one(doctor.inputs(REPO), "goal")
     assert goal.status is Status.WARN
-    assert "plain `samt .` calls no model, pass --run-tests" in goal.detail
+    assert goal.hint == "every criterion names a command result: plain `samt .` calls no model; pass --run-tests"
+    assert "pass --run-tests" not in goal.detail
 
 
-def test_a_goal_of_file_criteria_is_ok(project: Path):
+def test_a_goal_of_file_criteria_is_ok_with_no_hint(project: Path):
     goal = one(doctor.inputs(project), "goal")
     assert goal.status is Status.OK
-    assert goal.detail == "FINAL_RESULT.md: 2 phases, 3 criteria; 0 need --run-tests, 0 TODO placeholders"
+    assert goal.detail == "FINAL_RESULT.md: 2 phases, 3 criteria; 0 need --run-tests, 0 TODO"
+    assert goal.hint is None
 
 
 def test_a_goal_of_placeholders_alone_is_a_warn(project: Path):
     write(project, "FINAL_RESULT.md", "# goal\n\n## Phase 1 — TODO\n- TODO write the goal\n")
     goal = one(doctor.inputs(project), "goal")
     assert goal.status is Status.WARN
-    assert "1 TODO placeholder" in goal.detail
-    assert "every criterion is a TODO placeholder" in goal.detail
+    assert goal.detail.endswith("1 TODO")
+    assert goal.hint is not None and "every criterion is a TODO placeholder" in goal.hint
 
 
 def test_the_state_line_counts_done_items(project: Path):
@@ -430,28 +446,28 @@ def test_the_state_line_counts_done_items(project: Path):
 # --- the outline -------------------------------------------------------------------
 
 
-def details(checks):
-    return [check.detail for check in checks]
-
-
 def test_files_are_grouped_by_language_with_symbol_counts(project: Path):
-    lines = details(doctor.outline(project))
-    assert lines[0] == "5 files; 1 with symbols"
-    assert "Python: 2 files, 1 with symbols, 1 nothing declared" in lines
-    assert "nothing declared: src/app/__init__.py" in lines
+    checks = doctor.outline(project)
+    assert checks[0].label == "files" and checks[0].detail == "5 files, 1 with symbols"
+    assert labelled(checks, "Python").detail == "2 files, 1 with symbols, 1 nothing declared"
+    empty = labelled(checks, "empty")
+    assert empty.detail == "1 file declares nothing at top level"
+    assert empty.items == ["src/app/__init__.py"]
+    assert all(check.group == "outline" and check.name == "outline" for check in checks)
 
 
-def test_files_the_outline_does_not_read_are_grouped_by_extension(project: Path):
+def test_files_the_outline_does_not_read_are_folded_to_the_top_kinds(project: Path):
     write(project, "notes.txt", "x")
     write(project, "Makefile", "all:\n")
-    lines = details(doctor.outline(project))
-    assert "no symbols, not a language Samt outlines: 3 .md, 1 (no extension), 1 .txt" in lines
+    write(project, "data.csv", "a,b\n")
+    other = labelled(doctor.outline(project), "other")
+    assert other.detail == "6 files in 4 kinds Samt does not outline: 3 .md, 1 (no extension), 1 .csv (+1 kind)"
+    assert other.items == ["3 .md", "1 (no extension)", "1 .csv", "1 .txt"]
 
 
 def test_a_typescript_project_gets_its_own_lines():
-    lines = details(doctor.outline(REPO / "tests" / "golden" / "web"))
-    assert any(line.startswith("TypeScript: ") for line in lines)
-    assert any(line.startswith("TSX: ") for line in lines)
+    labels = [check.label for check in doctor.outline(REPO / "tests" / "golden" / "web")]
+    assert "TypeScript" in labels and "TSX" in labels
 
 
 def test_a_dead_grammar_is_one_warn_line_naming_the_language(
@@ -469,10 +485,10 @@ def test_a_dead_grammar_is_one_warn_line_naming_the_language(
     write(tmp_path, "tool.py", "def main():\n    pass\n")
     checks = doctor.outline(tmp_path)
     warns = [check for check in checks if check.status is Status.WARN]
-    assert [check.detail for check in warns] == [
-        "Go: 1 file, parser unavailable (ImportError: No module named 'tree_sitter_go')"
+    assert [(check.label, check.detail) for check in warns] == [
+        ("Go", "1 file, parser unavailable (ImportError: No module named 'tree_sitter_go')")
     ]
-    assert "Python: 1 file, 1 with symbols" in details(checks)
+    assert labelled(checks, "Python").detail == "1 file, 1 with symbols"
 
 
 def test_a_snapshot_cap_that_fired_is_a_warn_line(monkeypatch, project: Path):
@@ -484,14 +500,14 @@ def test_a_snapshot_cap_that_fired_is_a_warn_line(monkeypatch, project: Path):
 def test_a_note_on_a_file_is_grouped_by_its_reason(tmp_path: Path):
     write(tmp_path, "bundle.min.js", "var a=1;")
     write(tmp_path, "bad.py", "def (:\n")
-    lines = details(doctor.outline(tmp_path))
-    assert "minified, not outlined: 1 file" in lines
-    assert "not valid Python, not outlined: 1 file" in lines
+    checks = doctor.outline(tmp_path)
+    assert labelled(checks, "minified").detail == "1 file, not outlined"
+    assert labelled(checks, "syntax").detail == "1 file, not outlined, not valid Python"
 
 
 def test_an_empty_project_is_zero_files_and_ok(tmp_path: Path):
     (check,) = doctor.outline(tmp_path)
-    assert check.status is Status.OK and check.detail == "0 files; 0 with symbols"
+    assert check.status is Status.OK and check.detail == "0 files, 0 with symbols"
 
 
 def test_the_outline_walks_with_the_counting_caps(monkeypatch, project: Path):
@@ -514,9 +530,10 @@ def test_no_key_means_zero_calls_a_skip_and_exit_1(monkeypatch, project: Path):
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(doctor_app, [str(project)])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "key       FAIL  missing" in result.stdout
-    assert "provider  skip  no key" in result.stdout
+    assert row("FAIL", "key", "missing") in result.stdout
+    assert row("skip", "provider", "no key") in result.stdout
     assert "calling" not in result.stdout
+    assert result.stdout.splitlines()[-1] == "FAIL  samt is not ready to run here; 1 check failed (key)"
 
 
 def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
@@ -524,20 +541,105 @@ def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(doctor_app, [str(project), "--offline"])
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "provider  skip  --offline" in result.stdout
+    assert row("skip", "provider", "--offline") in result.stdout
     assert "calling" not in result.stdout
+    assert result.stdout.splitlines()[-1] == "ok    samt is ready to run here; provider not tested (--offline)"
 
 
 def test_the_calling_line_is_printed_before_the_call(monkeypatch, project: Path):
-    # Even when the call fails: the price was on screen before money moved.
+    # Even when the call fails: the price was on screen before money moved. It
+    # is a continuation under `model`, the line that names what is called.
     monkeypatch.setenv(KEY_ENV, SECRET)
     use_client(monkeypatch, FakeClient(error=status_error(402)))
     result = runner.invoke(doctor_app, [str(project)])
     lines = result.stdout.splitlines()
-    calling = lines.index(f"calling {MODEL} once: a fixed probe, no project content is sent")
-    assert lines[calling - 1].startswith("model ")
-    assert lines[calling + 1].startswith("provider  FAIL  OpenRouter account has insufficient credits")
+    calling = lines.index(CONTINUATION + "calling it once: a fixed probe, no project content is sent")
+    assert lines[calling - 1].startswith(row("ok", "model", MODEL))
+    assert len(lines[calling]) <= 80
+    assert lines[calling + 1] == row("FAIL", "provider", "OpenRouter account has insufficient credits.")
     assert result.exit_code == EXIT_CONTRADICTED
+
+
+def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    result = runner.invoke(doctor_app, [str(project)])
+    lines = result.stdout.splitlines()
+    headings = [line for line in lines if not line.startswith(" ") and line[:4].strip() not in {s.value for s in Status}]
+    assert headings == list(GROUPS)
+    # Each heading is followed by its own checks and nothing else.
+    order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
+    assert order[:4] == [".env", "key", "model", "provider"]
+    assert order[4:6] == ["goal", "state"]
+    assert order[6] == "files"
+
+
+def test_advice_is_a_wrapped_continuation_under_its_check():
+    text = doctor.render_text(doctor.inputs(REPO))
+    lines = text.splitlines()
+    goal = next(i for i, line in enumerate(lines) if line.startswith(row("warn", "goal")))
+    assert lines[goal + 1].startswith(CONTINUATION + "every criterion names a command result")
+    assert lines[goal + 2].startswith(CONTINUATION)  # wrapped at a fixed width, not the terminal's
+    assert all(len(line) <= 80 for line in lines[goal + 1 : goal + 3])
+    assert lines[goal + 3].startswith(row("ok", "state"))
+
+
+def test_folded_lists_stay_folded_unless_verbose(project: Path):
+    checks = doctor.outline(project)
+    default = doctor.render_text(checks)
+    assert "src/app/__init__.py" not in default
+    verbose = doctor.render_text(checks, verbose=True)
+    assert CONTINUATION + "src/app/__init__.py" in verbose
+    assert CONTINUATION + "3 .md" in verbose
+
+
+def test_verbose_lists_every_item_one_per_line(monkeypatch, project: Path):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project), "--offline", "--verbose"])
+    lines = result.stdout.splitlines()
+    empty = lines.index(row("ok", "empty", "1 file declares nothing at top level"))
+    assert lines[empty + 1] == CONTINUATION + "src/app/__init__.py"
+    other = next(i for i, line in enumerate(lines) if line.startswith(row("ok", "other")))
+    assert lines[other + 1] == CONTINUATION + "3 .md"
+    assert all(len(line) < 80 for line in lines[other + 1 : other + 2])
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        (
+            [("goal", Status.OK, "goal", "x")],
+            "ok    samt is ready to run here",
+        ),
+        (
+            [("goal", Status.WARN, "goal", "x"), ("outline", Status.WARN, "Go", "x")],
+            "warn  samt is ready to run here; 2 warnings (goal, Go)",
+        ),
+        (
+            [("provider", Status.SKIP, "provider", "no key")],
+            "ok    samt is ready to run here; provider not tested (no key)",
+        ),
+        (
+            [("goal", Status.WARN, "goal", "x"), ("provider", Status.SKIP, "provider", "--offline")],
+            "warn  samt is ready to run here; 1 warning (goal); provider not tested (--offline)",
+        ),
+        (
+            [("key", Status.FAIL, "key", "x"), ("goal", Status.WARN, "goal", "x")],
+            "FAIL  samt is not ready to run here; 1 check failed (key)",
+        ),
+        (
+            [("key", Status.FAIL, "key", "x"), ("goal", Status.FAIL, "goal", "x"), ("state", Status.FAIL, "state", "x")],
+            "FAIL  samt is not ready to run here; 3 checks failed (key, goal, state)",
+        ),
+    ],
+    ids=["ok", "warnings", "skip", "warn-and-skip", "one-fail", "three-fails"],
+)
+def test_the_last_line_speaks_about_samts_readiness_and_names_the_lines(lines, expected):
+    # "samt is ready", never "the project is": the fold is `exit_code`'s, with
+    # the labels named so CI shows what to fix without scrolling up.
+    checks = [check(name, status, detail, label=label) for name, status, label, detail in lines]
+    assert doctor.summary_line(checks) == expected
+    assert doctor.render_text(checks).splitlines()[-1] == expected
 
 
 def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
@@ -558,18 +660,24 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     provider = document["checks"][3]
     assert provider == {
         "name": "provider",
+        "group": "connection",
+        "label": "provider",
         "status": "ok",
         "detail": "forced strict tool call accepted via OpenAI; 58 tokens in, 5 out",
         "tokens": {"in": 58, "out": 5},
     }
-    assert all(set(check) <= {"name", "status", "detail", "tokens"} for check in document["checks"])
+    keys = {"name", "group", "label", "status", "detail", "hint", "items", "tokens"}
+    assert all(set(check) <= keys for check in document["checks"])
+    empty = next(check for check in document["checks"] if check["label"] == "empty")
+    assert empty["items"] == ["src/app/__init__.py"]  # the full list, whatever the fold
+    assert "samt is ready" not in result.stdout  # the summary line is text only
 
 
 def test_exit_codes_fold_only_fails():
-    ok = Check(name="goal", status=Status.OK, detail="x")
-    warn = Check(name="goal", status=Status.WARN, detail="x")
-    skip = Check(name="provider", status=Status.SKIP, detail="x")
-    fail = Check(name="key", status=Status.FAIL, detail="x")
+    ok = check("goal", Status.OK)
+    warn = check("goal", Status.WARN)
+    skip = check("provider", Status.SKIP)
+    fail = check("key", Status.FAIL)
     assert doctor.exit_code([ok, warn, skip]) == EXIT_OK
     assert doctor.exit_code([ok, warn, skip, fail]) == EXIT_CONTRADICTED
     assert doctor.exit_code([]) == EXIT_OK
@@ -595,7 +703,7 @@ def test_a_bug_is_exit_2_with_a_traceback(monkeypatch, project: Path):
 
 
 def test_help_declares_exactly_offline_and_json_and_states_the_price():
-    assert declared_options(doctor_app) == {"--offline": True, "--json": True}
+    assert declared_options(doctor_app) == {"--offline": True, "--json": True, "--verbose": True}
     result = runner.invoke(doctor_app, ["--help"])
     text = plain(result.stdout)
     assert "one minimal model call" in text
@@ -607,13 +715,19 @@ def test_help_declares_exactly_offline_and_json_and_states_the_price():
 def test_text_lines_are_aligned_in_one_column(monkeypatch, project: Path):
     monkeypatch.setenv(KEY_ENV, SECRET)
     use_client(monkeypatch, FakeClient(probe_answer()))
-    result = runner.invoke(doctor_app, [str(project)])
+    result = runner.invoke(doctor_app, [str(project), "--verbose"])
     statuses = {status.value for status in Status}
-    for line in result.stdout.splitlines():
-        if line.startswith("calling "):
-            continue
-        assert line[NAME_WIDTH + 2 : NAME_WIDTH + 6].strip() in statuses, line
-        assert line[NAME_WIDTH + 6 : NAME_WIDTH + 8] == "  ", line
+    lines = result.stdout.splitlines()
+    for line in lines[:-1]:
+        if line in GROUPS:
+            continue  # a heading
+        if line.startswith(CONTINUATION):
+            continue  # advice, the calling line, or a listed item: never a status
+        assert line[: len(INDENT)] == INDENT, line
+        assert line[len(INDENT) : len(INDENT) + STATUS_WIDTH].strip() in statuses, line
+        assert line[len(INDENT) + STATUS_WIDTH : len(INDENT) + STATUS_WIDTH + 2] == "  ", line
+        assert line[len(INDENT) + STATUS_WIDTH + 2 + NAME_WIDTH :].startswith("  "), line
+    assert lines[-1][:STATUS_WIDTH].strip() in statuses  # the summary, flush left
 
 
 def test_the_word_doctor_is_dispatched_before_typer_sees_it(monkeypatch, project: Path, capsys):
@@ -621,7 +735,7 @@ def test_the_word_doctor_is_dispatched_before_typer_sees_it(monkeypatch, project
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == EXIT_CONTRADICTED  # no key
-    assert "provider  skip  --offline" in capsys.readouterr().out
+    assert row("skip", "provider", "--offline") in capsys.readouterr().out
 
 
 def test_a_directory_named_doctor_is_still_a_root(monkeypatch, tmp_path: Path, capsys):

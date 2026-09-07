@@ -40,7 +40,7 @@ under `.samt/history/`; nothing else writes them, nothing in the pipeline
 reads them, and the command calls no model. Its exit code is 0 or 2 and never
 1: an old verdict must not be able to fail a build today.
 
-`samt doctor [ROOT] [--offline] [--json]` says whether Samt can run here
+`samt doctor [ROOT] [--offline] [--json] [--verbose]` says whether Samt can run here
 before a real run pays to find out (see `doctor.py`): where the key comes
 from and never the key, whether it works, whether the resolved model accepts
 a forced strict tool call, what that cost, whether the two input files parse
@@ -929,13 +929,25 @@ def doctor_command(
         bool,
         typer.Option("--json", help="Print the checks as JSON instead of text."),
     ] = False,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose",
+            help=(
+                "List every item behind a folded outline line (the file kinds "
+                "Samt does not outline, the files that declare nothing), one per line."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Can Samt run here? Checked once, before you spend a real run finding out.
 
     Reports where the key comes from (never the key itself), whether it works,
     whether the resolved model accepts a forced strict tool call, what that
     probe cost, whether the two input files parse and how many criteria need
-    --run-tests, and which of this project's files the outline can read.
+    --run-tests, and which of this project's files the outline can read --
+    in three groups (connection, project, outline), the status first on every
+    check line, and one last line about Samt's own readiness.
 
     Makes one minimal model call -- a fixed probe of a few hundred tokens; no
     project content is sent -- and --offline skips it. Writes nothing, appends
@@ -954,13 +966,20 @@ def doctor_command(
     # which names it set is the provenance the key line reports.
     applied, env_problem = apply_env_file(root)
     checks: list[doctor.Check] = []
+    heading: list[str] = []
 
     def say(check: doctor.Check) -> None:
-        # One line at a time in text mode, so the calling line lands between
-        # `model` and `provider` and is on screen before the SDK is touched.
+        # One check at a time in text mode, its heading first when the group
+        # changes, so the calling line lands between `model` and `provider`
+        # and is on screen before the SDK is touched.
         checks.append(check)
-        if not json_output:
-            print(doctor.render_line(check), flush=True)
+        if json_output:
+            return
+        if heading[-1:] != [check.group]:
+            heading.append(check.group)
+            print(check.group, flush=True)
+        for line in doctor.render_check(check, verbose):
+            print(line, flush=True)
 
     try:
         for check in doctor.credentials(root, env_applied=applied, env_problem=env_problem):
@@ -971,11 +990,11 @@ def doctor_command(
         elif not has_key():
             say(doctor.skipped("no key"))
         else:
-            line = doctor.calling_line(model)
             if json_output:
-                print(f"samt: {line}", file=sys.stderr, flush=True)
+                print(f"samt: {doctor.calling_line(model)}", file=sys.stderr, flush=True)
             else:
-                print(line, flush=True)
+                for line in doctor.render_hint(doctor.CALLING):
+                    print(line, flush=True)
             say(doctor.live(model))
         for check in doctor.inputs(root):
             say(check)
@@ -990,6 +1009,8 @@ def doctor_command(
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if json_output:
         print(doctor.render_json(checks, version=history.version(), offline=offline))
+    else:
+        print(doctor.summary_line(checks))
     raise typer.Exit(code=doctor.exit_code(checks))
 
 

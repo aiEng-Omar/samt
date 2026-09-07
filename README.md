@@ -349,23 +349,39 @@ out from a failed run with a provider message to interpret:
 ```sh
 samt doctor              # one minimal model call; --offline skips it
 samt doctor --offline    # the file and outline checks only; nothing reaches the network
+samt doctor --verbose    # list every file kind and every symbol-less file, one per line
 samt doctor --json       # the same checks as data
 ```
 
 ```
-.env      ok    read; set OPENROUTER_API_KEY
-key       ok    OPENROUTER_API_KEY from .env
-model     ok    openai/gpt-4.1-mini (default)
-calling openai/gpt-4.1-mini once: a fixed probe, no project content is sent
-provider  ok    forced strict tool call accepted via OpenAI; 87 tokens in, 6 out ($0.000044)
-goal      warn  FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO placeholders -- every written criterion names a command result: plain `samt .` calls no model, pass --run-tests
-state     ok    PROJECT_STATE.md: five sections present, 86 Done items
-outline   ok    117 files; 48 with symbols
-outline   ok    Python: 57 files, 46 with symbols, 11 nothing declared
-outline   ok    no symbols, not a language Samt outlines: 23 .md, 20 .json, 8 .txt, ...
+connection
+  ok    .env        read; set OPENROUTER_API_KEY
+  ok    key         OPENROUTER_API_KEY from .env
+  ok    model       openai/gpt-4.1-mini (default)
+                    calling it once: a fixed probe, no project content is sent
+  ok    provider    forced strict tool call accepted via OpenAI; 87 tokens in, 6 out ($0.000044)
+project
+  warn  goal        FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO
+                    every criterion names a command result: plain `samt .` calls
+                    no model; pass --run-tests
+  ok    state       PROJECT_STATE.md: five sections present, 86 Done items
+outline
+  ok    files       117 files, 48 with symbols
+  ok    Python      57 files, 46 with symbols, 11 nothing declared
+  ok    TypeScript  1 file, 1 with symbols
+  ok    other       58 files in 8 kinds Samt does not outline: 23 .md, 20 .json, 8 .txt (+5 kinds)
+  ok    empty       11 files declare nothing at top level
+warn  samt is ready to run here; 1 warning (goal)
 ```
 
-One line per check, each `ok`, `warn`, `FAIL` or `skip`. The key line says
+Three groups, one check per line, the status — `ok`, `warn`, `FAIL` or
+`skip` — first in a fixed column, so `grep '^  FAIL'` finds every failed
+check in CI. Advice sits on a continuation line under the check it belongs
+to, and the two lists that would overflow a narrow terminal are folded to a
+count until `--verbose`; nothing depends on the terminal's width, so the text
+is the same from one run to the next. The last line is about Samt's own
+readiness and names the lines to look at; it is the same fold as the exit
+code. The key line says
 where the key came from — the shell or `.env`, and which won when both name
 it — and never the key. The provider line is one fixed probe: a few hundred
 tokens, no project content, the same `strict` function, forced `tool_choice`

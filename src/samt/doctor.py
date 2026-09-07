@@ -3,20 +3,25 @@
 A bad key, a model OpenRouter will not route with tools, or an empty credit
 balance shows up today as a failed `samt .`: exit 2 and a provider message to
 interpret, after a whole snapshot and prompt were built and paid for. Doctor
-asks the same questions first, plainly, and answers each on one line:
+asks the same questions first, plainly, in three groups:
 
-    .env      where the credential and the model may come from, never a value
-    key       present, and from where (the shell or `.env`); missing; empty
-    model     the name that would be sent, and where it came from
-    provider  one fixed probe: does the key work, does this model accept a
-              forced strict tool call, what did that cost
-    goal      FINAL_RESULT.md parses; phases, criteria, how many need
-              --run-tests, how many are still TODO
-    state     PROJECT_STATE.md parses; how many Done items it claims
-    outline   which of this project's files the symbol outline can read
+    connection
+      .env      where the credential and the model may come from, never a value
+      key       present, and from where (the shell or `.env`); missing; empty
+      model     the name that would be sent, and where it came from
+      provider  one fixed probe: does the key work, does this model accept a
+                forced strict tool call, what did that cost
+    project
+      goal      FINAL_RESULT.md parses; phases, criteria, how many need
+                --run-tests, how many are still TODO
+      state     PROJECT_STATE.md parses; how many Done items it claims
+    outline
+      files     how many of this project's files the symbol outline can read,
+                then one line per language, and the files it cannot read, by why
 
-Doctor diagnoses Samt's own ability to run in this project. It never says a
-word about the project's progress, and four rules keep that structural:
+and closes with one line about Samt's own readiness. Doctor diagnoses Samt's
+ability to run in this project. It never says a word about the project's
+progress, and four rules keep that structural:
 
 - **No verdict, no claim.** This module imports neither the verifier nor the
   report nor the history module, and quotes neither a criterion nor a Done
@@ -32,16 +37,22 @@ word about the project's progress, and four rules keep that structural:
 - **The key never leaves `os.environ`.** Presence is asked (`proposer.has_key`),
   names are printed (`env.apply`, `env.names`), values never.
 
-Every line carries one of four statuses. Only FAIL moves the exit code; `skip`
-is a check that did not run and says why, which is neither a pass nor a nag
-— the report's `[not run]` idea. A missing key is a FAIL and the file checks
-still run, so everything is fixed in one pass. The exit code speaks about
-Samt's environment, never the project, which is why doctor may exit 1 where
-`samt history` never does.
+Every check line carries one of four statuses, first, in a fixed column, so
+`grep '^  FAIL'` finds every failed check in CI. Only FAIL moves the exit
+code; `skip` is a check that did not run and says why, which is neither a
+pass nor a nag — the report's `[not run]` idea. Advice and the pre-call
+notice are continuation lines under the check they belong to, and the two
+lists that would overflow a narrow terminal are folded to a count unless
+`--verbose` is typed; nothing depends on the terminal's width, so the text
+is byte-stable between runs. A missing key is a FAIL and the file checks
+still run, so everything is fixed in one pass. The exit code and the last
+line speak about Samt's readiness, never the project, which is why doctor
+may exit 1 where `samt history` never does.
 """
 
 import json
 import os
+import textwrap
 from collections import Counter
 from collections.abc import Sequence
 from enum import Enum
@@ -89,24 +100,52 @@ class Status(str, Enum):
 
 
 Name = Literal[".env", "key", "model", "provider", "goal", "state", "outline"]
-NAMES: tuple[str, ...] = (".env", "key", "model", "provider", "goal", "state", "outline")
-NAME_WIDTH = max(len(name) for name in NAMES)
-"""A constant, so lines printed one at a time stay aligned with each other."""
+Group = Literal["connection", "project", "outline"]
+GROUPS: tuple[str, ...] = ("connection", "project", "outline")
+
+# The text grid, fixed so lines printed one at a time stay aligned and CI
+# output is byte-stable: an indent, the status, the label, the detail.
+INDENT = "  "
+STATUS_WIDTH = 4
+NAME_WIDTH = 10
+CONTINUATION = " " * (len(INDENT) + STATUS_WIDTH + 2 + NAME_WIDTH + 2)
+WRAP = 80
+"""Advice wraps at a fixed width, never at the terminal's."""
+SHOWN = 3
+"""How many of a folded list's items the default line names."""
 
 
 class Check(BaseModel):
     """One line of the diagnosis: what was looked at, how it went, and why.
 
-    `tokens` is set on the provider line only, the probe's own count as the
-    provider sent it, so a `--json` consumer can read the cost as a number.
+    `name` is the kind of check and `group` its heading — the stable keys a
+    consumer greps or reads; `label` is the word in the name column, which
+    for the outline's detail lines is a language or a bucket. `hint` is
+    advice, printed as a continuation line under the check. `items` is the
+    full list behind a folded detail (`--verbose` prints it; JSON always
+    carries it). `tokens` is set on the provider line only, the probe's own
+    count as the provider sent it, so a consumer can read the cost as a number.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: Name
+    group: Group
+    label: str = Field(min_length=1)
     status: Status
     detail: str = Field(min_length=1)
+    hint: str | None = None
+    items: list[str] | None = None
     tokens: dict[str, int] | None = None
+
+
+def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
+    group: Group = (
+        "connection" if name in (".env", "key", "model", "provider")
+        else "project" if name in ("goal", "state")
+        else "outline"
+    )
+    return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
 
 
 # --- credentials --------------------------------------------------------------
@@ -132,34 +171,30 @@ def _env_check(
     root: Path, env_applied: Sequence[str], env_problem: str | None, declared: Sequence[str]
 ) -> Check:
     if env_problem:
-        return Check(name=".env", status=Status.WARN, detail=env_problem)
+        return _check(".env", Status.WARN, env_problem)
     if not (root / ENV_FILE).exists():
-        return Check(name=".env", status=Status.OK, detail="none; the shell's environment is used")
+        return _check(".env", Status.OK, "none; the shell's environment is used")
     if env_applied:
-        return Check(name=".env", status=Status.OK, detail=f"read; set {', '.join(env_applied)}")
+        return _check(".env", Status.OK, f"read; set {', '.join(env_applied)}")
     why = (
         "the shell already exports what it names"
         if declared
         else "it names nothing Samt reads"
     )
-    return Check(name=".env", status=Status.OK, detail=f"read; set nothing ({why})")
+    return _check(".env", Status.OK, f"read; set nothing ({why})")
 
 
 def _key_check(env_applied: Sequence[str], declared: Sequence[str]) -> Check:
     if KEY_ENV in env_applied:
         if has_key():
-            return Check(name="key", status=Status.OK, detail=f"{KEY_ENV} from {ENV_FILE}")
-        return Check(name="key", status=Status.FAIL, detail=f"{KEY_ENV} in {ENV_FILE} is empty")
+            return _check("key", Status.OK, f"{KEY_ENV} from {ENV_FILE}")
+        return _check("key", Status.FAIL, f"{KEY_ENV} in {ENV_FILE} is empty")
     if has_key():
         also = f" ({ENV_FILE} also names it; the shell wins)" if KEY_ENV in declared else ""
-        return Check(name="key", status=Status.OK, detail=f"{KEY_ENV} from the environment{also}")
+        return _check("key", Status.OK, f"{KEY_ENV} from the environment{also}")
     if KEY_ENV in os.environ:
-        return Check(name="key", status=Status.FAIL, detail=f"{KEY_ENV} is exported but empty")
-    return Check(
-        name="key",
-        status=Status.FAIL,
-        detail=f"missing: set {KEY_ENV} in the shell or ROOT/{ENV_FILE}",
-    )
+        return _check("key", Status.FAIL, f"{KEY_ENV} is exported but empty")
+    return _check("key", Status.FAIL, f"missing: set {KEY_ENV} in the shell or ROOT/{ENV_FILE}")
 
 
 def _model_check(env_applied: Sequence[str]) -> Check:
@@ -172,7 +207,7 @@ def _model_check(env_applied: Sequence[str]) -> Check:
         source = f"default; {MODEL_ENV} is set but empty"
     else:
         source = "default"
-    return Check(name="model", status=Status.OK, detail=f"{model} ({source})")
+    return _check("model", Status.OK, f"{model} ({source})")
 
 
 # --- the provider -------------------------------------------------------------
@@ -180,11 +215,18 @@ def _model_check(env_applied: Sequence[str]) -> Check:
 
 def skipped(reason: str) -> Check:
     """The provider line when no probe was made: `--offline`, or no key."""
-    return Check(name="provider", status=Status.SKIP, detail=reason)
+    return _check("provider", Status.SKIP, reason)
+
+
+CALLING = "calling it once: a fixed probe, no project content is sent"
+"""The pre-call notice in text mode: a continuation under the `model` line,
+which already names what is called, and short enough never to wrap."""
 
 
 def calling_line(model: str) -> str:
-    """Printed and flushed before the probe, so the price is on screen first."""
+    """The pre-call notice with the model named — the stderr line under
+    `--json`, where no `model` line stands above it. Printed and flushed before
+    the probe either way, so the price is on screen first."""
     return f"calling {model} once: a fixed probe, no project content is sent"
 
 
@@ -199,7 +241,7 @@ def live(model: str, client: Any = None) -> Check:
     try:
         result = probe(model, client)
     except ProposerError as exc:
-        return Check(name="provider", status=Status.FAIL, detail=str(exc))
+        return _check("provider", Status.FAIL, str(exc))
     detail = "forced strict tool call accepted"
     if result.provider:
         detail += f" via {result.provider}"
@@ -211,7 +253,7 @@ def live(model: str, client: Any = None) -> Check:
         detail += "; no token count returned"
     if result.cost is not None:
         detail += f" (${_dollars(result.cost)})"
-    return Check(name="provider", status=Status.OK, detail=detail, tokens=result.usage)
+    return _check("provider", Status.OK, detail, tokens=result.usage)
 
 
 def _dollars(cost: float) -> str:
@@ -234,7 +276,7 @@ def _goal_check(root: Path) -> Check:
     try:
         phases = parse_final_result(read_input(root / FINAL_RESULT))
     except LoaderError as exc:
-        return Check(name="goal", status=Status.FAIL, detail=str(exc))
+        return _check("goal", Status.FAIL, str(exc))
     criteria = [criterion for phase in phases for criterion in phase.criteria]
     todo = sum(1 for criterion in criteria if placeholder(criterion))
     written = len(criteria) - todo
@@ -243,55 +285,53 @@ def _goal_check(root: Path) -> Check:
     )
     detail = (
         f"{FINAL_RESULT}: {_n(len(phases), 'phase')}, {_n(len(criteria), 'criterion', 'criteria')}; "
-        f"{commands} need --run-tests, {_n(todo, 'TODO placeholder')}"
+        f"{commands} need --run-tests, {todo} TODO"
     )
     if written == 0:
-        return Check(
-            name="goal",
-            status=Status.WARN,
-            detail=f"{detail} -- every criterion is a TODO placeholder: `samt .` calls no model until one is written",
+        return _check(
+            "goal",
+            Status.WARN,
+            detail,
+            hint="every criterion is a TODO placeholder: `samt .` calls no model until one is written",
         )
     if commands == written:
-        return Check(
-            name="goal",
-            status=Status.WARN,
-            detail=(
-                f"{detail} -- every written criterion names a command result: "
-                "plain `samt .` calls no model, pass --run-tests"
-            ),
+        return _check(
+            "goal",
+            Status.WARN,
+            detail,
+            hint="every criterion names a command result: plain `samt .` calls no model; pass --run-tests",
         )
-    return Check(name="goal", status=Status.OK, detail=detail)
+    return _check("goal", Status.OK, detail)
 
 
 def _state_check(root: Path) -> Check:
     try:
         state = parse_project_state(read_input(root / PROJECT_STATE))
     except LoaderError as exc:
-        return Check(name="state", status=Status.FAIL, detail=str(exc))
-    return Check(
-        name="state",
-        status=Status.OK,
-        detail=f"{PROJECT_STATE}: five sections present, {_n(len(state.done), 'Done item')}",
+        return _check("state", Status.FAIL, str(exc))
+    return _check(
+        "state",
+        Status.OK,
+        f"{PROJECT_STATE}: five sections present, {_n(len(state.done), 'Done item')}",
     )
 
 
 # --- the outline --------------------------------------------------------------
 
-_NOTE_LABELS: tuple[tuple[str, str], ...] = (
-    ("minified", "minified, not outlined"),
-    ("budget spent", "outline budget spent, not outlined"),
-    ("could not be read as text", "not text, not outlined"),
-    ("could not be read", "could not be read, not outlined"),
-    ("over the outline size limit", "over the outline size limit, not outlined"),
-    ("not valid Python", "not valid Python, not outlined"),
-    ("syntax errors", "outlined with syntax errors"),
-    ("outline truncated", "outline truncated"),
-    ("not quotable", "some symbols omitted"),
+_NOTE_BUCKETS: tuple[tuple[str, str, str], ...] = (
+    ("minified", "minified", "not outlined"),
+    ("budget spent", "budget", "not outlined, outline budget spent"),
+    ("could not be read as text", "binary", "not outlined, not text"),
+    ("could not be read", "unreadable", "not outlined"),
+    ("over the outline size limit", "oversized", "not outlined, over the size limit"),
+    ("not valid Python", "syntax", "not outlined, not valid Python"),
+    ("syntax errors", "syntax", "outlined with syntax errors"),
+    ("outline truncated", "truncated", "outline truncated"),
+    ("not quotable", "omitted", "some symbols omitted"),
 )
-"""`FileEntry.note` texts (`snapshot.py`, `languages.py`) to the label doctor
-groups them under. Order matters where one text contains another."""
-
-_LIST_LIMIT = 8
+"""`FileEntry.note` texts (`snapshot.py`, `languages.py`) to the label and
+description doctor groups them under. Order matters where one text contains
+another."""
 
 
 def outline(root: Path) -> list[Check]:
@@ -307,11 +347,7 @@ def outline(root: Path) -> list[Check]:
     files = snapshot.files
     with_symbols = sum(1 for entry in files if entry.symbols)
     checks = [
-        Check(
-            name="outline",
-            status=Status.OK,
-            detail=f"{_n(len(files), 'file')}; {with_symbols} with symbols",
-        )
+        _check("outline", Status.OK, f"{_n(len(files), 'file')}, {with_symbols} with symbols", label="files")
     ]
 
     by_language: dict[str, list[FileEntry]] = {}
@@ -333,10 +369,11 @@ def outline(root: Path) -> list[Check]:
         if reason is not None:
             dark.add(language.name)
             checks.append(
-                Check(
-                    name="outline",
-                    status=Status.WARN,
-                    detail=f"{language.name}: {_n(len(entries), 'file')}, parser unavailable ({reason})",
+                _check(
+                    "outline",
+                    Status.WARN,
+                    f"{_n(len(entries), 'file')}, parser unavailable ({reason})",
+                    label=language.name,
                 )
             )
             continue
@@ -346,51 +383,53 @@ def outline(root: Path) -> list[Check]:
         parts = [_n(len(entries), "file"), f"{declared} with symbols"]
         if nothing:
             parts.append(f"{len(nothing)} nothing declared")
-        checks.append(
-            Check(name="outline", status=Status.OK, detail=f"{language.name}: {', '.join(parts)}")
-        )
+        checks.append(_check("outline", Status.OK, ", ".join(parts), label=language.name))
 
     if unknown:
         ranked = sorted(unknown.items(), key=lambda pair: (-pair[1], pair[0]))
+        items = [f"{count} {name}" for name, count in ranked]
+        shown = ", ".join(items[:SHOWN])
+        more = f" (+{_n(len(items) - SHOWN, 'kind')})" if len(items) > SHOWN else ""
         checks.append(
-            Check(
-                name="outline",
-                status=Status.OK,
-                detail="no symbols, not a language Samt outlines: "
-                + _listed([f"{count} {name}" for name, count in ranked], "more kinds"),
+            _check(
+                "outline",
+                Status.OK,
+                f"{_n(sum(unknown.values()), 'file')} in {_n(len(items), 'kind')} Samt does not outline: {shown}{more}",
+                label="other",
+                items=items,
             )
         )
     if empty:
         checks.append(
-            Check(name="outline", status=Status.OK, detail="nothing declared: " + _listed(empty, "more"))
+            _check(
+                "outline",
+                Status.OK,
+                f"{_n(len(empty), 'file')} declare{'s' if len(empty) == 1 else ''} nothing at top level",
+                label="empty",
+                items=empty,
+            )
         )
 
-    noted: Counter[str] = Counter()
+    noted: Counter[tuple[str, str]] = Counter()
     for entry in files:
         if entry.note is None or "parser unavailable" in entry.note:
             continue  # a dark language has its own line above
-        noted[_note_label(entry.note)] += 1
-    for label, count in sorted(noted.items(), key=lambda pair: (-pair[1], pair[0])):
-        checks.append(Check(name="outline", status=Status.OK, detail=f"{label}: {_n(count, 'file')}"))
+        noted[_bucket(entry.note)] += 1
+    for (label, description), count in sorted(noted.items(), key=lambda pair: (-pair[1], pair[0])):
+        checks.append(_check("outline", Status.OK, f"{_n(count, 'file')}, {description}", label=label))
 
     for note in snapshot.notes:
         if any(note.startswith(f"{name} files not outlined") for name in dark):
             continue  # the reason is already on that language's line
-        checks.append(Check(name="outline", status=Status.WARN, detail=note))
+        checks.append(_check("outline", Status.WARN, note, label="note"))
     return checks
 
 
-def _note_label(note: str) -> str:
-    for text, label in _NOTE_LABELS:
+def _bucket(note: str) -> tuple[str, str]:
+    for text, label, description in _NOTE_BUCKETS:
         if text in note:
-            return label
-    return note
-
-
-def _listed(items: Sequence[str], rest: str) -> str:
-    shown = ", ".join(items[:_LIST_LIMIT])
-    left = len(items) - _LIST_LIMIT
-    return f"{shown} (+{left} {rest})" if left > 0 else shown
+            return label, description
+    return "note", note
 
 
 # --- the fold and the renderers -----------------------------------------------
@@ -404,11 +443,58 @@ def exit_code(checks: Sequence[Check]) -> int:
 
 
 def render_line(check: Check) -> str:
-    return f"{check.name:<{NAME_WIDTH}}  {check.status.value:<4}  {check.detail}"
+    """The check's own line: indent, status, label, detail — the status first
+    and in a fixed column, so the eye and `grep` find it the same way."""
+    return f"{INDENT}{check.status.value:<{STATUS_WIDTH}}  {check.label:<{NAME_WIDTH}}  {check.detail}"
 
 
-def render_text(checks: Sequence[Check]) -> str:
-    return "\n".join(render_line(check) for check in checks)
+def render_hint(text: str) -> list[str]:
+    """Advice under a check: indented to the detail column, wrapped at `WRAP`."""
+    return textwrap.wrap(text, width=WRAP, initial_indent=CONTINUATION, subsequent_indent=CONTINUATION)
+
+
+def render_check(check: Check, verbose: bool = False) -> list[str]:
+    lines = [render_line(check)]
+    if check.hint:
+        lines.extend(render_hint(check.hint))
+    if verbose and check.items:
+        lines.extend(CONTINUATION + item for item in check.items)
+    return lines
+
+
+def summary_line(checks: Sequence[Check]) -> str:
+    """The last line: Samt's readiness, and only that. The same fold as
+    `exit_code`, with the failed and warned labels named."""
+    failed = [check.label for check in checks if check.status is Status.FAIL]
+    warned = [check.label for check in checks if check.status is Status.WARN]
+    skips = [check.detail for check in checks if check.status is Status.SKIP]
+    if failed:
+        return (
+            f"{Status.FAIL.value:<{STATUS_WIDTH}}  samt is not ready to run here; "
+            f"{_n(len(failed), 'check')} failed ({', '.join(failed)})"
+        )
+    parts = []
+    if warned:
+        parts.append(f"{_n(len(warned), 'warning')} ({', '.join(warned)})")
+    if skips:
+        parts.append(f"provider not tested ({skips[0]})")
+    status = Status.WARN if warned else Status.OK
+    tail = "; " + "; ".join(parts) if parts else ""
+    return f"{status.value:<{STATUS_WIDTH}}  samt is ready to run here{tail}"
+
+
+def render_text(checks: Sequence[Check], verbose: bool = False) -> str:
+    """Every line the command prints in text mode, in order: a heading per
+    group, its checks, and the summary line."""
+    lines: list[str] = []
+    current = None
+    for check in checks:
+        if check.group != current:
+            current = check.group
+            lines.append(current)
+        lines.extend(render_check(check, verbose))
+    lines.append(summary_line(checks))
+    return "\n".join(lines)
 
 
 def render_json(checks: Sequence[Check], *, version: str, offline: bool) -> str:

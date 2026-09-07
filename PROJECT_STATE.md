@@ -1,6 +1,14 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 11 follow-on -- the doctor's output reshaped (2026-09-07), presentation
+only: three headed groups (connection, project, outline), the status first in
+a fixed column on every check line, advice and the pre-call notice as
+continuation lines, the two overflowing outline lists folded to a count until
+`--verbose`, and a last line that speaks about Samt's own readiness ("samt is
+ready to run here; 1 warning (goal)"), the same fold as the exit code. No
+check, status or exit code changed; `--json` gained `group`, `label`, `hint`
+and `items`, additively. Before that:
 Phase 11 -- samt doctor -- built (2026-09-07, `src/samt/doctor.py`): `samt
 doctor [ROOT] [--offline] [--json]` says whether Samt can run here before a
 real run pays to find out. One line per check -- `.env`, key (where it came
@@ -785,6 +793,19 @@ cannot be contradicted by a failing command.
   `README.md` -- "Doctor" section, the exit-code paragraph, Development.
   the ideas list -- runner binaries on PATH, `--model` for doctor,
   `sync.stale` in doctor, "all grammars load".
+- `src/samt/doctor.py` -- the output reshaped: `Check` gained `group`,
+  `label`, `hint`, `items`; the grid constants (`INDENT`, `STATUS_WIDTH`,
+  `NAME_WIDTH`, `CONTINUATION`, `WRAP`, `SHOWN`); `_check` builds a check
+  with its group; `outline` labels its lines (`files`, a language, `other`,
+  `empty`, a note bucket) and folds the two lists into `items`; `_goal_check`
+  moves its advice into `hint`; `render_check`, `render_hint`,
+  `summary_line`, `render_text` (headings, checks, summary). `src/samt/cli.py`
+  -- `--verbose`, headings printed as the group changes, the calling line as
+  a continuation, the summary line last. `tests/test_doctor.py` -- the grid
+  helpers (`row`, `check`, `labelled`) and the tests for headings and order,
+  the wrapped hint, folding vs `--verbose`, the summary line's six shapes,
+  the JSON fields, alignment over every line kind. `README.md` -- the Doctor
+  example and prose.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
