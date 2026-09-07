@@ -43,6 +43,15 @@ from samt.models import FileEntry, Limits, Snapshot, Symbol
 
 DEFAULT_LIMITS = Limits()
 
+# The model's snapshot is capped to keep a prompt small; a walk made to *count*
+# (`samt sync`, `samt doctor`) lifts the outline caps to the walk cap. The walk
+# cap itself stays: a project the snapshot cannot list is a project neither can
+# describe, and the notes say so.
+COUNT_LIMITS = Limits(
+    max_outlined_files=DEFAULT_LIMITS.max_files,
+    max_symbols_per_file=100_000,
+)
+
 # Directory names that are never the user's code: version control internals,
 # dependencies, virtual environments, caches, build output, editor and agent
 # state (`.claude` holds settings and hooks, not work to report on), and Samt's

@@ -21,8 +21,8 @@ Nor can it reach a test runner Samt spawns — `verifier.py` strips
 `OPENROUTER_API_KEY` and every `SAMT_*` from the child.
 
 No value read here is ever returned, logged or put in a message. `apply` hands
-back the *names* it set, which is all a caller needs and all that is safe to
-print.
+back the *names* it set, and `names` the names the file declares — which is
+all a caller needs and all that is safe to print.
 """
 
 import os
@@ -62,6 +62,22 @@ def apply(root: Path = Path(".")) -> tuple[list[str], str | None]:
         os.environ[name] = value
         applied.append(name)
     return applied, None
+
+
+def names(root: Path = Path(".")) -> list[str]:
+    """The allowed names `ROOT/.env` declares, whether or not `apply` set them.
+
+    Names only, never a value; empty for a missing or unreadable file. `apply`
+    says what the file *did*; this says what it *says*, which is the difference
+    between "the shell won" and "the file does not name it" — the one question
+    a user holding two keys has, and what `samt doctor` answers with it.
+    """
+    path = Path(root) / ENV_FILE
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return []
+    return list(parse(text))
 
 
 def parse(text: str) -> dict[str, str]:

@@ -40,6 +40,17 @@ under `.samt/history/`; nothing else writes them, nothing in the pipeline
 reads them, and the command calls no model. Its exit code is 0 or 2 and never
 1: an old verdict must not be able to fail a build today.
 
+`samt doctor [ROOT] [--offline] [--json]` says whether Samt can run here
+before a real run pays to find out (see `doctor.py`): where the key comes
+from and never the key, whether it works, whether the resolved model accepts
+a forced strict tool call, what that cost, whether the two input files parse
+and how many criteria need --run-tests, which files the outline can read.
+Dispatched by name like `mcp`. One model call by default — a fixed probe with
+no project content, priced on the line before it — and `--offline` skips it.
+It writes nothing and records nothing (it goes through neither `full_run` nor
+`record`), and its exit code speaks about Samt's environment, never the
+project: 1 is a failed check, 2 is a doctor that could not run.
+
 `samt init [ROOT] [--write]` scaffolds the two input files for a project that
 has neither (see `init.py`). Dispatched by name like `mcp`. The state half is
 `samt sync --write` on a missing file — five empty sections and the derived
@@ -92,6 +103,7 @@ from typing import Annotated, Literal, TextIO
 
 import typer
 
+from samt import doctor
 from samt import history
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
@@ -102,7 +114,15 @@ from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Report
-from samt.proposer import RUN_OFF, Proposed, ProposerError, nothing_to_check, propose
+from samt.proposer import (
+    RUN_OFF,
+    Proposed,
+    ProposerError,
+    has_key,
+    nothing_to_check,
+    propose,
+    resolve_model,
+)
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.sync import STALE, SyncError, stale
@@ -887,6 +907,92 @@ def _criterion_pair(text: str) -> tuple[int, int] | None:
     return int(phase), int(number)
 
 
+# --- samt doctor --------------------------------------------------------------
+
+doctor_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@doctor_app.command()
+def doctor_command(
+    root: RootArgument = Path("."),
+    offline: Annotated[
+        bool,
+        typer.Option(
+            "--offline",
+            help=(
+                "Skip the one model call: the key is reported as present or "
+                "missing, not tested, and nothing reaches the network."
+            ),
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the checks as JSON instead of text."),
+    ] = False,
+) -> None:
+    """Can Samt run here? Checked once, before you spend a real run finding out.
+
+    Reports where the key comes from (never the key itself), whether it works,
+    whether the resolved model accepts a forced strict tool call, what that
+    probe cost, whether the two input files parse and how many criteria need
+    --run-tests, and which of this project's files the outline can read.
+
+    Makes one minimal model call -- a fixed probe of a few hundred tokens; no
+    project content is sent -- and --offline skips it. Writes nothing, appends
+    no history entry, and says nothing about the project's progress: that is
+    `samt .`.
+
+    Exit codes: 0 every check passed (warnings and skips allowed). 1 a check
+    FAILed. 2 doctor could not run at all (ROOT is not a directory, or a bug).
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    if not root.is_dir():
+        print(f"samt: {root} is not a directory", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    # Same order as `run`: `.env` first, outside the try. Kept, not discarded:
+    # which names it set is the provenance the key line reports.
+    applied, env_problem = apply_env_file(root)
+    checks: list[doctor.Check] = []
+
+    def say(check: doctor.Check) -> None:
+        # One line at a time in text mode, so the calling line lands between
+        # `model` and `provider` and is on screen before the SDK is touched.
+        checks.append(check)
+        if not json_output:
+            print(doctor.render_line(check), flush=True)
+
+    try:
+        for check in doctor.credentials(root, env_applied=applied, env_problem=env_problem):
+            say(check)
+        model = resolve_model()
+        if offline:
+            say(doctor.skipped("--offline"))
+        elif not has_key():
+            say(doctor.skipped("no key"))
+        else:
+            line = doctor.calling_line(model)
+            if json_output:
+                print(f"samt: {line}", file=sys.stderr, flush=True)
+            else:
+                print(line, flush=True)
+            say(doctor.live(model))
+        for check in doctor.inputs(root):
+            say(check)
+        for check in doctor.outline(root):
+            say(check)
+    except SnapshotError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    if json_output:
+        print(doctor.render_json(checks, version=history.version(), offline=offline))
+    raise typer.Exit(code=doctor.exit_code(checks))
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:2] == ["mcp"]:
@@ -901,5 +1007,7 @@ def main() -> None:
         watch_app(sys.argv[2:], prog_name="samt watch")
     elif sys.argv[1:2] == ["history"]:
         history_app(sys.argv[2:], prog_name="samt history")
+    elif sys.argv[1:2] == ["doctor"]:
+        doctor_app(sys.argv[2:], prog_name="samt doctor")
     else:
         app()

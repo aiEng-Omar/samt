@@ -34,7 +34,6 @@ past disk and are dropped by `exchanges` before the thread starts.
 """
 
 import json
-import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -44,12 +43,11 @@ from typing import Any
 from samt.cli import Run, warning_lines
 from samt.models import Claim, Inputs, Snapshot
 from samt.proposer import (
-    MODEL,
-    MODEL_ENV,
     ProposerError,
     admit_claim,
     complete,
     embedded_error,
+    resolve_model,
     strict_schema,
 )
 from samt.report import command_shaped, render_text
@@ -434,7 +432,7 @@ def ask(
     `Turn` with `error` set and the completed calls counted; only a bug in
     Samt raises.
     """
-    model = model or os.environ.get(MODEL_ENV) or MODEL
+    model = resolve_model(model)
     system = system_prompt(view)
     messages: list[dict[str, Any]] = []
     for asked, answered in history:

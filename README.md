@@ -185,7 +185,11 @@ be derived. `samt hooks`: `0` installed, removed, or nothing to do; `2` it refus
 to touch a file it does not own — and then nothing at all was written. `samt
 history` uses `0` and `2` only — `0` a history was read, `2` there is none yet.
 It never exits `1`, whatever the history contains: a verdict from last week must
-not be able to fail a build today.
+not be able to fail a build today. `samt doctor`: `0` every check passed
+(warnings and skips allowed), `1` a check failed — about Samt's environment,
+never the project, so `samt doctor && samt` is a sensible line; a missing goal
+file is `1` here, not `2`, because doctor ran and that is what it found — `2`
+it could not run at all.
 
 ## Keeping PROJECT_STATE.md current
 
@@ -337,11 +341,52 @@ decided fresh, from the disk as it is now — which is why a project whose
 history is full of `VERIFIED` still gets caught the moment a `Done` line stops
 being true.
 
+## Doctor
+
+Before the first run, ask whether Samt can run here at all — instead of finding
+out from a failed run with a provider message to interpret:
+
+```sh
+samt doctor              # one minimal model call; --offline skips it
+samt doctor --offline    # the file and outline checks only; nothing reaches the network
+samt doctor --json       # the same checks as data
+```
+
+```
+.env      ok    read; set OPENROUTER_API_KEY
+key       ok    OPENROUTER_API_KEY from .env
+model     ok    openai/gpt-4.1-mini (default)
+calling openai/gpt-4.1-mini once: a fixed probe, no project content is sent
+provider  ok    forced strict tool call accepted via OpenAI; 87 tokens in, 6 out ($0.000044)
+goal      warn  FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO placeholders -- every written criterion names a command result: plain `samt .` calls no model, pass --run-tests
+state     ok    PROJECT_STATE.md: five sections present, 86 Done items
+outline   ok    117 files; 48 with symbols
+outline   ok    Python: 57 files, 46 with symbols, 11 nothing declared
+outline   ok    no symbols, not a language Samt outlines: 23 .md, 20 .json, 8 .txt, ...
+```
+
+One line per check, each `ok`, `warn`, `FAIL` or `skip`. The key line says
+where the key came from — the shell or `.env`, and which won when both name
+it — and never the key. The provider line is one fixed probe: a few hundred
+tokens, no project content, the same `strict` function, forced `tool_choice`
+and provider routing a real run sends. It makes one minimal model call
+(a fixed probe of a few hundred tokens; no project content is sent);
+`--offline` skips it, and so does a missing key — the file and outline checks
+still run, so everything is fixed in one pass. A call that comes back right
+says the wire *accepted* a forced strict call; a one-field probe cannot prove
+strict mode is enforced, and the line does not claim it. The goal line counts
+criteria and how many need `--run-tests`; the outline lines say which of the
+project's files get symbols and which do not, and why.
+
+Doctor writes nothing, appends no history entry, and says nothing about the
+project's progress — that is `samt`.
+
 ## Development
 
 ```sh
 uv sync
 uv run pytest          # offline; no test ever calls a live model
+uv run samt doctor .   # can Samt run here? one probe call, or --offline
 uv run samt .          # Samt on itself
 uv run samt sync       # is this repo's PROJECT_STATE.md behind the disk?
 uv run samt history    # what the runs before this one found

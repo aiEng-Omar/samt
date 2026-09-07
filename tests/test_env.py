@@ -217,6 +217,25 @@ def test_apply_returns_names_and_never_values(tmp_path: Path):
     assert SECRET not in repr(applied) and SECRET not in repr(problem)
 
 
+def test_names_says_what_the_file_declares_and_never_a_value(tmp_path: Path):
+    # `apply` says what the file did; `names` says what it says -- the
+    # difference between "the shell won" and "the file does not name it".
+    write_env(tmp_path, f"{KEY}={SECRET}\nOTHER=1\nexport {MODEL}='m'\n")
+    declared = env.names(tmp_path)
+    assert declared == [KEY, MODEL]
+    assert SECRET not in json.dumps(declared)
+
+
+def test_names_is_empty_for_a_missing_or_unreadable_file(tmp_path: Path):
+    assert env.names(tmp_path) == []
+    (tmp_path / ENV_FILE).mkdir()
+    assert env.names(tmp_path) == []
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / ENV_FILE).write_bytes(b"\xff\xfe\x00KEY")
+    assert env.names(other) == []
+
+
 def test_the_warning_for_an_unreadable_file_carries_no_line_of_it(tmp_path: Path):
     (tmp_path / ENV_FILE).mkdir()
     _, problem = apply(tmp_path)

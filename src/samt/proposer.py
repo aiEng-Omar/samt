@@ -50,11 +50,12 @@ proposal with no usable claim is an error — one bad claim must not cost the
 user the whole report, and a wholly bad proposal must not pass as empty.
 
 The provider-specific code is `make_client`, `chat_completion_body` and
-`complete` (`_send` is the proposing call through them); a second provider is
-a replacement for those (the ideas list). The neutral request from
-`build_request` and the gate in `parse_proposal` do not know what is on the
-wire. `chat.py` speaks to the provider only through `complete`, so this stays
-the one module that imports the SDK.
+`complete` (`_send` is the proposing call through them, `probe` is `samt
+doctor`'s fixed call through the same); a second provider is a replacement for
+those (the ideas list). The neutral requests from `build_request` and
+`probe_request` and the gate in `parse_proposal` do not know what is on the
+wire. `chat.py` speaks to the provider only through `complete` and `doctor.py`
+only through `probe`, so this stays the one module that imports the SDK.
 """
 
 import json
@@ -296,7 +297,7 @@ def propose(
     """
     if not checkable(inputs, run_tests):
         return Proposed(claims=[])
-    name = model or os.environ.get(MODEL_ENV) or MODEL
+    name = resolve_model(model)
     request = build_request(snapshot_text, inputs, name, run_tests=run_tests)
     payload, usage = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
     proposed = parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
@@ -530,6 +531,25 @@ def chat_completion_body(request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def resolve_model(model: str | None = None) -> str:
+    """The model a call goes to: the argument, else `SAMT_MODEL`, else `MODEL`.
+
+    The one place the precedence is written. `propose`, the chat and `samt
+    doctor` all resolve through here, so a `.env` that sets the model cannot
+    apply to one command and silently not to another.
+    """
+    return model or os.environ.get(MODEL_ENV) or MODEL
+
+
+def has_key() -> bool:
+    """Whether `make_client` would succeed: the key is set and not empty.
+
+    Presence only; the value never leaves `os.environ`. `samt doctor` asks
+    this before deciding whether a probe can be made at all.
+    """
+    return bool(os.environ.get(KEY_ENV))
+
+
 def make_client() -> openai.OpenAI:
     """The SDK client for OpenRouter, keyed from `OPENROUTER_API_KEY`.
 
@@ -593,10 +613,134 @@ def _usage(completion: ChatCompletion) -> dict[str, int] | None:
     return {"in": usage.prompt_tokens, "out": usage.completion_tokens}
 
 
+# --- the probe (`samt doctor`) ------------------------------------------------
+#
+# One fixed call that carries every wire flag a real run carries and nothing
+# from the project: it establishes that the key works and that OpenRouter will
+# route this model a forced strict tool call, before a real run pays to find
+# out. Nothing that comes back could be mistaken for a claim, because nothing
+# about the project was asked.
+
+PROBE_TOOL = "confirm_channel"
+PROBE_DESCRIPTION = "Confirm that a forced, strict tool call reaches the caller."
+PROBE_SYSTEM = "This is a connectivity check. Answer only by calling the tool you are given."
+PROBE_USER = "Call the tool now, with ready set to true."
+PROBE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"ready": {"type": "boolean", "description": "Always true."}},
+    "required": ["ready"],
+    "additionalProperties": False,
+}
+PROBE_MAX_TOKENS = 256
+"""Room for a reasoning model to think before the five-token call. On
+OpenRouter its thinking counts against the budget, and a budget of a handful
+would come back `length` with no call — blaming the model for the probe's own
+fault. On any model the output side of the probe is a fraction of a cent."""
+
+
+def probe_request(model: str) -> dict[str, Any]:
+    """`samt doctor`'s one call as neutral data, the shape `build_request` makes.
+
+    A fixed system line, a fixed user line, one strict tool, forced. Nothing
+    from the project is in it — the function takes no root — so the probe
+    tests the wire without sending a byte of the user's files. Through
+    `chat_completion_body` it gets exactly the flags a real run gets.
+    """
+    return {
+        "model": model,
+        "max_tokens": PROBE_MAX_TOKENS,
+        "system": PROBE_SYSTEM,
+        "messages": [{"role": "user", "content": PROBE_USER}],
+        "tools": [
+            {
+                "name": PROBE_TOOL,
+                "description": PROBE_DESCRIPTION,
+                "strict": True,
+                "input_schema": PROBE_SCHEMA,
+            }
+        ],
+        "tool_choice": {"type": "tool", "name": PROBE_TOOL},
+    }
+
+
+@dataclass(frozen=True)
+class Probe:
+    """What one probe established.
+
+    `model` is what Samt sent; `answered_by` is the provider's own name for
+    what answered; `provider` is the upstream OpenRouter routed to; `usage` is
+    the token count as `_usage` shapes it; `cost` is the USD figure OpenRouter
+    attaches to `usage` when it sends one. Every field is for display.
+    """
+
+    model: str
+    answered_by: str | None
+    provider: str | None
+    usage: dict[str, int] | None
+    cost: float | None
+
+
+def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
+    """One fixed call through `complete`, its answer checked for shape and
+    dropped.
+
+    Raises `ProposerError` with the same messages a real run would print —
+    credentials, credit, a model nobody routes with tools, prose instead of
+    a call — plus one of its own: arguments outside the probe's schema, the
+    one case where the probe can say strict mode is *not* enforced. A call
+    that fits says the wire *accepted* strict; a one-field schema cannot
+    prove more than that, and the doctor's line says so.
+    """
+    completion = complete(chat_completion_body(probe_request(model)), client)
+    payload = tool_arguments(
+        completion,
+        PROBE_TOOL,
+        out_of_room=(
+            f"The model spent the probe's {PROBE_MAX_TOKENS} tokens without calling "
+            f"{PROBE_TOOL}; a reasoning model may need more room than the probe allows."
+        ),
+    )
+    fits = isinstance(payload, dict) and set(payload) == {"ready"} and isinstance(payload["ready"], bool)
+    if not fits:
+        raise ProposerError(
+            f"The model called {PROBE_TOOL} with arguments outside its schema "
+            f"({json.dumps(payload)[:80]}): strict function calling is not enforced for {model}."
+        )
+    extra = completion.model_extra or {}
+    provider = extra.get("provider")
+    usage_extra = (completion.usage.model_extra or {}) if completion.usage is not None else {}
+    cost = usage_extra.get("cost")
+    return Probe(
+        model=model,
+        answered_by=completion.model or None,
+        provider=provider if isinstance(provider, str) else None,
+        usage=_usage(completion),
+        cost=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+    )
+
+
 def _status_message(status: int, message: str, model: str) -> str:
     """OpenRouter's status codes, in the user's terms."""
     if status == 402:
         return "OpenRouter account has insufficient credits."
+    if status == 400 and "not a valid model" in message.lower():
+        # A model id nobody serves at all comes back 400, seen live; the raw
+        # body it wraps is a dict with an account id in it, so say it plainly.
+        return f"OpenRouter has no model named {model}. Check the model id in {MODEL_ENV}."
+    if status == 404:
+        # Two things come back 404: a model id nobody serves, and a model
+        # nobody serves *with tools* ("No endpoints found that support tool
+        # use"). The second is the one a working key hits with the wrong
+        # model, so it names the fix.
+        if "tool" in message.lower():
+            return (
+                f"No OpenRouter endpoint supports tools for {model}. "
+                f"Set {MODEL_ENV} to a model that does."
+            )
+        return (
+            f"OpenRouter has no endpoint for {model} ({message}). "
+            f"Check the model id in {MODEL_ENV}."
+        )
     if status == 503:
         return (
             f"No OpenRouter provider offers tools and tool_choice for {model}. "
@@ -610,42 +754,56 @@ def _status_message(status: int, message: str, model: str) -> str:
     return f"OpenRouter error {status}: {message}"
 
 
-def _tool_input(completion: ChatCompletion, *, criteria: int = 0) -> Any:
-    """The `propose_claims` call out of the response, or the reason there is none.
+def tool_arguments(completion: ChatCompletion, name: str, *, out_of_room: str) -> Any:
+    """The `name` call's arguments out of the first choice, as data — or the
+    reason there is none, as `ProposerError`.
 
     `complete` already refused a response-level error and an empty `choices`;
     a provider can still fail on the choice itself, so that is checked before
-    anything is read. `criteria` is how many entries the schema required, so
-    a proposal cut off by `MAX_TOKENS` can say what it was asked to cover.
+    anything is read. Then, in order: a response cut off by `max_tokens` (said
+    with `out_of_room`, because what was asked for is the caller's to explain),
+    a content filter, malformed JSON, or prose where the call should be. The
+    proposing call and `samt doctor`'s probe both read their answer here.
     """
     choice = completion.choices[0]
     error = embedded_error(choice)
     if error:
         raise ProposerError(f"The provider failed mid-request: {error}")
     if choice.finish_reason == "length":
-        asked = f" while covering {criteria} criteria" if criteria else ""
-        raise ProposerError(
-            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its "
-            f"proposal{asked}. At about {_TOKENS_PER_CLAIM} tokens a claim and up to "
-            f"{MAX_PER_CRITERION} claims a criterion, that cap covers roughly "
-            f"{MAX_TOKENS // (_TOKENS_PER_CLAIM * MAX_PER_CRITERION)} criteria; split the goal."
-        )
+        raise ProposerError(out_of_room)
     if choice.finish_reason == "content_filter":
-        raise ProposerError("The model declined to propose (content filter).")
+        raise ProposerError(f"The model declined to call {name} (content filter).")
     for call in choice.message.tool_calls or []:
         function = getattr(call, "function", None)
-        if function is None or function.name != TOOL_NAME:
+        if function is None or function.name != name:
             continue
         try:
             return json.loads(function.arguments)
         except json.JSONDecodeError as exc:
             raise ProposerError(
-                f"The model returned malformed arguments for {TOOL_NAME}: "
+                f"The model returned malformed arguments for {name}: "
                 f"{exc.msg} at position {exc.pos}."
             ) from None
     prose = (choice.message.content or "").strip()
     hint = f": {prose[:200]}" if prose else "."
-    raise ProposerError(f"The model answered in prose instead of calling {TOOL_NAME}{hint}")
+    raise ProposerError(f"The model answered in prose instead of calling {name}{hint}")
+
+
+def _tool_input(completion: ChatCompletion, *, criteria: int = 0) -> Any:
+    """The `propose_claims` call out of the response. `criteria` is how many
+    entries the schema required, so a proposal cut off by `MAX_TOKENS` can say
+    what it was asked to cover."""
+    asked = f" while covering {criteria} criteria" if criteria else ""
+    return tool_arguments(
+        completion,
+        TOOL_NAME,
+        out_of_room=(
+            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its "
+            f"proposal{asked}. At about {_TOKENS_PER_CLAIM} tokens a claim and up to "
+            f"{MAX_PER_CRITERION} claims a criterion, that cap covers roughly "
+            f"{MAX_TOKENS // (_TOKENS_PER_CLAIM * MAX_PER_CRITERION)} criteria; split the goal."
+        ),
+    )
 
 
 def embedded_error(part: Any) -> str | None:

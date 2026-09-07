@@ -1136,6 +1136,7 @@ def test_a_connection_failure_is_a_clear_error_that_leaks_nothing(project, monke
     [
         (401, KEY_ENV),
         (402, "credits"),
+        (404, MODEL_ENV),
         (429, "rate limit"),
         (502, MODEL_ENV),
         (503, MODEL_ENV),
@@ -1147,6 +1148,39 @@ def test_an_http_status_is_a_clear_error(project, status, expected):
     with pytest.raises(ProposerError, match=expected) as exc_info:
         propose(text, inputs, client=FakeClient(error=status_error(status)))
     assert exc_info.value.__cause__ is None
+
+
+def test_a_404_about_tool_use_names_the_model_and_the_variable(project):
+    # OpenRouter's answer for a model nobody serves with tools -- the one a
+    # working key hits with the wrong model. Before the 404 case existed this
+    # printed raw, with no hint that the model was the thing to change.
+    _, inputs, text = project
+    error = status_error(404, "No endpoints found that support tool use.")
+    with pytest.raises(ProposerError, match="supports tools") as exc_info:
+        propose(text, inputs, client=FakeClient(error=error))
+    assert MODEL in str(exc_info.value)
+    assert MODEL_ENV in str(exc_info.value)
+
+
+def test_a_400_for_an_unknown_model_id_names_it(project):
+    # Seen live: a model id nobody serves is a 400, not a 404, and the SDK's
+    # message wraps the raw body (an account id included). Say it plainly.
+    _, inputs, text = project
+    error = status_error(400, "Error code: 400 - {'error': {'message': 'x/y is not a valid model ID'}}")
+    with pytest.raises(ProposerError, match="no model named") as exc_info:
+        propose(text, inputs, client=FakeClient(error=error))
+    assert MODEL in str(exc_info.value)
+    assert MODEL_ENV in str(exc_info.value)
+    assert "Error code" not in str(exc_info.value)
+
+
+def test_a_404_for_an_unknown_model_says_to_check_the_id(project):
+    _, inputs, text = project
+    error = status_error(404, "No endpoints found matching your data policy.")
+    with pytest.raises(ProposerError, match="no endpoint for") as exc_info:
+        propose(text, inputs, client=FakeClient(error=error))
+    assert "Check the model id" in str(exc_info.value)
+    assert MODEL_ENV in str(exc_info.value)
 
 
 def test_an_unrelated_exception_is_not_swallowed(project):

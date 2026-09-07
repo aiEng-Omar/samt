@@ -1,0 +1,667 @@
+"""`samt doctor` diagnoses Samt, never the project: these tests pin the difference.
+
+The probe is the only thing here that would reach a provider, and it is fed
+the fake client from tests/test_proposer.py or a hand-built completion; no
+test dials out. The key is removed for every test and put back afterwards,
+because `env.apply` writes to `os.environ` directly.
+
+Four groups matter most. Nothing is written and no verdict word ever appears,
+over every golden project and this repo. The key appears in no output, text
+or JSON, on success or on a 401. The probe body carries every wire flag a real
+run carries and not one byte of the project. And a run with no key, or with
+`--offline`, makes zero calls.
+"""
+
+import inspect
+import json
+import os
+import sys
+from pathlib import Path
+
+import httpx2
+import openai
+import pytest
+from openai.types.chat import ChatCompletion
+from test_cli import _Untouchable, declared_options, plain, runner, use_client
+from test_languages import grammars_reloaded  # noqa: F401
+from test_proposer import (
+    FakeClient,
+    completion_with,
+    sample_project,
+    status_error,
+    tool_call,
+    write,
+)
+from test_sync import listing
+
+import samt.doctor
+from samt import doctor, languages
+from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, doctor_app, main
+from samt.doctor import NAME_WIDTH, Check, Status
+from samt.env import ENV_FILE, apply
+from samt.models import Limits, Verdict
+from samt.proposer import (
+    KEY_ENV,
+    MODEL,
+    MODEL_ENV,
+    PROBE_MAX_TOKENS,
+    PROBE_SYSTEM,
+    PROBE_TOOL,
+    TOOL_NAME,
+    probe_request,
+    resolve_model,
+)
+from samt.snapshot import COUNT_LIMITS
+
+REPO = Path(__file__).resolve().parent.parent
+GOLDEN = sorted(
+    path for path in (REPO / "tests" / "golden").iterdir() if (path / "FINAL_RESULT.md").exists()
+)
+SECRET = "sk-or-test-SECRET"
+VERDICT_WORDS = tuple(verdict.value for verdict in Verdict)
+
+
+@pytest.fixture(autouse=True)
+def _clean_environment():
+    """No key and no model override for any test; the developer's own put back
+    afterwards, whatever a test or the CLI's `.env` read set."""
+    saved = {name: os.environ.get(name) for name in (KEY_ENV, MODEL_ENV)}
+    for name in saved:
+        os.environ.pop(name, None)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def probe_answer(payload=None, *, provider=None, cost=None, model=MODEL) -> ChatCompletion:
+    """A completion answering the probe, with OpenRouter's extras when asked."""
+    call = {
+        "id": "call_probe",
+        "type": "function",
+        "function": {"name": PROBE_TOOL, "arguments": json.dumps({"ready": True} if payload is None else payload)},
+    }
+    usage = {"prompt_tokens": 58, "completion_tokens": 5, "total_tokens": 63}
+    if cost is not None:
+        usage["cost"] = cost
+    body = {
+        "id": "gen-probe",
+        "object": "chat.completion",
+        "created": 0,
+        "model": model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                "finish_reason": "tool_calls",
+            }
+        ],
+        "usage": usage,
+    }
+    if provider is not None:
+        body["provider"] = provider
+    return ChatCompletion.model_validate(body)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root, _, _ = sample_project(tmp_path)
+    return root
+
+
+def by_name(checks, name):
+    return [check for check in checks if check.name == name]
+
+
+def one(checks, name) -> Check:
+    (check,) = by_name(checks, name)
+    return check
+
+
+# --- nothing written, nothing judged --------------------------------------------
+
+
+def test_doctor_writes_nothing_and_creates_no_samt_directory(monkeypatch, project: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    before = listing(project)
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert listing(project) == before
+    assert not (project / ".samt").exists()
+
+
+def test_a_successful_probe_appends_no_history_entry(monkeypatch, project: Path):
+    # The one thing a full run leaves behind; doctor is not a run.
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    runner.invoke(doctor_app, [str(project)])
+    runner.invoke(doctor_app, [str(project), "--json"])
+    assert not (project / ".samt").exists()
+
+
+@pytest.mark.parametrize("root", [*GOLDEN, REPO], ids=lambda path: path.name)
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+def test_no_verdict_word_ever_appears_in_doctor_output(root: Path, flags):
+    # Doctor quotes no criterion and no Done line, so the words cannot ride in
+    # on user text either -- this repo's own criteria name all three.
+    result = runner.invoke(doctor_app, [str(root), "--offline", *flags])
+    assert result.exit_code in (EXIT_OK, EXIT_CONTRADICTED), result.stderr
+    for word in VERDICT_WORDS:
+        assert word not in result.stdout
+        assert word not in result.stderr
+
+
+def test_the_output_names_no_criterion_and_no_done_line(project: Path):
+    result = runner.invoke(doctor_app, [str(project), "--offline"])
+    assert "defines class Claim" not in result.stdout  # a criterion
+    assert "render() writes the report" not in result.stdout  # a Done line
+
+
+# --- the key never leaves -------------------------------------------------------
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+@pytest.mark.parametrize("outcome", ["accepted", "rejected"])
+def test_the_key_appears_in_no_output(monkeypatch, project: Path, flags, outcome):
+    write(project, ENV_FILE, f"{KEY_ENV}={SECRET}\n")
+    client = FakeClient(probe_answer()) if outcome == "accepted" else FakeClient(error=status_error(401))
+    use_client(monkeypatch, client)
+    result = runner.invoke(doctor_app, [str(project), *flags])
+    assert "SECRET" not in result.stdout
+    assert "SECRET" not in result.stderr
+    assert KEY_ENV in result.stdout  # the name is said; the value never
+
+
+def test_credential_lines_carry_names_not_values(monkeypatch, project: Path):
+    write(project, ENV_FILE, f"{KEY_ENV}={SECRET}\n{MODEL_ENV}=x/y\n")
+    applied, problem = apply(project)
+    for check in doctor.credentials(project, env_applied=applied, env_problem=problem):
+        assert SECRET not in check.detail
+
+
+# --- the probe ------------------------------------------------------------------
+
+
+def test_the_probe_body_carries_every_wire_flag_a_real_run_sends():
+    client = FakeClient(probe_answer())
+    doctor.live("some/model", client=client)
+    (body,) = client.calls
+    assert body["model"] == "some/model"
+    assert body["max_tokens"] == PROBE_MAX_TOKENS
+    (tool,) = body["tools"]
+    assert tool["function"]["strict"] is True
+    assert tool["function"]["name"] == PROBE_TOOL
+    assert body["tool_choice"] == {"type": "function", "function": {"name": PROBE_TOOL}}
+    assert body["extra_body"] == {"provider": {"require_parameters": True}}
+    assert body["messages"][0] == {"role": "system", "content": PROBE_SYSTEM}
+
+
+def test_the_probe_tool_is_not_propose_claims():
+    assert PROBE_TOOL != TOOL_NAME
+    assert "claim" not in PROBE_TOOL
+
+
+def test_the_probe_request_takes_no_root_and_carries_no_project_text(project: Path):
+    # Structural: the function cannot be handed a project, so no project can
+    # be in the body. And, on the wire, none of the sample project's words are.
+    assert list(inspect.signature(probe_request).parameters) == ["model"]
+    client = FakeClient(probe_answer())
+    doctor.live(MODEL, client=client)
+    wire = json.dumps(client.calls[0])
+    for text in ("src/app", "models.py", "Claim", "README", "render", "Done", "FINAL_RESULT", "PROJECT_STATE"):
+        assert text not in wire
+    assert "json" not in wire.lower().replace("json.", "")  # the format is the tool
+
+
+def test_a_reasoning_model_has_room_to_think_before_the_call():
+    assert PROBE_MAX_TOKENS >= 200
+
+
+def test_a_good_answer_is_an_ok_line_saying_accepted_with_the_cost():
+    check = doctor.live(MODEL, client=FakeClient(probe_answer(provider="OpenAI", cost=0.0001)))
+    assert check.status is Status.OK
+    assert "accepted" in check.detail
+    assert "enforced" not in check.detail  # a one-field probe cannot prove that
+    assert "via OpenAI" in check.detail
+    assert "58 tokens in, 5 out" in check.detail
+    assert "($0.0001)" in check.detail
+    assert check.tokens == {"in": 58, "out": 5}
+
+
+@pytest.mark.parametrize(("cost", "shown"), [(0.0001, "0.0001"), (0.000044, "0.000044"), (0.0, "0.00"), (1.5, "1.5")])
+def test_a_tiny_cost_never_reads_as_free(cost, shown):
+    # Seen live: 87 tokens in, 6 out is $0.00004, which `.4f` prints as 0.0000.
+    check = doctor.live(MODEL, client=FakeClient(probe_answer(cost=cost)))
+    assert f"(${shown})" in check.detail
+
+
+def test_an_answer_from_a_different_model_name_is_said():
+    check = doctor.live("a/b", client=FakeClient(probe_answer(model="a/b-2025")))
+    assert "(answered as a/b-2025)" in check.detail
+    same = doctor.live(MODEL, client=FakeClient(probe_answer()))
+    assert "answered as" not in same.detail
+
+
+def test_a_prose_answer_is_a_fail():
+    check = doctor.live(MODEL, client=FakeClient(completion_with({"content": "Sure, ready!"})))
+    assert check.status is Status.FAIL
+    assert "prose" in check.detail and PROBE_TOOL in check.detail
+
+
+@pytest.mark.parametrize("payload", [{"ready": "yes"}, {"ready": True, "extra": 1}, {}, [True]])
+def test_arguments_outside_the_probe_schema_are_a_fail_naming_strict(payload):
+    check = doctor.live(MODEL, client=FakeClient(probe_answer(payload)))
+    assert check.status is Status.FAIL
+    assert "strict function calling is not enforced" in check.detail
+    assert MODEL in check.detail
+
+
+def test_running_out_of_room_on_the_probe_does_not_talk_about_the_goal():
+    completion = tool_call({"ready": True}, name=PROBE_TOOL, finish_reason="length")
+    check = doctor.live(MODEL, client=FakeClient(completion))
+    assert check.status is Status.FAIL
+    assert "reasoning model" in check.detail
+    assert "split the goal" not in check.detail
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (status_error(401), KEY_ENV),
+        (status_error(402), "credits"),
+        (status_error(404, "No endpoints found that support tool use."), "supports tools"),
+        (status_error(404, "not found"), "Check the model id"),
+        (status_error(400, "nobody/no-such-model is not a valid model ID"), "no model named"),
+        (status_error(429), "rate limit"),
+        (status_error(502), MODEL_ENV),
+        (status_error(503), MODEL_ENV),
+        (
+            openai.APIConnectionError(
+                request=httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+            ),
+            "reach",
+        ),
+    ],
+    ids=["401", "402", "404-tools", "404-model", "400-model", "429", "502", "503", "connection"],
+)
+def test_each_provider_failure_is_a_fail_with_the_clis_message(error, expected):
+    check = doctor.live(MODEL, client=FakeClient(error=error))
+    assert check.status is Status.FAIL
+    assert expected in check.detail
+
+
+def test_an_unrelated_exception_is_a_bug_not_a_fail():
+    with pytest.raises(TypeError):
+        doctor.live(MODEL, client=FakeClient(error=TypeError("boom")))
+
+
+def test_resolve_model_prefers_the_argument_then_the_variable_then_the_default(monkeypatch):
+    assert resolve_model() == MODEL
+    monkeypatch.setenv(MODEL_ENV, "env/model")
+    assert resolve_model() == "env/model"
+    assert resolve_model("arg/model") == "arg/model"
+    monkeypatch.setenv(MODEL_ENV, "")
+    assert resolve_model() == MODEL
+
+
+# --- credentials ------------------------------------------------------------------
+
+
+def credentials(root: Path):
+    applied, problem = apply(root)
+    return doctor.credentials(root, env_applied=applied, env_problem=problem)
+
+
+def test_a_key_from_dotenv_is_reported_as_from_dotenv(tmp_path: Path):
+    write(tmp_path, ENV_FILE, f"{KEY_ENV}={SECRET}\n")
+    checks = credentials(tmp_path)
+    assert one(checks, ".env").detail == f"read; set {KEY_ENV}"
+    key = one(checks, "key")
+    assert key.status is Status.OK and key.detail == f"{KEY_ENV} from {ENV_FILE}"
+
+
+def test_a_key_from_the_shell_is_reported_as_from_the_environment(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    checks = credentials(tmp_path)
+    assert one(checks, ".env").detail == "none; the shell's environment is used"
+    assert one(checks, "key").detail == f"{KEY_ENV} from the environment"
+
+
+def test_the_shell_winning_over_dotenv_is_said(monkeypatch, tmp_path: Path):
+    # The confusion doctor exists to end: "I changed the key in .env, why is
+    # the old one used?" -- because the shell exports one, and the shell wins.
+    monkeypatch.setenv(KEY_ENV, "sk-or-shell")
+    write(tmp_path, ENV_FILE, f"{KEY_ENV}={SECRET}\n")
+    checks = credentials(tmp_path)
+    assert one(checks, ".env").detail == "read; set nothing (the shell already exports what it names)"
+    assert one(checks, "key").detail == f"{KEY_ENV} from the environment ({ENV_FILE} also names it; the shell wins)"
+
+
+def test_a_dotenv_naming_nothing_samt_reads_is_said(tmp_path: Path):
+    write(tmp_path, ENV_FILE, "DATABASE_URL=postgres://x\n")
+    assert one(credentials(tmp_path), ".env").detail == "read; set nothing (it names nothing Samt reads)"
+
+
+def test_an_exported_empty_key_is_a_fail(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv(KEY_ENV, "")
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.FAIL and key.detail == f"{KEY_ENV} is exported but empty"
+
+
+def test_an_empty_key_in_dotenv_is_a_fail(tmp_path: Path):
+    write(tmp_path, ENV_FILE, f"{KEY_ENV}=\n")
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.FAIL and key.detail == f"{KEY_ENV} in {ENV_FILE} is empty"
+
+
+def test_a_missing_key_is_a_fail_naming_both_places(tmp_path: Path):
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.FAIL
+    assert key.detail == f"missing: set {KEY_ENV} in the shell or ROOT/{ENV_FILE}"
+
+
+def test_an_unreadable_dotenv_is_a_warn_and_the_other_lines_still_come(tmp_path: Path):
+    (tmp_path / ENV_FILE).mkdir()  # unreadable on every platform, no permissions needed
+    checks = credentials(tmp_path)
+    env = one(checks, ".env")
+    assert env.status is Status.WARN and "continuing without it" in env.detail
+    assert [check.name for check in checks] == [".env", "key", "model"]
+
+
+def test_the_model_line_names_its_source(monkeypatch, tmp_path: Path):
+    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (default)"
+    monkeypatch.setenv(MODEL_ENV, "env/model")
+    assert one(credentials(tmp_path), "model").detail == f"env/model ({MODEL_ENV} from the environment)"
+    monkeypatch.setenv(MODEL_ENV, "")
+    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (default; {MODEL_ENV} is set but empty)"
+    monkeypatch.delenv(MODEL_ENV)
+    write(tmp_path, ENV_FILE, f"{MODEL_ENV}=file/model\n")
+    assert one(credentials(tmp_path), "model").detail == f"file/model ({MODEL_ENV} from {ENV_FILE})"
+
+
+# --- the two input files -----------------------------------------------------------
+
+
+def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
+    write(tmp_path, "PROJECT_STATE.md", "# state\n\n## Current phase\n1\n\n## Done\n")
+    goal, state = doctor.inputs(tmp_path)
+    assert goal.status is Status.FAIL and "FINAL_RESULT.md not found" in goal.detail
+    assert state.status is Status.FAIL and "missing the" in state.detail
+
+
+def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
+    goal = one(doctor.inputs(REPO), "goal")
+    assert goal.detail.startswith(
+        "FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO placeholders"
+    )
+
+
+def test_a_goal_of_commands_alone_is_a_warn_that_names_the_flag():
+    goal = one(doctor.inputs(REPO), "goal")
+    assert goal.status is Status.WARN
+    assert "plain `samt .` calls no model, pass --run-tests" in goal.detail
+
+
+def test_a_goal_of_file_criteria_is_ok(project: Path):
+    goal = one(doctor.inputs(project), "goal")
+    assert goal.status is Status.OK
+    assert goal.detail == "FINAL_RESULT.md: 2 phases, 3 criteria; 0 need --run-tests, 0 TODO placeholders"
+
+
+def test_a_goal_of_placeholders_alone_is_a_warn(project: Path):
+    write(project, "FINAL_RESULT.md", "# goal\n\n## Phase 1 — TODO\n- TODO write the goal\n")
+    goal = one(doctor.inputs(project), "goal")
+    assert goal.status is Status.WARN
+    assert "1 TODO placeholder" in goal.detail
+    assert "every criterion is a TODO placeholder" in goal.detail
+
+
+def test_the_state_line_counts_done_items(project: Path):
+    state = one(doctor.inputs(project), "state")
+    assert state.status is Status.OK
+    assert state.detail == "PROJECT_STATE.md: five sections present, 2 Done items"
+
+
+# --- the outline -------------------------------------------------------------------
+
+
+def details(checks):
+    return [check.detail for check in checks]
+
+
+def test_files_are_grouped_by_language_with_symbol_counts(project: Path):
+    lines = details(doctor.outline(project))
+    assert lines[0] == "5 files; 1 with symbols"
+    assert "Python: 2 files, 1 with symbols, 1 nothing declared" in lines
+    assert "nothing declared: src/app/__init__.py" in lines
+
+
+def test_files_the_outline_does_not_read_are_grouped_by_extension(project: Path):
+    write(project, "notes.txt", "x")
+    write(project, "Makefile", "all:\n")
+    lines = details(doctor.outline(project))
+    assert "no symbols, not a language Samt outlines: 3 .md, 1 (no extension), 1 .txt" in lines
+
+
+def test_a_typescript_project_gets_its_own_lines():
+    lines = details(doctor.outline(REPO / "tests" / "golden" / "web"))
+    assert any(line.startswith("TypeScript: ") for line in lines)
+    assert any(line.startswith("TSX: ") for line in lines)
+
+
+def test_a_dead_grammar_is_one_warn_line_naming_the_language(
+    tmp_path: Path, monkeypatch, grammars_reloaded  # noqa: F811
+):
+    real = languages.importlib.import_module
+
+    def import_module(name: str):
+        if name == "tree_sitter_go":
+            raise ImportError("No module named 'tree_sitter_go'")
+        return real(name)
+
+    monkeypatch.setattr(languages.importlib, "import_module", import_module)
+    write(tmp_path, "main.go", "package main\n\nfunc Main() {}\n")
+    write(tmp_path, "tool.py", "def main():\n    pass\n")
+    checks = doctor.outline(tmp_path)
+    warns = [check for check in checks if check.status is Status.WARN]
+    assert [check.detail for check in warns] == [
+        "Go: 1 file, parser unavailable (ImportError: No module named 'tree_sitter_go')"
+    ]
+    assert "Python: 1 file, 1 with symbols" in details(checks)
+
+
+def test_a_snapshot_cap_that_fired_is_a_warn_line(monkeypatch, project: Path):
+    monkeypatch.setattr(samt.doctor, "COUNT_LIMITS", Limits(max_files=1))
+    checks = doctor.outline(project)
+    assert any(check.status is Status.WARN for check in checks)
+
+
+def test_a_note_on_a_file_is_grouped_by_its_reason(tmp_path: Path):
+    write(tmp_path, "bundle.min.js", "var a=1;")
+    write(tmp_path, "bad.py", "def (:\n")
+    lines = details(doctor.outline(tmp_path))
+    assert "minified, not outlined: 1 file" in lines
+    assert "not valid Python, not outlined: 1 file" in lines
+
+
+def test_an_empty_project_is_zero_files_and_ok(tmp_path: Path):
+    (check,) = doctor.outline(tmp_path)
+    assert check.status is Status.OK and check.detail == "0 files; 0 with symbols"
+
+
+def test_the_outline_walks_with_the_counting_caps(monkeypatch, project: Path):
+    seen = []
+    real = samt.doctor.take
+
+    def take(root, limits):
+        seen.append(limits)
+        return real(root, limits)
+
+    monkeypatch.setattr(samt.doctor, "take", take)
+    doctor.outline(project)
+    assert seen == [COUNT_LIMITS]
+
+
+# --- the command ---------------------------------------------------------------------
+
+
+def test_no_key_means_zero_calls_a_skip_and_exit_1(monkeypatch, project: Path):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "key       FAIL  missing" in result.stdout
+    assert "provider  skip  no key" in result.stdout
+    assert "calling" not in result.stdout
+
+
+def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project), "--offline"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "provider  skip  --offline" in result.stdout
+    assert "calling" not in result.stdout
+
+
+def test_the_calling_line_is_printed_before_the_call(monkeypatch, project: Path):
+    # Even when the call fails: the price was on screen before money moved.
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(error=status_error(402)))
+    result = runner.invoke(doctor_app, [str(project)])
+    lines = result.stdout.splitlines()
+    calling = lines.index(f"calling {MODEL} once: a fixed probe, no project content is sent")
+    assert lines[calling - 1].startswith("model ")
+    assert lines[calling + 1].startswith("provider  FAIL  OpenRouter account has insufficient credits")
+    assert result.exit_code == EXIT_CONTRADICTED
+
+
+def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
+    monkeypatch, project: Path
+):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(probe_answer(provider="OpenAI")))
+    result = runner.invoke(doctor_app, [str(project), "--json"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    document = json.loads(result.stdout)
+    assert result.stderr.strip() == f"samt: calling {MODEL} once: a fixed probe, no project content is sent"
+    assert document["doctor_version"] == 1
+    assert document["offline"] is False
+    assert isinstance(document["samt_version"], str)
+    names = [check["name"] for check in document["checks"]]
+    assert names[:6] == [".env", "key", "model", "provider", "goal", "state"]
+    assert set(names[6:]) == {"outline"}
+    provider = document["checks"][3]
+    assert provider == {
+        "name": "provider",
+        "status": "ok",
+        "detail": "forced strict tool call accepted via OpenAI; 58 tokens in, 5 out",
+        "tokens": {"in": 58, "out": 5},
+    }
+    assert all(set(check) <= {"name", "status", "detail", "tokens"} for check in document["checks"])
+
+
+def test_exit_codes_fold_only_fails():
+    ok = Check(name="goal", status=Status.OK, detail="x")
+    warn = Check(name="goal", status=Status.WARN, detail="x")
+    skip = Check(name="provider", status=Status.SKIP, detail="x")
+    fail = Check(name="key", status=Status.FAIL, detail="x")
+    assert doctor.exit_code([ok, warn, skip]) == EXIT_OK
+    assert doctor.exit_code([ok, warn, skip, fail]) == EXIT_CONTRADICTED
+    assert doctor.exit_code([]) == EXIT_OK
+
+
+def test_a_root_that_is_not_a_directory_is_exit_2_with_nothing_written(tmp_path: Path):
+    result = runner.invoke(doctor_app, [str(tmp_path / "missing")])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "is not a directory" in result.stderr
+    assert result.stdout == ""
+    assert not (tmp_path / "missing").exists()
+
+
+def test_a_bug_is_exit_2_with_a_traceback(monkeypatch, project: Path):
+    def broken(root):
+        raise TypeError("boom")
+
+    monkeypatch.setattr(samt.doctor, "outline", broken)
+    result = runner.invoke(doctor_app, [str(project), "--offline"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "internal error" in result.stderr
+    assert "TypeError: boom" in result.stderr
+
+
+def test_help_declares_exactly_offline_and_json_and_states_the_price():
+    assert declared_options(doctor_app) == {"--offline": True, "--json": True}
+    result = runner.invoke(doctor_app, ["--help"])
+    text = plain(result.stdout)
+    assert "one minimal model call" in text
+    assert "no project content is sent" in text
+    assert "--offline skips it" in text
+    assert "Writes nothing" in text
+
+
+def test_text_lines_are_aligned_in_one_column(monkeypatch, project: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    result = runner.invoke(doctor_app, [str(project)])
+    statuses = {status.value for status in Status}
+    for line in result.stdout.splitlines():
+        if line.startswith("calling "):
+            continue
+        assert line[NAME_WIDTH + 2 : NAME_WIDTH + 6].strip() in statuses, line
+        assert line[NAME_WIDTH + 6 : NAME_WIDTH + 8] == "  ", line
+
+
+def test_the_word_doctor_is_dispatched_before_typer_sees_it(monkeypatch, project: Path, capsys):
+    monkeypatch.setattr(sys, "argv", ["samt", "doctor", str(project), "--offline"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == EXIT_CONTRADICTED  # no key
+    assert "provider  skip  --offline" in capsys.readouterr().out
+
+
+def test_a_directory_named_doctor_is_still_a_root(monkeypatch, tmp_path: Path, capsys):
+    root, _, _ = sample_project(tmp_path / "doctor")
+    before = listing(root)
+    monkeypatch.setattr(sys, "argv", ["samt", str(root)])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == EXIT_NO_REPORT  # the report needs a key; doctor would not
+    assert KEY_ENV in capsys.readouterr().err
+    assert listing(root) == before
+
+
+# --- the boundary ------------------------------------------------------------------------
+
+
+def test_importing_doctor_reaches_neither_the_verifier_nor_the_report_nor_history():
+    for module in list(sys.modules):
+        if module in ("samt.doctor", "samt.verifier", "samt.report", "samt.history", "samt.sync"):
+            del sys.modules[module]
+    import samt.doctor  # noqa: F401
+
+    assert "samt.verifier" not in sys.modules
+    assert "samt.report" not in sys.modules
+    assert "samt.history" not in sys.modules
+
+
+def test_no_module_but_the_cli_imports_doctor():
+    package = REPO / "src" / "samt"
+    importers = sorted(
+        path.name
+        for path in package.glob("*.py")
+        if path.name != "doctor.py"
+        and ("samt.doctor" in path.read_text(encoding="utf-8") or "import doctor" in path.read_text(encoding="utf-8"))
+    )
+    assert importers == ["cli.py"]
+
+
+def test_doctor_reaches_the_provider_only_through_the_proposer():
+    source = (REPO / "src" / "samt" / "doctor.py").read_text(encoding="utf-8")
+    assert "import openai" not in source
+    assert "chat.completions" not in source
+    assert "make_client" not in source

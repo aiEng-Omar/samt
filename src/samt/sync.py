@@ -50,16 +50,11 @@ from pathlib import Path
 from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END
 from samt.models import FileEntry, Limits, Report, Snapshot
 from samt.report import phase_title
-from samt.snapshot import DEFAULT_LIMITS, take
+from samt.snapshot import COUNT_LIMITS, take
 
-# The model's snapshot is capped to keep a prompt small; this one is used to
-# count, so the outline caps are lifted to the walk cap. The walk cap itself
-# stays: a project the snapshot cannot list is a project this cannot describe,
-# and the notes say so in the block.
-LIMITS = Limits(
-    max_outlined_files=DEFAULT_LIMITS.max_files,
-    max_symbols_per_file=100_000,
-)
+LIMITS = COUNT_LIMITS
+"""The counting caps (`snapshot.COUNT_LIMITS`): the outline caps lifted to the
+walk cap, because this walk is made to count, not to prompt."""
 
 HEADING = "## Derived from the disk"
 PROSE = (

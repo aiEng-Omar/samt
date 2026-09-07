@@ -73,8 +73,8 @@ def load(root: Path = Path(".")) -> Inputs:
     anything the caller can fix by editing the markdown.
     """
     root = Path(root)
-    phases = parse_final_result(_read(root / FINAL_RESULT))
-    state = parse_project_state(_read(root / PROJECT_STATE))
+    phases = parse_final_result(read_input(root / FINAL_RESULT))
+    state = parse_project_state(read_input(root / PROJECT_STATE))
     return Inputs(phases=phases, state=state)
 
 
@@ -159,7 +159,11 @@ def _fence_problem(what: str) -> str:
 # --- the dumb bits ------------------------------------------------------------
 
 
-def _read(path: Path) -> str:
+def read_input(path: Path) -> str:
+    """One input file's text, or `LoaderError` naming the file: not found,
+    unreadable, or empty. `load` reads both files through it; `samt doctor`
+    reads each on its own, so a missing goal file cannot hide a bad state
+    file."""
     # utf-8-sig: plain UTF-8 plus a BOM if an editor left one, so a stray BOM
     # cannot hide the first heading.
     try:

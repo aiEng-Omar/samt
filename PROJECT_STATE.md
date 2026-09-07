@@ -1,6 +1,31 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 11 -- samt doctor -- built (2026-09-07, `src/samt/doctor.py`): `samt
+doctor [ROOT] [--offline] [--json]` says whether Samt can run here before a
+real run pays to find out. One line per check -- `.env`, key (where it came
+from, never the value), model, provider (one fixed probe: a fixed system line,
+a fixed user line, one strict tool forced through `chat_completion_body`, no
+project content; its answer checked for shape and dropped, its cost printed),
+goal (phases, criteria, how many need --run-tests, how many TODO), state (Done
+items), outline (files by language, which get no symbols and why) -- each
+`ok`/`warn`/`FAIL`/`skip`; only FAIL moves the exit code (0/1/2). The probe is
+doctor's purpose, so a present key means the call happens, priced on the line
+before it; `--offline` or no key skips it and the file checks still run.
+Writes nothing, records nothing, quotes no criterion or Done line, imports
+neither the verifier, the report nor the history module -- a test runs it
+over every golden project and finds no verdict word. Along the way: the 404
+OpenRouter returns for a model nobody serves with tools now names
+`SAMT_MODEL` (it printed raw before), `resolve_model` is the one place the
+model precedence is written, and the counting caps moved to
+`snapshot.COUNT_LIMITS`. Smoked live on this repo: `provider ok ... via
+OpenAI; 87 tokens in, 6 out ($0.000044)`, exit 0; `--offline` and `--json`;
+an empty folder (key/goal/state FAIL, exit 1, folder still empty); a bad
+root (exit 2). Two things the live run taught: an unknown model id is a 400
+from OpenRouter, not a 404 (now its own plain message; the raw body carried
+an account id), and `openai/gpt-3.5-turbo-instruct` hits the tool-use 404
+and reads `No OpenRouter endpoint supports tools for ...`. `uv run pytest`:
+green, offline. Before that:
 Phase 10 follow-on -- the first run without --run-tests -- built (2026-09-07).
 Plain `samt .` on a goal written as test commands exited 2 with no report:
 every claim a command, every command pruned, nothing usable. Now: a command
@@ -714,6 +739,53 @@ cannot be contradicted by a failing command.
   boundary's `admit_claim`, the coverage bullet's last sentences on exit
   codes. the ideas list -- the file-evidence side-channel parked.
 
+- `src/samt/doctor.py` -- new (2026-09-07): `Status` (ok/warn/FAIL/skip),
+  `Check`, `credentials` (the `.env`/key/model lines from `env.apply`'s names
+  and `env.names`; presence via `has_key`, values never), `skipped`,
+  `calling_line`, `live` (`proposer.probe` as one line; every `ProposerError`
+  a FAIL with the CLI's own message), `inputs` (each file through
+  `read_input` on its own, counts via `placeholder`/`command_shaped`, the
+  commands-only and placeholders-only warns), `outline` (files grouped by
+  `languages.for_path`, a dead grammar a warn with `unavailable`'s reason,
+  unknown extensions and note reasons bucketed, snapshot notes as warns),
+  `exit_code`, `render_line`/`render_text`/`render_json`.
+- `src/samt/proposer.py` -- `resolve_model` (replaces the duplicated
+  precedence line here and in `chat.py`), `has_key`, the probe
+  (`PROBE_TOOL`/`PROBE_SYSTEM`/`PROBE_USER`/`PROBE_SCHEMA`/`PROBE_MAX_TOKENS`,
+  `probe_request`, `Probe`, `probe`), `tool_arguments` (the body of
+  `_tool_input`, public, taking the tool name and the out-of-room message;
+  `_tool_input` is now a wrapper), the 404 branch of `_status_message`
+  (tool-use vs unknown endpoint) and the 400 "not a valid model ID" branch
+  seen live; module docstring. `src/samt/doctor.py` -- `_dollars`, so a
+  probe's cost never rounds to `$0.0000`.
+- `src/samt/env.py` -- `names(root)`: the allowed names a `.env` declares,
+  never a value. `src/samt/loader.py` -- `_read` made public as `read_input`.
+  `src/samt/snapshot.py` -- `COUNT_LIMITS` (was `sync.LIMITS`, which now
+  aliases it) so doctor counts with the same caps as sync without importing
+  `sync.py`. `src/samt/chat.py` -- `resolve_model`; the `os` import gone.
+- `src/samt/cli.py` -- `doctor_app`/`doctor_command` (non-directory refused
+  first, `.env` applied with its names kept, lines printed one at a time with
+  the calling line flushed before the probe -- stdout, or stderr under
+  `--json`), `doctor` in `main`'s dispatch, the module docstring paragraph.
+- `tests/test_doctor.py` -- new: nothing written and no `.samt/`, no verdict
+  word over every golden project and this repo (text and JSON), the key in
+  no output on success or a 401, the probe body's wire flags and its lack of
+  project text, each provider failure a FAIL with the CLI's message, the
+  credential lines' provenance cases, the two files checked independently,
+  the outline grouping (languages, extensions, a dead grammar, a fired cap,
+  note reasons, an empty project, the counting caps), the command (no key
+  and `--offline` make zero calls, the calling line before the call, JSON
+  shape, exit fold, exit 2 paths, help, alignment, the dispatch pair), the
+  import boundary in both directions. `tests/test_proposer.py` -- the 404
+  rows. `tests/test_env.py` -- `names`. `tests/test_loader.py` -- eleven
+  phases.
+- `FINAL_RESULT.md` -- Phase 11. `CLAUDE.md` -- `doctor.py` in the tree,
+  "The doctor boundary", Phase 11 in "Done beyond Core" (the developer's
+  request for the command is the approval for the protected scope line).
+  `README.md` -- "Doctor" section, the exit-code paragraph, Development.
+  the ideas list -- runner binaries on PATH, `--model` for doctor,
+  `sync.stale` in doctor, "all grammars load".
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`. Tests at `tests/`; the only `conftest.py` is
@@ -816,15 +888,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 115 files in 32 directories; 728 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 55 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 117 files in 32 directories; 787 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 57 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 17 files; 1 subdirectory: samt (278 top-level symbols)
-- `src/samt/` — 17 files (278 top-level symbols)
-- `tests/` — 84 files, 728 test functions; 2 subdirectories: fixtures, golden; 16 files here (868 top-level symbols)
+- `src/` — 18 files; 1 subdirectory: samt (306 top-level symbols)
+- `src/samt/` — 18 files (306 top-level symbols)
+- `tests/` — 85 files, 787 test functions; 2 subdirectories: fixtures, golden; 17 files here (934 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->

@@ -58,3 +58,10 @@
   a criterion first came out CONTRADICTED and exits 0 either way, the planted lie is still
   CONTRADICTED beside a history full of VERIFIED entries and the report is byte for byte the
   golden one, and no module but cli.py can reach the history module.
+
+## Phase 11 — samt doctor: can Samt run here, answered once before a run; writes nothing, judges nothing
+- `uv run pytest tests/test_doctor.py tests/test_proposer.py tests/test_loader.py` passes: the
+  probe body carries every wire flag a real run sends and no project content, no key means
+  zero calls and exit 1, `--offline` means zero calls, doctor writes nothing and appends no
+  history entry, no verdict word and no key appears in its output, and importing it pulls in
+  neither the verifier, the report nor the history module.
