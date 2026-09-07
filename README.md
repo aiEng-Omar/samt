@@ -119,7 +119,10 @@ named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof o
 `samt sync` uses the same numbers: `0` the state file is up to date (or was just
 written), `1` it is behind the disk and `--write` was not given, `2` nothing could
 be derived. `samt hooks`: `0` installed, removed, or nothing to do; `2` it refused
-to touch a file it does not own — and then nothing at all was written.
+to touch a file it does not own — and then nothing at all was written. `samt
+history` uses `0` and `2` only — `0` a history was read, `2` there is none yet.
+It never exits `1`, whatever the history contains: a verdict from last week must
+not be able to fail a build today.
 
 ## Keeping PROJECT_STATE.md current
 
@@ -232,6 +235,43 @@ PATH and will skip with a warning on every commit — `uv tool install samt` (or
 an activated venv) fixes that. A project directory literally named `hooks` is
 reached as `samt ./hooks`.
 
+## History
+
+Samt is a monitor, and a monitor that forgets every run cannot tell you when
+something broke. Every full run — `samt` itself, and `r` in `samt watch` —
+appends its report to `.samt/history/` in the project.
+
+```sh
+samt history                     # one line per run, and when each lie started
+samt history --criterion 8.1     # one criterion over time, transitions only
+samt history --json              # the same as a summary document
+```
+
+```
+.samt/history: 14 runs, 2026-08-30 09:12Z to 2026-09-06 14:03Z (keeps the last 500)
+
+date               commit   phase  met  V  U  C  model
+2026-08-30 09:12Z  e704b06  9/9    8/9  8  1  0  openai/gpt-4.1-mini
+2026-09-03 09:40Z  1a2b3c4  9/9    7/9  7  0  1  openai/gpt-4.1-mini  --run-tests
+
+CONTRADICTED first seen:
+  2.1  2026-09-03 09:40Z (1a2b3c4); still contradicted in the last run
+       > src/app/report.py -- render() writes the report
+```
+
+An entry holds the `--json` report and the circumstances you need to read it
+against: the time, the commit if the project is in Git, whether `--run-tests`
+was on, and which model proposed. It never holds your API key or the file
+outline. The directory keeps the last 500 runs and ignores itself — the first
+write drops a `.gitignore` holding `*`, so history never reaches `git status`
+and Samt never edits a file you wrote.
+
+**Nothing reads it back.** The verifier, the proposer and the snapshot cannot
+reach `.samt/` at all; history is for you, not for Samt. A verdict is always
+decided fresh, from the disk as it is now — which is why a project whose
+history is full of `VERIFIED` still gets caught the moment a `Done` line stops
+being true.
+
 ## Development
 
 ```sh
@@ -239,6 +279,7 @@ uv sync
 uv run pytest          # offline; no test ever calls a live model
 uv run samt .          # Samt on itself
 uv run samt sync       # is this repo's PROJECT_STATE.md behind the disk?
+uv run samt history    # what the runs before this one found
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds

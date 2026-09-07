@@ -1,7 +1,8 @@
 """The eight golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
-and source files -- and the CLI runs on it in place. The recorded proposer
+and source files -- and the CLI runs on a throwaway copy of it (`samt .` appends
+to `.samt/history/`, and these directories are source). The recorded proposer
 response for a project is tests/fixtures/golden/<name>.json; its expected
 reports are expected/<name>.txt and expected/<name>.json. Both live outside the
 project roots so the snapshot the model sees is only the project.
@@ -32,18 +33,23 @@ break the day it was recorded, so a test that waits for that is testing luck.
 import json
 import os
 import shutil
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 from openai.types.chat import ChatCompletion
 from test_cli import use_client
+from test_history import make_report
 from test_proposer import FakeClient, contains, describe, exists, tool_call
 from typer.testing import CliRunner
 
+from samt import history
 from samt.cli import app, sync_app
 from samt.loader import DERIVED_BEGIN, REPORT_BEGIN, load
-from samt.models import Report
+from samt.models import Report, Verdict
 from samt.proposer import (
     GUESSED,
     KEY_ENV,
@@ -77,8 +83,37 @@ def fixture(name: str) -> Path:
     return FIXTURES / f"{name}.json"
 
 
-def run(monkeypatch, name: str, *args: str):
-    """The CLI on the project in place, the SDK client replaced by the recording."""
+_workspace: Path | None = None
+
+
+@pytest.fixture(autouse=True)
+def _copies(tmp_path, monkeypatch):
+    """Give this test somewhere to put the copies `copy` makes.
+
+    Every golden run happens on a copy rather than on the checked-in project,
+    because `samt .` appends to `.samt/history/` and these directories are
+    source. The copy also makes each run look like a real second run of Samt on
+    a project: the history is there, and the report is expected to be identical
+    regardless.
+    """
+    monkeypatch.setattr(sys.modules[__name__], "_workspace", tmp_path)
+
+
+def copy(name: str) -> Path:
+    """A throwaway copy of a golden project, keeping its own directory name --
+    the resolved name is what `snapshot` puts in the prompt."""
+    assert _workspace is not None, "the _copies fixture owns the destination"
+    target = Path(tempfile.mkdtemp(dir=_workspace)) / name
+    shutil.copytree(GOLDEN / name, target)
+    return target
+
+
+def run(monkeypatch, name: str, *args: str, prepare=None):
+    """The CLI on a copy of the project, the SDK client replaced by the recording.
+
+    `prepare` is handed the copy before the run, for a test that needs the
+    project to have a past.
+    """
     if not fixture(name).exists():
         pytest.skip(f"no recorded response for {name}; run: {RECORD_COMMAND}")
     monkeypatch.delenv(KEY_ENV, raising=False)  # a missed seam fails, it does not dial out
@@ -86,7 +121,10 @@ def run(monkeypatch, name: str, *args: str):
         json.loads(fixture(name).read_text(encoding="utf-8"))
     )
     use_client(monkeypatch, FakeClient(completion))
-    return runner.invoke(app, [str(GOLDEN / name), *RUN.get(name, []), *args])
+    root = copy(name)
+    if prepare is not None:
+        prepare(root)
+    return runner.invoke(app, [str(root), *RUN.get(name, []), *args])
 
 
 def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str):
@@ -100,7 +138,7 @@ def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str):
     """
     monkeypatch.delenv(KEY_ENV, raising=False)
     use_client(monkeypatch, FakeClient(tool_call(payload)))
-    return runner.invoke(app, [str(GOLDEN / name), *args])
+    return runner.invoke(app, [str(copy(name)), *args])
 
 
 def check(name: str, suffix: str, actual: str) -> None:
@@ -306,6 +344,47 @@ def test_the_planted_failing_test_is_contradicted(monkeypatch):
     data = json.loads(run(monkeypatch, "planted_tests", "--json").stdout)
     assert data["contradictions"][0]["contradicted_item"] == lie
     assert data["contradictions"][0]["checks"][0]["inconclusive"] is False
+
+
+# --- the past never speaks for the present ------------------------------------------
+
+
+def past(verdict: Verdict):
+    """Ten earlier runs that all said the same thing, whatever the disk says now."""
+
+    def plant(root: Path) -> None:
+        for minute in range(10):
+            history.write(
+                root,
+                make_report([(verdict is Verdict.VERIFIED, verdict)]),
+                source="cli",
+                run_tests=False,
+                model="a/b",
+                now=datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=minute),
+            )
+
+    return plant
+
+
+@pytest.mark.parametrize(
+    ("name", "verdict"),
+    [("planted", Verdict.VERIFIED), ("complete", Verdict.CONTRADICTED)],
+    ids=["a flattering past cannot hide the lie", "a slanderous past cannot invent one"],
+)
+def test_a_history_of_the_opposite_verdict_changes_no_line_of_the_report(
+    monkeypatch, name: str, verdict: Verdict
+):
+    """The crux of `samt history`, as behaviour rather than as an import rule.
+
+    The project has a past full of the opposite of what it deserves, written in
+    Samt's own format, sitting in its own directory. The report has to come out
+    byte for byte the one with no history at all -- because the verifier reads
+    the disk and nothing else, and a monitor that started believing its own
+    notes would be the failure this product is named after.
+    """
+    result = run(monkeypatch, name, prepare=past(verdict))
+    assert result.exit_code == EXIT.get(name, 0), result.stderr
+    check(name, ".txt", result.stdout)
 
 
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():

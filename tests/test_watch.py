@@ -288,6 +288,9 @@ def watching(root: Path, notify=lambda: None) -> tuple[Watcher, FakeObserver]:
         (".git/HEAD", False),
         (".git/refs/heads/main", False),
         (".venv/Lib/site-packages/x.py", False),
+        # The window's own history entry must not wake the window that wrote it.
+        (".samt/history/20260906T140322Z.json", False),
+        (".samt/.gitignore", False),
         ("node_modules/a/b.js", False),
         ("src/app/node_modules/x.js", False),
         ("PROJECT_STATE.md", True),
@@ -685,6 +688,54 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
 
 
 @pytest.mark.anyio
+async def test_a_run_that_failed_records_nothing(planted: Path):
+    # There is no report to record, and half a run is not a run.
+    def failing(root, *, run_tests, timeout, warn):
+        raise ProposerError("no credentials: set OPENROUTER_API_KEY")
+
+    app, _, _ = make_app(planted, full_run=failing)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+    assert not (planted / ".samt").exists()
+
+
+@pytest.mark.anyio
+async def test_a_history_that_could_not_be_written_is_a_footer_note_not_an_outcome(planted: Path):
+    def refuse(root, run, *, source, run_tests):
+        return ("history not written: read-only file system",)
+
+    app, calls, _ = make_app(planted, record=refuse)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        assert calls == [planted]
+        assert app.session.run is not None  # the verdicts arrived regardless
+        assert "history not written" in "\n".join(app.session.run.warnings)
+        assert app.session.crashes == []
+
+
+@pytest.mark.anyio
+async def test_the_recorded_run_is_the_one_the_screen_is_showing(planted: Path):
+    seen: list[tuple[str, bool]] = []
+
+    def spy(root, run, *, source, run_tests):
+        seen.append((source, run.report.contradicted > 0))
+        return ()
+
+    app, _, _ = make_app(planted, record=spy)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await settle(app, pilot)
+        app._changed()  # a free check must not record
+        await settle(app, pilot, 0.1)
+    assert seen == [("watch", True)]
+
+
+@pytest.mark.anyio
 async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(planted: Path):
     def buggy(root, *, run_tests, timeout, warn):
         raise RuntimeError("boom")
@@ -735,7 +786,10 @@ async def test_a_tiny_terminal_still_renders_and_takes_keys(planted: Path):
 
 
 @pytest.mark.anyio
-async def test_q_stops_the_watcher_and_nothing_was_written(planted: Path):
+async def test_q_stops_the_watcher_and_the_run_wrote_only_its_history_entry(planted: Path):
+    # The window writes one thing and one thing only: the entry a completed full
+    # run leaves behind, plus the file that keeps the directory out of git. The
+    # check that follows adds nothing -- a second look is not a run.
     before = tree(planted)
     app, _, observer = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
@@ -747,7 +801,13 @@ async def test_q_stops_the_watcher_and_nothing_was_written(planted: Path):
         await pilot.press("q")
         await pilot.pause()
     assert observer.stopped and observer.joined == 2
-    assert tree(planted) == before
+    after = tree(planted)
+    assert {name: after[name] for name in before} == before  # nothing of the project touched
+    added = {Path(name) for name in set(after) - set(before)}
+    assert all(path.parts[0] == ".samt" for path in added)
+    entries = [path for path in added if path.suffix == ".json"]
+    assert len(entries) == 1 and entries[0].parts[:2] == (".samt", "history")
+    assert {path.name for path in added} == {".gitignore", entries[0].name}
 
 
 # --- the chat: one more worker kind, narrating only ---------------------------------

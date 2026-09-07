@@ -34,8 +34,11 @@ Three tiers, each with its price stated:
 
 What this module never does: it computes no verdict, no tag and no "met" —
 every line of report content is `report.py`'s, turned into styled text by
-pattern; it writes nothing to disk; it reads `--run-tests` from the launch
-command line only, captured once like `server.py` does. The pipeline stays
+pattern; it writes nothing but the `.samt/history/` entry a completed full run
+leaves behind (`cli.record`, on the worker thread — a free check, a question
+and a failed run write nothing, and no verdict on screen ever comes from
+there); it reads `--run-tests` from the launch command line only, captured
+once like `server.py` does. The pipeline stays
 synchronous: one thread worker at a time runs it, and file-system events cross
 into the app only through `call_from_thread`. A watcher that cannot start
 (inotify limit, a network share) is a note in the footer; `c` and `r` still
@@ -53,7 +56,7 @@ import os
 import re
 import traceback
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import Enum
 from functools import partial
@@ -78,7 +81,7 @@ from watchdog.observers import Observer
 
 from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
-from samt.cli import GoalChanged, Run, full_run, recheck
+from samt.cli import GoalChanged, Run, full_run, recheck, record
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError
@@ -696,6 +699,7 @@ class WatchApp(App[None]):
         full_run: Callable[..., Run] = full_run,
         recheck: Callable[..., Run] = recheck,
         ask: Callable[..., Turn] = chat_ask,
+        record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
     ) -> None:
         super().__init__()
@@ -710,6 +714,7 @@ class WatchApp(App[None]):
         self._full_run = full_run
         self._recheck = recheck
         self._ask = ask
+        self._record = record
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
 
@@ -822,7 +827,7 @@ class WatchApp(App[None]):
         else:
             # `Run.warnings` keeps what `warn` is told; the screen reads it there.
             work = partial(
-                self._full_run,
+                self._run_and_record,
                 root,
                 run_tests=self.session.run_tests,
                 timeout=self._timeout,
@@ -834,6 +839,22 @@ class WatchApp(App[None]):
         # end of the window.
         self.run_worker(work, name=tier.value, group="pipeline", thread=True, exit_on_error=False)
         self._render()
+
+    def _run_and_record(self, root: Path, **kwargs) -> Run:
+        """A full run, then its entry in `.samt/history/`.
+
+        On the worker thread, where the rest of the pipeline's disk work already
+        is, and only after the run succeeded: a run that raised has no report to
+        record. Anything the write has to say joins `Run.warnings`, which the
+        footer already shows, so a history that could not be written is visible
+        without becoming an outcome. `Session` never learns the entry exists —
+        it holds state, not files.
+        """
+        run = self._full_run(root, **kwargs)
+        lines = self._record(
+            root, run, source="watch", run_tests=self.session.run_tests
+        )
+        return replace(run, warnings=(*run.warnings, *lines)) if lines else run
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "pipeline":

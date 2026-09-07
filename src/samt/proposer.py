@@ -152,6 +152,11 @@ class Proposed(BaseModel):
     against (`checkable` is False: every criterion is a TODO placeholder), and
     then no model was asked. `pruned` lists evidence removed from claims that
     otherwise survived.
+
+    `model` is the name that was actually resolved and sent, so a record of the
+    run can say who proposed. None means no model was asked. It is set by
+    `propose` after the gate, never by the payload: a model does not get to
+    name itself.
     """
 
     model_config = _STRICT
@@ -159,6 +164,7 @@ class Proposed(BaseModel):
     claims: list[Claim]
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
+    model: str | None = None
 
 
 class _Envelope(BaseModel):
@@ -250,7 +256,8 @@ def propose(
 
     `client` exists so tests can stand a fake where the SDK would be; left as
     None, `make_client` builds one from `OPENROUTER_API_KEY`. `model` falls
-    back to `SAMT_MODEL`, then to `MODEL`. `run_tests` is the CLI's
+    back to `SAMT_MODEL`, then to `MODEL`, and the name that won is recorded on
+    the result so a run can be attributed later. `run_tests` is the CLI's
     `--run-tests`: only then is the model told about `test_passes`, and only
     then does one survive the gate. Returns the claims that passed the gate
     alongside the ones dropped; raises `ProposerError` for anything short of
@@ -260,11 +267,13 @@ def propose(
     """
     if not checkable(inputs):
         return Proposed(claims=[])
-    request = build_request(
-        snapshot_text, inputs, model or os.environ.get(MODEL_ENV) or MODEL, run_tests=run_tests
-    )
+    name = model or os.environ.get(MODEL_ENV) or MODEL
+    request = build_request(snapshot_text, inputs, name, run_tests=run_tests)
     payload = _send(request, client)
-    return parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
+    proposed = parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
+    # After the gate, never from the payload: the name is what Samt resolved and
+    # sent, not something a model could claim about itself.
+    return proposed.model_copy(update={"model": name})
 
 
 NOTHING_TO_PROPOSE = (

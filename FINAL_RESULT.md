@@ -40,7 +40,8 @@
 - `uv run pytest tests/test_watch.py tests/test_cli.py tests/test_loader.py` passes: the window
   computes no verdict (every content line is report.py's), a file change never calls the
   model, `r` calls it once, the verifier's second look after a change is the real verifier's,
-  nothing is written to disk, and `samt .` loads neither Textual nor watchdog.
+  nothing but the history entry a full run leaves behind is written to disk, and `samt .`
+  loads neither Textual nor watchdog.
 
 ## Phase 9 — samt init: both input files scaffolded for an existing project, never a Done line
 - `uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py` passes: bare
@@ -48,3 +49,12 @@
   existing one byte for byte, the created state file has an empty Done and a derived block
   already current, every criterion init writes passes the evidence schemas, and importing
   init pulls in no LLM SDK.
+
+## Phase 10 — samt history: every full report appended under .samt/, read back by code alone
+- `uv run pytest tests/test_history.py tests/golden/ tests/test_watch.py tests/test_cli.py`
+  passes: `samt .` and `r` in `samt watch` append exactly one entry under .samt/history/ and
+  nothing else, a free check, a chat turn, a run that produced no report, bare `samt sync`
+  and everything served through `pipeline` append nothing, `samt history` names the run where
+  a criterion first came out CONTRADICTED and exits 0 either way, the planted lie is still
+  CONTRADICTED beside a history full of VERIFIED entries and the report is byte for byte the
+  golden one, and no module but cli.py can reach the history module.

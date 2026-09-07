@@ -45,12 +45,15 @@ DEFAULT_LIMITS = Limits()
 
 # Directory names that are never the user's code: version control internals,
 # dependencies, virtual environments, caches, build output, editor and agent
-# state (`.claude` holds settings and hooks, not work to report on).
+# state (`.claude` holds settings and hooks, not work to report on), and Samt's
+# own history (`.samt` is this tool's output, never the project's work — and a
+# past verdict must never reach the model that proposes the next claims).
 # Matched by name and checked before descending, so a node_modules-heavy project
 # costs nothing to skip rather than costing a great deal and then being dropped.
 SKIP_DIRS = frozenset(
     {
         ".git",
+        ".samt",
         ".hg",
         ".svn",
         ".venv",

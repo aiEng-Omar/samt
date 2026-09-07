@@ -1,4 +1,5 @@
 .venv/
+.samt/
 __pycache__/
 *.pyc
 .env

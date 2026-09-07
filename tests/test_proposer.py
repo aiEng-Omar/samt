@@ -1059,6 +1059,33 @@ def test_the_model_defaults_then_env_then_argument(project, monkeypatch):
     assert client.calls[0]["model"] == "arg/model"
 
 
+def test_the_proposal_records_the_model_that_was_actually_asked(project, monkeypatch):
+    # So a run written down later can say who proposed it. The name comes from
+    # what Samt resolved and sent, never from the payload: a model does not get
+    # to sign someone else's name.
+    _, inputs, text = project
+    client = FakeClient(tool_call({"claims": [claim()]}))
+    assert propose(text, inputs, client=client).model == MODEL
+
+    monkeypatch.setenv(MODEL_ENV, "env/model")
+    client = FakeClient(tool_call({"claims": [claim()]}))
+    assert propose(text, inputs, client=client).model == "env/model"
+
+
+def test_a_goal_with_nothing_to_claim_against_names_no_model(project):
+    # No model was asked, so there is no name to record.
+    _, inputs, text = project
+    stub = inputs.model_copy(
+        update={
+            "phases": [
+                phase.model_copy(update={"criteria": ["TODO: write this"]})
+                for phase in inputs.phases
+            ]
+        }
+    )
+    assert propose(text, stub).model is None
+
+
 # --- the boundary -------------------------------------------------------------
 
 

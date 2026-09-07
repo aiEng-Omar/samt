@@ -28,9 +28,17 @@ and exits 0. Dispatched by name like `mcp`, for the same reason. Bare, it
 calls no model and needs no key; `--report` — only ever the typed flag, never
 an environment variable or a file in the project — runs the pipeline once and
 derives the second block, a phase pointer with a date and never a verdict.
-`samt .` never writes; it re-derives the disk block in memory and warns on
-stderr when the file's copy is behind (the report block advertises its own
-age with its date instead).
+`samt .` never writes the state file; it re-derives the disk block in memory
+and warns on stderr when the file's copy is behind (the report block
+advertises its own age with its date instead).
+
+`samt history [ROOT] [--criterion P.C] [--json]` shows what earlier runs
+found: one line per run, when each CONTRADICTED first appeared, and one
+criterion's timeline (see `history.py`). Dispatched by name like `mcp`. The
+entries it reads are appended by `samt .` and by a full run in `samt watch`,
+under `.samt/history/`; nothing else writes them, nothing in the pipeline
+reads them, and the command calls no model. Its exit code is 0 or 2 and never
+1: an old verdict must not be able to fail a build today.
 
 `samt init [ROOT] [--write]` scaffolds the two input files for a project that
 has neither (see `init.py`). Dispatched by name like `mcp`. The state half is
@@ -40,10 +48,10 @@ phase marked TODO plus, when a root manifest names one, the project's test
 command as a criterion. No model, no key. A file that exists is left byte for
 byte; without `--write` the files are printed and nothing is written.
 
-`samt hooks [ROOT] [--install|--uninstall] [--verify]` writes the only other
-files Samt ever touches — a git pre-commit script and a Claude Code Stop
-entry in `.claude/settings.local.json` — and only when one of those flags is
-typed. Bare, it prints what is installed and writes nothing. What it installs
+`samt hooks [ROOT] [--install|--uninstall] [--verify]` writes the only files
+Samt touches besides the state file and its own `.samt/` — a git pre-commit
+script and a Claude Code Stop entry in `.claude/settings.local.json` — and
+only when one of those flags is typed. Bare, it prints what is installed and writes nothing. What it installs
 warns or blocks and never writes the state file, and never calls a model
 unless `--verify` was typed at install (see hooks.py and CLAUDE.md, "The
 hooks boundary"). `--stop-hook` is the installed Claude Code command itself.
@@ -53,7 +61,7 @@ on a full screen and current as the project changes (see `watch.py`).
 Dispatched by name like `mcp`. A file change refreshes what code can refresh
 for free — the inputs, the disk, and the verifier's look at the last proposal
 (`recheck`) — and the model is called only on the `r` key or, once, `--run`.
-Nothing it does writes to disk.
+The only thing it writes is the history entry a full run leaves behind.
 
 This module, `server.py` and `watch.py` are the three allowed to see every
 stage. The stages keep their own boundaries — the verifier still cannot reach
@@ -74,15 +82,17 @@ two names in `env.ALLOWED` and nothing else, so it can spare the user an
 `export` without gaining a say in what Samt runs.
 """
 
+import json
 import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, TextIO
+from typing import Annotated, Literal, TextIO
 
 import typer
 
+from samt import history
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
 from samt.hooks import apply as apply_hooks
@@ -171,6 +181,10 @@ def run(
     Exit codes: 0 no contradiction. 1 at least one claim CONTRADICTED by the
     disk. 2 no report could be produced.
 
+    The report is also appended to .samt/history/ (git-ignored, created on the
+    first run) so `samt history` can show the trend and when a criterion first
+    broke. Nothing in the pipeline ever reads it back.
+
     `samt mcp [ROOT]` serves the same checks to an MCP client (Claude Code,
     Cursor) over stdio.
     """
@@ -183,7 +197,7 @@ def run(
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     try:
-        report = pipeline(root, run_tests=run_tests, timeout=timeout, warn=_warn)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -194,6 +208,9 @@ def run(
         traceback.print_exc()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
+    report = completed.report
+    for line in record(root, completed, source="cli", run_tests=run_tests):
+        print(f"samt: {line}", file=sys.stderr)
     print(render_json(report) if json_output else render_text(report), end="")
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
 
@@ -287,9 +304,48 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
 def pipeline(
     root: Path, *, run_tests: bool, timeout: float, warn: Callable[[str], None]
 ) -> Report:
-    """`full_run`, keeping only the report: what `samt .`, `samt sync --report`
-    and the MCP `report` tool need."""
+    """`full_run`, keeping only the report: what `samt sync --report` and the
+    MCP `report` tool need. Neither records history — a run is written down
+    where it is printed for a human, not everywhere a report is built."""
     return full_run(root, run_tests=run_tests, timeout=timeout, warn=warn).report
+
+
+def record(
+    root: Path,
+    run: Run,
+    *,
+    source: Literal["cli", "watch"],
+    run_tests: bool,
+    write: Callable[..., history.Written] | None = None,
+) -> tuple[str, ...]:
+    """Append a completed run to `.samt/history/`; return what to tell the user.
+
+    Never raises and never changes an outcome: a run's verdicts are the disk's
+    word, and whether they could be written down afterwards leaves every
+    verdict and every exit code exactly as it was. `write` is a parameter so a
+    caller can inject a failing one; it is resolved when called, not bound as a
+    default, so patching `history.write` reaches this too.
+
+    Only a completed *full* run is recorded. A re-check (`recheck`) is the same
+    claims looked at again, `samt sync --report` hands its report to sync, and
+    the MCP tools serve one; none of them is a new model call, and history
+    counts proposals judged.
+    """
+    try:
+        written = (write or history.write)(
+            root,
+            run.report,
+            source=source,
+            run_tests=run_tests,
+            model=run.proposed.model,
+        )
+    except OSError as exc:
+        return (f"history not written: {exc}",)
+    except Exception as exc:  # a bug here must not lose a report that is ready
+        return (f"history not written: {exc!r}",)
+    lines = [history.created_note(root)] if written.created else []
+    lines.extend(written.notes)
+    return tuple(lines)
 
 
 def warning_lines(proposed: Proposed) -> list[str]:
@@ -702,7 +758,8 @@ def watch(
 
     Keys: r full run, c re-check now, / ask (a model answers from the last
     report over read-only tools; at least one model call, the field states
-    the cap), q quit. Nothing is written to disk.
+    the cap), q quit. The only thing written is one .samt/history/ entry per
+    full run; a re-check and a question write nothing.
     """
     _utf8(sys.stderr)
     if not root.is_dir():
@@ -734,6 +791,89 @@ def watch(
         raise typer.Exit(code=EXIT_NO_REPORT)
 
 
+# --- samt history -------------------------------------------------------------
+
+history_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@history_app.command()
+def history_command(
+    root: RootArgument = Path("."),
+    criterion: Annotated[
+        str | None,
+        typer.Option(
+            "--criterion",
+            metavar="P.C",
+            help=(
+                "One criterion's timeline instead of the run list, by number "
+                "as the report prints it (for example 8.1). Only the runs that "
+                "said something new are shown."
+            ),
+        ),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the summary as JSON instead of text."),
+    ] = False,
+) -> None:
+    """What earlier runs found: the trend, and when each contradiction started.
+
+    Reads the entries `samt` and `samt watch` have appended to .samt/history/
+    in ROOT. Every verdict shown here was issued by the verifier at the time,
+    against the disk as it was then; nothing is re-judged and no model is
+    called. To see where the project stands now, run `samt`.
+
+    Exit codes: 0 a history was read. 2 there is none yet. Never 1 -- a verdict
+    from an earlier run must not be able to fail a build today, so these
+    numbers say nothing about what the history contains.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    pair = None
+    if criterion is not None:
+        pair = _criterion_pair(criterion)
+        if pair is None:
+            print(
+                f"samt: --criterion takes a phase and a criterion number like 8.1, not {criterion!r}",
+                file=sys.stderr,
+            )
+            raise typer.Exit(code=EXIT_NO_REPORT)
+
+    entries, notes = history.read(root)
+    for line in notes:
+        print(f"samt: warning: {line}", file=sys.stderr)
+    if not entries:
+        print(
+            f"samt: no history in {Path(root) / history.DIRECTORY / history.RUNS}; "
+            "`samt` and `samt watch` write an entry on every full run",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    if json_output:
+        document = (
+            history.criterion_summary(entries, *pair)
+            if pair
+            else history.summary(entries)
+        )
+        print(json.dumps(document, indent=2))
+    else:
+        lines = history.timeline(entries, *pair) if pair else history.trend(entries)
+        print("\n".join(lines))
+    raise typer.Exit(code=EXIT_OK)
+
+
+def _criterion_pair(text: str) -> tuple[int, int] | None:
+    """`8.1` as (8, 1). None for anything else -- criteria are numbered, and a
+    guess at what someone meant would silently report the wrong line."""
+    phase, dot, number = text.strip().partition(".")
+    if not dot or not phase.isdigit() or not number.isdigit():
+        return None
+    if int(phase) < 1 or int(number) < 1:
+        return None
+    return int(phase), int(number)
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:2] == ["mcp"]:
@@ -746,5 +886,7 @@ def main() -> None:
         init_app(sys.argv[2:], prog_name="samt init")
     elif sys.argv[1:2] == ["watch"]:
         watch_app(sys.argv[2:], prog_name="samt watch")
+    elif sys.argv[1:2] == ["history"]:
+        history_app(sys.argv[2:], prog_name="samt history")
     else:
         app()

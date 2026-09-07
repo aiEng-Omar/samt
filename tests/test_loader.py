@@ -32,8 +32,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # --- this repo's FINAL_RESULT.md ---------------------------------------------
 
 
-def test_load_returns_this_repo_nine_phases():
-    assert len(load(REPO_ROOT).phases) == 9
+def test_load_returns_this_repo_ten_phases():
+    assert len(load(REPO_ROOT).phases) == 10
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -48,6 +48,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 7 — samt hooks: commit and stop-turn gates that warn or block, and never write the state",
         "Phase 8 — samt watch: the report kept current on one screen, every verdict the verifier's",
         "Phase 9 — samt init: both input files scaffolded for an existing project, never a Done line",
+        "Phase 10 — samt history: every full report appended under .samt/, read back by code alone",
     ]
 
 
@@ -235,7 +236,7 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 9
+    assert len(load(str(REPO_ROOT)).phases) == 10
 
 
 # --- the derived block --------------------------------------------------------

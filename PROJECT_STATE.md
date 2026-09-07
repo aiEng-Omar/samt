@@ -1,6 +1,19 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 10 -- samt history -- built (2026-09-06, `src/samt/history.py`): every
+completed full run is appended to `.samt/history/` as one JSON entry (the
+`--json` report plus the time, the commit read from `.git` without running
+git, `--run-tests`, the model that proposed, Samt's version), and `samt
+history [--criterion P.C] [--json]` reads them back as a per-run trend, a
+criterion's timeline and the run each CONTRADICTED first appeared in. Written
+by `samt .` and by `r` in `samt watch` only, through `cli.record`; nothing
+that goes through `pipeline` writes one. The crux is that nothing reads it
+back: `.samt` is in `snapshot.SKIP_DIRS` and `cli.py` is the only module that
+may import `history.py`, pinned four ways including two golden projects given
+a history of the opposite verdict whose reports are unchanged byte for byte.
+Smoked live on this repo (two runs, `samt history`, `--criterion`, `--json`).
+Before that:
 Phase 9 -- samt init -- built (2026-09-05, `src/samt/init.py`): `samt init
 [ROOT] [--write]` scaffolds whichever input file is missing. The state half
 is `samt sync --write` on a missing file (Done empty, derived block current
@@ -571,6 +584,41 @@ cannot be contradicted by a failing command.
   in the tree, "The init boundary", Phase 9 in "Done beyond Core", the
   hooks sentence about which files Samt writes. `FINAL_RESULT.md` -- Phase 9.
   the ideas list -- `--propose`, a TODO stderr note, more runner signals.
+- `src/samt/history.py` -- new: `Entry` (the file format, `extra=forbid`),
+  `write` (mkdir, `.samt/.gitignore` holding `*` once, temp file then
+  `os.replace`, prune to `KEEP`), `read` (fails open, one aggregated note),
+  `head` (`.git/HEAD` to loose ref to `packed-refs`, no subprocess), `state`,
+  `first_contradicted`, `trend`, `timeline`, `summary`, `criterion_summary`.
+- `src/samt/cli.py` -- `run` switched from `pipeline` to `full_run` and calls
+  the new `record` before printing; `record` itself (never raises, returns the
+  lines to say); `history_app`/`history_command`/`_criterion_pair`; `history`
+  added to `main`'s dispatch; module docstring and the `run`/`watch` command
+  docstrings amended where they said nothing is written.
+- `src/samt/watch.py` -- `_run_and_record` wraps the RUN worker and appends
+  the write's lines to `Run.warnings`; `record=` injection point beside
+  `full_run=`; docstring amended.
+- `src/samt/snapshot.py` -- `.samt` added to `SKIP_DIRS` with its reason.
+  `src/samt/proposer.py` -- `Proposed.model`, set by `propose` after the gate.
+- `tests/test_history.py` -- new, 79 tests: the entry's fields and what it
+  refuses, the directory (self-ignoring, collisions, pruning, damaged files),
+  `head` on every git shape, the rendering, the `samt history` command, and
+  the boundary (verifier imports none of it; no module but `cli.py` names it;
+  the snapshot never shows it; a history write never makes the state file
+  stale). `tests/golden/test_golden.py` -- `run`/`replay` now work on a copy
+  (`copy`, the `_copies` fixture, a `prepare` hook) and two new pins: a
+  history of the opposite verdict changes no line of `planted` or `complete`.
+- `tests/test_watch.py` -- the "nothing was written" test now pins exactly one
+  entry plus the ignore file; a failed run records nothing; a refusing
+  `record` is a footer note; the recorded run is the one on screen; `.samt`
+  cases in `relevant`. `tests/test_proposer.py` -- the model name is recorded,
+  and is None when no model was asked. `tests/test_loader.py` -- ten phases.
+- `README.md` -- "History" section and the exit-code paragraph. `CLAUDE.md` --
+  `history.py` in the tree, "The history boundary", Phase 10 in "Done beyond
+  Core", the sync/hooks/watch sentences about what Samt writes and where
+  verdicts may be stored. `FINAL_RESULT.md` -- Phase 10, and Phase 8's
+  "nothing is written to disk". the ideas list -- `--keep`, worktree commits,
+  a dirty-tree flag, a history count in the watch header, `--since`, and the
+  watch-cache entry marked half-answered. `.gitignore` -- `.samt/`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -655,7 +703,10 @@ for "why is 3.2 unchecked". Try `samt mcp` from a real client (`claude mcp add s
 "does server.py define build?") and note which tool the client picks for each
 -- the descriptions are what it reads. Run `samt sync` on a real project
 that has no state file yet and see whether the empty skeleton is a help or a
-trap. Then Phase 2 of the roadmap continues in CLAUDE.md order: Git-aware
+trap. Let a history build up over a week of real work and read
+`samt history` then: is the trend the thing you want, or is the timeline;
+does "first CONTRADICTED" point at the run you actually remember breaking it.
+Then Phase 2 of the roadmap continues in CLAUDE.md order: Git-aware
 accuracy, then prompt caching (`SYSTEM`
 and the tool definition are frozen and first; with `--run-tests` the frozen
 prefix is `SYSTEM + RUN_TESTS`). Before the PyPI release, run the suite on
@@ -666,20 +717,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-05 -->
+<!-- samt:derived begin 2026-09-06 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 113 files in 32 directories; 629 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 53 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 115 files in 32 directories; 694 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 55 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 16 files; 1 subdirectory: samt (231 top-level symbols)
-- `src/samt/` — 16 files (231 top-level symbols)
-- `tests/` — 83 files, 629 test functions; 2 subdirectories: fixtures, golden; 15 files here (756 top-level symbols)
+- `src/` — 17 files; 1 subdirectory: samt (264 top-level symbols)
+- `src/samt/` — 17 files (264 top-level symbols)
+- `tests/` — 84 files, 694 test functions; 2 subdirectories: fixtures, golden; 16 files here (830 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
-- `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (34 top-level symbols)
+- `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->
