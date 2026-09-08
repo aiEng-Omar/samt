@@ -467,9 +467,18 @@ COMMAND_PHASES = [
 ]
 
 
-@pytest.mark.parametrize("text", [c for p in samt_phases() for c in p.criteria])
-def test_this_repos_own_criteria_are_command_shaped(text: str):
+@pytest.mark.parametrize("text", [p.criteria[0] for p in samt_phases()])
+def test_this_repos_own_command_criteria_are_command_shaped(text: str):
     assert command_shaped(text)
+
+
+@pytest.mark.parametrize("text", [c for p in samt_phases() for c in p.criteria[1:]])
+def test_this_repos_own_file_criteria_are_not_command_shaped(text: str):
+    # Each phase's second criterion names a file and a symbol beside the
+    # command. It must stay file-shaped: a command-shaped one would be
+    # unaskable without --run-tests and could never be met on file evidence,
+    # which is the whole reason it was written.
+    assert not command_shaped(text)
 
 
 @pytest.mark.parametrize(
@@ -600,14 +609,21 @@ def test_json_carries_verifiable_and_schema_version_3():
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
 
-def test_this_repos_goal_is_not_run_without_the_flag():
-    # Samt applying its own standard to itself: every criterion here is a
-    # pytest command, so without --run-tests nothing in this goal can be met.
+def test_this_repos_goal_still_has_a_next_step_without_the_flag():
+    # Samt applying its own standard to itself. Every phase pairs a pytest
+    # command with a criterion naming a file and a symbol: without
+    # --run-tests the commands cannot run, but the file criteria can, so the
+    # report points at one instead of reporting no gap it could check.
     report = build([], make_inputs(phases=samt_phases()))
-    assert all(not c.verifiable for p in report.phases for c in p.criteria)
+    phases = range(1, len(report.phases) + 1)
+    verifiable = [(p.number, c.number) for p in report.phases for c in p.criteria if c.verifiable]
+    assert verifiable == [(n, 2) for n in phases]
+    assert [(p.number, c.number) for p in report.phases for c in p.criteria if not c.verifiable] == [
+        (n, 1) for n in phases
+    ]
     assert report.current_phase == 1
-    assert report.next_criterion is None
-    numbers = ", ".join(f"{p}.{c}" for p, phase in enumerate(samt_phases(), 1) for c in range(1, len(phase.criteria) + 1))
+    assert report.next_criterion == (1, 2)
+    numbers = ", ".join(f"{n}.1" for n in phases)
     assert f"Not run (pass --run-tests): {numbers}" in render_text(report)
 
 

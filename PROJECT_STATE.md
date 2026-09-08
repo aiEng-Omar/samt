@@ -835,6 +835,91 @@ cannot be contradicted by a failing command.
   `FINAL_RESULT.md` -- Phase 8's command gains `tests/test_tree.py` and the
   tree's guarantees. the ideas list -- command claims on the tree, a filter
   key, open-in-editor.
+- The distance view in `samt watch` (Phase 8 follow-on, 2026-09-07; the
+  first of three derived views) -- new `src/samt/views.py` (pure; imports `models`, `report`,
+  `tree`): `Counts.of` buckets a phase's criteria by `report.tag` into met /
+  not met / unexamined with the unexamined listed by tag; `segments` shares
+  the bar's cells by largest remainder with a floor of one per non-zero
+  count; `bar`, `cells_for` (`MAX_CELLS` 40, `MIN_CELLS` 10, none below);
+  `distance` builds the timeline, or the goal as written before a run;
+  `text` renders lines. `src/samt/report.py` -- `phase_label` and
+  `trim_title` made public (output unchanged; `phase_lines` and `goal_lines`
+  call them). `src/samt/watch.py` -- `DERIVED`, `Session.on_show`, the `d`
+  binding and `action_distance`, a `#derived` container shown in `#body`'s
+  place, `_render_view` at the window's width, `on_resize` redrawing from
+  the event's size, `escape` back from any screen, six part kinds in
+  `_PART_STYLE`, `d distance` in `HINTS`. `src/samt/cli.py` -- the watch
+  docstring's Keys line. New `tests/test_views.py` (every count equals a
+  count of the report's tags over every golden `--json`, the label is the
+  report screen's, the sample's lie and gap as not met 2, the unexamined by
+  tag, every non-zero segment keeps a cell and the cells sum to the width
+  over a grid of counts, the bar shrinks and disappears while the counts
+  stay, no bar when the goal is reached, the goal without a count before a
+  run, the import boundary); `tests/test_watch.py` -- four tests for
+  `d`/`escape`/`t`, the body untouched, the view equal to `views.distance`
+  at the window's width, the bar following a resize. `CLAUDE.md` --
+  `views.py` in the tree, the distance bullet in the watch boundary.
+  `FINAL_RESULT.md` -- Phase 8's command gains `tests/test_views.py` and
+  the distance view's guarantee.
+- The state and contradiction views in `samt watch` (Phase 8 follow-on,
+  2026-09-07; the second and third derived views) -- `src/samt/verifier.py`:
+  the join's helpers made public with no behaviour change (`path_tokens`,
+  `evidence_paths`, `same_tail`, formerly underscored), a per-evidence
+  `paths_of` that `evidence_paths` now sums, and `joins(item, claim)`, the
+  rule asked of one pair; `_contradicted_item` unchanged and still private.
+  `src/samt/views.py` -- `Row`, `NAMES_NO_FILE`, `COLUMNS_MIN`; `DoneLine`
+  (a Done line, its path tokens, its marks, its tag, its two sides),
+  `done_lines` (a CONTRADICTED placed only on the line the report named, any
+  other verdict on every line `joins` ties it to, worst first), `state`
+  (header, rows; the judged Done list, a note when the file's list differs;
+  empty Done, no run, no project as one sentence each); `Contradiction`,
+  `gaps_of` (the line's tokens the join matched), `evidence_parts` (evidence
+  in words, the matched path in kind `gap`), `highlight` (the gap inside the
+  line's own words), `contradictions` (rows in the report's order; with
+  none, how many Done lines the join could reach), `rows_text`; the
+  docstring's rules for both views. `src/samt/watch.py` -- `DERIVED` grows
+  `state` and `contradictions`; `s` and `exclamation_mark` bindings,
+  `_show`; `_render_view` dispatches by screen with `Run.inputs` as the
+  judged list; `laid_out` (a Rich grid of two equal columns from
+  `COLUMNS_MIN`, stacked as `rows_text` stacks below it); `gap` bold and
+  `names_no_file` dim in `_PART_STYLE`; `HINTS`. `src/samt/cli.py` -- the
+  Keys line. `tests/test_verifier.py` -- `joins` agrees with
+  `_contradicted_item`. `tests/test_views.py` -- the (line, verdict) pairs on
+  screen equal the ones derived from the report and the join over every
+  golden `--json`, the first line `joins` ties a contradicted claim to is
+  the accused line (golden and sample), the lie beside its line with both
+  failed details, `[names no file]` and `[unexamined]` never with a verdict,
+  a second line naming the lie's file left unaccused, worst-first marks,
+  the empty states, the changed-since note, the gap on both sides of the
+  sample's contradiction, every golden contradiction row and its gaps,
+  `highlight`, `evidence_parts` for the three types, `rows_text`; the import
+  boundary now admits the verifier. `tests/test_watch.py` -- `rendered`
+  helper (a Rich console over the Static's renderable); `s` before and
+  after `r` equal to `rows_text` at 80 columns, side by side at 120 and
+  stacked again on resize, `!` before and after `r` with the gap bold, `t`
+  from `!`, the toggle back; `laid_out` keeps every word in both layouts.
+  `CLAUDE.md` -- `views.py`'s line, the state-and-contradictions bullet in
+  the watch boundary. `FINAL_RESULT.md` -- Phase 8's guarantee names the
+  two views. the ideas list -- the count-drift entry notes the tag.
+- A file-and-symbol criterion beside every command criterion (2026-09-08) --
+  `FINAL_RESULT.md`: each of the 11 phases gains a second bullet naming a file
+  and a symbol (`class Claim` and `def parse_final_result`; `def verify_claim`
+  and `class Verdict`; `def full_run` and `def render_json`; `class
+  TestPassesEvidence` and `class CommandRunner`; `def serve` and `class
+  CheckClaimResult`; `def derive` and `def write`; `def plan_install` and `def
+  stop_hook_check`; `class Session` and `def state`; `def plan` and `def
+  detect_runner`; `class Entry` and `def read`; `class Check` and `def
+  probe_request`), every existing criterion untouched. Written with only the
+  verbs "exists" and "contains", the reach of the two file evidence types, and
+  with no verdict word so no new leak exemption. `tests/test_report.py` -- the
+  command-shaped parametrization split into first-criterion (command-shaped)
+  and second-criterion (not), and the not-run test rewritten: the 11 commands
+  stay `[not run]` while the 11 file criteria are verifiable, so the header now
+  points at 1.2. `tests/test_loader.py` -- the wrapped-criterion test indexes
+  `criteria[0]` instead of unpacking one. `tests/test_doctor.py` -- a
+  `COMMANDS_ALONE` goal constant; the commands-only warn test and the wrapped
+  advice test moved onto it, a new test that this repo's mixed goal is ok with
+  no hint, and the goal line's count updated to 22 criteria.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -933,20 +1018,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-07 -->
+<!-- samt:derived begin 2026-09-08 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 119 files in 32 directories; 817 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 59 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 121 files in 32 directories; 854 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 61 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 19 files; 1 subdirectory: samt (330 top-level symbols)
-- `src/samt/` — 19 files (330 top-level symbols)
-- `tests/` — 86 files, 817 test functions; 2 subdirectories: fixtures, golden; 18 files here (975 top-level symbols)
+- `src/` — 20 files; 1 subdirectory: samt (355 top-level symbols)
+- `src/samt/` — 20 files (355 top-level symbols)
+- `tests/` — 87 files, 854 test functions; 2 subdirectories: fixtures, golden; 19 files here (1019 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->

@@ -578,11 +578,16 @@ def test_argv_path_tokens_join_like_evidence_paths():
     # The join is component-wise, as for `path` evidence: `test_core.py` in a
     # Done line matches `tests/test_core.py` in argv; `core.py` does not.
     claim = command("python", "-m", "unittest", "tests/test_core.py::Core.test_add")
-    from samt.verifier import _contradicted_item
+    from samt.verifier import _contradicted_item, joins
 
     assert _contradicted_item(claim, make_state(["test_core.py has 3 tests"])) is not None
     assert _contradicted_item(claim, make_state(["src/core.py -- done"])) is None
     assert _contradicted_item(command("pytest", "-q"), make_state(["q.py -- done"])) is None
+    # `joins` is the same rule asked of one pair: it agrees with the verdict's join.
+    assert joins("test_core.py has 3 tests", claim)
+    assert not joins("src/core.py -- done", claim)
+    assert not joins("q.py -- done", command("pytest", "-q"))
+    assert not joins("297 tests pass", claim)
 
 
 def test_the_scrubbed_key_is_the_proposers_key_env():

@@ -59,7 +59,7 @@ def test_every_phase_has_at_least_one_criterion():
 
 def test_a_wrapped_criterion_is_rejoined_into_one_string():
     # In the file this criterion spans two lines; it must come back as one.
-    (criterion,) = load(REPO_ROOT).phases[0].criteria
+    criterion = load(REPO_ROOT).phases[0].criteria[0]
     assert "tests/test_loader.py" in criterion
     assert "returns all of this file's phases" in criterion
     assert "\n" not in criterion

@@ -13,7 +13,9 @@ No test here holds credentials, and none imports the SDK's network path: a
 missed seam fails on `OPENROUTER_API_KEY` being absent, never by dialling out.
 """
 
+import io
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -21,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from rich.console import Console
 from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
@@ -35,6 +38,7 @@ from samt.report import HEADLINE, build, goal_lines, phase_lines
 from samt.snapshot import take
 from samt.tree import UNEXAMINED
 from samt.tree import build as build_tree
+from samt.views import NO_RUN, cells_for, contradictions, distance, rows_text, state, text
 from samt.verifier import verify
 from samt.watch import (
     _VERDICT_STYLE,
@@ -53,6 +57,7 @@ from samt.watch import (
     check,
     header,
     label_text,
+    laid_out,
     paint,
     relevant,
     status,
@@ -63,6 +68,8 @@ from test_cli import declared_options, plain
 from test_proposer import PLANTED, sample_project, write
 
 REPO = Path(__file__).resolve().parents[1]
+VERDICT_WORD = re.compile(r"b(CONTRADICTED|UNVERIFIED|VERIFIED)b")
+
 GOLDEN_TEXT = sorted((REPO / "tests" / "golden" / "expected").glob("*.txt"))
 
 CLAIMS = [Claim(**claim) for claim in WIRE_CLAIMS]
@@ -1276,3 +1283,222 @@ def test_tree_labels_keep_their_text_and_colour_a_verdict_as_the_claim_column_do
     assert _VERDICT_STYLE[Verdict.CONTRADICTED] in styles
     unexamined = next(file for node in built.root.walk() for file in node.files if not file.marks)
     assert {str(span.style) for span in label_text(unexamined.parts()).spans} == {"dim"}
+
+
+# --- the distance view: the report's tags counted, drawn to the window's width ------
+
+
+def test_the_hints_and_the_session_know_the_distance_view_and_it_starts_nothing():
+    assert "d distance" in HINTS
+    s = session()
+    s.on_show("distance")
+    assert s.screen == "distance" and s.busy is None and s.dirty is False
+    s.on_show("distance")
+    assert s.screen == "report"
+    s.on_show("distance")
+    s.on_toggle_tree()
+    assert s.screen == "tree"
+    with pytest.raises(ValueError):
+        s.on_show("report")
+
+
+@pytest.mark.anyio
+async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_report_untouched(
+    planted: Path,
+):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        before = shown(app, "#lines")
+        await pilot.press("d")
+        await pilot.pause()
+        assert app.session.screen == "distance"
+        assert app.query_one("#derived").has_class("-shown")
+        assert app.query_one("#body").has_class("-hidden")
+        assert not app.query_one("#treeview").has_class("-shown")
+        assert app.query_one("#derived").has_focus
+        view = shown(app, "#view")
+        assert view.startswith(NO_RUN) and "not checked yet" in view
+        assert "met" not in view.split("\n", 1)[1]
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.session.screen == "report"
+        assert not app.query_one("#derived").has_class("-shown")
+        assert not app.query_one("#body").has_class("-hidden")
+        assert shown(app, "#lines") == before
+        await pilot.press("d")
+        await pilot.press("r")
+        await settle(app, pilot)
+        # Every line is views.py's, from the session's own report and inputs,
+        # at the window's width less the container's padding.
+        expected = "\n".join(
+            text(distance(app.session.report, app.session.inputs, 78))
+        )
+        assert shown(app, "#view") == expected
+        # The sample's phase 2 holds the lie and the gap: two failed claims.
+        assert "Phase 2 -- Report  [current]\n  met 0  not met 2  unexamined 0" in expected
+        assert "  [" + "x" * 40 + "]" in expected
+        assert shown(app, "#lines") == "\n".join(body(app.session))
+        await pilot.press("t")
+        await pilot.pause()
+        assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
+        await pilot.press("d")
+        await pilot.press("d")
+        await pilot.pause()
+        assert app.session.screen == "report" and app.query_one("#body").has_focus
+    assert calls == [planted] and app.session.runs == 1
+
+
+@pytest.mark.anyio
+async def test_the_bar_follows_the_window_and_a_narrow_one_keeps_the_counts(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(30, 24)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.press("d")
+        await settle(app, pilot)
+        view = shown(app, "#view")
+        assert "  met 0  not met 2  unexamined 0" in view
+        (drawn,) = [line for line in view.split("\n") if line.startswith("  [")]
+        assert len(drawn) == 2 + cells_for(28) + 2
+        await pilot.resize_terminal(12, 24)
+        await pilot.pause()
+        view = shown(app, "#view")
+        assert "  met 0  not met 2  unexamined 0" in view
+        assert not any(line.startswith("  [") for line in view.split("\n"))
+
+
+def test_distance_lines_keep_their_text_and_colour_a_bucket_as_its_tag(planted: Path):
+    run = judged(planted)
+    lines = distance(run.report, run.inputs, 80)
+    for line in lines:
+        assert label_text(line).plain == "".join(run_ for run_, _ in line)
+    (drawn,) = [line for line in lines if line and line[0] == ("  ", "sep") and line[1] == ("[", "sep")]
+    assert [str(span.style) for span in label_text(drawn).spans] == ["yellow"]
+    heading = next(line for line in lines if line and line[0][0].startswith("Phase 1 "))
+    assert ("[complete]", "complete") in heading
+    assert "green" in [str(span.style) for span in label_text(heading).spans]
+
+
+# --- the state and contradiction views: two sides, the verifier's join, nothing judged --
+
+
+def rendered(app, width: int) -> str:
+    """The `#view` Static's renderable as plain text at `width`, trailing
+    spaces stripped: a Rich grid for the two-column layout is not a `Text`."""
+    buffer = io.StringIO()
+    Console(file=buffer, width=width, force_terminal=False, legacy_windows=False).print(
+        app.query_one("#view", Static).content
+    )
+    return "\n".join(line.rstrip() for line in buffer.getvalue().rstrip("\n").split("\n"))
+
+
+def test_the_hints_and_the_session_know_the_two_sided_views():
+    assert "s state" in HINTS and "! contradictions" in HINTS
+    s = session()
+    s.on_show("state")
+    assert s.screen == "state" and s.busy is None
+    s.on_show("contradictions")
+    assert s.screen == "contradictions"
+    s.on_show("contradictions")
+    assert s.screen == "report"
+
+
+@pytest.mark.anyio
+async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await settle(app, pilot)
+        before = shown(app, "#lines")
+        await pilot.press("s")
+        await pilot.pause()
+        assert app.session.screen == "state"
+        assert app.query_one("#derived").has_class("-shown")
+        assert app.query_one("#body").has_class("-hidden")
+        view = rendered(app, 500)
+        assert view.startswith(NO_RUN)
+        assert view.count(UNEXAMINED) == 3  # the legend and both lines
+        assert not VERDICT_WORD.search(view)
+        await pilot.press("r")
+        await settle(app, pilot)
+        # Under 90 columns the sides stack, exactly as `rows_text` stacks them.
+        header, rows = state(app.session.report, app.session.run.inputs, app.session.inputs)
+        assert rendered(app, 500) == "\n".join(rows_text(header, rows))
+        (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
+        assert f"> {accused}\nnames: src/app/report.py\n    claims: 1 CONTRADICTED" in rendered(app, 500)
+        assert shown(app, "#lines") == "\n".join(body(app.session))
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.session.screen == "report" and not app.query_one("#derived").has_class("-shown")
+    assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_a_wide_window_puts_the_two_sides_beside_each_other(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(120, 30)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("r")
+        await pilot.press("s")
+        await settle(app, pilot)
+        lines = rendered(app, 118).split("\n")
+        (row,) = [line for line in lines if line.startswith("> src/app/report.py")]
+        assert "claims: 1 CONTRADICTED" in row
+        # Narrowing the window stacks them again, from the resize event's size.
+        await pilot.resize_terminal(80, 30)
+        await pilot.pause()
+        lines = rendered(app, 78).split("\n")
+        (row,) = [line for line in lines if line.startswith("> src/app/report.py")]
+        assert "CONTRADICTED" not in row
+        assert "    claims: 1 CONTRADICTED" in lines
+
+
+@pytest.mark.anyio
+async def test_bang_shows_each_contradiction_with_its_gap(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("exclamation_mark")
+        await pilot.pause()
+        assert app.session.screen == "contradictions"
+        assert rendered(app, 500) == NO_RUN
+        await pilot.press("r")
+        await settle(app, pilot)
+        view = rendered(app, 500)
+        header, rows = contradictions(app.session.report, app.session.run.inputs)
+        assert view == "\n".join(rows_text(header, rows))
+        assert view.split("\n")[0].startswith("1 contradiction:")
+        (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
+        assert f"> {accused}" in view
+        assert "  - src/app/report.py does not exist" in view
+        # The gap is bold on both sides; the Done line's other words are not.
+        content = app.query_one("#view", Static).content
+        bold = {str(span.style) for renderable in content.renderables for span in getattr(renderable, "spans", [])}
+        assert "bold" in bold
+        await pilot.press("t")
+        await pilot.pause()
+        assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
+        await pilot.press("exclamation_mark")
+        await pilot.press("exclamation_mark")
+        await pilot.pause()
+        assert app.session.screen == "report" and app.query_one("#body").has_focus
+    assert calls == [planted] and app.session.runs == 1
+
+
+def test_laid_out_keeps_every_word_of_the_view_in_both_layouts(planted: Path):
+    run = judged(planted)
+    header, rows = state(run.report, run.inputs, run.inputs)
+    expected = rows_text(header, rows)
+    for width in (60, 89):
+        buffer = io.StringIO()
+        Console(file=buffer, width=500, force_terminal=False, legacy_windows=False).print(
+            laid_out(header, rows, width)
+        )
+        assert [line.rstrip() for line in buffer.getvalue().rstrip("\n").split("\n")] == expected
+    buffer = io.StringIO()
+    Console(file=buffer, width=200, force_terminal=False, legacy_windows=False).print(
+        laid_out(header, rows, 200)
+    )
+    wide = buffer.getvalue()
+    for line in expected:
+        assert line.strip() in wide

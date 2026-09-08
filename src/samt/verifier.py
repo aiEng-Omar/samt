@@ -417,6 +417,14 @@ def _kill_tree(process: subprocess.Popen) -> None:
 
 
 # --- the CONTRADICTED join ----------------------------------------------------
+#
+# `path_tokens`, `evidence_paths`, `paths_of`, `same_tail` and `joins` are
+# public so that `samt watch`'s state and contradiction views (`views.py`) can
+# lay a Done line beside the claims *this* join ties to it — the same rule, so
+# a line on screen can never show a claim the verifier would not have
+# contradicted it with, and a line the rule cannot reach can be said so.
+# They compute no verdict: `_contradicted_item` is still the only place the
+# join becomes one, and it stays private.
 
 # A path-shaped token: something with a directory separator, or a bare filename
 # with an extension. Backticks, commas and trailing punctuation are stripped by
@@ -426,29 +434,46 @@ _PATH_TOKEN = re.compile(r"[\w][\w.\-/\\]*")
 
 def _contradicted_item(claim: Claim, state: ProjectState) -> str | None:
     """The first "Done" line naming a path this claim's evidence names, if any."""
-    claim_paths = _evidence_paths(claim)
+    claim_paths = evidence_paths(claim)
     for item in state.done:
-        for token in _path_tokens(item):
-            if any(_same_tail(token, path) for path in claim_paths):
+        for token in path_tokens(item):
+            if any(same_tail(token, path) for path in claim_paths):
                 return item
     return None
 
 
-def _evidence_paths(claim: Claim) -> list[PurePosixPath]:
+def evidence_paths(claim: Claim) -> list[PurePosixPath]:
     """Every path a claim's evidence names: `path` fields as they are, and the
     path-shaped tokens of a command's argv (`tests/test_core.py` out of
     `python -m unittest tests/test_core.py`; nothing out of `pytest -q`)."""
     paths: list[PurePosixPath] = []
     for evidence in claim.evidence:
-        if isinstance(evidence, TestPassesEvidence):
-            for token in evidence.argv[1:]:
-                paths.extend(_path_tokens(token))
-        else:
-            paths.append(PurePosixPath(evidence.path.replace("\\", "/")))
+        paths.extend(paths_of(evidence))
     return paths
 
 
-def _path_tokens(text: str) -> list[PurePosixPath]:
+def paths_of(evidence: Evidence) -> list[PurePosixPath]:
+    """The paths one piece of evidence names, by the same rule."""
+    if isinstance(evidence, TestPassesEvidence):
+        paths: list[PurePosixPath] = []
+        for token in evidence.argv[1:]:
+            paths.extend(path_tokens(token))
+        return paths
+    return [PurePosixPath(evidence.path.replace("\\", "/"))]
+
+
+def joins(item: str, claim: Claim) -> bool:
+    """Whether the CONTRADICTED join ties this Done line to this claim: some
+    path-shaped token of the line is a trailing slice of some path the claim's
+    evidence names, or the other way round. The rule `_contradicted_item`
+    applies, asked of one pair."""
+    claim_paths = evidence_paths(claim)
+    return any(
+        same_tail(token, path) for token in path_tokens(item) for path in claim_paths
+    )
+
+
+def path_tokens(text: str) -> list[PurePosixPath]:
     """Pull the path-shaped tokens out of one line of prose."""
     tokens = []
     for match in _PATH_TOKEN.findall(text):
@@ -459,7 +484,7 @@ def _path_tokens(text: str) -> list[PurePosixPath]:
     return tokens
 
 
-def _same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
+def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
     """True when one path's components are a trailing slice of the other's.
 
     Component-wise, so `models.py` matches `src/samt/models.py` but never

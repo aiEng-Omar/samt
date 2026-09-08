@@ -54,6 +54,12 @@ the report's verdicts placed beside the ones the claims' evidence names,
 directories folded to counts, a file no claim named tagged `[unexamined]`.
 The same session data, joined on the path — the tree computes no verdict and
 writes nothing, and the report body it hides is not touched.
+
+`d` swaps it for the distance view (`views.py`): the phases as a timeline
+with the report's labels, each phase's criteria counted by the report's tag —
+met, not met, unexamined — and a three-segment bar for the current phase, no
+percentage. Every number is a count of a word the report printed; the width
+of the bar is the window's and nothing else about the view is.
 """
 
 from __future__ import annotations
@@ -68,10 +74,13 @@ from enum import Enum
 from functools import partial
 from pathlib import Path
 
+from rich.console import Group, RenderableType
+from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
+from textual.events import Resize
 from textual.timer import Timer
 from textual.widgets import Input, Static, Tree
 from textual.widgets.tree import TreeNode
@@ -109,9 +118,14 @@ from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, Pointer, pointer, stale
 from samt.tree import Built, Dir, Part
 from samt.tree import build as build_tree
+from samt.views import COLUMNS_MIN, Line, Row, contradictions, distance, state
 
 DEBOUNCE = 0.3
 """Seconds of quiet after the last file event before one check runs."""
+
+DERIVED = ("distance", "state", "contradictions")
+"""The screens `views.py` draws, each behind its own key (`d`, `s`, `!`);
+`Session.screen` holds one of these, `report` or `tree`."""
 
 
 class Tier(Enum):
@@ -207,8 +221,9 @@ class Session:
     """Which model call of the turn is in flight; 0 outside a turn."""
 
     screen: str = "report"
-    """What the body shows: the report, or the file tree behind `t`. Display
-    state only — no tier reads it, and nothing a verdict depends on does."""
+    """What the body shows: the report, the file tree behind `t`, or one of
+    `DERIVED` behind its key. Display state only — no tier reads it, and
+    nothing a verdict depends on does."""
 
     @property
     def report(self):
@@ -272,6 +287,13 @@ class Session:
     def on_toggle_tree(self) -> None:
         """`t`: the tree, or back to the report. Starts nothing."""
         self.screen = "report" if self.screen == "tree" else "tree"
+
+    def on_show(self, screen: str) -> None:
+        """A derived view's key: that view, or back to the report when it is
+        already showing. Starts nothing."""
+        if screen not in DERIVED:
+            raise ValueError(f"not a derived view: {screen!r}")
+        self.screen = "report" if self.screen == screen else screen
 
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
@@ -584,10 +606,23 @@ _PART_STYLE: dict[str, str] = {
     "note": "dim",
     "criterion": "bold",
     "detail": "yellow",
+    # The distance view: a bucket's colour is its tag's colour on the report
+    # screen, a phase label's is its label's there.
+    "met": "green",
+    "not_met": "yellow",
+    "phase": "bold",
+    "complete": "green",
+    "current": "bold",
+    "later": "dim",
+    # The state and contradiction views: a Done line's words are plain, the
+    # path both sides of a contradiction name is bold, the tag on a line the
+    # join cannot reach is dim like the tree's `[unexamined]`.
+    "gap": "bold",
+    "names_no_file": "dim",
 }
-"""How the tree's label parts are styled, by kind (`tree.Part`). The verdict
-kinds take the claim column's styles, so a verdict is the same colour on both
-screens; a kind not listed is left as it is."""
+"""How the tree's and the views' label parts are styled, by kind
+(`tree.Part`). The verdict kinds take the claim column's styles, so a verdict
+is the same colour on every screen; a kind not listed is left as it is."""
 
 
 def label_text(parts: Iterable[Part]) -> Text:
@@ -710,7 +745,10 @@ def transcript_text(session: Session) -> Text:
     return Text("\n").join(lines)
 
 
-HINTS = "r run (one model call)   c check   t tree   / ask   q quit"
+HINTS = (
+    "r run (one model call)   c check   t tree   d distance   s state   "
+    "! contradictions   / ask   q quit"
+)
 
 ASK_PLACEHOLDER = f"ask about the project -- 1 model call, up to {MAX_CALLS} with lookups"
 """The price, stated where it is read before it is paid."""
@@ -733,6 +771,8 @@ class WatchApp(App[None]):
     #treeview.-shown { display: block; }
     #legend { height: auto; text-style: dim; }
     #tree { height: 1fr; padding: 0; }
+    #derived { display: none; height: 1fr; min-height: 1; padding: 0 1; }
+    #derived.-shown { display: block; }
     #bottom { dock: bottom; height: auto; padding: 0 1; background: $panel; }
     #chat { display: none; height: auto; max-height: 40vh; }
     #chat.-shown { display: block; }
@@ -743,6 +783,9 @@ class WatchApp(App[None]):
         Binding("r", "run", "Run (one model call)"),
         Binding("c", "check", "Check"),
         Binding("t", "tree", "Tree"),
+        Binding("d", "distance", "Distance"),
+        Binding("s", "state", "State"),
+        Binding("exclamation_mark", "contradictions", "Contradictions"),
         Binding("slash", "ask", "Ask"),
         Binding("escape", "back", "Back", show=False),
         Binding("q", "quit", "Quit"),
@@ -793,6 +836,9 @@ class WatchApp(App[None]):
         with Vertical(id="treeview"):
             yield Static(id="legend", markup=False)
             yield Tree("", id="tree")
+        # The derived views, one at a time, in the body's place while one is on.
+        with VerticalScroll(id="derived"):
+            yield Static(id="view")
         # The bottom dock: the chat above the status, the field beneath both.
         with Vertical(id="bottom"):
             with VerticalScroll(id="chat"):
@@ -859,19 +905,44 @@ class WatchApp(App[None]):
         self._render()
         self._focus_screen()
 
+    def action_distance(self) -> None:
+        self._show("distance")
+
+    def action_state(self) -> None:
+        self._show("state")
+
+    def action_contradictions(self) -> None:
+        self._show("contradictions")
+
+    def _show(self, screen: str) -> None:
+        self.session.on_show(screen)
+        self._render()
+        self._focus_screen()
+
     def action_back(self) -> None:
-        """Escape: out of the field; then from the tree back to the report."""
+        """Escape: out of the field; then from any other screen back to the report."""
         if self.query_one("#ask", Input).has_focus:
             self._focus_screen()
             return
         if self.session.screen == "tree":
             self.session.on_toggle_tree()
             self._render()
+        elif self.session.screen in DERIVED:
+            self.session.on_show(self.session.screen)
+            self._render()
         self._focus_screen()
+
+    def on_resize(self, event: Resize) -> None:
+        """The bar's width is the window's; nothing else on any screen is. The
+        event's size is the new one; `self.size` still holds the old."""
+        if self.session.screen in DERIVED:
+            self._render_view(event.size.width)
 
     def _focus_screen(self) -> None:
         if self.session.screen == "tree":
             self.query_one("#tree", Tree).focus()
+        elif self.session.screen in DERIVED:
+            self.query_one("#derived").focus()
         else:
             self.query_one("#body").focus()
 
@@ -975,11 +1046,35 @@ class WatchApp(App[None]):
         self.query_one("#transcript", Static).update(transcript_text(self.session))
         chat.scroll_end(animate=False)
         self.query_one("#status", Static).update(painted(status(self.session)))
-        tree_shown = self.session.screen == "tree"
-        self.query_one("#body").set_class(tree_shown, "-hidden")
-        self.query_one("#treeview").set_class(tree_shown, "-shown")
-        if tree_shown:
+        screen = self.session.screen
+        self.query_one("#body").set_class(screen != "report", "-hidden")
+        self.query_one("#treeview").set_class(screen == "tree", "-shown")
+        self.query_one("#derived").set_class(screen in DERIVED, "-shown")
+        if screen == "tree":
             self._render_tree()
+        elif screen in DERIVED:
+            self._render_view()
+
+    # -- the derived views --
+    #
+    # `views.py` lines from `Session.report` and `Session.inputs`, styled by
+    # part kind like the tree's labels. The width is the only thing the window
+    # adds, and it decides how many cells the bar gets, never a number on it.
+
+    def _render_view(self, width: int | None = None) -> None:
+        width = (self.size.width if width is None else width) - 2  # the container's padding
+        session = self.session
+        screen = session.screen
+        if screen == "distance":
+            lines = distance(session.report, session.inputs, width)
+            self.query_one("#view", Static).update(_lines_text(lines))
+            return
+        judged = None if session.run is None else session.run.inputs
+        if screen == "state":
+            header, rows = state(session.report, judged, session.inputs)
+        else:
+            header, rows = contradictions(session.report, judged or session.inputs)
+        self.query_one("#view", Static).update(laid_out(header, rows, width))
 
     # -- the tree screen --
     #
@@ -1062,3 +1157,35 @@ def _grow(
             claim = child.add(label_text(mark.parts()), expand=True)
             for detail in mark.failed:
                 claim.add_leaf(label_text(((f"- {detail}", "detail"),)))
+
+
+def _lines_text(lines: Iterable[Line]) -> Text:
+    return Text("\n").join(label_text(line) for line in lines)
+
+
+def laid_out(header: Iterable[Line], rows: Iterable[Row], width: int) -> RenderableType:
+    """A two-sided view for the screen: the header, then every row with its
+    left side beside its right in two equal columns when the window is
+    `views.COLUMNS_MIN` wide or wider, and left above right (the right
+    indented, as `views.rows_text` stacks them) when it is not. The words are
+    the view's; only their placement is decided here."""
+    parts: list[RenderableType] = [_lines_text(header)]
+    rows = list(rows)
+    if not rows:
+        return Group(*parts)
+    if width >= COLUMNS_MIN:
+        table = Table.grid(expand=True, padding=(0, 2, 0, 0))
+        table.add_column(ratio=1)
+        table.add_column(ratio=1)
+        for left, right in rows:
+            table.add_row(Text(""), Text(""))
+            table.add_row(_lines_text(left), _lines_text(right))
+        parts.append(table)
+        return Group(*parts)
+    for left, right in rows:
+        parts.append(Text(""))
+        parts.append(_lines_text(left))
+        parts.append(
+            Text("\n").join(Text("    ").append_text(label_text(line)) for line in right)
+        )
+    return Group(*parts)

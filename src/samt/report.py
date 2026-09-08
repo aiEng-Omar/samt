@@ -338,8 +338,7 @@ def contradiction_lines(results: list[ClaimResult]) -> list[str]:
 
 def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
     """One phase: its label, every criterion with its tag, every claim under it."""
-    label = "complete" if phase.complete else "current" if current else "later"
-    lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{label}]"]
+    lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{phase_label(phase, current)}]"]
     for criterion in phase.criteria:
         lines.append(f"  {phase.number}.{criterion.number} {tag(criterion)} {criterion.text}")
         for result in criterion.results:
@@ -387,11 +386,18 @@ def tag(criterion: CriterionReport) -> str:
 _PHASE_PREFIX = re.compile(r"^phase\s+(\d+)\s*[-:.–—]*\s*", re.IGNORECASE)
 
 
+def phase_label(phase: PhaseReport, current: bool) -> str:
+    """The one word after a phase's heading: `complete` from the report's own
+    flag, `current` for the phase `Report.current_phase` names, `later` for
+    the rest. Named so `samt watch`'s views print the word, not a copy of it."""
+    return "complete" if phase.complete else "current" if current else "later"
+
+
 def phase_title(phase: PhaseReport) -> str:
-    return _trim_title(phase.number, phase.title)
+    return trim_title(phase.number, phase.title)
 
 
-def _trim_title(number: int, title: str) -> str:
+def trim_title(number: int, title: str) -> str:
     match = _PHASE_PREFIX.match(title)
     if match and int(match.group(1)) == number and match.end() < len(title):
         return title[match.end() :]
@@ -410,7 +416,7 @@ def goal_lines(phases: list[Phase]) -> list[str]:
     for p, phase in enumerate(phases, start=1):
         if p > 1:
             lines.append("")
-        lines.append(f"Phase {p} -- {_trim_title(p, phase.title)}")
+        lines.append(f"Phase {p} -- {trim_title(p, phase.title)}")
         lines.extend(f"  {p}.{c} {text}" for c, text in enumerate(phase.criteria, start=1))
     return lines
 

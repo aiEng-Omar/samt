@@ -113,6 +113,18 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
+COMMANDS_ALONE = (
+    "# goal\n\n"
+    "## Phase 1 — Tests\n"
+    "- `uv run pytest tests/` passes offline\n\n"
+    "## Phase 2 — Package\n"
+    "- `uv run pytest tests/test_build.py` passes\n"
+)
+"""A goal written entirely as command results. This repo's own goal was that
+until each phase gained a file-and-symbol criterion, so the tests for the
+`--run-tests` advice carry their own project rather than borrowing this one."""
+
+
 def by_name(checks, name):
     return [check for check in checks if check.name == name]
 
@@ -411,12 +423,22 @@ def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
     goal = one(doctor.inputs(REPO), "goal")
-    assert goal.detail == "FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO"
+    assert goal.detail == "FINAL_RESULT.md: 11 phases, 22 criteria; 11 need --run-tests, 0 TODO"
 
 
-def test_a_goal_of_commands_alone_is_a_warn_whose_hint_names_the_flag():
-    # The counts stay on the check line; the advice is a hint beneath it.
+def test_a_mixed_goal_is_ok_with_no_hint():
+    # This repo's own goal: one command criterion and one file criterion per
+    # phase, so a plain `samt .` has something to ask about and there is
+    # nothing to advise.
     goal = one(doctor.inputs(REPO), "goal")
+    assert goal.status is Status.OK
+    assert goal.hint is None
+
+
+def test_a_goal_of_commands_alone_is_a_warn_whose_hint_names_the_flag(project: Path):
+    # The counts stay on the check line; the advice is a hint beneath it.
+    write(project, "FINAL_RESULT.md", COMMANDS_ALONE)
+    goal = one(doctor.inputs(project), "goal")
     assert goal.status is Status.WARN
     assert goal.hint == "every criterion names a command result: plain `samt .` calls no model; pass --run-tests"
     assert "pass --run-tests" not in goal.detail
@@ -574,8 +596,9 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     assert order[6] == "files"
 
 
-def test_advice_is_a_wrapped_continuation_under_its_check():
-    text = doctor.render_text(doctor.inputs(REPO))
+def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
+    write(project, "FINAL_RESULT.md", COMMANDS_ALONE)
+    text = doctor.render_text(doctor.inputs(project))
     lines = text.splitlines()
     goal = next(i for i, line in enumerate(lines) if line.startswith(row("warn", "goal")))
     assert lines[goal + 1].startswith(CONTINUATION + "every criterion names a command result")

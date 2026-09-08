@@ -791,7 +791,13 @@ def watch(
 
     Keys: r full run, c re-check now, t the file tree (the report's verdicts
     beside the files their evidence names; a file no claim named reads
-    [unexamined], never approved), / ask (a model answers from the last
+    [unexamined], never approved), d the distance (each phase's criteria
+    counted by the report's tag -- met, not met, unexamined -- and a
+    three-segment bar for the current phase, no percentage), s the state
+    (PROJECT_STATE.md's Done lines beside the claims the verifier's join ties
+    to each; a line naming no file is said to be beyond the join's reach),
+    ! the contradictions (each CONTRADICTED as the Done line on one side, the
+    failed checks on the other, the shared path as the gap), / ask (a model answers from the last
     report over read-only tools; at least one model call, the field states
     the cap), q quit. The only thing written is one .samt/history/ entry per
     full run; a re-check and a question write nothing.
