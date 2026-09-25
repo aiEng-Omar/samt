@@ -1125,6 +1125,42 @@ cannot be contradicted by a failing command.
   from disk and their two lines dropped from `.gitignore`; the "delete the
   Node scaffolding" bullet dropped from the ideas list; the derived block
   below re-synced (`samt sync --write`) so `./` lists 10 files.
+- Step 0.5 B -- the trust file, `samt setup`, `samt pause`, `samt resume`
+  (2026-09-25). `src/samt/trust.py` (new) -- `Consent` (mode, run_tests,
+  hooks, daily_limit_usd > 0, paused, set_at; frozen, extra forbidden;
+  Automatic refuses to construct without a limit), `Trust` (the file:
+  trust_version, paused_all, projects keyed by `key(root)` =
+  normcase(realpath)), `DEFAULT` (Manual, nothing allowed), `config_dir`
+  (the test seam) over `platform_dir` (LOCALAPPDATA / Application Support /
+  XDG), `path`, `read` (a broken file is an empty Trust plus a note), `load`
+  (pause_all folded in), `save` (temp then os.replace, refuses to overwrite
+  a file it cannot read), `pause`/`resume` (a project or everything),
+  `TrustError`. `src/samt/setup.py` (new) -- `interactive` (a tty on stdin
+  and stdout), `Answers`, `resolve` (flags first; at a terminal the rest
+  asked with the current answers as defaults, hooks skipped in Manual and
+  the limit outside Automatic; without one every missing flag named at once),
+  `apply` (hooks planned through `hooks.plan_install`/`plan_uninstall` before
+  the trust file is written, a refusal stops everything), `render`
+  (`--show`), `SetupError`. `src/samt/cli.py` -- `setup_app` (`--mode`,
+  `--run-tests/--no-run-tests`, `--hooks/--no-hooks`, `--limit`, `--show`),
+  `pause_app` and `resume_app` (`--all`), `_pause_or_resume`, the three
+  words dispatched in `main`, the docstring paragraph. `tests/conftest.py`
+  (new, the first top-level one) -- `trust.config_dir` redirected to a
+  temporary directory for every test. `tests/test_trust.py` (new) -- the
+  file's location and platform rule, no Samt variable moves it, a trust file
+  inside the project is ignored, the default, the shape (Automatic without a
+  limit, a zero limit, a fourth mode, a `confidence` field all refused),
+  keys and a moved folder, round trip, atomic write, a broken file read as
+  Manual with a note and never overwritten, pause and resume for one project
+  and for all, the import boundary. `tests/test_setup.py` (new) -- nothing
+  asked without a terminal and every missing flag named, every flag
+  recorded, Automatic needs a limit, hooks with Manual refused, `--show`,
+  the wizard's four questions and its skips, Enter keeps the current
+  answers, flags plus questions, wrong answers asked again and end of input
+  refusing, `resolve` pure, hooks installed and removed through hooks.py
+  with a foreign pre-commit refusing the whole setup, nothing written inside
+  the project, pause and resume, dispatch, the option sets, help, the import
+  boundary. `README.md` -- a "Setup and modes" section.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

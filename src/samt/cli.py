@@ -30,6 +30,16 @@ memory and warns on stderr when the file's copy is behind. (A `--report` flag
 once derived a second block, a phase pointer; it was retired with the consent
 boundary, and `--write` removes a block it left behind.)
 
+`samt setup [ROOT] [--mode M] [--run-tests|--no-run-tests] [--hooks|--no-hooks]
+[--limit USD] [--show]` records, once per project and outside it, how much
+Samt may do on its own: the mode (manual, balanced, automatic), a standing
+yes to `--run-tests`, whether the hooks are installed, and the daily spend
+limit Automatic needs (see `setup.py`, `trust.py` and CLAUDE.md, "The consent
+boundary"). At a terminal it asks; without one every answer is a flag and
+nothing is ever asked. `samt pause [ROOT|--all]` stops everything automatic
+until `samt resume`; both are flags in the same file, read before every
+automatic action. A folder never set up is manual.
+
 `samt history [ROOT] [--criterion P.C] [--json]` shows what earlier runs
 found: one line per run, when each CONTRADICTED first appeared, and one
 criterion's timeline (see `history.py`). Dispatched by name like `mcp`. The
@@ -112,6 +122,15 @@ from samt.hooks import status as hooks_status
 from samt.init import InitError
 from samt.init import plan as plan_init
 from samt.init import write as write_init
+from samt import setup as setup_module
+from samt.setup import Answers, SetupError
+from samt.setup import apply as apply_setup
+from samt.setup import render as render_setup
+from samt.setup import resolve as resolve_setup
+from samt.trust import MODES, TrustError
+from samt.trust import load as load_trust
+from samt.trust import pause as pause_trust
+from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Report
 from samt.proposer import (
@@ -725,6 +744,141 @@ def init(
     raise typer.Exit(code=EXIT_OK)
 
 
+# --- samt setup / pause / resume ---------------------------------------------------
+
+setup_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+@setup_app.command()
+def setup(
+    root: RootArgument = Path("."),
+    mode: Annotated[
+        str | None,
+        typer.Option(
+            "--mode",
+            metavar="manual|balanced|automatic",
+            help=(
+                "manual: every check is typed. balanced: free checks run on their "
+                "own; anything that runs code or costs money is typed. automatic: "
+                "everything runs on its own, within --limit."
+            ),
+        ),
+    ] = None,
+    run_tests: Annotated[
+        bool | None,
+        typer.Option(
+            "--run-tests/--no-run-tests",
+            help="Run the project's tests when Samt checks -- a standing yes to --run-tests.",
+        ),
+    ] = None,
+    hooks_answer: Annotated[
+        bool | None,
+        typer.Option(
+            "--hooks/--no-hooks",
+            help="Install (or remove) the git pre-commit and Claude Code Stop hooks. Not in manual mode.",
+        ),
+    ] = None,
+    limit: Annotated[
+        float | None,
+        typer.Option(
+            "--limit",
+            metavar="USD",
+            help="Daily spend limit for automatic work, in USD. Required for --mode automatic.",
+        ),
+    ] = None,
+    show: Annotated[
+        bool, typer.Option("--show", help="Print the answers as they stand and exit; asks nothing.")
+    ] = False,
+) -> None:
+    """Choose, once per project, how much Samt does on its own.
+
+    Asks four questions at a terminal -- the mode, whether to run the
+    project's tests, whether to install the hooks, and a daily spend limit
+    (required for automatic) -- and records the answers outside the project,
+    in your config directory, keyed by this folder's path. Re-run it to change
+    them. Without a terminal every answer must be a flag; nothing is asked and
+    nothing hangs. A folder never set up is manual.
+
+    Exit codes: 0 recorded (or shown). 2 refused -- a missing answer with no
+    terminal, --hooks with manual, automatic without --limit, a hooks plan that
+    refused, a trust file that could not be written -- and then nothing changed.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    if not Path(root).is_dir():
+        print(f"samt: {root} is not a directory", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if mode is not None and mode not in MODES:
+        print(f"samt: --mode must be one of {', '.join(MODES)}; got {mode!r}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    current, note = load_trust(root)
+    if show:
+        print(render_setup(root, current, note), end="")
+        raise typer.Exit(code=EXIT_OK)
+    if note is not None:
+        print(f"samt: warning: {note}", file=sys.stderr)
+    given = Answers(mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit)  # type: ignore[arg-type]
+    try:
+        consent = resolve_setup(current, given, tty=setup_module.interactive())
+        lines = apply_setup(root, consent)
+    except SetupError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except Exception:
+        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        traceback.print_exc()
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    for line in lines:
+        print(f"samt: {line}", file=sys.stderr)
+    recorded, _ = load_trust(root)
+    print(render_setup(root, recorded, None), end="")
+    raise typer.Exit(code=EXIT_OK)
+
+
+pause_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+resume_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+EveryProjectOption = Annotated[bool, typer.Option("--all", help="Every project at once, not just ROOT.")]
+
+
+@pause_app.command()
+def pause(root: RootArgument = Path("."), everything: EveryProjectOption = False) -> None:
+    """Stop everything automatic -- watch on save, hooks, automatic runs -- until `samt resume`.
+
+    Works from anywhere: it is a flag in the trust file, read before every
+    automatic action, so a running `samt watch` obeys on its next event. Typed
+    checks still work. A folder never set up is recorded as manual, paused.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    _pause_or_resume(root, everything, paused=True)
+
+
+@resume_app.command()
+def resume(root: RootArgument = Path("."), everything: EveryProjectOption = False) -> None:
+    """Undo `samt pause` for ROOT, or with --all for every project."""
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    _pause_or_resume(root, everything, paused=False)
+
+
+def _pause_or_resume(root: Path, everything: bool, *, paused: bool) -> None:
+    if not everything and not Path(root).is_dir():
+        print(f"samt: {root} is not a directory", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    try:
+        (pause_trust if paused else resume_trust)(None if everything else root, everything=everything)
+    except TrustError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    what = "every project" if everything else str(Path(root).resolve())
+    if paused:
+        print(f"samt: paused {what}: nothing automatic until `samt resume`", file=sys.stderr)
+    else:
+        print(f"samt: resumed {what}", file=sys.stderr)
+    raise typer.Exit(code=EXIT_OK)
+
+
 # --- samt watch ---------------------------------------------------------------
 
 watch_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -1009,5 +1163,11 @@ def main() -> None:
         history_app(sys.argv[2:], prog_name="samt history")
     elif sys.argv[1:2] == ["doctor"]:
         doctor_app(sys.argv[2:], prog_name="samt doctor")
+    elif sys.argv[1:2] == ["setup"]:
+        setup_app(sys.argv[2:], prog_name="samt setup")
+    elif sys.argv[1:2] == ["pause"]:
+        pause_app(sys.argv[2:], prog_name="samt pause")
+    elif sys.argv[1:2] == ["resume"]:
+        resume_app(sys.argv[2:], prog_name="samt resume")
     else:
         app()

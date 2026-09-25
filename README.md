@@ -263,6 +263,34 @@ on — relaunch to change it. The API key stays in the server process; it appear
 in no tool result. A project directory literally named `mcp` is reached as
 `samt ./mcp`.
 
+## Setup and modes
+
+How much Samt does on its own is one decision per project, made once:
+
+```sh
+samt setup            # asks four questions at a terminal; re-run to change the answers
+samt setup --show     # the answers as they stand; asks nothing
+samt pause            # nothing automatic until `samt resume` (--all: every project)
+samt resume
+```
+
+Three modes. **Manual**: only the always-on protections; every check is typed.
+**Balanced**: free checks run on their own (watch on save, the hooks); anything
+that runs code or costs money is typed. **Automatic**: everything runs on its
+own, within a daily spend limit you set. Setup also asks whether to run the
+project's tests (a standing yes to `--run-tests`; the typed flag still works as
+it always did) and, outside Manual, whether to install the hooks below.
+
+The answers live outside the project, in your config directory
+(`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
+Support/samt/trust.json` on macOS, `~/.config/samt/trust.json` elsewhere), keyed
+by the folder's path. A cloned repository can never enable anything for itself,
+and a folder Samt has not been told about — new, moved or renamed — is Manual
+until you run setup there. Without a terminal (CI, a pipe) nothing is asked:
+every answer is a flag (`--mode`, `--run-tests/--no-run-tests`,
+`--hooks/--no-hooks`, `--limit USD`) or the command refuses, naming them.
+Automatic cannot be saved without `--limit`.
+
 ## Hooks
 
 Have Samt asked automatically instead of remembering to ask:
