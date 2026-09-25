@@ -1,6 +1,6 @@
 """The derived views inside `samt watch`: the report, re-arranged, never
-re-judged. `distance` is the one behind `d`: how far the goal is. `state` is
-the one behind `s`: PROJECT_STATE.md's Done lines beside what the report
+re-judged. `distance` is the one behind `shift+d`: how far the goal is. `state` is
+the one behind `shift+s`: PROJECT_STATE.md's Done lines beside what the report
 found for each. `contradictions` is the one behind `!`: each CONTRADICTED as
 the Done line on one side, the disk on the other, and the gap between them.
 
@@ -43,6 +43,19 @@ For the state and contradiction views, one more source and one rule about it:
   no path-shaped token in it — the verifier can never contradict it, whatever
   the disk says. That is the count-drift limit the ideas list records, put
   where the person writing the line will see it. Neither is a verdict.
+- **After a run the lines are sorted by the worst word beside each, worst
+  first.** `state` lays them out in sections (`SECTIONS`): CONTRADICTED,
+  UNVERIFIED, VERIFIED, UNEXAMINED, NAMES NO FILE — five and never four, since
+  a line whose worst claim is UNVERIFIED belongs to neither of its neighbours
+  (rule 3). A line's section is `section_of`: its worst mark's verdict, else
+  its tag. Each section has a heading with its count, its rows sorted by the
+  first path the line names, and a fold after `SECTION_SHOW` rows; each row
+  (`Entry`) is a fixed-width status cell — the worst verdict and how many
+  claims carry it, `unexamined`, or `no file` — a fold glyph, and the line as
+  written; opened, it lists the paths it names and one short line per claim.
+  The summary line at the top (`summary_line`) carries every section's count,
+  zero or not, and the one clause the view has to say. Before a run the lines
+  are laid out as rows with no claim beside them and nothing is sorted.
 - **The gap is the path both sides name.** A contradiction is one Done line,
   one claim, and the token the join matched between them; the view styles
   that token on both sides and invents nothing about why.
@@ -63,9 +76,11 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from samt.models import (
+    Claim,
     ClaimResult,
     ContainsEvidence,
     Evidence,
+    FileExistsEvidence,
     Inputs,
     PhaseReport,
     Report,
@@ -73,7 +88,10 @@ from samt.models import (
     Verdict,
 )
 from samt.report import (
+    CLAIM_INDENT,
     COMMAND_NOT_CLAIMED,
+    CRITERION_INDENT,
+    DETAIL_INDENT,
     DROPPED,
     MET,
     NOT_MET,
@@ -81,6 +99,7 @@ from samt.report import (
     NOT_RUN,
     PLACEHOLDER_TAG,
     phase_label,
+    phase_lines,
     phase_title,
     tag,
     trim_title,
@@ -104,9 +123,6 @@ NAMES_NO_FILE = "[names no file]"
 cannot reach it, so it can never be contradicted, whatever the disk says. A
 fact about the join, not a verdict, and not approval."""
 
-COLUMNS_MIN = 90
-"""The window width from which a row's two sides sit side by side."""
-
 UNEXAMINED_TAGS: tuple[str, ...] = (
     NOT_RUN,
     NOT_PROPOSED,
@@ -126,7 +142,16 @@ MIN_CELLS = 10
 CELL = {"met": "#", "not_met": "x", "unexamined": "?"}
 """One character per segment, distinct under NO_COLOR."""
 
-NO_RUN = "no full run yet -- r runs one (one model call)"
+BLOCK_CELL = {"met": "█", "not_met": "▒", "unexamined": "░"}
+"""The same three segments in block characters, for the bar above the report
+(`overview`): full, medium and light shade, still distinct under NO_COLOR."""
+
+STRIP_GLYPH = {"complete": "✓", "current": "▸", "later": "·"}
+"""One glyph per phase label in the strip above the report, keyed by
+`report.phase_label`'s word: the report's label picks the glyph, nothing else
+does."""
+
+NO_RUN = "no full run yet -- shift+r runs one (1 model call)"
 NO_PROJECT = "the project has not been read yet"
 
 
@@ -182,6 +207,25 @@ class Counts:
             tags=by_tag,
         )
 
+    def __add__(self, other: "Counts") -> "Counts":
+        """Two phases' counts as one: each bucket summed, the tags merged in
+        `UNEXAMINED_TAGS` order. Still counts of the report's words."""
+        merged = Counter(dict(self.tags)) + Counter(dict(other.tags))
+        return Counts(
+            met=self.met + other.met,
+            not_met=self.not_met + other.not_met,
+            unexamined=self.unexamined + other.unexamined,
+            tags=tuple((word, merged[word]) for word in UNEXAMINED_TAGS if merged[word]),
+        )
+
+
+def overall(report: Report) -> Counts:
+    """Every criterion of the goal by its tag: the phases' counts summed."""
+    total = Counts()
+    for phase in report.phases:
+        total = total + Counts.of(phase)
+    return total
+
 
 def segments(counts: Counts, cells: int) -> tuple[int, int, int]:
     """How many cells each of the three segments gets out of `cells`.
@@ -205,12 +249,13 @@ def segments(counts: Counts, cells: int) -> tuple[int, int, int]:
     return total  # type: ignore[return-value]
 
 
-def bar(counts: Counts, cells: int) -> Line:
-    """`[####xx?]`, one run per segment, in the segment's kind."""
+def bar(counts: Counts, cells: int, glyphs: dict[str, str] = CELL) -> Line:
+    """`[####xx?]`, one run per segment, in the segment's kind; `glyphs` says
+    which character draws each segment (`CELL` or `BLOCK_CELL`)."""
     runs: list[Part] = [("[", "sep")]
     for kind, width in zip(("met", "not_met", "unexamined"), segments(counts, cells)):
         if width:
-            runs.append((CELL[kind] * width, kind))
+            runs.append((glyphs[kind] * width, kind))
     runs.append(("]", "sep"))
     return tuple(runs)
 
@@ -242,29 +287,53 @@ def distance(report: Report | None, inputs: Inputs | None, width: int) -> list[L
             ),
         ),
     ]
-    if report.current_phase is not None:
-        legend = "the bar is the current phase, no percentage: " + "  ".join(
-            f"{CELL[kind]} {word}"
-            for kind, word in (("met", "met"), ("not_met", "not met"), ("unexamined", "unexamined"))
+    reached = report.current_phase is None
+    if reached:
+        count = len(report.phases)
+        noun = "phase" if count == 1 else "phases"
+        lines.append(((f"goal reached: all {count} {noun} complete", "complete"),))
+    # The whole goal first — the same bar and counts the overview strip shows,
+    # so this screen is never poorer than the summary above it.
+    total = overall(report)
+    words = total.parts()
+    goal_cells = cells_for(width - len("".join(run for run, _ in words)) - 2)
+    if goal_cells:
+        lines.append((*bar(total, goal_cells, BLOCK_CELL), ("  ", "sep"), *words))
+    else:
+        lines.append(words)
+    if not reached:
+        legend = (
+            "the bar above is the whole goal, the one under the current phase is that "
+            "phase; no percentage: "
+            + "  ".join(
+                f"{BLOCK_CELL[kind]} {word}"
+                for kind, word in (
+                    ("met", "met"),
+                    ("not_met", "not met"),
+                    ("unexamined", "unexamined"),
+                )
+            )
         )
         if not cells:
-            legend = "the window is too narrow for the bar; the counts are the same numbers"
+            legend = "the window is too narrow for a bar; the counts are the same numbers"
         lines.append(((legend, "note"),))
     for phase in report.phases:
         current = phase.number == report.current_phase
         label = phase_label(phase, current)
         counts = Counts.of(phase)
         lines.append(())
-        lines.append(
-            (
-                (f"Phase {phase.number} -- {phase_title(phase)}", "phase"),
-                ("  ", "sep"),
-                (f"[{label}]", label),
-            )
-        )
+        heading: list[Part] = [(f"Phase {phase.number} -- {phase_title(phase)}", "phase")]
+        if not reached:
+            # Said once above when the goal is reached, not once per phase.
+            heading += [("  ", "sep"), (f"[{label}]", label)]
+        lines.append(tuple(heading))
+        # A complete phase is its heading and nothing else; the current
+        # phase and any phase with a not-met or unexamined count open.
+        if not (current or counts.not_met or counts.unexamined):
+            continue
         lines.append((("  ", "sep"), *counts.parts()))
         if current and cells:
-            lines.append((("  ", "sep"), *bar(counts, cells)))
+            lines.append((("  ", "sep"), *bar(counts, cells, BLOCK_CELL)))
         if counts.tags:
             lines.append((("  ", "sep"), *counts.tag_parts()))
     return lines
@@ -281,6 +350,173 @@ def _goal_only(inputs: Inputs | None) -> list[Line]:
         lines.append(((f"Phase {number} -- {trim_title(number, phase.title)}", "phase"),))
         lines.append(((f"  {count} {noun} -- not checked yet", "note"),))
     return lines
+
+
+# --- the overview above the report: the phase strip and the distribution bar --------
+
+
+def strip(report: Report) -> Line:
+    """Every phase as one glyph and its number: `✓ 1  ✓ 2  ▸ 3  · 4`. The glyph
+    is `STRIP_GLYPH` of the report's own label for the phase (`phase_label`:
+    complete, current, later), and the run's kind is that label."""
+    runs: list[Part] = []
+    for phase in report.phases:
+        label = phase_label(phase, phase.number == report.current_phase)
+        if runs:
+            runs.append(("  ", "sep"))
+        runs.append((f"{STRIP_GLYPH[label]} {phase.number}", label))
+    return tuple(runs)
+
+
+NOT_CHECKED = "not checked"
+"""What the overview says of every phase before a run: nothing has been
+judged, so no glyph and no label."""
+
+
+def overview(
+    report: Report | None, inputs: Inputs | None, width: int, compact: bool = False
+) -> list[Line]:
+    """What sits above the banner on the report screen.
+
+    Before a run: one line per phase, its number and trimmed title, and
+    `NOT_CHECKED` — no glyph, no bar. After a run: one line per phase led by
+    `STRIP_GLYPH` of the report's label for it, then one line holding the
+    three-segment bar over every criterion of the goal (`overall`) with the
+    three counts beside it in words — no percentage. `compact` folds the
+    per-phase lines into `strip` (one line) for a short window. The counts
+    are reserved before the bar is measured, so a narrow window loses cells
+    and never a number; under `MIN_CELLS` there is no bar at all.
+    """
+    if report is None:
+        if inputs is None:
+            return []
+        if compact:
+            numbers = "  ".join(str(n) for n in range(1, len(inputs.phases) + 1))
+            return [((numbers, "phase"), ("   ", "sep"), (NOT_CHECKED, "note"))]
+        return [
+            (
+                (f"  {number}  {trim_title(number, phase.title)}", "phase"),
+                ("   ", "sep"),
+                (NOT_CHECKED, "note"),
+            )
+            for number, phase in enumerate(inputs.phases, start=1)
+        ]
+    lines: list[Line] = []
+    if compact:
+        lines.append(strip(report))
+    else:
+        for phase in report.phases:
+            label = phase_label(phase, phase.number == report.current_phase)
+            lines.append(
+                ((f"{STRIP_GLYPH[label]} {phase.number}  {phase_title(phase)}", label),)
+            )
+    counts = overall(report)
+    words = counts.parts()
+    cells = cells_for(width - len("".join(run for run, _ in words)) - 2)
+    if cells:
+        lines.append((*bar(counts, cells, BLOCK_CELL), ("  ", "sep"), *words))
+    else:
+        lines.append(words)
+    return lines
+
+
+# --- the outline behind the report body: the same lines, nested, folded ------------
+
+
+@dataclass(frozen=True)
+class Node:
+    """One line of the report body with the lines nested under it. The line is
+    `report.py`'s, byte for byte; `open` is only how the screen starts."""
+
+    line: str
+    children: tuple["Node", ...] = ()
+    open: bool = True
+    key: tuple = ()
+    """Where the node sits — `("phase", 2)`, `("criterion", 2, 1)`,
+    `("claim", 2, 1, 0)`, `("detail", 2, 1, 0, 0)` — so a refresh can find
+    what the reader opened or closed by hand."""
+
+
+def outline(report: Report | None, inputs: Inputs | None) -> list[Node]:
+    """The report body as phases with their criteria, claims and details
+    nested by `report.py`'s own indentation grammar (`CRITERION_INDENT`,
+    `CLAIM_INDENT`, `DETAIL_INDENT`). After a run the current phase is open
+    and every other phase starts folded to its heading; before a run, the
+    goal as written, every phase open. `flat` gives the lines back in order,
+    exactly as `phase_lines` / `goal_lines` printed them."""
+    if report is not None:
+        return [
+            _nest(
+                phase_lines(phase, phase.number == report.current_phase),
+                phase.number,
+                phase.number == report.current_phase,
+            )
+            for phase in report.phases
+        ]
+    if inputs is None:
+        return []
+    nodes: list[Node] = []
+    for number, phase in enumerate(inputs.phases, start=1):
+        criteria = tuple(
+            Node(f"  {number}.{c} {text}", key=("criterion", number, c))
+            for c, text in enumerate(phase.criteria, start=1)
+        )
+        nodes.append(
+            Node(f"Phase {number} -- {trim_title(number, phase.title)}", criteria, True, ("phase", number))
+        )
+    return nodes
+
+
+def _nest(lines: list[str], number: int, open: bool) -> Node:
+    criteria: list[tuple[str, list[tuple[str, list[str]]]]] = []
+    for line in lines[1:]:
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == CRITERION_INDENT:
+            criteria.append((line, []))
+        elif indent == CLAIM_INDENT:
+            criteria[-1][1].append((line, []))
+        elif indent == DETAIL_INDENT:
+            criteria[-1][1][-1][1].append(line)
+        else:
+            raise ValueError(f"not a line of phase_lines: {line!r}")
+    children = tuple(
+        Node(
+            criterion,
+            tuple(
+                Node(
+                    claim,
+                    tuple(
+                        Node(detail, key=("detail", number, c, k, i))
+                        for i, detail in enumerate(details)
+                    ),
+                    True,
+                    ("claim", number, c, k),
+                )
+                for k, (claim, details) in enumerate(claims)
+            ),
+            True,
+            ("criterion", number, c),
+        )
+        for c, (criterion, claims) in enumerate(criteria, start=1)
+    )
+    return Node(lines[0], children, open, ("phase", number))
+
+
+def flat(nodes: Iterable[Node]) -> list[str]:
+    """Every line of an outline in order, a blank line between phases: what
+    `watch.body` prints. The fold hides lines; it never rewrites one."""
+    out: list[str] = []
+
+    def walk(node: Node) -> None:
+        out.append(node.line)
+        for child in node.children:
+            walk(child)
+
+    for index, node in enumerate(nodes):
+        if index:
+            out.append("")
+        walk(node)
+    return out
 
 
 # --- a text rendering ---------------------------------------------------------------
@@ -332,10 +568,11 @@ class DoneLine:
                 ((UNEXAMINED, "unexamined"),),
                 (("no claim's evidence names its files (not approval)", "note"),),
             )
+        # The tally, then one short line per claim — verdict, criterion,
+        # subject. The claim's sentence and the failed checks' details are
+        # the tree's and the `!` screen's; a row is a glance, not a reading.
         lines: list[Line] = [Tally.of(self.marks).parts("claims")]
-        for mark in self.marks:
-            lines.append(mark.parts())
-            lines.extend((("  - ", "sep"), (detail, "detail")) for detail in mark.failed)
+        lines.extend(mark.short_parts() for mark in self.marks)
         return tuple(lines)
 
     def row(self) -> Row:
@@ -358,7 +595,23 @@ def _mark(result: ClaimResult) -> Mark:
         criterion=(result.claim.phase, result.claim.criterion),
         statement=result.claim.statement,
         failed=tuple(check.detail for check in result.checks if not check.ok),
+        subject=subject_of(result.claim),
     )
+
+
+def subject_of(claim: Claim) -> str:
+    """The one thing a claim's evidence points at: a `contains` text when it
+    has one (the symbol), else a `file_exists` path, else the command."""
+    for evidence in claim.evidence:
+        if isinstance(evidence, ContainsEvidence):
+            return evidence.text
+    for evidence in claim.evidence:
+        if isinstance(evidence, FileExistsEvidence):
+            return evidence.path
+    for evidence in claim.evidence:
+        if isinstance(evidence, TestPassesEvidence):
+            return " ".join(evidence.argv)
+    return ""
 
 
 def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
@@ -398,13 +651,254 @@ def _rank(verdict: Verdict) -> int:
     return (Verdict.CONTRADICTED, Verdict.UNVERIFIED, Verdict.VERIFIED).index(verdict)
 
 
+@dataclass(frozen=True)
+class Fold:
+    """A run of Done lines folded behind one line: `▸ 14 more unexamined
+    lines`. `tag` is the word the run shares — a section's title after a run,
+    a tag's word before one. The lines are kept whole; the screen unfolds
+    them."""
+
+    tag: str
+    lines: tuple[DoneLine, ...]
+
+    def label(self, open: bool = False) -> str:
+        """`▸ 14 more VERIFIED lines` closed, `▾ 14 VERIFIED lines` open: the
+        glyph is the state, so the two never look alike."""
+        count = len(self.lines)
+        noun = "line" if count == 1 else "lines"
+        if open:
+            return f"{FOLD_GLYPH[True]} {count} {self.tag} {noun}"
+        return f"{FOLD_GLYPH[False]} {count} more {self.tag} {noun}"
+
+    def row(self, open: bool = False) -> Row:
+        return ((((self.label(open), "note"),),), ())
+
+
+FOLD_FROM = 3
+"""Before a run: a run of this many consecutive same-tag lines keeps its first
+and folds the rest; shorter runs stay as they are (a fold hiding one line saves
+nothing)."""
+
+FOLD_GLYPH = {False: "▸", True: "▾"}
+"""What a fold's line, and a row that opens, starts with: closed and open."""
+
+
+def fold_rows(lines: list[DoneLine]) -> list[DoneLine | Fold]:
+    """The Done lines with every long run of the same tag folded after its
+    first line. A line with claims beside it is never folded: it carries a
+    verdict, and a verdict is never behind a fold."""
+    out: list[DoneLine | Fold] = []
+    i = 0
+    while i < len(lines):
+        tag = lines[i].tag
+        if tag is None:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lines) and lines[j].tag == tag:
+            j += 1
+        run = lines[i:j]
+        if len(run) >= FOLD_FROM:
+            out.append(run[0])
+            out.append(Fold(tag.strip("[]"), tuple(run[1:])))
+        else:
+            out.extend(run)
+        i = j
+    return out
+
+
+# --- after a run: the Done lines in sections, worst first ----------------------------
+#
+# Every Done line falls into one section by the worst word the join placed
+# beside it — a verdict of the report's when a claim is tied to it, else the
+# tag that says why none is. Five sections and never four: a line whose worst
+# claim is UNVERIFIED is neither verified nor unexamined, and folding it into
+# either would be a fourth verdict or a hidden one (rule 3). Empty sections
+# are left out of the body; the summary line at the top carries every count.
+
+SECTIONS: tuple[str, ...] = (
+    Verdict.CONTRADICTED.value,
+    Verdict.UNVERIFIED.value,
+    Verdict.VERIFIED.value,
+    "UNEXAMINED",
+    "NAMES NO FILE",
+)
+"""The sections of the state view after a run, worst first."""
+
+_SECTION_KIND = {
+    Verdict.CONTRADICTED.value: Verdict.CONTRADICTED.value,
+    Verdict.UNVERIFIED.value: Verdict.UNVERIFIED.value,
+    Verdict.VERIFIED.value: Verdict.VERIFIED.value,
+    "UNEXAMINED": "unexamined",
+    "NAMES NO FILE": "names_no_file",
+}
+"""How a section's word is styled: a verdict as the claim column paints it, a
+tag as the tree paints its tag."""
+
+NO_FILE = "no file"
+"""The status cell of a line with no path-shaped token: `[names no file]`
+shortened to fit the cell. Not a verdict."""
+
+STATUS_WIDTH = len(Verdict.CONTRADICTED.value) + 3
+"""The status cell's fixed width: the longest verdict word, a space and up to
+two digits, so every row's line starts in the same column."""
+
+SECTION_SHOW = 5
+"""A section shows this many rows and folds the rest behind one line — unless
+the rest is one line, which a fold would not shorten."""
+
+OpenKey = tuple[str, int]
+"""What the reader opened on the state screen: `("line", index)` for a row
+unfolded to its claims, `("fold", index)` for a section's tail, keyed by the
+first Done line behind it."""
+
+
+def section_of(line: DoneLine) -> str:
+    """The section a Done line falls into: its worst mark's verdict (the marks
+    are sorted worst first), else the tag that says why it has none."""
+    if line.marks:
+        return line.marks[0].verdict.value
+    if line.names:
+        return "UNEXAMINED"
+    return "NAMES NO FILE"
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A section's heading: its word and how many Done lines fall under it."""
+
+    title: str
+    count: int
+
+    def line(self) -> Line:
+        return ((self.title, _SECTION_KIND[self.title]), ("  ", "sep"), (str(self.count), "note"))
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One Done line as a row of the sectioned view: the status cell, the
+    fold glyph and the line; opened, the paths it names and one short line
+    per claim beneath."""
+
+    line: DoneLine
+    open: bool = False
+    nested: bool = False
+    """Listed under an open fold, so the screen indents it."""
+
+    @property
+    def section(self) -> str:
+        return section_of(self.line)
+
+    def status(self) -> Part:
+        """`CONTRADICTED 1`: the worst verdict beside the line and how many
+        claims carry it; `unexamined` or `no file` when there is none."""
+        line = self.line
+        if line.marks:
+            worst = line.marks[0].verdict
+            count = sum(1 for mark in line.marks if mark.verdict is worst)
+            return (f"{worst.value} {count}", worst.value)
+        if line.names:
+            return ("unexamined", "unexamined")
+        return (NO_FILE, "names_no_file")
+
+    def body(self) -> tuple[Line, ...]:
+        """What opening the row shows: `names: a, b`, then `VERIFIED  1.2
+        class Claim` per claim — never the claim's sentence. Empty on a line
+        that names no file: there is nothing beneath it."""
+        lines: list[Line] = []
+        if self.line.names:
+            lines.append((("names: ", "note"), (", ".join(self.line.names), "note")))
+        lines.extend(mark.short_parts() for mark in self.line.marks)
+        return tuple(lines)
+
+    def head(self) -> Line:
+        """The row: the cell padded to `STATUS_WIDTH`, `▸` or `▾` (a space
+        where nothing is beneath), the line's own words untrimmed — the window
+        trims to its width."""
+        word, kind = self.status()
+        glyph = FOLD_GLYPH[self.open] if self.body() else " "
+        return ((word.ljust(STATUS_WIDTH), kind), (f"{glyph} ", "sep"), (self.line.text, "done"))
+
+
+Item = Row | Heading | Entry | Fold
+"""One entry of the state screen's list: before a run, a `Row` or a `Fold` of
+rows; after one, a `Heading`, an `Entry` or a `Fold` of entries."""
+
+
+def _first_name(line: DoneLine) -> tuple[str, int]:
+    return (line.names[0] if line.names else "", line.index)
+
+
+def sections(lines: Iterable[DoneLine]) -> list[tuple[str, tuple[DoneLine, ...]]]:
+    """The Done lines grouped by section in `SECTIONS` order, empty sections
+    left out, each section's lines sorted by the first path they name."""
+    by: dict[str, list[DoneLine]] = defaultdict(list)
+    for line in lines:
+        by[section_of(line)].append(line)
+    return [
+        (title, tuple(sorted(by[title], key=_first_name))) for title in SECTIONS if by[title]
+    ]
+
+
+def summary_line(lines: Iterable[DoneLine]) -> Line:
+    """`3 Done lines: 1 CONTRADICTED, 0 UNVERIFIED, 1 VERIFIED, 1 unexamined,
+    0 names no file -- a claim beside a line is not a claim about the line`.
+    Every count is a count of `section_of`; a non-zero verdict count wears
+    its verdict's kind, a zero is a note."""
+    lines = list(lines)
+    counts = Counter(section_of(line) for line in lines)
+    total = len(lines)
+    noun = "line" if total == 1 else "lines"
+    runs: list[Part] = [(f"{total} Done {noun}: ", "note")]
+    for index, title in enumerate(SECTIONS):
+        if index:
+            runs.append((", ", "sep"))
+        count = counts[title]
+        word = title if title in _VERDICT_WORDS else title.lower()
+        runs.append((f"{count} {word}", _SECTION_KIND[title] if count else "note"))
+    runs.append((" -- a claim beside a line is not a claim about the line", "note"))
+    return tuple(runs)
+
+
+_VERDICT_WORDS = frozenset(verdict.value for verdict in Verdict)
+
+
+def state_items(lines: list[DoneLine], opened: frozenset[OpenKey] = frozenset()) -> list[Item]:
+    """The sectioned list: each section's heading, its first `SECTION_SHOW`
+    entries, and the rest behind a `Fold` — followed by its entries, nested,
+    when the reader opened it. An entry is open when its line's index is in
+    `opened`."""
+    out: list[Item] = []
+    for title, section in sections(lines):
+        out.append(Heading(title, len(section)))
+        shown, rest = section, ()
+        if len(section) > SECTION_SHOW + 1:
+            shown, rest = section[:SECTION_SHOW], section[SECTION_SHOW:]
+        out.extend(Entry(line, ("line", line.index) in opened) for line in shown)
+        if rest:
+            out.append(Fold(title, rest))
+            if ("fold", rest[0].index) in opened:
+                out.extend(Entry(line, ("line", line.index) in opened, nested=True) for line in rest)
+    return out
+
+
 def state(
-    report: Report | None, judged: Inputs | None, now: Inputs | None = None
-) -> tuple[list[Line], list[Row]]:
+    report: Report | None,
+    judged: Inputs | None,
+    now: Inputs | None = None,
+    fold: bool = False,
+    opened: frozenset[OpenKey] = frozenset(),
+) -> tuple[list[Line], list[Item]]:
     """The Done section beside what the report found. `judged` is the inputs
     the verdicts were made against (`Run.inputs`); `now` is the file as last
     read, and a difference between their Done lists is said, not reconciled.
-    Before any run the lines are laid out with no claim beside them."""
+
+    Before any run the lines are laid out as rows with no claim beside them
+    and, with `fold`, long runs of same-tag lines come back as `Fold` entries
+    among them (`fold_rows`). After a run the header is one summary line and
+    the items are `state_items`: sections worst first, a status cell per line,
+    the rows the reader `opened` unfolded to their claims."""
     inputs = judged if judged is not None else now
     if inputs is None:
         return [((NO_PROJECT, "note"),)], []
@@ -412,45 +906,59 @@ def state(
     header: list[Line] = []
     if report is None:
         header.append(((NO_RUN, "note"),))
-    count = len(done)
-    noun = "line" if count == 1 else "lines"
-    header.append(
-        (
+        count = len(done)
+        noun = "line" if count == 1 else "lines"
+        header.append(
             (
-                f"state: PROJECT_STATE.md's Done section, {count} {noun}, each beside the claims "
-                "the verifier's join ties to it -- the same join a contradiction uses: a claim "
-                "whose evidence names a file the line names",
-                "note",
-            ),
+                (
+                    f"state: {count} Done {noun}, each beside the claims the verifier's join "
+                    "ties to it (a claim naming the same file is not a claim about the line)",
+                    "note",
+                ),
+            )
         )
-    )
-    header.append(
-        (
+        header.append(
             (
-                f"{UNEXAMINED}: no claim named its files (not approval); {NAMES_NO_FILE}: no "
-                "path in the line, so it can never be contradicted; a claim beside a line is "
-                "not a claim about the line",
-                "note",
-            ),
+                (
+                    f"{UNEXAMINED}: no claim named its files (not approval)   "
+                    f"{NAMES_NO_FILE}: no path in the line, so it can never be contradicted",
+                    "note",
+                ),
+            )
         )
-    )
     if now is not None and judged is not None and now.state.done != judged.state.done:
         header.append(
             (
                 (
                     "PROJECT_STATE.md's Done section changed since these verdicts "
-                    f"({len(now.state.done)} lines on disk now); c re-checks",
+                    f"({len(now.state.done)} lines on disk now); C re-checks",
                     "note",
                 ),
             )
         )
     if not done:
+        if report is not None:
+            header.insert(0, summary_line([]))
         header.append(())
         header.append(
             (("Done is empty -- nothing to lay out, and nothing can be contradicted yet", "note"),)
         )
         return header, []
-    return header, [line.row() for line in done_lines(done, report)]
+    lines = done_lines(done, report)
+    if report is not None:
+        header.insert(0, summary_line(lines))
+        return header, state_items(lines, opened)
+    if fold:
+        items: list[Item] = []
+        for entry in fold_rows(lines):
+            if isinstance(entry, Fold):
+                items.append(entry)
+                if ("fold", entry.lines[0].index) in opened:
+                    items.extend(line.row() for line in entry.lines)
+            else:
+                items.append(entry.row())
+        return header, items
+    return header, [line.row() for line in lines]
 
 
 # --- the contradiction view: the Done line, the disk, and the gap ---------------------
@@ -606,12 +1114,23 @@ def contradictions(
     return header, [c.row() for c in found]
 
 
-def rows_text(header: Iterable[Line], rows: Iterable[Row]) -> list[str]:
-    """A two-sided view as plain lines: the header, then each row's left side
-    above its right side, the right indented, a blank line between rows."""
+def rows_text(header: Iterable[Line], rows: Iterable[Item]) -> list[str]:
+    """A list screen as plain lines: the header, then each item. A two-sided
+    row is its left side above its right side, the right indented, a blank
+    line before it; a fold is its one line; a heading is its line after a
+    blank; an entry is its head, then its body indented when it is open."""
     out = text(header)
-    for left, right in rows:
-        out.append("")
-        out.extend(text(left))
-        out.extend("    " + line for line in text(right))
+    for row in rows:
+        if isinstance(row, Heading):
+            out.append("")
+            out.extend(text([row.line()]))
+        elif isinstance(row, Entry):
+            out.extend(text([row.head()]))
+            if row.open:
+                out.extend("    " + line for line in text(row.body()))
+        else:
+            left, right = row.row() if isinstance(row, Fold) else row
+            out.append("")
+            out.extend(text(left))
+            out.extend("    " + line for line in text(right))
     return out

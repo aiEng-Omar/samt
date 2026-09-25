@@ -19,6 +19,7 @@ import pytest
 
 from samt.loader import load
 from samt.models import (
+    Claim,
     ContainsEvidence,
     FileExistsEvidence,
     Inputs,
@@ -30,18 +31,44 @@ from samt.models import (
 )
 from samt.tree import UNEXAMINED, Mark
 from samt.verifier import joins
-from samt.report import MET, NOT_MET, phase_label, phase_lines, phase_title, tag
+from samt.report import (
+    MET,
+    NOT_MET,
+    NOT_PROPOSED,
+    NOT_RUN,
+    PLACEHOLDER_TAG,
+    goal_lines,
+    phase_label,
+    phase_lines,
+    phase_title,
+    tag,
+)
 from samt.views import (
+    BLOCK_CELL,
     CELL,
     MAX_CELLS,
+    STRIP_GLYPH,
+    Fold,
+    flat,
+    fold_rows,
+    outline,
+    overall,
+    overview,
+    strip,
+    subject_of,
     MIN_CELLS,
     NO_PROJECT,
     NAMES_NO_FILE,
     NO_RUN,
+    SECTIONS,
+    STATUS_WIDTH,
     UNEXAMINED_TAGS,
     Contradiction,
     Counts,
     DoneLine,
+    Entry,
+    Heading,
+    section_of,
     bar,
     contradictions,
     done_lines,
@@ -99,18 +126,32 @@ def test_every_count_is_a_count_of_the_reports_tags(name: str):
 @pytest.mark.parametrize("name", GOLDEN_NAMES)
 def test_the_label_and_the_counts_on_screen_are_the_reports(name: str):
     report = golden(name)
-    lines = text(distance(report, None, 80))
+    lines = text(distance(report, None, 120))
+    reached = report.current_phase is None
     for phase in report.phases:
         current = phase.number == report.current_phase
-        heading = f"Phase {phase.number} -- {phase_title(phase)}  [{phase_label(phase, current)}]"
-        assert heading in lines
+        label = phase_label(phase, current)
+        heading = f"Phase {phase.number} -- {phase_title(phase)}"
+        # The label per phase unless the goal is reached: then it is said once.
+        assert (heading if reached else f"{heading}  [{label}]") in lines
         # The same label the report screen prints at the end of its heading.
-        assert phase_lines(phase, current)[0].endswith(f"[{phase_label(phase, current)}]")
+        assert phase_lines(phase, current)[0].endswith(f"[{label}]")
         counts = Counts.of(phase)
-        assert (
-            f"  met {counts.met}  not met {counts.not_met}  unexamined {counts.unexamined}"
-            in lines
-        )
+        words = f"  met {counts.met}  not met {counts.not_met}  unexamined {counts.unexamined}"
+        # A complete phase is folded to its heading; every other phase opens.
+        at = lines.index(heading if reached else f"{heading}  [{label}]")
+        if current or counts.not_met or counts.unexamined:
+            assert lines[at + 1] == words
+        else:
+            assert at + 1 == len(lines) or lines[at + 1] == ""
+    # The whole goal first: the overview's own bar and counts.
+    total = overall(report)
+    goal = f"met {total.met}  not met {total.not_met}  unexamined {total.unexamined}"
+    (goal_line,) = [line for line in lines if line.startswith("[") and line.endswith(goal)]
+    assert set(goal_line[1 : goal_line.index("]")]) <= set(BLOCK_CELL.values())
+    if reached:
+        assert lines.count(f"goal reached: all {len(report.phases)} phases complete") == 1
+        assert not any("[complete]" in line for line in lines)
     assert not any(VERDICT_WORD.search(line) for line in lines)
 
 
@@ -121,13 +162,15 @@ def test_the_planted_lie_is_one_not_met_in_the_current_phase(planted: Path):
     assert "Phase 2 -- Report  [current]" in lines
     # The sample's phase 2: the lie (CONTRADICTED) and the gap (UNVERIFIED).
     assert lines[lines.index("Phase 2 -- Report  [current]") + 1] == "  met 0  not met 2  unexamined 0"
+    # Phase 1 is complete: its heading and nothing under it.
+    assert lines[lines.index("Phase 1 -- Data model  [complete]") + 1] == ""
     (drawn,) = [line for line in lines if line.startswith("  [")]
-    assert drawn == "  [" + CELL["not_met"] * 40 + "]"
+    assert drawn == "  [" + BLOCK_CELL["not_met"] * 40 + "]"
     # The golden planted project: one met beside the lie, two equal segments.
     lines = text(distance(golden("planted"), None, 80))
     assert "  met 1  not met 1  unexamined 0" in lines
     (drawn,) = [line for line in lines if line.startswith("  [")]
-    assert drawn == "  [" + CELL["met"] * 20 + CELL["not_met"] * 20 + "]"
+    assert drawn == "  [" + BLOCK_CELL["met"] * 20 + BLOCK_CELL["not_met"] * 20 + "]"
 
 
 def test_the_unexamined_are_listed_by_the_reports_tag():
@@ -135,7 +178,23 @@ def test_the_unexamined_are_listed_by_the_reports_tag():
     lines = text(distance(report, None, 80))
     assert "  unexamined: 1 [not run: pass --run-tests]" in lines
     (drawn,) = [line for line in lines if line.startswith("  [")]
-    assert drawn == "  [" + CELL["met"] * 20 + CELL["unexamined"] * 20 + "]"
+    assert drawn == "  [" + BLOCK_CELL["met"] * 20 + BLOCK_CELL["unexamined"] * 20 + "]"
+
+
+def test_a_claims_subject_is_its_symbol_else_its_path_else_its_command():
+    contains = ContainsEvidence(type="contains", path="src/x.py", text="class Claim")
+    exists = FileExistsEvidence(type="file_exists", path="src/x.py")
+    command = TestPassesEvidence(type="test_passes", argv=("pytest", "-q"))
+
+    def claim(*evidence):
+        return Claim(statement="s", phase=1, criterion=1, evidence=list(evidence))
+
+    assert subject_of(claim(exists, contains)) == "class Claim"
+    assert subject_of(claim(exists)) == "src/x.py"
+    assert subject_of(claim(command)) == "pytest -q"
+    mark = Mark(Verdict.VERIFIED, (1, 2), "the full sentence", subject="class Claim")
+    assert text([mark.short_parts()]) == ["VERIFIED  1.2  class Claim"]
+    assert "sentence" not in text([mark.short_parts()])[0]
 
 
 # --- the bar ---------------------------------------------------------------------------
@@ -170,27 +229,37 @@ def test_the_bar_shrinks_with_the_window_and_the_counts_never_leave():
     assert cells_for(30) == 26
     assert cells_for(MIN_CELLS + 4) == MIN_CELLS
     assert cells_for(MIN_CELLS + 3) == 0
+    met, not_met = BLOCK_CELL["met"], BLOCK_CELL["not_met"]
     wide = text(distance(report, None, 200))
-    assert any(line == "  [" + "#" * 20 + "x" * 20 + "]" for line in wide)
+    assert any(line == "  [" + met * 20 + not_met * 20 + "]" for line in wide)
+    # The goal bar above it is the overview's picture with the counts beside it.
+    total = overall(report)
+    goal = f"met {total.met}  not met {total.not_met}  unexamined {total.unexamined}"
+    (goal_line,) = [line for line in wide if line.startswith("[")]
+    assert goal_line.endswith("]  " + goal) and len(goal_line) == 2 + MAX_CELLS + 2 + len(goal)
     narrow = text(distance(report, None, 30))
     (drawn,) = [line for line in narrow if line.startswith("  [")]
     assert len(drawn) == 2 + 26 + 2
     tiny = text(distance(report, None, 12))
-    assert not any(line.startswith("  [") for line in tiny)
+    assert not any(line.startswith("  [") or line.startswith("[") for line in tiny)
     assert "  met 1  not met 1  unexamined 0" in tiny
-    assert any("too narrow for the bar" in line for line in tiny)
+    assert goal in tiny  # the goal's counts stand alone, the bar gone
+    assert any("too narrow for a bar" in line for line in tiny)
 
 
-def test_no_bar_and_every_phase_complete_when_the_goal_is_reached():
+def test_a_reached_goal_is_said_once_and_the_phases_fold_to_their_names():
     report = golden("complete")
     assert report.current_phase is None
     lines = text(distance(report, None, 80))
+    assert lines[1] == "goal reached: all 2 phases complete"
     assert not any(line.startswith("  [") for line in lines)
-    assert not any("bar" in line for line in lines)
+    assert not any("[complete]" in line for line in lines)
     assert [line for line in lines if line.startswith("Phase ")] == [
-        "Phase 1 -- Core  [complete]",
-        "Phase 2 -- Package  [complete]",
+        "Phase 1 -- Core",
+        "Phase 2 -- Package",
     ]
+    (goal,) = [line for line in lines if line.startswith("[")]
+    assert goal.endswith("]  met 4  not met 0  unexamined 0") or goal.endswith("unexamined 0")
 
 
 # --- before a run ----------------------------------------------------------------------
@@ -304,16 +373,99 @@ def test_the_join_agreement_holds_on_the_sample_too(planted: Path):
 
 def test_the_planted_lie_sits_beside_the_line_it_contradicts(planted: Path):
     run = judged(planted)
-    header, rows = state(run.report, run.inputs, run.inputs)
-    lines = rows_text(header, rows)
     (accused,) = [result.contradicted_item for result in run.report.contradictions]
-    lie = lines.index(f"> {accused}")
-    assert lines[lie + 1] == "names: src/app/report.py"
-    assert lines[lie + 2] == "    claims: 1 CONTRADICTED"
-    assert lines[lie + 3].startswith("    CONTRADICTED  2.1  ")
-    assert lines[lie + 4] == "      - src/app/report.py does not exist"
-    assert lines[lie + 5] == "      - src/app/report.py could not be read as text"
+    done = run.inputs.state.done
+    header, items = state(run.report, run.inputs, run.inputs, opened=frozenset({("line", done.index(accused))}))
+    lines = rows_text(header, items)
+    # The summary: every count a count of the sections, then the one clause.
+    assert lines[0] == (
+        "2 Done lines: 1 CONTRADICTED, 0 UNVERIFIED, 1 VERIFIED, 0 unexamined, 0 names no file"
+        " -- a claim beside a line is not a claim about the line"
+    )
+    # Worst first: the CONTRADICTED section, its one row opened — the status
+    # cell, the glyph, the line as written, then the paths it names and one
+    # short line per claim: the verdict, the criterion, the subject — never
+    # the claim's sentence, and no detail lines (the `!` screen's).
+    assert lines[1:3] == ["", "CONTRADICTED  1"]
+    assert lines[3] == f"{'CONTRADICTED 1':<{STATUS_WIDTH}}▾ {accused}"
+    assert lines[4] == "    names: src/app/report.py"
+    (result,) = run.report.contradictions
+    assert lines[5] == f"    CONTRADICTED  2.1  {subject_of(result.claim)}"
+    assert result.claim.statement not in lines[5]
+    assert lines[6:8] == ["", "VERIFIED  1"]
+    assert lines[8] == f"{'VERIFIED 1':<{STATUS_WIDTH}}▸ {done[0]}"
+    assert len(lines) == 9
     assert not any("confirmed" in line.lower() for line in lines)
+    assert not any(line.startswith("      - ") for line in lines)
+    # Closed, the row is its one line and shows no claim beneath it.
+    header, items = state(run.report, run.inputs, run.inputs)
+    closed = rows_text(header, items)
+    assert closed[3] == f"{'CONTRADICTED 1':<{STATUS_WIDTH}}▸ {accused}"
+    assert "names:" not in "\n".join(closed) and len(closed) == 7
+    # The two explanatory sentences are gone after a run.
+    assert not any("state:" in line or "not approval" in line for line in closed)
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_the_sections_count_the_joins_words_and_sort_by_the_first_path(name: str):
+    report, inputs = golden(name), golden_inputs(name)
+    done = inputs.state.done
+    lines = done_lines(done, report)
+    everything = frozenset(("line", line.index) for line in lines) | frozenset(
+        ("fold", line.index) for line in lines
+    )
+    header, items = state(report, inputs, inputs, fold=True, opened=everything)
+    headings = [item for item in items if isinstance(item, Heading)]
+    entries = [item for item in items if isinstance(item, Entry)]
+    # Every Done line is one entry, under the heading of its section, in
+    # `SECTIONS` order, and the headings' counts are counts of `section_of`.
+    assert sorted(entry.line.index for entry in entries) == list(range(len(done)))
+    present = [title for title in SECTIONS if any(section_of(line) == title for line in lines)]
+    assert [heading.title for heading in headings] == present
+    assert sum(heading.count for heading in headings) == len(done)
+    current = None
+    by_section: dict[str, list] = {}
+    for item in items:
+        if isinstance(item, Heading):
+            current = item.title
+            assert item.count == sum(1 for line in lines if section_of(line) == item.title)
+        elif isinstance(item, Entry):
+            assert item.section == current
+            by_section.setdefault(current, []).append(item.line)
+        else:
+            assert isinstance(item, Fold) and item.tag == current
+    # Within a section, rows sort by the first path the line names.
+    for group in by_section.values():
+        keys = [(line.names[0] if line.names else "", line.index) for line in group]
+        assert keys == sorted(keys)
+    # The summary line carries every count, zero or not, in the same order.
+    summary = text(header)[0]
+    for title in SECTIONS:
+        count = sum(1 for line in lines if section_of(line) == title)
+        word = title if title in {v.value for v in Verdict} else title.lower()
+        assert f"{count} {word}" in summary
+    assert summary.endswith("-- a claim beside a line is not a claim about the line")
+    # The status cell is the worst verdict and how many claims carry it; a
+    # line with no claim carries no verdict word anywhere on its row.
+    for entry in entries:
+        word, _ = entry.status()
+        head = text([entry.head()])[0]
+        assert head.startswith(word.ljust(STATUS_WIDTH))
+        if entry.line.marks:
+            worst = entry.line.marks[0].verdict
+            assert word == f"{worst.value} {sum(1 for m in entry.line.marks if m.verdict is worst)}"
+        else:
+            assert not VERDICT_WORD.search(head.replace(entry.line.text, ""))
+            assert not VERDICT_WORD.search("\n".join(text(entry.body())))
+    # Every (line, verdict) pair the opened rows show is one `done_lines` gave
+    # — the verifier's join, and nothing else.
+    shown: Counter = Counter()
+    for entry in entries:
+        for line in entry.body():
+            kind = line[0][1]
+            if kind in {v.value for v in Verdict}:
+                shown[(entry.line.index, Verdict(kind))] += 1
+    assert shown == derived_line_pairs(report, done)
 
 
 def test_a_line_naming_no_file_is_tagged_and_never_carries_a_verdict(planted: Path):
@@ -382,7 +534,7 @@ def test_the_state_view_says_when_the_done_section_changed_beneath_the_verdicts(
     now = make_inputs([*run.inputs.state.done, "one more line"])
     header, rows = state(run.report, run.inputs, now)
     assert any("changed since these verdicts (3 lines on disk now)" in line for line in text(header))
-    assert len(rows) == 2  # the judged list, not the new one
+    assert sum(1 for item in rows if isinstance(item, Entry)) == 2  # the judged list, not the new one
     header, _ = state(run.report, run.inputs, run.inputs)
     assert not any("changed since" in line for line in text(header))
 
@@ -478,3 +630,137 @@ def test_rows_text_stacks_left_above_right():
     header = [(("h", "note"),)]
     rows = [(((("l1", "done"),), (("l2", "note"),)), ((("r1", "note"),),))]
     assert rows_text(header, rows) == ["h", "", "l1", "l2", "    r1"]
+
+
+# --- the overview above the report: the phase strip and the goal-wide bar -----------
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_the_overall_counts_are_the_sum_of_every_phases_tags(name: str):
+    report = golden(name)
+    counts = overall(report)
+    tags = [tag(criterion) for phase in report.phases for criterion in phase.criteria]
+    assert counts.total == len(tags)
+    assert counts.met == tags.count(MET)
+    assert counts.not_met == tags.count(NOT_MET)
+    assert counts.unexamined == sum(1 for t in tags if t in UNEXAMINED_TAGS)
+    assert counts.tags == tuple((w, tags.count(w)) for w in UNEXAMINED_TAGS if tags.count(w))
+    summed = Counts()
+    for phase in report.phases:
+        summed = summed + Counts.of(phase)
+    assert summed == counts
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_the_overview_lines_are_the_reports_labels_and_the_bar_its_tags(name: str):
+    report = golden(name)
+    runs = [part for part in strip(report) if part[1] != "sep"]
+    assert len(runs) == len(report.phases)
+    for phase, (word, kind) in zip(report.phases, runs):
+        label = phase_label(phase, phase.number == report.current_phase)
+        assert kind == label and word == f"{STRIP_GLYPH[label]} {phase.number}"
+    lines = text(overview(report, None, 120))
+    assert len(lines) == len(report.phases) + 1
+    for phase, line in zip(report.phases, lines):
+        label = phase_label(phase, phase.number == report.current_phase)
+        assert line == f"{STRIP_GLYPH[label]} {phase.number}  {phase_title(phase)}"
+    counts = overall(report)
+    words = f"met {counts.met}  not met {counts.not_met}  unexamined {counts.unexamined}"
+    last = lines[-1]
+    assert last.startswith("[") and last.endswith("]  " + words)
+    drawn = last[: last.index("]") + 1]
+    assert len(drawn) == 2 + cells_for(120 - len(words) - 2)
+    assert set(drawn[1:-1]) <= set(BLOCK_CELL.values())
+    compact = text(overview(report, None, 120, compact=True))
+    assert compact == ["".join(run for run, _ in strip(report)), last]
+    assert not any(VERDICT_WORD.search(line) for line in lines + compact)
+    assert "%" not in "\n".join(lines)
+
+
+def test_the_overview_before_a_run_says_not_checked_and_a_narrow_one_keeps_the_counts(
+    planted: Path,
+):
+    assert overview(None, None, 80) == []
+    inputs = load(planted)
+    assert text(overview(None, inputs, 80)) == [
+        "  1  Data model   not checked",
+        "  2  Report   not checked",
+    ]
+    assert text(overview(None, inputs, 80, compact=True)) == ["1  2   not checked"]
+    run = judged(planted)
+    narrow = text(overview(run.report, run.inputs, 20))
+    assert narrow == ["✓ 1  Data model", "▸ 2  Report", "met 1  not met 2  unexamined 0"]
+
+
+# --- the outline behind the report body ---------------------------------------------
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_the_outline_is_the_reports_lines_nested_and_only_the_current_phase_open(name: str):
+    report = golden(name)
+    nodes = outline(report, None)
+    expected: list[str] = []
+    for phase in report.phases:
+        if expected:
+            expected.append("")
+        expected.extend(phase_lines(phase, phase.number == report.current_phase))
+    assert flat(nodes) == expected
+    for node, phase in zip(nodes, report.phases):
+        assert node.key == ("phase", phase.number)
+        assert node.open is (phase.number == report.current_phase)
+        assert len(node.children) == len(phase.criteria)
+        for c, (child, criterion) in enumerate(zip(node.children, phase.criteria), start=1):
+            assert child.key == ("criterion", phase.number, c) and child.open
+            assert len(child.children) == len(criterion.results)
+            for k, (claim, result) in enumerate(zip(child.children, criterion.results)):
+                assert claim.key == ("claim", phase.number, c, k)
+                assert len(claim.children) == sum(1 for check in result.checks if not check.ok)
+    assert sum(1 for node in nodes if node.open) == (0 if report.current_phase is None else 1)
+
+
+def test_the_outline_before_a_run_is_the_goal_with_every_phase_open(planted: Path):
+    inputs = load(planted)
+    nodes = outline(None, inputs)
+    assert flat(nodes) == goal_lines(inputs.phases)
+    assert all(node.open for node in nodes)
+    assert [child.key for child in nodes[1].children] == [("criterion", 2, 1), ("criterion", 2, 2)]
+    assert outline(None, None) == []
+
+
+# --- the folds on the state screen -------------------------------------------------
+
+
+def test_fold_rows_folds_a_long_run_of_the_same_tag_after_its_first_line():
+    def unexamined(i: int) -> DoneLine:
+        return DoneLine(i, f"line {i} src/x{i}.py", (f"src/x{i}.py",))
+
+    def no_file(i: int) -> DoneLine:
+        return DoneLine(i, f"line {i}", ())
+
+    mark = Mark(Verdict.VERIFIED, (1, 1), "s")
+    claimed = DoneLine(4, "line 4 src/y.py", ("src/y.py",), (mark,))
+    lines = [unexamined(0), unexamined(1), unexamined(2), unexamined(3), claimed]
+    lines += [no_file(5), no_file(6), unexamined(7), unexamined(8), unexamined(9)]
+    folded = fold_rows(lines)
+    assert [type(entry).__name__ for entry in folded] == [
+        "DoneLine", "Fold", "DoneLine", "DoneLine", "DoneLine", "DoneLine", "Fold",
+    ]
+    first = folded[1]
+    assert isinstance(first, Fold) and first.tag == "unexamined"
+    assert [line.index for line in first.lines] == [1, 2, 3]
+    assert first.label() == "▸ 3 more unexamined lines"
+    assert first.label(open=True) == "▾ 3 unexamined lines"
+    last = folded[-1]
+    assert isinstance(last, Fold) and [line.index for line in last.lines] == [8, 9]
+    # A run shorter than FOLD_FROM stays as it is; a claimed line is never folded.
+    assert fold_rows(lines[:2]) == lines[:2] and fold_rows([]) == []
+    assert all(not line.marks for entry in folded if isinstance(entry, Fold) for line in entry.lines)
+    assert rows_text([], [first]) == ["", first.label()]
+
+
+def test_counts_add_merges_the_tags_in_order():
+    a = Counts(met=1, not_met=0, unexamined=2, tags=((NOT_PROPOSED, 1), (PLACEHOLDER_TAG, 1)))
+    b = Counts(met=0, not_met=2, unexamined=1, tags=((NOT_RUN, 1),))
+    total = a + b
+    assert (total.met, total.not_met, total.unexamined) == (1, 2, 3)
+    assert total.tags == ((NOT_RUN, 1), (NOT_PROPOSED, 1), (PLACEHOLDER_TAG, 1))

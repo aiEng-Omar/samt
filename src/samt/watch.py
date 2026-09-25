@@ -9,7 +9,7 @@ never on a timer, and it refreshes only what is free unless asked otherwise.
 Three tiers, each with its price stated:
 
 - **check** — free. Runs when a relevant file changed (after a short quiet
-  period) or on `c`: the two input files are re-read, the disk re-walked, the
+  period) or on `shift+c`: the two input files are re-read, the disk re-walked, the
   state file's stale check redone. And, once a full run exists in this
   session, the verifier is asked to *look again*: `cli.recheck` re-judges the
   last proposal's claims against the disk as it is now. No model is involved;
@@ -18,7 +18,7 @@ Three tiers, each with its price stated:
   failing claim names turns it CONTRADICTED. It can only say less than a fresh
   proposal would — it cannot claim anything the model never saw — and the
   header says which it is showing.
-- **run** — one model call. Only on `r`, or once at launch with `--run`.
+- **run** — one model call. Only on `shift+r`, or once at launch with `--run`.
   Nothing else calls the model: not a save, not a commit, not a timer. The
   header counts the runs so the cost is visible.
 - **chat** — at least one model call, at most `chat.MAX_CALLS`, and only on
@@ -30,7 +30,7 @@ Three tiers, each with its price stated:
 - The check is skipped when nothing observable changed (same inputs, same
   snapshot), so a re-check whose tests wrote an artifact converges instead of
   cycling, and it is refused when the goal file changed (claims point at
-  criteria by number): then the verdicts are labelled stale until `r`.
+  criteria by number): then the verdicts are labelled stale until `shift+r`.
 
 What this module never does: it computes no verdict, no tag and no "met" —
 every line of report content is `report.py`'s, turned into styled text by
@@ -41,7 +41,7 @@ there); it reads `--run-tests` from the launch command line only, captured
 once like `server.py` does. The pipeline stays
 synchronous: one thread worker at a time runs it, and file-system events cross
 into the app only through `call_from_thread`. A watcher that cannot start
-(inotify limit, a network share) is a note in the footer; `c` and `r` still
+(inotify limit, a network share) is a note in the footer; `shift+c` and `shift+r` still
 work. This is the only module that imports Textual or watchdog, and `cli.py`
 imports it lazily, so `samt .` never pays for either.
 
@@ -49,21 +49,60 @@ imports it lazily, so `samt .` never pays for either.
 that returns which tier, if any, to start next, so the rules above are tested
 without a terminal. `WatchApp` is the thin shell that runs them.
 
-`t` swaps the body for the file tree (`tree.py`): the snapshot's files with
+`shift+t` swaps the body for the file tree (`tree.py`): the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
 directories folded to counts, a file no claim named tagged `[unexamined]`.
 The same session data, joined on the path — the tree computes no verdict and
 writes nothing, and the report body it hides is not touched.
 
-`d` swaps it for the distance view (`views.py`): the phases as a timeline
+`shift+d` swaps it for the distance view (`views.py`): the phases as a timeline
 with the report's labels, each phase's criteria counted by the report's tag —
 met, not met, unexamined — and a three-segment bar for the current phase, no
 percentage. Every number is a count of a word the report printed; the width
 of the bar is the window's and nothing else about the view is.
+
+The look is three tones and nothing else (`PALETTE`): the text, a secondary
+tone for hints and for every tag that means nobody looked, and a bright tone
+for headings and VERIFIED. The terminal's own background stays. CONTRADICTED
+is reverse video — dark text on a light block — in the banner, the claim
+column, the tree and both two-sided views alike (`_ALARM`, one constant).
+The screen is three regions under two rules that are always there: the
+header — the compass-needle mark (`MARK`, the main screen only) beside the
+window's own three lines, the phase-of-N and the times on the right
+(`header`, `header_right`) — then the body, then the footer with the chat,
+the ask field beside the status line, and the hints for this screen
+(`hints`). On the main screen the overview (`views.overview`) sits under the
+header behind its own rule: one line per phase led by the glyph
+`report.phase_label`'s word picks (or "not checked" before a run; the one-line
+strip when the window is short, `SHORT_ROWS`), then a bar over every
+criterion of the goal with its three counts beside it. The body is the
+report's own summary lines (`summary`), the banner, and the outline
+(`views.outline` in an `Outline` tree): the same report lines nested by
+`report.py`'s indentation grammar, the current phase open and the others
+folded to their heading — Enter folds and unfolds, and `views.flat` of the
+outline is `body`, so the fold hides lines and never rewrites one. A line
+that does not fit its row ends in an ellipsis (`trimmed`, `clamp` — the
+widget's geometry, never the text's) and the peek above the footer rule
+shows the highlighted line in full while it is trimmed. The contradiction
+screen, and the state screen before a run, are two-sided rows (`RowItem`):
+the Done line beside the claims in a 2:1 grid, a rule under each, and a long
+run of same-tag lines folded behind `▸ 14 more unexamined lines`
+(`views.fold_rows`, `FoldItem`, Enter unfolds). The state screen after a run
+is `views.state_items`: a heading per section (`HeadingItem`), one row per
+Done line (`EntryItem` — the status cell, the glyph, the line trimmed to the
+row; Enter opens it to its names and its claims) and a section's tail behind
+a fold. Every command is a capital — Shift + letter, `!` — and means the same
+thing whether the ask field has focus or not (`COMMAND_KEYS`, `AskField`); a
+lowercase letter types in the field and does nothing outside it; `/` focuses
+the field and Escape leaves it. The field's cursor blinks, bright and
+underlined, while it has focus, and nothing else on the screen blinks. All of
+it is display over data already on screen, and a test pins that no colour
+outside the palette is ever emitted.
 """
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import traceback
@@ -74,15 +113,19 @@ from enum import Enum
 from functools import partial
 from pathlib import Path
 
-from rich.console import Group, RenderableType
+from rich.console import Console, Group, RenderableType
+from rich.rule import Rule as RichRule
+from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Resize
+from textual.strip import Strip
+from textual.theme import Theme
 from textual.timer import Timer
-from textual.widgets import Input, Static, Tree
+from textual.widgets import Input, ListItem, ListView, Rule, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
 from watchdog.events import (
@@ -100,8 +143,9 @@ from samt.chat import ask as chat_ask
 from samt.cli import GoalChanged, Run, full_run, recheck, record
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
-from samt.proposer import ProposerError
+from samt.proposer import ProposerError, resolve_model
 from samt.report import (
+    BANNER,
     COMMAND_NOT_CLAIMED,
     DROPPED,
     MET,
@@ -118,13 +162,30 @@ from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, Pointer, pointer, stale
 from samt.tree import Built, Dir, Part
 from samt.tree import build as build_tree
-from samt.views import COLUMNS_MIN, Line, Row, contradictions, distance, state
+from samt.views import (
+    STATUS_WIDTH,
+    Entry,
+    Fold,
+    Heading,
+    Item,
+    Line,
+    Node,
+    OpenKey,
+    Row,
+    contradictions,
+    distance,
+    outline,
+    overview,
+    rows_text,
+    state,
+)
+from samt.views import text as plain_lines
 
 DEBOUNCE = 0.3
 """Seconds of quiet after the last file event before one check runs."""
 
 DERIVED = ("distance", "state", "contradictions")
-"""The screens `views.py` draws, each behind its own key (`d`, `s`, `!`);
+"""The screens `views.py` draws, each behind its own key (`shift+d`, `shift+s`, `!`);
 `Session.screen` holds one of these, `report` or `tree`."""
 
 
@@ -221,7 +282,7 @@ class Session:
     """Which model call of the turn is in flight; 0 outside a turn."""
 
     screen: str = "report"
-    """What the body shows: the report, the file tree behind `t`, or one of
+    """What the body shows: the report, the file tree behind `shift+t`, or one of
     `DERIVED` behind its key. Display state only — no tier reads it, and
     nothing a verdict depends on does."""
 
@@ -232,10 +293,12 @@ class Session:
     def view(self) -> View:
         return View(run=self.run, inputs=self.inputs, snapshot=self.snapshot)
 
-    def chat_view(self, timeout: float) -> ChatView:
+    def chat_view(self, timeout: float, screen_text: str = "") -> ChatView:
         """What one chat turn may read, frozen so the thread never touches the
         live session. `run_tests` is the launch flag, captured here as it was
-        for the pipeline — nothing typed in the chat can change it."""
+        for the pipeline — nothing typed in the chat can change it.
+        `screen_text` is what the screen the question was typed on shows, as
+        the window rendered it (`WatchApp.screen_text`)."""
         return ChatView(
             root=self.root,
             run_tests=self.run_tests,
@@ -248,6 +311,8 @@ class Session:
             goal_changed=self.goal_changed,
             behind=self.behind,
             problem=self.problem,
+            screen=self.screen,
+            screen_text=screen_text,
         )
 
     def on_change(self, at: datetime | None = None) -> Tier | None:
@@ -257,17 +322,17 @@ class Session:
         return self.on_check_requested()
 
     def on_check_requested(self) -> Tier | None:
-        """`c`, or the debounce firing: check now, or right after what is running."""
+        """`shift+c`, or the debounce firing: check now, or right after what is running."""
         if self.busy is not None:
             self.dirty = True
             return None
         return Tier.CHECK
 
     def on_run_requested(self) -> Tier | None:
-        """`r`: one model call — unless one is already in flight, then nothing.
+        """`shift+r`: one model call — unless one is already in flight, then nothing.
         Never a second concurrent run, and never a queued one."""
         if self.busy is not None:
-            self.note = f"busy ({self.busy.value}); press r again when it is done"
+            self.note = f"busy ({self.busy.value}); press shift+r again when it is done"
             return None
         return Tier.RUN
 
@@ -285,7 +350,7 @@ class Session:
         return None if self.busy is not None else Tier.CHAT
 
     def on_toggle_tree(self) -> None:
-        """`t`: the tree, or back to the report. Starts nothing."""
+        """`shift+t`: the tree, or back to the report. Starts nothing."""
         self.screen = "report" if self.screen == "tree" else "tree"
 
     def on_show(self, screen: str) -> None:
@@ -484,7 +549,7 @@ class Watcher:
     """One recursive subscription on the project root, filtered in Python.
 
     Cannot start? That is a note, never an error: the window works without it
-    (`c` re-checks by hand). On Linux one recursive watch is one inotify watch
+    (`shift+c` re-checks by hand). On Linux one recursive watch is one inotify watch
     per directory, `.venv` included, and a huge tree can exhaust the budget —
     the note names that, and the fix is the user's (`max_user_watches`).
     """
@@ -536,12 +601,31 @@ class Watcher:
 # Where a pattern has a group, only the group is painted — an anchor is context,
 # not something to colour.
 
-_ALARM = "bold reverse red"
-"""Bold and reverse as well as red: NO_COLOR strips the colour and keeps both."""
+PRIMARY = "#E3D9C9"
+"""The text."""
+
+SECONDARY = "#8B7B63"
+"""Hints, notes, and every tag that means nobody looked — `[unexamined]`,
+`[not proposed]`, `[not run: ...]`, `[names no file]` — so that "no verdict"
+can never read as approval."""
+
+BRIGHT = "#FBFAF7"
+"""Headings and VERIFIED."""
+
+PALETTE = frozenset({PRIMARY, SECONDARY, BRIGHT})
+"""The three tones, and the only colours the window emits. The terminal's
+background is left as it is (`SAMT_THEME`); there is no red anywhere — a test
+walks every style table and a screenshot of every screen to pin that."""
+
+_ALARM = f"bold reverse {BRIGHT}"
+"""CONTRADICTED, everywhere it appears: dark text on a light block — reverse
+video over the brightest tone. One treatment for the banner, the claim column,
+the summary count, the tree and both two-sided views; NO_COLOR strips the tone
+and keeps bold and reverse."""
 
 _VERDICT_STYLE = {
-    Verdict.VERIFIED: "green",
-    Verdict.UNVERIFIED: "yellow",
+    Verdict.VERIFIED: BRIGHT,
+    Verdict.UNVERIFIED: PRIMARY,
     Verdict.CONTRADICTED: _ALARM,
 }
 """One style per verdict. A test paints every member of `Verdict` in the claim
@@ -561,26 +645,31 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     # The count that is absent unless there was one, at the end of the summary.
     (re.compile(r"^Verified \d+ +Unverified \d+ +(CONTRADICTED \d+)$"), _ALARM),
-    # A criterion's tag, between its number and its text. Coverage tags are
-    # dim where nothing happened and yellow where the model tried and failed.
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(MET)})"), "green"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_MET)})"), "yellow"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_PROPOSED)})"), "dim"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(PLACEHOLDER_TAG)})"), "dim"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(DROPPED)})"), "yellow"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(COMMAND_NOT_CLAIMED)})"), "yellow"),
-    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_RUN)})"), "dim"),
+    # A criterion's tag, between its number and its text. Met is the bright
+    # tone, not met the text's; every tag that means no verdict decided it —
+    # nobody looked, or the model looked and the gate refused — is secondary.
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(MET)})"), BRIGHT),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_MET)})"), f"bold {PRIMARY}"),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_PROPOSED)})"), SECONDARY),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(PLACEHOLDER_TAG)})"), SECONDARY),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(DROPPED)})"), SECONDARY),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(COMMAND_NOT_CLAIMED)})"), SECONDARY),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_RUN)})"), SECONDARY),
     # What this run did not look at: a tool failure, said in the tool's voice.
-    (re.compile(r"^(Not proposed|Dropped):"), "bold yellow"),
+    (re.compile(r"^(Not proposed|Dropped):"), f"bold {SECONDARY}"),
     # A phase's label, at the end of its heading.
-    (re.compile(r"^Phase \d+ -- .*(\[complete\])$"), "green"),
-    (re.compile(r"^Phase \d+ -- .*(\[current\])$"), "bold"),
-    (re.compile(r"^Phase \d+ -- .*(\[later\])$"), "dim"),
-    (re.compile(r"^Phase \d+ -- "), "bold"),
-    (re.compile(r"^(Current phase|Goal reached|Next):"), "bold"),
-    # This window's own header lines, which report.py has no words in.
-    (re.compile(r"^samt watch .*(BEHIND THE DISK)"), "bold reverse yellow"),
-    (re.compile(r"^goal changed .*$"), "bold yellow"),
+    (re.compile(r"^Phase \d+ -- .*(\[complete\])$"), BRIGHT),
+    (re.compile(r"^Phase \d+ -- .*(\[current\])$"), f"bold {BRIGHT}"),
+    (re.compile(r"^Phase \d+ -- .*(\[later\])$"), SECONDARY),
+    (re.compile(r"^Phase \d+ -- "), f"bold {BRIGHT}"),
+    (re.compile(r"^(Current phase|Goal reached|Next):"), f"bold {BRIGHT}"),
+    # This window's own header lines, which report.py has no words in. The
+    # wordmark and the phase-of-N are headings; a stale state file is a
+    # reminder in the secondary tone, plain, never dressed as a contradiction.
+    (re.compile(r"^(samt watch) "), f"bold {BRIGHT}"),
+    (re.compile(rf"^{re.escape(PROJECT_STATE)} behind the disk.*$"), SECONDARY),
+    (re.compile(r"^(phase \d+ of \d+|goal reached|\d+ phases?)$"), f"bold {BRIGHT}"),
+    (re.compile(r"^goal changed .*$"), f"bold {PRIMARY}"),
 )
 
 
@@ -602,27 +691,29 @@ def painted(lines: Iterable[str]) -> Text:
 
 _PART_STYLE: dict[str, str] = {
     **{verdict.value: style for verdict, style in _VERDICT_STYLE.items()},
-    "unexamined": "dim",
-    "note": "dim",
-    "criterion": "bold",
-    "detail": "yellow",
-    # The distance view: a bucket's colour is its tag's colour on the report
-    # screen, a phase label's is its label's there.
-    "met": "green",
-    "not_met": "yellow",
-    "phase": "bold",
-    "complete": "green",
-    "current": "bold",
-    "later": "dim",
+    "unexamined": SECONDARY,
+    "note": SECONDARY,
+    "criterion": f"bold {BRIGHT}",
+    "detail": PRIMARY,
+    # The distance view and the overview: a bucket's tone is its tag's tone on
+    # the report screen, a phase label's is its label's there.
+    "met": BRIGHT,
+    "not_met": PRIMARY,
+    "phase": f"bold {BRIGHT}",
+    "complete": BRIGHT,
+    "current": f"bold {BRIGHT}",
+    "later": SECONDARY,
     # The state and contradiction views: a Done line's words are plain, the
-    # path both sides of a contradiction name is bold, the tag on a line the
-    # join cannot reach is dim like the tree's `[unexamined]`.
-    "gap": "bold",
-    "names_no_file": "dim",
+    # tag on a line the join cannot reach is secondary like the tree's
+    # `[unexamined]`, and the path both sides of a contradiction name — the
+    # one thing on the `!` screen that *is* the CONTRADICTED, which prints no
+    # verdict word — carries the same reverse block the word does elsewhere.
+    "gap": _ALARM,
+    "names_no_file": SECONDARY,
 }
 """How the tree's and the views' label parts are styled, by kind
 (`tree.Part`). The verdict kinds take the claim column's styles, so a verdict
-is the same colour on every screen; a kind not listed is left as it is."""
+is the same tone on every screen; a kind not listed is left as it is."""
 
 
 def label_text(parts: Iterable[Part]) -> Text:
@@ -634,23 +725,64 @@ def label_text(parts: Iterable[Part]) -> Text:
     return text
 
 
+MARK: tuple[str, ...] = (
+    "   ▄   ",
+    "  ▟█▙  ",
+    " ▟███▙ ",
+    " ▀▀▀▀▀ ",
+    "  ▜█▛  ",
+    "   ▀   ",
+)
+"""The compass needle in block characters, six rows and seven cells: the
+upper half pointing up, one row at the waist, the lower half pointing down,
+the silhouette one cell wide at both tips. Left of the wordmark, on the main
+screen only."""
+
+MARK_TONES: tuple[str, ...] = (PRIMARY, PRIMARY, PRIMARY, SECONDARY, BRIGHT, BRIGHT)
+"""One tone per row of `MARK`, top to bottom: the north half in the text's
+tone, the waist secondary, the south half bright."""
+
+MARK_WIDTH = max(len(row) for row in MARK)
+
+
+def mark_text() -> Text:
+    return Text("\n").join(Text(row, style=tone) for row, tone in zip(MARK, MARK_TONES))
+
+
+def phase_of(session: Session) -> str:
+    """The first line of the header's right side: `phase 2 of 5` from the
+    report's own `current_phase` and phase count, `goal reached` when it names
+    none, the goal's phase count before a run, nothing before the project is
+    read. A count of the report's fields, never a verdict word."""
+    report = session.report
+    if report is not None:
+        if report.current_phase is None:
+            return "goal reached"
+        return f"phase {report.current_phase} of {len(report.phases)}"
+    if session.inputs is not None:
+        count = len(session.inputs.phases)
+        return f"{count} phase{'' if count == 1 else 's'}"
+    return ""
+
+
 def _clock(at: datetime | None) -> str:
     return "--:--:--" if at is None else at.strftime("%H:%M:%S")
 
 
 def header(session: Session) -> list[str]:
-    """Where things stand, in the display's own words, then `report.py`'s."""
+    """The header's left side, the window's own words: the wordmark and the
+    project, the state file's standing, what the session has spent — three
+    lines when nothing is wrong, and one more per thing that is (a changed
+    goal, a launch note, a project that cannot be read, the last failure).
+    The report's own header lines are `summary`'s, not this one's."""
     root = session.root.resolve().name or str(session.root)
-    state = "BEHIND THE DISK (samt sync --write)" if session.behind else "in step with the disk"
-    lines = [f"samt watch  {root}   {PROJECT_STATE} {state}"]
-    chat = ""
-    if session.chat_calls:
-        chat = f"   {session.chat_calls} chat model call{'' if session.chat_calls == 1 else 's'}"
+    lines = [f"samt watch  {root}"]
+    if session.behind:
+        lines.append(f"{PROJECT_STATE} behind the disk -- samt sync --write")
+    else:
+        lines.append(f"{PROJECT_STATE} in step with the disk")
     if session.run is None:
-        lines.append(
-            f"no full run yet this session -- r runs one (one model call)   "
-            f"checked {_clock(session.checked_at)}" + chat
-        )
+        lines.append("no full run yet -- shift+r runs one (1 model call)")
         if session.pointer is not None:
             point = session.pointer
             unmet = f"; first unmet {point.first_unmet}" if point.first_unmet else ""
@@ -659,13 +791,8 @@ def header(session: Session) -> list[str]:
                 f"heading toward {point.heading}{unmet}"
             )
     else:
-        when = f"full run {_clock(session.run_at)}"
-        if session.rechecked_at is not None:
-            when += f" -- verifier looked again {_clock(session.rechecked_at)}"
         plural = "" if session.runs == 1 else "s"
-        lines.append(
-            f"{session.runs} full run{plural} this session (one model call each)   {when}" + chat
-        )
+        lines.append(f"{session.runs} full run{plural} this session (one model call each)")
     if session.goal_changed:
         lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")
     for note in session.notes:
@@ -674,22 +801,47 @@ def header(session: Session) -> list[str]:
         lines.append(f"cannot read the project: {session.problem}")
     if session.note:
         lines.append(session.note)
-    if session.report is not None:
-        lines.append("")
-        lines.extend(header_lines(session.report))
     return lines
 
 
+def header_right(session: Session) -> list[str]:
+    """The header's right side: where the project stands (`phase_of`), when
+    the verdicts on screen were made, what the chat has spent."""
+    lines = [phase_of(session)]
+    if session.run is None:
+        lines.append(f"checked {_clock(session.checked_at)}")
+    else:
+        lines.append(f"full run {_clock(session.run_at)}")
+        if session.rechecked_at is not None:
+            lines.append(f"verifier looked again {_clock(session.rechecked_at)}")
+    if session.chat_calls:
+        plural = "" if session.chat_calls == 1 else "s"
+        lines.append(f"{session.chat_calls} chat model call{plural}")
+    return lines
+
+
+def summary(session: Session) -> list[str]:
+    """The report's own header lines — current phase, next step, the verdict
+    counts, what was not looked at — at the top of the report body, where
+    `report.py` prints them. Empty before a run."""
+    return [] if session.report is None else header_lines(session.report)
+
+
 def banner(session: Session) -> list[str]:
-    """Every contradiction, `report.py`'s lines; empty when there is none."""
+    """Every contradiction, `report.py`'s lines; empty when there is none.
+    The two rows of `!` that frame the headline on paper are left out: the
+    headline is a reverse block here, and on a short screen those two rows
+    are the accused Done line's. A line hidden, never one rewritten."""
     report = session.report
     if report is None or not report.contradictions:
         return []
-    return contradiction_lines(report.contradictions)
+    return [line for line in contradiction_lines(report.contradictions) if line != BANNER]
 
 
 def body(session: Session) -> list[str]:
-    """The phases with their verdicts; before any run, the goal as written."""
+    """The phases with their verdicts; before any run, the goal as written.
+    The outline behind `#lines` (`views.outline`) shows these same lines
+    nested and folded; `views.flat` of it is this list."""
     report = session.report
     if report is not None:
         lines: list[str] = []
@@ -733,12 +885,12 @@ def transcript_text(session: Session) -> Text:
     lines: list[Text] = []
     for kind, text in session.transcript:
         if kind == "you":
-            line = Text("you> ", style="bold")
+            line = Text("you> ", style=f"bold {BRIGHT}")
             line.append(Text(text))
         elif kind == "error":
-            line = Text("error: " + text, style="yellow")
+            line = Text("error: " + text, style=f"bold {PRIMARY}")
         elif kind == "info":
-            line = Text(text, style="dim")
+            line = Text(text, style=SECONDARY)
         else:
             line = Text(text)
         lines.append(line)
@@ -746,49 +898,423 @@ def transcript_text(session: Session) -> Text:
 
 
 HINTS = (
-    "r run (one model call)   c check   t tree   d distance   s state   "
-    "! contradictions   / ask   q quit"
+    "shift+r run (1 model call)  shift+c check  shift+t tree  shift+d distance  "
+    "shift+s state  shift+! contradictions  / ask  shift+q quit"
 )
+"""The keys that work on every screen, the field focused or not: each a
+capital, written as the chord that types it so a first-time user knows Shift
+is involved. A lowercase letter is never a key."""
 
-ASK_PLACEHOLDER = f"ask about the project -- 1 model call, up to {MAX_CALLS} with lookups"
-"""The price, stated where it is read before it is paid."""
+_SCREEN_HINTS = {
+    "report": "↑↓ move  enter fold/unfold",
+    "tree": "↑↓ move  enter open/close  shift+t or esc back",
+    "distance": "shift+d or esc back",
+    "state": "↑↓ move  enter unfold/fold  shift+s or esc back",
+    "contradictions": "↑↓ move  shift+! or esc back",
+}
+
+
+def hints(session: Session) -> str:
+    """What the keys do here, then the keys that work everywhere."""
+    return f"{_SCREEN_HINTS[session.screen]}   {HINTS}"
+
+
+ASK_PLACEHOLDER = "ask about the project or this screen"
+"""Inside the field; the price is on its frame."""
+
+
+def ask_title(model: str) -> str:
+    """The field's frame: the model the question goes to and its price,
+    stated where they are read before they are paid."""
+    return f"ask · {model} · 1 model call, up to {MAX_CALLS} with lookups"
+
+
+# --- trimming: the widget's geometry, never the text's ---------------------------------
+#
+# A line that does not fit its row ends in an ellipsis; the full text is the
+# peek's, shown under the body whenever the highlighted line was trimmed. The
+# helpers here take a painted `Text` and give one back: `paint` and every pure
+# line function are untouched, so `paint(line).plain == line` still holds.
+
+ELLIPSIS = "…"
+
+
+def trimmed(text: Text, width: int) -> Text:
+    """`text` cut to `width` cells with an ellipsis; the same object when it
+    fits, so an untrimmed line is never copied."""
+    if width <= 0:
+        return Text("")
+    if text.cell_len <= width:
+        return text
+    out = text.copy()
+    out.truncate(width, overflow="ellipsis")
+    return out
+
+
+def clamp(text: Text, width: int, lines: int = 2) -> Text:
+    """`text` wrapped to `width` and kept to `lines` visual lines, the last one
+    ending in an ellipsis when something was cut; the same object when it fits."""
+    if width <= 0 or lines <= 0:
+        return Text("")
+    console = Console(width=width, file=io.StringIO(), force_terminal=False, legacy_windows=False)
+    wrapped = text.wrap(console, width)
+    if len(wrapped) <= lines:
+        return text
+    kept = list(wrapped[:lines])
+    last = kept[-1].copy()
+    last.rstrip()
+    last.truncate(width - 1)
+    last.append(ELLIPSIS)
+    kept[-1] = last
+    return Text("\n").join(kept)
 
 
 # --- the app ------------------------------------------------------------------------
+
+SAMT_THEME = Theme(
+    name="samt",
+    primary=PRIMARY,
+    secondary=SECONDARY,
+    accent=BRIGHT,
+    foreground=PRIMARY,
+    background="ansi_default",
+    surface="ansi_default",
+    panel="ansi_default",
+    boost="ansi_default",
+    warning=PRIMARY,
+    error=PRIMARY,
+    success=BRIGHT,
+    dark=True,
+    ansi=True,
+    variables={
+        # Every variable Textual's ANSI colour system would otherwise fill
+        # with a terminal colour of its own (magenta cursors, blue scrollbars)
+        # is pinned to a tone or to the terminal's default.
+        "ansi-background": "ansi_default",
+        "ansi-foreground": PRIMARY,
+        "text": PRIMARY,
+        "text-muted": SECONDARY,
+        "text-disabled": SECONDARY,
+        "border": SECONDARY,
+        "border-blurred": SECONDARY,
+        "block-cursor-foreground": BRIGHT,
+        "block-cursor-background": SECONDARY,
+        "block-cursor-text-style": "bold",
+        "block-cursor-blurred-foreground": PRIMARY,
+        "block-cursor-blurred-background": "ansi_default",
+        "block-cursor-blurred-text-style": "none",
+        "block-hover-background": "ansi_default",
+        # The field's cursor: the cell's character in the bright tone, bold
+        # and underlined, over the terminal's own background, blinking while
+        # the field has focus — never a bright block; that block is
+        # CONTRADICTED's.
+        "input-cursor-background": "ansi_default",
+        "input-cursor-foreground": BRIGHT,
+        "input-cursor-text-style": "bold underline",
+        "input-selection-background": SECONDARY,
+        "input-selection-foreground": BRIGHT,
+        "screen-selection-background": SECONDARY,
+        "screen-selection-foreground": BRIGHT,
+        "scrollbar": SECONDARY,
+        "scrollbar-hover": PRIMARY,
+        "scrollbar-active": PRIMARY,
+        "scrollbar-background": "ansi_default",
+        "scrollbar-background-hover": "ansi_default",
+        "scrollbar-background-active": "ansi_default",
+        "scrollbar-corner-color": "ansi_default",
+        "link-color": PRIMARY,
+        "link-color-hover": BRIGHT,
+        "link-background-hover": SECONDARY,
+        "footer-key-foreground": BRIGHT,
+    },
+)
+"""The window's theme: the three tones over the terminal's own background.
+`ansi=True` keeps `ansi_default` as the terminal's default instead of a
+theme's guess at it, and every derived variable a widget could paint with is
+named here so that no colour but the palette's can reach the screen."""
+
+SHORT_ROWS = 30
+"""Under this many rows the overview is its compact form: one glyph strip
+instead of a line per phase, so the body keeps at least half the screen."""
+
+
+COMMAND_KEYS: tuple[str, ...] = ("R", "C", "T", "D", "S", "exclamation_mark", "Q")
+"""The keys that are commands everywhere: Shift + a letter, and `!`. Textual
+drops from the binding chain every key a focused `Input` would consume — any
+printable character, priority or not — so the ask field has to decline these
+itself (`AskField.check_consume_key`) for them to mean the same thing with the
+field focused. A test pins that these are exactly the priority bindings."""
+
+
+class AskField(Input):
+    """The ask field: an `Input` that types every printable key but the
+    command keys, which stay the app's whether it has focus or not, and whose
+    cursor blinks from the first frame, focused or not, so the field reads as
+    live without being discovered. Focus itself stays on the body at launch:
+    an Input with focus takes Enter for itself and lets ↑↓ reach no outline,
+    and those keys belong to the body. Textual draws an Input's cursor only
+    with focus and pauses the blink on blur; both are undone here, and only
+    here — nothing else on the screen blinks."""
+
+    def check_consume_key(self, key: str, character: str | None) -> bool:
+        if key in COMMAND_KEYS:
+            return False
+        return super().check_consume_key(key, character)
+
+    # `Input._on_mount` starts the blink timer paused without focus, and
+    # `_pause_blink` — its blur hook — pauses it again. Textual dispatches a
+    # subclass's handlers before the base class's, so the timer does not yet
+    # exist in an `on_mount` here; the resume waits for the refresh instead,
+    # and the pause hook is the one thing overridden for blur.
+
+    def on_mount(self) -> None:
+        self.call_after_refresh(self._keep_blinking)
+
+    def _keep_blinking(self) -> None:
+        if self.cursor_blink and self._blink_timer is not None:
+            self._blink_timer.resume()
+
+    def _pause_blink(self, visible: bool = False) -> None:
+        """Blur pauses nothing: the cursor stays and the timer runs. Switching
+        `cursor_blink` off still stops it, with the cursor shown."""
+        if not self.cursor_blink:
+            super()._pause_blink(True)
+            return
+        self._cursor_visible = True
+
+    def render_line(self, y: int) -> Strip:
+        """Textual's own line with focus; without it, the same line with the
+        cursor drawn where it would be: on the placeholder's first cell, or
+        on the draft's cursor position."""
+        if y != 0 or self.has_focus:
+            return super().render_line(y)
+        console = self.app.console
+        options = self.app.console_options
+        width = self.scrollable_content_region.width
+        cursor_style = self.get_component_rich_style("input--cursor")
+        if not self.value:
+            placeholder = Text(self.placeholder or " ", justify="left", end="")
+            placeholder.stylize(self.get_component_rich_style("input--placeholder"))
+            if self._cursor_visible:
+                placeholder.stylize(cursor_style, 0, 1)
+            strip = Strip(console.render(placeholder, options.update_width(width + 1)))
+            return strip.apply_style(self.rich_style)
+        result = self._value
+        if self._cursor_visible:
+            cursor = self.cursor_position
+            if self.cursor_at_end:
+                result.pad_right(1)
+            result.stylize(cursor_style, cursor, cursor + 1)
+        strip = Strip(list(console.render(result, options.update_width(self.content_width))))
+        scroll_x, _ = self.scroll_offset
+        strip = strip.crop(scroll_x, scroll_x + width + 1).extend_cell_length(width + 1)
+        return strip.apply_style(self.rich_style)
+
+
+class Outline(Tree):
+    """A `Tree` whose labels are trimmed to their row with an ellipsis: the
+    report body behind `#lines` and the file tree behind `shift+t`. The full text
+    of a trimmed label is the peek's (`WatchApp.on_tree_node_highlighted`)."""
+
+    def room(self, node: TreeNode) -> int:
+        """The cells a node's label may use: the row minus the guides."""
+        depth = 0
+        current = node
+        while current.parent is not None:
+            depth += 1
+            current = current.parent
+        levels = depth if self.show_root else depth - 1
+        return self.scrollable_content_region.width - max(0, levels) * self.guide_depth - 1
+
+    def render_label(self, node: TreeNode, base_style: Style, style: Style) -> Text:
+        text = super().render_label(node, base_style, style)
+        room = self.room(node)
+        return trimmed(text, room) if room > 0 else text
+
+    def is_trimmed(self, node: TreeNode) -> bool:
+        return node.label.cell_len > self.room(node)
+
+
+class RowItem(ListItem):
+    """One row of a two-sided view: the left side beside the right in a 2:1
+    grid — the right never wider than a third — and a thin rule under it. The
+    Done line on the left is trimmed to one visual line; when it was, `full`
+    holds it whole for the peek. A row an open fold lists is `nested`, and
+    sits indented under the fold's line."""
+
+    def __init__(self, row: Row, width: int, nested: bool = False) -> None:
+        renderable, self.full = row_renderable(row, width - (2 if nested else 0))
+        super().__init__(Static(renderable), classes="-nested" if nested else None)
+
+
+class FoldItem(ListItem):
+    """`▸ 14 more unexamined lines`: a run of Done lines behind one line
+    (`views.Fold`); Enter unfolds it into the items after it. A rule under it
+    among two-sided rows, which carry rules; none among entries, which do not."""
+
+    def __init__(self, fold: Fold, open: bool, rule: bool = True) -> None:
+        self.fold = fold
+        self.open = open
+        self.full = None
+        label = Text(fold.label(open), style=SECONDARY)
+        super().__init__(Static(Group(label, RichRule(style=SECONDARY)) if rule else label))
+
+
+class HeadingItem(ListItem):
+    """A section of the state screen after a run: its word and its count
+    (`views.Heading`). Enter does nothing on it."""
+
+    def __init__(self, heading: Heading) -> None:
+        self.heading = heading
+        self.full = None
+        super().__init__(Static(label_text(heading.line())))
+
+
+class EntryItem(ListItem):
+    """One Done line of the state screen after a run (`views.Entry`): the
+    status cell, the glyph and the line trimmed to the row — `full` holds it
+    whole for the peek when it was — and, open, the paths it names and one
+    short line per claim beneath, indented past the cell. One row, no rule."""
+
+    def __init__(self, entry: Entry, width: int) -> None:
+        self.entry = entry
+        head = label_text(entry.head())
+        short = trimmed(head, width - (2 if entry.nested else 0))
+        self.full = head if short is not head else None
+        lines = [short]
+        if entry.open:
+            for line in entry.body():
+                beneath = Text(" " * (STATUS_WIDTH + 2))
+                beneath.append_text(label_text(line))
+                lines.append(beneath)
+        super().__init__(
+            Static(Text("\n").join(lines)), classes="-nested" if entry.nested else None
+        )
+
+
+def row_renderable(row: Row, width: int) -> tuple[RenderableType, Text | None]:
+    """A row as Rich: the grid and its rule, and the left side's first line in
+    full when the clamp cut it."""
+    left, right = row
+    left_width = max(12, (width * 2) // 3 - 2)
+    left_texts = [label_text(line) for line in left]
+    full: Text | None = None
+    if left_texts:
+        first = left_texts[0]
+        short = trimmed(first, left_width)
+        if short is not first:
+            full = first
+            left_texts[0] = short
+    table = Table.grid(expand=True, padding=(0, 2, 0, 0))
+    table.add_column(ratio=2)
+    table.add_column(ratio=1)
+    table.add_row(
+        Text("\n").join(left_texts),
+        Text("\n").join(label_text(line) for line in right),
+    )
+    return Group(table, RichRule(style=SECONDARY)), full
 
 
 class WatchApp(App[None]):
     """The shell: widgets, keys, one worker at a time, and the debounce."""
 
     CSS = """
-    #header { dock: top; height: auto; padding: 0 1; background: $panel; }
-    #banner { dock: top; height: auto; max-height: 40%; overflow-y: auto;
-              padding: 0 1; display: none; }
-    #banner.-shown { display: block; }
-    #body { height: 1fr; min-height: 1; padding: 0 1; }
+    Screen { color: #E3D9C9; background: ansi_default; }
+    * { scrollbar-size-vertical: 1; }
+    Rule { color: #8B7B63; margin: 0; height: 1; }
+    #rule-overview { display: none; }
+    #rule-overview.-shown { display: block; }
+
+    #head { dock: top; height: auto; }
+    #top { height: auto; }
+    #mark { width: 9; height: auto; padding: 0 1; display: none; }
+    #mark.-shown { display: block; }
+    Screen.-narrow #mark { display: none; }
+    #header { width: 1fr; height: auto; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    #right { width: auto; height: auto; padding: 0 1; text-align: right;
+             text-wrap: nowrap; text-overflow: ellipsis; }
+    #overview { height: auto; padding: 0 1; display: none;
+                text-wrap: nowrap; text-overflow: ellipsis; }
+    #overview.-shown { display: block; }
+
+    #body { height: 1fr; min-height: 1; }
     #body.-hidden { display: none; }
+    #summary { height: auto; padding: 0 1; display: none;
+               text-wrap: nowrap; text-overflow: ellipsis; }
+    #summary.-shown { display: block; }
+    #banner { height: auto; max-height: 40%; overflow-y: auto; padding: 0 1; display: none;
+              text-wrap: nowrap; text-overflow: ellipsis; }
+    #banner.-shown { display: block; }
+    #lines { height: 1fr; padding: 0 1; overflow-x: hidden; scrollbar-size-horizontal: 0; }
+
     #treeview { display: none; height: 1fr; min-height: 1; padding: 0 1; }
     #treeview.-shown { display: block; }
-    #legend { height: auto; text-style: dim; }
-    #tree { height: 1fr; padding: 0; }
+    #legend { height: auto; color: #8B7B63; }
+    #tree { height: 1fr; padding: 0; overflow-x: hidden; scrollbar-size-horizontal: 0; }
+    Tree > .tree--guides, Tree > .tree--guides-hover, Tree > .tree--guides-selected,
+    Tree:focus > .tree--guides, Tree:focus > .tree--guides-hover,
+    Tree:focus > .tree--guides-selected { color: #8B7B63; }
+    Tree:focus { background-tint: transparent; }
+
     #derived { display: none; height: 1fr; min-height: 1; padding: 0 1; }
     #derived.-shown { display: block; }
-    #bottom { dock: bottom; height: auto; padding: 0 1; background: $panel; }
-    #chat { display: none; height: auto; max-height: 40vh; }
+    #viewscroll { height: 1fr; }
+    #derived.-rows #viewscroll { height: auto; max-height: 40%; }
+    #view { height: auto; }
+    #derived.-rows #view { }
+    #rows { display: none; height: 1fr; }
+    #derived.-rows #rows { display: block; }
+    ListView { background: ansi_default; overflow-x: hidden; scrollbar-size-horizontal: 0; }
+    ListView:focus { background-tint: transparent; }
+    ListItem { background: ansi_default; padding: 0; border-left: blank #8B7B63; }
+    ListItem.-nested { margin-left: 2; }
+    HeadingItem { margin-top: 1; }
+    HeadingItem:first-child { margin-top: 0; }
+    ListView > ListItem.--highlight { background: ansi_default; border-left: thick #8B7B63; }
+    ListView:focus > ListItem.--highlight { background: ansi_default; border-left: thick #FBFAF7; }
+
+    #peek { height: auto; max-height: 3; padding: 0 1; display: none; }
+    #peek.-shown { display: block; }
+
+    #bottom { dock: bottom; height: auto; }
+    #chat { display: none; height: auto; max-height: 40vh; padding: 0 1; }
     #chat.-shown { display: block; }
-    #ask { border: none; height: 1; padding: 0 1; background: $panel; }
+    #askrow { height: 3; border: round #8B7B63; padding: 0 1;
+              border-title-color: #8B7B63; border-subtitle-color: #8B7B63; }
+    #askrow:focus-within { border: round #FBFAF7; border-title-color: #E3D9C9; }
+    #prompt { width: 2; height: 1; color: #FBFAF7; }
+    #ask { width: 1fr; border: none; height: 1; padding: 0; }
+    Input:focus { background-tint: transparent; }
+    Input > .input--placeholder, Input:ansi > .input--placeholder {
+        color: #8B7B63; text-style: none; }
+    Input:ansi > .input--cursor { background: ansi_default; color: #FBFAF7;
+                                  text-style: bold underline; }
+    #hints { height: auto; max-height: 3; padding: 0 1; color: #8B7B63; }
     Screen.-narrow #hints { display: none; }
+    /* A short window: the body is the product, so what repeats yields —
+       the banner to its headline (the outline carries the claim, `!` the
+       rest). The hints keep their two rows: at 80 columns one row cuts the
+       line after `D distanc…`, and a first-time user would never see the
+       state, contradiction, ask and quit keys. */
+    Screen.-short #banner { max-height: 1; }
     """
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (SHORT_ROWS, "-tall")]
+    # One key scheme: every command is Shift + letter, and `priority=True`
+    # checks it before the focused widget sees the key, so it means the same
+    # thing whether the ask field has focus or not. Lowercase letters bind to
+    # nothing: they type in the field and do nothing outside it. `/` is not
+    # priority — inside the field it has to type — and Escape leaves the
+    # field first (`action_back`).
     BINDINGS = [
-        Binding("r", "run", "Run (one model call)"),
-        Binding("c", "check", "Check"),
-        Binding("t", "tree", "Tree"),
-        Binding("d", "distance", "Distance"),
-        Binding("s", "state", "State"),
-        Binding("exclamation_mark", "contradictions", "Contradictions"),
+        Binding("R", "run", "Run (one model call)", priority=True),
+        Binding("C", "check", "Check", priority=True),
+        Binding("T", "tree", "Tree", priority=True),
+        Binding("D", "distance", "Distance", priority=True),
+        Binding("S", "state", "State", priority=True),
+        Binding("exclamation_mark", "contradictions", "Contradictions", priority=True),
         Binding("slash", "ask", "Ask"),
         Binding("escape", "back", "Back", show=False),
-        Binding("q", "quit", "Quit"),
+        Binding("Q", "quit", "Quit", priority=True),
     ]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (60, "-wide")]
 
@@ -823,34 +1349,77 @@ class WatchApp(App[None]):
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
         self._built: Built | None = None
-        """The tree as last built, so a render that changes nothing rebuilds nothing."""
+        """The file tree as last built, so a render that changes nothing rebuilds nothing."""
+        self._outline: list[Node] | None = None
+        """The report outline as last built, likewise."""
+        self._opened: set[OpenKey] = set()
+        """What the reader opened on the state screen: a fold, by the index of
+        the first Done line behind it, or a row, by its line's index."""
+        self.model = resolve_model()
+        """The model a question goes to — resolved once, after `cli.watch_app`
+        applied the project's `.env`, so the frame names what the turn pays."""
 
     # -- layout --
 
     def compose(self) -> ComposeResult:
-        yield Static(id="header")
-        yield Static(id="banner")
-        with VerticalScroll(id="body"):
-            yield Static(id="lines")
-        # The second screen, shown in the body's place while `t` is on.
+        # The top: the mark (main screen only), the wordmark and standing
+        # lines, the phase-of-N and times on the right; a rule; the overview
+        # (main screen only) and its rule.
+        # One docked container: widgets docked to the same edge on their own
+        # would paint over each other instead of stacking.
+        with Vertical(id="head"):
+            with Horizontal(id="top"):
+                yield Static(mark_text(), id="mark")
+                yield Static(id="header")
+                yield Static(id="right")
+            yield Rule(id="rule-top")
+            yield Static(id="overview")
+            yield Rule(id="rule-overview")
+        # The report: its own summary lines, the banner, the outline.
+        with Vertical(id="body"):
+            yield Static(id="summary")
+            yield Static(id="banner")
+            yield Outline("", id="lines")
+        # The second screen, shown in the body's place while `shift+t` is on.
         with Vertical(id="treeview"):
             yield Static(id="legend", markup=False)
-            yield Tree("", id="tree")
-        # The derived views, one at a time, in the body's place while one is on.
-        with VerticalScroll(id="derived"):
-            yield Static(id="view")
-        # The bottom dock: the chat above the status, the field beneath both.
+            yield Outline("", id="tree")
+        # The derived views: the distance lines, or a header above rows.
+        with Vertical(id="derived"):
+            with VerticalScroll(id="viewscroll"):
+                yield Static(id="view")
+            yield ListView(id="rows")
+        # The peek: the highlighted line in full, when its row trimmed it.
+        yield Static(id="peek")
+        # The bottom dock: a rule, the chat above the ask row, the hints beneath.
         with Vertical(id="bottom"):
+            yield Rule(id="rule-bottom")
             with VerticalScroll(id="chat"):
                 yield Static(id="transcript")
-            yield Static(id="status")
-            yield Input(id="ask", placeholder=ASK_PLACEHOLDER)
-            yield Static(HINTS, id="hints", markup=False)
+            # The field: a frame whose title names the model and the price
+            # and whose subtitle is the status line; a prompt glyph inside,
+            # always visible, and the Input's own cursor blinking beside it
+            # while the field has focus — the one thing on the screen that
+            # blinks, so the chat being live can be seen. Textual runs the
+            # blink only between focus and blur.
+            with Horizontal(id="askrow"):
+                yield Static("❯ ", id="prompt", markup=False)
+                yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
+            yield Static(id="hints", markup=False)
 
     def on_mount(self) -> None:
+        self.register_theme(SAMT_THEME)
+        self.theme = SAMT_THEME.name
+        for tree in self.query(Outline):
+            tree.show_root = False
+        self.query_one("#askrow").border_title = ask_title(self.model)
+        # Said out loud, though it is Textual's default: the field's cursor
+        # blinks — from the first frame, focused or not (`AskField`) — and
+        # nothing else on screen does.
+        self.query_one("#ask", Input).cursor_blink = True
         self.session.watching = self._watcher.start()
-        self.query_one("#body").focus()
         self._render()
+        self.query_one("#lines").focus()
         self._start(Tier.CHECK)
 
     def close(self) -> None:
@@ -898,6 +1467,7 @@ class WatchApp(App[None]):
         self._render()
 
     def action_ask(self) -> None:
+        self._peek(None)
         self.query_one("#ask", Input).focus()
 
     def action_tree(self) -> None:
@@ -933,18 +1503,25 @@ class WatchApp(App[None]):
         self._focus_screen()
 
     def on_resize(self, event: Resize) -> None:
-        """The bar's width is the window's; nothing else on any screen is. The
+        """A bar's width is the window's; nothing else on any screen is. The
         event's size is the new one; `self.size` still holds the old."""
         if self.session.screen in DERIVED:
             self._render_view(event.size.width)
+        elif self.session.screen == "report":
+            self._render_overview(event.size.width, event.size.height)
+        self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
-        if self.session.screen == "tree":
-            self.query_one("#tree", Tree).focus()
-        elif self.session.screen in DERIVED:
-            self.query_one("#derived").focus()
+        self._peek(None)
+        screen = self.session.screen
+        if screen == "tree":
+            self.query_one("#tree", Outline).focus()
+        elif screen == "distance":
+            self.query_one("#viewscroll").focus()
+        elif screen in DERIVED:
+            self.query_one("#rows", ListView).focus()
         else:
-            self.query_one("#body").focus()
+            self.query_one("#lines", Outline).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "ask":
@@ -956,6 +1533,54 @@ class WatchApp(App[None]):
     def action_quit(self) -> None:
         self.close()
         self.exit()
+
+    # -- the peek: the highlighted line in full, when its row trimmed it --
+
+    def _peek(self, text: Text | None) -> None:
+        widget = self.query_one("#peek", Static)
+        widget.set_class(text is not None, "-shown")
+        widget.update(text if text is not None else "")
+
+    def _refresh_peek(self) -> None:
+        """The peek from the highlighted line of the screen that is showing,
+        after layout — a label measured before the widget has a width would
+        always look trimmed."""
+        screen = self.session.screen
+        if screen in ("report", "tree"):
+            tree = self.query_one("#lines" if screen == "report" else "#tree", Outline)
+            node = tree.cursor_node
+            if node is None or tree.scrollable_content_region.width <= 0:
+                self._peek(None)
+            else:
+                self._peek(node.label if tree.is_trimmed(node) else None)
+        elif screen in DERIVED:
+            item = self.query_one("#rows", ListView).highlighted_child
+            self._peek(getattr(item, "full", None))
+        else:
+            self._peek(None)
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        self.call_after_refresh(self._refresh_peek)
+
+    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        self.call_after_refresh(self._refresh_peek)
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        """Enter on a fold opens or closes it; on an entry with something
+        beneath, likewise; on a heading or a two-sided row, nothing."""
+        item = event.item
+        key: OpenKey
+        if isinstance(item, FoldItem):
+            key = ("fold", item.fold.lines[0].index)
+        elif isinstance(item, EntryItem) and item.entry.body():
+            key = ("line", item.entry.line.index)
+        else:
+            return
+        if key in self._opened:
+            self._opened.discard(key)
+        else:
+            self._opened.add(key)
+        self._render_view()
 
     # -- one worker at a time --
 
@@ -978,7 +1603,7 @@ class WatchApp(App[None]):
                 self._ask,
                 self.session.chat_pending or "",
                 exchanges(self.session.transcript),
-                self.session.chat_view(self._timeout),
+                self.session.chat_view(self._timeout, self.screen_text()),
                 progress=self._chat_progress_from_thread,
             )
         else:
@@ -1035,46 +1660,159 @@ class WatchApp(App[None]):
     # -- the screen --
 
     def _render(self) -> None:
-        self.query_one("#header", Static).update(painted(header(self.session)))
-        shout = banner(self.session)
+        session = self.session
+        screen = session.screen
+        main = screen == "report"
+        self.query_one("#mark", Static).set_class(main, "-shown")
+        self.query_one("#header", Static).update(painted(header(session)))
+        self.query_one("#right", Static).update(painted(header_right(session)))
+        self._render_overview()
+        lines = summary(session)
+        summary_widget = self.query_one("#summary", Static)
+        summary_widget.set_class(bool(lines), "-shown")
+        summary_widget.update(painted(lines))
+        shout = banner(session)
         banner_widget = self.query_one("#banner", Static)
         banner_widget.set_class(bool(shout), "-shown")
         banner_widget.update(painted(shout))
-        self.query_one("#lines", Static).update(painted(body(self.session)))
+        self._render_body()
         chat = self.query_one("#chat", VerticalScroll)
-        chat.set_class(bool(self.session.transcript), "-shown")
-        self.query_one("#transcript", Static).update(transcript_text(self.session))
+        chat.set_class(bool(session.transcript), "-shown")
+        self.query_one("#transcript", Static).update(transcript_text(session))
         chat.scroll_end(animate=False)
-        self.query_one("#status", Static).update(painted(status(self.session)))
-        screen = self.session.screen
-        self.query_one("#body").set_class(screen != "report", "-hidden")
+        self.query_one("#askrow").border_subtitle = status(session)[0]
+        self.query_one("#hints", Static).update(hints(session))
+        self.query_one("#body").set_class(not main, "-hidden")
         self.query_one("#treeview").set_class(screen == "tree", "-shown")
         self.query_one("#derived").set_class(screen in DERIVED, "-shown")
         if screen == "tree":
             self._render_tree()
         elif screen in DERIVED:
             self._render_view()
+        self.call_after_refresh(self._refresh_peek)
 
-    # -- the derived views --
+    # -- the overview and the derived views --
     #
     # `views.py` lines from `Session.report` and `Session.inputs`, styled by
     # part kind like the tree's labels. The width is the only thing the window
-    # adds, and it decides how many cells the bar gets, never a number on it.
+    # adds, and it decides how many cells a bar gets, never a number on it.
+
+    def _render_overview(self, width: int | None = None, height: int | None = None) -> None:
+        """The phase lines and the goal-wide bar above the banner: on the
+        report screen; compact when the window is short; hidden elsewhere."""
+        width = (self.size.width if width is None else width) - 2
+        height = self.size.height if height is None else height
+        session = self.session
+        lines: list[Line] = []
+        if session.screen == "report":
+            lines = overview(session.report, session.inputs, width, compact=height < SHORT_ROWS)
+        widget = self.query_one("#overview", Static)
+        widget.set_class(bool(lines), "-shown")
+        widget.update(_lines_text(lines))
+        self.query_one("#rule-overview").set_class(bool(lines), "-shown")
 
     def _render_view(self, width: int | None = None) -> None:
         width = (self.size.width if width is None else width) - 2  # the container's padding
         session = self.session
         screen = session.screen
+        derived = self.query_one("#derived")
         if screen == "distance":
+            derived.set_class(False, "-rows")
             lines = distance(session.report, session.inputs, width)
             self.query_one("#view", Static).update(_lines_text(lines))
             return
+        derived.set_class(True, "-rows")
+        head, rows = self._list_screen()
+        self.query_one("#view", Static).update(_lines_text(head))
+        self._render_rows(rows, width - 2)
+
+    def _list_screen(self) -> tuple[list[Line], list[Item]]:
+        """The state or contradiction screen's header and items from the
+        session's data, with what the reader opened applied (`views.state`
+        lists an open fold's lines after it)."""
+        session = self.session
         judged = None if session.run is None else session.run.inputs
-        if screen == "state":
-            header, rows = state(session.report, judged, session.inputs)
+        if session.screen == "state":
+            return state(
+                session.report, judged, session.inputs, fold=True, opened=frozenset(self._opened)
+            )
+        return contradictions(session.report, judged or session.inputs)
+
+    def _render_rows(self, rows: list[Item], width: int) -> None:
+        """The items as list items — a two-sided row, a fold, a heading, an
+        entry — the rows an open fold lists after it indented under it, the
+        cursor kept where it was."""
+        widget = self.query_one("#rows", ListView)
+        index = widget.index
+        items: list[ListItem] = []
+        under_fold = False
+        for row in rows:
+            if isinstance(row, Fold):
+                under_fold = ("fold", row.lines[0].index) in self._opened
+                items.append(FoldItem(row, under_fold, rule=self.session.report is None))
+            elif isinstance(row, Heading):
+                under_fold = False
+                items.append(HeadingItem(row))
+            elif isinstance(row, Entry):
+                items.append(EntryItem(row, width))
+            else:
+                items.append(RowItem(row, width, nested=under_fold))
+        widget.clear()
+        widget.extend(items)
+        if items:
+            widget.index = min(index or 0, len(items) - 1)
+
+    # -- what the screen shows, for the chat --
+
+    def screen_text(self) -> str:
+        """The current screen as the user sees it, in plain lines: the folded
+        stays folded, the trimmed is given whole. Handed to a chat turn so a
+        question about "this file" or "this phase" is about what is in front
+        of them. Read from the widgets the screen already holds; nothing is
+        recomputed and nothing is judged."""
+        session = self.session
+        screen = session.screen
+        if screen == "report":
+            lines = summary(session) + banner(session)
+            lines += _visible(self.query_one("#lines", Outline))
+        elif screen == "tree":
+            lines = list(self._built.legend) if self._built is not None else []
+            lines += _visible(self.query_one("#tree", Outline))
+        elif screen == "distance":
+            lines = plain_lines(distance(session.report, session.inputs, self.size.width - 2))
         else:
-            header, rows = contradictions(session.report, judged or session.inputs)
-        self.query_one("#view", Static).update(laid_out(header, rows, width))
+            head, rows = self._list_screen()
+            lines = rows_text(head, rows)
+        return "\n".join(lines)
+
+    # -- the report body: the outline --
+    #
+    # `views.outline` from `Session.report` and `Session.inputs`, one tree
+    # node per report line, painted by the same anchors as the flat body and
+    # indented by the tree instead of by its leading spaces. Rebuilt only when
+    # the outline differs from the last, with what the reader opened or closed
+    # by hand carried over.
+
+    def _render_body(self) -> None:
+        nodes = outline(self.session.report, self.session.inputs)
+        if nodes == self._outline:
+            return
+        widget = self.query_one("#lines", Outline)
+        defaults = {}
+        if self._outline is not None:
+            defaults = {node.key: node.open for node in _walk(self._outline) if node.children}
+        opened, closed, cursor = self._tree_state(widget, defaults)
+        self._outline = nodes
+        widget.clear()
+        placed: dict[tuple, TreeNode] = {}
+        for node in nodes:
+            _grow_outline(widget.root, node, opened, closed, placed)
+        widget.root.expand()
+        if cursor in placed:
+            widget.move_cursor(placed[cursor])
+        elif placed and widget.cursor_line < 0:
+            # A cursor from the first render, so Enter and the peek have a line.
+            widget.cursor_line = 0
 
     # -- the tree screen --
     #
@@ -1087,8 +1825,11 @@ class WatchApp(App[None]):
         built = build_tree(self.session.snapshot, self.session.report)
         if built == self._built:
             return
-        widget = self.query_one("#tree", Tree)
-        opened, closed, cursor = self._tree_state(widget)
+        widget = self.query_one("#tree", Outline)
+        defaults = {}
+        if self._built is not None:
+            defaults = {("dir", d.path): d.expanded_by_default for d in self._built.root.walk()}
+        opened, closed, cursor = self._tree_state(widget, defaults)
         self._built = built
         self.query_one("#legend", Static).update("\n".join(built.legend))
         widget.reset(label_text(built.root.parts()), ("dir", ""))
@@ -1099,16 +1840,15 @@ class WatchApp(App[None]):
             widget.move_cursor(nodes[cursor])
 
     def _tree_state(
-        self, widget: Tree
-    ) -> tuple[set[tuple[str, str]], set[tuple[str, str]], tuple[str, str] | None]:
-        """What the reader changed by hand, relative to the last build's defaults:
-        directories opened that default closed, closed that default open, files
-        opened to their claims — and where the cursor is."""
-        opened: set[tuple[str, str]] = set()
-        closed: set[tuple[str, str]] = set()
-        if self._built is None:
+        self, widget: Tree, defaults: dict
+    ) -> tuple[set, set, tuple | None]:
+        """What the reader changed by hand, relative to the last build's
+        defaults: nodes opened that default closed, closed that default open —
+        and where the cursor is. Empty defaults mean there was no last build."""
+        opened: set = set()
+        closed: set = set()
+        if not defaults:
             return opened, closed, None
-        defaults = {("dir", d.path): d.expanded_by_default for d in self._built.root.walk()}
 
         def walk(node: TreeNode) -> None:
             key = node.data
@@ -1126,11 +1866,55 @@ class WatchApp(App[None]):
         return opened, closed, cursor
 
 
+def _walk(nodes: Iterable[Node]) -> Iterable[Node]:
+    for node in nodes:
+        yield node
+        yield from _walk(node.children)
+
+
+def _visible(tree: Outline) -> list[str]:
+    """The lines a reader can see in a tree, indented by depth: a folded
+    node is its one line and nothing under it."""
+    out: list[str] = []
+
+    def walk(node: TreeNode, depth: int) -> None:
+        for child in node.children:
+            out.append("  " * depth + child.label.plain)
+            if child.is_expanded:
+                walk(child, depth + 1)
+
+    walk(tree.root, 0)
+    return out
+
+
+def _grow_outline(
+    parent: TreeNode,
+    node: Node,
+    opened: set,
+    closed: set,
+    placed: dict[tuple, TreeNode],
+) -> None:
+    """One outline node and everything under it as tree nodes. The label is
+    the report line painted at its full width — the pattern anchors need the
+    indentation — then sliced past that indentation, so the tree's guides
+    carry it instead of the text carrying it twice."""
+    indent = len(node.line) - len(node.line.lstrip(" "))
+    label = paint(node.line)[indent:]
+    if node.children:
+        expand = (node.open and node.key not in closed) or node.key in opened
+        child = parent.add(label, data=node.key, expand=expand)
+        for sub in node.children:
+            _grow_outline(child, sub, opened, closed, placed)
+    else:
+        child = parent.add_leaf(label, data=node.key)
+    placed[node.key] = child
+
+
 def _grow(
     parent: TreeNode,
     node: Dir,
-    opened: set[tuple[str, str]],
-    closed: set[tuple[str, str]],
+    opened: set,
+    closed: set,
     nodes: dict[tuple[str, str], TreeNode],
 ) -> None:
     """One directory's children as tree nodes, in `tree.py`'s order. A file with
@@ -1161,31 +1945,3 @@ def _grow(
 
 def _lines_text(lines: Iterable[Line]) -> Text:
     return Text("\n").join(label_text(line) for line in lines)
-
-
-def laid_out(header: Iterable[Line], rows: Iterable[Row], width: int) -> RenderableType:
-    """A two-sided view for the screen: the header, then every row with its
-    left side beside its right in two equal columns when the window is
-    `views.COLUMNS_MIN` wide or wider, and left above right (the right
-    indented, as `views.rows_text` stacks them) when it is not. The words are
-    the view's; only their placement is decided here."""
-    parts: list[RenderableType] = [_lines_text(header)]
-    rows = list(rows)
-    if not rows:
-        return Group(*parts)
-    if width >= COLUMNS_MIN:
-        table = Table.grid(expand=True, padding=(0, 2, 0, 0))
-        table.add_column(ratio=1)
-        table.add_column(ratio=1)
-        for left, right in rows:
-            table.add_row(Text(""), Text(""))
-            table.add_row(_lines_text(left), _lines_text(right))
-        parts.append(table)
-        return Group(*parts)
-    for left, right in rows:
-        parts.append(Text(""))
-        parts.append(_lines_text(left))
-        parts.append(
-            Text("\n").join(Text("    ").append_text(label_text(line)) for line in right)
-        )
-    return Group(*parts)

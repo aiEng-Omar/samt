@@ -305,7 +305,7 @@ reached as `samt ./hooks`.
 ## History
 
 Samt is a monitor, and a monitor that forgets every run cannot tell you when
-something broke. Every full run — `samt` itself, and `r` in `samt watch` —
+something broke. Every full run — `samt` itself, and `shift+r` in `samt watch` —
 appends its report to `.samt/history/` in the project.
 
 ```sh

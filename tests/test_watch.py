@@ -19,11 +19,15 @@ import re
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+from rich.color import ColorType
 from rich.console import Console
+from rich.style import Style
+from rich.text import Text
 from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
@@ -34,17 +38,52 @@ from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
 from samt.loader import PROJECT_STATE, REPORT_BEGIN, REPORT_END, load
 from samt.models import Claim, Verdict
 from samt.proposer import KEY_ENV, Proposed, ProposerError
-from samt.report import HEADLINE, build, goal_lines, phase_lines
+from samt.report import (
+    COMMAND_NOT_CLAIMED,
+    DROPPED,
+    HEADLINE,
+    MET,
+    NOT_PROPOSED,
+    NOT_RUN,
+    PLACEHOLDER_TAG,
+    build,
+    goal_lines,
+    phase_lines,
+)
 from samt.snapshot import take
 from samt.tree import UNEXAMINED
 from samt.tree import build as build_tree
-from samt.views import NO_RUN, cells_for, contradictions, distance, rows_text, state, text
+from samt.views import (
+    BLOCK_CELL,
+    NAMES_NO_FILE,
+    NO_RUN,
+    STATUS_WIDTH,
+    Entry,
+    Heading,
+    cells_for,
+    contradictions,
+    distance,
+    overview,
+    rows_text,
+    state,
+    text,
+)
 from samt.verifier import verify
 from samt.watch import (
+    _ALARM,
+    _PART_STYLE,
+    _STYLES,
     _VERDICT_STYLE,
     ASK_PLACEHOLDER,
+    BRIGHT,
     FILE_EVENTS,
     HINTS,
+    MARK,
+    PALETTE,
+    PRIMARY,
+    SAMT_THEME,
+    SECONDARY,
+    ask_title,
     Checked,
     EchoGuard,
     Session,
@@ -56,13 +95,29 @@ from samt.watch import (
     body,
     check,
     header,
+    Outline,
+    RowItem,
+    EntryItem,
+    FoldItem,
+    HeadingItem,
+    MARK_TONES,
+    SHORT_ROWS,
+    clamp,
+    header_right,
+    hints,
+    AskField,
+    COMMAND_KEYS,
     label_text,
-    laid_out,
+    mark_text,
     paint,
+    phase_of,
     relevant,
     status,
+    summary,
     transcript_text,
+    trimmed,
 )
+from textual.widgets import ListView
 from test_cli import CLAIMS as WIRE_CLAIMS
 from test_cli import declared_options, plain
 from test_proposer import PLANTED, sample_project, write
@@ -393,7 +448,7 @@ def test_the_contradicted_style_survives_a_monochrome_terminal():
     assert any("reverse" in style and "bold" in style for style in styles)
     verified_styles = {str(span.style) for span in paint("        VERIFIED      x").spans}
     unverified_styles = {str(span.style) for span in paint("        UNVERIFIED    x").spans}
-    assert "green" in "".join(verified_styles) and "green" not in "".join(unverified_styles)
+    assert BRIGHT in "".join(verified_styles) and BRIGHT not in "".join(unverified_styles)
 
 
 def styles_at(line: str, at: int) -> list[str]:
@@ -412,7 +467,7 @@ def test_a_verdict_named_in_a_criterion_is_prose_not_a_verdict():
 
 def test_a_criterion_that_mentions_a_verdict_keeps_its_tag_painted_and_its_text_plain():
     line = "  3.1 [NOT met] the planted false claim is reported as CONTRADICTED"
-    assert styles_at(line, line.index("[NOT met]")) == ["yellow"]
+    assert styles_at(line, line.index("[NOT met]")) == [f"bold {PRIMARY}"]
     assert styles_at(line, line.index("CONTRADICTED")) == []
 
 
@@ -476,22 +531,37 @@ def test_the_body_is_report_py_lines_and_nothing_else(planted: Path):
             expected.append("")
         expected.extend(phase_lines(phase, current=phase.number == run.report.current_phase))
     assert body(s) == expected
-    assert banner(s)[1] == HEADLINE and "> src/app/report.py" in "\n".join(banner(s))
+    # The headline first, the `!` bars that frame it on paper left out, every
+    # other line as report.py printed it.
+    assert banner(s)[0] == HEADLINE and "> src/app/report.py" in "\n".join(banner(s))
+    from samt.report import BANNER, contradiction_lines
+
+    assert banner(s) == [line for line in contradiction_lines(run.report.contradictions) if line != BANNER]
 
 
 def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     s = session(root=planted)
     text = "\n".join(header(s))
-    assert "no full run yet" in text and "one model call" in text
+    assert "no full run yet" in text and "shift+r runs one (1 model call)" in text
+    assert len(header(s)) == 3  # the wordmark, the state file's standing, the cost
+    assert header_right(s) == ["", "checked --:--:--"]
     s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
     text = "\n".join(header(s))
-    assert "1 full run this session" in text and "14:02:00" in text
-    assert "Verified 1   Unverified 1   CONTRADICTED 1" in text
+    assert "1 full run this session" in text and len(header(s)) == 3
+    assert header_right(s) == ["phase 2 of 2", "full run 14:02:00"]
+    # The report's own header lines are the summary's, at the top of the body.
+    assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
+    assert not any("Verified" in line for line in header(s))
     s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, None, judged(planted), False))
-    text = "\n".join(header(s))
-    assert "verifier looked again 14:31:00" in text and "BEHIND THE DISK" in text
+    assert header_right(s)[2] == "verifier looked again 14:31:00"
+    stale = header(s)[1]
+    assert stale == "PROJECT_STATE.md behind the disk -- samt sync --write"
+    # A reminder, not an alarm: the secondary tone, plain.
+    assert styles_at(stale, 0) == [SECONDARY]
     s.goal_changed = True
     assert "goal changed since the last run" in "\n".join(header(s))
+    s.chat_calls = 2
+    assert header_right(s)[-1] == "2 chat model calls"
 
 
 def test_the_header_shows_the_state_files_pointer_before_the_first_run():
@@ -548,6 +618,39 @@ def shown(app, selector: str) -> str:
     return content.plain if hasattr(content, "plain") else str(content)
 
 
+OUTLINE_INDENT = {"phase": 0, "criterion": 2, "claim": 8, "detail": 22}
+"""What `report.py` indents each kind of line by; the outline's tree carries
+it as depth, so a test puts it back to compare with `body`."""
+
+
+def outline_nodes(app, visible_only: bool = False):
+    """The report outline's nodes in order; with `visible_only`, the ones a
+    reader can see (nothing under a folded node)."""
+    widget = app.query_one("#lines", Outline)
+    found = []
+
+    def walk(node) -> None:
+        for child in node.children:
+            found.append(child)
+            if child.is_expanded or not visible_only:
+                walk(child)
+
+    walk(widget.root)
+    return found
+
+
+def body_shown(app, visible_only: bool = False) -> str:
+    """The outline as the lines `report.py` printed: each node's label with
+    its indentation restored from its kind, a blank line between phases."""
+    lines: list[str] = []
+    for node in outline_nodes(app, visible_only):
+        kind = node.data[0]
+        if kind == "phase" and lines:
+            lines.append("")
+        lines.append(" " * OUTLINE_INDENT[kind] + node.label.plain)
+    return "\n".join(lines)
+
+
 @pytest.mark.anyio
 async def test_launch_shows_the_goal_and_the_state_files_pointer_and_calls_nothing(planted: Path):
     state = (planted / PROJECT_STATE).read_text(encoding="utf-8")
@@ -563,7 +666,7 @@ async def test_launch_shows_the_goal_and_the_state_files_pointer_and_calls_nothi
         await settle(app, pilot)
         head = shown(app, "#header")
         assert "no full run yet" in head and "as of 2026-08-30" in head and "phase 2 of 2" in head
-        assert "Phase 2 -- Report" in shown(app, "#lines") and "[" not in shown(app, "#lines")
+        assert "Phase 2 -- Report" in body_shown(app) and "[" not in body_shown(app)
         assert not app.query_one("#banner").has_class("-shown")
     assert calls == [] and app.session.runs == 0
 
@@ -573,13 +676,13 @@ async def test_r_runs_once_and_the_screen_shouts_the_lie(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert calls == [planted] and app.session.runs == 1
         assert "1 full run this session" in shown(app, "#header")
         assert app.query_one("#banner").has_class("-shown")
         assert HEADLINE in shown(app, "#banner") and "src/app/report.py does not exist" in shown(app, "#banner")
-        assert "2.1 [NOT met]" in shown(app, "#lines") and "CONTRADICTED" in shown(app, "#lines")
+        assert "2.1 [NOT met]" in body_shown(app) and "CONTRADICTED" in body_shown(app)
 
 
 @pytest.mark.anyio
@@ -604,9 +707,9 @@ async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
     app, _, _ = make_app(planted, full_run=slow_run)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await pilot.pause(0.05)
-        await pilot.press("r")
+        await pilot.press("R")
         await pilot.pause(0.05)
         assert app.session.busy is Tier.RUN and "busy" in shown(app, "#header")
         gate.set()
@@ -650,7 +753,7 @@ async def test_changes_during_a_run_collapse_into_one_check_after_it(planted: Pa
     app, _, _ = make_app(planted, full_run=slow_run)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await pilot.pause(0.05)
         for _ in range(3):
             app._changed()
@@ -668,7 +771,7 @@ async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path,
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert app.session.report.contradicted == 1
         write(planted, PLANTED, "def render():\n    pass\n")
@@ -676,7 +779,7 @@ async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path,
         await settle(app, pilot, 0.1)
         assert app.session.report.contradicted == 0
         assert not app.query_one("#banner").has_class("-shown")
-        assert "verifier looked again" in shown(app, "#header")
+        assert "verifier looked again" in shown(app, "#right")
     assert calls == [planted]  # still the one model call
 
 
@@ -688,12 +791,12 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
     app, _, _ = make_app(planted, full_run=failing)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert app.session.run is None and app.session.busy is None
         assert "no credentials" in shown(app, "#header")
         before = app.session.checked_at
-        await pilot.press("c")
+        await pilot.press("C")
         await settle(app, pilot)
         assert app.session.checked_at != before
     assert app.session.crashes == []
@@ -708,7 +811,7 @@ async def test_a_run_that_failed_records_nothing(planted: Path):
     app, _, _ = make_app(planted, full_run=failing)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
     assert not (planted / ".samt").exists()
 
@@ -721,7 +824,7 @@ async def test_a_history_that_could_not_be_written_is_a_footer_note_not_an_outco
     app, calls, _ = make_app(planted, record=refuse)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert calls == [planted]
         assert app.session.run is not None  # the verdicts arrived regardless
@@ -740,7 +843,7 @@ async def test_the_recorded_run_is_the_one_the_screen_is_showing(planted: Path):
     app, _, _ = make_app(planted, record=spy)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         app._changed()  # a free check must not record
         await settle(app, pilot, 0.1)
@@ -755,10 +858,10 @@ async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(pl
     app, _, _ = make_app(planted, full_run=buggy)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert "internal error" in shown(app, "#header")
-        await pilot.press("c")
+        await pilot.press("C")
         await settle(app, pilot)
         assert app.session.busy is None
     assert len(app.session.crashes) == 1 and "boom" in app.session.crashes[0]
@@ -772,10 +875,10 @@ async def test_a_watcher_that_cannot_start_leaves_c_and_r_working(planted: Path)
     )
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        assert "not watching" in shown(app, "#status")
-        await pilot.press("c")
+        assert "not watching" in str(app.query_one("#askrow").border_subtitle)
+        await pilot.press("C")
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
     assert calls == [planted]
 
@@ -787,7 +890,7 @@ async def test_a_tiny_terminal_still_renders_and_takes_keys(planted: Path):
         await settle(app, pilot)
         await pilot.resize_terminal(20, 5)
         await pilot.pause()
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert app.screen.has_class("-narrow")
         assert "samt watch" in shown(app, "#header")
@@ -806,11 +909,11 @@ async def test_q_stops_the_watcher_and_the_run_wrote_only_its_history_entry(plan
     app, _, observer = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         app._changed()
         await settle(app, pilot, 0.1)
-        await pilot.press("q")
+        await pilot.press("Q")
         await pilot.pause()
     assert observer.stopped and observer.joined == 2
     after = tree(planted)
@@ -924,7 +1027,7 @@ def test_the_divider_marks_each_report_update_once(planted: Path):
 def test_the_header_and_status_price_the_chat(planted: Path):
     s = session(root=planted)
     s.chat_calls = 2
-    assert "2 chat model calls" in "\n".join(header(s))
+    assert "2 chat model calls" in "\n".join(header_right(s))
     s.on_started(Tier.CHAT)
     s.chat_call_now = 3
     assert "answering (model call 3)..." in status(s)[0]
@@ -935,8 +1038,68 @@ def test_the_header_and_status_price_the_chat(planted: Path):
 
 
 def test_the_price_is_stated_before_it_is_paid():
-    assert "1 model call" in ASK_PLACEHOLDER and str(MAX_CALLS) in ASK_PLACEHOLDER
+    # On the field's frame, with the model that will be paid for.
+    title = ask_title("some/model")
+    assert "1 model call" in title and str(MAX_CALLS) in title and "some/model" in title
+    assert "screen" in ASK_PLACEHOLDER
     assert "/ ask" in HINTS
+
+
+@pytest.mark.anyio
+async def test_the_field_is_framed_on_every_screen_with_the_model_and_the_status(planted: Path, monkeypatch):
+    monkeypatch.setenv("SAMT_MODEL", "vendor/some-model")
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await settle(app, pilot)
+        frame = app.query_one("#askrow")
+        assert str(frame.border_title) == ask_title("vendor/some-model")
+        assert "watching" in str(frame.border_subtitle)
+        assert frame.styles.border_top[0] == "round"
+        assert shown(app, "#prompt").startswith("❯")
+        for key in ("T", "D", "S", "exclamation_mark"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert frame.display and frame.region.height == 3
+            await pilot.press("escape")
+            await pilot.pause()
+        await pilot.press("slash")
+        await pilot.pause()
+        assert app.query_one("#ask", Input).has_focus and frame.has_pseudo_class("focus-within")
+
+
+@pytest.mark.anyio
+async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("R")
+        await settle(app, pilot)
+        # The report screen: the summary, the banner, the outline as folded.
+        text_ = app.screen_text()
+        assert text_.startswith("Current phase: 2 of 2")
+        assert "Phase 1 -- Data model  [complete]" in text_ and "  1.1" not in text_
+        assert "CONTRADICTED  src/app/report.py" in text_
+        assert app.session.chat_view(5, text_).screen == "report"
+        # The tree: the legend and the files with their marks.
+        await pilot.press("T")
+        await pilot.pause()
+        tree_text = app.screen_text()
+        assert "README.md  claims: 1 UNVERIFIED" in tree_text and "[unexamined]" in tree_text
+        assert app.session.chat_view(5, tree_text).screen == "tree"
+        await pilot.press("escape")
+        await pilot.press("D")
+        await pilot.pause()
+        assert "Phase 2 -- Report  [current]" in app.screen_text()
+        await pilot.press("escape")
+        await pilot.press("S")
+        await pilot.pause()
+        state_text = app.screen_text()
+        assert state_text.startswith("2 Done lines: 1 CONTRADICTED, 0 UNVERIFIED, 1 VERIFIED")
+        assert "\nCONTRADICTED  1\nCONTRADICTED 1 ▸ src/app/report.py" in state_text
+        await pilot.press("escape")
+        await pilot.press("exclamation_mark")
+        await pilot.pause()
+        assert app.screen_text().startswith("1 contradiction:")
 
 
 def test_transcript_text_never_parses_markup():
@@ -967,23 +1130,98 @@ def make_ask(answer: str = "all good."):
 
 
 @pytest.mark.anyio
-async def test_slash_focuses_the_field_and_letters_stop_being_keys(planted: Path):
+async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_never_is(planted: Path):
     fake_ask, asked = make_ask()
     app, calls, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
+        # Outside the field a lowercase letter does nothing at all.
+        await pilot.press("r", "t", "s")
+        await settle(app, pilot)
+        assert calls == [] and app.session.screen == "report"
         await pilot.press("slash")
         assert app.focused is app.query_one("#ask")
-        await pilot.press("r")
+        # Inside it a lowercase letter types, and `/` types too.
+        await pilot.press("r", "slash")
         await settle(app, pilot)
-        assert calls == [] and app.query_one("#ask", Input).value == "r"
+        assert calls == [] and app.query_one("#ask", Input).value == "r/"
+        # Shift+R means what it means everywhere: a run, and nothing typed.
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert calls == [planted] and app.query_one("#ask", Input).value == "r/"
+        assert app.focused is app.query_one("#ask")
         await pilot.press("escape")
-        assert app.focused is app.query_one("#body")
-        await pilot.press("r")
+        # So do the screen keys: the screen changes under the field.
+        for key, screen in (
+            ("T", "tree"),
+            ("D", "distance"),
+            ("S", "state"),
+            ("exclamation_mark", "contradictions"),
+        ):
+            await pilot.press("slash")
+            await pilot.press(key)
+            await pilot.pause()
+            assert app.session.screen == screen, key
+            await pilot.press("escape")
+            await pilot.pause()
+        assert app.session.screen == "report" and app.query_one("#ask", Input).value == "r/"
+        await pilot.press("escape")
+        assert app.focused is app.query_one("#lines")
+        await pilot.press("R")
         await settle(app, pilot)
-        assert calls == [planted]
+        assert calls == [planted, planted]
     assert asked == []
+
+
+def cursor_cells(field) -> list[int]:
+    """The cells of the field's one line that wear the cursor style."""
+    cells: list[int] = []
+    x = 0
+    for segment in field.render_line(0)._segments:
+        style = segment.style
+        if style is not None and style.underline and BRIGHT in colours_of(style):
+            cells.append(x)
+        x += len(segment.text)
+    return cells
+
+
+@pytest.mark.anyio
+async def test_the_fields_cursor_blinks_bright_from_the_first_frame_focused_or_not(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot)
+        field = app.query_one("#ask", Input)
+        # Focus stays on the body at launch — ↑↓ and Enter are the outline's —
+        # and the cursor blinks anyway, on the placeholder's first cell.
+        assert app.focused is app.query_one("#lines") and not field.has_focus
+        assert field.cursor_blink is True
+        timer = field._blink_timer
+        assert timer is not None and timer._active.is_set()
+        assert cursor_cells(field) == [0]
+        field._cursor_visible = False
+        assert cursor_cells(field) == []
+        field._cursor_visible = True
+        # The cursor: the bright tone, bold and underlined, over the terminal's
+        # own background — never a reverse block, which is CONTRADICTED's.
+        style = field.get_component_rich_style("input--cursor")
+        assert colours_of(style) == {BRIGHT}
+        assert style.bold and style.underline and not style.reverse
+        assert style.bgcolor is None or style.bgcolor.type is ColorType.DEFAULT
+        # Focused, Textual's own cursor; a draft left behind keeps it too.
+        await pilot.press("slash")
+        await pilot.pause()
+        assert field.has_focus and timer._active.is_set() and cursor_cells(field) == [0]
+        await pilot.press("h", "i")
+        await pilot.pause()
+        assert cursor_cells(field) == [2]
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not field.has_focus and timer._active.is_set()
+        assert field.value == "hi" and cursor_cells(field) == [2]
+        # The only blink timer on the screen is the field's.
+        blinking = [w for w in app.query("*") if getattr(w, "_blink_timer", None) is not None]
+        assert blinking == [field]
 
 
 @pytest.mark.anyio
@@ -992,7 +1230,7 @@ async def test_enter_asks_once_with_the_sessions_view(planted: Path):
     app, calls, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         assert not app.query_one("#chat").has_class("-shown")
         await pilot.press("slash")
@@ -1005,7 +1243,7 @@ async def test_enter_asks_once_with_the_sessions_view(planted: Path):
         assert app.query_one("#chat").has_class("-shown")
         transcript = shown(app, "#transcript")
         assert "you> hi" in transcript and "the state file lies." in transcript
-        assert "1 chat model call" in shown(app, "#header")
+        assert "1 chat model call" in shown(app, "#right")
     assert calls == [planted] and app.session.chat_calls == 1
 
 
@@ -1021,12 +1259,12 @@ async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_repor
     app, _, _ = make_app(planted, full_run=slow_run, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
+        await pilot.press("R")
         await pilot.pause(0.05)
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await pilot.pause(0.05)
-        assert asked == [] and "question queued" in shown(app, "#status")
+        assert asked == [] and "question queued" in str(app.query_one("#askrow").border_subtitle)
         gate.set()
         await settle(app, pilot)
         await settle(app, pilot)
@@ -1049,7 +1287,7 @@ async def test_a_chat_turn_writes_nothing_and_survives_20x5(planted: Path):
         await pilot.pause()
         assert "samt watch" in shown(app, "#header")
         await pilot.press("escape")
-        await pilot.press("q")
+        await pilot.press("Q")
         await pilot.pause()
     assert tree(planted) == before
 
@@ -1061,7 +1299,7 @@ async def test_no_event_and_no_key_reaches_the_chat_model(planted: Path):
         await settle(app, pilot)
         app._changed()
         await settle(app, pilot, 0.1)
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
     # `never` would have landed in crashes had any event or key asked the chat.
     assert app.session.crashes == []
@@ -1157,7 +1395,7 @@ def nodes_by_key(app) -> dict:
 
 
 def test_the_hints_and_the_session_know_the_tree_and_it_starts_nothing():
-    assert "t tree" in HINTS
+    assert "shift+t tree" in HINTS
     s = session()
     assert s.screen == "report"
     s.on_toggle_tree()
@@ -1171,8 +1409,8 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot)
-        before = shown(app, "#lines")
-        await pilot.press("t")
+        before = body_shown(app)
+        await pilot.press("T")
         await pilot.pause()
         assert app.session.screen == "tree"
         assert app.query_one("#treeview").has_class("-shown")
@@ -1189,11 +1427,11 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
         assert app.session.screen == "report"
         assert not app.query_one("#treeview").has_class("-shown")
         assert not app.query_one("#body").has_class("-hidden")
-        assert shown(app, "#lines") == before
-        await pilot.press("t")
-        await pilot.press("t")
+        assert body_shown(app) == before
+        await pilot.press("T")
+        await pilot.press("T")
         await pilot.pause()
-        assert app.session.screen == "report" and app.query_one("#body").has_focus
+        assert app.session.screen == "report" and app.query_one("#lines").has_focus
     assert calls == [] and app.session.runs == 0
 
 
@@ -1202,8 +1440,8 @@ async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot)
-        await pilot.press("t")
-        await pilot.press("r")
+        await pilot.press("T")
+        await pilot.press("R")
         await settle(app, pilot)
         assert calls == [planted]
         seen = labels(app)
@@ -1220,7 +1458,7 @@ async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model
         assert "verdicts on the claims naming it" in shown(app, "#legend")
         assert app.query_one("#banner").has_class("-shown")  # the banner docks above both screens
         # `c` and a file change stay on the free tier from this screen too.
-        await pilot.press("c")
+        await pilot.press("C")
         await settle(app, pilot)
         write(planted, "src/app/new.py", "x = 1\n")
         app._changed()
@@ -1235,8 +1473,8 @@ async def test_a_fold_made_by_hand_survives_a_refresh(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot)
-        await pilot.press("t")
-        await pilot.press("r")
+        await pilot.press("T")
+        await pilot.press("R")
         await settle(app, pilot)
         by_key = nodes_by_key(app)
         assert by_key[("dir", "src")].is_expanded  # a marked directory opens by default
@@ -1257,10 +1495,10 @@ async def test_q_from_the_tree_writes_only_the_history_entry(planted: Path):
     app, _, observer = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot)
-        await pilot.press("t")
-        await pilot.press("r")
+        await pilot.press("T")
+        await pilot.press("R")
         await settle(app, pilot)
-        await pilot.press("q")
+        await pilot.press("Q")
         await pilot.pause()
     assert observer.stopped
     after = tree(planted)
@@ -1282,14 +1520,14 @@ def test_tree_labels_keep_their_text_and_colour_a_verdict_as_the_claim_column_do
     styles = {str(span.style) for span in label_text(lie.parts()).spans}
     assert _VERDICT_STYLE[Verdict.CONTRADICTED] in styles
     unexamined = next(file for node in built.root.walk() for file in node.files if not file.marks)
-    assert {str(span.style) for span in label_text(unexamined.parts()).spans} == {"dim"}
+    assert {str(span.style) for span in label_text(unexamined.parts()).spans} == {SECONDARY}
 
 
 # --- the distance view: the report's tags counted, drawn to the window's width ------
 
 
 def test_the_hints_and_the_session_know_the_distance_view_and_it_starts_nothing():
-    assert "d distance" in HINTS
+    assert "shift+d distance" in HINTS
     s = session()
     s.on_show("distance")
     assert s.screen == "distance" and s.busy is None and s.dirty is False
@@ -1309,14 +1547,14 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot)
-        before = shown(app, "#lines")
-        await pilot.press("d")
+        before = body_shown(app)
+        await pilot.press("D")
         await pilot.pause()
         assert app.session.screen == "distance"
         assert app.query_one("#derived").has_class("-shown")
         assert app.query_one("#body").has_class("-hidden")
         assert not app.query_one("#treeview").has_class("-shown")
-        assert app.query_one("#derived").has_focus
+        assert app.query_one("#viewscroll").has_focus
         view = shown(app, "#view")
         assert view.startswith(NO_RUN) and "not checked yet" in view
         assert "met" not in view.split("\n", 1)[1]
@@ -1325,9 +1563,9 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         assert app.session.screen == "report"
         assert not app.query_one("#derived").has_class("-shown")
         assert not app.query_one("#body").has_class("-hidden")
-        assert shown(app, "#lines") == before
-        await pilot.press("d")
-        await pilot.press("r")
+        assert body_shown(app) == before
+        await pilot.press("D")
+        await pilot.press("R")
         await settle(app, pilot)
         # Every line is views.py's, from the session's own report and inputs,
         # at the window's width less the container's padding.
@@ -1337,15 +1575,15 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         assert shown(app, "#view") == expected
         # The sample's phase 2 holds the lie and the gap: two failed claims.
         assert "Phase 2 -- Report  [current]\n  met 0  not met 2  unexamined 0" in expected
-        assert "  [" + "x" * 40 + "]" in expected
-        assert shown(app, "#lines") == "\n".join(body(app.session))
-        await pilot.press("t")
+        assert "  [" + BLOCK_CELL["not_met"] * 40 + "]" in expected
+        assert body_shown(app) == "\n".join(body(app.session))
+        await pilot.press("T")
         await pilot.pause()
         assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
-        await pilot.press("d")
-        await pilot.press("d")
+        await pilot.press("D")
+        await pilot.press("D")
         await pilot.pause()
-        assert app.session.screen == "report" and app.query_one("#body").has_focus
+        assert app.session.screen == "report" and app.query_one("#lines").has_focus
     assert calls == [planted] and app.session.runs == 1
 
 
@@ -1354,8 +1592,8 @@ async def test_the_bar_follows_the_window_and_a_narrow_one_keeps_the_counts(plan
     app, _, _ = make_app(planted)
     async with app.run_test(size=(30, 24)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
-        await pilot.press("d")
+        await pilot.press("R")
+        await pilot.press("D")
         await settle(app, pilot)
         view = shown(app, "#view")
         assert "  met 0  not met 2  unexamined 0" in view
@@ -1374,27 +1612,33 @@ def test_distance_lines_keep_their_text_and_colour_a_bucket_as_its_tag(planted: 
     for line in lines:
         assert label_text(line).plain == "".join(run_ for run_, _ in line)
     (drawn,) = [line for line in lines if line and line[0] == ("  ", "sep") and line[1] == ("[", "sep")]
-    assert [str(span.style) for span in label_text(drawn).spans] == ["yellow"]
+    assert [str(span.style) for span in label_text(drawn).spans] == [PRIMARY]
     heading = next(line for line in lines if line and line[0][0].startswith("Phase 1 "))
     assert ("[complete]", "complete") in heading
-    assert "green" in [str(span.style) for span in label_text(heading).spans]
+    assert BRIGHT in [str(span.style) for span in label_text(heading).spans]
 
 
 # --- the state and contradiction views: two sides, the verifier's join, nothing judged --
 
 
 def rendered(app, width: int) -> str:
-    """The `#view` Static's renderable as plain text at `width`, trailing
-    spaces stripped: a Rich grid for the two-column layout is not a `Text`."""
+    """A two-sided screen as plain text at `width`: the header Static, then
+    every row item's renderable (a grid and its rule), trailing spaces
+    stripped."""
     buffer = io.StringIO()
-    Console(file=buffer, width=width, force_terminal=False, legacy_windows=False).print(
-        app.query_one("#view", Static).content
-    )
+    console = Console(file=buffer, width=width, force_terminal=False, legacy_windows=False)
+    console.print(app.query_one("#view", Static).content)
+    for item in app.query_one("#rows", ListView).children:
+        console.print(item.query_one(Static).content)
     return "\n".join(line.rstrip() for line in buffer.getvalue().rstrip("\n").split("\n"))
 
 
+def row_items(app) -> list:
+    return list(app.query_one("#rows", ListView).children)
+
+
 def test_the_hints_and_the_session_know_the_two_sided_views():
-    assert "s state" in HINTS and "! contradictions" in HINTS
+    assert "shift+s state" in HINTS and "shift+! contradictions" in HINTS
     s = session()
     s.on_show("state")
     assert s.screen == "state" and s.busy is None
@@ -1409,8 +1653,8 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
         await settle(app, pilot)
-        before = shown(app, "#lines")
-        await pilot.press("s")
+        before = body_shown(app)
+        await pilot.press("S")
         await pilot.pause()
         assert app.session.screen == "state"
         assert app.query_one("#derived").has_class("-shown")
@@ -1419,14 +1663,44 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
         assert view.startswith(NO_RUN)
         assert view.count(UNEXAMINED) == 3  # the legend and both lines
         assert not VERDICT_WORD.search(view)
-        await pilot.press("r")
+        assert app.query_one("#rows").has_focus
+        await pilot.press("R")
         await settle(app, pilot)
-        # Under 90 columns the sides stack, exactly as `rows_text` stacks them.
-        header, rows = state(app.session.report, app.session.run.inputs, app.session.inputs)
-        assert rendered(app, 500) == "\n".join(rows_text(header, rows))
+        # After a run: the summary line, then sections worst first — a heading
+        # item and an entry item per Done line, every word of `rows_text` on
+        # screen, and no rule under an entry.
+        header, items = state(app.session.report, app.session.run.inputs, app.session.inputs, fold=True)
+        assert [type(item).__name__ for item in row_items(app)] == [
+            "HeadingItem", "EntryItem", "HeadingItem", "EntryItem"
+        ]
+        view = rendered(app, 500)
+        for line in rows_text(header, items):
+            assert line.strip() in view, line
+        assert view.startswith(
+            "2 Done lines: 1 CONTRADICTED, 0 UNVERIFIED, 1 VERIFIED, 0 unexamined, 0 names no file"
+            " -- a claim beside a line is not a claim about the line"
+        )
+        assert "state:" not in view and "not approval" not in view  # the two sentences are gone
+        assert not any(line and set(line) == {"─"} for line in view.split("\n"))
         (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
-        assert f"> {accused}\nnames: src/app/report.py\n    claims: 1 CONTRADICTED" in rendered(app, 500)
-        assert shown(app, "#lines") == "\n".join(body(app.session))
+        row = next(line for line in view.split("\n") if accused in line)
+        assert row.startswith(f"{'CONTRADICTED 1':<{STATUS_WIDTH}}▸ {accused}")
+        # Enter on the row unfolds it: the paths it names and one short line
+        # per claim — never the claim's sentence — then folds it again.
+        await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+        view = rendered(app, 500)
+        row = next(line for line in view.split("\n") if accused in line)
+        assert row.startswith(f"{'CONTRADICTED 1':<{STATUS_WIDTH}}▾ {accused}")
+        assert "names: src/app/report.py" in view and "CONTRADICTED  2.1  def render" in view
+        (result,) = app.session.report.contradictions
+        assert result.claim.statement not in view
+        assert app.screen_text() == "\n".join(rows_text(*app._list_screen()))
+        await pilot.press("enter")
+        await pilot.pause()
+        assert "names:" not in rendered(app, 500)
+        assert body_shown(app) == "\n".join(body(app.session))
         await pilot.press("escape")
         await pilot.pause()
         assert app.session.screen == "report" and not app.query_one("#derived").has_class("-shown")
@@ -1434,23 +1708,44 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
 
 
 @pytest.mark.anyio
-async def test_a_wide_window_puts_the_two_sides_beside_each_other(planted: Path):
+async def test_the_status_cell_is_one_column_and_a_long_line_ends_in_an_ellipsis(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(120, 30)) as pilot:
         await settle(app, pilot)
-        await pilot.press("r")
-        await pilot.press("s")
+        await pilot.press("R")
+        await pilot.press("S")
         await settle(app, pilot)
-        lines = rendered(app, 118).split("\n")
-        (row,) = [line for line in lines if line.startswith("> src/app/report.py")]
-        assert "claims: 1 CONTRADICTED" in row
-        # Narrowing the window stacks them again, from the resize event's size.
-        await pilot.resize_terminal(80, 30)
+        rows = [line for line in rendered(app, 120).split("\n") if "▸" in line]
+        assert len(rows) == 2
+        # Every line starts in the same column, past the fixed-width cell.
+        assert {row.index("▸") for row in rows} == {STATUS_WIDTH}
+        assert not any("…" in row for row in rows)
+        assert not any(item.full for item in row_items(app) if isinstance(item, EntryItem))
+        # A narrow window trims the line, not the cell, and the peek shows it
+        # whole while highlighted. A resize re-renders from the event's size.
+        await pilot.resize_terminal(40, 30)
         await pilot.pause()
-        lines = rendered(app, 78).split("\n")
-        (row,) = [line for line in lines if line.startswith("> src/app/report.py")]
-        assert "CONTRADICTED" not in row
-        assert "    claims: 1 CONTRADICTED" in lines
+        rows = [line for line in rendered(app, 200).split("\n") if "▸" in line]
+        assert {row.index("▸") for row in rows} == {STATUS_WIDTH}
+        assert all(row.endswith("…") and len(row) <= 36 for row in rows), rows
+        await pilot.press("down")
+        await pilot.pause()
+        (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
+        assert shown(app, "#peek").endswith(accused)
+        assert not any("…" in line for line in rendered(app, 200).split("\n") if "▸" not in line)
+
+
+def test_clamp_and_trimmed_leave_a_fitting_text_alone_and_end_a_cut_one_with_an_ellipsis():
+    short = Text("a Done line")
+    assert trimmed(short, 20) is short and clamp(short, 20) is short
+    long = Text("word " * 30)
+    cut = trimmed(long, 20)
+    assert cut.plain.endswith("…") and cut.cell_len == 20 and long.plain.startswith(cut.plain[:-1])
+    two = clamp(long, 20, 2)
+    rows = two.plain.split("\n")
+    assert len(rows) == 2 and rows[1].endswith("…") and all(len(row) <= 20 for row in rows)
+    assert clamp(long, 20, 100) is long
+    assert trimmed(long, 0).plain == "" and clamp(long, 0).plain == ""
 
 
 @pytest.mark.anyio
@@ -1462,43 +1757,423 @@ async def test_bang_shows_each_contradiction_with_its_gap(planted: Path):
         await pilot.pause()
         assert app.session.screen == "contradictions"
         assert rendered(app, 500) == NO_RUN
-        await pilot.press("r")
+        await pilot.press("R")
         await settle(app, pilot)
         view = rendered(app, 500)
         header, rows = contradictions(app.session.report, app.session.run.inputs)
-        assert view == "\n".join(rows_text(header, rows))
+        for line in rows_text(header, rows):
+            assert line.strip() in view, line
         assert view.split("\n")[0].startswith("1 contradiction:")
+        assert len(row_items(app)) == 1
         (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
         assert f"> {accused}" in view
-        assert "  - src/app/report.py does not exist" in view
-        # The gap is bold on both sides; the Done line's other words are not.
-        content = app.query_one("#view", Static).content
-        bold = {str(span.style) for renderable in content.renderables for span in getattr(renderable, "spans", [])}
-        assert "bold" in bold
-        await pilot.press("t")
+        assert "- src/app/report.py does not exist" in view
+        # The gap wears the CONTRADICTED block on both sides; the Done line's
+        # other words do not.
+        content = row_items(app)[0].query_one(Static).content
+        styles = set()
+        for renderable in content.renderables:
+            for column in getattr(renderable, "columns", []):
+                for cell in column._cells:
+                    styles |= {str(span.style) for span in getattr(cell, "spans", [])}
+        assert _ALARM in styles and "done" not in _PART_STYLE
+        await pilot.press("T")
         await pilot.pause()
         assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
         await pilot.press("exclamation_mark")
         await pilot.press("exclamation_mark")
         await pilot.pause()
-        assert app.session.screen == "report" and app.query_one("#body").has_focus
+        assert app.session.screen == "report" and app.query_one("#lines").has_focus
     assert calls == [planted] and app.session.runs == 1
 
 
-def test_laid_out_keeps_every_word_of_the_view_in_both_layouts(planted: Path):
-    run = judged(planted)
-    header, rows = state(run.report, run.inputs, run.inputs)
-    expected = rows_text(header, rows)
-    for width in (60, 89):
-        buffer = io.StringIO()
-        Console(file=buffer, width=500, force_terminal=False, legacy_windows=False).print(
-            laid_out(header, rows, width)
-        )
-        assert [line.rstrip() for line in buffer.getvalue().rstrip("\n").split("\n")] == expected
-    buffer = io.StringIO()
-    Console(file=buffer, width=200, force_terminal=False, legacy_windows=False).print(
-        laid_out(header, rows, 200)
+
+
+# --- the identity: three tones, one CONTRADICTED treatment, no red anywhere ----------
+#
+# Display only. Nothing here touches a verdict; every check below is about which
+# colour a word the report already printed is shown in, and about the colours
+# that never appear.
+
+
+def colours_of(style: Style) -> set[str]:
+    """The hex of every colour a style would send to the terminal; the
+    terminal's own default is not a colour of ours and is left out."""
+    found: set[str] = set()
+    for colour in (style.color, style.bgcolor):
+        if colour is None or colour.type is ColorType.DEFAULT:
+            continue
+        found.add(colour.get_truecolor().hex.upper())
+    return found
+
+
+def every_style() -> list[str]:
+    """Every style string the window can lay over text: the report painter's
+    table, the part table, the transcript's, the mark's."""
+    styles = [style for _, style in _STYLES]
+    styles += list(_VERDICT_STYLE.values()) + list(_PART_STYLE.values())
+    s = session()
+    s.transcript = (("you", "q"), ("samt", "a"), ("error", "e"), ("info", "-- report updated --"))
+    styles += [str(span.style) for span in transcript_text(s).spans]
+    styles += [str(span.style) for span in mark_text().spans]
+    return styles
+
+
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
+NAMED_COLOUR = re.compile(
+    r"(?<![\w#-])(red|green|yellow|blue|magenta|cyan|white|black|bright_\w+|ansi_(?!default)\w+)(?![\w-])"
+)
+
+
+def test_every_style_table_the_css_and_the_theme_use_the_three_tones_only():
+    for style in every_style():
+        assert colours_of(Style.parse(style)) <= PALETTE, style
+    sources = [WatchApp.CSS, *SAMT_THEME.variables.values()]
+    sources += [value for value in vars(SAMT_THEME).values() if isinstance(value, str)]
+    for source in sources:
+        assert {found.upper() for found in HEX.findall(source)} <= PALETTE, source
+        assert not NAMED_COLOUR.search(source), source
+    assert len(PALETTE) == 3
+
+
+def screen_colours(app) -> set[str]:
+    """Every colour on the screen as the terminal would receive it: the
+    compositor's full render, recorded through the same console
+    `App.export_screenshot` renders into."""
+    console = Console(
+        width=app.size.width,
+        height=app.size.height,
+        file=io.StringIO(),
+        force_terminal=True,
+        color_system="truecolor",
+        record=True,
+        legacy_windows=False,
     )
-    wide = buffer.getvalue()
-    for line in expected:
-        assert line.strip() in wide
+    console.print(
+        app.screen._compositor.render_update(full=True, screen_stack=app._background_screens)
+    )
+    found: set[str] = set()
+    with console._record_buffer_lock:
+        for segment in console._record_buffer:
+            if segment.style is not None:
+                found |= colours_of(segment.style)
+    return found
+
+
+@pytest.mark.anyio
+async def test_no_red_is_ever_emitted_from_any_screen(planted: Path):
+    # The planted project after `r` has every verdict, the banner, a not-met
+    # tag and an unexamined file: every colour the window owns is on screen.
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await settle(app, pilot)
+        seen = {"report before a run": screen_colours(app)}
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert app.session.report.contradicted == 1
+        seen["report"] = screen_colours(app)
+        for key, screen in (
+            ("T", "tree"),
+            ("D", "distance"),
+            ("S", "state"),
+            ("exclamation_mark", "contradictions"),
+        ):
+            await pilot.press(key)
+            await pilot.pause()
+            assert app.session.screen == screen
+            seen[screen] = screen_colours(app)
+            await pilot.press("escape")
+            await pilot.pause()
+        await pilot.press("slash")
+        await pilot.pause()
+        seen["ask"] = screen_colours(app)
+    for screen, colours in seen.items():
+        assert colours <= PALETTE, (screen, sorted(colours - PALETTE))
+    assert seen["report"] == PALETTE
+
+
+def test_contradicted_is_one_reverse_treatment_on_every_screen(planted: Path):
+    assert _VERDICT_STYLE[Verdict.CONTRADICTED] == _PART_STYLE["CONTRADICTED"] == _ALARM
+    assert "reverse" in _ALARM and "bold" in _ALARM and BRIGHT in _ALARM
+    # The banner, the claim column, the summary count.
+    assert styles_at(HEADLINE, 0) == [_ALARM]
+    assert styles_at("        CONTRADICTED  x", 8) == [_ALARM]
+    summary = "Verified 1   Unverified 1   CONTRADICTED 1"
+    assert styles_at(summary, summary.index("CONTRADICTED")) == [_ALARM]
+    # The tree: the file's tally and the claim under it.
+    run = judged(planted)
+    built = build_tree(take(planted), run.report)
+    lie = next(f for node in built.root.walk() for f in node.files if f.path == PLANTED)
+    assert _ALARM in {str(s.style) for s in label_text(lie.parts()).spans}
+    assert _ALARM in {str(s.style) for s in label_text(lie.marks[0].parts()).spans}
+    # The state view: the section's heading and the accused line's cell.
+    _, items = state(run.report, run.inputs, run.inputs)
+    heading = next(i for i in items if isinstance(i, Heading) and i.title == "CONTRADICTED")
+    assert _ALARM in {str(s.style) for s in label_text(heading.line()).spans}
+    entry = next(i for i in items if isinstance(i, Entry) and i.section == "CONTRADICTED")
+    assert _ALARM in {str(s.style) for s in label_text(entry.head()).spans}
+    assert _ALARM not in {
+        str(s.style) for i in items if isinstance(i, Entry) and i.section != "CONTRADICTED"
+        for s in label_text(i.head()).spans
+    }
+    # The contradiction view prints no verdict word; its gap — the path both
+    # sides name — is the CONTRADICTED there and wears the same block.
+    assert _PART_STYLE["gap"] == _ALARM
+    _, rows = contradictions(run.report, run.inputs)
+    (row,) = rows
+    assert _ALARM in {str(s.style) for side in row for line in side for s in label_text(line).spans}
+    # Nothing else is reverse video.
+    for style in every_style():
+        assert ("reverse" in style) is (style == _ALARM), style
+
+
+def test_every_tag_that_means_nobody_looked_is_the_secondary_tone():
+    for word in (NOT_RUN, NOT_PROPOSED, DROPPED, COMMAND_NOT_CLAIMED, PLACEHOLDER_TAG):
+        line = f"  1.1 {word} a criterion"
+        assert styles_at(line, line.index(word)) == [SECONDARY], word
+    for kind, word in (("unexamined", UNEXAMINED), ("names_no_file", NAMES_NO_FILE), ("later", "[later]")):
+        assert {str(s.style) for s in label_text(((word, kind),)).spans} == {SECONDARY}, kind
+    # And nothing that is met, verified or complete is.
+    for line, at in (
+        (f"  1.1 {MET} x", 6),
+        ("        VERIFIED      x", 8),
+        ("Phase 1 -- x  [complete]", 15),
+    ):
+        assert styles_at(line, at) and SECONDARY not in "".join(styles_at(line, at)), line
+
+
+def test_phase_of_is_the_reports_numbers_and_never_a_verdict_word(planted: Path):
+    s = session(root=planted)
+    assert phase_of(s) == ""
+    s.inputs = load(planted)
+    assert phase_of(s) == "2 phases"
+    run = judged(planted)
+    s.on_run_done(run)
+    assert phase_of(s) == "phase 2 of 2"
+    s.run = replace(run, report=run.report.model_copy(update={"current_phase": None}))
+    assert phase_of(s) == "goal reached"
+
+
+def test_the_mark_is_a_six_row_needle_in_the_logos_tones():
+    assert len(MARK) == 6 and max(len(row) for row in MARK) <= 7
+    assert mark_text().plain == "\n".join(MARK)
+    widths = [len(row.strip()) for row in MARK]
+    # One cell at both tips, widening to the waist and narrowing again.
+    assert widths[0] == 1 and widths[-1] == 1
+    waist = widths.index(max(widths))
+    assert widths[: waist + 1] == sorted(widths[: waist + 1])
+    assert widths[waist:] == sorted(widths[waist:], reverse=True)
+    assert MARK_TONES == (PRIMARY, PRIMARY, PRIMARY, SECONDARY, BRIGHT, BRIGHT)
+    rows = mark_text().split("\n")
+    assert [str(span.style) for row in rows for span in row.spans] == list(MARK_TONES)
+
+
+@pytest.mark.anyio
+async def test_the_mark_the_phase_and_the_overview_sit_above_the_report_and_only_there(
+    planted: Path,
+):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await settle(app, pilot)
+        assert app.query_one("#mark").has_class("-shown")
+        assert shown(app, "#mark") == "\n".join(MARK)
+        assert shown(app, "#right").split("\n")[0] == "2 phases"
+        # Before a run: one line per phase, "not checked", no glyph, no bar.
+        assert app.query_one("#overview").has_class("-shown")
+        assert app.query_one("#rule-overview").has_class("-shown")
+        assert shown(app, "#overview") == "  1  Data model   not checked\n  2  Report   not checked"
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert shown(app, "#right").split("\n")[0] == "phase 2 of 2"
+        expected = "\n".join(text(overview(app.session.report, app.session.inputs, 78)))
+        assert shown(app, "#overview") == expected
+        assert expected.startswith("✓ 1  Data model\n▸ 2  Report\n[")
+        assert expected.endswith("]  met 1  not met 2  unexamined 0")
+        before = body_shown(app)
+        for key in ("T", "D", "S", "exclamation_mark"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert not app.query_one("#mark").has_class("-shown")
+            assert not app.query_one("#overview").has_class("-shown")
+            assert not app.query_one("#rule-overview").has_class("-shown")
+            # The outer rules stay on every screen.
+            assert app.query_one("#rule-top").display and app.query_one("#rule-bottom").display
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.query_one("#mark").has_class("-shown")
+            assert app.query_one("#overview").has_class("-shown")
+        assert body_shown(app) == before == "\n".join(body(app.session))
+        await pilot.resize_terminal(12, 30)
+        await pilot.pause()
+        narrow = shown(app, "#overview")
+        assert "[" not in narrow and narrow.endswith("met 1  not met 2  unexamined 0")
+        # A short window folds the phase lines into the one-line strip.
+        await pilot.resize_terminal(80, SHORT_ROWS - 1)
+        await pilot.pause()
+        assert shown(app, "#overview").startswith("✓ 1  ▸ 2\n[")
+    assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_the_outline_opens_the_current_phase_and_folds_the_rest(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(80, 30)) as pilot:
+        await settle(app, pilot)
+        # Before a run: the goal as written, every phase open.
+        assert body_shown(app, visible_only=True) == "\n".join(goal_lines(app.session.inputs.phases))
+        await pilot.press("R")
+        await settle(app, pilot)
+        # After: every line is still there, in report.py's order...
+        assert body_shown(app) == "\n".join(body(app.session))
+        # ...and the reader sees phase 1 as one line and phase 2 open.
+        visible = body_shown(app, visible_only=True).split("\n")
+        assert visible[0] == "Phase 1 -- Data model  [complete]" and visible[1] == ""
+        assert visible[2] == "Phase 2 -- Report  [current]"
+        assert any(line.startswith("        CONTRADICTED") for line in visible)
+        assert not any(line.startswith("  1.1") for line in visible)
+        # Labels carry the report's words, indented by the tree, not twice.
+        for node in outline_nodes(app):
+            assert not node.label.plain.startswith(" ")
+        # Enter on the folded phase opens it; a refresh keeps it open.
+        await pilot.press("enter")
+        await pilot.pause()
+        assert any(line.startswith("  1.1") for line in body_shown(app, visible_only=True).split("\n"))
+        app.session.on_run_done(replace(app.session.run, warnings=("x",)))
+        app._render()
+        await pilot.pause()
+        assert any(line.startswith("  1.1") for line in body_shown(app, visible_only=True).split("\n"))
+
+
+@pytest.mark.anyio
+async def test_a_trimmed_line_shows_in_full_under_the_body_while_highlighted(planted: Path):
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(120, 30)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert not app.query_one("#peek").has_class("-shown")
+        await pilot.resize_terminal(40, 30)
+        await pilot.pause()
+        # Move onto the long criterion line of phase 2.
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.press("down")
+        await pilot.pause()
+        node = app.query_one("#lines", Outline).cursor_node
+        assert node.label.cell_len > 36, node.label.plain
+        assert app.query_one("#peek").has_class("-shown")
+        assert shown(app, "#peek") == node.label.plain
+        await pilot.press("up")
+        await pilot.press("up")
+        await pilot.press("up")
+        await pilot.pause()
+        assert not app.query_one("#peek").has_class("-shown")
+        await pilot.press("slash")
+        await pilot.pause()
+        assert not app.query_one("#peek").has_class("-shown")
+
+
+@pytest.mark.anyio
+async def test_a_long_run_of_unexamined_done_lines_folds_and_enter_unfolds_it(planted: Path):
+    state_file = (planted / PROJECT_STATE).read_text(encoding="utf-8")
+    extra = "".join(f"- docs/note{i}.md — a note\n" for i in range(15))
+    write(planted, PROJECT_STATE, state_file.replace("## Structure notes", extra + "\n## Structure notes"))
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("S")
+        await settle(app, pilot)
+        # Before a run: the tag folds — the first unexamined line, then the rest.
+        items = row_items(app)
+        assert [type(item).__name__ for item in items] == ["RowItem", "FoldItem"]
+        assert items[1].fold.label() == "▸ 16 more unexamined lines"
+        await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+        items = row_items(app)
+        assert len(items) == 2 + 16 and items[1].open and "▾ 16 unexamined lines" in rendered(app, 200)
+        assert all(isinstance(item, RowItem) and item.has_class("-nested") for item in items[2:])
+        await pilot.press("enter")
+        await pilot.pause()
+        assert len(row_items(app)) == 2
+        await pilot.press("R")
+        await settle(app, pilot)
+        # After a run: the UNEXAMINED section shows five lines, sorted by the
+        # first path each names, and folds the other ten.
+        items = row_items(app)
+        assert [type(item).__name__ for item in items] == [
+            "HeadingItem", "EntryItem", "HeadingItem", "EntryItem",
+            "HeadingItem", *["EntryItem"] * 5, "FoldItem",
+        ]
+        assert items[4].heading == Heading("UNEXAMINED", 15)
+        shown_names = [item.entry.line.names[0] for item in items[5:10]]
+        assert shown_names == sorted(shown_names) and shown_names[0] == "docs/note0.md"
+        fold = items[10]
+        assert fold.fold.label() == "▸ 10 more UNEXAMINED lines"
+        assert "▸ 10 more UNEXAMINED lines" in rendered(app, 200)
+        assert not any(item.has_class("-nested") for item in items)
+        assert app.query_one("#rows", ListView).index == 1
+        for _ in range(9):
+            await pilot.press("down")
+        await pilot.press("enter")
+        await pilot.pause()
+        items = row_items(app)
+        assert len(items) == 11 + 10 and isinstance(items[10], FoldItem) and items[10].open
+        assert "▾ 10 UNEXAMINED lines" in rendered(app, 200)
+        # The unfolded entries sit indented under the ▾ line; the rest do not.
+        assert all(isinstance(item, EntryItem) and item.has_class("-nested") for item in items[11:])
+        assert not any(item.has_class("-nested") for item in items[:11])
+        assert app.query_one("#rows", ListView).index == 10
+        await pilot.press("enter")
+        await pilot.pause()
+        assert len(row_items(app)) == 11 and not row_items(app)[10].open
+        # Enter on a heading does nothing.
+        for _ in range(6):
+            await pilot.press("up")
+        assert isinstance(row_items(app)[app.query_one("#rows", ListView).index], HeadingItem)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert len(row_items(app)) == 11
+        # Nothing on the screen wrote: the state file is as the test left it.
+        assert (planted / PROJECT_STATE).read_text(encoding="utf-8").count("docs/note") == 15
+
+
+def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase_is_bound():
+    priority = {b.key for b in WatchApp.BINDINGS if b.priority}
+    assert priority == set(COMMAND_KEYS)
+    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape"}
+    assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in priority)
+    field = AskField()
+    for key in COMMAND_KEYS:
+        assert not field.check_consume_key(key, key if len(key) == 1 else "!")
+    assert field.check_consume_key("r", "r") and field.check_consume_key("slash", "/")
+    # The hints write each command as the chord that types it, in lowercase,
+    # and no hint shows a bare capital or a lowercase letter as a key.
+    for key in (
+        "shift+r run",
+        "shift+c check",
+        "shift+t tree",
+        "shift+d distance",
+        "shift+s state",
+        "shift+! contradictions",
+        "/ ask",
+        "shift+q quit",
+    ):
+        assert key in HINTS
+    assert not re.search(r"(^| )[A-Za-z] ", HINTS)
+    s = session()
+    for screen in ("tree", "distance", "state", "contradictions"):
+        s.screen = screen
+        assert re.search(r"shift\+[a-z!] or esc back", hints(s)), screen
+
+
+def test_hints_say_what_the_keys_do_on_each_screen():
+    s = session()
+    for screen in ("report", "tree", "distance", "state", "contradictions"):
+        s.screen = screen
+        line = hints(s)
+        assert line.endswith(HINTS) and "esc back" in line or screen == "report"
+    s.screen = "report"
+    assert hints(s).startswith("↑↓ move  enter fold/unfold")
+    s.screen = "state"
+    assert "enter unfold/fold" in hints(s)

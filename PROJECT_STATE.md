@@ -920,6 +920,144 @@ cannot be contradicted by a failing command.
   `COMMANDS_ALONE` goal constant; the commands-only warn test and the wrapped
   advice test moved onto it, a new test that this repo's mixed goal is ok with
   no hint, and the goal line's count updated to 22 criteria.
+- The visual identity of `samt watch` (2026-09-08) -- display only, no
+  verdict logic moved. `src/samt/watch.py` -- `PRIMARY`, `SECONDARY`,
+  `BRIGHT`, `PALETTE`; `_ALARM` is `bold reverse` over the bright tone and is
+  CONTRADICTED's one treatment (banner, claim column, summary count, tree,
+  state view, and the `gap` kind in the contradiction view); `_STYLES` and
+  `_PART_STYLE` re-mapped onto the three tones with every "nobody looked" tag
+  secondary and every `dim` gone; `SAMT_THEME` (ansi, `ansi_default`
+  backgrounds, every derived variable pinned) registered on mount; CSS
+  without `$panel`, with the Tree guides and both cursors and the Input's
+  `:ansi` cursor and placeholder pinned; `MARK` and `mark_text` (six rows of
+  block characters, north half bright), `phase_of`; `compose` gains
+  `#top` (`#mark`, `#header`, `#phase`) and `#overview`, `_render_overview`,
+  `on_resize` re-draws the overview on the report screen; the docstring's
+  identity paragraph. `src/samt/views.py` -- `BLOCK_CELL`, `STRIP_GLYPH`,
+  `Counts.__add__`, `overall`, `bar(glyphs=)`, `strip`, `overview`.
+  `tests/test_watch.py` -- the colour-name assertions moved onto the tones;
+  new: every style table, the CSS and the theme hold the three tones only; a
+  full render of every screen (report before and after `r`, tree, distance,
+  state, contradictions, the ask field focused) emits no colour outside the
+  palette and the main screen uses all three; one reverse treatment on every
+  screen and nowhere else; every nobody-looked tag secondary and no met,
+  verified or complete word secondary; `phase_of` before, after and at goal
+  reached; the mark, phase and overview shown on the report screen only,
+  the body untouched, the bar dropped at 12 columns with the counts kept.
+  `tests/test_views.py` -- `overall` equals the summed per-phase tag counts
+  on every golden report, the strip glyph is `phase_label`'s word, the
+  overview bar is block glyphs summing to `cells_for`, no verdict word and
+  no percentage, empty before a run, counts kept when narrow,
+  `Counts.__add__` merges tags in order. `CLAUDE.md` -- the identity bullet
+  in the watch boundary.
+- The layout of `samt watch` (2026-09-09) -- regions, folds, trimming;
+  display only, the three tones unchanged. `src/samt/report.py` --
+  `CRITERION_INDENT`, `CLAIM_INDENT`, `DETAIL_INDENT` exported (no output
+  change). `src/samt/views.py` -- `overview(report, inputs, width, compact)`
+  (one line per phase, `NOT_CHECKED` before a run, the bar beside its
+  counts, the strip when compact), `Node`, `outline`, `flat`, `Fold`,
+  `FOLD_FROM`, `fold_rows`, `state(fold=)`, `rows_text` over folds;
+  `COLUMNS_MIN` retired. `src/samt/watch.py` -- `MARK` redrawn to three rows
+  and six cells with `MARK_TONES`; `header` cut to the window's three lines,
+  `header_right` (phase-of-N, times, chat count), `summary` (the report's
+  header lines at the top of the body), `hints` per screen; `trimmed`,
+  `clamp`, `ELLIPSIS`; `Outline` (a Tree trimming labels to the row),
+  `RowItem`, `FoldItem`, `row_renderable` (2:1 grid and a rule under each
+  row); a docked `#head` holding the top row, the rules and the overview,
+  `#body` with `#summary`/`#banner`/`#lines`, `#viewscroll` and `#rows` in
+  `#derived`, `#peek`, `#rule-bottom`, the ask field beside `#status`;
+  `_render_body`, `_render_rows`, `_refresh_peek`, `_open_folds`; the banner
+  drops the two `!` bars; the stale line is secondary and plain; `SHORT_ROWS`;
+  `laid_out` removed. `tests/test_watch.py` -- `body_shown`/`outline_nodes`
+  helpers, `rendered` over row items, header/right/summary split, the mark's
+  rows and tones, rules on every screen, the outline's fold and refresh, the
+  peek following the cursor, rows and the third, `clamp`/`trimmed`, hints
+  per screen, the banner without bars. `tests/test_views.py` -- the overview
+  before/after/compact, the outline flattening to `phase_lines`/`goal_lines`
+  over every golden report, `fold_rows`. `CLAUDE.md` -- the layout sentence
+  in the look bullet.
+- Four fixes from the live walk of `samt watch` (2026-09-10) -- display
+  only. `src/samt/tree.py` -- `Mark.subject`, `Mark.short_parts`.
+  `src/samt/views.py` -- `subject_of` (a claim's `contains` text, else its
+  path, else its command) filled by `_mark`; `DoneLine.right` is the tally
+  then one short line per claim; the state header cut to two one-line
+  sentences; `FOLD_GLYPH` and `Fold.label` with `▸`/`▾`; `distance` folds a
+  complete phase to its heading, opens the current phase and any with a
+  not-met or unexamined count, draws the goal-wide bar with its counts
+  first (block glyphs for both bars) and says a reached goal once.
+  `src/samt/chat.py` -- `ChatView.screen`/`screen_text`, `SCREEN_NOTES`,
+  the prompt part naming the screen and quoting what it shows.
+  `src/samt/watch.py` -- `MARK` a six-row needle with `MARK_TONES`; the
+  framed `#askrow` (round border, `ask_title(model)` as its title from
+  `resolve_model()` at launch, `status()` as its subtitle, a `❯` prompt
+  glyph, `#status` removed), `ASK_PLACEHOLDER`; `WatchApp.screen_text` and
+  `_visible`, `Session.chat_view(timeout, screen_text)`; the left column
+  trimmed to one line; `RowItem(nested=)` with a `-nested` margin;
+  `VERTICAL_BREAKPOINTS` with the banner and hints yielding rows on a short
+  window. `tests/test_watch.py` -- the frame's title and subtitle on every
+  screen, `screen_text` per screen, the needle's shape and tones, the fold
+  glyphs and nesting, block glyphs in the distance bar, the status read
+  from the subtitle. `tests/test_views.py` -- distance folds and the goal
+  line over every golden report, a reached goal said once, `subject_of` and
+  `short_parts`, the short claim line beside the lie, the fold labels.
+  `tests/test_chat.py` -- the prompt names the screen and quotes it.
+  `CLAUDE.md` -- the field, the screen in the turn and the distance fold in
+  the look bullet.
+- Three changes from the live walk of `samt watch` (2026-09-11) -- display
+  only, every verdict still the report's through the verifier's join.
+  `src/samt/watch.py` -- one key scheme: `BINDINGS` are the capitals `R C T
+  D S ! Q` with `priority=True`, `/` and Escape unchanged, no lowercase
+  bound; `COMMAND_KEYS` and `AskField` (an `Input` whose
+  `check_consume_key` declines the command keys, since Textual strips from
+  the binding chain every key a focused Input would consume); `HINTS` and
+  `_SCREEN_HINTS` show the capitals (and the header's `R runs one` and
+  `press R again`); the hints keep two rows on a short window (the
+  `Screen.-short #hints` one-row rule removed: at 80x24 it cut the line
+  after `D distanc…`); the field's cursor is bright, bold and
+  underlined over the terminal background (CSS and the theme's
+  `input-cursor-*` variables) with `cursor_blink` set on mount;
+  `HeadingItem`, `EntryItem`, `FoldItem(rule=)`, `_opened` (fold and line
+  keys), `_list_screen`, `_render_rows` over `views.Item`, `screen_text`
+  through `_list_screen`; the docstring's key letters and the state-screen
+  paragraph. `src/samt/views.py` -- `SECTIONS`, `section_of`, `Heading`,
+  `Entry` (`status`, `head`, `body`), `Item`, `OpenKey`, `STATUS_WIDTH`,
+  `SECTION_SHOW`, `NO_FILE`, `sections`, `summary_line`, `state_items`;
+  `state(opened=)` returns the sectioned items after a run and the rows
+  (open folds expanded) before one, the two explanatory sentences dropped
+  after a run; `Fold.label` reads `▸ N more <word> lines`; `fold_rows`
+  strips the tag's brackets; `rows_text` renders headings and entries;
+  `NO_RUN` and the changed-since note say `R` and `C`. `src/samt/tree.py` --
+  the legend's `R runs one`. `tests/test_watch.py`
+  -- every key press a capital; a capital is the same key in the field and
+  out and a lowercase never is; the cursor blinks bright only while focused
+  and nothing else blinks; the command keys are exactly the priority
+  bindings and the field declines them; the state screen after a run (the
+  summary, the sections, the entry opening and closing, the fixed-width
+  cell and the ellipsis, the section fold, Enter on a heading); the reverse
+  treatment read off the heading and the cell. `tests/test_views.py` -- the
+  planted lie in its section, the property test over every golden `--json`
+  (counts, order, the status cell, the (line, verdict) pairs against
+  `done_lines`), the fold labels. `CLAUDE.md` -- the key scheme, the
+  cursor, the sectioned state view in the watch boundary; the file-map
+  keys. `README.md`, the ideas list -- the key letters.
+- The ask field live from the first frame, and the keys written as chords
+  (2026-09-11). `src/samt/watch.py` -- `AskField.on_mount` resumes the
+  blink timer after the refresh (Textual dispatches a subclass's handlers
+  before `Input`'s own, which creates the timer paused), `_pause_blink`
+  overridden so blur pauses nothing, `render_line` draws the cursor
+  without focus (the placeholder's first cell, or the draft's cursor
+  position); focus stays on the body at launch; `HINTS` and
+  `_SCREEN_HINTS` write every command as `shift+r`, `shift+c`, `shift+t`,
+  `shift+d`, `shift+s`, `shift+!`, `shift+q`, and `#hints` may take three
+  rows (the chords need them at 80 columns); the header's `shift+r runs
+  one (1 model call)` -- shortened so it fits beside the mark at 80
+  columns -- and `press shift+r again`; the docstrings' key names.
+  `src/samt/tree.py`, `src/samt/views.py` -- the legend and `NO_RUN` say
+  `shift+r runs one (1 model call)`. `tests/test_watch.py` -- the blink
+  test (cursor cells at launch, when toggled, focused, on a draft after
+  Escape; the timer never paused; focus on the outline at launch), the
+  hint pins as chords, `cursor_cells`. `CLAUDE.md`, `README.md`,
+  the ideas list -- the keys written as chords.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

@@ -25,6 +25,7 @@ import pytest
 from samt.chat import (
     MAX_CALLS,
     MAX_TOKENS,
+    SCREEN_NOTES,
     ChatView,
     Turn,
     ask,
@@ -203,6 +204,16 @@ def test_the_system_prompt_narrates_and_inlines_the_report(planted: Path):
     assert render_text(run.report) in prompt
     assert "nothing typed in this chat can" in prompt
     assert "You cannot start a run" in prompt
+
+
+def test_the_system_prompt_names_the_screen_and_shows_what_is_on_it(planted: Path):
+    shown = "README.md  claims: 1 UNVERIFIED\nFINAL_RESULT.md  [unexamined]"
+    prompt = system_prompt(view(planted, screen="tree", screen_text=shown))
+    assert "The user is looking at the file tree" in prompt
+    assert shown in prompt and "[unexamined] means no claim named the file" in prompt
+    # The default view says nothing about a screen: the window fills it in.
+    assert "The user is looking at" not in system_prompt(view(planted))
+    assert set(SCREEN_NOTES) == {"report", "tree", "distance", "state", "contradictions"}
 
 
 def test_the_system_prompt_states_the_mode_and_the_missing_run(planted: Path):

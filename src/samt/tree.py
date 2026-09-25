@@ -93,8 +93,25 @@ class Mark:
     (an inconclusive check included — its detail says so). Empty when this
     path's checks passed: the claim failed, if it did, on another path."""
 
+    subject: str = ""
+    """What the claim's evidence points at, for a one-line rendering: a
+    `contains` text, else a path, else a command (`views._mark` fills it).
+    Empty on the tree's own marks, where the path is the line the mark is on."""
+
     def label(self) -> str:
         return "".join(text for text, _ in self.parts())
+
+    def short_parts(self) -> tuple[Part, ...]:
+        """`VERIFIED  1.2  class Claim`: the verdict, the criterion, the
+        subject — never the claim's sentence."""
+        phase, number = self.criterion
+        return (
+            (self.verdict.value, self.verdict.value),
+            ("  ", "sep"),
+            (f"{phase}.{number}", "criterion"),
+            ("  ", "sep"),
+            (self.subject, "statement"),
+        )
 
     def parts(self) -> tuple[Part, ...]:
         phase, number = self.criterion
@@ -371,7 +388,7 @@ def _legend(snapshot: Snapshot | None, report: Report | None, unplaced: int) -> 
     lines: list[str] = []
     if report is None:
         lines.append(
-            f"no full run yet -- every file is {UNEXAMINED}; r runs one (one model call)"
+            f"no full run yet -- every file is {UNEXAMINED}; shift+r runs one (1 model call)"
         )
     else:
         lines.append(

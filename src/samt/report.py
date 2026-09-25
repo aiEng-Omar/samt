@@ -231,7 +231,15 @@ HEADLINE = "!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwis
 BANNER = "!" * len(HEADLINE)
 
 _VERDICT_WIDTH = max(len(verdict.value) for verdict in Verdict)
-_DETAIL_INDENT = " " * (8 + _VERDICT_WIDTH + 2)
+
+# The indentation grammar of `phase_lines`, in cells: a phase heading at 0, a
+# criterion, a claim under it, a failed check's detail under that. Exported so
+# `samt watch` can re-nest the lines into an outline by the same numbers and
+# never by a guess; the golden reports pin that the output did not move.
+CRITERION_INDENT = 2
+CLAIM_INDENT = 8
+DETAIL_INDENT = CLAIM_INDENT + _VERDICT_WIDTH + 2
+_DETAIL_INDENT = " " * DETAIL_INDENT
 
 
 def render_text(report: Report) -> str:

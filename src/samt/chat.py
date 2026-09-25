@@ -77,6 +77,42 @@ class ChatView:
     goal_changed: bool
     behind: bool
     problem: str | None
+    screen: str = "report"
+    """Which screen of the window the question was typed on."""
+
+    screen_text: str = ""
+    """What that screen shows, as the user sees it — folded lines folded, so
+    "why is this file unexamined" is a question about a line in front of
+    them. Empty when the window has nothing to show yet."""
+
+
+SCREEN_NOTES = {
+    "report": (
+        "the report screen: the report's summary, any contradiction, and the phases "
+        "as an outline with the current phase open and the others folded to their "
+        "heading"
+    ),
+    "tree": (
+        "the file tree: the project's files, each with the verdicts of the claims "
+        "whose evidence names it; [unexamined] means no claim named the file, which "
+        "is not approval; a directory shows counts of the files below it"
+    ),
+    "distance": (
+        "the distance view: each phase's criteria counted by the report's tag -- met, "
+        "not met, unexamined (no verdict decided it) -- with a bar for the whole goal "
+        "and one for the current phase, and complete phases folded to a line"
+    ),
+    "state": (
+        "the state view: each Done line of PROJECT_STATE.md beside the claims the "
+        "verifier's join ties to it; [unexamined] means no claim named its files, "
+        "[names no file] means the line names no path and can never be contradicted"
+    ),
+    "contradictions": (
+        "the contradiction view: each CONTRADICTED claim as the Done line it "
+        "disproves, the checks that failed, and the path both name as the gap"
+    ),
+}
+"""One sentence per screen, so the model knows what the lines it is shown are."""
 
 
 @dataclass(frozen=True)
@@ -333,6 +369,15 @@ def system_prompt(view: ChatView) -> str:
         "them. A CONTRADICTED claim means a Done line in PROJECT_STATE.md that the "
         "disk disproves: say so plainly and quote the line.",
         seen,
+        *(
+            [
+                f"The user is looking at {SCREEN_NOTES.get(view.screen, view.screen)}. "
+                "A question about \"this file\", \"this line\" or \"this phase\" is about "
+                f"what is on it. It shows, as they see it:\n\n{view.screen_text}"
+            ]
+            if view.screen_text
+            else []
+        ),
         "Free lookups when you need more than the report: `goal` (the phases as "
         "parsed), `state` (what PROJECT_STATE.md claims, unverified), `snapshot` "
         "(files and symbol outline, no contents), `report` (the report above, "
