@@ -114,11 +114,11 @@ Headless Textual tests drive it with fakes; the fake run's call list proves no
 event reaches the model. Not yet smoked in a real terminal beside an agent.
 
 Phase 7 -- samt hooks -- complete by the product's own standard (2026-08-30).
-`samt hooks [ROOT] [--install|--uninstall] [--verify]` (`src/samt/hooks.py`)
+`samt hooks [ROOT] [--install|--uninstall]` (`src/samt/hooks.py`)
 installs the two places Samt gets asked automatically: a git pre-commit that
-runs bare `samt sync` and refuses the commit while this file's derived block
-is behind the disk (with `--verify`, also `samt .` -- one model call per
-commit, refused on CONTRADICTED), and a Claude Code Stop hook in
+runs `samt hooks --pre-commit` and refuses the commit while this file's derived
+block is behind the disk (a model only for a project in Automatic mode --
+`--verify` retired 2026-09-25), and a Claude Code Stop hook in
 `.claude/settings.local.json` that tells the agent to run `samt sync --write`
 before stopping. Both warn or block and never write; both fail open (samt
 missing, exit 2, broken JSON: warn and pass -- only "behind" or CONTRADICTED
@@ -1097,6 +1097,29 @@ cannot be contradicted by a failing command.
   `tests/golden/test_golden.py` -- the `sync --report` tests removed.
   `README.md`, the ideas list -- the retirement noted, the pointer-block
   idea dropped.
+- Step 0.5 A2 -- `samt hooks --install --verify` retired; the pre-commit is
+  one script in every mode (2026-09-25). `src/samt/hooks.py` --
+  `PRE_COMMIT_COMMAND`; `script()` takes no argument and runs
+  `samt hooks --pre-commit`, naming neither `samt .` nor `samt sync`;
+  `pre_commit_check(root, run=)` is the check in Python (the free state
+  check first and always; a model only through a `run` the CLI hands in;
+  a sync that cannot plan, a run with no report or one that raised all pass);
+  `plan_install` without `verify`, an older script with the marker
+  "rewritten (updated to the current script)"; `status` tells the current
+  script from an older one; docstring rule 2. `src/samt/cli.py` -- `--verify`
+  and its guard gone, hidden `--pre-commit` (prints the lines, exits 1 only
+  when behind, 0 on a bug; hands no `run` yet -- the mode arrives with
+  `samt setup`); docstring and `--install` help. `tests/test_hooks.py` --
+  the three verify tests gone; new: the script equals `script()` and names
+  no command but `samt hooks --pre-commit`, an older script is named by
+  status and rewritten, `--pre-commit` takes no other option, the
+  pre-commit check section (behind refuses with the fix, up to date passes,
+  no block nudges, `run` never called without one or while behind,
+  CONTRADICTED refuses, no report or a raise or a broken file pass), the
+  command's exit codes and fail-open, the help test without `--verify`.
+  `tests/test_cli.py` -- `declared_options`' example. `FINAL_RESULT.md` --
+  Phase 7's criterion says "unless the project is in Automatic mode".
+  `README.md` -- the hooks section. This file -- the Phase 7 paragraph.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

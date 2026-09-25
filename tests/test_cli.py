@@ -100,8 +100,8 @@ def declared_options(typer_app: typer.Typer) -> dict[str, bool]:
     """Every option a single-command Typer app declares: flag -> shown in --help.
 
     Read off the command's parameter list, not the rendered help: a flag that one
-    option's prose mentions ("unless --verify is typed") is a substring of the
-    help, not an option of the command, and a substring test cannot tell.
+    option's prose mentions ("`samt sync --write`") is a substring of the help,
+    not an option of the command, and a substring test cannot tell.
     """
     command = get_command(typer_app)
     return {

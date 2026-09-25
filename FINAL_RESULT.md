@@ -43,7 +43,7 @@
 - `uv run pytest tests/test_hooks.py tests/test_loader.py` passes: --install writes exactly
   the pre-commit script and the settings entry (only the entry on a plain folder), a
   pre-commit Samt did not write refuses with nothing installed, no installed artifact runs
-  `samt sync --write` or calls a model unless --verify was typed at install, and the stop
+  `samt sync --write` or calls a model unless the project is in Automatic mode, and the stop
   hook blocks only when the derived block is behind the disk.
 - `src/samt/hooks.py` exists and contains `def plan_install` and `def stop_hook_check`.
 

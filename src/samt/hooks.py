@@ -13,9 +13,14 @@ Three rules, in code rather than in a prompt:
    pre-commit that wrote would mutate the tree mid-commit with the staged copy
    still stale, and the Stop hook blocking with a reason makes the *agent* run
    the fix visibly — and update Done, which no hook could do truthfully.
-2. **No model without `--verify` typed at install.** The default pre-commit
-   runs bare `samt sync`: free, keyless. Only `--install --verify` adds a
-   `samt .` stanza, and the script says its price in a comment. The Stop hook
+2. **No model unless the project is in Automatic mode.** The pre-commit is
+   one script in every mode: it runs `samt hooks --pre-commit`, the check
+   itself in Python (`pre_commit_check`). That check always does the free
+   part — bare `samt sync`'s answer, keyless — and runs the full pipeline only
+   when `cli.py` hands it a `run`, which it does when the project's
+   `samt setup` answer is Automatic, the ledger allows and nothing is paused
+   (CLAUDE.md, "The consent boundary"). This module never reads the mode and
+   never names `samt .`; a cloned repo's hook cannot spend. The Stop hook
    never calls a model — Stop fires at the end of every agent turn, and a
    per-turn bill is a flag nobody typed.
 3. **Fail open.** samt missing from PATH, exit 2, unparseable stdin, a bug in
@@ -31,17 +36,18 @@ makes with "edits inside this block are overwritten"); anything unrecognisable
 refuses with nothing written at all. Both halves are planned before either is
 written, so a refusal anywhere means no file anywhere changed.
 
-No LLM anywhere in this module: it writes two small files and reads one answer
-(`sync.stale`) that code computed.
+No LLM anywhere in this module: it writes two small files and reads answers
+(`sync.stale`, `sync.plan`) that code computed.
 """
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from samt.loader import PROJECT_STATE
-from samt.sync import stale
+from samt.sync import plan, stale
 
 PRE_COMMIT = Path(".git") / "hooks" / "pre-commit"
 SETTINGS = Path(".claude") / "settings.local.json"
@@ -54,6 +60,11 @@ STOP_COMMAND = "samt hooks --stop-hook"
 """Both the exact command installed and the substring that recognises an
 installed entry, so a user-edited variant (`uv run samt hooks --stop-hook`)
 is still recognised at uninstall."""
+
+PRE_COMMIT_COMMAND = "samt hooks --pre-commit"
+"""What the installed pre-commit runs: the check itself, in Python, so the
+script carries no decision and is the same in every mode. Its presence is how
+`status` tells the current script from one an older Samt wrote."""
 
 _HOOKS_PATH = re.compile(r"(?m)^\s*hooksPath\s*=")
 
@@ -103,18 +114,22 @@ class Plan:
 # --- the pre-commit script ------------------------------------------------------
 
 
-def script(verify: bool) -> str:
-    """The pre-commit hook, POSIX sh, LF only.
+def script() -> str:
+    """The pre-commit hook, POSIX sh, LF only, the same in every mode.
 
     git runs it with the working-tree top as cwd, so no path is baked in and
-    the repository can be moved. stdout of the samt calls is silenced — the
-    diff and the report can be long — while samt's own one-line stderr
-    messages still come through.
+    the repository can be moved. It hands the whole question to
+    `samt hooks --pre-commit` (`pre_commit_check`), whose stdout is silenced
+    and whose stderr lines — the finding, the fix, the bypass — come through.
+    Only exit 1 refuses the commit; every other exit, a missing samt included,
+    passes.
     """
     lines = [
         "#!/bin/sh",
         f"{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.",
-        f"# Blocks a commit while {PROJECT_STATE}'s derived block is behind the disk.",
+        f"# Refuses a commit while {PROJECT_STATE}'s derived block is behind the disk and,",
+        "# only for a project `samt setup` put in Automatic mode, while a Done line is",
+        "# CONTRADICTED (one model call per commit, within that mode's daily limit).",
         "# Fail-open: a missing samt or a samt failure warns and never blocks.",
         "",
         "command -v samt >/dev/null 2>&1 || {",
@@ -122,47 +137,74 @@ def script(verify: bool) -> str:
         "    exit 0",
         "}",
         "",
-        "samt sync >/dev/null",
-        "status=$?",
-        'if [ "$status" -eq 1 ]; then',
-        f'    echo "samt: pre-commit: {PROJECT_STATE} is behind the disk" >&2',
-        f'    echo "samt:   fix:    samt sync --write && git add {PROJECT_STATE}" >&2',
-        '    echo "samt:   bypass: git commit --no-verify" >&2',
+        f"{PRE_COMMIT_COMMAND} >/dev/null",
+        'if [ "$?" -eq 1 ]; then',
         "    exit 1",
-        'elif [ "$status" -ne 0 ]; then',
-        '    echo "samt: pre-commit: samt sync failed (exit $status); state check skipped" >&2',
         "fi",
+        "",
+        "exit 0",
+        "",
     ]
-    if verify:
-        lines += [
-            "",
-            "# --verify: `samt .` is one model call per commit. Installed because",
-            "# `samt hooks --install --verify` was typed; reinstall without --verify to drop it.",
-            "samt . >/dev/null",
-            "status=$?",
-            'if [ "$status" -eq 1 ]; then',
-            f'    echo "samt: pre-commit: a Done line in {PROJECT_STATE} is CONTRADICTED by the disk" >&2',
-            '    echo "samt:   see:    samt ." >&2',
-            '    echo "samt:   bypass: git commit --no-verify" >&2',
-            "    exit 1",
-            'elif [ "$status" -ne 0 ]; then',
-            '    echo "samt: pre-commit: samt . produced no report (exit $status); check skipped" >&2',
-            "fi",
-        ]
-    lines += ["", "exit 0", ""]
     return "\n".join(lines)
+
+
+def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tuple[int, tuple[str, ...]]:
+    """The installed pre-commit, in Python: (exit code, stderr lines).
+
+    Always the free check: the commit is refused (1) while PROJECT_STATE.md's
+    derived block is behind the disk — `sync.plan`'s answer, the one bare
+    `samt sync` gives, a missing block included. Then, only when the caller
+    hands in `run` — `cli.py` does so when the project's `samt setup` answer
+    is Automatic, the ledger allows and nothing is paused; this module never
+    decides that — the full pipeline runs and 1 (CONTRADICTED) refuses the
+    commit. Everything else fails open: a sync that cannot plan, a run that
+    produced no report or raised, all warn and pass (0). Not knowing is not
+    proof of a lie.
+    """
+    lines: list[str] = []
+    try:
+        behind = plan(Path(root)).changed
+    except Exception as exc:
+        # A state file that cannot be planned cannot be judged either; spend
+        # nothing on it, say so, and let the commit through.
+        lines.append(f"pre-commit: samt sync failed ({exc}); state check skipped")
+        return 0, tuple(lines)
+    if behind:
+        lines += [
+            f"pre-commit: {PROJECT_STATE} is behind the disk",
+            f"  fix:    samt sync --write && git add {PROJECT_STATE}",
+            "  bypass: git commit --no-verify",
+        ]
+        return 1, tuple(lines)
+    if run is None:
+        return 0, tuple(lines)
+    try:
+        code = run()
+    except Exception as exc:
+        lines.append(f"pre-commit: samt . failed ({exc!r}); check skipped")
+        return 0, tuple(lines)
+    if code == 1:
+        lines += [
+            f"pre-commit: a Done line in {PROJECT_STATE} is CONTRADICTED by the disk",
+            "  see:    samt .",
+            "  bypass: git commit --no-verify",
+        ]
+        return 1, tuple(lines)
+    if code != 0:
+        lines.append(f"pre-commit: samt . produced no report (exit {code}); check skipped")
+    return 0, tuple(lines)
 
 
 # --- planning -------------------------------------------------------------------
 
 
-def plan_install(root: Path = Path("."), *, verify: bool = False) -> Plan:
+def plan_install(root: Path = Path(".")) -> Plan:
     root = Path(root)
     artifacts: list[Artifact] = []
     skips: list[str] = []
     refusals: list[str] = []
 
-    _plan_git_install(root, verify, artifacts, skips, refusals)
+    _plan_git_install(root, artifacts, skips, refusals)
     _plan_settings_install(root, artifacts, refusals)
     return Plan(tuple(artifacts), tuple(skips), tuple(refusals))
 
@@ -189,7 +231,7 @@ def plan_uninstall(root: Path = Path(".")) -> Plan:
 
 
 def _plan_git_install(
-    root: Path, verify: bool, artifacts: list[Artifact], skips: list[str], refusals: list[str]
+    root: Path, artifacts: list[Artifact], skips: list[str], refusals: list[str]
 ) -> None:
     git = root / ".git"
     if git.is_file():
@@ -212,11 +254,10 @@ def _plan_git_install(
 
     path = root / PRE_COMMIT
     before = _read(path)
-    after = script(verify).encode("utf-8")
+    after = script().encode("utf-8")
     what = (
-        "pre-commit hook installed (runs `samt sync`, then `samt .` -- one model call per commit)"
-        if verify
-        else "pre-commit hook installed (runs `samt sync`; free, no model)"
+        f"pre-commit hook installed (runs `{PRE_COMMIT_COMMAND}`: the free state "
+        "check; a model only for a project in Automatic mode)"
     )
     if before is None:
         artifacts.append(Artifact(path, before, after, f"{PRE_COMMIT}: {what}", executable=True))
@@ -228,9 +269,10 @@ def _plan_git_install(
     elif before == after:
         artifacts.append(Artifact(path, before, before, f"{PRE_COMMIT}: already installed, unchanged"))
     else:
-        toggled = "--verify added" if verify else "--verify removed"
         artifacts.append(
-            Artifact(path, before, after, f"{PRE_COMMIT}: rewritten ({toggled})", executable=True)
+            Artifact(
+                path, before, after, f"{PRE_COMMIT}: rewritten (updated to the current script)", executable=True
+            )
         )
 
 
@@ -390,10 +432,10 @@ def status(root: Path = Path(".")) -> str:
         git = "not installed"
     elif not _ours(raw):
         git = "foreign: a pre-commit samt did not write"
-    elif b"samt . " in raw:
-        git = "installed (--verify: one model call per commit)"
+    elif PRE_COMMIT_COMMAND.encode("utf-8") in raw:
+        git = "installed (the free state check; a model only in Automatic mode)"
     else:
-        git = "installed (sync only; free)"
+        git = "installed (an older script; `samt hooks --install` updates it)"
 
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
     if refusal is not None:

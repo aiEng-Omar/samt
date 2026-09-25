@@ -269,20 +269,23 @@ Have Samt asked automatically instead of remembering to ask:
 
 ```sh
 samt hooks                      # what is installed; writes nothing
-samt hooks --install            # both hooks; free checks only
-samt hooks --install --verify   # pre-commit also runs `samt .` — one model call per commit
+samt hooks --install            # both hooks
 samt hooks --uninstall          # removes exactly what --install wrote
 ```
 
-`--install` writes two small files, and only when you type it:
+`--install` writes two small files, and only when you type it (or answer
+"yes" to hooks in `samt setup`):
 
-- **`.git/hooks/pre-commit`** — runs `samt sync` and refuses the commit while
-  `PROJECT_STATE.md` is behind the disk. The message names the fix
-  (`samt sync --write && git add PROJECT_STATE.md`) and the escape
-  (`git commit --no-verify`). With `--verify`, it also runs `samt .` and
-  refuses on `CONTRADICTED` — that is one model call per commit, and the
-  script says so in a comment. Skipped with a note on a plain folder: git is
-  never assumed.
+- **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit`: the free state
+  check, which refuses the commit while `PROJECT_STATE.md` is behind the disk.
+  The message names the fix (`samt sync --write && git add PROJECT_STATE.md`)
+  and the escape (`git commit --no-verify`). Only for a project `samt setup`
+  put in Automatic mode does it also run the full pipeline and refuse on
+  `CONTRADICTED` — one model call per commit, within that mode's daily limit.
+  The script is the same in every mode; the mode is read at commit time, never
+  from a file in the repo. Skipped with a note on a plain folder: git is never
+  assumed. (`--install --verify`, which used to add the model call, is
+  retired; a script it wrote is updated by the next `--install`.)
 - **`.claude/settings.local.json`** — a Claude Code Stop hook: when the agent
   finishes a turn with the derived block behind the disk, the agent is told to
   run `samt sync --write` and update Done before stopping — visibly, in the
@@ -292,7 +295,8 @@ samt hooks --uninstall          # removes exactly what --install wrote
 Both hooks fail open: samt missing from PATH, no key, a broken state file —
 warn and pass. Only a definite finding blocks: the state is behind, or a Done
 line is contradicted. Not knowing is not proof of a lie. Neither hook ever
-writes a file, and neither can be enabled by anything but the flags you type.
+writes a file, and neither can be enabled by anything but the flags you type
+or the answers you give `samt setup`.
 A pre-commit Samt did not write is refused, never overwritten; `--uninstall`
 removes only Samt's own entries and leaves everything else byte for byte.
 

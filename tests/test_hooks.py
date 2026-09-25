@@ -1,6 +1,7 @@
 """`samt hooks`: what --install writes (exactly two files), what it refuses to
-touch, and that nothing it installs writes the state or calls a model without
---verify typed.
+touch, and that nothing it installs writes the state or calls a model on its
+own -- the pre-commit runs `samt hooks --pre-commit`, and only a `run` handed
+to `pre_commit_check` (by the CLI, for a project in Automatic mode) is one.
 
 The stop-hook tests speak Claude Code's protocol on purpose: there, exit 2
 means "block the stop and keep working", and every failure of the check itself
@@ -21,8 +22,10 @@ from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
 from samt.hooks import (
     MARKER,
     PRE_COMMIT,
+    PRE_COMMIT_COMMAND,
     SETTINGS,
     STOP_COMMAND,
+    pre_commit_check,
     script,
     stop_hook_check,
 )
@@ -110,10 +113,12 @@ def test_the_pre_commit_script_is_posix_sh_with_lf_and_the_marker(tmp_path):
     assert raw.startswith(b"#!/bin/sh\n")
     assert b"\r" not in raw  # CRLF after the shebang is "bad interpreter" on Linux
     assert MARKER.encode() in raw
-    assert b"samt sync >" in raw
-    assert b"samt sync --write && git add PROJECT_STATE.md" in raw
-    assert b"git commit --no-verify" in raw
-    assert b"samt . >" not in raw  # no model call without --verify
+    assert f"{PRE_COMMIT_COMMAND} >".encode() in raw
+    assert raw == script().encode()
+    # The script carries no decision: it never names `samt .`, `samt sync` or
+    # `--write`; the mode is read by the command it runs, never by the file a
+    # cloned repo could carry.
+    assert b"samt . " not in raw and b"samt sync" not in raw and b"--write" not in raw
 
 
 def test_the_pre_commit_script_is_executable(tmp_path):
@@ -121,16 +126,6 @@ def test_the_pre_commit_script_is_executable(tmp_path):
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     if os.name != "nt":  # the bit does not exist on Windows; git-for-windows uses sh anyway
         assert (root / PRE_COMMIT).stat().st_mode & stat.S_IXUSR
-
-
-def test_verify_adds_the_model_call_and_says_its_price_in_the_file(tmp_path):
-    root = project(tmp_path)
-    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
-    raw = (root / PRE_COMMIT).read_bytes()
-    assert b"samt . >" in raw
-    assert b"one model call per commit" in raw
-    assert b"CONTRADICTED" in raw
-    assert script(verify=False).encode() != raw == script(verify=True).encode()
 
 
 def test_reinstall_is_idempotent_byte_for_byte(tmp_path):
@@ -143,16 +138,25 @@ def test_reinstall_is_idempotent_byte_for_byte(tmp_path):
     assert again.stderr.count("already installed, unchanged") == 2
 
 
-def test_reinstall_toggling_verify_rewrites_the_script(tmp_path):
+OLD_SCRIPT = (
+    f"#!/bin/sh\n{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.\n"
+    "samt sync >/dev/null\n"
+    "# --verify: `samt .` is one model call per commit.\n"
+    "samt . >/dev/null\n"
+    "exit 0\n"
+)
+"""The shape an older Samt installed with `--install --verify`, retired."""
+
+
+def test_an_older_script_with_the_marker_is_named_by_status_and_rewritten_on_reinstall(tmp_path):
     root = project(tmp_path)
-    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
-    added = runner.invoke(hooks_app, [str(root), "--install", "--verify"])
-    assert added.exit_code == EXIT_OK
-    assert "rewritten (--verify added)" in added.stderr
-    assert b"samt . >" in (root / PRE_COMMIT).read_bytes()
-    removed = runner.invoke(hooks_app, [str(root), "--install"])
-    assert "rewritten (--verify removed)" in removed.stderr
-    assert b"samt . >" not in (root / PRE_COMMIT).read_bytes()
+    (root / PRE_COMMIT).write_bytes(OLD_SCRIPT.encode())
+    assert "an older script" in runner.invoke(hooks_app, [str(root)]).stdout
+    updated = runner.invoke(hooks_app, [str(root), "--install"])
+    assert updated.exit_code == EXIT_OK
+    assert "rewritten (updated to the current script)" in updated.stderr
+    raw = (root / PRE_COMMIT).read_bytes()
+    assert raw == script().encode() and b"samt . " not in raw
 
 
 def test_a_foreign_pre_commit_refuses_and_nothing_anywhere_is_written(tmp_path):
@@ -297,9 +301,9 @@ def test_bare_hooks_prints_status_and_writes_nothing(tmp_path):
     assert listing(root) == before
     assert str(PRE_COMMIT) in fresh.stdout and str(SETTINGS) in fresh.stdout
     assert "not installed" in fresh.stdout
-    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     installed = runner.invoke(hooks_app, [str(root)])
-    assert "one model call per commit" in installed.stdout
+    assert "a model only in Automatic mode" in installed.stdout
     assert "installed (runs the free sync check)" in installed.stdout
 
 
@@ -309,16 +313,97 @@ def test_install_and_uninstall_together_are_refused(tmp_path):
     assert "opposites" in result.stderr
 
 
-def test_verify_without_install_is_refused(tmp_path):
-    result = runner.invoke(hooks_app, [str(tmp_path), "--verify"])
-    assert result.exit_code == EXIT_NO_REPORT
-    assert "samt hooks --install --verify" in result.stderr
-
-
 def test_stop_hook_takes_no_other_option(tmp_path):
     result = runner.invoke(hooks_app, [str(tmp_path), "--stop-hook", "--install"], input="{}")
     assert result.exit_code == EXIT_NO_REPORT
     assert "takes no other option" in result.stderr
+
+
+@pytest.mark.parametrize("other", [["--install"], ["--uninstall"], ["--stop-hook"]])
+def test_pre_commit_takes_no_other_option(tmp_path, other: list[str]):
+    result = runner.invoke(hooks_app, [str(tmp_path), "--pre-commit", *other], input="{}")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "takes no other option" in result.stderr
+
+
+# --- the pre-commit check --------------------------------------------------------
+
+
+def test_pre_commit_refuses_while_the_block_is_behind_and_names_the_fix(tmp_path):
+    root = synced_then_stale(sampled(tmp_path))
+    code, lines = pre_commit_check(root)
+    assert code == 1
+    assert lines[0] == "pre-commit: PROJECT_STATE.md is behind the disk"
+    assert any("samt sync --write && git add PROJECT_STATE.md" in line for line in lines)
+    assert any("git commit --no-verify" in line for line in lines)
+
+
+def test_pre_commit_passes_silently_when_up_to_date_and_nudges_without_a_block(tmp_path):
+    root = sampled(tmp_path)
+    assert pre_commit_check(root)[0] == 1  # no block yet: the same nudge bare `samt sync` gives
+    write_sync(plan_sync(root, TODAY))
+    assert pre_commit_check(root) == (0, ())
+
+
+def test_pre_commit_never_runs_a_model_unless_handed_one_and_not_while_behind(tmp_path):
+    calls: list[str] = []
+
+    def run() -> int:
+        calls.append("run")
+        return 1
+
+    root = synced_then_stale(sampled(tmp_path))
+    assert pre_commit_check(root, run=run)[0] == 1  # behind is answered first, for free
+    assert calls == []
+    write_sync(plan_sync(root, TODAY))
+    assert pre_commit_check(root)[0] == 0 and calls == []  # no `run`: no model, in any state
+    code, lines = pre_commit_check(root, run=run)
+    assert code == 1 and calls == ["run"]
+    assert lines[0] == "pre-commit: a Done line in PROJECT_STATE.md is CONTRADICTED by the disk"
+    assert any("git commit --no-verify" in line for line in lines)
+
+
+def test_pre_commit_fails_open_when_the_run_produced_no_report_or_raised(tmp_path):
+    root = sampled(tmp_path)
+    write_sync(plan_sync(root, TODAY))
+    code, lines = pre_commit_check(root, run=lambda: 2)
+    assert code == 0 and "produced no report (exit 2); check skipped" in lines[0]
+
+    def boom() -> int:
+        raise RuntimeError("provider down")
+
+    code, lines = pre_commit_check(root, run=boom)
+    assert code == 0 and "check skipped" in lines[0]
+    assert pre_commit_check(root, run=lambda: 0) == (0, ())
+
+
+def test_pre_commit_fails_open_when_sync_cannot_plan(tmp_path):
+    root = sampled(tmp_path)
+    state = (root / "PROJECT_STATE.md").read_text(encoding="utf-8")
+    put(root, "PROJECT_STATE.md", state + "\n<!-- samt:derived end -->\n")  # an end with no begin
+    code, lines = pre_commit_check(root, run=lambda: 1)
+    assert code == 0  # not knowing is not proof of a lie -- and no `run` happens on a broken file
+    assert "state check skipped" in lines[0]
+
+
+def test_the_pre_commit_command_prints_the_lines_and_exits_1_only_when_behind(tmp_path):
+    root = synced_then_stale(sampled(tmp_path))
+    behind = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert behind.exit_code == 1
+    assert "samt: pre-commit: PROJECT_STATE.md is behind the disk" in behind.stderr
+    assert behind.stdout == ""
+    write_sync(plan_sync(root, TODAY))
+    assert runner.invoke(hooks_app, [str(root), "--pre-commit"]).exit_code == EXIT_OK
+
+
+def test_the_pre_commit_command_exits_0_on_a_bug_in_samt(monkeypatch, tmp_path):
+    def broken(root, *, run=None):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr("samt.cli.pre_commit_check", broken)
+    result = runner.invoke(hooks_app, [str(sampled(tmp_path)), "--pre-commit"])
+    assert result.exit_code == EXIT_OK
+    assert "RuntimeError" in result.stderr
 
 
 # --- the stop hook --------------------------------------------------------------
@@ -383,23 +468,25 @@ def test_a_directory_named_hooks_is_still_a_root(monkeypatch, tmp_path, capsys):
     assert KEY_ENV in capsys.readouterr().err
 
 
-def test_samt_hooks_help_names_the_flags_and_the_price_of_verify(monkeypatch, capsys):
+def test_samt_hooks_help_names_the_flags_and_when_a_model_runs(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["samt", "hooks", "--help"])
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code in (0, None)
     out = plain(capsys.readouterr().out)
     assert "samt hooks" in out
-    # As options, not as words: --install's own help mentions --verify, so a
-    # substring test would pass with the flag deleted.
+    # As options, not as words: a flag one option's prose mentions is a
+    # substring of the help, not an option of the command.
     options = declared_options(hooks_app)
-    for flag in ("--install", "--uninstall", "--verify"):
+    for flag in ("--install", "--uninstall"):
         assert options.get(flag) is True, f"{flag} is not a visible option of samt hooks"
         assert flag in out
-    assert "model call" in out
-    # Hidden: it is the installed command, not a user flag.
-    assert options["--stop-hook"] is False
-    assert "--stop-hook" not in out
+    assert "--verify" not in options and "--verify" not in out  # retired
+    assert "Automatic mode" in out
+    # Hidden: they are the installed commands, not user flags.
+    for installed in ("--stop-hook", "--pre-commit"):
+        assert options[installed] is False
+        assert installed not in out
 
 
 # --- guardrails -----------------------------------------------------------------
@@ -420,7 +507,7 @@ def test_the_installed_artifacts_never_run_write_or_carry_a_key_name(tmp_path):
     # `samt sync --write` (the script may *advise* it, in an echo) or carries
     # a credential name.
     root = project(tmp_path)
-    assert runner.invoke(hooks_app, [str(root), "--install", "--verify"]).exit_code == EXIT_OK
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     for line in (root / PRE_COMMIT).read_text(encoding="utf-8").splitlines():
         if "--write" in line:
             assert line.strip().startswith("echo "), line

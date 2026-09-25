@@ -57,13 +57,15 @@ phase marked TODO plus, when a root manifest names one, the project's test
 command as a criterion. No model, no key. A file that exists is left byte for
 byte; without `--write` the files are printed and nothing is written.
 
-`samt hooks [ROOT] [--install|--uninstall] [--verify]` writes the only files
-Samt touches besides the state file and its own `.samt/` — a git pre-commit
-script and a Claude Code Stop entry in `.claude/settings.local.json` — and
-only when one of those flags is typed. Bare, it prints what is installed and writes nothing. What it installs
-warns or blocks and never writes the state file, and never calls a model
-unless `--verify` was typed at install (see hooks.py and CLAUDE.md, "The
-hooks boundary"). `--stop-hook` is the installed Claude Code command itself.
+`samt hooks [ROOT] [--install|--uninstall]` writes the only files Samt
+touches inside a project besides the state file and its own `.samt/` — a git
+pre-commit script and a Claude Code Stop entry in `.claude/settings.local.json`
+— and only when one of those flags is typed (or `samt setup` is told to). Bare,
+it prints what is installed and writes nothing. What it installs warns or
+blocks and never writes the state file, and never calls a model unless the
+project is in Automatic mode (see hooks.py and CLAUDE.md, "The hooks
+boundary"). `--stop-hook` is the installed Claude Code command itself, and
+`--pre-commit` the installed pre-commit's.
 
 `samt watch [ROOT] [--run-tests] [--timeout N] [--run]` keeps the same report
 on a full screen and current as the project changes (see `watch.py`).
@@ -104,7 +106,7 @@ import typer
 from samt import doctor
 from samt import history
 from samt.env import apply as apply_env_file
-from samt.hooks import HooksError, plan_install, plan_uninstall, stop_hook_check
+from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
 from samt.init import InitError
@@ -538,7 +540,7 @@ def hooks(
                 "(skipped on a plain folder), and a Claude Code Stop hook in "
                 ".claude/settings.local.json. Both warn or block; neither ever "
                 "writes PROJECT_STATE.md, and neither calls a model unless "
-                "--verify is typed here."
+                "the project is in Automatic mode (samt setup)."
             ),
         ),
     ] = False,
@@ -553,18 +555,8 @@ def hooks(
             ),
         ),
     ] = False,
-    verify: Annotated[
-        bool,
-        typer.Option(
-            "--verify",
-            help=(
-                "With --install: the pre-commit also runs `samt .` -- one model "
-                "call per commit, key from the environment or ROOT/.env at "
-                "commit time. CONTRADICTED blocks; no key warns and passes."
-            ),
-        ),
-    ] = False,
     stop_hook: Annotated[bool, typer.Option("--stop-hook", hidden=True)] = False,
+    pre_commit: Annotated[bool, typer.Option("--pre-commit", hidden=True)] = False,
 ) -> None:
     """Ask Samt automatically: at git commit, and when a Claude Code turn ends.
 
@@ -574,19 +566,32 @@ def hooks(
 
     The hidden stop_hook option is the command the installed Claude Code hook
     runs; it speaks Claude Code's Stop protocol, where exit 2 means "keep
-    working" -- not samt's, where 2 means "no report".
+    working" -- not samt's, where 2 means "no report". The hidden pre_commit
+    option is the installed pre-commit's command: exit 1 refuses the commit,
+    everything else passes.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    if stop_hook and (install or uninstall or verify):
-        print("samt: --stop-hook is the installed command itself and takes no other option", file=sys.stderr)
+    if (stop_hook or pre_commit) and (install or uninstall or (stop_hook and pre_commit)):
+        which = "--stop-hook" if stop_hook else "--pre-commit"
+        print(f"samt: {which} is the installed command itself and takes no other option", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if install and uninstall:
         print("samt: --install and --uninstall are opposites; pick one", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if verify and not install:
-        print("samt: --verify only means something at install time: samt hooks --install --verify", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    if pre_commit:
+        # The pre-commit's own fail-open rule: only 1 refuses a commit, so a
+        # bug in Samt exits 0. The model runs only when a `run` is handed in,
+        # and none is yet: the mode that would allow it arrives with `samt setup`.
+        try:
+            code, lines = pre_commit_check(root, run=None)
+        except Exception:
+            traceback.print_exc()
+            raise typer.Exit(code=EXIT_OK) from None
+        for line in lines:
+            print(f"samt: {line}", file=sys.stderr)
+        raise typer.Exit(code=code)
 
     if stop_hook:
         # Claude Code's protocol inverts the house rule on purpose: exit 2
@@ -606,7 +611,7 @@ def hooks(
         raise typer.Exit(code=EXIT_OK)
 
     try:
-        planned = plan_install(root, verify=verify) if install else plan_uninstall(root)
+        planned = plan_install(root) if install else plan_uninstall(root)
         if planned.refusals:
             for refusal in planned.refusals:
                 print(f"samt: {refusal}", file=sys.stderr)
