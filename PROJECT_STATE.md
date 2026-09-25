@@ -1058,6 +1058,22 @@ cannot be contradicted by a failing command.
   Escape; the timer never paused; focus on the outline at launch), the
   hint pins as chords, `cursor_cells`. `CLAUDE.md`, `README.md`,
   the ideas list -- the keys written as chords.
+- Step 0 of the agent layer (2026-09-25) -- the contract, before any code.
+  `CLAUDE.md` -- new section "The agent layer" (six rules and the planned
+  rules for sealed tests, the goal assistant, observations and the
+  next-instruction hint) after the non-negotiable rules; new section "The
+  consent boundary" (three modes, the mode-to-action table, the seven
+  protections, where the trust file and the ledger live, how spend is
+  measured, the non-interactive rule) after the doctor boundary; the
+  architecture tree lists `trust.py`, `ledger.py` and `setup.py`; layer 1 of
+  "Command execution", the MCP and watch launch-flag sentences and the
+  watch "never on an event" bullet amended for a standing `samt setup`
+  answer and Automatic mode; the sync boundary reduced to one block with
+  the report block's retirement recorded and its fences kept in the loader;
+  the hooks boundary's `--verify` rule replaced by the mode-driven
+  `samt hooks --pre-commit`; the history boundary gains `Entry.cost` and the
+  ledger; Scope's "Done beyond Core" gains Phase 12; the input-file contract
+  names one block. No code changed.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1156,20 +1172,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-08 -->
+<!-- samt:derived begin 2026-09-25 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 121 files in 32 directories; 854 test functions by name (`test_*`, Go `Test*`)
+- 121 files in 32 directories; 879 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 61 .py, 23 .md, 20 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, package-lock.json, package.json, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 20 files; 1 subdirectory: samt (355 top-level symbols)
-- `src/samt/` — 20 files (355 top-level symbols)
-- `tests/` — 87 files, 854 test functions; 2 subdirectories: fixtures, golden; 19 files here (1019 top-level symbols)
+- `src/` — 20 files; 1 subdirectory: samt (389 top-level symbols)
+- `src/samt/` — 20 files (389 top-level symbols)
+- `tests/` — 87 files, 879 test functions; 2 subdirectories: fixtures, golden; 19 files here (1051 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 20 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (38 top-level symbols)
 <!-- samt:derived end -->
