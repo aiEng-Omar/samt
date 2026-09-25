@@ -20,17 +20,15 @@ one Click group — an optional positional would swallow the word `mcp` — and
 `samt .` must keep working exactly as it does. A project directory literally
 named `mcp` is reached as `samt ./mcp`.
 
-`samt sync [ROOT] [--write] [--report]` is the one thing in Samt that writes
-the state file, and it writes that one file: the fenced blocks of
-PROJECT_STATE.md that `sync.py` derives. Without `--write` it prints the diff
-and exits 1 if there is one, like `git diff --exit-code`; with it, it writes
-and exits 0. Dispatched by name like `mcp`, for the same reason. Bare, it
-calls no model and needs no key; `--report` — only ever the typed flag, never
-an environment variable or a file in the project — runs the pipeline once and
-derives the second block, a phase pointer with a date and never a verdict.
-`samt .` never writes the state file; it re-derives the disk block in memory
-and warns on stderr when the file's copy is behind (the report block
-advertises its own age with its date instead).
+`samt sync [ROOT] [--write]` is the one thing in Samt that writes the state
+file, and it writes that one file: the fenced block of PROJECT_STATE.md that
+`sync.py` derives. Without `--write` it prints the diff and exits 1 if there
+is one, like `git diff --exit-code`; with it, it writes and exits 0.
+Dispatched by name like `mcp`, for the same reason. It calls no model and
+needs no key. `samt .` never writes the state file; it re-derives the block in
+memory and warns on stderr when the file's copy is behind. (A `--report` flag
+once derived a second block, a phase pointer; it was retired with the consent
+boundary, and `--write` removes a block it left behind.)
 
 `samt history [ROOT] [--criterion P.C] [--json]` shows what earlier runs
 found: one line per run, when each CONTRADICTED first appeared, and one
@@ -125,7 +123,7 @@ from samt.proposer import (
 )
 from samt.report import build, render_json, render_text
 from samt.snapshot import SnapshotError, render, take
-from samt.sync import STALE, SyncError, stale
+from samt.sync import RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify
@@ -327,9 +325,9 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
 def pipeline(
     root: Path, *, run_tests: bool, timeout: float, warn: Callable[[str], None]
 ) -> Report:
-    """`full_run`, keeping only the report: what `samt sync --report` and the
-    MCP `report` tool need. Neither records history — a run is written down
-    where it is printed for a human, not everywhere a report is built."""
+    """`full_run`, keeping only the report: what the MCP `report` tool needs.
+    It records no history — a run is written down where it is printed for a
+    human, not everywhere a report is built."""
     return full_run(root, run_tests=run_tests, timeout=timeout, warn=warn).report
 
 
@@ -350,9 +348,8 @@ def record(
     default, so patching `history.write` reaches this too.
 
     Only a completed *full* run is recorded. A re-check (`recheck`) is the same
-    claims looked at again, `samt sync --report` hands its report to sync, and
-    the MCP tools serve one; none of them is a new model call, and history
-    counts proposals judged.
+    claims looked at again, and the MCP tools serve a report to a chat model;
+    neither is a run a human asked to see, and history counts those.
     """
     try:
         written = (write or history.write)(
@@ -474,21 +471,6 @@ def sync(
             ),
         ),
     ] = False,
-    report: Annotated[
-        bool,
-        typer.Option(
-            "--report",
-            help=(
-                "Also derive the goal-facing block: run the full pipeline (one "
-                "model call; needs OPENROUTER_API_KEY) and store which phase the "
-                "project is heading toward, the first unmet criterion, and the "
-                "date. Never a verdict. Without this flag no model is called and "
-                "no key is read."
-            ),
-        ),
-    ] = False,
-    run_tests: RunTestsOption = False,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
 ) -> None:
     """Derive the disk half of PROJECT_STATE.md: files, directories, counts.
 
@@ -499,10 +481,7 @@ def sync(
     ignores it when it reads the state file, so a Done line still has to be
     yours.
 
-    Without --report no model is called and no key is needed. With it, the
-    pipeline runs once (like `samt .`) and a second fenced block records where
-    the project is heading — a pointer and a date, never a verdict; `samt`
-    strips it too when it reads the state file. This exit code never encodes
+    No model is called and no key is needed. This exit code never encodes
     verdicts: run `samt .` for verdicts and their exit code.
 
     Exit codes: 0 the file is up to date (or was just written). 1 the file is
@@ -510,19 +489,9 @@ def sync(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    if run_tests and not report:
-        print("samt: --run-tests needs --report; bare `samt sync` runs nothing", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
     try:
-        built = None
-        if report:
-            # The one sync path that may read a credential; same order as `run`.
-            _, env_problem = apply_env_file(root)
-            if env_problem:
-                print(f"samt: warning: {env_problem}", file=sys.stderr)
-            built = pipeline(root, run_tests=run_tests, timeout=timeout, warn=_sync_warn)
-        planned = plan_sync(root, report=built)
-    except (LoaderError, SnapshotError, ProposerError, SyncError) as exc:
+        planned = plan_sync(root)
+    except (LoaderError, SnapshotError, SyncError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
@@ -531,9 +500,8 @@ def sync(
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     name = planned.path.name
-    blocks = "derived and report blocks" if report else "derived block"
     if not planned.changed:
-        print(f"samt: {name}: {blocks} up to date", file=sys.stderr)
+        print(f"samt: {name}: derived block up to date", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     if write:
         try:
@@ -542,17 +510,15 @@ def sync(
             print(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         did = "created" if planned.before is None else "written"
-        print(f"samt: {name}: {blocks} {did}", file=sys.stderr)
+        print(f"samt: {name}: derived block {did}", file=sys.stderr)
+        if planned.retired:
+            print(f"samt: {RETIRED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     print(planned.diff)
     print(f"samt: {name} is behind the disk; pass --write to apply", file=sys.stderr)
+    if planned.retired:
+        print(f"samt: {RETIRED.replace('removed', 'would be removed')}", file=sys.stderr)
     raise typer.Exit(code=EXIT_WOULD_CHANGE)
-
-
-def _sync_warn(line: str) -> None:
-    """Pipeline warnings during `sync --report`, minus the nag to run sync."""
-    if line != STALE:
-        _warn(line)
 
 
 # --- samt hooks ---------------------------------------------------------------

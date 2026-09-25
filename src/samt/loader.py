@@ -14,13 +14,14 @@ The parser is deliberately dumb — one rule for bullets, applied to both files:
 That is the whole grammar. When a document needs something this cannot express,
 the fix is to simplify the document, not to grow this file (CLAUDE.md).
 
-Two things are removed before the grammar runs: the blocks `samt sync` writes,
-each between two HTML-comment fences. The derived block holds observations
-about the disk (paths, counts), never assertions about the goal; the report
-block holds the last run's phase pointer, never a verdict. Stripping them here
-— not in the sync command, not in the prompt — is what guarantees a line inside
-either can never become a "Done" item, and a stored pointer can never return as
-a claim. See `sync.py` for why that matters.
+One thing is removed before the grammar runs: the block `samt sync` writes,
+between two HTML-comment fences. The derived block holds observations about
+the disk (paths, counts), never assertions about the goal. Stripping it here —
+not in the sync command, not in the prompt — is what guarantees a line inside
+it can never become a "Done" item. A second pair of fences, the retired report
+block's, is stripped the same way forever: a state file written by an older
+Samt must never turn its pointer bullets into claims. See `sync.py` for why
+that matters.
 
 No LLM anywhere in this module: it reads disk and returns data.
 """
@@ -32,11 +33,12 @@ from samt.models import Inputs, Phase, ProjectState
 FINAL_RESULT = "FINAL_RESULT.md"
 PROJECT_STATE = "PROJECT_STATE.md"
 
-# The fences around the blocks `samt sync` maintains. Each begin fence carries
-# a date after the marker (`<!-- samt:derived begin 2026-08-30 -->`), so it is
-# matched by prefix; each end fence is matched whole. The derived block is the
-# disk observations; the report block is the last run's phase pointer, written
-# only by `samt sync --report --write`.
+# The fences around the block `samt sync` maintains. The begin fence carries a
+# date after the marker (`<!-- samt:derived begin 2026-08-30 -->`), so it is
+# matched by prefix; the end fence is matched whole. The report pair belonged
+# to the retired report block (`samt sync --report --write`, gone with the
+# consent boundary); it stays here forever so an old file is still stripped,
+# and `sync.py` removes such a block on the next `--write`.
 DERIVED_BEGIN = "<!-- samt:derived begin"
 DERIVED_END = "<!-- samt:derived end -->"
 REPORT_BEGIN = "<!-- samt:report begin"
@@ -117,8 +119,8 @@ def parse_project_state(text: str) -> ProjectState:
 
 
 def strip_derived(text: str) -> str:
-    """Remove every fenced block (derived and report), fences included, line
-    by line.
+    """Remove every fenced block (derived, and a retired report block), fences
+    included, line by line.
 
     Raises `LoaderError` for a fence without its partner, a begin inside a
     block, or an end of the wrong kind: the user's own lines are on either

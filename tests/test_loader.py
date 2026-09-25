@@ -281,8 +281,10 @@ def test_strip_derived_returns_everything_else_in_order():
     assert strip_derived("a\n" + _BLOCK + "b\n" + _BLOCK + "c") == "a\nb\nc"
 
 
-# The second block `samt sync --report` writes: the last run's phase pointer.
-# Same property, same reason — a stored pointer must never become a claim.
+# The retired report block an older `samt sync --report` wrote: the last run's
+# phase pointer. Its fences stay in the loader forever, so a state file from
+# before the retirement is stripped the same way — a stored pointer must never
+# become a claim. `samt sync --write` removes such a block (tests/test_sync.py).
 _REPORT_BLOCK = (
     f"{REPORT_BEGIN} 2026-08-30 -->\n"
     "## Derived from the last run\n"
@@ -292,7 +294,7 @@ _REPORT_BLOCK = (
 )
 
 
-def test_a_bullet_inside_the_report_block_is_not_a_done_item():
+def test_a_bullet_inside_a_retired_report_block_is_not_a_done_item():
     state = parse_project_state(_state(done="- something\n" + _REPORT_BLOCK))
     assert state.done == ["something"]
 
@@ -305,7 +307,7 @@ def test_the_report_blocks_own_heading_does_not_start_a_section():
     assert state.done == ["real"]
 
 
-def test_strip_removes_derived_and_report_blocks_in_any_order():
+def test_strip_removes_derived_and_retired_report_blocks_in_any_order():
     assert strip_derived("a\n" + _REPORT_BLOCK + "b\n" + _BLOCK + "c") == "a\nb\nc"
     assert strip_derived("a\n" + _BLOCK + _REPORT_BLOCK + "b") == "a\nb"
 

@@ -108,7 +108,8 @@ and the snapshot's skip list filtered, our own reads guarded against) refreshes
 the free tier and asks the verifier to look at the last proposal again
 (`cli.recheck` -- no model); only `r`, or `--run` once at launch, makes a new
 proposal, and the header counts the model calls. Before the first run it shows
-the goal as written and this file's report-block pointer. Nothing writes.
+the goal as written (the report-block pointer it once showed retired with
+`samt sync --report`, 2026-09-25). Nothing writes.
 Headless Textual tests drive it with fakes; the fake run's call list proves no
 event reaches the model. Not yet smoked in a real terminal beside an agent.
 
@@ -1074,6 +1075,28 @@ cannot be contradicted by a failing command.
   `samt hooks --pre-commit`; the history boundary gains `Entry.cost` and the
   ledger; Scope's "Done beyond Core" gains Phase 12; the input-file contract
   names one block. No code changed.
+- Step 0.5 A1 -- `samt sync --report` and the report block retired
+  (2026-09-25). `src/samt/sync.py` -- `REPORT_HEADING`, `REPORT_PROSE`,
+  `derive_report`, `Pointer`, `read_report`, `pointer` and `plan(report=)`
+  removed; `RETIRED` and `Plan.retired`; `plan` drops a report block left by
+  an older Samt (before or after the derived block, with its separating
+  blank) and `stale` counts one as behind; the `Report` and `phase_title`
+  imports gone, so sync imports nothing from `report.py`. `src/samt/loader.py`
+  -- the report fences kept as a retired pair, stripped forever; docstrings.
+  `src/samt/cli.py` -- `samt sync` takes `--write` and nothing else
+  (`--report`, `--run-tests`, `--timeout` and `_sync_warn` gone); the retired
+  block's removal said on stderr in both modes; docstrings. `src/samt/watch.py`
+  -- `Checked.pointer`, `Session.pointer` and the header's pointer line
+  removed. `tests/test_sync.py` -- the report-block and read-back sections
+  and `fake_report` removed; new: the option set is `{--write}`, a retired
+  block removed on write with every other byte kept (after, ahead of, and
+  without a derived block), bare sync exits 1 and names it, Done untouched,
+  sync imports not the report. `tests/test_loader.py` -- the retired-fence
+  tests kept under their new name. `tests/test_watch.py` -- the pointer
+  tests removed, `Checked(...)` calls shifted. `tests/test_history.py`,
+  `tests/golden/test_golden.py` -- the `sync --report` tests removed.
+  `README.md`, the ideas list -- the retirement noted, the pointer-block
+  idea dropped.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

@@ -159,7 +159,7 @@ from samt.report import (
     phase_lines,
 )
 from samt.snapshot import SnapshotError, skipped, take
-from samt.sync import STALE, Pointer, pointer, stale
+from samt.sync import STALE, stale
 from samt.tree import Built, Dir, Part
 from samt.tree import build as build_tree
 from samt.views import (
@@ -224,7 +224,6 @@ class Checked:
 
     snapshot: Snapshot | None
     behind: bool
-    pointer: Pointer | None
     run: Run | None
     """The verifier's second look, when there was one."""
 
@@ -248,7 +247,6 @@ class Session:
     inputs: Inputs | None = None
     snapshot: Snapshot | None = None
     behind: bool = False
-    pointer: Pointer | None = None
     problem: str | None = None
     goal_changed: bool = False
     note: str | None = None
@@ -366,7 +364,6 @@ class Session:
     def on_check_done(self, checked: Checked) -> None:
         self.checked_at = checked.at
         self.changes = 0
-        self.pointer = checked.pointer
         self.behind = checked.behind
         self.problem = checked.problem
         if checked.inputs is not None:
@@ -451,16 +448,15 @@ def check(
 ) -> Checked:
     """The free tier, on a worker thread: never raises, never calls a model."""
     at = datetime.now()
-    point = pointer(root)
     try:
         inputs = load(root)
     except LoaderError as exc:
-        return Checked(at, None, str(exc), None, False, point, None, False)
+        return Checked(at, None, str(exc), None, False, None, False)
     behind = stale(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        return Checked(at, inputs, str(exc), None, behind, point, None, False)
+        return Checked(at, inputs, str(exc), None, behind, None, False)
 
     run = None
     goal_changed = False
@@ -472,7 +468,7 @@ def check(
                 run = recheck(view.run, root, run_tests=run_tests, timeout=timeout)
             except GoalChanged:
                 goal_changed = True
-    return Checked(at, inputs, None, snapshot, behind, point, run, goal_changed)
+    return Checked(at, inputs, None, snapshot, behind, run, goal_changed)
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -783,13 +779,6 @@ def header(session: Session) -> list[str]:
         lines.append(f"{PROJECT_STATE} in step with the disk")
     if session.run is None:
         lines.append("no full run yet -- shift+r runs one (1 model call)")
-        if session.pointer is not None:
-            point = session.pointer
-            unmet = f"; first unmet {point.first_unmet}" if point.first_unmet else ""
-            lines.append(
-                f"{PROJECT_STATE}'s last run: as of {point.as_of} -- "
-                f"heading toward {point.heading}{unmet}"
-            )
     else:
         plural = "" if session.runs == 1 else "s"
         lines.append(f"{session.runs} full run{plural} this session (one model call each)")

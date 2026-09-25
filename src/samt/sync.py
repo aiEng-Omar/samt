@@ -32,14 +32,13 @@ Three rules, in code rather than in a prompt:
    unchanged.
 3. No LLM anywhere in this module, and no verdict ever written back: a past
    report's verdicts written into the state would be the model's proposals
-   returning as this run's "human" claims. The report block (`samt sync
-   --report --write`) is the rule's proof, not its exception: it stores a
-   *pointer* — which phase the project is heading toward, the first unmet
-   criterion, the date it was computed — and a pointer cannot round-trip into
-   a claim. No verdict, no verdict count, no per-claim result has a place in
-   its format. The `Report` it renders is built by `cli.py`, which owns the
-   pipeline; this module only formats data handed to it, so it still imports
-   no LLM and not the proposer.
+   returning as this run's "human" claims. A second block once lived here —
+   the *report block* of `samt sync --report --write`, a phase pointer with a
+   date — and was retired with the consent boundary (CLAUDE.md): its only
+   purpose was a paid action behind a typed flag. Its fences are still known
+   to the loader, which strips them forever, and to this module, which
+   removes a leftover block on the next `--write` and says so in the diff.
+   This module imports no LLM, not the proposer and not the report.
 """
 
 import difflib
@@ -48,8 +47,7 @@ from datetime import date
 from pathlib import Path
 
 from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END
-from samt.models import FileEntry, Limits, Report, Snapshot
-from samt.report import phase_title
+from samt.models import FileEntry, Snapshot
 from samt.snapshot import COUNT_LIMITS, take
 
 LIMITS = COUNT_LIMITS
@@ -64,11 +62,8 @@ PROSE = (
 TEST_RULE = "test functions by name (`test_*`, Go `Test*`)"
 NO_EXTENSION = "(no extension)"
 
-REPORT_HEADING = "## Derived from the last run"
-REPORT_PROSE = (
-    "Written by `samt sync --report --write`; edits inside this block are overwritten.",
-    "A pointer, not a verdict: no claim result is stored here.",
-)
+RETIRED = f"{PROJECT_STATE}: retired report block removed (samt sync --report no longer exists)"
+"""Said once, when a `--write` drops a report block left by an older Samt."""
 
 DEPTH = 2
 """Directories are listed to this depth; deeper ones count into their ancestors."""
@@ -118,30 +113,30 @@ class Plan:
     diff: str
     """A unified diff of the change, empty when there is none."""
 
+    retired: bool = False
+    """True when the change includes dropping a report block an older Samt
+    wrote (`RETIRED` is the line to say)."""
+
 
 def plan(
     root: Path = Path("."),
     today: date | None = None,
-    report: Report | None = None,
     *,
     pending: tuple[str, ...] = (),
 ) -> Plan:
-    """Derive the blocks for `root` and splice them into its PROJECT_STATE.md in memory.
+    """Derive the block for `root` and splice it into its PROJECT_STATE.md in memory.
 
-    With `report` (built by `cli.py` under `samt sync --report`), the report
-    block is derived too; without it, an existing report block is kept
-    verbatim where it stands — its own date says how old it is. `pending`
-    names files the caller is about to create in the same step (`samt init`
-    writes FINAL_RESULT.md beside the state file): relative paths, listed in
-    the block as if they were already on disk, for the same reason a created
-    state file lists itself. Raises `SnapshotError` for a root that cannot be
-    walked and `SyncError` for a state file that cannot be read or whose
-    fences do not pair.
+    `pending` names files the caller is about to create in the same step
+    (`samt init` writes FINAL_RESULT.md beside the state file): relative
+    paths, listed in the block as if they were already on disk, for the same
+    reason a created state file lists itself. A retired report block found
+    between its old fences is removed. Raises `SnapshotError` for a root that
+    cannot be walked and `SyncError` for a state file that cannot be read or
+    whose fences do not pair.
     """
     root = Path(root)
     today = today or date.today()
     snapshot = take(root, LIMITS)
-    report_body = None if report is None else derive_report(report, today).splitlines()
     path = root / PROJECT_STATE
     before = _read(path)
 
@@ -167,47 +162,41 @@ def plan(
             raise SyncError(f"{path} could not be read as UTF-8: {exc}") from None
         lines = text.splitlines(keepends=True)
         newline = _dominant_newline(text)
-        # Both pairs are validated in every mode: what the loader rejects,
-        # sync refuses to rewrite, report block included.
+        # Both pairs are validated: what the loader rejects, sync refuses to
+        # rewrite, the retired pair included.
         derived_span = _fences(lines, DERIVED_BEGIN, DERIVED_END, "derived")
         report_span = _fences(lines, REPORT_BEGIN, REPORT_END, "report")
         _disjoint(derived_span, report_span)
     disk_body = derive(snapshot).splitlines()
 
-    def existing(span: tuple[int, int] | None) -> list[str] | None:
-        return None if span is None else [_bare(line) for line in lines[span[0] + 1 : span[1]]]
+    existing = None if derived_span is None else [_bare(line) for line in lines[derived_span[0] + 1 : derived_span[1]]]
 
-    # An unchanged block keeps its lines — and so its date — verbatim. The
-    # report block's body carries its own `as of` date, so a later-day rerun
-    # rewrites it on purpose: the date records when the answer was computed.
+    # An unchanged block keeps its lines — and so its date — verbatim.
     derived_new = None
-    if existing(derived_span) != disk_body:
+    if existing != disk_body:
         derived_new = [f"{DERIVED_BEGIN} {today} -->", *disk_body, DERIVED_END]
-    report_new = None
-    if report_body is not None and existing(report_span) != report_body:
-        report_new = [f"{REPORT_BEGIN} {today} -->", *report_body, REPORT_END]
 
-    if derived_new is None and report_new is None:
+    if derived_new is None and report_span is None:
         return Plan(path, before, before, False, True, "")
 
     new_lines = list(lines)
-    replaced = [
-        (span, block)
-        for span, block in ((derived_span, derived_new), (report_span, report_new))
-        if span is not None and block is not None
-    ]
-    for span, block in sorted(replaced, key=lambda pair: pair[0][0], reverse=True):
-        rendered = [f"{line}{newline}" for line in block]
-        new_lines = [*new_lines[: span[0]], *rendered, *new_lines[span[1] + 1 :]]
-    appended = [
-        block
-        for span, block in ((derived_span, derived_new), (report_span, report_new))
-        if span is None and block is not None
-    ]
-    for block in appended:
+    if derived_span is not None and derived_new is not None:
+        rendered = [f"{line}{newline}" for line in derived_new]
+        new_lines = [*new_lines[: derived_span[0]], *rendered, *new_lines[derived_span[1] + 1 :]]
+    if report_span is not None:
+        # The retired block goes, with the blank line that separated it from
+        # what came before, so the file does not end in an orphaned blank.
+        first, last = report_span
+        if derived_span is not None and derived_span[1] < first:
+            shift = len(new_lines) - len(lines)  # the derived block before it was just re-rendered
+            first, last = first + shift, last + shift
+        if first > 0 and not new_lines[first - 1].strip() and (last + 1 >= len(new_lines) or not new_lines[last + 1].strip()):
+            first -= 1
+        new_lines = [*new_lines[:first], *new_lines[last + 1 :]]
+    if derived_span is None and derived_new is not None:
         # Appended, once, after everything the human wrote. The file may end
         # without a newline; the block still starts on a line of its own.
-        rendered = [f"{line}{newline}" for line in block]
+        rendered = [f"{line}{newline}" for line in derived_new]
         tail = new_lines[-1] if new_lines else ""
         joint = [] if not tail or tail.endswith(("\n", "\r")) else [newline]
         new_lines = [*new_lines, *joint, newline, *rendered]
@@ -223,7 +212,7 @@ def plan(
             lineterm="",
         )
     )
-    return Plan(path, before, after, True, derived_span is not None, diff)
+    return Plan(path, before, after, True, derived_span is not None, diff, report_span is not None)
 
 
 def write(planned: Plan) -> bool:
@@ -241,9 +230,8 @@ def write(planned: Plan) -> bool:
 def stale(root: Path = Path(".")) -> bool:
     """True when `root`'s state file carries a derived block that no longer
     matches the disk. A file with no block has not opted in and is never
-    stale. The report block is never part of the answer: it advertises its
-    own age with its `as of` date, and warning about it would nag the user
-    into paying for `--report` runs."""
+    stale. A retired report block still in the file counts too: the fix is the
+    same `samt sync --write`, and the block is misinformation until it goes."""
     root = Path(root)
     if not (root / PROJECT_STATE).is_file():
         return False
@@ -252,65 +240,6 @@ def stale(root: Path = Path(".")) -> bool:
     except SyncError:
         return False  # the loader has already said what is wrong with the file
     return planned.had_block and planned.changed
-
-
-@dataclass(frozen=True)
-class Pointer:
-    """The report block, read back: where the last run said the project was
-    heading, and when. A pointer, not a verdict — the block holds nothing else,
-    so nothing else can be read out of it."""
-
-    heading: str
-    """`phase 2 of 7 -- Verifier`, or `goal reached -- all 7 phases complete`."""
-
-    first_unmet: str | None
-    """`2.1 <criterion as written>`; None when the goal was reached."""
-
-    as_of: str
-    """The date the block was written, as written."""
-
-
-_POINTER_BULLETS = {
-    "heading": "- heading toward: ",
-    "first_unmet": "- first unmet: ",
-    "as_of": "- as of ",
-}
-
-
-def read_report(text: str) -> Pointer | None:
-    """The three bullets `derive_report` wrote, or None when the file has no
-    report block. Raises nothing: mispaired fences and a block missing its
-    bullets are also None — the loader is where a broken file is reported."""
-    lines = [_bare(line) for line in text.splitlines()]
-    try:
-        span = _fences(lines, REPORT_BEGIN, REPORT_END, "report")
-    except SyncError:
-        return None
-    if span is None:
-        return None
-    found: dict[str, str] = {}
-    for line in lines[span[0] + 1 : span[1]]:
-        stripped = line.strip()
-        for key, bullet in _POINTER_BULLETS.items():
-            if stripped.startswith(bullet):
-                found[key] = stripped[len(bullet) :]
-    if "heading" not in found or "as_of" not in found:
-        return None
-    return Pointer(
-        heading=found["heading"],
-        first_unmet=found.get("first_unmet"),
-        as_of=found["as_of"].split(";", 1)[0].strip(),
-    )
-
-
-def pointer(root: Path = Path(".")) -> Pointer | None:
-    """`read_report` over `root`'s state file; None when there is no file or it
-    cannot be read."""
-    try:
-        raw = (Path(root) / PROJECT_STATE).read_bytes()
-    except OSError:
-        return None
-    return read_report(raw.removeprefix(_BOM).decode("utf-8", errors="replace"))
 
 
 # --- deriving -------------------------------------------------------------------
@@ -390,31 +319,6 @@ def _language_line(files: list[FileEntry]) -> str:
     return "- languages by extension: " + ", ".join(f"{count} {name}" for name, count in ranked)
 
 
-def derive_report(report: Report, today: date) -> str:
-    """The report block's body: a pointer to where the project is heading.
-
-    Reads nothing but `current_phase`, `next_criterion`, phase titles and
-    criterion texts — never a verdict, a count, or a claim. The pointer names
-    the goal's own words (a criterion is quoted as written), so it can inform
-    a reader; it cannot testify, because the loader strips this block before
-    any claim is formed.
-    """
-    total = len(report.phases)
-    lines = [REPORT_HEADING, *REPORT_PROSE, ""]
-    if report.current_phase is None:
-        lines.append(f"- heading toward: goal reached -- all {_n(total, 'phase')} complete")
-    else:
-        phase = report.phases[report.current_phase - 1]
-        lines.append(f"- heading toward: phase {phase.number} of {total} -- {phase_title(phase)}")
-        if report.next_criterion is not None:
-            p, c = report.next_criterion
-            lines.append(f"- first unmet: {p}.{c} {report.phases[p - 1].criteria[c - 1].text}")
-        else:
-            lines.append("- first unmet: nothing checkable in this phase without --run-tests")
-    lines.append(f"- as of {today}; run `samt .` for a fresh answer")
-    return "\n".join(lines)
-
-
 def _test_functions(entry: FileEntry) -> int:
     """Functions a test runner would collect by name: pytest's and unittest's
     `test_*`, Go's `Test*`. Other conventions (`it(...)`, `#[test]`) are calls
@@ -474,7 +378,8 @@ def _fences(lines: list[str], begin: str, end: str, kind: str) -> tuple[int, int
 
 
 def _disjoint(derived: tuple[int, int] | None, report: tuple[int, int] | None) -> None:
-    """One block never sits inside the other; the loader would refuse the file."""
+    """The derived block and a retired report block never sit inside each
+    other; the loader would refuse the file, so sync refuses to rewrite it."""
     if derived is None or report is None:
         return
     if not (derived[1] < report[0] or report[1] < derived[0]):

@@ -35,7 +35,7 @@ import samt.cli
 import samt.watch
 from samt.chat import MAX_CALLS, Turn
 from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
-from samt.loader import PROJECT_STATE, REPORT_BEGIN, REPORT_END, load
+from samt.loader import PROJECT_STATE, load
 from samt.models import Claim, Verdict
 from samt.proposer import KEY_ENV, Proposed, ProposerError
 from samt.report import (
@@ -232,7 +232,7 @@ def test_a_check_with_a_second_look_replaces_the_report(planted: Path):
     s.on_run_done(first)
     at = datetime(2026, 8, 31, 14, 31)
     again = judged(planted)
-    s.on_check_done(Checked(at, first.inputs, None, None, True, None, again, False))
+    s.on_check_done(Checked(at, first.inputs, None, None, True, again, False))
     assert s.run is again and s.rechecked_at == at and s.behind
 
 
@@ -240,7 +240,7 @@ def test_a_problem_keeps_the_last_report_and_shows_it(planted: Path):
     s = session()
     run = judged(planted)
     s.on_run_done(run)
-    s.on_check_done(Checked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, None, False))
+    s.on_check_done(Checked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, False))
     assert s.run is run
     assert "FINAL_RESULT.md is missing" in "\n".join(header(s))
 
@@ -552,7 +552,7 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     # The report's own header lines are the summary's, at the top of the body.
     assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
     assert not any("Verified" in line for line in header(s))
-    s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, None, judged(planted), False))
+    s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, judged(planted), False))
     assert header_right(s)[2] == "verifier looked again 14:31:00"
     stale = header(s)[1]
     assert stale == "PROJECT_STATE.md behind the disk -- samt sync --write"
@@ -562,15 +562,6 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     assert "goal changed since the last run" in "\n".join(header(s))
     s.chat_calls = 2
     assert header_right(s)[-1] == "2 chat model calls"
-
-
-def test_the_header_shows_the_state_files_pointer_before_the_first_run():
-    from samt.sync import Pointer
-
-    s = session(pointer=Pointer("phase 2 of 7 -- Verifier", "2.1 the verifier", "2026-08-30"))
-    text = "\n".join(header(s))
-    assert "as of 2026-08-30" in text and "phase 2 of 7 -- Verifier" in text and "2.1 the verifier" in text
-    assert "VERIFIED" not in text.upper().replace("UNVERIFIED", "") or "Verified" not in text
 
 
 def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price():
@@ -652,20 +643,12 @@ def body_shown(app, visible_only: bool = False) -> str:
 
 
 @pytest.mark.anyio
-async def test_launch_shows_the_goal_and_the_state_files_pointer_and_calls_nothing(planted: Path):
-    state = (planted / PROJECT_STATE).read_text(encoding="utf-8")
-    block = (
-        f"{REPORT_BEGIN} 2026-08-30 -->\n## Derived from the last run\n\n"
-        "- heading toward: phase 2 of 2 -- Report\n"
-        "- first unmet: 2.1 src/app/report.py exists and defines def render\n"
-        f"- as of 2026-08-30; run `samt .` for a fresh answer\n{REPORT_END}\n"
-    )
-    write(planted, PROJECT_STATE, state + "\n" + block)
+async def test_launch_shows_the_goal_as_written_and_calls_nothing(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         head = shown(app, "#header")
-        assert "no full run yet" in head and "as of 2026-08-30" in head and "phase 2 of 2" in head
+        assert "no full run yet" in head
         assert "Phase 2 -- Report" in body_shown(app) and "[" not in body_shown(app)
         assert not app.query_one("#banner").has_class("-shown")
     assert calls == [] and app.session.runs == 0
@@ -950,7 +933,7 @@ def test_a_question_while_busy_queues_and_is_answered_after_the_fresh_check(plan
     assert s.after(Tier.RUN) is Tier.CHECK  # the disk first
     s.on_started(Tier.CHECK)
     s.on_check_done(
-        Checked(datetime(2026, 1, 1, 14, 31, 0), load(planted), None, None, False, None, None, False)
+        Checked(datetime(2026, 1, 1, 14, 31, 0), load(planted), None, None, False, None, False)
     )
     assert s.after(Tier.CHECK) is Tier.CHAT  # then the answer, against fresh verdicts
     s.on_started(Tier.CHAT)
@@ -1016,7 +999,6 @@ def test_the_divider_marks_each_report_update_once(planted: Path):
             None,
             None,
             False,
-            None,
             judged(planted),
             False,
         )

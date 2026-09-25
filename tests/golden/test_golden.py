@@ -48,7 +48,7 @@ from typer.testing import CliRunner
 
 from samt import history
 from samt.cli import app, sync_app
-from samt.loader import DERIVED_BEGIN, REPORT_BEGIN, load
+from samt.loader import DERIVED_BEGIN, load
 from samt.models import Report, Verdict
 from samt.proposer import (
     GUESSED,
@@ -426,42 +426,6 @@ def test_the_planted_lie_is_still_contradicted_after_samt_sync(monkeypatch, tmp_
         json.loads(fixture(name).read_text(encoding="utf-8"))
     )
     use_client(monkeypatch, FakeClient(completion))
-    result = runner.invoke(app, [str(root), *RUN.get(name, []), "--json"])
-    assert result.exit_code == 1, result.stderr
-    assert STALE not in result.stderr
-    document = json.loads(result.stdout)
-    assert document == json.loads((EXPECTED / f"{name}.json").read_text(encoding="utf-8"))
-    assert document["contradicted"] == 1
-
-
-@pytest.mark.parametrize("name", sorted(EXIT))
-def test_the_planted_lie_is_still_contradicted_after_samt_sync_report(
-    monkeypatch, tmp_path, name: str
-):
-    """The crux again, for the paid path. `samt sync --report --write` runs the
-    pipeline and stores a phase pointer in the state file; the next run must
-    still catch the lie, and must produce the very same report it would have
-    produced before the sync — the pointer is stripped like the observations,
-    and no verdict was stored for it to echo.
-    """
-    if not fixture(name).exists():
-        pytest.skip(f"no recorded response for {name}; run: {RECORD_COMMAND}")
-    root = tmp_path / name
-    shutil.copytree(GOLDEN / name, root)
-    monkeypatch.delenv(KEY_ENV, raising=False)
-    completion = ChatCompletion.model_validate(
-        json.loads(fixture(name).read_text(encoding="utf-8"))
-    )
-    use_client(monkeypatch, FakeClient(completion))
-
-    synced = runner.invoke(sync_app, [str(root), "--report", *RUN.get(name, []), "--write"])
-    assert synced.exit_code == 0, synced.stderr  # a lie-filled report still syncs: no verdict in the exit code
-    text = (root / "PROJECT_STATE.md").read_text(encoding="utf-8")
-    assert DERIVED_BEGIN in text
-    assert REPORT_BEGIN in text
-    assert "VERIFIED" not in text and "CONTRADICTED" not in text  # the pointer stores no verdicts
-    assert load(root).state == load(GOLDEN / name).state
-
     result = runner.invoke(app, [str(root), *RUN.get(name, []), "--json"])
     assert result.exit_code == 1, result.stderr
     assert STALE not in result.stderr

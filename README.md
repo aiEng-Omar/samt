@@ -209,9 +209,8 @@ byte; only the lines between `<!-- samt:derived begin -->` and
 `<!-- samt:derived end -->` are Samt's, and edits there are overwritten. No model
 is called, no key is needed, and `PROJECT_STATE.md` is the only file it writes.
 With no state file yet, `--write` creates one with the five headings empty.
-`samt sync --report` (one model call, key required) additionally maintains a
-second stripped block holding the last run's phase pointer — which phase you are
-heading toward, the first unmet criterion, and the date; never a verdict.
+(Older versions also wrote a second block under `samt sync --report`; it is
+retired, and `--write` removes one it finds.)
 
 The block holds observations, never claims: it names no phase and no criterion,
 and `samt` strips it before reading the state file. A Done line is still yours to

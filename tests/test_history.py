@@ -593,17 +593,9 @@ def test_a_run_that_produced_no_report_writes_no_entry(monkeypatch, tmp_path):
 
 
 @needs_fixture
-def test_sync_report_runs_the_pipeline_and_writes_no_entry(monkeypatch, planted):  # noqa: F811
-    use_client(monkeypatch, FakeClient(recorded()))
-    assert runner.invoke(sync_app, [str(planted), "--report", "--write"]).exit_code == EXIT_OK
-    assert not (planted / ".samt").exists()
-
-
-@needs_fixture
 def test_the_shared_pipeline_helper_records_nothing(monkeypatch, planted):  # noqa: F811
-    # `samt sync --report`, the MCP `report` tool and the chat window's data all
-    # come through `pipeline`. Only the two commands that show a human a fresh
-    # report write one down.
+    # The MCP `report` tool comes through `pipeline`. Only the two commands
+    # that show a human a fresh report write one down.
     use_client(monkeypatch, FakeClient(recorded()))
     samt.cli.pipeline(planted, run_tests=False, timeout=5, warn=lambda line: None)
     assert not (planted / ".samt").exists()
