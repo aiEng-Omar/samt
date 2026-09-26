@@ -1352,6 +1352,10 @@ cannot be contradicted by a failing command.
   `now`. `tests/test_cli.py` -- the line's `at` is the command's stamp and
   falls back to now without one. `tests/test_verifier.py` -- a passing
   command's `Run` carries `seconds` and a well-formed `started_at`.
+- Docs for the false-CONTRADICTED fixes (2026-09-26). `CLAUDE.md` -- "Command
+  execution" gains the paragraph on a failed run naming its tests, capped,
+  names only, and why. This file -- the Next step opens with the one paid
+  run that tells whether the accusation was intermittent.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1430,6 +1434,12 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
+Run `samt . --run-tests` on this repo once more (one paid call). Green: the
+false CONTRADICTED of 2026-09-26 was intermittent and the report is now
+instrumented for the next one. Red on 12.1: the detail now names the failing
+test, and the hunt has a target -- reproduce it through `CommandRunner` with
+that name, then fix the test or the runner, whichever lied.
+
 Try the two-command story on a fresh project in a real terminal: `samt init
 --write` (answer the four questions), then `samt watch`. Then a working day of
 Automatic on this repo with a small limit: does the fifteen-minute interval
