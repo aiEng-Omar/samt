@@ -221,7 +221,7 @@ def test_pause_needs_a_project_or_all():
 # --- the guardrail -----------------------------------------------------------------------
 
 
-def test_importing_trust_pulls_in_no_llm_sdk_and_nothing_of_samt():
+def test_importing_trust_pulls_in_no_llm_sdk_and_nothing_of_samt(isolated_env):
     # In a fresh interpreter, so no module is evicted from this process's cache
     # (two copies of a class would break every isinstance check downstream).
     script = (
@@ -230,4 +230,4 @@ def test_importing_trust_pulls_in_no_llm_sdk_and_nothing_of_samt():
         "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.trust',)]; "
         "assert not bad, bad"
     )
-    subprocess.run([sys.executable, "-c", script], check=True)
+    subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)

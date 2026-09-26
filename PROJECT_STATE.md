@@ -1268,6 +1268,17 @@ cannot be contradicted by a failing command.
   hooks section. Verified by hand on this repo: `samt hooks --install`
   rewrote both, a real commit ran the pre-commit, the Stop command ran
   under `sh`.
+- Fix: the real config directory is guarded (2026-09-26). `tests/conftest.py`
+  -- `REAL_CONFIG_DIR` (the platform rule, read before any redirect),
+  `_fingerprint`, a session-scoped autouse fixture that hashes every file
+  under the real directory at the start and the end of the run and fails
+  the run naming what changed; `isolated_env`, an environment for a child
+  interpreter whose LOCALAPPDATA, XDG_CONFIG_HOME, HOME and USERPROFILE all
+  point at a temporary directory. `tests/test_trust.py`,
+  `tests/test_ledger.py`, `tests/test_setup.py` -- the subprocess guardrails
+  run under `isolated_env`. Proved by hand: a throwaway test writing where
+  the real file would be (with LOCALAPPDATA pointed at a scratch folder)
+  made the run end in an error naming `trust.json`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

@@ -1,15 +1,65 @@
 """Shared fixtures for every test.
 
 One rule lives here: no test ever reads or writes the developer's real trust
-file. `trust.config_dir` is the one seam (CLAUDE.md, "The consent boundary"),
-and it is redirected to a fresh temporary directory for every test, so a
-command a test runs finds an unknown folder -- Manual -- unless the test sets
-something up itself.
+file or ledger. Two fixtures enforce it from two sides.
+
+`_trust_in_a_temporary_directory` redirects `trust.config_dir` -- the one
+seam (CLAUDE.md, "The consent boundary") -- to a fresh temporary directory for
+every test, so a command a test runs finds an unknown folder (Manual) unless
+the test sets something up itself.
+
+`_the_real_config_directory_is_never_touched` fingerprints the real directory
+once when the session starts and again when it ends, and fails the run if
+anything under it changed. Found necessary: an import-boundary test once
+evicted `samt.trust` from the module cache, a later test's `save` reached the
+second copy of the module -- unpatched -- and 43 entries for pytest's temporary
+folders landed in the real file. The per-test redirect could not see that; this
+guard does.
+
+`isolated_env` is for tests that start a second interpreter: an environment
+whose platform config variables all point at a temporary directory, so even an
+accidental write in the child lands there.
 """
+
+import hashlib
+import os
+import sys
+from pathlib import Path
 
 import pytest
 
 from samt import trust
+
+REAL_CONFIG_DIR = trust.platform_dir(sys.platform, os.environ, Path.home())
+"""Where Samt keeps the developer's own trust file and ledger on this machine.
+Read once, before any fixture redirects anything."""
+
+
+def _fingerprint(root: Path) -> dict[str, str]:
+    """Every file under `root` with a hash of its bytes; empty when there is none."""
+    if not root.exists():
+        return {}
+    return {
+        str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _the_real_config_directory_is_never_touched():
+    before = _fingerprint(REAL_CONFIG_DIR)
+    yield
+    after = _fingerprint(REAL_CONFIG_DIR)
+    if before != after:
+        changed = sorted(
+            set(before) ^ set(after) | {name for name in before if name in after and before[name] != after[name]}
+        )
+        pytest.fail(
+            f"the test run touched the real Samt config directory {REAL_CONFIG_DIR}: {changed}. "
+            "Every test must go through the redirected trust.config_dir; find the path that did not.",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -17,3 +67,18 @@ def _trust_in_a_temporary_directory(tmp_path_factory, monkeypatch):
     where = tmp_path_factory.mktemp("trust")
     monkeypatch.setattr(trust, "config_dir", lambda: where)
     return where
+
+
+@pytest.fixture
+def isolated_env(tmp_path):
+    """An environment for a child interpreter whose config directory -- on
+    every platform's rule -- is a temporary one."""
+    home = tmp_path / "home"
+    home.mkdir()
+    return {
+        **os.environ,
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+    }

@@ -306,7 +306,7 @@ def test_setup_help_names_the_modes_and_says_nothing_is_asked_without_a_terminal
 # --- the guardrail ----------------------------------------------------------------------------
 
 
-def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer():
+def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer(isolated_env):
     # In a fresh interpreter, so no module is evicted from this process's cache
     # (two copies of a class would break every isinstance check downstream).
     script = (
@@ -315,4 +315,4 @@ def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer():
         "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages')]; "
         "assert not bad, bad"
     )
-    subprocess.run([sys.executable, "-c", script], check=True)
+    subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)
