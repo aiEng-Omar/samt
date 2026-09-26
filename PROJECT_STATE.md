@@ -1335,6 +1335,14 @@ cannot be contradicted by a failing command.
   without a row or output without a line, never the message; the failing
   unittest detail pin. `tests/golden/expected/planted_tests.{txt,json}` --
   the four details gain `; failed: test_overdraft_is_rejected`.
+- Regression: runner parity (2026-09-26). `tests/test_runner_parity.py`
+  (new) -- this repo's Phase 12 command, read from FINAL_RESULT.md, run
+  through `CommandRunner` (via `verify_claim`) and as a plain subprocess with
+  the environment untouched, in two threads; the pass/fail must agree, the
+  failing tests named must agree, and a pass must read `exited 0`. Not in
+  the Phase 12 command's own list, so it cannot recurse. Cost: about two
+  minutes on this machine (the two nested runs slow each other), so the
+  suite is now about five and a half minutes.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
