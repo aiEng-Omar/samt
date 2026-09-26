@@ -153,6 +153,21 @@ def resolve(
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None
 
 
+OFFER = "Run samt setup now -- the mode, your tests, the hooks? [Y/n] "
+"""What `samt init --write` asks at a terminal once the files exist, so a new
+user types two commands: `samt init --write`, then `samt watch`."""
+
+
+def offer(ask: Callable[[str], str] = input) -> bool:
+    """`samt init`'s closing question, at a terminal only (the caller checks).
+    Enter means yes; end of input means no, never a hang."""
+    try:
+        answer = ask(OFFER).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("", "y", "yes")
+
+
 def apply(root: Path, consent: Consent) -> tuple[str, ...]:
     """Save `consent` for `root` after doing what the hooks answer says.
 

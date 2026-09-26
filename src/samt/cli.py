@@ -65,7 +65,10 @@ has neither (see `init.py`). Dispatched by name like `mcp`. The state half is
 block, planned and written by `sync.py`, Done empty — and the goal half is one
 phase marked TODO plus, when a root manifest names one, the project's test
 command as a criterion. No model, no key. A file that exists is left byte for
-byte; without `--write` the files are printed and nothing is written.
+byte; without `--write` the files are printed and nothing is written. Once the
+files exist, `--write` at a terminal offers to run `samt setup` right there
+(Enter is yes), so a new user types two commands: `samt init --write`, then
+`samt watch`. Off a terminal it only says what to type.
 
 `samt hooks [ROOT] [--install|--uninstall]` writes the only files Samt
 touches inside a project besides the state file and its own `.samt/` — a git
@@ -917,10 +920,35 @@ def init(
             "samt: Done is empty on purpose -- Samt never writes a Done line; only yours can be checked",
             file=sys.stderr,
         )
-    step = f"edit {FINAL_RESULT}, then run `samt .`" if FINAL_RESULT in created else "run `samt .`"
-    if planned.runner is not None:
-        step += f" (--run-tests to check `{planned.runner.command}`)"
-    print(f"samt: next: {step}", file=sys.stderr)
+    # The files exist; the last question is how much Samt may do on its own.
+    # At a terminal, offer to ask it now (Enter is yes); anywhere else, say what
+    # to type -- nothing is ever asked of a pipe.
+    edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created else ""
+    tests = f" (setup asks whether to run `{planned.runner.command}`)" if planned.runner is not None else ""
+    if not setup_module.interactive():
+        print(
+            f"samt: next: {edit}samt setup (every answer a flag when not at a terminal), then samt watch{tests}",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=EXIT_OK)
+    if not setup_module.offer():
+        print(f"samt: next: {edit}samt setup, then samt watch{tests}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK)
+    current, note = load_trust(root)
+    if note is not None:
+        print(f"samt: warning: {note}", file=sys.stderr)
+    try:
+        consent = resolve_setup(current, Answers(), tty=True)
+        lines = apply_setup(root, consent)
+    except SetupError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        print(f"samt: next: {edit}samt setup, then samt watch", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK) from None  # the files were created; setup can be redone
+    for line in lines:
+        print(f"samt: {line}", file=sys.stderr)
+    recorded, _ = load_trust(root)
+    print(render_setup(root, recorded, None), end="")
+    print(f"samt: next: {edit}samt watch", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
 

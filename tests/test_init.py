@@ -138,7 +138,10 @@ def test_the_stderr_says_done_is_empty_on_purpose_and_what_comes_next(tmp_path):
     assert f"samt: {PROJECT_STATE} created: five sections empty, derived block current" in result.stderr
     assert "Done is empty on purpose" in result.stderr
     assert "Samt never writes a Done line" in result.stderr
-    assert f"samt: next: edit {FINAL_RESULT}, then run `samt .` (--run-tests to check `pytest`)" in result.stderr
+    assert (
+        f"samt: next: edit {FINAL_RESULT}, then samt setup (every answer a flag when not at a terminal), "
+        "then samt watch (setup asks whether to run `pytest`)"
+    ) in result.stderr
 
 
 def test_the_goal_file_is_lf_only_utf8(tmp_path):
@@ -213,7 +216,7 @@ def test_an_existing_goal_file_keeps_every_byte_and_the_state_is_still_created(t
     assert (root / PROJECT_STATE).is_file()
     assert f"samt: {FINAL_RESULT} exists; left as it is" in result.stderr
     assert f"{FINAL_RESULT} created" not in result.stderr
-    assert "samt: next: run `samt .`" in result.stderr
+    assert "samt: next: samt setup (every answer a flag when not at a terminal), then samt watch" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -528,6 +531,78 @@ def test_a_root_that_is_not_a_directory_is_exit_2_with_nothing_written(tmp_path)
     assert result.exit_code == EXIT_NO_REPORT
     assert "samt: " in result.stderr
     assert not (tmp_path / "missing").exists()
+
+
+# --- the closing offer: samt setup, right there ------------------------------------------
+
+
+@pytest.fixture
+def tty(monkeypatch):
+    import samt.setup
+
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+
+
+def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tmp_path):
+    from samt.setup import OFFER
+    from samt.trust import load
+
+    root = pytest_project(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert OFFER.strip() in result.stdout and "Mode --" in result.stdout
+    consent, _ = load(root)
+    assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
+    assert "mode        balanced" in result.stdout
+    assert f"samt: next: edit {FINAL_RESULT}, then samt watch" in result.stderr
+    assert "samt setup" not in result.stderr.split("samt: next:")[-1]  # setup is done; two commands in all
+
+
+def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_path):
+    from samt.trust import DEFAULT, load
+
+    root = pytest_project(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Mode --" not in result.stdout
+    assert load(root)[0] == DEFAULT
+    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch (setup asks whether to run `pytest`)" in result.stderr
+
+
+def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
+    from samt.trust import DEFAULT, load
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert load(root)[0] == DEFAULT
+    assert "then samt setup, then samt watch" in result.stderr
+
+
+def test_the_offer_is_made_only_after_a_write_and_never_off_a_terminal(tty, tmp_path):
+    from samt.setup import OFFER
+    from samt.trust import DEFAULT, load
+
+    root = bare(tmp_path)
+    dry = runner.invoke(init_app, [str(root)], input="y\nbalanced\ny\nn\n")
+    assert dry.exit_code == EXIT_WOULD_CHANGE
+    assert OFFER.strip() not in dry.stdout and load(root)[0] == DEFAULT
+    both = runner.invoke(init_app, [str(pytest_project(tmp_path / "other")), "--write"], input="y\n")
+    assert both.exit_code == EXIT_OK
+    again = runner.invoke(init_app, [str(tmp_path / "other"), "--write"], input="y\n")
+    assert "nothing to do" in again.stderr and OFFER.strip() not in again.stdout
+
+
+def test_off_a_terminal_nothing_is_asked_and_the_flags_are_named(tmp_path):
+    from samt.setup import OFFER
+    from samt.trust import DEFAULT, load
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\nbalanced\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert OFFER.strip() not in result.stdout and "Mode --" not in result.stdout
+    assert "every answer a flag when not at a terminal" in result.stderr
+    assert load(root)[0] == DEFAULT
 
 
 def test_importing_init_pulls_in_no_llm_sdk_and_not_the_proposer():
