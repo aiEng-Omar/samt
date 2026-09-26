@@ -1343,6 +1343,15 @@ cannot be contradicted by a failing command.
   the Phase 12 command's own list, so it cannot recurse. Cost: about two
   minutes on this machine (the two nested runs slow each other), so the
   suite is now about five and a half minutes.
+- Fix: a command's ledger line carries its own start time (2026-09-26).
+  Found while reading the timeline of the false CONTRADICTED: all twelve
+  commands of a run were stamped with the record's time.
+  `src/samt/verifier.py` -- `STARTED_AT`, `Run.started_at` set by
+  `run_command` when the process starts (None when it never did).
+  `src/samt/cli.py` -- `_started`, `spend_commands` passes it as the line's
+  `now`. `tests/test_cli.py` -- the line's `at` is the command's stamp and
+  falls back to now without one. `tests/test_verifier.py` -- a passing
+  command's `Run` carries `seconds` and a well-formed `started_at`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1463,8 +1472,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 24 files; 1 subdirectory: samt (446 top-level symbols)
-- `src/samt/` — 24 files (446 top-level symbols)
+- `src/` — 24 files; 1 subdirectory: samt (447 top-level symbols)
+- `src/samt/` — 24 files (447 top-level symbols)
 - `tests/` — 92 files, 968 test functions; 2 subdirectories: fixtures, golden; 24 files here (1151 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (37 top-level symbols)

@@ -631,7 +631,9 @@ def test_every_command_a_run_started_is_a_ledger_line_and_one_that_never_started
     from samt.cli import spend_commands
     from samt.verifier import Run as CommandRun
 
-    ran = CommandRun(argv=("pytest", "-q"), exit_code=1, output="1 failed", seconds=2.5)
+    ran = CommandRun(
+        argv=("pytest", "-q"), exit_code=1, output="1 failed", seconds=2.5, started_at="2026-09-26T18:04:01Z"
+    )
     never = CommandRun(argv=("nosuchrunner",), problem="nosuchrunner is not on PATH")
     assert spend_commands(tmp_path, (ran, never), source="watch") == ()
     entries, _ = ledger.read(tmp_path)
@@ -640,6 +642,10 @@ def test_every_command_a_run_started_is_a_ledger_line_and_one_that_never_started
     assert entry.kind == "command" and entry.source == "watch"
     assert entry.argv == ("pytest", "-q") and entry.exit_code == 1 and entry.seconds == 2.5
     assert entry.model is None and entry.cost is None
+    assert entry.at == "2026-09-26T18:04:01Z"  # the command's own moment, not the record's
+    unstamped = CommandRun(argv=("pytest",), exit_code=0, output="ok", seconds=1.0)
+    spend_commands(tmp_path, (unstamped,), source="cli")
+    assert ledger.read(tmp_path)[0][-1].at != "2026-09-26T18:04:01Z"  # falls back to now
 
 
 def test_history_spend_reads_the_ledger_back_by_day(planted: Path, replayed):

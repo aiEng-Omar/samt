@@ -9,6 +9,7 @@ join — a done line that names the failing path *does* contradict, and one that
 merely looks similar does *not*.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -415,9 +416,13 @@ def test_without_a_runner_a_done_line_is_never_contradicted(tmp_path: Path, no_s
 
 def test_a_passing_command_is_verified(tmp_path: Path):
     write_tests(tmp_path, PASSING)
-    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    runner = CommandRunner(tmp_path)
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, runner)
     assert result.verdict is Verdict.VERIFIED
     assert result.checks[0].detail == "`python -m unittest tests/test_core.py` exited 0"
+    (run,) = runner.ran
+    assert run.seconds is not None and run.seconds >= 0
+    assert run.started_at is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", run.started_at)
 
 
 def test_a_failing_command_is_unverified_with_the_runners_last_line(tmp_path: Path):

@@ -60,6 +60,7 @@ import shutil
 import signal
 import subprocess
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -362,6 +363,10 @@ class Run:
     seconds: float | None = None
     """Wall time of the process, for the ledger; None when it never started."""
 
+    started_at: str | None = None
+    """When the process started, UTC to the second (`2026-09-26T18:04:01Z`),
+    for the ledger's own line; None when it never started."""
+
     @property
     def last_line(self) -> str:
         """The last non-empty output line, for a detail a person can read."""
@@ -379,6 +384,10 @@ _SCRUBBED_KEY = "OPENROUTER_API_KEY"
 _SCRUBBED_PREFIX = "SAMT_"
 
 _OUTPUT_KEEP = 64 * 1024
+
+STARTED_AT = "%Y-%m-%dT%H:%M:%SZ"
+"""`Run.started_at`'s shape: the ledger's own, so a command's line carries the
+moment it ran, not the moment the run was written down."""
 """Bytes of output kept per run: enough for a traceback, not a log flood."""
 
 
@@ -430,6 +439,7 @@ def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
         options["start_new_session"] = True  # so the whole tree can be signalled
 
     started = time.monotonic()
+    started_at = datetime.now(timezone.utc).strftime(STARTED_AT)
     try:
         # `binary`, not `argv[0]`: Windows' CreateProcess only finds `.exe`, and
         # `npm` is `npm.cmd`. The token class in models.py is what makes handing
@@ -448,11 +458,18 @@ def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
             output=_decode(raw),
             problem=f"timed out after {timeout:g}s and was killed",
             seconds=time.monotonic() - started,
+            started_at=started_at,
         )
     except BaseException:
         _kill_tree(process)  # Ctrl-C must not leave the tests running
         raise
-    return Run(argv=argv, exit_code=process.returncode, output=_decode(raw), seconds=time.monotonic() - started)
+    return Run(
+        argv=argv,
+        exit_code=process.returncode,
+        output=_decode(raw),
+        seconds=time.monotonic() - started,
+        started_at=started_at,
+    )
 
 
 def _decode(raw: bytes | None) -> str:

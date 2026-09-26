@@ -111,6 +111,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal, TextIO
 
@@ -151,7 +152,7 @@ from samt.snapshot import SnapshotError, render, take
 from samt.sync import RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
-from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify
+from samt.verifier import COMMAND_TIMEOUT, STARTED_AT, CommandRunner, verify
 from samt.verifier import Run as CommandRun
 
 EXIT_OK = 0
@@ -530,11 +531,24 @@ def spend_commands(root: Path, commands: tuple[CommandRun, ...], *, source: ledg
                 argv=command.argv,
                 exit_code=command.exit_code,
                 seconds=command.seconds,
+                # The command's own moment, not the record's: twelve commands
+                # stamped with one time made a timeline unreadable.
+                now=_started(command.started_at),
             ),
         )
         if note:
             notes.append(note)
     return tuple(notes)
+
+
+def _started(stamp: str | None) -> datetime | None:
+    """`Run.started_at` as an aware instant for the ledger; None keeps `now`."""
+    if stamp is None:
+        return None
+    try:
+        return datetime.strptime(stamp, STARTED_AT).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def warning_lines(proposed: Proposed) -> list[str]:
