@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,9 @@ from samt.views import (
     text,
 )
 from samt.verifier import verify
+from samt.trust import Consent
 from samt.watch import (
+    AUTO_INTERVAL,
     _ALARM,
     _PART_STYLE,
     _STYLES,
@@ -104,6 +106,7 @@ from samt.watch import (
     SHORT_ROWS,
     clamp,
     header_right,
+    mode_line,
     hints,
     AskField,
     COMMAND_KEYS,
@@ -171,8 +174,13 @@ def tree(root: Path) -> dict[str, tuple[int, int]]:
 # --- the session: rules without a terminal ----------------------------------------
 
 
+BALANCED = Consent(mode="balanced")
+"""The mode most of these tests assume: a save starts a free check. Manual --
+the default for a folder never set up -- starts nothing, and has its own tests."""
+
+
 def session(**overrides) -> Session:
-    return Session(**{"root": Path("."), "run_tests": False, **overrides})
+    return Session(**{"root": Path("."), "run_tests": False, "consent": BALANCED, **overrides})
 
 
 def test_a_change_while_idle_starts_a_check():
@@ -543,11 +551,11 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     s = session(root=planted)
     text = "\n".join(header(s))
     assert "no full run yet" in text and "shift+r runs one (1 model call)" in text
-    assert len(header(s)) == 3  # the wordmark, the state file's standing, the cost
+    assert len(header(s)) == 4  # the wordmark, the state file's standing, the cost, the mode
     assert header_right(s) == ["", "checked --:--:--"]
     s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
     text = "\n".join(header(s))
-    assert "1 full run this session" in text and len(header(s)) == 3
+    assert "1 full run this session" in text and len(header(s)) == 4
     assert header_right(s) == ["phase 2 of 2", "full run 14:02:00"]
     # The report's own header lines are the summary's, at the top of the body.
     assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
@@ -586,13 +594,19 @@ def make_app(root: Path, full_run=None, **overrides):
     factory = overrides.pop(
         "watcher_factory", lambda r, n: Watcher(r, n, observer_factory=lambda: observer)
     )
+    consent = overrides.pop("consent", BALANCED)
+    # On disk too, where the window re-reads it before every automatic action.
+    from samt.trust import save
+
+    save(root, consent)
     app = WatchApp(
         root,
-        run_tests=False,
+        run_tests=overrides.pop("run_tests", False),
         timeout=5,
         debounce=0.01,
         full_run=full_run or fake_run,
         watcher_factory=factory,
+        consent=consent,
         **overrides,
     )
     return app, calls, observer
@@ -2178,3 +2192,129 @@ async def test_a_chat_turn_lands_in_the_ledger_as_one_line_and_writes_no_history
     (entry,) = entries
     assert entry.source == "watch" and entry.model == app.model and entry.cost is None
     assert calls == [] and not (planted / ".samt").exists()
+
+
+# --- the mode ------------------------------------------------------------------------------
+
+
+def test_in_manual_mode_a_change_is_counted_and_starts_nothing_while_a_key_still_works():
+    s = session(consent=Consent(mode="manual"))
+    assert s.on_change() is None
+    assert s.changes == 1 and s.changed_at is not None and not s.dirty
+    assert s.on_check_typed() is Tier.CHECK and s.check_typed
+    assert s.on_run_requested() is Tier.RUN
+
+
+def test_paused_stops_every_automatic_start_in_every_mode():
+    for consent in (Consent(mode="balanced", paused=True), Consent(mode="automatic", daily_limit_usd=1.0, paused=True)):
+        s = session(consent=consent, run_tests=True)
+        assert s.on_change() is None and s.auto_run_due() is False and s.rerun_commands_on_save is False
+
+
+def test_balanced_checks_on_save_but_re_runs_no_command_and_automatic_does():
+    balanced = session(consent=Consent(mode="balanced"), run_tests=True)
+    assert balanced.on_change() is Tier.CHECK and balanced.rerun_commands_on_save is False
+    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=1.0), run_tests=True)
+    assert automatic.on_change() is Tier.CHECK and automatic.rerun_commands_on_save is True
+    assert session(consent=Consent(mode="balanced"), run_tests=False).rerun_commands_on_save is False
+
+
+def test_automatic_owes_a_proposal_at_launch_then_once_per_interval_after_a_change(planted: Path):
+    s = session(consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    t0 = datetime(2026, 9, 26, 10, 0, 0)
+    assert s.auto_run_due(t0)  # nothing proposed yet
+    s.auto_pending = True
+    s.on_run_done(judged(planted), at=t0)
+    assert s.auto_runs == 1 and not s.auto_pending
+    assert not s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))  # nothing changed since
+    s.on_change(at=t0 + timedelta(minutes=1))
+    assert not s.auto_run_due(t0 + timedelta(minutes=2))  # too soon after the last one
+    assert s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))
+    s.on_started(Tier.RUN)
+    assert not s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))  # one run at a time
+    assert not session(consent=Consent(mode="balanced")).auto_run_due(t0)
+    assert AUTO_INTERVAL == 15 * 60
+
+
+def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Path):
+    from samt.ledger import Day
+
+    assert mode_line(session(consent=Consent(mode="manual"))) == (
+        "mode manual (no setup -- samt setup): nothing on save; shift+c checks, shift+r runs"
+    )
+    assert mode_line(session(consent=Consent(mode="manual", set_at="2026-09-26T10:00:00Z"))).startswith("mode manual:")
+    assert mode_line(session()) == "mode balanced: free checks on save; the model waits for a key"
+    assert "commands and the model wait" in mode_line(session(run_tests=True))
+    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
+    assert mode_line(automatic) == "mode automatic: runs on its own, today $0.25 of $2.00, 1 unpriced"
+    assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused --")
+    s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0))
+    s.auto_pending = True
+    s.on_run_done(judged(planted))
+    assert "1 full run this session (one model call each, 1 automatic)" in header(s)
+    assert any(line.startswith("mode automatic") for line in header(s))
+    for word in ("VERIFIED", "CONTRADICTED"):
+        assert word not in mode_line(automatic)
+
+
+@pytest.mark.anyio
+async def test_in_automatic_mode_the_launch_check_is_followed_by_one_proposal(planted: Path):
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert calls == [planted] and app.session.runs == 1 and app.session.auto_runs == 1
+        head = shown(app, "#header")
+        assert "1 automatic" in head and "mode automatic" in head and "today $" in head
+        # No second proposal on the heels of the first: the interval holds.
+        await pilot.press("C")
+        await settle(app, pilot)
+        assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_automatic_holds_its_proposal_when_the_ledger_says_no_and_says_why(planted: Path):
+    from samt import ledger
+
+    ledger.append(planted, ledger.call(planted, "propose", source="cli", model="a/b", cost=0.5))
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=0.01))
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert calls == [] and app.session.runs == 0
+        head = shown(app, "#header")
+        assert "automatic run held" in head and "daily limit" in head
+        await pilot.press("R")  # typed: never held
+        await settle(app, pilot)
+        assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_a_pause_recorded_elsewhere_lands_on_the_next_change(planted: Path):
+    from samt.trust import pause, save
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=1.0))
+    app, calls, observer = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        assert calls == [planted]
+        pause(planted)  # another terminal
+        app._changed()
+        await settle(app, pilot)
+        assert app.session.consent.paused
+        assert "paused --" in shown(app, "#header")
+        assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_in_manual_mode_a_change_starts_no_check(planted: Path):
+    app, calls, _ = make_app(planted, consent=Consent(mode="manual"))
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        first = app.session.checked_at
+        app._changed()
+        await settle(app, pilot)
+        assert app.session.checked_at == first and app.session.changes == 1
+        assert "mode manual" in shown(app, "#header")
+        await pilot.press("C")
+        await settle(app, pilot)
+        assert app.session.checked_at != first and app.session.changes == 0
+    assert calls == []

@@ -162,6 +162,8 @@ from samt.report import (
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, stale
 from samt.tree import Built, Dir, Part
+from samt.trust import DEFAULT, Consent
+from samt.trust import load as load_trust
 from samt.tree import build as build_tree
 from samt.views import (
     STATUS_WIDTH,
@@ -183,6 +185,12 @@ from samt.views import (
 from samt.views import text as plain_lines
 
 DEBOUNCE = 0.3
+
+AUTO_INTERVAL = 15 * 60
+"""Seconds between two proposals Automatic mode makes on its own: the floor
+under the daily limit's ceiling. The debounce is a fraction of a second, and a
+save storm would otherwise spend a day's limit in minutes. A constant, not a
+flag, until someone needs the knob (the ideas list)."""
 """Seconds of quiet after the last file event before one check runs."""
 
 DERIVED = ("distance", "state", "contradictions")
@@ -239,6 +247,24 @@ class Session:
     run_tests: bool
     notes: tuple[str, ...] = ()
     """Said once at launch (a `.env` problem); shown until the first run."""
+
+    consent: Consent = DEFAULT
+    """The project's `samt setup` answers as last read: the mode decides what
+    a file change may start, and pause stops all of it. Refreshed by the
+    window before every automatic action; `run_tests` above stays as captured
+    at launch."""
+
+    today: ledger.Day | None = None
+    """What the ledger says today has cost, as last read; the header shows it."""
+
+    auto_runs: int = 0
+    """Proposals Automatic mode made on its own this session."""
+
+    auto_pending: bool = False
+    """The queued run is Automatic mode's, not a keypress's."""
+
+    check_typed: bool = False
+    """The queued check is `shift+c`, which may re-run commands where a save may not."""
 
     runs: int = 0
     run: Run | None = None
@@ -314,10 +340,43 @@ class Session:
             screen_text=screen_text,
         )
 
+    @property
+    def automatic_checks(self) -> bool:
+        """May a file change start a free check? Not in Manual, not while paused."""
+        return self.consent.mode != "manual" and not self.consent.paused
+
+    @property
+    def rerun_commands_on_save(self) -> bool:
+        """May a file change re-run the goal's commands? Only Automatic, and
+        only with commands allowed at all; Balanced carries the last results."""
+        return self.run_tests and self.consent.mode == "automatic" and not self.consent.paused
+
+    def auto_run_due(self, now: datetime | None = None) -> bool:
+        """Does Automatic mode owe a proposal? Pure: the mode, the pause, a
+        change since the last proposal (or no proposal yet), and at least
+        `AUTO_INTERVAL` since the last one. Whether the ledger allows it is the
+        window's question, answered fresh."""
+        if self.consent.mode != "automatic" or self.consent.paused or self.busy is Tier.RUN:
+            return False
+        now = now or datetime.now()
+        if self.run_at is None:
+            return True
+        if (now - self.run_at).total_seconds() < AUTO_INTERVAL:
+            return False
+        return self.changed_at is not None and self.changed_at > self.run_at
+
     def on_change(self, at: datetime | None = None) -> Tier | None:
-        """A relevant file changed."""
+        """A relevant file changed. Counted in every mode; a check follows only
+        where the mode lets one start on its own."""
         self.changes += 1
         self.changed_at = at or datetime.now()
+        if not self.automatic_checks:
+            return None
+        return self.on_check_requested()
+
+    def on_check_typed(self) -> Tier | None:
+        """`shift+c`: a check the user asked for, which may re-run commands."""
+        self.check_typed = True
         return self.on_check_requested()
 
     def on_check_requested(self) -> Tier | None:
@@ -379,6 +438,9 @@ class Session:
 
     def on_run_done(self, run: Run, at: datetime | None = None) -> None:
         self.runs += 1
+        if self.auto_pending:
+            self.auto_runs += 1
+            self.auto_pending = False
         self.run = run
         self.run_at = at or datetime.now()
         self.rechecked_at = None
@@ -446,8 +508,10 @@ def check(
     run_tests: bool,
     timeout: float,
     recheck: Callable[..., Run] = recheck,
+    rerun_commands: bool = True,
 ) -> Checked:
-    """The free tier, on a worker thread: never raises, never calls a model."""
+    """The free tier, on a worker thread: never raises, never calls a model.
+    With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`)."""
     at = datetime.now()
     try:
         inputs = load(root)
@@ -466,7 +530,9 @@ def check(
             goal_changed = True
         elif inputs != view.inputs or snapshot != view.snapshot:
             try:
-                run = recheck(view.run, root, run_tests=run_tests, timeout=timeout)
+                run = recheck(
+                    view.run, root, run_tests=run_tests, timeout=timeout, rerun_commands=rerun_commands
+                )
             except GoalChanged:
                 goal_changed = True
     return Checked(at, inputs, None, snapshot, behind, run, goal_changed)
@@ -782,7 +848,9 @@ def header(session: Session) -> list[str]:
         lines.append("no full run yet -- shift+r runs one (1 model call)")
     else:
         plural = "" if session.runs == 1 else "s"
-        lines.append(f"{session.runs} full run{plural} this session (one model call each)")
+        auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
+        lines.append(f"{session.runs} full run{plural} this session (one model call each{auto})")
+    lines.append(mode_line(session))
     if session.goal_changed:
         lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")
     for note in session.notes:
@@ -792,6 +860,25 @@ def header(session: Session) -> list[str]:
     if session.note:
         lines.append(session.note)
     return lines
+
+
+def mode_line(session: Session) -> str:
+    """The `samt setup` answer in one line: what runs on its own here, and --
+    in Automatic mode -- what today has cost against the limit. The price
+    stands on screen before any call the mode makes."""
+    consent = session.consent
+    if consent.paused:
+        return "paused -- nothing runs on its own; samt resume"
+    if consent.mode == "manual":
+        setup = "" if consent.set_up else " (no setup -- samt setup)"
+        return f"mode manual{setup}: nothing on save; shift+c checks, shift+r runs"
+    if consent.mode == "balanced":
+        commands = "; commands and the model wait for a key" if session.run_tests else "; the model waits for a key"
+        return f"mode balanced: free checks on save{commands}"
+    limit = consent.daily_limit_usd or 0.0
+    spent = f"today ${ledger.dollars(session.today.spent)}" if session.today is not None else "today unknown"
+    unpriced = f", {session.today.unknown} unpriced" if session.today is not None and session.today.unknown else ""
+    return f"mode automatic: runs on its own, {spent} of ${limit:.2f}{unpriced}"
 
 
 def header_right(session: Session) -> list[str]:
@@ -865,7 +952,10 @@ def status(session: Session) -> list[str]:
         if dropped:
             parts.append(f"{len(dropped)} proposer warning{'' if len(dropped) == 1 else 's'}")
     if session.run_tests:
-        parts.append("--run-tests: each check runs the goal's test commands")
+        if session.rerun_commands_on_save:
+            parts.append("--run-tests: each check runs the goal's test commands")
+        else:
+            parts.append("--run-tests: shift+c and shift+r run the goal's test commands; a save does not")
     return ["  ".join(parts)]
 
 
@@ -1322,6 +1412,7 @@ class WatchApp(App[None]):
         ask: Callable[..., Turn] = chat_ask,
         record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
+        consent: Consent = DEFAULT,
     ) -> None:
         super().__init__()
         self.session = Session(
@@ -1329,6 +1420,7 @@ class WatchApp(App[None]):
             run_tests=run_tests,
             notes=tuple(notes),
             run_pending=run_at_launch,
+            consent=consent,
         )
         self._timeout = timeout
         self._debounce_delay = debounce
@@ -1445,15 +1537,40 @@ class WatchApp(App[None]):
 
     def _fire(self) -> None:
         self._debounce = None
+        # Before anything automatic: the answers as they are now, so a
+        # `samt pause` or a re-run `samt setup` in another terminal lands here.
+        self._refresh_consent()
         self._start(self.session.on_change())
         self._render()
+
+    def _refresh_consent(self) -> None:
+        consent, _ = load_trust(self.session.root)
+        self.session.consent = consent
+
+    def _maybe_auto_run(self) -> None:
+        """Automatic mode's proposal: owed by the session's rule, allowed by the
+        ledger's -- both asked fresh -- and then queued like `--run`, so it
+        starts after the check that is finishing. Refusals are said once."""
+        if not self.session.auto_run_due():
+            return
+        self._refresh_consent()
+        if not self.session.auto_run_due():
+            return
+        self.session.today = ledger.today(self.session.root)
+        ok, why = ledger.allowed(self.session.consent, self.session.today)
+        if ok:
+            self.session.run_pending = True
+            self.session.auto_pending = True
+            self.session.note = None
+        elif self.session.note != f"automatic run held: {why}":
+            self.session.note = f"automatic run held: {why}"
 
     def action_run(self) -> None:
         self._start(self.session.on_run_requested())
         self._render()
 
     def action_check(self) -> None:
-        self._start(self.session.on_check_requested())
+        self._start(self.session.on_check_typed())
         self._render()
 
     def action_ask(self) -> None:
@@ -1587,7 +1704,9 @@ class WatchApp(App[None]):
                 run_tests=self.session.run_tests,
                 timeout=self._timeout,
                 recheck=self._recheck,
+                rerun_commands=self.session.check_typed or self.session.rerun_commands_on_save,
             )
+            self.session.check_typed = False
         elif tier is Tier.CHAT:
             work = partial(
                 self._ask,
@@ -1659,11 +1778,14 @@ class WatchApp(App[None]):
             if tier is Tier.CHECK:
                 self.session.on_check_done(event.worker.result)
                 self._spend_check(event.worker.result)
+                self._maybe_auto_run()
             elif tier is Tier.CHAT:
                 self.session.on_chat_done(event.worker.result)
                 self._spend_chat(event.worker.result)
+                self.session.today = ledger.today(self.session.root)
             else:
                 self.session.on_run_done(event.worker.result)
+                self.session.today = ledger.today(self.session.root)
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
         elif event.state is not WorkerState.CANCELLED:

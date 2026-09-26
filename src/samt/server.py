@@ -55,6 +55,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
+from samt import ledger, trust
 from samt.cli import full_run, spend, spend_commands, warning_lines
 from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
@@ -176,6 +177,14 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
     @server.tool(name="report", description=REPORT, annotations=READ_ONLY)
     def report() -> ReportResult:
         warnings: list[str] = []
+        # A chat model asking is not a person typing: for a project in
+        # Automatic mode the daily limit gates this call too, read fresh so a
+        # `samt pause` typed elsewhere lands on the next ask.
+        consent, _ = trust.load(root)
+        if consent.mode == "automatic":
+            ok, why = ledger.allowed(consent, ledger.today(root))
+            if not ok:
+                raise ToolError(f"no model call: {why}")
         try:
             run = full_run(
                 root,

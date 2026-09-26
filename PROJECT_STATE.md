@@ -1202,6 +1202,51 @@ cannot be contradicted by a failing command.
   -- the pins on `extra_body`, the trend header and the entry's fields
   updated. `CLAUDE.md` -- the doctor boundary's "nothing recorded" sentence
   now excepts the ledger.
+- Step 0.5 D -- the mode wired into every command (2026-09-26).
+  `src/samt/cli.py` -- `consent_for(root, flag)` (the answers read once at
+  launch; the typed flag or the standing yes; a broken trust file one
+  warning and Manual), used by `samt .`, `samt mcp`, `samt watch` and the
+  pre-commit; `samt .` adds a note when Automatic's automatic work is held
+  (a typed run still goes); `ReplayRunner` (answers each command with the
+  last look's result, runs nothing, `ran` empty) and
+  `recheck(rerun_commands=)`; `_pre_commit_run` (a `run` for the pre-commit
+  only in Automatic mode, under the limit, not paused; the price said
+  first; recorded like `samt .` with a `hook` ledger line);
+  `record(ledger_source=)`; the `samt watch` docstring by mode.
+  `src/samt/server.py` -- the `report` tool held by the ledger's gate for a
+  project in Automatic mode, read fresh per call. `src/samt/watch.py` --
+  `AUTO_INTERVAL` (15 minutes, a constant); `Session.consent`, `today`,
+  `auto_runs`, `auto_pending`, `check_typed`; `automatic_checks`,
+  `rerun_commands_on_save`, `auto_run_due(now)` (pure), `on_change` starts
+  nothing in Manual or paused, `on_check_typed`; `on_run_done` counts
+  automatic runs; `check(rerun_commands=)`; `mode_line` in the header (the
+  mode, what runs on its own, today's spend against the limit; "no setup"
+  named; paused named); the status line says when a save re-runs no
+  command; `WatchApp(consent=)`, `_refresh_consent` before every automatic
+  action, `_maybe_auto_run` after each check (owed by the session's rule,
+  allowed by the ledger's, refusals said once in the header), `shift+c` a
+  typed check. `CLAUDE.md` -- the table's launch-check and automatic-run
+  cells made exact. `tests/test_watch.py` -- `BALANCED` as the helpers'
+  default with the consent saved to the (redirected) trust file; new:
+  Manual counts a change and starts nothing while a key still works, paused
+  stops every automatic start, Balanced checks on save and re-runs no
+  command while Automatic does, the automatic rule at launch and per
+  interval, `mode_line` and the header's automatic count, Automatic's
+  launch proposal and its hold with the reason, a pause recorded elsewhere
+  landing on the next change, Manual starting no check in the window; the
+  header-line count updated. `tests/test_cli.py` -- `consent_for`, a broken
+  trust file, `ReplayRunner`, a re-check without re-running commands builds
+  no runner, a typed run in Automatic mode never blocked and told why
+  automatic work is held. `tests/test_hooks.py` -- the pre-commit runs the
+  model for an Automatic project under its limit (price first, `hook`
+  ledger line, history recorded) and never in Balanced, at the limit or
+  paused. `tests/test_server.py` -- the report tool held in Automatic mode
+  by the ledger, not in Balanced. `tests/test_trust.py`, `tests/test_ledger.py`,
+  `tests/test_setup.py` -- the import guardrails run in a subprocess instead
+  of evicting modules from the cache (the eviction had left two copies of
+  `trust` alive and let the watch tests' `save` reach the real trust file;
+  the 43 leaked entries were removed by hand). the ideas list -- an
+  `AUTO_INTERVAL` flag and `samt setup --forget` parked.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

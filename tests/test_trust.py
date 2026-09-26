@@ -8,6 +8,7 @@ pin that the seam is the only path to the file.
 
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -221,16 +222,12 @@ def test_pause_needs_a_project_or_all():
 
 
 def test_importing_trust_pulls_in_no_llm_sdk_and_nothing_of_samt():
-    for module in list(sys.modules):
-        if module in ("openai", "samt.trust", "samt.proposer") or module.startswith("openai."):
-            del sys.modules[module]
-    import samt.trust  # noqa: F401
-
-    assert "openai" not in sys.modules
-    assert "samt.proposer" not in sys.modules
-    # Nothing of Samt at all: the module's namespace holds no samt module and
-    # no object defined in one (checked by name, so no module is evicted from
-    # the cache and no other test sees two copies of a class).
-    for value in vars(samt.trust).values():
-        origin = getattr(value, "__module__", None) or getattr(value, "__name__", "")
-        assert not (str(origin).startswith("samt.") and str(origin) != "samt.trust"), origin
+    # In a fresh interpreter, so no module is evicted from this process's cache
+    # (two copies of a class would break every isinstance check downstream).
+    script = (
+        "import sys; import samt.trust; "
+        "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
+        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.trust',)]; "
+        "assert not bad, bad"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)

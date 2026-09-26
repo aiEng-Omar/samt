@@ -6,6 +6,7 @@ temporary directory here, beside the trust file it belongs with.
 """
 
 import json
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -176,13 +177,12 @@ def test_render_days_is_one_row_per_day_with_a_total_and_says_where_the_ledger_i
 
 
 def test_importing_ledger_pulls_in_no_llm_sdk_and_nothing_of_the_pipeline():
-    for module in list(sys.modules):
-        if module in ("openai", "samt.ledger", "samt.proposer") or module.startswith("openai."):
-            del sys.modules[module]
-    import samt.ledger  # noqa: F401
-
-    assert "openai" not in sys.modules
-    assert "samt.proposer" not in sys.modules
-    for value in vars(samt.ledger).values():
-        origin = str(getattr(value, "__module__", None) or getattr(value, "__name__", ""))
-        assert not (origin.startswith("samt.") and origin not in ("samt.ledger", "samt.trust")), origin
+    # In a fresh interpreter, so no module is evicted from this process's cache
+    # (two copies of a class would break every isinstance check downstream).
+    script = (
+        "import sys; import samt.ledger; "
+        "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
+        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.ledger', 'samt.trust')]; "
+        "assert not bad, bad"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)

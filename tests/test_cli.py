@@ -655,3 +655,70 @@ def test_history_spend_reads_the_ledger_back_by_day(planted: Path, replayed):
     assert "$0.000906" in rows[1] and rows[2].startswith("total")
     mixed = runner.invoke(history_app, [str(planted), "--spend", "--json"])
     assert mixed.exit_code == EXIT_NO_REPORT and "stands alone" in mixed.stderr
+
+
+# --- the mode, read once at launch ---------------------------------------------------------
+
+
+def test_consent_for_adds_a_standing_yes_to_run_tests_and_never_a_no(tmp_path: Path):
+    from samt.cli import consent_for
+    from samt.trust import Consent, save
+
+    assert consent_for(tmp_path, False)[1] is False  # never set up: the flag alone decides
+    assert consent_for(tmp_path, True)[1] is True
+    save(tmp_path, Consent(mode="balanced", run_tests=True))
+    assert consent_for(tmp_path, False)[1] is True  # the standing yes
+    save(tmp_path, Consent(mode="balanced", run_tests=False))
+    assert consent_for(tmp_path, True)[1] is True  # a "no" never overrides the typed flag
+
+
+def test_a_broken_trust_file_is_one_warning_and_everything_is_manual(tmp_path: Path, capsys):
+    from samt import trust
+    from samt.cli import consent_for
+
+    trust.path().parent.mkdir(parents=True, exist_ok=True)
+    trust.path().write_text("{oops", encoding="utf-8")
+    consent, run_tests = consent_for(tmp_path, False)
+    assert consent == trust.DEFAULT and run_tests is False
+    assert "not a trust file" in capsys.readouterr().err
+
+
+def test_the_replay_runner_answers_from_the_last_look_and_runs_nothing():
+    from samt.cli import ReplayRunner
+    from samt.verifier import Run as CommandRun
+
+    previous = CommandRun(argv=("pytest",), exit_code=0, output="ok", seconds=1.0)
+    runner = ReplayRunner((previous,))
+    assert runner.run(("pytest",)) is previous
+    other = runner.run(("cargo", "test"))
+    assert other.exit_code is None and "not re-run on save" in (other.problem or "")
+    assert runner.ran == ()
+
+
+def test_a_recheck_without_rerunning_commands_never_builds_a_command_runner(planted: Path, replayed, monkeypatch):
+    import samt.cli
+    from samt.cli import full_run, recheck
+
+    first = full_run(planted, run_tests=True, timeout=5, warn=lambda line: None)
+
+    class Forbidden:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a save must not spawn a command")
+
+    monkeypatch.setattr(samt.cli, "CommandRunner", Forbidden)
+    again = recheck(first, planted, run_tests=True, timeout=5, rerun_commands=False)
+    assert again.report.contradicted == first.report.contradicted and again.commands == ()
+    with pytest.raises(AssertionError):
+        recheck(first, planted, run_tests=True, timeout=5)  # a typed check does
+
+
+def test_a_typed_run_in_automatic_mode_still_goes_and_says_when_automatic_work_is_held(planted: Path, replayed):
+    from samt.trust import Consent, save
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    first = runner.invoke(app, [str(planted)])
+    assert first.exit_code == EXIT_CONTRADICTED
+    assert "of $0.00" in first.stderr and "a typed run still goes" not in first.stderr
+    second = runner.invoke(app, [str(planted)])
+    assert second.exit_code == EXIT_CONTRADICTED  # never blocked
+    assert "reached the $0.00 daily limit" in second.stderr and "(a typed run still goes)" in second.stderr

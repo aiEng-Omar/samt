@@ -9,6 +9,7 @@ exactly what they say: the trust file gets the entry, the hooks are installed
 or removed through `hooks.py`, and a refusal there leaves the trust file alone.
 """
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -306,10 +307,12 @@ def test_setup_help_names_the_modes_and_says_nothing_is_asked_without_a_terminal
 
 
 def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer():
-    for module in list(sys.modules):
-        if module in ("openai", "samt.setup", "samt.trust", "samt.proposer") or module.startswith("openai."):
-            del sys.modules[module]
-    import samt.setup  # noqa: F401
-
-    assert "openai" not in sys.modules
-    assert "samt.proposer" not in sys.modules
+    # In a fresh interpreter, so no module is evicted from this process's cache
+    # (two copies of a class would break every isinstance check downstream).
+    script = (
+        "import sys; import samt.setup; "
+        "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
+        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages')]; "
+        "assert not bad, bad"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True)

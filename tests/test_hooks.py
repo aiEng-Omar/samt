@@ -515,3 +515,65 @@ def test_the_installed_artifacts_never_run_write_or_carry_a_key_name(tmp_path):
     assert b"--write" not in settings_raw
     for artifact in (root / PRE_COMMIT, root / SETTINGS):
         assert KEY_ENV.encode() not in artifact.read_bytes()
+
+
+# --- the mode: a model only for an Automatic project ----------------------------------------
+
+
+@pytest.fixture
+def automatic_project(tmp_path, monkeypatch):
+    """A synced sample project in Automatic mode, with the recorded response
+    standing where the SDK would be and no key needed."""
+    from test_cli import use_client
+    from test_proposer import FakeClient, recorded
+
+    from samt.trust import Consent, save
+
+    root = project(tmp_path)
+    write_sync(plan_sync(root, TODAY))
+    client = FakeClient(recorded())
+    use_client(monkeypatch, client)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    return root, client
+
+
+def _fixture_missing() -> bool:
+    from test_proposer import needs_fixture
+
+    return bool(needs_fixture.args[0])
+
+
+@pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
+def test_the_pre_commit_runs_the_model_for_an_automatic_project_under_its_limit(automatic_project):
+    from samt import ledger
+
+    root, client = automatic_project
+    result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert result.exit_code in (0, 1), result.stderr
+    assert len(client.calls) == 1
+    assert "pre-commit: calling" in result.stderr  # the price before the call
+    entries, _ = ledger.read(root)
+    assert [entry.kind for entry in entries] == ["propose"] and entries[0].source == "hook"
+    assert (root / ".samt" / "history").is_dir()  # recorded like `samt .`
+
+
+@pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
+def test_the_pre_commit_calls_no_model_in_balanced_mode_or_when_the_limit_is_reached_or_paused(automatic_project):
+    from samt import ledger
+    from samt.trust import Consent, pause, save
+
+    root, client = automatic_project
+    save(root, Consent(mode="balanced", hooks=True))
+    assert runner.invoke(hooks_app, [str(root), "--pre-commit"]).exit_code == 0
+    assert client.calls == [] and ledger.read(root) == ([], 0)
+
+    save(root, Consent(mode="automatic", daily_limit_usd=0.01))
+    ledger.append(root, ledger.call(root, "propose", source="cli", model="a/b", cost=0.5))
+    held = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert held.exit_code == 0 and client.calls == []
+    assert "no model call" in held.stderr and "daily limit" in held.stderr
+
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    pause(root)
+    paused = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert paused.exit_code == 0 and client.calls == [] and "paused" in paused.stderr

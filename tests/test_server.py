@@ -755,3 +755,21 @@ def test_the_report_tool_writes_no_history_but_its_call_lands_in_the_ledger(monk
     (entry,) = entries
     fixture = json.loads((FIXTURES / "planted.json").read_text(encoding="utf-8"))
     assert entry.source == "mcp" and entry.cost == fixture["usage"].get("cost") and entry.tokens is not None
+
+
+def test_in_automatic_mode_the_report_tool_is_held_when_the_ledger_says_no(monkeypatch, tmp_path):
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    root = tmp_path / "planted"
+    shutil.copytree(GOLDEN / "planted", root)
+    save(root, Consent(mode="automatic", daily_limit_usd=0.01))
+    ledger.append(root, ledger.call(root, "propose", source="cli", model="a/b", cost=0.5))
+    recording(monkeypatch, "planted")
+    held = call(build(root), "report")
+    assert held.is_error
+    assert "no model call" in held.content[0].text and "daily limit" in held.content[0].text
+    assert len(ledger.read(root)[0]) == 1  # nothing was called
+    # Balanced mode gates nothing here: the user launched the server.
+    save(root, Consent(mode="balanced"))
+    assert not call(build(root), "report").is_error

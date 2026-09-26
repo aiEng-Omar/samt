@@ -128,7 +128,7 @@ from samt.setup import Answers, SetupError
 from samt.setup import apply as apply_setup
 from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
-from samt.trust import MODES, TrustError
+from samt.trust import MODES, Consent, TrustError
 from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
@@ -237,12 +237,19 @@ def run(
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, _ = load_trust(root)
+    consent, run_tests = consent_for(root, run_tests)
 
     def announce(model: str) -> None:
         # The price before the call (the agent layer, rule 5): the model, the
         # count, and what today has cost already -- against the limit if one.
-        print(f"samt: {ledger.price_line(model, ledger.today(root), consent)}", file=sys.stderr, flush=True)
+        # A typed run is never blocked; in Automatic mode it says when the
+        # automatic work has stopped, so the user knows why the window is quiet.
+        day = ledger.today(root)
+        print(f"samt: {ledger.price_line(model, day, consent)}", file=sys.stderr, flush=True)
+        if consent.mode == "automatic":
+            ok, why = ledger.allowed(consent, day)
+            if not ok:
+                print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
     try:
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce)
@@ -283,6 +290,47 @@ class Run:
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
+
+
+def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
+    """The project's `samt setup` answers, read once at launch, and whether
+    commands may run: the typed flag, or the standing yes the answers hold.
+
+    The flag does exactly what it always did; the answer can add a yes and
+    never a no (CLAUDE.md, "Command execution", layer 1). A trust file that
+    cannot be read is said once on stderr and everything is Manual.
+    """
+    consent, note = load_trust(root)
+    if note is not None:
+        print(f"samt: warning: {note}", file=sys.stderr)
+    return consent, run_tests_flag or consent.run_tests
+
+
+class ReplayRunner:
+    """A runner that re-runs nothing: it answers each command with what the
+    last look found and calls everything else inconclusive.
+
+    Balanced mode's second look after a save must not run code, and a
+    command claim answered by no runner would flip to `[not run]` on every
+    save. So the verifier is handed the previous results -- its own word,
+    unchanged -- and a command it never ran is UNVERIFIED with a detail that
+    says a typed check re-runs it. `ran` is empty: nothing ran, so the
+    ledger gets no line.
+    """
+
+    NOT_RERUN = "not re-run on save (balanced mode); shift+c or shift+r re-runs it"
+
+    def __init__(self, previous: tuple[CommandRun, ...]) -> None:
+        self._previous = {command.argv: command for command in previous}
+
+    def run(self, argv: tuple[str, ...]) -> CommandRun:
+        if argv in self._previous:
+            return self._previous[argv]
+        return CommandRun(argv=argv, problem=self.NOT_RERUN)
+
+    @property
+    def ran(self) -> tuple[CommandRun, ...]:
+        return ()
 
 
 def full_run(
@@ -342,8 +390,13 @@ def full_run(
     )
 
 
-def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
+def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_commands: bool = True) -> Run:
     """The verifier looks again: the same claims, the disk as it is now.
+
+    With `rerun_commands` off (Balanced mode's second look after a save) no
+    command is spawned: `ReplayRunner` answers each with the last look's
+    result, and a command never run is inconclusive with a detail saying a
+    typed check re-runs it.
 
     No model is involved — the proposal is `run.proposed`, unchanged — so this
     is free, and it is still the verifier's word: a file that appeared since
@@ -363,8 +416,10 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
         raise GoalChanged(
             "the goal file changed since the proposal was made; run again for a fresh proposal"
         )
-    runner = CommandRunner(root, timeout) if run_tests else None
-    results = verify(run.proposed.claims, inputs.state, root, runner)
+    runner: CommandRunner | ReplayRunner | None = None
+    if run_tests:
+        runner = CommandRunner(root, timeout) if rerun_commands else ReplayRunner(run.commands)
+    results = verify(run.proposed.claims, inputs.state, root, runner)  # type: ignore[arg-type]
     report = build(
         results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for
     )
@@ -393,6 +448,7 @@ def record(
     source: Literal["cli", "watch"],
     run_tests: bool,
     write: Callable[..., history.Written] | None = None,
+    ledger_source: ledger.Source | None = None,
 ) -> tuple[str, ...]:
     """Append a completed run to `.samt/history/`; return what to tell the user.
 
@@ -406,7 +462,7 @@ def record(
     claims looked at again, and the MCP tools serve a report to a chat model;
     neither is a run a human asked to see, and history counts those.
     """
-    lines = list(spend(root, run, source=source))
+    lines = list(spend(root, run, source=ledger_source or source))
     try:
         written = (write or history.write)(
             root,
@@ -554,6 +610,8 @@ def mcp(
     if not root.is_dir():
         print(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    # The launch flag, or the project's standing answer -- read here, once.
+    _, run_tests = consent_for(root, run_tests)
     # Lazy on purpose: `samt .` never loads the MCP SDK.
     from samt.server import serve
 
@@ -690,9 +748,11 @@ def hooks(
     if pre_commit:
         # The pre-commit's own fail-open rule: only 1 refuses a commit, so a
         # bug in Samt exits 0. The model runs only when a `run` is handed in,
-        # and none is yet: the mode that would allow it arrives with `samt setup`.
+        # and one is handed in only for a project `samt setup` put in
+        # Automatic mode, under its limit and not paused -- decided here, from
+        # the trust file outside the repo, never from anything in it.
         try:
-            code, lines = pre_commit_check(root, run=None)
+            code, lines = pre_commit_check(root, run=_pre_commit_run(root))
         except Exception:
             traceback.print_exc()
             raise typer.Exit(code=EXIT_OK) from None
@@ -739,6 +799,38 @@ def hooks(
     if install and _sync_would_change(root):
         print("samt: note: the next commit will ask for `samt sync --write`", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
+
+
+def _pre_commit_run(root: Path) -> Callable[[], int] | None:
+    """The `run` the pre-commit may call: the full pipeline, recorded like
+    `samt .`, returning `samt .`'s exit code -- or None, when the mode says no.
+
+    Only Automatic mode, under its daily limit and not paused, gets one; the
+    reason it does not is printed so a quiet hook is not a mystery. The run's
+    history entry says `cli`; its ledger line says `hook`.
+    """
+    consent, run_tests = consent_for(root, False)
+    if consent.mode != "automatic":
+        return None
+    ok, why = ledger.allowed(consent, ledger.today(root))
+    if not ok:
+        print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
+        return None
+
+    def run() -> int:
+        _, env_problem = apply_env_file(root)
+        if env_problem:
+            print(f"samt: warning: {env_problem}", file=sys.stderr)
+
+        def announce(model: str) -> None:
+            print(f"samt: pre-commit: {ledger.price_line(model, ledger.today(root), consent)}", file=sys.stderr)
+
+        completed = full_run(root, run_tests=run_tests, timeout=COMMAND_TIMEOUT, warn=_warn, announce=announce)
+        for line in record(root, completed, source="cli", run_tests=run_tests, ledger_source="hook"):
+            print(f"samt: {line}", file=sys.stderr)
+        return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK
+
+    return run
 
 
 def _sync_would_change(root: Path) -> bool:
@@ -995,12 +1087,20 @@ def watch(
     and when the last run was. Every verdict is the verifier's, shown as
     issued; the window never decides one.
 
-    What costs what: a file change refreshes the free half at once (the two
-    input files, the disk, the stale check) and asks the verifier to look at
-    the last proposal again against the new disk -- still no model. Only `r`
-    (or --run, once, at launch) makes a fresh proposal, which is one model
-    call; the header counts them. Under --run-tests each re-check runs the
-    goal's test commands again, one at a time, inside ROOT.
+    What costs what depends on the mode `samt setup` recorded for ROOT (the
+    header names it). In balanced mode a file change refreshes the free half
+    at once (the two input files, the disk, the stale check) and asks the
+    verifier to look at the last proposal again against the new disk -- still
+    no model, and no test command re-run. In manual mode a change starts
+    nothing: shift+c checks, shift+r runs. In automatic mode the window also
+    makes a fresh proposal on its own -- once after it opens, then at most
+    once per fifteen minutes after a change -- while today's spend is under
+    the daily limit; the header shows the spend. Everywhere, shift+r (or
+    --run, once, at launch) makes a fresh proposal, which is one model call;
+    the header counts them. Under --run-tests (typed, or the setup answer) a
+    typed check runs the goal's test commands, one at a time, inside ROOT;
+    a save re-runs them only in automatic mode. `samt pause` stops everything
+    automatic from another terminal.
 
     Keys: r full run, c re-check now, t the file tree (the report's verdicts
     beside the files their evidence names; a file no claim named reads
@@ -1022,6 +1122,7 @@ def watch(
     # Once, before the screen is taken: under the TUI stderr is invisible, so
     # the problem also becomes a note on screen.
     _, env_problem = apply_env_file(root)
+    consent, run_tests = consent_for(root, run_tests)
     # Lazy on purpose: `samt .` never loads Textual or watchdog.
     from samt.watch import WatchApp
 
@@ -1031,6 +1132,7 @@ def watch(
         timeout=timeout,
         run_at_launch=run,
         notes=(env_problem,) if env_problem else (),
+        consent=consent,
     )
     try:
         window.run()
