@@ -88,3 +88,13 @@
   neither the verifier, the report nor the history module.
 - `src/samt/doctor.py` exists and contains `class Check`, and `src/samt/proposer.py`
   contains `def probe_request`.
+
+## Phase 12 — samt setup: consent recorded once, outside the repo; every automatic action reads it
+- `uv run pytest tests/test_trust.py tests/test_setup.py tests/test_ledger.py tests/test_hooks.py tests/test_watch.py tests/test_cli.py`
+  passes: an unknown folder is Manual, no file in the project changes a mode, Automatic
+  cannot be saved without a limit, reaching the limit stops automatic paid work while a
+  typed run still goes, pause wins over every automatic action, non-interactive setup never
+  prompts, every model call and every command lands in the ledger with its cost, and
+  importing trust or ledger pulls in no LLM SDK.
+- `src/samt/trust.py` exists and contains `class Consent`, and `src/samt/ledger.py`
+  contains `def allowed`.

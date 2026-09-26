@@ -1,6 +1,21 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 12 -- the consent boundary (2026-09-25 to 2026-09-26): the agent-layer
+contract written into CLAUDE.md first, then `samt setup`, `samt pause` and
+`samt resume` over a trust file outside the repo (`src/samt/trust.py`,
+`src/samt/setup.py`), a ledger of every model call and command with the
+provider's own price (`src/samt/ledger.py`), and the mode wired into `samt .`,
+`samt watch`, `samt mcp` and the pre-commit; `samt sync --report` and
+`samt hooks --verify` retired, the Node scaffolding deleted; `samt init
+--write` ends by offering setup, so a new user types two commands. Live-smoked
+by the developer: the wizard, `--show`, pause and resume from another terminal,
+Balanced and Automatic in `samt watch`, `samt history --spend`. Two live bugs
+found and fixed on the way: hooks that called a bare `samt` (now the installing
+interpreter's absolute path, BROKEN reported when it is gone) and tests that
+reached the real trust file (now a session guard fails the run). Complete by
+the product's own standard once `samt . --run-tests` reads Phase 12 met.
+
 Phase 11 follow-on -- the doctor's output reshaped (2026-09-07), presentation
 only: three headed groups (connection, project, outline), the status first in
 a fixed column on every check line, advice and the pre-call notice as
@@ -1291,10 +1306,23 @@ cannot be contradicted by a failing command.
   wizard, declining saves nothing, end of input is a no, the offer only
   after a write and never off a terminal, nothing asked off a terminal; the
   two "next" pins updated.
+- Step 0.5 F -- the docs (2026-09-26). `README.md` -- the quick start is
+  two commands (`samt init --write`, `samt watch`) with the rest optional,
+  the `.env` note and the first-run paragraph name the setup answer beside
+  `--run-tests`. `CLAUDE.md` -- the init boundary's sixth rule, the offer.
+  `FINAL_RESULT.md` -- Phase 12 (the consent boundary) with its pytest
+  criterion and its file-and-symbol criterion. `tests/test_loader.py` --
+  this repo's goal has twelve phases. This file -- the Current phase
+  paragraph for Phase 12, the structure note on the two `conftest.py` files
+  and `python -m samt`, the next step.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
-`samt = samt.cli:main`. Tests at `tests/`; the only `conftest.py` is
+`samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
+same entry point, which the installed hooks use. Tests at `tests/`; two
+`conftest.py`: `tests/conftest.py` (every test's `trust.config_dir` redirected
+to a temporary directory, a session guard that fails the run if the real
+config directory changed, `isolated_env` for child interpreters) and
 `tests/golden/conftest.py`, one line of `collect_ignore` for the two sample
 projects that carry a real `tests/` directory. The project is installed
 editable into `.venv`, so `import samt` resolves, and pytest puts `tests/` on
@@ -1365,6 +1393,13 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
+Try the two-command story on a fresh project in a real terminal: `samt init
+--write` (answer the four questions), then `samt watch`. Then a working day of
+Automatic on this repo with a small limit: does the fifteen-minute interval
+feel right, does the "automatic run held" reason read right, does `samt
+history --spend` agree with the header. Then the roadmap's next step, the
+first agent that observes.
+
 Open `uv run samt watch .` in a real terminal beside an agent session and
 watch a task land: does the second look read right, is the banner loud
 enough, does 40 columns hold. Now with the chat: `/`, "where are we?",

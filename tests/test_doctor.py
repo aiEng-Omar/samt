@@ -423,7 +423,7 @@ def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
     goal = one(doctor.inputs(REPO), "goal")
-    assert goal.detail == "FINAL_RESULT.md: 11 phases, 22 criteria; 11 need --run-tests, 0 TODO"
+    assert goal.detail == "FINAL_RESULT.md: 12 phases, 24 criteria; 12 need --run-tests, 0 TODO"
 
 
 def test_a_mixed_goal_is_ok_with_no_hint():

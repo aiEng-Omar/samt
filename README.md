@@ -16,11 +16,20 @@ are and where you are heading.
 ## Install and run
 
 ```sh
-uvx samt init         # no goal file yet? see what Samt would scaffold
-uvx samt init --write # create the two files below (existing ones are never touched)
-uvx samt              # in the project you want a report on
-uvx samt ../other     # or point it somewhere
+uvx samt init --write # the two files below, then four questions: mode, tests, hooks, spend limit
+uvx samt watch        # the report on a full screen, kept current as you work
+```
+
+That is the whole first minute. `samt init --write` creates the goal and state
+files (existing ones are never touched) and, at a terminal, offers to run
+`samt setup` right there -- Enter keeps each default. Then `samt watch` opens the
+report beside your editor. Everything else is optional:
+
+```sh
+uvx samt init         # see what Samt would scaffold, writing nothing
+uvx samt              # one report in the terminal; ../other to point it somewhere
 uvx samt --json       # the same report as data
+uvx samt setup --show # the answers as they stand
 ```
 
 Samt reads two files from the project root. `samt init --write` creates whichever
@@ -54,7 +63,9 @@ Not run (pass --run-tests): 1.1, 2.1
 
 with one line on stderr inviting you to pass `--run-tests` — never an error. A
 criterion that names a command result reads `[not run: pass --run-tests]` until
-the command actually ran; no amount of file evidence marks it met.
+the command actually ran; no amount of file evidence marks it met. Answering
+"yes" to the tests question in `samt setup` is a standing `--run-tests` for that
+project, so you type it once.
 
 ## Configuration
 
@@ -75,7 +86,8 @@ cp .env.example .env    # then paste your key into .env
   so a project's own `.env` can be left exactly as it is.
 - A missing `.env` is the normal case, not an error.
 - `.env` is gitignored — never commit it. `.env.example` is the committed template.
-- No `.env` can make Samt run commands: that needs `--run-tests` on the command line.
+- No `.env` can make Samt run commands: that needs `--run-tests` typed, or the
+  answer you gave `samt setup` -- both yours, neither the repo's.
 
 ## Verdicts
 
