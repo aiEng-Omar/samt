@@ -260,7 +260,58 @@ def _check_command(
         )
     if run.last_line:
         detail += f" -- {run.last_line}"
+    named = failed_tests(run.output, evidence.argv)
+    if named:
+        detail += f"; failed: {named}"
     return EvidenceCheck(evidence=evidence, ok=False, detail=detail)
+
+
+# The output line each runner prints per failed test, keyed by the runner's
+# head as `_TESTS_FAILED` is. Names only -- never the message, whose paths and
+# timings would make a report differ between two runs of the same failure. A
+# runner with no row names nothing: a closed list, like the runner allowlist.
+# Found necessary live: a false CONTRADICTED on this repo read `1 failed, 281
+# passed` and nothing else, and the failing test could not be found afterwards.
+_PYTEST_FAILED = re.compile(r"^FAILED ([^\s(]\S*)")
+"""pytest's `FAILED path::name - message`. The name never opens with `(`: that
+excludes unittest's own tally line, `FAILED (failures=1)`, which is a count."""
+_UNITTEST_FAILED = re.compile(r"^(?:FAIL|ERROR): (\S+)")
+
+FAILED_LINES: dict[str, tuple[re.Pattern[str], ...]] = {
+    "pytest": (_PYTEST_FAILED,),
+    "python": (_PYTEST_FAILED, _UNITTEST_FAILED),
+    "python3": (_PYTEST_FAILED, _UNITTEST_FAILED),
+    "go": (re.compile(r"^--- FAIL: (\S+)"),),
+    "cargo": (re.compile(r"^test (\S+) \.\.\. FAILED$"),),
+}
+"""pytest's short summary (`-rfE`, on by default), unittest's `FAIL:`/`ERROR:`
+headings (`python -m unittest`; `python -m pytest` prints pytest's), go's
+`--- FAIL:` and cargo's `test x ... FAILED`."""
+
+FAILED_NAMED = 3
+"""How many failing tests a detail names before `(+N more)`: enough to diagnose
+from the report, few enough for one line."""
+
+
+def failed_tests(output: str, argv: tuple[str, ...]) -> str:
+    """The failing tests a runner's output names, in order, each once, capped
+    at `FAILED_NAMED` with a count of the rest; empty when the runner has no
+    row or its output names none."""
+    runner = runner_of(argv)
+    patterns = FAILED_LINES.get(runner[0] if runner else "", ())
+    names: list[str] = []
+    for line in output.splitlines():
+        stripped = line.strip()
+        for pattern in patterns:
+            found = pattern.match(stripped)
+            if found and found.group(1) not in names:
+                names.append(found.group(1))
+                break
+    if not names:
+        return ""
+    shown = ", ".join(names[:FAILED_NAMED])
+    more = len(names) - FAILED_NAMED
+    return shown + (f" (+{more} more)" if more > 0 else "")
 
 
 # The exit code each runner documents for "tests ran and some failed". Anything

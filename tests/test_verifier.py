@@ -19,7 +19,7 @@ import pytest
 from pydantic import ValidationError
 
 from samt.models import Claim, ClaimResult, ProjectState, TestPassesEvidence, Verdict
-from samt.verifier import CommandRunner, verify, verify_claim
+from samt.verifier import FAILED_NAMED, CommandRunner, failed_tests, verify, verify_claim
 
 
 def make_state(done: list[str]) -> ProjectState:
@@ -427,8 +427,47 @@ def test_a_failing_command_is_unverified_with_the_runners_last_line(tmp_path: Pa
     (check,) = result.checks
     assert not check.ok and not check.inconclusive
     assert check.detail == (
-        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)"
+        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); "
+        "failed: test_planted"
     )
+
+
+# --- the failing tests are named ---------------------------------------------------------
+
+
+def test_failed_tests_reads_each_runners_own_line_names_only_once_and_capped():
+    pytest_out = (
+        "tests/test_a.py F.\n=== short test summary info ===\n"
+        "FAILED tests/test_a.py::test_one - AssertionError: 1 != 2\n"
+        "FAILED tests/test_a.py::test_one - AssertionError: seen twice\n"
+        "FAILED tests/test_b.py::test_two[x] - KeyError\n"
+        "FAILED tests/test_b.py::test_three\n"
+        "FAILED tests/test_b.py::test_four\n"
+        "=== 5 failed in 0.1s ===\n"
+    )
+    assert failed_tests(pytest_out, ("pytest", "tests")) == (
+        "tests/test_a.py::test_one, tests/test_b.py::test_two[x], tests/test_b.py::test_three (+1 more)"
+    )
+    assert failed_tests(pytest_out, ("uv", "run", "python", "-m", "pytest")) == failed_tests(
+        pytest_out, ("pytest",)
+    )
+    unittest_out = (
+        "FAIL: test_planted (tests.test_core.Core.test_planted)\nERROR: test_boom (x.Y.test_boom)\n"
+        "Ran 3 tests in 0.001s\n\nFAILED (failures=1, errors=1)\n"  # the tally is not a test
+    )
+    assert failed_tests(unittest_out, ("python3", "-m", "unittest")) == "test_planted, test_boom"
+    assert failed_tests("--- FAIL: TestSum (0.00s)\n    sum_test.go:9: got 3\n", ("go", "test", "./...")) == "TestSum"
+    assert failed_tests("test adds ... FAILED\ntest subs ... ok\n", ("cargo", "test")) == "adds"
+    assert FAILED_NAMED == 3
+
+
+def test_failed_tests_names_nothing_for_a_runner_without_a_row_or_output_without_a_line():
+    assert failed_tests("FAILED tests/test_a.py::test_one\n", ("npm", "test")) == ""
+    assert failed_tests("1 failed, 2 passed\n", ("pytest",)) == ""
+    assert failed_tests("", ("pytest",)) == ""
+    # A message is never part of the name: paths and timings would make the
+    # same failure read differently twice.
+    assert " - " not in failed_tests("FAILED a::b - AssertionError: /tmp/x\n", ("pytest",))
 
 
 def test_a_failing_command_contradicts_a_done_line_naming_the_test_file(tmp_path: Path):

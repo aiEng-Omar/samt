@@ -8,7 +8,7 @@ Verified 1   Unverified 0   CONTRADICTED 1
   [2.1] PROJECT_STATE.md says done:
         > tests/test_core.py -- 3 tests pass
         disk says:
-        - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)
+        - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected
         claim: tests/test_core.py exists and can be run with unittest to pass tests
 
 Phase 1 -- Core  [complete]
@@ -18,4 +18,4 @@ Phase 1 -- Core  [complete]
 Phase 2 -- Tests  [current]
   2.1 [NOT met] `python -m unittest tests/test_core.py` passes
         CONTRADICTED  tests/test_core.py exists and can be run with unittest to pass tests
-                      - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)
+                      - `python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected

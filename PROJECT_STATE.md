@@ -1315,6 +1315,26 @@ cannot be contradicted by a failing command.
   this repo's goal has twelve phases. This file -- the Current phase
   paragraph for Phase 12, the structure note on the two `conftest.py` files
   and `python -m samt`, the next step.
+- Fix: a failed `test_passes` check names the failing tests (2026-09-26).
+  Found live: `samt . --run-tests` on this repo read 12.1 CONTRADICTED with
+  "1 failed, 281 passed" and nothing else; the same command passed directly a
+  minute later, and the failing test's name was unrecoverable (the report
+  kept only the runner's last line; pytest's cache was rewritten by the
+  passing run). The runner path itself was reproduced exactly -- scrubbed
+  environment, cwd, closed stdin, piped output -- four times alone, once
+  under load and once as all twelve goal commands in order, and passed every
+  time; the session guard was ruled out (a guard trip is an error, not a
+  failure). Root cause not identified. `src/samt/verifier.py` --
+  `FAILED_LINES` (pytest's `FAILED path::name`, unittest's `FAIL:`/`ERROR:`
+  -- never its `FAILED (failures=1)` tally -- go's `--- FAIL:`, cargo's
+  `test x ... FAILED`; a closed table keyed like `_TESTS_FAILED`),
+  `FAILED_NAMED`, `failed_tests(output, argv)` (names only, each once,
+  capped with `(+N more)`), appended to the detail as `; failed: ...` when
+  the runner said tests failed. `tests/test_verifier.py` -- each runner's
+  line, the wrapper, the cap, the tally excluded, no names for a runner
+  without a row or output without a line, never the message; the failing
+  unittest detail pin. `tests/golden/expected/planted_tests.{txt,json}` --
+  the four details gain `; failed: test_overdraft_is_rejected`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1429,15 +1449,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 127 files in 32 directories; 965 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 69 .py, 23 .md, 18 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 128 files in 32 directories; 968 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 70 .py, 23 .md, 18 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 24 files; 1 subdirectory: samt (445 top-level symbols)
-- `src/samt/` — 24 files (445 top-level symbols)
-- `tests/` — 91 files, 965 test functions; 2 subdirectories: fixtures, golden; 23 files here (1147 top-level symbols)
+- `src/` — 24 files; 1 subdirectory: samt (446 top-level symbols)
+- `src/samt/` — 24 files (446 top-level symbols)
+- `tests/` — 92 files, 968 test functions; 2 subdirectories: fixtures, golden; 24 files here (1151 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (37 top-level symbols)
 <!-- samt:derived end -->
