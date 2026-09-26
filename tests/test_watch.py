@@ -2159,3 +2159,22 @@ def test_hints_say_what_the_keys_do_on_each_screen():
     assert hints(s).startswith("↑↓ move  enter fold/unfold")
     s.screen = "state"
     assert "enter unfold/fold" in hints(s)
+
+
+@pytest.mark.anyio
+async def test_a_chat_turn_lands_in_the_ledger_as_one_line_and_writes_no_history(planted: Path):
+    from samt import ledger
+
+    fake_ask, asked = make_ask()
+    app, calls, _ = make_app(planted, ask=fake_ask)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("slash")
+        await pilot.press("h", "enter")
+        await settle(app, pilot)
+        assert len(asked) == 1
+    entries, _ = ledger.read(planted)
+    assert [entry.kind for entry in entries] == ["chat"]
+    (entry,) = entries
+    assert entry.source == "watch" and entry.model == app.model and entry.cost is None
+    assert calls == [] and not (planted / ".samt").exists()

@@ -224,7 +224,7 @@ def test_the_probe_body_carries_every_wire_flag_a_real_run_sends():
     assert tool["function"]["strict"] is True
     assert tool["function"]["name"] == PROBE_TOOL
     assert body["tool_choice"] == {"type": "function", "function": {"name": PROBE_TOOL}}
-    assert body["extra_body"] == {"provider": {"require_parameters": True}}
+    assert body["extra_body"] == {"provider": {"require_parameters": True}, "usage": {"include": True}}
     assert body["messages"][0] == {"role": "system", "content": PROBE_SYSTEM}
 
 
@@ -802,3 +802,21 @@ def test_doctor_reaches_the_provider_only_through_the_proposer():
     assert "import openai" not in source
     assert "chat.completions" not in source
     assert "make_client" not in source
+
+
+# --- the ledger --------------------------------------------------------------------------
+
+
+def test_the_probe_lands_in_the_ledger_outside_the_project_and_offline_writes_no_line(monkeypatch, project):
+    from samt import ledger
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-a-key-so-the-probe-runs")
+    use_client(monkeypatch, FakeClient(probe_answer(cost=0.0001)))
+    runner.invoke(doctor_app, [str(project)])  # its exit code is about the checks, not the ledger
+    entries, _ = ledger.read(project)
+    assert [entry.kind for entry in entries] == ["probe"]
+    (entry,) = entries
+    assert entry.source == "doctor" and entry.cost == 0.0001 and entry.tokens == {"in": 58, "out": 5}
+    assert not (project / ".samt").exists()
+    runner.invoke(doctor_app, [str(project), "--offline"])
+    assert len(ledger.read(project)[0]) == 1

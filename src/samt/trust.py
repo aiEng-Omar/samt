@@ -48,9 +48,9 @@ Mode = Literal["manual", "balanced", "automatic"]
 MODES: tuple[Mode, ...] = ("manual", "balanced", "automatic")
 
 MODE_MEANING: dict[Mode, str] = {
-    "manual": "only the always-on protections; every check is typed",
-    "balanced": "free checks run on their own (watch on save, hooks); anything that runs code or costs money is typed",
-    "automatic": "everything runs on its own, within a daily spend limit",
+    "manual": "you run every check yourself; only the built-in protections are on",
+    "balanced": "free checks run on their own (on save, on commit); running your tests or spending money waits for you",
+    "automatic": "everything runs on its own, within a daily spend limit you set",
 }
 
 NO_LIMIT = "Automatic mode needs a daily spend limit in USD; none was given"

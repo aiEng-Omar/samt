@@ -1518,3 +1518,19 @@ def test_nothing_to_check_says_why_in_the_users_terms(project):
 
     write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- TODO: name the first milestone\n")
     assert nothing_to_check(load(root), run_tests=False) == NOTHING_TO_PROPOSE
+
+
+@needs_fixture
+def test_the_price_the_provider_reported_travels_with_the_proposal_and_is_none_when_it_sent_none(project):
+    _, inputs, text = project
+    unpriced = propose(text, inputs, client=FakeClient(tool_call(proposal(claim()))))
+    assert unpriced.cost is None  # `completion_with` sends counts and no price
+    priced = propose(text, inputs, client=FakeClient(recorded()))
+    assert priced.cost == recorded().usage.model_extra["cost"] > 0
+
+
+def test_the_wire_asks_the_provider_for_the_price(project):
+    _, inputs, text = project
+    body = chat_completion_body(build_request(text, inputs, "a/b"))
+    assert body["extra_body"]["usage"] == {"include": True}
+    assert body["extra_body"]["provider"] == {"require_parameters": True}

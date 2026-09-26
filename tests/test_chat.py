@@ -249,7 +249,7 @@ def test_chat_body_offers_tools_then_forbids_them_on_the_last_call():
     open_body = chat_body(MODEL, "s", [], final=False)
     assert open_body["tool_choice"] == "auto" and len(open_body["tools"]) == 5
     assert open_body["max_tokens"] == MAX_TOKENS
-    assert open_body["extra_body"] == {"provider": {"require_parameters": True}}
+    assert open_body["extra_body"] == {"provider": {"require_parameters": True}, "usage": {"include": True}}
     assert chat_body(MODEL, "s", [], final=True)["tool_choice"] == "none"
 
 
@@ -259,7 +259,9 @@ def test_chat_body_offers_tools_then_forbids_them_on_the_last_call():
 def test_a_turn_is_prose_after_tools(planted: Path):
     client = ScriptedClient(tool_call({}, name="goal"), prose("Phase 1 is current."))
     turn = ask("what phase?", (), view(planted, judged(planted)), client=client)
-    assert turn == Turn("what phase?", "Phase 1 is current.", None, 2, ("goal",))
+    # Two calls, each counted 1/1 by the fake; no price came back, so the cost
+    # is unknown rather than a sum that pretends to be whole.
+    assert turn == Turn("what phase?", "Phase 1 is current.", None, 2, ("goal",), tokens={"in": 2, "out": 2}, cost=None)
     second = client.calls[1]
     roles = [message["role"] for message in second["messages"]]
     assert roles == ["system", "user", "assistant", "tool"]

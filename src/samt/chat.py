@@ -43,6 +43,8 @@ from typing import Any
 from samt.cli import Run, warning_lines
 from samt.models import Claim, Inputs, Snapshot
 from samt.proposer import (
+    cost_of,
+    usage_of,
     ProposerError,
     admit_claim,
     complete,
@@ -129,6 +131,12 @@ class Turn:
     error: str | None
     calls: int
     tools_used: tuple[str, ...]
+    tokens: dict[str, int] | None = None
+    """The provider's counts summed over the turn's calls; None when it sent none."""
+
+    cost: float | None = None
+    """The provider's prices summed over the turn's calls; None when any call
+    came back unpriced, so a partial sum never reads as the whole."""
 
 
 # --- the five tools, window semantics -------------------------------------------
@@ -420,7 +428,7 @@ def chat_body(
         "messages": [{"role": "system", "content": system}, *messages],
         "tools": tool_definitions(),
         "tool_choice": "none" if final else "auto",
-        "extra_body": {"provider": {"require_parameters": True}},
+        "extra_body": {"provider": {"require_parameters": True}, "usage": {"include": True}},
     }
 
 
@@ -487,15 +495,34 @@ def ask(
 
     calls = 0
     used: list[str] = []
+    counted: list[dict[str, int] | None] = []
+    priced: list[float | None] = []
 
     def turn(answer: str | None, error: str | None) -> Turn:
-        return Turn(question=question, answer=answer, error=error, calls=calls, tools_used=tuple(used))
+        tokens = None
+        if counted and all(each is not None for each in counted):
+            tokens = {
+                "in": sum(each["in"] for each in counted if each),
+                "out": sum(each["out"] for each in counted if each),
+            }
+        cost = sum(priced) if priced and all(each is not None for each in priced) else None  # type: ignore[arg-type]
+        return Turn(
+            question=question,
+            answer=answer,
+            error=error,
+            calls=calls,
+            tools_used=tuple(used),
+            tokens=tokens,
+            cost=cost,
+        )
 
     try:
         for n in range(1, MAX_CALLS + 1):
             progress(n)
             completion = complete(chat_body(model, system, messages, final=n == MAX_CALLS), client)
             calls += 1
+            counted.append(usage_of(completion))
+            priced.append(cost_of(completion))
             choice = completion.choices[0]
             error = embedded_error(choice)
             if error:

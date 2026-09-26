@@ -132,6 +132,10 @@ class Entry(BaseModel):
     completion}`. None when no model was asked or none was reported. The cost
     of a run as a fact on its entry, so "predictable" can be checked."""
 
+    cost: float | None = None
+    """What the provider said the call cost, in USD. None when no model was
+    asked, none was reported, or the entry predates the field."""
+
     samt_version: str = UNKNOWN
     report: Report
     """Exactly what `--json` prints."""
@@ -170,6 +174,7 @@ def write(
     run_tests: bool,
     model: str | None,
     tokens: dict[str, int] | None = None,
+    cost: float | None = None,
     now: datetime | None = None,
     keep: int = KEEP,
 ) -> Written:
@@ -193,6 +198,7 @@ def write(
         run_tests=run_tests,
         model=model,
         tokens=tokens,
+        cost=cost,
         samt_version=version(),
         report=report,
     )
@@ -469,6 +475,7 @@ def trend(entries: list[Entry], *, keep: int = KEEP) -> list[str]:
             str(entry.report.unverified),
             str(entry.report.contradicted),
             _tokens(entry),
+            _cost(entry),
             entry.model or "-",
             "--run-tests" if entry.run_tests else "",
         )
@@ -476,7 +483,7 @@ def trend(entries: list[Entry], *, keep: int = KEEP) -> list[str]:
     ]
     lines.extend(
         _table(
-            ("date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "model", ""),
+            ("date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "cost", "model", ""),
             rows,
         )
     )
@@ -622,6 +629,8 @@ def _run_summary(entry: Entry) -> dict:
         "commit": entry.commit,
         "run_tests": entry.run_tests,
         "model": entry.model,
+        "tokens": entry.tokens,
+        "cost": entry.cost,
         "samt_version": entry.samt_version,
         "current_phase": report.current_phase,
         "next_criterion": list(report.next_criterion) if report.next_criterion else None,
@@ -668,6 +677,14 @@ def _tokens(entry: Entry) -> str:
     if not entry.tokens:
         return "-"
     return f"{entry.tokens.get('in', 0)}/{entry.tokens.get('out', 0)}"
+
+
+def _cost(entry: Entry) -> str:
+    """`$0.0009` as the provider priced it, or `-`."""
+    if entry.cost is None:
+        return "-"
+    text = f"{entry.cost:.6f}".rstrip("0")
+    return "$" + (text + "00" if text.endswith(".") else text)
 
 
 def _looked(entry: Entry) -> str:

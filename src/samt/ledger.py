@@ -1,0 +1,308 @@
+"""The ledger: every model call and every command Samt ran, with its cost, outside the repo.
+
+Protection 6 of the consent boundary (CLAUDE.md): whatever spends money or
+runs code leaves one line here — a proposal, a chat turn, the doctor's probe,
+a test command — with what the provider counted and what it said the call
+cost. `samt history --spend` reads it back, and the daily limit of Automatic
+mode is counted in it. Three rules:
+
+**Beside the trust file, never in `.samt/`.** If the ledger lived inside the
+project, anything working there — a coding agent included — could reset the
+day's spend by deleting a directory, and protection 4 would be defeatable from
+inside the repo. One file per project under `<config>/samt/spend/`, named by a
+hash of the project's key, appended line by line.
+
+**The provider's price, never a table.** `cost` is what OpenRouter attached to
+the call (`usage.include`); a call that came back unpriced is recorded with
+`cost: null` and counted as *unknown*. `allowed` refuses automatic paid work
+for the rest of the local day when any call is unknown: a total that might be
+short is not a total. Typed work is never gated here.
+
+**No verdict.** A line names a model, a command, counts and money; nothing a
+verdict could ride in on. The pipeline never reads it, and nothing here reads
+the pipeline: this module imports `trust` for the directory and nothing else
+of Samt.
+"""
+
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from samt import trust
+from samt.trust import NO_LIMIT, Consent
+
+DIRECTORY = "spend"
+SUFFIX = ".jsonl"
+KEEP_DAYS = 90
+"""Lines older than this are dropped on the next append."""
+
+Kind = Literal["propose", "chat", "probe", "command"]
+Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
+
+_AT = "%Y-%m-%dT%H:%M:%SZ"
+_AT_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
+
+
+class Call(BaseModel):
+    """One line of the ledger: a model call or a command, and what it cost."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    at: str = Field(pattern=_AT_PATTERN)
+    """UTC, to the second. Days are counted in the user's local calendar."""
+
+    project: str
+    """`trust.key` of the project, so a line says which folder it was about."""
+
+    kind: Kind
+    source: Source
+    model: str | None = None
+    tokens: dict[str, int] | None = None
+    cost: float | None = None
+    """USD, as the provider reported it; None when it did not."""
+
+    argv: tuple[str, ...] | None = None
+    exit_code: int | None = None
+    seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class Day:
+    """One local calendar day's totals."""
+
+    day: str
+    calls: int
+    commands: int
+    tokens_in: int
+    tokens_out: int
+    spent: float
+    """The sum of the prices the provider sent."""
+
+    unknown: int
+    """Model calls that came back unpriced; while one exists the day's total is a floor."""
+
+
+# --- where ----------------------------------------------------------------------
+
+
+def directory() -> Path:
+    return trust.config_dir() / DIRECTORY
+
+
+def file(root: Path) -> Path:
+    digest = hashlib.sha256(trust.key(root).encode("utf-8")).hexdigest()[:16]
+    return directory() / f"{digest}{SUFFIX}"
+
+
+# --- writing ----------------------------------------------------------------------
+
+
+def call(
+    root: Path,
+    kind: Kind,
+    *,
+    source: Source,
+    model: str | None = None,
+    tokens: dict[str, int] | None = None,
+    cost: float | None = None,
+    argv: tuple[str, ...] | None = None,
+    exit_code: int | None = None,
+    seconds: float | None = None,
+    now: datetime | None = None,
+) -> Call:
+    """A line, stamped now (UTC) and keyed to `root`."""
+    at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return Call(
+        at=at.strftime(_AT),
+        project=trust.key(root),
+        kind=kind,
+        source=source,
+        model=model,
+        tokens=tokens,
+        cost=cost,
+        argv=argv,
+        exit_code=exit_code,
+        seconds=None if seconds is None else round(seconds, 3),
+    )
+
+
+def append(root: Path, entry: Call, *, keep_days: int = KEEP_DAYS, now: datetime | None = None) -> str | None:
+    """Add one line. Never raises: a ledger that could not be written is a note
+    for the user, and every verdict and exit code stays exactly as it was."""
+    where = file(root)
+    try:
+        where.parent.mkdir(parents=True, exist_ok=True)
+        with where.open("ab") as handle:
+            handle.write(entry.model_dump_json().encode("utf-8") + b"\n")
+    except OSError as exc:
+        return f"ledger not written: {exc}"
+    return _prune(where, keep_days, now or datetime.now(timezone.utc))
+
+
+def _prune(where: Path, keep_days: int, now: datetime) -> str | None:
+    """Drop lines older than `keep_days`, only when the first line is: the file
+    is small and append-only, so this is rarely more than one read."""
+    try:
+        with where.open("rb") as handle:
+            first = handle.readline()
+        if not first or _age_days(json.loads(first).get("at", ""), now) <= keep_days:
+            return None
+        kept = [
+            line
+            for line in where.read_bytes().splitlines()
+            if line.strip() and _age_days(_at_of(line), now) <= keep_days
+        ]
+        temp = where.with_name(f"{where.name}.{os.getpid()}.tmp")
+        temp.write_bytes(b"".join(line + b"\n" for line in kept))
+        os.replace(temp, where)
+    except (OSError, ValueError):
+        return None  # pruning is a courtesy; the line is already written
+    return None
+
+
+def _at_of(line: bytes) -> str:
+    try:
+        return str(json.loads(line).get("at", ""))
+    except ValueError:
+        return ""
+
+
+def _age_days(at: str, now: datetime) -> float:
+    try:
+        then = datetime.strptime(at, _AT).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return 0.0  # an unreadable stamp is kept, not guessed old
+    return (now - then).total_seconds() / 86400
+
+
+# --- reading ----------------------------------------------------------------------
+
+
+def read(root: Path) -> tuple[list[Call], int]:
+    """Every readable line, oldest first, and how many lines were not."""
+    try:
+        raw = file(root).read_bytes()
+    except OSError:
+        return [], 0
+    entries: list[Call] = []
+    skipped = 0
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        try:
+            entries.append(Call.model_validate_json(line))
+        except ValidationError:
+            skipped += 1
+    return entries, skipped
+
+
+def local_day(at: str) -> str:
+    """The user's calendar day a UTC stamp falls on, as `YYYY-MM-DD`."""
+    return datetime.strptime(at, _AT).replace(tzinfo=timezone.utc).astimezone().date().isoformat()
+
+
+def by_day(entries: list[Call]) -> list[Day]:
+    """Totals per local day, oldest first."""
+    buckets: dict[str, list[Call]] = {}
+    for entry in entries:
+        buckets.setdefault(local_day(entry.at), []).append(entry)
+    return [_total(day, lines) for day, lines in sorted(buckets.items())]
+
+
+def _total(day: str, lines: list[Call]) -> Day:
+    model_calls = [line for line in lines if line.kind != "command"]
+    return Day(
+        day=day,
+        calls=len(model_calls),
+        commands=sum(1 for line in lines if line.kind == "command"),
+        tokens_in=sum((line.tokens or {}).get("in", 0) for line in model_calls),
+        tokens_out=sum((line.tokens or {}).get("out", 0) for line in model_calls),
+        spent=sum(line.cost for line in model_calls if line.cost is not None),
+        unknown=sum(1 for line in model_calls if line.cost is None),
+    )
+
+
+def today(root: Path, now: datetime | None = None) -> Day:
+    """The current local day's totals for `root`; all zeros when nothing was spent."""
+    stamp = (now or datetime.now(timezone.utc)).astimezone().date().isoformat()
+    entries, _ = read(root)
+    lines = [entry for entry in entries if local_day(entry.at) == stamp]
+    return _total(stamp, lines)
+
+
+# --- the gate ---------------------------------------------------------------------
+
+
+def allowed(consent: Consent, day: Day) -> tuple[bool, str | None]:
+    """May *automatic* paid work happen now? (yes/no, and why not.)
+
+    Typed work is never asked here. No for anything but Automatic mode, for a
+    pause, for a limit reached, and for a day with an unpriced call — a total
+    that might be short cannot be held against a limit, so the day is over.
+    """
+    if consent.paused:
+        return False, "paused -- `samt resume` to continue"
+    if consent.mode != "automatic":
+        return False, f"{consent.mode} mode: nothing paid runs on its own"
+    limit = consent.daily_limit_usd
+    if limit is None:
+        return False, NO_LIMIT
+    if day.unknown:
+        calls = "call" if day.unknown == 1 else "calls"
+        return False, (
+            f"the provider sent no price for {day.unknown} model {calls} today; "
+            "automatic paid work resumes tomorrow"
+        )
+    if day.spent >= limit:
+        return False, (
+            f"today's ${dollars(day.spent)} reached the ${limit:.2f} daily limit; "
+            "automatic paid work resumes tomorrow"
+        )
+    return True, None
+
+
+# --- words ------------------------------------------------------------------------
+
+
+def dollars(value: float) -> str:
+    """Enough decimals that a small call never reads as free: `0.0009`, `0.000044`, `1.5`."""
+    text = f"{value:.6f}".rstrip("0")
+    return text + "00" if text.endswith(".") else text
+
+
+def price_line(model: str, day: Day, consent: Consent, *, calls: int = 1) -> str:
+    """What to say before a model call: the model, how many calls, and what
+    today has already cost -- against the limit when there is one."""
+    plural = "" if calls == 1 else "s"
+    line = f"calling {model}: {calls} model call{plural}; today ${dollars(day.spent)} so far"
+    if consent.daily_limit_usd is not None:
+        line += f" of ${consent.daily_limit_usd:.2f}"
+    if day.unknown:
+        line += f" ({day.unknown} unpriced)"
+    return line
+
+
+def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
+    """`samt history --spend`: one row per local day, oldest first."""
+    if not days:
+        return f"no model calls or commands recorded for {Path(root).resolve()}\n(ledger: {file(root)})\n"
+    header = f"{'day':<10}  {'calls':>5}  {'commands':>8}  {'tokens in/out':>16}  {'cost':>10}  unpriced"
+    rows = [header]
+    for day in days:
+        rows.append(
+            f"{day.day:<10}  {day.calls:>5}  {day.commands:>8}  "
+            f"{f'{day.tokens_in}/{day.tokens_out}':>16}  {'$' + dollars(day.spent):>10}  "
+            f"{day.unknown if day.unknown else ''}"
+        )
+    total = sum(day.spent for day in days)
+    rows.append(f"{'total':<10}  {sum(d.calls for d in days):>5}  {sum(d.commands for d in days):>8}  {'':>16}  {'$' + dollars(total):>10}")
+    if skipped:
+        rows.append(f"({skipped} unreadable line{'s' if skipped != 1 else ''} skipped)")
+    rows.append(f"(ledger: {file(root)}; keeps {KEEP_DAYS} days)")
+    return "\n".join(rows) + "\n"

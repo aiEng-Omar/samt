@@ -202,6 +202,10 @@ class Proposed(BaseModel):
     proposed_for: list[tuple[int, int]] = []
     notes: list[str] = []
     usage: dict[str, int] | None = None
+    cost: float | None = None
+    """What the provider said the call cost, in USD; None when it sent no
+    price. Recorded in the ledger and counted against a daily limit, never
+    acted on by anything that judges."""
 
 
 # --- the prompt ---------------------------------------------------------------
@@ -299,12 +303,12 @@ def propose(
         return Proposed(claims=[])
     name = resolve_model(model)
     request = build_request(snapshot_text, inputs, name, run_tests=run_tests)
-    payload, usage = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
+    payload, usage, cost = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
     proposed = parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
     # After the gate, never from the payload: the name is what Samt resolved and
     # sent, and the spend is what the provider counted — neither is something
     # a model could claim about itself.
-    return proposed.model_copy(update={"model": name, "usage": usage})
+    return proposed.model_copy(update={"model": name, "usage": usage, "cost": cost})
 
 
 NOTHING_TO_PROPOSE = (
@@ -527,7 +531,9 @@ def chat_completion_body(request: dict[str, Any]) -> dict[str, Any]:
             for tool in request["tools"]
         ],
         "tool_choice": {"type": "function", "function": {"name": request["tool_choice"]["name"]}},
-        "extra_body": {"provider": {"require_parameters": True}},
+        # `usage.include` asks OpenRouter to put the call's cost (USD) on
+        # `usage`; the ledger records it and the daily limit is counted in it.
+        "extra_body": {"provider": {"require_parameters": True}, "usage": {"include": True}},
     }
 
 
@@ -597,20 +603,34 @@ def complete(body: dict[str, Any], client: openai.OpenAI | None = None) -> ChatC
 
 def _send(
     request: dict[str, Any], client: openai.OpenAI | None, *, criteria: int
-) -> tuple[Any, dict[str, int] | None]:
+) -> tuple[Any, dict[str, int] | None, float | None]:
     """Make the one proposing call; hand back the function arguments as data,
-    and what the provider says the call cost."""
+    what the provider counted, and what it said the call cost."""
     completion = complete(chat_completion_body(request), client)
-    return _tool_input(completion, criteria=criteria), _usage(completion)
+    return _tool_input(completion, criteria=criteria), usage_of(completion), cost_of(completion)
 
 
-def _usage(completion: ChatCompletion) -> dict[str, int] | None:
+def usage_of(completion: ChatCompletion) -> dict[str, int] | None:
     """`{"in": prompt tokens, "out": completion tokens}`, as the provider
     counted them; None when it sent no count. Recorded, never acted on."""
     usage = completion.usage
     if usage is None:
         return None
     return {"in": usage.prompt_tokens, "out": usage.completion_tokens}
+
+
+def cost_of(completion: ChatCompletion) -> float | None:
+    """The USD figure OpenRouter attaches to `usage` when asked
+    (`usage.include`); None when there is none, or it is not a number."""
+    if completion.usage is None:
+        return None
+    cost = (completion.usage.model_extra or {}).get("cost")
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return None
+    return float(cost)
+
+
+_usage = usage_of  # the older private name, kept for the tests that use it
 
 
 # --- the probe (`samt doctor`) ------------------------------------------------
@@ -708,14 +728,12 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
         )
     extra = completion.model_extra or {}
     provider = extra.get("provider")
-    usage_extra = (completion.usage.model_extra or {}) if completion.usage is not None else {}
-    cost = usage_extra.get("cost")
     return Probe(
         model=model,
         answered_by=completion.model or None,
         provider=provider if isinstance(provider, str) else None,
-        usage=_usage(completion),
-        cost=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None,
+        usage=usage_of(completion),
+        cost=cost_of(completion),
     )
 
 

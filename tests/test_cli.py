@@ -29,7 +29,7 @@ import samt.cli
 import samt.proposer
 import re
 import subprocess
-from samt.cli import _utf8, app, main
+from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
 from samt.loader import load
 from samt.models import Report
 from samt.proposer import KEY_ENV, propose
@@ -589,3 +589,69 @@ def test_recheck_refuses_a_goal_that_changed_even_with_the_same_numbering(replay
     write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
     with pytest.raises(GoalChanged):
         recheck(run, planted, run_tests=False, timeout=5)
+
+
+# --- the price before the call, and the ledger after it ----------------------------------
+
+
+def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_ledger(planted: Path, replayed):
+    from samt import ledger
+    from samt.proposer import resolve_model
+
+    first = runner.invoke(app, [str(planted)])
+    assert first.exit_code == EXIT_CONTRADICTED
+    model = resolve_model()
+    assert f"samt: calling {model}: 1 model call; today $0.00 so far" in first.stderr
+    entries, skipped = ledger.read(planted)
+    assert skipped == 0 and len(entries) == 1
+    (entry,) = entries
+    assert entry.kind == "propose" and entry.source == "cli" and entry.model == model
+    assert entry.tokens == {"in": 1596, "out": 167} and entry.cost == 0.0009056
+    assert not str(ledger.file(planted)).startswith(str(planted))  # outside the project
+
+    second = runner.invoke(app, [str(planted)])
+    assert f"samt: calling {model}: 1 model call; today $0.000906 so far" in second.stderr
+    assert len(ledger.read(planted)[0]) == 2
+
+
+def test_a_run_that_calls_no_model_announces_no_price(tmp_path: Path):
+    from samt import ledger
+
+    root = tmp_path
+    sample_project(root)
+    write(root, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- TODO\n- TODO: write the first criterion\n")
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "calling" not in result.stderr
+    assert ledger.read(root) == ([], 0)
+
+
+def test_every_command_a_run_started_is_a_ledger_line_and_one_that_never_started_is_not(tmp_path: Path):
+    from samt import ledger
+    from samt.cli import spend_commands
+    from samt.verifier import Run as CommandRun
+
+    ran = CommandRun(argv=("pytest", "-q"), exit_code=1, output="1 failed", seconds=2.5)
+    never = CommandRun(argv=("nosuchrunner",), problem="nosuchrunner is not on PATH")
+    assert spend_commands(tmp_path, (ran, never), source="watch") == ()
+    entries, _ = ledger.read(tmp_path)
+    assert len(entries) == 1
+    (entry,) = entries
+    assert entry.kind == "command" and entry.source == "watch"
+    assert entry.argv == ("pytest", "-q") and entry.exit_code == 1 and entry.seconds == 2.5
+    assert entry.model is None and entry.cost is None
+
+
+def test_history_spend_reads_the_ledger_back_by_day(planted: Path, replayed):
+    from samt.cli import history_app
+
+    before = runner.invoke(history_app, [str(planted), "--spend"])
+    assert before.exit_code == EXIT_OK and "no model calls or commands recorded" in before.stdout
+    assert runner.invoke(app, [str(planted)]).exit_code == EXIT_CONTRADICTED
+    after = runner.invoke(history_app, [str(planted), "--spend"])
+    assert after.exit_code == EXIT_OK
+    rows = after.stdout.splitlines()
+    assert rows[0].split()[:3] == ["day", "calls", "commands"]
+    assert "$0.000906" in rows[1] and rows[2].startswith("total")
+    mixed = runner.invoke(history_app, [str(planted), "--spend", "--json"])
+    assert mixed.exit_code == EXIT_NO_REPORT and "stands alone" in mixed.stderr

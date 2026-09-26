@@ -55,7 +55,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from samt.cli import pipeline, warning_lines
+from samt.cli import full_run, spend, spend_commands, warning_lines
 from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
 from samt.models import ClaimResult, Evidence, Inputs, ProjectState, Report, Snapshot, Verdict
@@ -177,9 +177,20 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
     def report() -> ReportResult:
         warnings: list[str] = []
         try:
-            report = pipeline(root, run_tests=run_tests, timeout=timeout, warn=warnings.append)
+            run = full_run(
+                root,
+                run_tests=run_tests,
+                timeout=timeout,
+                warn=warnings.append,
+                announce=lambda model: log.info("calling %s: 1 model call", model),
+            )
         except (LoaderError, SnapshotError, ProposerError) as exc:
             raise ToolError(str(exc)) from None
+        # No history entry (a chat model asked, not a person), but the ledger
+        # is complete: the call and every command it ran are written down.
+        for note in spend(root, run, source="mcp"):
+            log.warning(note)
+        report = run.report
         return ReportResult(
             **report.model_dump(),
             text=render_text(report),
@@ -264,6 +275,9 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
         (claim,) = proposed.claims
         runner = CommandRunner(root, timeout) if run_tests else None
         result = verify_claim(claim, inputs.state, root, runner)
+        if runner is not None:
+            for note in spend_commands(root, runner.ran, source="mcp"):
+                log.warning(note)
         return CheckClaimResult(
             admitted=True,
             pruned=warning_lines(proposed),

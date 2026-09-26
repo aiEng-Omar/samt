@@ -140,6 +140,7 @@ def test_an_entry_holds_the_report_and_the_circumstances_and_nothing_else(tmp_pa
         "run_tests",
         "model",
         "tokens",
+        "cost",
         "samt_version",
         "report",
     }
@@ -352,14 +353,17 @@ def test_the_trend_has_one_row_per_run_and_says_what_the_window_holds():
     assert lines[0] == (
         ".samt/history: 2 runs, 2026-09-01 09:12Z to 2026-09-01 10:12Z (keeps the last 500)"
     )
-    assert lines[2].split() == ["date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "model"]
-    assert lines[3].split() == ["2026-09-01", "09:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "1", "0", "-", "openai/gpt-4.1-mini"]
-    assert lines[4].split() == ["2026-09-01", "10:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "0", "1", "-", "openai/gpt-4.1-mini"]
+    assert lines[2].split() == ["date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "cost", "model"]
+    assert lines[3].split() == ["2026-09-01", "09:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "1", "0", "-", "-", "openai/gpt-4.1-mini"]
+    assert lines[4].split() == ["2026-09-01", "10:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "0", "1", "-", "-", "openai/gpt-4.1-mini"]
 
 
 def test_the_trend_shows_what_each_run_cost_when_the_provider_said():
-    priced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 21837, "out": 612})
-    assert history.trend([priced])[3].split()[9] == "21837/612"
+    priced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 21837, "out": 612}, cost=0.0009056)
+    row = history.trend([priced])[3].split()
+    assert row[9] == "21837/612" and row[10] == "$0.000906"
+    unpriced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 1, "out": 1})
+    assert history.trend([unpriced])[3].split()[10] == "-"  # an entry from before the field, or no price sent
 
 
 def test_the_trend_tells_a_coverage_collapse_from_a_project_collapse():
@@ -492,7 +496,7 @@ def test_the_json_summary_is_per_run_and_carries_no_report_body():
     document = history.summary(entries)
     run = document["runs"][0]
     assert set(run) == {
-        "at", "source", "commit", "run_tests", "model", "samt_version",
+        "at", "source", "commit", "run_tests", "model", "tokens", "cost", "samt_version",
         "current_phase", "next_criterion", "verified", "unverified",
         "contradicted", "contradictions",
     }
@@ -685,8 +689,8 @@ def test_the_word_history_reaches_the_command(monkeypatch, tmp_path):
     assert exit_code.value.code == EXIT_OK
 
 
-def test_the_command_declares_exactly_two_options():
-    assert declared_options(history_app) == {"--criterion": True, "--json": True}
+def test_the_command_declares_exactly_its_three_options():
+    assert declared_options(history_app) == {"--criterion": True, "--json": True, "--spend": True}
 
 
 # --- the boundary: nothing in the pipeline can read any of this ---------------------

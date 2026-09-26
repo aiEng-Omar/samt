@@ -737,3 +737,21 @@ def test_the_server_module_imports_no_more_of_the_pipeline_than_the_cli_does():
         path.name for path in package.glob("*.py") if "from mcp" in path.read_text(encoding="utf-8")
     ]
     assert importers == ["server.py"]
+
+
+# --- the ledger --------------------------------------------------------------------------
+
+
+def test_the_report_tool_writes_no_history_but_its_call_lands_in_the_ledger(monkeypatch, tmp_path):
+    from samt import ledger
+
+    root = tmp_path / "planted"
+    shutil.copytree(GOLDEN / "planted", root)
+    recording(monkeypatch, "planted")
+    data(call(build(root), "report"))
+    assert not (root / ".samt").exists()
+    entries, skipped = ledger.read(root)
+    assert skipped == 0 and [entry.kind for entry in entries] == ["propose"]
+    (entry,) = entries
+    fixture = json.loads((FIXTURES / "planted.json").read_text(encoding="utf-8"))
+    assert entry.source == "mcp" and entry.cost == fixture["usage"].get("cost") and entry.tokens is not None

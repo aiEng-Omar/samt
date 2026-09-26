@@ -115,6 +115,7 @@ import typer
 
 from samt import doctor
 from samt import history
+from samt import ledger
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
@@ -148,6 +149,7 @@ from samt.sync import RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify
+from samt.verifier import Run as CommandRun
 
 EXIT_OK = 0
 EXIT_CONTRADICTED = 1
@@ -235,8 +237,15 @@ def run(
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, _ = load_trust(root)
+
+    def announce(model: str) -> None:
+        # The price before the call (the agent layer, rule 5): the model, the
+        # count, and what today has cost already -- against the limit if one.
+        print(f"samt: {ledger.price_line(model, ledger.today(root), consent)}", file=sys.stderr, flush=True)
+
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -267,6 +276,9 @@ class Run:
     proposed: Proposed
     report: Report
     warnings: tuple[str, ...]
+    commands: tuple[CommandRun, ...] = ()
+    """Every command the run started, for the ledger (protection 6). Empty
+    without `--run-tests`."""
 
 
 class GoalChanged(ValueError):
@@ -274,7 +286,12 @@ class GoalChanged(ValueError):
 
 
 def full_run(
-    root: Path, *, run_tests: bool, timeout: float, warn: Callable[[str], None]
+    root: Path,
+    *,
+    run_tests: bool,
+    timeout: float,
+    warn: Callable[[str], None],
+    announce: Callable[[str], None] = lambda model: None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -284,6 +301,9 @@ def full_run(
     proposal is parsed — before verification, so a crash further on cannot
     swallow them. Dropped claims are visible, never silent, but they are
     warnings, not outcomes: the verdicts come from the report alone.
+    `announce` is called with the model's name right before the one model
+    call, and not at all when there is none: the price is stated before it is
+    paid (the agent layer, rule 5).
     """
     warnings: list[str] = []
 
@@ -305,13 +325,21 @@ def full_run(
     reason = nothing_to_check(inputs, run_tests)
     if reason:
         note(reason)
+    else:
+        announce(resolve_model())
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
         note(line)
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(proposed.claims, inputs.state, root, runner)
     report = build(results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for)
-    return Run(inputs=inputs, proposed=proposed, report=report, warnings=tuple(warnings))
+    return Run(
+        inputs=inputs,
+        proposed=proposed,
+        report=report,
+        warnings=tuple(warnings),
+        commands=runner.ran if runner is not None else (),
+    )
 
 
 def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
@@ -340,7 +368,13 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float) -> Run:
     report = build(
         results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for
     )
-    return Run(inputs=inputs, proposed=run.proposed, report=report, warnings=run.warnings)
+    return Run(
+        inputs=inputs,
+        proposed=run.proposed,
+        report=report,
+        warnings=run.warnings,
+        commands=runner.ran if runner is not None else (),
+    )
 
 
 def pipeline(
@@ -372,6 +406,7 @@ def record(
     claims looked at again, and the MCP tools serve a report to a chat model;
     neither is a run a human asked to see, and history counts those.
     """
+    lines = list(spend(root, run, source=source))
     try:
         written = (write or history.write)(
             root,
@@ -380,14 +415,67 @@ def record(
             run_tests=run_tests,
             model=run.proposed.model,
             tokens=run.proposed.usage,
+            cost=run.proposed.cost,
         )
     except OSError as exc:
-        return (f"history not written: {exc}",)
+        return (*lines, f"history not written: {exc}")
     except Exception as exc:  # a bug here must not lose a report that is ready
-        return (f"history not written: {exc!r}",)
-    lines = [history.created_note(root)] if written.created else []
+        return (*lines, f"history not written: {exc!r}")
+    if written.created:
+        lines.append(history.created_note(root))
     lines.extend(written.notes)
     return tuple(lines)
+
+
+def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
+    """Put a run's model call and every command it ran in the ledger
+    (protection 6); return the notes, if the ledger could not be written.
+
+    Every path that builds a `Run` calls this -- `record` for `samt .` and the
+    window, the MCP server for its `report` tool, the pre-commit for its run --
+    so the ledger is complete where history is deliberately not. Never raises
+    and never changes an outcome.
+    """
+    notes: list[str] = []
+    if run.proposed.model is not None:
+        note = ledger.append(
+            root,
+            ledger.call(
+                root,
+                "propose",
+                source=source,
+                model=run.proposed.model,
+                tokens=run.proposed.usage,
+                cost=run.proposed.cost,
+            ),
+        )
+        if note:
+            notes.append(note)
+    notes.extend(spend_commands(root, run.commands, source=source))
+    return tuple(notes)
+
+
+def spend_commands(root: Path, commands: tuple[CommandRun, ...], *, source: ledger.Source) -> tuple[str, ...]:
+    """One ledger line per command started; a re-check's commands go through
+    here too, since a command ran whether or not a report was recorded."""
+    notes: list[str] = []
+    for command in commands:
+        if command.problem is not None and command.exit_code is None and command.seconds is None:
+            continue  # never started: nothing ran, nothing to account for
+        note = ledger.append(
+            root,
+            ledger.call(
+                root,
+                "command",
+                source=source,
+                argv=command.argv,
+                exit_code=command.exit_code,
+                seconds=command.seconds,
+            ),
+        )
+        if note:
+            notes.append(note)
+    return tuple(notes)
 
 
 def warning_lines(proposed: Proposed) -> list[str]:
@@ -758,9 +846,9 @@ def setup(
             "--mode",
             metavar="manual|balanced|automatic",
             help=(
-                "manual: every check is typed. balanced: free checks run on their "
-                "own; anything that runs code or costs money is typed. automatic: "
-                "everything runs on its own, within --limit."
+                "manual: you run every check yourself. balanced: free checks run on "
+                "their own; running your tests or spending money waits for you. "
+                "automatic: everything runs on its own, within --limit."
             ),
         ),
     ] = None,
@@ -981,6 +1069,17 @@ def history_command(
         bool,
         typer.Option("--json", help="Print the summary as JSON instead of text."),
     ] = False,
+    spend_flag: Annotated[
+        bool,
+        typer.Option(
+            "--spend",
+            help=(
+                "What Samt spent on ROOT instead of what it found: one row per day "
+                "of model calls, commands run, tokens and cost, from the ledger in "
+                "your config directory."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """What earlier runs found: the trend, and when each contradiction started.
 
@@ -995,6 +1094,13 @@ def history_command(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    if spend_flag:
+        if criterion is not None or json_output:
+            print("samt: --spend stands alone; it takes neither --criterion nor --json", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        entries, skipped = ledger.read(root)
+        print(ledger.render_days(root, ledger.by_day(entries), skipped), end="")
+        raise typer.Exit(code=EXIT_OK)
     pair = None
     if criterion is not None:
         pair = _criterion_pair(criterion)
@@ -1128,7 +1234,17 @@ def doctor_command(
             else:
                 for line in doctor.render_hint(doctor.CALLING):
                     print(line, flush=True)
-            say(doctor.live(model))
+            probed = doctor.live(model)
+            say(probed)
+            # The one call doctor makes is a model call like any other: in the
+            # ledger (protection 6), outside the project -- doctor still writes
+            # nothing in it and appends no history entry.
+            note = ledger.append(
+                root,
+                ledger.call(root, "probe", source="doctor", model=model, tokens=probed.tokens, cost=probed.cost),
+            )
+            if note:
+                print(f"samt: warning: {note}", file=sys.stderr)
         for check in doctor.inputs(root):
             say(check)
         for check in doctor.outline(root):

@@ -137,6 +137,9 @@ class Check(BaseModel):
     hint: str | None = None
     items: list[str] | None = None
     tokens: dict[str, int] | None = None
+    cost: float | None = None
+    """Set on the provider line only: the probe's price as the provider sent
+    it, so the CLI can put the call in the ledger and a consumer can read it."""
 
 
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
@@ -253,7 +256,7 @@ def live(model: str, client: Any = None) -> Check:
         detail += "; no token count returned"
     if result.cost is not None:
         detail += f" (${_dollars(result.cost)})"
-    return _check("provider", Status.OK, detail, tokens=result.usage)
+    return _check("provider", Status.OK, detail, tokens=result.usage, cost=result.cost)
 
 
 def _dollars(cost: float) -> str:

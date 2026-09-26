@@ -140,7 +140,8 @@ from watchdog.observers import Observer
 
 from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
-from samt.cli import GoalChanged, Run, full_run, recheck, record
+from samt import ledger
+from samt.cli import GoalChanged, Run, full_run, recheck, record, spend_commands
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
@@ -1627,6 +1628,29 @@ class WatchApp(App[None]):
         )
         return replace(run, warnings=(*run.warnings, *lines)) if lines else run
 
+    def _spend_check(self, checked: Checked) -> None:
+        """A second look that re-ran commands ran code: each command is a ledger
+        line (protection 6), though no history entry -- nothing was proposed."""
+        if checked.run is None or not checked.run.commands:
+            return
+        notes = spend_commands(self.session.root, checked.run.commands, source="watch")
+        if notes:
+            self.session.notes = (*self.session.notes, *notes)
+
+    def _spend_chat(self, turn: Turn) -> None:
+        """A chat turn is model calls; its price goes in the ledger whether the
+        turn answered or failed -- the calls happened either way."""
+        if turn.calls == 0:
+            return
+        note = ledger.append(
+            self.session.root,
+            ledger.call(
+                self.session.root, "chat", source="watch", model=self.model, tokens=turn.tokens, cost=turn.cost
+            ),
+        )
+        if note:
+            self.session.notes = (*self.session.notes, note)
+
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "pipeline":
             return
@@ -1634,8 +1658,10 @@ class WatchApp(App[None]):
         if event.state is WorkerState.SUCCESS:
             if tier is Tier.CHECK:
                 self.session.on_check_done(event.worker.result)
+                self._spend_check(event.worker.result)
             elif tier is Tier.CHAT:
                 self.session.on_chat_done(event.worker.result)
+                self._spend_chat(event.worker.result)
             else:
                 self.session.on_run_done(event.worker.result)
         elif event.state is WorkerState.ERROR:

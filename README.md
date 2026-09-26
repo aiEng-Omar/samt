@@ -274,10 +274,10 @@ samt pause            # nothing automatic until `samt resume` (--all: every proj
 samt resume
 ```
 
-Three modes. **Manual**: only the always-on protections; every check is typed.
-**Balanced**: free checks run on their own (watch on save, the hooks); anything
-that runs code or costs money is typed. **Automatic**: everything runs on its
-own, within a daily spend limit you set. Setup also asks whether to run the
+Three modes. **Manual**: you run every check yourself; only the built-in
+protections are on. **Balanced**: free checks run on their own (on save, on
+commit); running your tests or spending money waits for you. **Automatic**:
+everything runs on its own, within a daily spend limit you set. Setup also asks whether to run the
 project's tests (a standing yes to `--run-tests`; the typed flag still works as
 it always did) and, outside Manual, whether to install the hooks below.
 
@@ -290,6 +290,13 @@ until you run setup there. Without a terminal (CI, a pipe) nothing is asked:
 every answer is a flag (`--mode`, `--run-tests/--no-run-tests`,
 `--hooks/--no-hooks`, `--limit USD`) or the command refuses, naming them.
 Automatic cannot be saved without `--limit`.
+
+Every model call and every test command Samt runs is written to a ledger beside
+that file (`<config>/samt/spend/`), with the price the provider reported. `samt .`
+says the price before it calls (`calling <model>: 1 model call; today $0.0042 so
+far`), and `samt history --spend` shows the ledger by day. The daily limit is
+counted in the provider's own numbers, never a price table; a call that comes
+back unpriced stops automatic paid work for the rest of the day.
 
 ## Hooks
 

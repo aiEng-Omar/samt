@@ -1161,6 +1161,47 @@ cannot be contradicted by a failing command.
   with a foreign pre-commit refusing the whole setup, nothing written inside
   the project, pause and resume, dispatch, the option sets, help, the import
   boundary. `README.md` -- a "Setup and modes" section.
+- Step 0.5 C -- the ledger and the cost on the wire (2026-09-26).
+  `src/samt/proposer.py` -- `chat_completion_body` sends `usage.include`;
+  `usage_of` and `cost_of` (the old `_usage` kept as an alias); `_send`
+  returns the cost; `Proposed.cost`; `probe` built on the two helpers.
+  `src/samt/chat.py` -- `chat_body` sends `usage.include`; `Turn.tokens`
+  and `Turn.cost` summed over the turn's calls (None when any call came
+  back unpriced). `src/samt/verifier.py` -- `Run.seconds` timed in
+  `run_command`; `CommandRunner.ran`, the commands started, in order.
+  `src/samt/ledger.py` (new) -- `Call` (at, project, kind, source, model,
+  tokens, cost, argv, exit_code, seconds; extra forbidden), `Day`, `file`
+  (`<config>/samt/spend/<hash>.jsonl`), `call`, `append` (never raises,
+  prunes past `KEEP_DAYS`), `read`, `local_day`, `by_day`, `today`,
+  `allowed` (the gate: paused, not Automatic, no limit, an unpriced call
+  today, the limit reached), `dollars`, `price_line`, `render_days`.
+  `src/samt/cli.py` -- `Run.commands`; `full_run(announce=)` called with
+  the model right before the one call and never when there is none;
+  `recheck` carries its commands; `spend` and `spend_commands` (one line
+  per model call and per command started; a command that never started is
+  not a line); `record` writes the ledger first and hands `cost` to
+  history; `samt .` prints the price line on stderr before the call;
+  `samt history --spend`; the doctor's probe appended as a `probe` line.
+  `src/samt/server.py` -- `report` through `full_run` plus `spend(source=
+  "mcp")`, `check_claim`'s commands through `spend_commands`.
+  `src/samt/watch.py` -- `_spend_check` (a second look's commands) and
+  `_spend_chat` (one `chat` line per turn). `src/samt/history.py` --
+  `Entry.cost`, `write(cost=)`, a `cost` column in the trend, `tokens` and
+  `cost` in the JSON summary. `src/samt/doctor.py` -- `Check.cost`.
+  `tests/test_ledger.py` (new) -- location beside the trust file, the line's
+  shape and no verdict word in it, a bad line skipped and counted, a ledger
+  that cannot be written is a note, totals per local day with unpriced calls
+  counted not summed, pruning, the gate's five answers, `dollars`, the price
+  line, `render_days`, the import boundary. `tests/test_cli.py` -- the price
+  line before the call and the ledger line after, no price line when no
+  model is called, `spend_commands`, `samt history --spend`.
+  `tests/test_server.py`, `tests/test_doctor.py`, `tests/test_watch.py` --
+  the MCP report, the probe and a chat turn each land in the ledger and in
+  no history. `tests/test_proposer.py` -- the price travels, the wire asks
+  for it. `tests/test_chat.py`, `tests/test_doctor.py`, `tests/test_history.py`
+  -- the pins on `extra_body`, the trend header and the entry's fields
+  updated. `CLAUDE.md` -- the doctor boundary's "nothing recorded" sentence
+  now excepts the ledger.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

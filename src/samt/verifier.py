@@ -59,6 +59,7 @@ import re
 import shutil
 import signal
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -307,6 +308,8 @@ class Run:
     exit_code: int | None = None
     output: str = ""
     problem: str | None = None
+    seconds: float | None = None
+    """Wall time of the process, for the ledger; None when it never started."""
 
     @property
     def last_line(self) -> str:
@@ -346,6 +349,13 @@ class CommandRunner:
             self._runs[argv] = run_command(argv, self.root, self.timeout)
         return self._runs[argv]
 
+    @property
+    def ran(self) -> tuple[Run, ...]:
+        """Every command this runner started, in order, once each — what the
+        caller writes to the ledger. A record kept in memory; the verifier
+        itself writes nothing."""
+        return tuple(self._runs.values())
+
 
 def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
     """Spawn `argv` in `root` — no shell — and wait at most `timeout` seconds."""
@@ -368,6 +378,7 @@ def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
     if os.name != "nt":
         options["start_new_session"] = True  # so the whole tree can be signalled
 
+    started = time.monotonic()
     try:
         # `binary`, not `argv[0]`: Windows' CreateProcess only finds `.exe`, and
         # `npm` is `npm.cmd`. The token class in models.py is what makes handing
@@ -385,11 +396,12 @@ def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
             argv=argv,
             output=_decode(raw),
             problem=f"timed out after {timeout:g}s and was killed",
+            seconds=time.monotonic() - started,
         )
     except BaseException:
         _kill_tree(process)  # Ctrl-C must not leave the tests running
         raise
-    return Run(argv=argv, exit_code=process.returncode, output=_decode(raw))
+    return Run(argv=argv, exit_code=process.returncode, output=_decode(raw), seconds=time.monotonic() - started)
 
 
 def _decode(raw: bytes | None) -> str:
