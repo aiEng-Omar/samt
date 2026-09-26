@@ -311,8 +311,10 @@ samt hooks --uninstall          # removes exactly what --install wrote
 `--install` writes two small files, and only when you type it (or answer
 "yes" to hooks in `samt setup`):
 
-- **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit`: the free state
-  check, which refuses the commit while `PROJECT_STATE.md` is behind the disk.
+- **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit` through the
+  absolute path of the Python that installed it (`python -m samt`), so it
+  resolves whether or not `samt` is on PATH: the free state check, which
+  refuses the commit while `PROJECT_STATE.md` is behind the disk.
   The message names the fix (`samt sync --write && git add PROJECT_STATE.md`)
   and the escape (`git commit --no-verify`). Only for a project `samt setup`
   put in Automatic mode does it also run the full pipeline and refuse on
@@ -327,9 +329,12 @@ samt hooks --uninstall          # removes exactly what --install wrote
   transcript. Never a model call. The file is personal and untracked; each
   developer installs their own.
 
-Both hooks fail open: samt missing from PATH, no key, a broken state file —
-warn and pass. Only a definite finding blocks: the state is behind, or a Done
-line is contradicted. Not knowing is not proof of a lie. Neither hook ever
+Both hooks fail open, never silently: an interpreter that is gone, no key, a
+broken state file — one line on stderr saying the check did not run, and pass.
+Bare `samt hooks` reports a hook whose interpreter no longer exists as BROKEN,
+and `--install` from the samt you use now rewrites it. Only a definite finding
+blocks: the state is behind, or a Done line is contradicted. Not knowing is
+not proof of a lie. Neither hook ever
 writes a file, and neither can be enabled by anything but the flags you type
 or the answers you give `samt setup`.
 A pre-commit Samt did not write is refused, never overwritten; `--uninstall`

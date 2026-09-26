@@ -42,6 +42,7 @@ No LLM anywhere in this module: it writes two small files and reads answers
 
 import json
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,40 @@ PRE_COMMIT_COMMAND = "samt hooks --pre-commit"
 """What the installed pre-commit runs: the check itself, in Python, so the
 script carries no decision and is the same in every mode. Its presence is how
 `status` tells the current script from one an older Samt wrote."""
+
+MISSING = (
+    "is gone (the Python samt was installed from), so the check did NOT run; "
+    "run samt hooks --install from the samt you use now to rewrite the hook"
+)
+"""Said by an installed hook whose interpreter no longer exists. Fail-open
+stays -- the commit or the stop goes through -- but never silently. No
+backticks and no `$`: the text sits inside a double-quoted sh string, where
+either would be executed instead of printed."""
+
+_PYTHON_LINE = re.compile(r'^SAMT_PYTHON="([^"]+)"$', re.M)
+_STOP_PYTHON = re.compile(r'"([^"]+)" -m samt hooks --stop-hook')
+
+
+def interpreter() -> str:
+    """The Python running Samt, as an absolute POSIX-style path.
+
+    Baked into both hooks at install, because a bare `samt` resolves only where
+    PATH says so -- under `uv run` it does not, and a hook that cannot find its
+    command fails open on every commit, silently. `C:/Users/...` is a form
+    git's sh and the shell Claude Code runs a hook with both accept, and both
+    hooks quote it, so a space in the path is fine.
+    """
+    return Path(sys.executable).resolve().as_posix()
+
+
+def stop_command(python: str | None = None) -> str:
+    """The Claude Code Stop hook's command: the interpreter's absolute path, `-m
+    samt hooks --stop-hook`, and one line out loud if the interpreter is gone."""
+    py = python or interpreter()
+    return (
+        f'if [ -x "{py}" ]; then exec "{py}" -m {STOP_COMMAND}; '
+        f'else echo "samt: stop hook: {py} {MISSING}" >&2; fi'
+    )
 
 _HOOKS_PATH = re.compile(r"(?m)^\s*hooksPath\s*=")
 
@@ -114,32 +149,41 @@ class Plan:
 # --- the pre-commit script ------------------------------------------------------
 
 
-def script() -> str:
+def script(python: str | None = None) -> str:
     """The pre-commit hook, POSIX sh, LF only, the same in every mode.
 
-    git runs it with the working-tree top as cwd, so no path is baked in and
-    the repository can be moved. It hands the whole question to
+    git runs it with the working-tree top as cwd, so no project path is baked
+    in and the repository can be moved. The one absolute path is the
+    interpreter's (`interpreter`), so the hook resolves on the machine that
+    installed it without PATH. It hands the whole question to
     `samt hooks --pre-commit` (`pre_commit_check`), whose stdout is silenced
     and whose stderr lines — the finding, the fix, the bypass — come through.
-    Only exit 1 refuses the commit; every other exit, a missing samt included,
-    passes.
+    Only exit 1 refuses the commit; every other outcome passes, and every
+    outcome that is not a check -- the interpreter gone, samt exiting with
+    anything but 0 or 1 -- says so on stderr. Fail-open, never silent.
     """
+    py = python or interpreter()
     lines = [
         "#!/bin/sh",
         f"{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.",
         f"# Refuses a commit while {PROJECT_STATE}'s derived block is behind the disk and,",
         "# only for a project `samt setup` put in Automatic mode, while a Done line is",
         "# CONTRADICTED (one model call per commit, within that mode's daily limit).",
-        "# Fail-open: a missing samt or a samt failure warns and never blocks.",
+        "# Fail-open, out loud: a missing interpreter or a samt failure says so and never blocks.",
         "",
-        "command -v samt >/dev/null 2>&1 || {",
-        '    echo "samt: pre-commit: samt is not on PATH; state check skipped" >&2',
+        f'SAMT_PYTHON="{py}"',
+        'if [ ! -x "$SAMT_PYTHON" ]; then',
+        f'    echo "samt: pre-commit: $SAMT_PYTHON {MISSING}" >&2',
         "    exit 0",
-        "}",
+        "fi",
         "",
-        f"{PRE_COMMIT_COMMAND} >/dev/null",
-        'if [ "$?" -eq 1 ]; then',
+        f'"$SAMT_PYTHON" -m {PRE_COMMIT_COMMAND} >/dev/null',
+        "status=$?",
+        'if [ "$status" -eq 1 ]; then',
         "    exit 1",
+        "fi",
+        'if [ "$status" -ne 0 ]; then',
+        '    echo "samt: pre-commit: samt exited $status, so the check did NOT run; see the lines above" >&2',
         "fi",
         "",
         "exit 0",
@@ -287,7 +331,20 @@ def _ours(raw: bytes) -> bool:
 
 
 def _stop_entry() -> dict:
-    return {"hooks": [{"type": "command", "command": STOP_COMMAND}]}
+    return {"hooks": [{"type": "command", "command": stop_command()}]}
+
+
+def _written_by_samt(hook: object) -> bool:
+    """Is this hook's command one Samt wrote -- the bare `samt hooks
+    --stop-hook` of an older install, or the current shape around any
+    interpreter -- rather than a wrapper the user typed?"""
+    if not isinstance(hook, dict):
+        return False
+    command = str(hook.get("command", ""))
+    # The bare form an older Samt wrote, or any wording of the current form:
+    # a quoted interpreter path before `-m samt hooks --stop-hook`. A user's
+    # wrapper (`uv run samt hooks --stop-hook`) has neither.
+    return command == STOP_COMMAND or _STOP_PYTHON.search(command) is not None
 
 
 def _recognised(group: object) -> bool:
@@ -337,9 +394,29 @@ def _plan_settings_install(root: Path, artifacts: list[Artifact], refusals: list
         return
     data["hooks"] = hooks
     stop = hooks.setdefault("Stop", [])
-    if any(_recognised(group) for group in stop):
+    ours = [group for group in stop if _recognised(group)]
+    if ours:
+        # An entry Samt itself wrote earlier -- the bare `samt` an older Samt
+        # used, or the current shape around another interpreter -- is brought
+        # up to date. A user's own wrapper (`uv run samt hooks --stop-hook`)
+        # is respected, not replaced: the string is theirs.
+        stale = [group for group in ours if any(_written_by_samt(hook) for hook in group["hooks"])]
+        if not stale or all(_stop_entry() == group for group in stale):
+            artifacts.append(
+                Artifact(path, before, before, f"{SETTINGS}: Stop hook already installed, unchanged")
+            )
+            return
+        for group in stale:
+            group["hooks"] = [
+                {**hook, "command": stop_command()} if _written_by_samt(hook) else hook for hook in group["hooks"]
+            ]
         artifacts.append(
-            Artifact(path, before, before, f"{SETTINGS}: Stop hook already installed, unchanged")
+            Artifact(
+                path,
+                before,
+                _dump_settings(data),
+                f"{SETTINGS}: Stop hook rewritten (updated to the current command)",
+            )
         )
         return
     stop.append(_stop_entry())
@@ -432,21 +509,37 @@ def status(root: Path = Path(".")) -> str:
         git = "not installed"
     elif not _ours(raw):
         git = "foreign: a pre-commit samt did not write"
-    elif PRE_COMMIT_COMMAND.encode("utf-8") in raw:
-        git = "installed (the free state check; a model only in Automatic mode)"
     else:
-        git = "installed (an older script; `samt hooks --install` updates it)"
+        found = _PYTHON_LINE.search(raw.decode("utf-8", errors="replace"))
+        if found is None:
+            git = "an older script that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
+        elif not Path(found.group(1)).exists():
+            git = f"BROKEN: {found.group(1)} is gone, so the check never runs; `samt hooks --install` rewrites it"
+        else:
+            git = "installed (the free state check; a model only in Automatic mode)"
 
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
     if refusal is not None:
         claude = "unreadable: not valid JSON"
     else:
         stop = data.get("hooks", {}).get("Stop", []) if isinstance(data.get("hooks", {}), dict) else []
-        claude = (
-            "installed (runs the free sync check)"
-            if isinstance(stop, list) and any(_recognised(group) for group in stop)
-            else "not installed"
-        )
+        commands = [
+            str(hook.get("command", ""))
+            for group in (stop if isinstance(stop, list) else [])
+            if _recognised(group)
+            for hook in group["hooks"]
+            if isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", ""))
+        ]
+        if not commands:
+            claude = "not installed"
+        else:
+            pythons = [_STOP_PYTHON.search(command) for command in commands]
+            if any(found is None for found in pythons):
+                claude = "an older entry that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
+            elif any(not Path(found.group(1)).exists() for found in pythons if found is not None):
+                claude = "BROKEN: its Python is gone, so the check never runs; `samt hooks --install` rewrites it"
+            else:
+                claude = "installed (runs the free sync check)"
     return (
         f"git pre-commit    {git} at {PRE_COMMIT}\n"
         f"claude stop hook  {claude} at {SETTINGS}\n"

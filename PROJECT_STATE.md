@@ -1247,6 +1247,27 @@ cannot be contradicted by a failing command.
   `trust` alive and let the watch tests' `save` reach the real trust file;
   the 43 leaked entries were removed by hand). the ideas list -- an
   `AUTO_INTERVAL` flag and `samt setup --forget` parked.
+- Fix: the hooks resolve without PATH (2026-09-26). Found live: both
+  installed hooks called a bare `samt`, which under `uv run` is not on PATH,
+  so every commit passed unchecked and the Stop hook failed with "command
+  not found" -- fail-open, silently. `src/samt/__main__.py` (new) --
+  `python -m samt` is the console script's entry point. `src/samt/hooks.py`
+  -- `interpreter()` (the running Python as an absolute POSIX path),
+  `stop_command(python=)` (the Stop entry: `"<python>" -m samt hooks
+  --stop-hook`, one line out loud when the interpreter is gone), `MISSING`,
+  `script(python=)` bakes `SAMT_PYTHON` and runs `-m samt hooks
+  --pre-commit`; a missing interpreter or a samt exit other than 0 or 1 is
+  said on stderr and never blocks; `status` reports a hook whose Python is
+  gone as BROKEN and a bare-`samt` hook as older, both pointing at
+  `--install`; `_plan_settings_install` rewrites an entry Samt wrote (bare
+  or around another interpreter) and leaves a user's wrapper alone
+  (`_written_by_samt`). `tests/test_hooks.py` -- both hooks carry the
+  interpreter's path and `-m samt` runs, the script under `sh` with its
+  interpreter gone says so and exits 0, BROKEN status and its rewrite, an
+  older bare entry rewritten while a wrapper is kept. `README.md` -- the
+  hooks section. Verified by hand on this repo: `samt hooks --install`
+  rewrote both, a real commit ran the pre-commit, the Stop command ran
+  under `sh`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1345,20 +1366,21 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-25 -->
+<!-- samt:derived begin 2026-09-26 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 119 files in 32 directories; 869 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 61 .py, 23 .md, 18 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 127 files in 32 directories; 917 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 69 .py, 23 .md, 18 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 20 files; 1 subdirectory: samt (385 top-level symbols)
-- `src/samt/` — 20 files (385 top-level symbols)
-- `tests/` — 87 files, 869 test functions; 2 subdirectories: fixtures, golden; 19 files here (1039 top-level symbols)
+- `src/` — 24 files; 1 subdirectory: samt (444 top-level symbols)
+- `src/samt/` — 24 files (444 top-level symbols)
+- `tests/` — 91 files, 917 test functions; 2 subdirectories: fixtures, golden; 23 files here (1087 top-level symbols)
 - `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (37 top-level symbols)
+- 1 file listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

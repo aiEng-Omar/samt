@@ -25,8 +25,10 @@ from samt.hooks import (
     PRE_COMMIT_COMMAND,
     SETTINGS,
     STOP_COMMAND,
+    interpreter,
     pre_commit_check,
     script,
+    stop_command,
     stop_hook_check,
 )
 from samt.proposer import KEY_ENV
@@ -180,7 +182,7 @@ def test_install_creates_settings_local_json_with_exactly_the_stop_entry(tmp_pat
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert raw.endswith(b"}\n")
     assert json.loads(raw) == {
-        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": STOP_COMMAND}]}]}
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command()}]}]}
     }
 
 
@@ -200,7 +202,7 @@ def test_install_merges_into_existing_settings_preserving_everything_else(tmp_pa
     assert data["permissions"] == seeded["permissions"]
     assert data["hooks"]["PostToolUse"] == seeded["hooks"]["PostToolUse"]
     assert data["hooks"]["Stop"][0] == seeded["hooks"]["Stop"][0]
-    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": STOP_COMMAND}]}
+    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": stop_command()}]}
 
 
 def test_install_never_duplicates_the_stop_entry(tmp_path):
@@ -577,3 +579,82 @@ def test_the_pre_commit_calls_no_model_in_balanced_mode_or_when_the_limit_is_rea
     pause(root)
     paused = runner.invoke(hooks_app, [str(root), "--pre-commit"])
     assert paused.exit_code == 0 and client.calls == [] and "paused" in paused.stderr
+
+
+# --- the hooks resolve without PATH ------------------------------------------------------------
+
+
+def test_both_hooks_call_samt_through_the_absolute_path_of_the_installing_interpreter(tmp_path):
+    import shutil
+    import subprocess
+
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    py = interpreter()
+    assert py == Path(sys.executable).resolve().as_posix() and Path(py).exists()
+    raw = (root / PRE_COMMIT).read_text(encoding="utf-8")
+    assert f'SAMT_PYTHON="{py}"' in raw and '"$SAMT_PYTHON" -m samt hooks --pre-commit' in raw
+    assert "command -v samt" not in raw  # PATH is not consulted
+    settings = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
+    assert f'"{py}" -m samt hooks --stop-hook' in command and "did NOT run" in command
+    # And `-m samt` is the same entry point as the console script.
+    done = subprocess.run([sys.executable, "-m", "samt", "hooks", "--help"], capture_output=True, text=True)
+    assert done.returncode == 0 and "samt hooks" in done.stdout
+    if shutil.which("sh"):
+        # The script itself, run by sh with the interpreter gone: one line out loud, exit 0.
+        gone = root / PRE_COMMIT
+        gone.write_text(script(python="/nowhere/python"), encoding="utf-8", newline="\n")
+        ran = subprocess.run(["sh", str(gone)], capture_output=True, text=True, cwd=root)
+        assert ran.returncode == 0
+        assert "did NOT run" in ran.stderr and "/nowhere/python" in ran.stderr
+
+
+def test_status_calls_a_hook_whose_interpreter_is_gone_broken_not_installed(tmp_path):
+    root = project(tmp_path)
+    (root / PRE_COMMIT).write_text(script(python="/nowhere/python"), encoding="utf-8", newline="\n")
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(
+        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command("/nowhere/python")}]}]}}),
+        encoding="utf-8",
+    )
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert out.count("BROKEN") == 2 and "/nowhere/python is gone" in out and "never runs" in out
+    assert "installed (" not in out
+    # --install from the samt in use rewrites both.
+    updated = runner.invoke(hooks_app, [str(root), "--install"])
+    assert updated.exit_code == EXIT_OK, updated.stderr
+    assert "rewritten (updated to the current script)" in updated.stderr
+    assert "Stop hook rewritten (updated to the current command)" in updated.stderr
+    after = runner.invoke(hooks_app, [str(root)]).stdout
+    assert "BROKEN" not in after and after.count("installed (") == 2
+
+
+def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapper_is_kept(tmp_path):
+    root = project(tmp_path)
+    (root / PRE_COMMIT).write_bytes(OLD_SCRIPT.encode())
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(
+        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": STOP_COMMAND}]}]}}),
+        encoding="utf-8",
+    )
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert out.count("older") == 2 and "bare `samt`" in out
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": stop_command()}]}]
+    wrapper = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"uv run {STOP_COMMAND}"}]}]}}
+    (root / SETTINGS).write_text(json.dumps(wrapper), encoding="utf-8")
+    assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install"]).stderr
+    assert json.loads((root / SETTINGS).read_text(encoding="utf-8")) == wrapper
+
+
+def test_the_hook_texts_carry_nothing_sh_would_execute_inside_double_quotes():
+    # Found live: backticks in the "interpreter is gone" line ran `samt hooks
+    # --install` as a command substitution. Only the two variables the script
+    # means to expand may appear.
+    code = "
+".join(line for line in script(python="/x/python").splitlines() if not line.startswith("#"))
+    for text in (code, stop_command("/x/python")):
+        assert "`" not in text
+        assert text.replace("$SAMT_PYTHON", "").replace("$status", "").replace("$?", "").count("$") == 0
