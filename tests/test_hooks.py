@@ -653,8 +653,7 @@ def test_the_hook_texts_carry_nothing_sh_would_execute_inside_double_quotes():
     # Found live: backticks in the "interpreter is gone" line ran `samt hooks
     # --install` as a command substitution. Only the two variables the script
     # means to expand may appear.
-    code = "
-".join(line for line in script(python="/x/python").splitlines() if not line.startswith("#"))
+    code = "\n".join(line for line in script(python="/x/python").splitlines() if not line.startswith("#"))
     for text in (code, stop_command("/x/python")):
         assert "`" not in text
         assert text.replace("$SAMT_PYTHON", "").replace("$status", "").replace("$?", "").count("$") == 0
