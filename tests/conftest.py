@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pytest
 
-from samt import trust
+from samt import setup, trust
 
 REAL_CONFIG_DIR = trust.platform_dir(sys.platform, os.environ, Path.home())
 """Where Samt keeps the developer's own trust file and ledger on this machine.
@@ -86,6 +86,26 @@ def _trust_in_a_temporary_directory(tmp_path_factory, monkeypatch):
     where = tmp_path_factory.mktemp("trust")
     monkeypatch.setattr(trust, "config_dir", lambda: where)
     return where
+
+
+@pytest.fixture(autouse=True)
+def _typed_at_a_terminal(monkeypatch):
+    """Every test is a person at a terminal unless it says otherwise.
+
+    A paid call from a process with no terminal is an automatic action
+    (protection 8), and `CliRunner`'s streams are never ttys: without this the
+    whole suite would be refused in Manual mode. `no_terminal` is the opt-out
+    for the tests of the refusal itself. `interactive` (may Samt ask?) stays
+    what the per-file `tty` / `no_tty` fixtures make it.
+    """
+    monkeypatch.setattr(setup, "terminal", lambda: True)
+
+
+@pytest.fixture
+def no_terminal(monkeypatch):
+    """A process with no terminal: a script, a pipe, a coding agent's shell."""
+    monkeypatch.setattr(setup, "terminal", lambda: False)
+    monkeypatch.setattr(setup, "interactive", lambda: False)
 
 
 @pytest.fixture

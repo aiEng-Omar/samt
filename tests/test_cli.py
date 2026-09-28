@@ -772,3 +772,64 @@ def test_a_typed_run_in_automatic_mode_still_goes_and_says_when_automatic_work_i
     second = runner.invoke(app, [str(planted)])
     assert second.exit_code == EXIT_CONTRADICTED  # never blocked
     assert "reached the $0.00 daily limit" in second.stderr and "(a typed run still goes)" in second.stderr
+
+
+# --- protection 8: a paid call from a process with no terminal is automatic ----------
+
+
+@needs_fixture
+def test_off_a_terminal_a_run_is_refused_in_manual_and_balanced_mode_with_nothing_spent(planted: Path, no_terminal, monkeypatch):
+    from samt import ledger
+    from samt.ledger import NO_TERMINAL
+    from samt.trust import Consent, save
+
+    use_client(monkeypatch, _Untouchable())
+    for consent in (Consent(), Consent(mode="balanced")):
+        save(planted, consent)
+        result = runner.invoke(app, [str(planted)])
+        assert result.exit_code == EXIT_NO_REPORT
+        assert f"samt: no model call: {NO_TERMINAL}, and {consent.mode} mode" in result.stderr
+        assert "samt setup" in result.stderr and "calling" not in result.stderr
+        assert result.stdout == ""
+    assert ledger.read(planted) == ([], 0)
+    assert not (planted / ".samt").exists()
+
+
+@needs_fixture
+def test_off_a_terminal_a_run_in_automatic_mode_goes_under_the_limit_and_is_held_at_it(planted: Path, replayed, no_terminal):
+    from samt import ledger
+    from samt.trust import Consent, pause, save
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    went = runner.invoke(app, [str(planted)])
+    assert went.exit_code == EXIT_CONTRADICTED, went.stderr
+    assert "calling" in went.stderr and "no model call" not in went.stderr
+    assert [entry.kind for entry in ledger.read(planted)[0]] == ["propose"]
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT
+    assert "no model call" in held.stderr and "daily limit" in held.stderr
+    assert len(ledger.read(planted)[0]) == 1
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    pause(planted)
+    paused = runner.invoke(app, [str(planted)])
+    assert paused.exit_code == EXIT_NO_REPORT and "paused" in paused.stderr
+    assert len(ledger.read(planted)[0]) == 1
+
+
+def test_off_a_terminal_a_goal_that_needs_no_model_still_reports(tmp_path: Path, no_terminal, monkeypatch):
+    # The gate sits where the money is: a goal of command criteria alone,
+    # without --run-tests, calls no model and so is never refused.
+    use_client(monkeypatch, _Untouchable())
+    (tmp_path / "FINAL_RESULT.md").write_text(
+        "# goal\n\n## Phase 1 — Tests\n- `pytest tests/` passes\n", encoding="utf-8"
+    )
+    (tmp_path / "PROJECT_STATE.md").write_text(
+        "# state\n\n## Current phase\nPhase 1\n\n## Done\n\n## Structure notes\n\n## Next step\n\n## Protected rules\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(app, [str(tmp_path)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "[not run: pass --run-tests]" in result.stdout and "no model call" not in result.stderr

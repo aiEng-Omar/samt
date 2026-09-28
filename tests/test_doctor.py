@@ -857,3 +857,33 @@ def test_an_anchored_goal_carries_no_vague_suffix(project: Path):
         goal = one(doctor.inputs(root), "goal")
         assert "name no file" not in goal.detail
         assert goal.hint is None or "weaker" not in goal.hint
+
+
+# --- protection 8: the probe is a model call like any other ---------------------------------
+
+
+def test_off_a_terminal_the_probe_is_skipped_with_the_reason_unless_automatic(monkeypatch, project: Path, no_terminal):
+    from samt.ledger import NO_TERMINAL
+    from samt.trust import Consent, save
+
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stdout.splitlines()
+    (provider,) = [line for line in lines if line.startswith(row("skip", "provider").rstrip())]
+    assert NO_TERMINAL in provider and "manual mode" in result.stdout and "samt setup" in result.stdout
+    assert "calling" not in result.stdout
+    assert result.stdout.splitlines()[-1].startswith("ok    samt is ready to run here; provider not tested (")
+    # Automatic under its limit: the one case a no-terminal probe goes.
+    save(project, Consent(mode="automatic", daily_limit_usd=5.0))
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    went = runner.invoke(doctor_app, [str(project)])
+    assert went.exit_code == EXIT_OK, went.stderr
+    assert "calling it once" in went.stdout and NO_TERMINAL not in went.stdout
+
+
+def test_off_a_terminal_no_key_still_wins_the_skip_reason(monkeypatch, project: Path, no_terminal):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert row("skip", "provider", "no key") in result.stdout

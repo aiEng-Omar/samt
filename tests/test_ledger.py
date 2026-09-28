@@ -14,7 +14,22 @@ from pathlib import Path
 import pytest
 
 from samt import ledger, trust
-from samt.ledger import Call, Day, allowed, append, by_day, call, dollars, price_line, read, render_days, today
+from samt.ledger import (
+    HOW_TO_ALLOW,
+    NO_TERMINAL,
+    Call,
+    Day,
+    allowed,
+    append,
+    by_day,
+    call,
+    dollars,
+    permit,
+    price_line,
+    read,
+    render_days,
+    today,
+)
 from samt.trust import Consent
 
 NOW = datetime(2026, 9, 25, 12, 0, 0, tzinfo=timezone.utc)
@@ -162,6 +177,36 @@ def test_pause_wins_and_other_modes_never_run_paid_work_on_their_own():
     for mode in ("manual", "balanced"):
         ok, why = allowed(Consent(mode=mode), day())  # type: ignore[arg-type]
         assert not ok and mode in why
+
+
+# --- the gate every paid call asks first: a process with no terminal is automatic ------------
+
+
+def test_at_a_terminal_a_paid_call_is_typed_and_never_asked_the_automatic_question():
+    for consent in (
+        Consent(),
+        Consent(mode="balanced"),
+        Consent(mode="automatic", daily_limit_usd=1.0, paused=True),
+        Consent(mode="automatic", daily_limit_usd=0.01),
+    ):
+        assert permit(consent, day(5.0, unknown=1), terminal=True) == (True, None)
+
+
+def test_without_a_terminal_a_paid_call_is_allowed_s_question_with_the_reason_and_the_remedy():
+    for consent, spent in (
+        (Consent(), 0.0),
+        (Consent(mode="balanced"), 0.0),
+        (Consent(mode="automatic", daily_limit_usd=1.0, paused=True), 0.0),
+        (Consent(mode="automatic", daily_limit_usd=1.0), 1.0),
+    ):
+        ok, why = permit(consent, day(spent), terminal=False)
+        _, reason = allowed(consent, day(spent))
+        assert not ok and why == f"{NO_TERMINAL}, and {reason}; {HOW_TO_ALLOW}"
+    ok, why = permit(Consent(mode="automatic", daily_limit_usd=1.0), day(0.01, unknown=1), terminal=False)
+    assert not ok and "no price for 1 model call" in why
+    # Automatic under its limit, not paused: the one case a no-terminal call goes.
+    assert permit(Consent(mode="automatic", daily_limit_usd=1.0), day(0.5), terminal=False) == (True, None)
+    assert "samt setup" in HOW_TO_ALLOW and "terminal" in HOW_TO_ALLOW
 
 
 # --- words ---------------------------------------------------------------------------------------

@@ -247,10 +247,15 @@ def run(
     consent, run_tests = consent_for(root, run_tests)
 
     def announce(model: str) -> None:
+        # The gate first, then the price: a refused call has no price.
+        permit_call(root, consent)
         announce_price(root, consent, model)
 
     try:
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce)
+    except Held as exc:
+        print(f"samt: no model call: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -288,6 +293,21 @@ class Run:
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
+
+
+class Held(Exception):
+    """A model call refused before anything was sent: the process has no
+    terminal, so the call is an automatic action, and the mode, the limit or
+    a pause says no (protection 8). The message says why and how to allow it."""
+
+
+def permit_call(root: Path, consent: Consent) -> None:
+    """Every paid call the CLI makes asks this first. Typed at a terminal
+    (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
+    decides and a no is raised as `Held` with the reason, nothing spent."""
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
+    if not ok:
+        raise Held(why)
 
 
 def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
@@ -843,7 +863,8 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
     consent, run_tests = consent_for(root, False)
     if consent.mode != "automatic":
         return None
-    ok, why = ledger.allowed(consent, ledger.today(root))
+    # A hook has no terminal: the same question every paid call asks.
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=False)
     if not ok:
         print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
         return None
@@ -1505,10 +1526,16 @@ def doctor_command(
         for check in doctor.credentials(root, env_applied=applied, env_problem=env_problem):
             say(check)
         model = resolve_model()
+        consent, _ = consent_for(root, False)
+        permitted, held = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
         if offline:
             say(doctor.skipped("--offline"))
         elif not has_key():
             say(doctor.skipped("no key"))
+        elif not permitted:
+            # Protection 8: the probe is a model call like any other, and a
+            # process with no terminal may only make one automatically.
+            say(doctor.skipped(held or ledger.NO_TERMINAL))
         else:
             if json_output:
                 print(f"samt: {doctor.calling_line(model)}", file=sys.stderr, flush=True)

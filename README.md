@@ -207,9 +207,10 @@ history` uses `0` and `2` only — `0` a history was read, `2` there is none yet
 It never exits `1`, whatever the history contains: a verdict from last week must
 not be able to fail a build today. `samt doctor`: `0` every check passed
 (warnings and skips allowed), `1` a check failed — about Samt's environment,
-never the project, so `samt doctor && samt` is a sensible line; a missing goal
-file is `1` here, not `2`, because doctor ran and that is what it found — `2`
-it could not run at all.
+never the project, so `samt doctor && samt` is a sensible line at a terminal
+(in CI, `samt doctor --offline`: see the terminal rule under "Setup and
+modes"); a missing goal file is `1` here, not `2`, because doctor ran and that
+is what it found — `2` it could not run at all.
 
 ## Keeping PROJECT_STATE.md current
 
@@ -269,7 +270,7 @@ Five tools, all read-only:
 
 | tool | |
 |---|---|
-| `report` | the full check — current phase, next step, counts, every contradiction, `honest`; the same data as `--json` plus the printed text. Calls the model. |
+| `report` | the full check — current phase, next step, counts, every contradiction, `honest`; the same data as `--json` plus the printed text. Calls the model — an automatic action, since a chat model is not a person at a terminal: it runs only for a project in Automatic mode under its daily limit, and otherwise answers with the reason. |
 | `snapshot` | file tree and symbol outline, never file contents. No model. |
 | `goal` | `FINAL_RESULT.md` as parsed; marks which criteria need `--run-tests`. |
 | `state` | `PROJECT_STATE.md` as parsed — the project's own claims, unverified. |
@@ -368,6 +369,18 @@ until you run setup there. Without a terminal (CI, a pipe) nothing is asked:
 every answer is a flag (`--mode`, `--run-tests/--no-run-tests`,
 `--hooks/--no-hooks`, `--limit USD`) or the command refuses, naming them.
 Automatic cannot be saved without `--limit`.
+
+**A model call from a process with no terminal is an automatic action.** Samt
+cannot tell you from a coding agent, and a typed run was never blocked — so an
+agent once ran `samt .` on its own and spent money unasked. Now `samt .`, the
+MCP `report` tool and `samt doctor`'s probe check, before anything is sent,
+whether a person typed the command (a terminal on stdin; piping the report to a
+file still counts as you). Without one, the call is what an automatic action
+always was: it runs only in Automatic mode, under the daily limit, not paused —
+otherwise it is refused with the reason and how to allow it, exit 2, nothing
+spent and nothing recorded. `samt watch` always has a terminal. By design this
+means CI spends nothing: it keeps `samt sync`, `samt doctor --offline` and the
+hooks' free half.
 
 Every model call and every test command Samt runs is written to a ledger beside
 that file (`<config>/samt/spend/`), with the price the provider reported. `samt .`

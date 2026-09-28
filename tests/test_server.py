@@ -107,6 +107,24 @@ def _offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _automatic_unless_set_up(monkeypatch):
+    """`report` is an automatic action (stdio has no terminal), so a project
+    never set up -- every golden root and tmp copy here -- would be refused
+    in Manual. Read it as Automatic under a wide limit, unless a test saved
+    an answer of its own, which then stands."""
+    from samt import trust
+    from samt.trust import Consent
+
+    real = trust.load
+
+    def load(root):
+        consent, note = real(root)
+        return (consent if consent.set_up else Consent(mode="automatic", daily_limit_usd=5.0)), note
+
+    monkeypatch.setattr(trust, "load", load)
+
+
+@pytest.fixture(autouse=True)
 def _restore_environment():
     """`build` applies ROOT/.env to `os.environ` directly; put the shell back."""
     saved = {name: os.environ.get(name) for name in ALLOWED}
@@ -757,8 +775,12 @@ def test_the_report_tool_writes_no_history_but_its_call_lands_in_the_ledger(monk
     assert entry.source == "mcp" and entry.cost == fixture["usage"].get("cost") and entry.tokens is not None
 
 
-def test_in_automatic_mode_the_report_tool_is_held_when_the_ledger_says_no(monkeypatch, tmp_path):
+def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_path):
+    """A chat model asking is not a person typing, and stdio has no terminal
+    (protection 8): Manual and Balanced refuse with the reason, Automatic runs
+    under its limit and is held at it -- and nothing is called on a refusal."""
     from samt import ledger
+    from samt.ledger import NO_TERMINAL
     from samt.trust import Consent, save
 
     root = tmp_path / "planted"
@@ -770,6 +792,13 @@ def test_in_automatic_mode_the_report_tool_is_held_when_the_ledger_says_no(monke
     assert held.is_error
     assert "no model call" in held.content[0].text and "daily limit" in held.content[0].text
     assert len(ledger.read(root)[0]) == 1  # nothing was called
-    # Balanced mode gates nothing here: the user launched the server.
-    save(root, Consent(mode="balanced"))
+    for mode in ("balanced", "manual"):
+        save(root, Consent(mode=mode))  # type: ignore[arg-type]
+        refused = call(build(root), "report")
+        assert refused.is_error
+        assert f"no model call: {NO_TERMINAL}, and {mode} mode" in refused.content[0].text
+        assert "samt setup" in refused.content[0].text
+        assert len(ledger.read(root)[0]) == 1
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
     assert not call(build(root), "report").is_error
+    assert [entry.kind for entry in ledger.read(root)[0]] == ["propose", "propose"]

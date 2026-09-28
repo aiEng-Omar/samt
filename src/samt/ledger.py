@@ -16,7 +16,10 @@ hash of the project's key, appended line by line.
 the call (`usage.include`); a call that came back unpriced is recorded with
 `cost: null` and counted as *unknown*. `allowed` refuses automatic paid work
 for the rest of the local day when any call is unknown: a total that might be
-short is not a total. Typed work is never gated here.
+short is not a total. Typed work is never gated in `allowed`; `permit` is the
+one question every paid call asks first — typed at a terminal, it goes; from a
+process with no terminal it is an automatic action and `allowed` decides
+(protection 8).
 
 **No verdict.** A line names a model, a command, counts and money; nothing a
 verdict could ride in on. The pipeline never reads it, and nothing here reads
@@ -271,6 +274,28 @@ def allowed(consent: Consent, day: Day) -> tuple[bool, str | None]:
             "automatic paid work resumes tomorrow"
         )
     return True, None
+
+
+NO_TERMINAL = "no terminal, so this model call is an automatic action"
+HOW_TO_ALLOW = "run it at a terminal, or choose Automatic mode with a daily limit there (samt setup)"
+
+
+def permit(consent: Consent, day: Day, *, terminal: bool) -> tuple[bool, str | None]:
+    """May *this* paid call happen now? The one question every model call
+    asks first (protection 8).
+
+    Typed at a terminal, yes: a person's act is never blocked. From a process
+    with no terminal -- a script, a coding agent's shell, an MCP client --
+    Samt cannot tell a person from an agent, so the call is an automatic
+    action and `allowed` decides; a no carries the reason and how to allow
+    it, so the refusal is never a mystery.
+    """
+    if terminal:
+        return True, None
+    ok, why = allowed(consent, day)
+    if ok:
+        return True, None
+    return False, f"{NO_TERMINAL}, and {why}; {HOW_TO_ALLOW}"
 
 
 # --- words ------------------------------------------------------------------------

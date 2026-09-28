@@ -8,7 +8,9 @@ other command. Three rules (CLAUDE.md, "The consent boundary"):
 with a tty on both stdin and stdout. Without one, every answer must come from a
 flag or the command refuses and names the flags to type; nothing here can hang
 a pipe or a CI job. A folder never set up is Manual, so CI runs nothing and
-spends nothing unless its own command line says so.
+spends nothing. `terminal()` is the other question -- a tty on stdin alone: did
+a person type this? -- which every paid call asks through `ledger.permit`
+(protection 8); the two are kept apart because a person's report may be piped.
 
 **The answers are constrained by the mode.** Manual has no hooks question — a
 hook is an automatic check — and an Automatic entry cannot be saved without a
@@ -50,8 +52,17 @@ class SetupError(Exception):
 
 
 def interactive() -> bool:
-    """Is there a person at a terminal to ask? The only test, on purpose."""
+    """Is there a person at a terminal to ask? Both streams: a question needs
+    somewhere to be printed and somewhere to be answered."""
     return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def terminal() -> bool:
+    """Did a person type this command? stdin alone, on purpose: `samt . --json
+    > out.json` at a terminal is still a person's act, and a coding agent's
+    shell has no tty on stdin. The test behind protection 8 (`ledger.permit`).
+    Known limit: a harness that allocates a pty passes as a person."""
+    return sys.stdin.isatty()
 
 
 @dataclass(frozen=True)

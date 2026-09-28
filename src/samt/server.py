@@ -34,6 +34,10 @@ The boundaries are the CLI's, unchanged, because nothing here adds logic:
   fills only `env.ALLOWED`. To run commands, relaunch the server.
 * ROOT is resolved once. No tool takes a path to a project; the paths inside
   `check_claim`'s evidence are confined by the verifier exactly as always.
+* `report` is an automatic action. A chat model asking is not a person typing
+  and stdio has no terminal, so `ledger.permit(terminal=False)` decides in
+  every mode: Automatic under its limit runs, anything else is a `ToolError`
+  with the reason (protection 8).
 * `OPENROUTER_API_KEY` is read only by `proposer.make_client`, inside `report`.
   No result model has a field that could carry it, and the errors that reach
   the client are the messages the CLI prints — the proposer already keeps the
@@ -177,14 +181,13 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
     @server.tool(name="report", description=REPORT, annotations=READ_ONLY)
     def report() -> ReportResult:
         warnings: list[str] = []
-        # A chat model asking is not a person typing: for a project in
-        # Automatic mode the daily limit gates this call too, read fresh so a
-        # `samt pause` typed elsewhere lands on the next ask.
+        # A chat model asking is not a person typing, and stdio has no
+        # terminal: an automatic action in every mode (protection 8), read
+        # fresh so a `samt pause` typed elsewhere lands on the next ask.
         consent, _ = trust.load(root)
-        if consent.mode == "automatic":
-            ok, why = ledger.allowed(consent, ledger.today(root))
-            if not ok:
-                raise ToolError(f"no model call: {why}")
+        ok, why = ledger.permit(consent, ledger.today(root), terminal=False)
+        if not ok:
+            raise ToolError(f"no model call: {why}")
         try:
             run = full_run(
                 root,

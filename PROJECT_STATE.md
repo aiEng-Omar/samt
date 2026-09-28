@@ -1,6 +1,24 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 15, second change -- a paid call from a process with no terminal is an
+automatic action (2026-09-28): a coding agent ran `samt .` on its own and
+spent $0.028, because a typed run was never blocked and Samt cannot tell a
+person from an agent. `ledger.permit(consent, day, terminal=)` is now the
+one question every paid call asks first: at a terminal (`setup.terminal`, a
+tty on stdin alone, so a person's `samt . --json > out.json` still counts)
+it goes; without one it is `allowed`'s question -- Automatic, under the
+limit, not paused -- and otherwise refused before anything is sent, with
+the reason and how to allow it. `samt .` exits 2 (`cli.Held`, raised from
+the announce closure before the price line), MCP `report` raises a
+`ToolError` in every mode, doctor's probe is a `skip` line, the pre-commit
+asks the same function; `samt watch` and the chat are unchanged (a TUI has
+a terminal). CI therefore spends nothing, by design. The suite runs "at a
+terminal" through an autouse fixture; `no_terminal` opts out. CLAUDE.md's
+consent boundary gains protection 8 and the rule for the coding agent
+itself: never run a samt command that calls a model unless the user asked
+in this session. Before that:
+
 Phase 15, first change -- guards (2026-09-28): the draft gate no longer drops
 an anchor the disk already satisfies; it keeps the line, in its phase, with
 the `guard:` prefix (`models.guard`, the `TODO` mechanism, so the loader did
@@ -1559,6 +1577,34 @@ cannot be contradicted by a failing command.
   question per guard (declined), guards in doctor's line, promote a guard,
   and the lost-symbol-reads-met finding. This file -- current phase, Done,
   next step, the derived block re-synced.
+- Phase 15, second change -- a model call from a process with no terminal is
+  an automatic action (2026-09-28). `src/samt/setup.py` -- `terminal()` (a
+  tty on stdin; `interactive()` keeps both streams for asking), the
+  docstring. `src/samt/ledger.py` -- `NO_TERMINAL`, `HOW_TO_ALLOW`,
+  `permit(consent, day, terminal=)`: typed goes, otherwise `allowed`'s
+  answer with the reason and the remedy; the docstring. `src/samt/cli.py`
+  -- `Held`, `permit_call`; `run`'s announce closure asks it before the
+  price and `Held` exits 2 with `samt: no model call: ...`;
+  `doctor_command` reads consent and skips the probe with the reason (after
+  `--offline` and no key); `_pre_commit_run` asks `permit(terminal=False)`.
+  `src/samt/server.py` -- `report` asks `permit(terminal=False)` in every
+  mode; the docstring. `tests/conftest.py` -- autouse `_typed_at_a_terminal`
+  (patches `setup.terminal`) and `no_terminal`. `tests/test_ledger.py` --
+  `permit` at a terminal and without one, every mode, the remedy.
+  `tests/test_cli.py` -- Manual and Balanced refused with nothing spent and
+  no history, Automatic under the limit goes, held at it, paused; a
+  commands-only goal still reports. `tests/test_server.py` -- autouse
+  `_automatic_unless_set_up` (a root never set up reads as Automatic under
+  a wide limit; a saved answer stands); the held test rewritten as "an
+  automatic action in every mode". `tests/test_doctor.py` -- the probe
+  skipped off a terminal with the reason, run in Automatic; no key still
+  wins. `CLAUDE.md` -- the consent table's typed row split, protection 4
+  reworded, protection 8, the non-interactive paragraph (two tests, two
+  questions), the MCP boundary's `report` bullet, the doctor boundary's
+  price bullet, the "Working with the developer" rule. `README.md` -- the
+  terminal rule under "Setup and modes", the MCP table's `report` row,
+  doctor's CI line. This file -- current phase, Done, next step, the
+  derived block re-synced.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1637,11 +1683,9 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
-The second and third changes of Phase 15, each its own commit on a green
-suite: a model call from a process with no terminal is an automatic action
-(`ledger.permit`, `setup.terminal`, the gate in `samt .`, MCP `report`,
-doctor's probe and the pre-commit), then setup off a terminal only lowers
-(`setup.raises`, `samt resume` needs a terminal). Then `samt . --run-tests`
+The third change of Phase 15, its own commit on a green suite: setup off a
+terminal only lowers (`setup.raises`, missing flags keep the current answer,
+`samt resume` needs a terminal). Then `samt . --run-tests`
 here for Phases 14 and 15 (one paid call), and optionally
 `SAMT_RECORD=1 uv run pytest tests/golden -k "record and guarded" -s` to
 replace the hand-built `guarded.json` with a recording.
@@ -1703,15 +1747,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 148 files in 38 directories; 1064 test functions by name (`test_*`, Go `Test*`)
+- 148 files in 38 directories; 1071 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 79 .py, 27 .md, 23 .json, 10 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (491 top-level symbols)
-- `src/samt/` — 25 files (491 top-level symbols)
-- `tests/` — 111 files, 1064 test functions; 2 subdirectories: fixtures, golden; 25 files here (1268 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (495 top-level symbols)
+- `src/samt/` — 25 files (495 top-level symbols)
+- `tests/` — 111 files, 1071 test functions; 2 subdirectories: fixtures, golden; 25 files here (1278 top-level symbols)
 - `tests/fixtures/` — 12 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
 - `tests/golden/` — 74 files, 25 test functions; 11 subdirectories: complete, expected, flaky_tests, fresh, guarded, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (45 top-level symbols)
 <!-- samt:derived end -->
