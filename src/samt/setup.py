@@ -4,11 +4,14 @@ Four answers — the mode, whether to run the project's tests, whether to instal
 the hooks, and a daily spend limit — recorded by `trust.save` and read by every
 other command. Three rules (CLAUDE.md, "The consent boundary"):
 
-**A terminal asks; anything else needs flags.** `interactive()` is true only
-with a tty on both stdin and stdout. Without one, every answer must come from a
-flag or the command refuses and names the flags to type; nothing here can hang
-a pipe or a CI job. A folder never set up is Manual, so CI runs nothing and
-spends nothing. `terminal()` is the other question -- a tty on stdin alone: did
+**A terminal asks; anything else may only lower.** `interactive()` is true
+only with a tty on both stdin and stdout. Without one nothing is asked and a
+flag may only lower what is recorded -- a lower mode, a lower limit,
+run-tests off, hooks off -- while a flag left out keeps the current answer;
+raising anything (`raises`) is refused naming every raise at once, with
+nothing written, because a coding agent's shell has no terminal and must not
+be able to grant itself a budget. Nothing here can hang a pipe or a CI job. A
+folder never set up is Manual, so CI runs nothing and spends nothing. `terminal()` is the other question -- a tty on stdin alone: did
 a person type this? -- which every paid call asks through `ledger.permit`
 (protection 8); the two are kept apart because a person's report may be piped.
 
@@ -43,6 +46,35 @@ FLAGS = {
 """How each answer is typed when there is no terminal to ask in."""
 
 HOOKS_IN_MANUAL = "Manual mode has no hooks: a hook is an automatic check. Drop --hooks, or choose balanced or automatic"
+
+LOWER_ONLY = (
+    "not a terminal, so nothing is asked and a flag may only lower an answer -- "
+    "--mode to a lower mode, --limit to a lower number, --no-run-tests, --no-hooks; "
+    "a flag left out keeps the current answer -- and none was given, so nothing changed"
+)
+NEEDS_TERMINAL = "raising consent needs a terminal (a redirected stdin or stdout counts as none)"
+
+
+def raises(
+    current: Consent, *, mode: Mode, run_tests: bool, hooks: bool, limit: float | None
+) -> list[str]:
+    """Every way the answers would raise consent over `current`, named:
+    a higher mode, a limit above the recorded one (or one where there was
+    none), run-tests off -> on, hooks off -> on. `limit` is the flag as
+    given -- None means not given, never a lowering. Off a terminal any
+    entry here is a refusal: a coding agent's shell has no terminal and must
+    not be able to grant itself a budget. Equal answers are not a raise."""
+    raised: list[str] = []
+    if MODES.index(mode) > MODES.index(current.mode):
+        raised.append(f"mode {current.mode} -> {mode}")
+    if limit is not None and (current.daily_limit_usd is None or limit > current.daily_limit_usd):
+        was = "none" if current.daily_limit_usd is None else f"{current.daily_limit_usd:.2f}"
+        raised.append(f"limit {was} -> {limit:.2f}")
+    if run_tests and not current.run_tests:
+        raised.append("run-tests off -> on")
+    if hooks and not current.hooks:
+        raised.append("hooks off -> on")
+    return raised
 
 
 class SetupError(Exception):
@@ -91,13 +123,13 @@ def resolve(
 
     Every answer a flag gave is taken as is. At a terminal the rest are asked,
     with the current answers as defaults (Enter keeps them). Without a terminal
-    a missing answer is a `SetupError` naming the flag to type. The hooks
-    question is skipped in Manual and the limit outside Automatic.
+    a missing answer keeps the current one, no flag at all is a `SetupError`
+    saying what may be lowered, and any raise (`raises`) is a `SetupError`
+    naming every raise at once. The hooks question is skipped in Manual and
+    the limit outside Automatic.
     """
-    missing: list[str] = []
-
-    def need(name: str) -> None:
-        missing.append(FLAGS[name])
+    if not tty and not given.any:
+        raise SetupError(LOWER_ONLY)
 
     if given.mode is not None:
         mode = given.mode
@@ -107,7 +139,6 @@ def resolve(
             say(f"  {candidate:<10} {MODE_MEANING[candidate]}")
         mode = _ask_choice(ask, say, "mode", MODES, current.mode)
     else:
-        need("mode")
         mode = current.mode
 
     if given.run_tests is not None:
@@ -117,15 +148,13 @@ def resolve(
             ask, say, "Run the project's tests when Samt checks (test_passes evidence)?", current.run_tests
         )
     else:
-        need("run_tests")
         run_tests = current.run_tests
 
-    mode_known = given.mode is not None or tty
     if given.hooks is not None:
-        if mode == "manual" and given.hooks and mode_known:
+        if mode == "manual" and given.hooks:
             raise SetupError(HOOKS_IN_MANUAL)
         installed_hooks = given.hooks and mode != "manual"
-    elif mode == "manual" and mode_known:
+    elif mode == "manual":
         if tty:
             say("Hooks: not asked in Manual mode -- a hook is an automatic check.")
         installed_hooks = False
@@ -134,7 +163,6 @@ def resolve(
             ask, say, "Install the git pre-commit and Claude Code Stop hooks (free checks)?", current.hooks
         )
     else:
-        need("hooks")
         installed_hooks = current.hooks
 
     limit: float | None = None
@@ -144,14 +172,20 @@ def resolve(
         elif tty:
             limit = _ask_limit(ask, say, current.daily_limit_usd)
         else:
-            need("limit")
+            limit = current.daily_limit_usd
     elif given.limit is not None:
         limit = given.limit  # kept on the entry; it only gates Automatic
+    elif not tty:
+        limit = current.daily_limit_usd  # a flag left out keeps the answer
 
-    if missing:
-        raise SetupError(
-            "not a terminal, so every answer has to be a flag; missing: " + ", ".join(missing)
-        )
+    if not tty:
+        # The one rule of a process with no terminal: it may lower and never
+        # raise, and it hears every raise at once, on the answers as given --
+        # before `Consent` can turn "automatic without a limit" into a
+        # different complaint.
+        raised = raises(current, mode=mode, run_tests=run_tests, hooks=installed_hooks, limit=given.limit)
+        if raised:
+            raise SetupError(f"{NEEDS_TERMINAL}: {', '.join(raised)}; run `samt setup` at a terminal")
     try:
         return Consent(
             mode=mode,

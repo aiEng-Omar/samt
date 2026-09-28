@@ -1,10 +1,11 @@
 """`samt setup`, `samt pause`, `samt resume`: the questions, the flags, and what
 the answers do.
 
-Three things are pinned. Without a terminal nothing is ever asked: every answer
-is a flag or the command refuses, naming the flags, with nothing written. At a
-terminal (faked by patching `setup.interactive`) the wizard asks, defaults to
-the current answers, and skips what the mode makes moot. And the answers do
+Three things are pinned. Without a terminal nothing is ever asked, and a flag
+may only lower what is recorded: a raise is refused naming every raise at once,
+with nothing written, and `samt resume` needs a terminal. At a terminal (faked
+by patching `setup.interactive`) the wizard asks, defaults to the current
+answers, and skips what the mode makes moot. And the answers do
 exactly what they say: the trust file gets the entry, the hooks are installed
 or removed through `hooks.py`, and a refusal there leaves the trust file alone.
 """
@@ -19,7 +20,7 @@ from typer.testing import CliRunner
 from samt import setup as samt_setup
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, main, pause_app, resume_app, setup_app
 from samt.hooks import MARKER, PRE_COMMIT, SETTINGS
-from samt.setup import HOOKS_IN_MANUAL, Answers, SetupError, resolve
+from samt.setup import HOOKS_IN_MANUAL, LOWER_ONLY, NEEDS_TERMINAL, Answers, SetupError, raises, resolve
 from samt.trust import DEFAULT, Consent, load, path, save
 from test_cli import declared_options, plain
 from test_hooks import git_dir, sampled
@@ -41,23 +42,101 @@ def project(root: Path) -> Path:
     return sampled(root)
 
 
-# --- no terminal: flags or nothing ----------------------------------------------------
+# --- no terminal: nothing asked, and a flag may only lower ------------------------------
 
 
 def test_without_a_terminal_and_without_flags_nothing_is_asked_and_nothing_written(no_tty, tmp_path):
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root)], input="balanced\ny\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
-    assert "not a terminal" in result.stderr
-    for flag in ("--mode", "--run-tests or --no-run-tests", "--hooks or --no-hooks"):
+    assert f"samt: {LOWER_ONLY}" in result.stderr
+    for flag in ("--mode", "--limit", "--no-run-tests", "--no-hooks"):
         assert flag in result.stderr
-    assert "--limit" not in result.stderr  # only Automatic needs one
     assert "Mode --" not in result.stdout  # no question reached stdout
     assert not path().exists()
     assert load(root)[0] == DEFAULT
 
 
-def test_without_a_terminal_every_flag_given_is_recorded(no_tty, tmp_path):
+LOWERINGS = [
+    # (current, given, expected) -- each accepted off a terminal; a flag left out keeps the answer.
+    (Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, hooks=True), Answers(mode="balanced"),
+     Consent(mode="balanced", daily_limit_usd=5.0, run_tests=True, hooks=True)),
+    (Consent(mode="balanced", run_tests=True, hooks=True), Answers(mode="manual"),
+     Consent(mode="manual", run_tests=True, hooks=False)),
+    (Consent(mode="automatic", daily_limit_usd=5.0), Answers(limit=1.0),
+     Consent(mode="automatic", daily_limit_usd=1.0)),
+    (Consent(mode="balanced", run_tests=True), Answers(run_tests=False), Consent(mode="balanced")),
+    (Consent(mode="balanced", hooks=True), Answers(hooks=False), Consent(mode="balanced")),
+    (Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, hooks=True),
+     Answers(mode="automatic", limit=5.0, run_tests=True, hooks=True),
+     Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, hooks=True)),  # equal is not a raise
+    (DEFAULT, Answers(mode="manual", run_tests=False), Consent()),  # a first entry can only be Manual
+    (Consent(mode="balanced", paused=True), Answers(mode="manual"), Consent(mode="manual", paused=True)),
+]
+
+
+@pytest.mark.parametrize(("current", "given", "expected"), LOWERINGS)
+def test_without_a_terminal_a_flag_may_lower_and_a_missing_flag_keeps_the_answer(current, given, expected):
+    assert resolve(current, given, tty=False) == expected
+
+
+RAISES = [
+    (DEFAULT, Answers(mode="balanced"), ["mode manual -> balanced"]),
+    (DEFAULT, Answers(mode="automatic", limit=100.0), ["mode manual -> automatic", "limit none -> 100.00"]),
+    (DEFAULT, Answers(mode="automatic"), ["mode manual -> automatic"]),  # the raise, not "no limit"
+    (Consent(mode="automatic", daily_limit_usd=5.0), Answers(limit=100.0), ["limit 5.00 -> 100.00"]),
+    (Consent(mode="balanced"), Answers(limit=1.0), ["limit none -> 1.00"]),
+    (Consent(mode="balanced"), Answers(run_tests=True), ["run-tests off -> on"]),
+    (Consent(mode="balanced"), Answers(hooks=True), ["hooks off -> on"]),
+    (Consent(mode="balanced"), Answers(mode="automatic", limit=2.0, run_tests=True, hooks=True),
+     ["mode balanced -> automatic", "limit none -> 2.00", "run-tests off -> on", "hooks off -> on"]),
+    (Consent(mode="automatic", daily_limit_usd=5.0, paused=True), Answers(limit=6.0), ["limit 5.00 -> 6.00"]),
+]
+
+
+@pytest.mark.parametrize(("current", "given", "raised"), RAISES)
+def test_without_a_terminal_every_raise_is_refused_and_named_at_once(current, given, raised):
+    with pytest.raises(SetupError) as exc_info:
+        resolve(current, given, tty=False)
+    assert str(exc_info.value) == f"{NEEDS_TERMINAL}: {', '.join(raised)}; run `samt setup` at a terminal"
+    assert raises(
+        current,
+        mode=given.mode or current.mode,
+        run_tests=current.run_tests if given.run_tests is None else given.run_tests,
+        hooks=current.hooks if given.hooks is None else given.hooks,
+        limit=given.limit,
+    ) == raised
+
+
+def test_an_agent_cannot_grant_itself_a_budget_from_its_shell(no_tty, tmp_path):
+    root = project(tmp_path)
+    result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "100"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert NEEDS_TERMINAL in result.stderr and "mode manual -> automatic" in result.stderr
+    assert "limit none -> 100.00" in result.stderr
+    assert not path().exists() and load(root)[0] == DEFAULT
+    # And a person at a terminal is refused nothing.
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, hooks=False))
+    raised = runner.invoke(setup_app, [str(root), "--limit", "100"])
+    assert raised.exit_code == EXIT_NO_REPORT and "limit 5.00 -> 100.00" in raised.stderr
+    assert load(root)[0].daily_limit_usd == 5.0
+
+
+def test_without_a_terminal_one_lowering_flag_is_recorded_and_the_rest_kept(no_tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, hooks=False))
+    lowered = runner.invoke(setup_app, [str(root), "--no-run-tests"])
+    assert lowered.exit_code == EXIT_OK, lowered.stderr
+    consent = load(root)[0]
+    assert consent.mode == "automatic" and consent.daily_limit_usd == 5.0 and not consent.run_tests
+    assert "recorded in" in lowered.stderr
+    cheaper = runner.invoke(setup_app, [str(root), "--limit", "1"])
+    assert cheaper.exit_code == EXIT_OK and load(root)[0].daily_limit_usd == 1.0
+    calmer = runner.invoke(setup_app, [str(root), "--mode", "balanced"])
+    assert calmer.exit_code == EXIT_OK and load(root)[0].mode == "balanced"
+
+
+def test_at_a_terminal_every_flag_given_asks_nothing_and_is_recorded(tty, tmp_path):
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
@@ -68,15 +147,26 @@ def test_without_a_terminal_every_flag_given_is_recorded(no_tty, tmp_path):
     assert "mode        balanced" in result.stdout
 
 
-def test_automatic_without_a_limit_is_refused_with_nothing_written(no_tty, tmp_path):
+def test_automatic_without_a_limit_off_a_terminal_is_the_raise_not_the_limit(no_tty, tmp_path):
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_NO_REPORT
-    assert "--limit USD" in result.stderr
+    assert NEEDS_TERMINAL in result.stderr and "mode manual -> automatic" in result.stderr
+    assert "run-tests off -> on" in result.stderr
     assert not path().exists()
 
 
-def test_automatic_with_a_limit_is_recorded_and_a_zero_limit_refused(no_tty, tmp_path):
+def test_at_a_terminal_automatic_needs_a_limit_and_the_wizard_asks_for_it(tty, tmp_path):
+    root = project(tmp_path)
+    ended = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"])
+    assert ended.exit_code == EXIT_NO_REPORT and "end of input" in ended.stderr  # the limit was asked
+    assert not path().exists()
+    given = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"], input="2\n")
+    assert given.exit_code == EXIT_OK, given.stderr
+    assert load(root)[0].daily_limit_usd == 2.0
+
+
+def test_automatic_with_a_limit_is_recorded_and_a_zero_limit_refused(tty, tmp_path):
     root = project(tmp_path)
     bad = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--no-run-tests", "--no-hooks", "--limit", "0"])
     assert bad.exit_code == EXIT_NO_REPORT and not path().exists()
@@ -170,20 +260,22 @@ def test_a_wrong_answer_is_asked_again_and_end_of_input_refuses_with_nothing_wri
     assert load(other)[0] == DEFAULT
 
 
-def test_resolve_is_pure_and_names_every_missing_flag_at_once():
-    with pytest.raises(SetupError) as exc_info:
-        resolve(DEFAULT, Answers(mode="automatic"), tty=False)
-    message = str(exc_info.value)
-    assert "--run-tests or --no-run-tests" in message and "--hooks or --no-hooks" in message
-    assert "--limit USD" in message
-    consent = resolve(DEFAULT, Answers(mode="balanced", run_tests=False, hooks=True), tty=False)
+def test_resolve_is_pure_and_at_a_terminal_every_flag_given_asks_nothing():
+    def never(prompt: str) -> str:
+        raise AssertionError(f"asked: {prompt}")
+
+    consent = resolve(DEFAULT, Answers(mode="balanced", run_tests=False, hooks=True), tty=True, ask=never, say=lambda _: None)
     assert consent == Consent(mode="balanced", hooks=True)
+    with pytest.raises(SetupError, match="raising consent needs a terminal"):
+        resolve(DEFAULT, Answers(mode="balanced", run_tests=False, hooks=True), tty=False)
+    with pytest.raises(SetupError, match=HOOKS_IN_MANUAL):
+        resolve(DEFAULT, Answers(hooks=True), tty=False)  # manual is the current mode
 
 
 # --- what the answers do -----------------------------------------------------------------
 
 
-def test_hooks_yes_installs_both_halves_and_hooks_no_removes_ours(no_tty, tmp_path):
+def test_hooks_yes_installs_both_halves_and_hooks_no_removes_ours(tty, tmp_path):
     root = git_dir(project(tmp_path))
     yes = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
     assert yes.exit_code == EXIT_OK, yes.stderr
@@ -196,7 +288,7 @@ def test_hooks_yes_installs_both_halves_and_hooks_no_removes_ours(no_tty, tmp_pa
     assert not load(root)[0].hooks
 
 
-def test_hooks_yes_on_a_plain_folder_installs_the_claude_half_and_says_why(no_tty, tmp_path):
+def test_hooks_yes_on_a_plain_folder_installs_the_claude_half_and_says_why(tty, tmp_path):
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
@@ -204,7 +296,7 @@ def test_hooks_yes_on_a_plain_folder_installs_the_claude_half_and_says_why(no_tt
     assert (root / SETTINGS).is_file() and not (root / PRE_COMMIT).exists()
 
 
-def test_a_foreign_pre_commit_refuses_the_whole_setup_with_the_trust_file_untouched(no_tty, tmp_path):
+def test_a_foreign_pre_commit_refuses_the_whole_setup_with_the_trust_file_untouched(tty, tmp_path):
     root = git_dir(project(tmp_path))
     (root / PRE_COMMIT).write_bytes(b"#!/bin/sh\nexec my-own-checks\n")
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
@@ -215,7 +307,7 @@ def test_a_foreign_pre_commit_refuses_the_whole_setup_with_the_trust_file_untouc
     assert not (root / SETTINGS).exists()
 
 
-def test_hooks_no_leaves_a_foreign_pre_commit_alone(no_tty, tmp_path):
+def test_hooks_no_leaves_a_foreign_pre_commit_alone(tty, tmp_path):
     root = git_dir(project(tmp_path))
     (root / PRE_COMMIT).write_bytes(b"#!/bin/sh\nexec my-own-checks\n")
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--no-hooks"])
@@ -223,7 +315,7 @@ def test_hooks_no_leaves_a_foreign_pre_commit_alone(no_tty, tmp_path):
     assert (root / PRE_COMMIT).read_bytes() == b"#!/bin/sh\nexec my-own-checks\n"
 
 
-def test_setup_writes_nothing_inside_the_project_but_the_hooks(no_tty, tmp_path):
+def test_setup_writes_nothing_inside_the_project_but_the_hooks(tty, tmp_path):
     root = project(tmp_path)
     before = sorted(str(p.relative_to(root)) for p in root.rglob("*"))
     assert runner.invoke(setup_app, [str(root), "--mode", "balanced", "--run-tests", "--no-hooks"]).exit_code == EXIT_OK
@@ -238,7 +330,7 @@ def test_a_missing_root_is_refused(no_tty, tmp_path):
 # --- pause and resume ----------------------------------------------------------------------
 
 
-def test_pause_and_resume_a_project(tmp_path):
+def test_pause_and_resume_a_project(tty, tmp_path):
     root = project(tmp_path)
     save(root, Consent(mode="balanced"))
     paused = runner.invoke(pause_app, [str(root)])
@@ -249,12 +341,26 @@ def test_pause_and_resume_a_project(tmp_path):
     assert not load(root)[0].paused
 
 
-def test_pause_all_and_resume_all(tmp_path):
+def test_pause_all_and_resume_all(tty, tmp_path):
     root = project(tmp_path)
     assert runner.invoke(pause_app, ["--all"]).exit_code == EXIT_OK
     assert load(root)[0].paused
     assert runner.invoke(resume_app, ["--all"]).exit_code == EXIT_OK
     assert not load(root)[0].paused
+
+
+def test_resume_needs_a_terminal_and_pause_works_from_anywhere(no_tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    assert runner.invoke(pause_app, [str(root)]).exit_code == EXIT_OK
+    assert load(root)[0].paused
+    refused = runner.invoke(resume_app, [str(root)])
+    assert refused.exit_code == EXIT_NO_REPORT and "resume needs a terminal" in refused.stderr
+    assert load(root)[0].paused
+    assert runner.invoke(pause_app, ["--all"]).exit_code == EXIT_OK
+    everything = runner.invoke(resume_app, ["--all"])
+    assert everything.exit_code == EXIT_NO_REPORT and "resume needs a terminal" in everything.stderr
+    assert load(root)[0].paused
 
 
 def test_pause_on_a_folder_never_set_up_works_and_show_says_paused(no_tty, tmp_path):

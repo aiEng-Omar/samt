@@ -35,10 +35,12 @@ boundary, and `--write` removes a block it left behind.)
 Samt may do on its own: the mode (manual, balanced, automatic), a standing
 yes to `--run-tests`, whether the hooks are installed, and the daily spend
 limit Automatic needs (see `setup.py`, `trust.py` and CLAUDE.md, "The consent
-boundary"). At a terminal it asks; without one every answer is a flag and
-nothing is ever asked. `samt pause [ROOT|--all]` stops everything automatic
-until `samt resume`; both are flags in the same file, read before every
-automatic action. A folder never set up is manual.
+boundary"). At a terminal it asks; without one nothing is asked and a flag
+may only lower an answer -- raising anything needs a terminal, so an agent
+cannot grant itself a budget from its shell. `samt pause [ROOT|--all]` stops
+everything automatic until `samt resume`, which needs a terminal for the
+same reason; both are flags in the same file, read before every automatic
+action. A folder never set up is manual.
 
 `samt history [ROOT] [--criterion P.C] [--json]` shows what earlier runs
 found: one line per run, when each CONTRADICTED first appeared, and one
@@ -1176,12 +1178,15 @@ def setup(
     project's tests, whether to install the hooks, and a daily spend limit
     (required for automatic) -- and records the answers outside the project,
     in your config directory, keyed by this folder's path. Re-run it to change
-    them. Without a terminal every answer must be a flag; nothing is asked and
-    nothing hangs. A folder never set up is manual.
+    them. Without a terminal nothing is asked, and a flag may only lower an
+    answer -- a lower mode, a lower limit, --no-run-tests, --no-hooks; a flag
+    left out keeps the current answer. Raising anything needs a terminal.
+    A folder never set up is manual.
 
-    Exit codes: 0 recorded (or shown). 2 refused -- a missing answer with no
-    terminal, --hooks with manual, automatic without --limit, a hooks plan that
-    refused, a trust file that could not be written -- and then nothing changed.
+    Exit codes: 0 recorded (or shown). 2 refused -- a raise with no terminal,
+    no flag at all with no terminal, --hooks with manual, automatic without
+    --limit, a hooks plan that refused, a trust file that could not be
+    written -- and then nothing changed.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -1243,6 +1248,15 @@ def resume(root: RootArgument = Path("."), everything: EveryProjectOption = Fals
 
 
 def _pause_or_resume(root: Path, everything: bool, *, paused: bool) -> None:
+    if not paused and not setup_module.interactive():
+        # Resume raises consent, and off a terminal consent may only be
+        # lowered; pause is the lowering and works from anywhere.
+        print(
+            "samt: resume needs a terminal: it raises consent, and a process with no terminal "
+            "may only lower it (samt pause works from anywhere)",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=EXIT_NO_REPORT)
     if not everything and not Path(root).is_dir():
         print(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)

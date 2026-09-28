@@ -1,6 +1,22 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 15, third change -- setup off a terminal only lowers (2026-09-28):
+`samt setup` without a terminal used to accept every answer as a flag, so an
+agent could run `samt setup . --mode automatic --limit 100` and grant itself
+a budget. Now, off a terminal, a flag may only lower what is recorded -- a
+lower mode, a lower limit, run-tests off, hooks off -- and a flag left out
+keeps the current answer; any raise (`setup.raises`: a higher mode, a limit
+above the recorded one or where there was none, run-tests on, hooks on) is
+refused naming every raise at once, computed on the answers as given so
+"automatic without a limit" reads as the raise it is; no flag at all says
+what may be lowered. A first entry off a terminal can only be Manual.
+`samt resume` raises consent and needs a terminal; `samt pause` works from
+anywhere. The setup tests that raised from the default off a tty now run
+"at a terminal" with every flag given, which asks nothing. All three
+criteria of Phase 15 are built; the paid run that judges them is the next
+step. Before that:
+
 Phase 15, second change -- a paid call from a process with no terminal is an
 automatic action (2026-09-28): a coding agent ran `samt .` on its own and
 spent $0.028, because a typed run was never blocked and Samt cannot tell a
@@ -1605,6 +1621,25 @@ cannot be contradicted by a failing command.
   terminal rule under "Setup and modes", the MCP table's `report` row,
   doctor's CI line. This file -- current phase, Done, next step, the
   derived block re-synced.
+- Phase 15, third change -- off a terminal, setup only lowers (2026-09-28).
+  `src/samt/setup.py` -- `LOWER_ONLY`, `NEEDS_TERMINAL`, `raises(current,
+  mode=, run_tests=, hooks=, limit=)`; `resolve` off a tty: no flag at all
+  refuses with `LOWER_ONLY`, a missing flag keeps the current answer (the
+  limit too), `mode_known` and the `need`/`missing` machinery gone, every
+  raise named in one `SetupError` before `Consent` is built; the docstrings.
+  `src/samt/cli.py` -- `_pause_or_resume` refuses `resume` off a terminal
+  (`setup.interactive`) before any read or write; the setup help and the
+  module docstring. `tests/test_setup.py` -- the no-flags message; the
+  `LOWERINGS` and `RAISES` tables over `resolve(tty=False)` and `raises`;
+  an agent cannot grant itself a budget (CLI, nothing written); one
+  lowering flag recorded with the rest kept; the tests that raised from
+  the default off a tty moved to `tty` with every flag given; automatic
+  without a limit off a tty is the raise, at a tty the wizard asks; resume
+  needs a terminal, pause works from anywhere. `CLAUDE.md` -- the
+  non-interactive paragraph (lower only, the raises, a first entry is
+  Manual), protection 7 gains resume. `README.md` -- the flags paragraph
+  under "Setup and modes". This file -- current phase, Done, next step, the
+  derived block re-synced.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1683,10 +1718,7 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
-The third change of Phase 15, its own commit on a green suite: setup off a
-terminal only lowers (`setup.raises`, missing flags keep the current answer,
-`samt resume` needs a terminal). Then `samt . --run-tests`
-here for Phases 14 and 15 (one paid call), and optionally
+`samt . --run-tests` here for Phases 14 and 15 (one paid call), and optionally
 `SAMT_RECORD=1 uv run pytest tests/golden -k "record and guarded" -s` to
 replace the hand-built `guarded.json` with a recording.
 
@@ -1747,15 +1779,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 148 files in 38 directories; 1071 test functions by name (`test_*`, Go `Test*`)
+- 148 files in 38 directories; 1077 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 79 .py, 27 .md, 23 .json, 10 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (495 top-level symbols)
-- `src/samt/` — 25 files (495 top-level symbols)
-- `tests/` — 111 files, 1071 test functions; 2 subdirectories: fixtures, golden; 25 files here (1278 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (496 top-level symbols)
+- `src/samt/` — 25 files (496 top-level symbols)
+- `tests/` — 111 files, 1077 test functions; 2 subdirectories: fixtures, golden; 25 files here (1284 top-level symbols)
 - `tests/fixtures/` — 12 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
 - `tests/golden/` — 74 files, 25 test functions; 11 subdirectories: complete, expected, flaky_tests, fresh, guarded, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (45 top-level symbols)
 <!-- samt:derived end -->

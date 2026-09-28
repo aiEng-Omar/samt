@@ -365,10 +365,15 @@ The answers live outside the project, in your config directory
 Support/samt/trust.json` on macOS, `~/.config/samt/trust.json` elsewhere), keyed
 by the folder's path. A cloned repository can never enable anything for itself,
 and a folder Samt has not been told about — new, moved or renamed — is Manual
-until you run setup there. Without a terminal (CI, a pipe) nothing is asked:
-every answer is a flag (`--mode`, `--run-tests/--no-run-tests`,
-`--hooks/--no-hooks`, `--limit USD`) or the command refuses, naming them.
-Automatic cannot be saved without `--limit`.
+until you run setup there. Without a terminal (CI, a pipe) nothing is asked,
+and setup can only *lower* what it already recorded: `--mode` to a lower mode,
+`--limit` to a lower number, `--no-run-tests`, `--no-hooks`; a flag left out
+keeps the current answer. Raising anything -- a higher mode, a higher limit,
+`--run-tests`, `--hooks`, `samt resume` -- needs a terminal, and the refusal
+names every raise at once with nothing written. So a coding agent cannot grant
+itself a budget from its shell, and a folder first set up off a terminal can
+only be Manual. Automatic cannot be saved without `--limit`. `samt pause`
+works from anywhere.
 
 **A model call from a process with no terminal is an automatic action.** Samt
 cannot tell you from a coding agent, and a typed run was never blocked — so an
