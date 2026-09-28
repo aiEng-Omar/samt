@@ -149,6 +149,8 @@ from samt.report import (
     BANNER,
     COMMAND_NOT_CLAIMED,
     DROPPED,
+    GUARD_BROKEN,
+    GUARD_HOLDS,
     MET,
     NOT_MET,
     NOT_PROPOSED,
@@ -718,6 +720,10 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(rf"^  \d+\.\d+ ({re.escape(DROPPED)})"), SECONDARY),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(COMMAND_NOT_CLAIMED)})"), SECONDARY),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_RUN)})"), SECONDARY),
+    # A guard's two tags: a hold in the met tone, a break in the not-met tone.
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(GUARD_HOLDS)})"), BRIGHT),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(GUARD_BROKEN)})"), f"bold {PRIMARY}"),
+    (re.compile(r"^(Guards:)"), f"bold {BRIGHT}"),
     # What this run did not look at: a tool failure, said in the tool's voice.
     (re.compile(r"^(Not proposed|Dropped):"), f"bold {SECONDARY}"),
     # A phase's label, at the end of its heading.

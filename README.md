@@ -114,6 +114,7 @@ when it has none, from *why* it has none:
 | `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
 | `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |
 | `[placeholder]` | a `TODO` line from `samt init`; nothing is asked about it |
+| `[guard holds]` / `[guard BROKEN]` | a `guard:` line -- something that already worked when the goal was written. Watched, never counted: it does not move the phase, and the header says `Guards: 1 hold   1 BROKEN` |
 | `[not run: pass --run-tests]` | a command criterion, and commands may not run this time |
 
 When a run leaves criteria `[not proposed]`, the header says so before anything
@@ -303,20 +304,31 @@ samt: calling openai/gpt-4.1-mini: 1 model call; today $0.0031 so far
 # FINAL_RESULT — chatbot
 ...
 ## Phase 1 — Setup
+- guard: `src/channels/whatsapp.py` exists: a client can talk to the bot on WhatsApp
 - `.env.example` exists: a new client sets exactly three values
 - `uv run pytest tests/test_setup.py` passes: the template starts with only those three set
 
+1 thing in your goal already works today — samt will watch that it stays working:
+  - a client can talk to the bot on WhatsApp
+remove any of them by editing FINAL_RESULT.md
 Write this to FINAL_RESULT.md? [y/N, or type what to change] y
-samt: FINAL_RESULT.md written: 2 phases, 4 criteria, from your description
+samt: FINAL_RESULT.md written: 2 phases, 4 criteria, 1 guard, from your description
 ```
 
 The model drafts; you decide. Every criterion it can produce is an outcome in
 your words plus one anchor Samt can check -- a path, a path and a symbol, or the
 project's own test command with a test path -- because the tool's schema has no
 other shape: "the login works" cannot come out of it. A criterion the disk
-already satisfies is dropped and said (a goal made of what exists checks
-nothing), a command that does not start with your test command is dropped, and
-the fewest criteria that cover what you said are asked for, under a cap. The
+already satisfies is kept as a *guard* -- the same line with a `guard:` prefix,
+which Samt watches and never counts as progress (a goal made of what exists
+checks nothing, but a line dropped for that reason would let a later regression
+go unseen). No question per item, because a file or symbol name is not
+something everyone can judge; instead one summary after the draft, in your own
+sentences, and a line saying to remove any of them by editing the file. Delete
+the word `guard:` to make a line a goal, delete the line to drop the guard. A
+draft in which everything already works is refused as a goal with nothing to
+do. A command that does not start with your test command is dropped, and the
+fewest criteria that cover what you said are asked for, under a cap. The
 model sees the file listing and symbol names, never file contents. It asks at
 most three questions; typing feedback at the review is one more call each, up
 to eight; every call is priced on stderr before it is made and recorded in the

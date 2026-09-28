@@ -112,11 +112,26 @@
 ## Phase 14 — The goal assistant: samt init drafts FINAL_RESULT.md from the user's words, never from the disk
 - `uv run pytest tests/test_draft.py tests/test_init.py tests/test_doctor.py tests/test_models.py`
   passes: the draft tool's schema has no free-text criterion and no field named confidence, score
-  or probability; a draft made of files and symbols the snapshot already lists is admitted to
-  nothing; a command anchor must start with the project's own test command; every rendered line
+  or probability; a draft made of files and symbols the snapshot already lists comes back as
+  guards, never as progress; a command anchor must start with the project's own test command; every rendered line
   parses, is anchored and grounds a claim through the proposer's gate; every call is announced
   before it is made and recorded in the ledger as `draft`; nothing is written without a yes, never
   over a goal a human wrote, and never off a terminal; importing init still pulls in no model; and
   `samt doctor` warns, by number and never by text, on a criterion that names no file or command.
 - `src/samt/draft.py` exists and contains `def admit` and `def tool_schema`, and
   `src/samt/models.py` contains `def anchored`.
+
+## Phase 15 — Guards, the terminal rule, and consent that only lowers off a terminal
+- `uv run pytest tests/test_draft.py tests/test_report.py tests/test_views.py tests/test_history.py tests/golden tests/test_cli.py tests/test_server.py tests/test_doctor.py tests/test_ledger.py tests/test_setup.py tests/test_trust.py`
+  passes: what already works is kept as a guard -- written with the `guard:` prefix, listed at
+  review in the user's own sentences and never as a path or symbol, tagged `[guard holds]` or
+  `[guard BROKEN]`, never counted in `complete`, the current phase, the next step, the bar or
+  the trend, and a draft of guards alone is refused as a goal with nothing to do; a model call
+  from a process with no terminal is an automatic action -- refused with the reason and how to
+  allow it in Manual and Balanced mode, held by the ledger in Automatic, nothing spent and
+  nothing recorded -- while a person at a terminal is unchanged; and off a terminal `samt setup`
+  only lowers consent -- a lower mode, a lower limit, run-tests off, hooks off -- a raise is
+  refused naming every raise at once, `samt resume` needs a terminal, and `samt pause` works
+  from anywhere.
+- `src/samt/models.py` exists and contains `def guard`, `src/samt/ledger.py` contains
+  `def permit`, and `src/samt/setup.py` contains `def raises`.

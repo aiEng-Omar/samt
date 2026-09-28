@@ -18,7 +18,19 @@ import pytest
 
 from samt.loader import parse_final_result
 from samt.models import Claim, ClaimResult, Inputs, Phase, ProjectState, Report, Verdict
-from samt.report import build, command_shaped, render_json, render_text
+from samt.report import (
+    DROPPED,
+    GUARD_BROKEN,
+    GUARD_HOLDS,
+    MET,
+    NOT_PROPOSED,
+    NOT_RUN,
+    build,
+    command_shaped,
+    render_json,
+    render_text,
+    tag,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -813,3 +825,81 @@ def test_an_older_report_document_still_loads():
     del data["not_proposed"], data["dropped"]
     older = Report.model_validate(data)
     assert older.not_proposed == [] and older.phases[2].criteria[0].proposed == 0
+
+
+# --- guards: watched, never counted ---------------------------------------------------
+
+GUARDED = [
+    Phase(
+        title="Core",
+        criteria=[
+            "guard: src/app/models.py defines class Claim",
+            "guard: src/app/cli.py defines def main",
+            "src/app/report.py exists and defines def render",
+        ],
+    ),
+    Phase(title="Ship", criteria=["src/app/ship.py exists"]),
+]
+GUARDED_INPUTS = make_inputs(GUARDED, current_phase="Phase 1")
+
+
+def test_a_guard_holds_or_is_broken_and_never_moves_the_phase():
+    report = build([verified(1, 1), unverified(1, 2), verified(1, 3, "src/app/report.py")], GUARDED_INPUTS)
+    assert [tag(c) for c in report.phases[0].criteria] == [GUARD_HOLDS, GUARD_BROKEN, MET]
+    # `met` is the evidence's word on every line; `complete` counts only what is to reach.
+    assert [c.met for c in report.phases[0].criteria] == [True, False, True]
+    assert report.phases[0].complete is True
+    assert report.current_phase == 2 and report.next_criterion == (2, 1)
+    text = render_text(report)
+    assert text.startswith("Current phase: 2 of 2 -- Ship")
+    assert "Verified 2   Unverified 1\nGuards: 1 hold   1 BROKEN\n" in text
+    assert "  1.2 [guard BROKEN] guard: src/app/cli.py defines def main" in text
+    assert "  1.1 [guard holds] guard: src/app/models.py defines class Claim" in text
+    assert "Phase 1 -- Core  [complete]" in text
+
+
+def test_a_phase_of_guards_alone_is_complete_and_the_next_step_skips_guards():
+    inputs = make_inputs(
+        [
+            Phase(title="Core", criteria=["guard: src/app/models.py defines class Claim"]),
+            Phase(title="Ship", criteria=["guard: src/app/cli.py exists", "src/app/ship.py exists"]),
+        ],
+        "Phase 1",
+    )
+    report = build([unverified(1, 1, "src/app/models.py"), unverified(2, 1)], inputs)
+    assert report.phases[0].complete is True and report.current_phase == 2
+    assert report.next_criterion == (2, 2)
+    assert [tag(c) for phase in report.phases for c in phase.criteria] == [GUARD_BROKEN, GUARD_BROKEN, NOT_PROPOSED]
+    assert "Guards: 2 BROKEN" in render_text(report)
+
+
+def test_a_guard_nobody_looked_at_wears_the_coverage_tags_and_a_command_guard_is_not_run():
+    inputs = make_inputs(
+        [Phase(title="Core", criteria=["guard: src/app/models.py defines class Claim", "guard: pytest tests/ passes"])],
+        "Phase 1",
+    )
+    report = build([], inputs, proposed=[(1, 1)])
+    assert [tag(c) for c in report.phases[0].criteria] == [DROPPED, NOT_RUN]
+    assert "Guards: 2 unexamined" in render_text(report)
+    assert "Guards:" not in render_text(build([], INPUTS))
+
+
+def test_the_guard_prefix_changes_no_verdict_no_met_and_no_count():
+    stripped = make_inputs(
+        [Phase(title=p.title, criteria=[c.removeprefix("guard: ") for c in p.criteria]) for p in GUARDED],
+        "Phase 1",
+    )
+    stories = (
+        [],
+        [verified(1, 1)],
+        [verified(1, 1), unverified(1, 2), verified(1, 3, "src/app/report.py")],
+        [unverified(1, 1, "src/app/models.py"), contradicted(1, 3)],
+    )
+    for results in stories:
+        with_guards = build(results, GUARDED_INPUTS)
+        plain = build(results, stripped)
+        for name in ("verified", "unverified", "contradicted", "contradictions"):
+            assert getattr(with_guards, name) == getattr(plain, name), name
+        for guarded, bare in zip(with_guards.phases, plain.phases):
+            assert [c.met for c in guarded.criteria] == [c.met for c in bare.criteria]
+            assert [c.results for c in guarded.criteria] == [c.results for c in bare.criteria]

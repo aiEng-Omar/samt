@@ -41,6 +41,8 @@ from samt.proposer import KEY_ENV, Proposed, ProposerError
 from samt.report import (
     COMMAND_NOT_CLAIMED,
     DROPPED,
+    GUARD_BROKEN,
+    GUARD_HOLDS,
     HEADLINE,
     MET,
     NOT_PROPOSED,
@@ -1935,9 +1937,12 @@ def test_every_tag_that_means_nobody_looked_is_the_secondary_tone():
         assert styles_at(line, line.index(word)) == [SECONDARY], word
     for kind, word in (("unexamined", UNEXAMINED), ("names_no_file", NAMES_NO_FILE), ("later", "[later]")):
         assert {str(s.style) for s in label_text(((word, kind),)).spans} == {SECONDARY}, kind
-    # And nothing that is met, verified or complete is.
+    # And nothing that is met, verified or complete is -- nor a guard's tag,
+    # which is a verdict's word about a line, not a "nobody looked".
     for line, at in (
         (f"  1.1 {MET} x", 6),
+        (f"  1.1 {GUARD_HOLDS} guard: x", 6),
+        (f"  1.1 {GUARD_BROKEN} guard: x", 6),
         ("        VERIFIED      x", 8),
         ("Phase 1 -- x  [complete]", 15),
     ):

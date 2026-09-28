@@ -28,10 +28,13 @@ from samt.models import (
     Report,
     TestPassesEvidence,
     Verdict,
+    guard,
 )
 from samt.tree import UNEXAMINED, Mark
 from samt.verifier import joins
 from samt.report import (
+    GUARD_BROKEN,
+    GUARD_HOLDS,
     MET,
     NOT_MET,
     NOT_PROPOSED,
@@ -66,6 +69,8 @@ from samt.views import (
     Contradiction,
     Counts,
     DoneLine,
+    Guards,
+    guards_overall,
     Entry,
     Heading,
     section_of,
@@ -112,15 +117,24 @@ def test_every_count_is_a_count_of_the_reports_tags(name: str):
     report = golden(name)
     for phase in report.phases:
         counts = Counts.of(phase)
-        tags = [tag(criterion) for criterion in phase.criteria]
-        assert counts.total == len(phase.criteria)
-        assert counts.met == sum(1 for c in phase.criteria if c.met) == tags.count(MET)
+        goal = [criterion for criterion in phase.criteria if not guard(criterion.text)]
+        tags = [tag(criterion) for criterion in goal]
+        assert counts.total == len(goal)
+        assert counts.met == sum(1 for c in goal if c.met) == tags.count(MET)
         assert counts.not_met == tags.count(NOT_MET)
         assert counts.unexamined == sum(1 for t in tags if t in UNEXAMINED_TAGS)
         assert sum(count for _, count in counts.tags) == counts.unexamined
         assert all(word in UNEXAMINED_TAGS for word, _ in counts.tags)
-        # Three buckets cover every tag the report can give: nothing falls between.
+        # Three buckets cover every tag the report can give a goal line: nothing falls between.
         assert all(t == MET or t == NOT_MET or t in UNEXAMINED_TAGS for t in tags)
+        # A guard is in none of them: counted apart, by its own two tags.
+        guards = Guards.of(phase)
+        guard_tags = [tag(criterion) for criterion in phase.criteria if guard(criterion.text)]
+        assert guards.total == len(guard_tags) == len(phase.criteria) - counts.total
+        assert guards.hold == guard_tags.count(GUARD_HOLDS)
+        assert guards.broken == guard_tags.count(GUARD_BROKEN)
+        assert guards.unexamined == sum(1 for t in guard_tags if t in UNEXAMINED_TAGS)
+        assert all(t in (GUARD_HOLDS, GUARD_BROKEN) or t in UNEXAMINED_TAGS for t in guard_tags)
 
 
 @pytest.mark.parametrize("name", GOLDEN_NAMES)
@@ -137,16 +151,26 @@ def test_the_label_and_the_counts_on_screen_are_the_reports(name: str):
         # The same label the report screen prints at the end of its heading.
         assert phase_lines(phase, current)[0].endswith(f"[{label}]")
         counts = Counts.of(phase)
+        guards = Guards.of(phase)
         words = f"  met {counts.met}  not met {counts.not_met}  unexamined {counts.unexamined}"
-        # A complete phase is folded to its heading; every other phase opens.
+        # A complete phase is folded to its heading; every other phase opens,
+        # and so does a phase with a broken guard.
         at = lines.index(heading if reached else f"{heading}  [{label}]")
-        if current or counts.not_met or counts.unexamined:
+        if current or counts.not_met or counts.unexamined or guards.broken:
             assert lines[at + 1] == words
+            # The guards, when there are any, on their own line under the phase: last.
+            end = next((i for i in range(at + 1, len(lines)) if lines[i] == ""), len(lines))
+            if guards.total:
+                assert lines[end - 1] == f"  {guards.words()}"
+            else:
+                assert not any("guards:" in line for line in lines[at + 1 : end])
         else:
             assert at + 1 == len(lines) or lines[at + 1] == ""
     # The whole goal first: the overview's own bar and counts.
     total = overall(report)
     goal = f"met {total.met}  not met {total.not_met}  unexamined {total.unexamined}"
+    if guards_overall(report).total:
+        goal += f"   {guards_overall(report).words()}"
     (goal_line,) = [line for line in lines if line.startswith("[") and line.endswith(goal)]
     assert set(goal_line[1 : goal_line.index("]")]) <= set(BLOCK_CELL.values())
     if reached:
@@ -639,8 +663,19 @@ def test_rows_text_stacks_left_above_right():
 def test_the_overall_counts_are_the_sum_of_every_phases_tags(name: str):
     report = golden(name)
     counts = overall(report)
-    tags = [tag(criterion) for phase in report.phases for criterion in phase.criteria]
+    tags = [
+        tag(criterion)
+        for phase in report.phases
+        for criterion in phase.criteria
+        if not guard(criterion.text)
+    ]
     assert counts.total == len(tags)
+    total = guards_overall(report)
+    summed_guards = Guards()
+    for phase in report.phases:
+        summed_guards = summed_guards + Guards.of(phase)
+    assert total == summed_guards
+    assert total.total + counts.total == sum(len(phase.criteria) for phase in report.phases)
     assert counts.met == tags.count(MET)
     assert counts.not_met == tags.count(NOT_MET)
     assert counts.unexamined == sum(1 for t in tags if t in UNEXAMINED_TAGS)
@@ -666,6 +701,8 @@ def test_the_overview_lines_are_the_reports_labels_and_the_bar_its_tags(name: st
         assert line == f"{STRIP_GLYPH[label]} {phase.number}  {phase_title(phase)}"
     counts = overall(report)
     words = f"met {counts.met}  not met {counts.not_met}  unexamined {counts.unexamined}"
+    if guards_overall(report).total:
+        words += f"   {guards_overall(report).words()}"
     last = lines[-1]
     assert last.startswith("[") and last.endswith("]  " + words)
     drawn = last[: last.index("]") + 1]

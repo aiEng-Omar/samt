@@ -1,0 +1,201 @@
+{
+  "schema_version": 3,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2",
+  "verified": 2,
+  "unverified": 2,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Core",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "guard: `notes/core.py` defines `class Note`: a note has a title and a body",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "notes/core.py defines class Note",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "notes/core.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "notes/core.py",
+                    "text": "class Note"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "notes/core.py"
+                  },
+                  "ok": true,
+                  "detail": "notes/core.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "notes/core.py",
+                    "text": "class Note"
+                  },
+                  "ok": true,
+                  "detail": "notes/core.py contains 'class Note'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "guard: `notes/export.py` exists: notes export to a CSV file",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "notes/export.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "notes/export.py"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "notes/export.py"
+                  },
+                  "ok": false,
+                  "detail": "notes/export.py does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`notes/store.py` defines `def save`: notes are saved to disk",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "notes/store.py defines def save",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "notes/store.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "notes/store.py",
+                    "text": "def save"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "notes/store.py"
+                  },
+                  "ok": true,
+                  "detail": "notes/store.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "notes/store.py",
+                    "text": "def save"
+                  },
+                  "ok": true,
+                  "detail": "notes/store.py contains 'def save'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- CLI",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`notes/cli.py` defines `def main`: a note is added from the command line",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "notes/cli.py defines def main",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "notes/cli.py"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "notes/cli.py"
+                  },
+                  "ok": false,
+                  "detail": "notes/cli.py does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

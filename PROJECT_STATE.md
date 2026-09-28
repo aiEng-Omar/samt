@@ -1,6 +1,25 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 15, first change -- guards (2026-09-28): the draft gate no longer drops
+an anchor the disk already satisfies; it keeps the line, in its phase, with
+the `guard:` prefix (`models.guard`, the `TODO` mechanism, so the loader did
+not change). No question per item -- a user who does not read the code
+cannot judge a file name -- and one summary at review in the outcome
+sentences ("N things in your goal already work today -- samt will watch that
+they stay working", the list, "remove any of them by editing
+FINAL_RESULT.md"); a draft of guards alone is refused as a goal with nothing
+to do. The report computes `met` for a guard as for any line but leaves it
+out of `complete`, the current phase and the next step; its tags are
+`[guard holds]` / `[guard BROKEN]`, the header carries `Guards: N hold   M
+BROKEN`, the distance view and the overview count goal criteria only and say
+the guards apart, and the history trend and timeline exclude / label them.
+The `guarded` golden pins a holding guard, a broken one (a deleted file --
+see the ideas entry on a lost symbol reading met) and a `[complete]` phase
+beside them. Phase 15's other two criteria -- a paid call off a terminal is
+automatic, and setup off a terminal only lowers -- are the next two
+commits. Before that:
+
 Phase 14 -- the goal assistant, Step 1 of the agent layer (2026-09-28):
 `samt init --write` at a terminal with a key offers to draft FINAL_RESULT.md
 from the user's own description (`samt init --write --draft` asks outright);
@@ -1497,6 +1516,49 @@ cannot be contradicted by a failing command.
   `tests/fixtures/draft/vague.json` (new) -- the recorded answer to "make it
   easy to set up and sellable" over a two-channel project: a question. This
   file -- current phase, Done, next step, the derived block re-synced.
+- Phase 15, first change -- what already works is a guard (2026-09-28).
+  `src/samt/models.py` -- `GUARD`, `guard` (prefix `guard:`, beside
+  `placeholder`). `src/samt/draft.py` -- `_problem` no longer asks the disk;
+  `_already` does, after every other rule, and `admit` keeps such a line
+  through `guard_line_of` and records `(where, outcome)` on
+  `Admitted.guards` with the reason on `Admitted.reasons`; `Admitted.checks`
+  (lines to reach); `EXISTS` / `DECLARED` shortened to reasons; `guards_head`,
+  `guard_lines`, `GUARDS_TAIL`, `ALL_GUARDS`, `NOTHING_SURVIVED`, `REVISE`
+  made generic; `run` says the summary after the drops, refuses a draft with
+  no `checks` the way it refuses one with no phases, and re-enters each guard
+  as `kept as a guard (already true today, not progress)`; `Approved.guards`;
+  the header comment explains the prefix; `SYSTEM` says the checker keeps
+  such a line as a guard. `src/samt/cli.py` -- the written line says `K
+  guards`. `src/samt/report.py` -- `GUARD_HOLDS`, `GUARD_BROKEN`; `build`'s
+  `complete` and `first_gap` skip guards; `tag` gives a guard its two words
+  after the not-run check and before the coverage tags; `guard_counts`; the
+  `Guards:` header line. `src/samt/views.py` -- `Counts.of` skips guards;
+  `Guards` (`of`, `__add__`, `parts`, `words`), `guards_overall`,
+  `_counts_line`; the distance view's legend line, per-phase guards line
+  (last) and a phase with a broken guard opening; the overview's bar line
+  carries the guards clause. `src/samt/watch.py` -- the two tags and the
+  `Guards:` line styled inside the palette. `src/samt/history.py` --
+  `State.guard`, the timeline says holds / BROKEN, the trend's `met` column
+  counts non-guards. `tests/golden/guarded/` (new) and
+  `tests/fixtures/golden/guarded.json` (hand-built in the recorded shape),
+  `tests/golden/expected/guarded.{txt,json}`, `tests/golden/test_golden.py`
+  -- `NAMES`, the docstring, the purpose test. `tests/test_models.py`,
+  `tests/test_draft.py` (the gate tests rewritten: guards, place, caps, the
+  command-shaped guard, the summary, feedback re-entry, all-guards refusal,
+  the render round trip and the CLI line), `tests/test_report.py` (holds /
+  BROKEN, the phase never moves, coverage tags, the prefix changes no
+  verdict), `tests/test_views.py` (the buckets exclude guards, `Guards`
+  counts the tags, the guards line last), `tests/test_watch.py`,
+  `tests/test_history.py` (`make_report(guards=)`), `tests/test_loader.py`
+  and `tests/test_doctor.py` (fifteen phases, 30 criteria). `CLAUDE.md` --
+  the draft boundary's first bullet and a new "A guard is watched, never
+  counted" bullet, the coverage paragraph, the distance bullet, the input
+  file contract, the tree line. `README.md` -- the tag table, the draft
+  transcript and paragraph. `FINAL_RESULT.md` -- Phase 14's prose, Phase 15
+  (one command, one file line, this repo's shape). the ideas list -- a
+  question per guard (declined), guards in doctor's line, promote a guard,
+  and the lost-symbol-reads-met finding. This file -- current phase, Done,
+  next step, the derived block re-synced.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1575,6 +1637,15 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
+The second and third changes of Phase 15, each its own commit on a green
+suite: a model call from a process with no terminal is an automatic action
+(`ledger.permit`, `setup.terminal`, the gate in `samt .`, MCP `report`,
+doctor's probe and the pre-commit), then setup off a terminal only lowers
+(`setup.raises`, `samt resume` needs a terminal). Then `samt . --run-tests`
+here for Phases 14 and 15 (one paid call), and optionally
+`SAMT_RECORD=1 uv run pytest tests/golden -k "record and guarded" -s` to
+replace the hand-built `guarded.json` with a recording.
+
 The two-command story in a real terminal on a scratch project with a
 `pyproject.toml`: `samt init --write`, `y` to the draft offer, a one-line
 description, answer the question, type one round of feedback, `y`; read the
@@ -1632,15 +1703,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 140 files in 36 directories; 1050 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 76 .py, 25 .md, 21 .json, 9 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 148 files in 38 directories; 1064 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 79 .py, 27 .md, 23 .json, 10 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (481 top-level symbols)
-- `src/samt/` — 25 files (481 top-level symbols)
-- `tests/` — 103 files, 1050 test functions; 2 subdirectories: fixtures, golden; 25 files here (1252 top-level symbols)
-- `tests/fixtures/` — 11 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 67 files, 24 test functions; 10 subdirectories: complete, expected, flaky_tests, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (42 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (491 top-level symbols)
+- `src/samt/` — 25 files (491 top-level symbols)
+- `tests/` — 111 files, 1064 test functions; 2 subdirectories: fixtures, golden; 25 files here (1268 top-level symbols)
+- `tests/fixtures/` — 12 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
+- `tests/golden/` — 74 files, 25 test functions; 11 subdirectories: complete, expected, flaky_tests, fresh, guarded, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (45 top-level symbols)
 <!-- samt:derived end -->

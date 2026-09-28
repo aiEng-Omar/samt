@@ -66,6 +66,7 @@ from samt.models import (
     Report,
     Verdict,
     command_shaped,  # noqa: F401  re-exported: this is where its readers found it
+    guard,
     placeholder,
 )
 
@@ -126,7 +127,9 @@ def build(
             PhaseReport(
                 number=p,
                 title=phase.title,
-                complete=all(criterion.met for criterion in criteria),
+                # A guard is watched, never counted: it holds or is broken
+                # (its own tags), and neither moves the phase.
+                complete=all(criterion.met for criterion in criteria if not guard(criterion.text)),
                 criteria=criteria,
             )
         )
@@ -138,7 +141,7 @@ def build(
         # the phase is blocked only by commands that did not run; the header
         # says so.
         first_gap = next(
-            (c for c in current.criteria if c.verifiable and not c.met), None
+            (c for c in current.criteria if c.verifiable and not c.met and not guard(c.text)), None
         )
         if first_gap is not None:
             next_criterion = (current.number, first_gap.number)
@@ -218,6 +221,13 @@ COMMAND_NOT_CLAIMED = "[command not claimed]"
 result and no claim ran the command."""
 PLACEHOLDER_TAG = "[placeholder]"
 """A TODO line from `samt init`; the model was told to propose nothing."""
+GUARD_HOLDS = "[guard holds]"
+"""A `guard:` line whose every claim is VERIFIED: what already worked still
+does. Not `[met]`: a guard is never progress."""
+GUARD_BROKEN = "[guard BROKEN]"
+"""A `guard:` line with a claim that failed: something that worked when the
+goal was written does not now. Not `[NOT met]`, and it never moves the
+phase; the header says it."""
 
 
 # --- text ---------------------------------------------------------------------
@@ -277,7 +287,11 @@ def header_lines(report: Report) -> list[str]:
             looked = "" if (p, c) not in report.not_proposed else " -- not proposed this run"
             lines.append(f"Next: {p}.{c} {phase.criteria[c - 1].text}{looked}")
         else:
-            blocked = [f"{phase.number}.{c.number}" for c in phase.criteria if not c.verifiable]
+            blocked = [
+                f"{phase.number}.{c.number}"
+                for c in phase.criteria
+                if not c.verifiable and not guard(c.text)
+            ]
             verb = "names" if len(blocked) == 1 else "name"
             lines.append(
                 f"Next: nothing to check in this phase without --run-tests -- "
@@ -287,6 +301,16 @@ def header_lines(report: Report) -> list[str]:
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
     lines.append(summary)
+    hold, broken, unexamined = guard_counts(report)
+    if hold or broken or unexamined:
+        # Apart from the verdict counts and apart from the phases: a guard
+        # is watched, never counted, and a broken one is said here first.
+        parts = [
+            f"{count} {word}"
+            for count, word in ((hold, "hold"), (broken, "BROKEN"), (unexamined, "unexamined"))
+            if count
+        ]
+        lines.append("Guards: " + "   ".join(parts))
     lines.extend(coverage_lines(report))
     unverifiable = [
         f"{phase.number}.{criterion.number}"
@@ -375,9 +399,16 @@ def tag(criterion: CriterionReport) -> str:
         return PLACEHOLDER_TAG
     if not criterion.verifiable:
         return NOT_RUN
-    if criterion.met:
+    if guard(criterion.text):
+        # The same two facts as met / not met, in a guard's own words; when
+        # neither holds, coverage says why below, as for any line.
+        if criterion.met:
+            return GUARD_HOLDS
+        if any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
+            return GUARD_BROKEN
+    elif criterion.met:
         return MET
-    if any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
+    elif any(r.verdict is not Verdict.VERIFIED for r in criterion.results):
         return NOT_MET
     if criterion.results:
         # Every claim passed, and the criterion is still not met: it names a
@@ -386,6 +417,25 @@ def tag(criterion: CriterionReport) -> str:
     if criterion.proposed:
         return DROPPED
     return NOT_PROPOSED
+
+
+def guard_counts(report: Report) -> tuple[int, int, int]:
+    """The goal's guards by tag: (hold, BROKEN, unexamined). Counts of the
+    report's own words, for the header and the distance view; zero everywhere
+    when the goal has no `guard:` line."""
+    hold = broken = unexamined = 0
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            if not guard(criterion.text):
+                continue
+            word = tag(criterion)
+            if word == GUARD_HOLDS:
+                hold += 1
+            elif word == GUARD_BROKEN:
+                broken += 1
+            else:
+                unexamined += 1
+    return hold, broken, unexamined
 
 
 # A title that starts with its own number — "Phase 2 — Report" — would print as

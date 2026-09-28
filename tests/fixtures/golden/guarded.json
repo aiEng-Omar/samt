@@ -1,0 +1,41 @@
+{
+  "id": "gen-hand-built-guarded",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_test",
+            "function": {
+              "arguments": "{\"1.1\": [{\"statement\": \"notes/core.py defines class Note\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"notes/core.py\"}, {\"type\": \"contains\", \"path\": \"notes/core.py\", \"text\": \"class Note\"}]}], \"1.2\": [{\"statement\": \"notes/export.py exists\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"notes/export.py\"}]}], \"1.3\": [{\"statement\": \"notes/store.py defines def save\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"notes/store.py\"}, {\"type\": \"contains\", \"path\": \"notes/store.py\", \"text\": \"def save\"}]}], \"2.1\": [{\"statement\": \"notes/cli.py defines def main\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"notes/cli.py\"}, {\"type\": \"contains\", \"path\": \"notes/cli.py\", \"text\": \"def main\"}]}]}",
+              "name": "propose_claims"
+            },
+            "type": "function"
+          }
+        ]
+      }
+    }
+  ],
+  "created": 0,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": null,
+  "system_fingerprint": null,
+  "usage": {
+    "prompt_tokens": 1402,
+    "completion_tokens": 196,
+    "total_tokens": 1598,
+    "cost": 0.0008
+  }
+}

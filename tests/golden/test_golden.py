@@ -31,6 +31,14 @@ failed command is run once more before any verdict. Its fixture is a copy of
 `planted_tests`'s recording: the goal, the tree and the claim are the same, so
 the model's answer is; `SAMT_RECORD=1` replaces it with a real one.
 
+The tenth, `guarded`, carries two `guard:` lines -- criteria that already held
+when the goal was drafted, which Samt watches and never counts as progress. One
+still holds and one is broken (the symbol is gone; no Done line names the
+file, so it is UNVERIFIED, not CONTRADICTED), beside a met criterion in the
+same phase: the phase must read `[complete]` and the header must still say
+`Guards: 1 hold   1 BROKEN`. Its fixture is hand-built in the recorded shape;
+`SAMT_RECORD=1` replaces it with a real one.
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -68,7 +76,7 @@ from samt.proposer import (
     make_client,
     propose,
 )
-from samt.report import COMMAND_NOT_CLAIMED, DROPPED, NOT_PROPOSED, command_shaped
+from samt.report import COMMAND_NOT_CLAIMED, DROPPED, GUARD_BROKEN, GUARD_HOLDS, NOT_PROPOSED, command_shaped
 from samt.snapshot import render, take
 from samt.sync import STALE
 from samt.verifier import CommandRunner, verify
@@ -76,7 +84,7 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded"]
 EXIT = {"planted": 1, "planted_tests": 1, "web": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
@@ -391,6 +399,23 @@ def test_a_flaky_test_is_unverified_never_contradicted(monkeypatch):
     assert claim["verdict"] == "UNVERIFIED" and claim["contradicted_item"] is None
     (check,) = [c for c in claim["checks"] if c["evidence"]["type"] == "test_passes"]
     assert check["inconclusive"] is True and check["ok"] is False
+
+
+def test_a_broken_guard_is_loud_and_never_progress(monkeypatch):
+    result = run(monkeypatch, "guarded")
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout.startswith("Current phase: 2 of 2 -- CLI")
+    assert "Next: 2.1 " in result.stdout
+    assert "Guards: 1 hold   1 BROKEN" in result.stdout
+    assert "Phase 1 -- Core  [complete]" in result.stdout
+    assert f"1.1 {GUARD_HOLDS} guard: " in result.stdout
+    assert f"1.2 {GUARD_BROKEN} guard: " in result.stdout
+    assert "1.3 [met]" in result.stdout
+    assert "CONTRADICTED" not in result.stdout.replace("CONTRADICTED 0", "")
+    data = json.loads(run(monkeypatch, "guarded", "--json").stdout)
+    assert data["current_phase"] == 2 and data["next_criterion"] == [2, 1]
+    assert data["phases"][0]["complete"] is True
+    assert [c["met"] for c in data["phases"][0]["criteria"]] == [True, False, True]
 
 
 # --- the past never speaks for the present ------------------------------------------

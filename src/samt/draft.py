@@ -9,11 +9,16 @@ meant, or come out met on a README existing. Four rules, each structural:
 
 - **The goal describes what the person wants, not what exists.** A goal
   derived from the code on disk comes out met on day one and Samt checks
-  nothing — the paradox `samt sync` solved for the state file. So `admit`
-  drops a `file_exists` anchor whose path is already on disk and a `contains`
-  anchor whose symbol the outline already lists (the proposer's own
-  `quotable` rule). The listing shapes the model's questions; it never
-  becomes the answer.
+  nothing — the paradox `samt sync` solved for the state file. But a line
+  dropped for that reason never enters the goal, and working code that later
+  breaks goes unseen. So `admit` keeps a `file_exists` anchor whose path is
+  already on disk and a `contains` anchor whose symbol the outline already
+  lists (the proposer's own `quotable` rule) as a *guard*: the same line with
+  the `guard:` prefix, which the report watches and never counts as progress.
+  No question per item — a person who does not read the code cannot judge a
+  file name — and one summary at review in the outcome sentences, never a
+  path. A draft with nothing left to reach is refused as a goal. The listing
+  shapes the model's questions; it never becomes the answer.
 - **A criterion on the wire is an outcome plus one anchor, never prose.** The
   strict tool schema (`tool_schema`) has no free-text criterion: `outcome` is
   the sentence in the person's words, `anchor` is a path, a path and a symbol,
@@ -54,6 +59,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from samt.init import Runner, detect_runner
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import (
+    GUARD,
     ContainsEvidence,
     FileExistsEvidence,
     TestPassesEvidence,
@@ -218,9 +224,10 @@ for.
 
 The goal describes what the person wants to be true when the work is finished, \
 not what is true today. Never derive a criterion from the listing: a criterion \
-that already holds because a file or symbol already exists checks nothing, and \
-the checker discards it. Use the listing to ask sharper questions and to name \
-where new things will go.
+that already holds because a file or symbol already exists is not progress — \
+the checker keeps such a line only as a guard that must stay true, and refuses \
+a draft made of nothing else. Use the listing to ask sharper questions and to \
+name where new things will go.
 
 Answer by calling the tool with one of two turns:
 
@@ -349,18 +356,30 @@ class Kept:
 
 @dataclass(frozen=True)
 class Admitted:
-    """What survived the gate, and one line per thing that did not."""
+    """What survived the gate, one line per thing that did not, and the
+    guards among what survived: `guards` is one `(where, outcome)` per line
+    the disk already satisfied — the model's own numbering, as `dropped`
+    uses, and the outcome sentence alone, which is what the person is shown —
+    with `reasons` saying why each one is a guard, for the model's ears."""
 
     phases: tuple[Kept, ...]
     dropped: tuple[str, ...]
+    guards: tuple[tuple[str, str], ...] = ()
+    reasons: tuple[str, ...] = ()
 
     @property
     def criteria(self) -> int:
+        """Every line that will be written, guards included."""
         return sum(len(phase.lines) for phase in self.phases)
 
+    @property
+    def checks(self) -> int:
+        """The lines there are to reach: what the goal is about."""
+        return self.criteria - len(self.guards)
 
-EXISTS = "already on disk: a goal made of what exists checks nothing"
-DECLARED = "already declared there: a goal made of what exists checks nothing"
+
+EXISTS = "already on disk"
+DECLARED = "already declared there"
 NO_RUNNER = "a command anchor, but the project has no test command to quote"
 
 _VERDICT = re.compile("|".join(rf"\b{v.value}\b" for v in Verdict), re.IGNORECASE)
@@ -374,6 +393,8 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
     root = Path(root)
     phases: list[Kept] = []
     dropped: list[str] = []
+    guards: list[tuple[str, str]] = []
+    reasons: list[str] = []
     total = 0
     for p, phase in enumerate(draft.phases, start=1):
         title = _PHASE_PREFIX.sub("", phase.title).strip()
@@ -397,13 +418,31 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             if total >= MAX_CRITERIA:
                 dropped.append(f"{where}: over the cap of {MAX_CRITERIA} criteria")
                 continue
-            lines.append(line_of(criterion))
+            # Already true on disk: kept, in its place, as a guard -- never
+            # dropped (a regression would go unseen) and never a question
+            # (the person may not be able to judge a file name).
+            reason = _already(criterion, root, outline)
+            if reason:
+                lines.append(guard_line_of(criterion))
+                guards.append((where, _outcome(criterion)))
+                reasons.append(reason)
+            else:
+                lines.append(line_of(criterion))
             total += 1
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
             continue
         phases.append(Kept(title, tuple(lines)))
-    return Admitted(tuple(phases), tuple(dropped))
+    return Admitted(tuple(phases), tuple(dropped), tuple(guards), tuple(reasons))
+
+
+def guard_line_of(criterion: DraftCriterion) -> str:
+    """The same line as `line_of`, marked as a guard (`models.guard`)."""
+    return f"{GUARD} {line_of(criterion)}"
+
+
+def _outcome(criterion: DraftCriterion) -> str:
+    return " ".join(criterion.outcome.split())
 
 
 def line_of(criterion: DraftCriterion) -> str:
@@ -445,21 +484,38 @@ def _problem(
         return f"path {problem}"
     if isinstance(anchor, FileAnchor):
         FileExistsEvidence(type="file_exists", path=path)
-        if (root / path).exists():
-            return f"`{path}` {EXISTS}"
     else:
         symbol = anchor.symbol.strip()
         problem = _text_problem(symbol)
         if problem:
             return f"symbol {problem}"
         ContainsEvidence(type="contains", path=path, text=symbol)
-        if symbol in quotable(outline.get(path, frozenset())):
-            return f"`{symbol}` in `{path}` {DECLARED}"
     if command_shaped(line_of(criterion)):
         return (
             "reads as a command result, so a file criterion would wait for a command "
             "that never runs; keep command words out of the outcome"
         )
+    return None
+
+
+def _already(
+    criterion: DraftCriterion, root: Path, outline: dict[str, frozenset[str]]
+) -> str | None:
+    """Why the line is a guard, or None when it is something to reach: a
+    `file_exists` anchor whose path is on disk, a `contains` anchor whose
+    symbol the outline already lists (the proposer's own `quotable` rule). A
+    command anchor is never asked: it cannot be satisfied at draft time.
+    Asked only after `_problem` said nothing, so a guard passes every other
+    rule a criterion passes."""
+    anchor = criterion.anchor
+    if isinstance(anchor, CommandAnchor):
+        return None
+    path = _normalise(anchor.path)
+    if isinstance(anchor, FileAnchor):
+        return f"`{path}` {EXISTS}" if (root / path).exists() else None
+    symbol = anchor.symbol.strip()
+    if symbol in quotable(outline.get(path, frozenset())):
+        return f"`{symbol}` in `{path}` {DECLARED}"
     return None
 
 
@@ -511,8 +567,11 @@ def render(admitted: Admitted, name: str, today: date) -> str:
         "is yours to change. A phase is a `## ` heading; each `- ` bullet is one acceptance",
         "criterion Samt checks against the files on disk: a path exists, a file defines a",
         "symbol, or a test command passes (only under --run-tests). Write what must be",
-        f"true when the phase is finished. Done lines belong in {PROJECT_STATE} and are",
-        "yours alone: Samt never writes one. -->",
+        f"true when the phase is finished. A line that starts with `{GUARD}` already held",
+        "when this was drafted: Samt watches that it stays true and never counts it as",
+        "progress; delete the word to make it a goal, delete the line to drop the guard.",
+        f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes",
+        "one. -->",
     ]
     lines = [f"# FINAL_RESULT — {name}", "", *comment]
     for n, phase in enumerate(admitted.phases, start=1):
@@ -553,17 +612,44 @@ DESCRIBE = (
 ANSWER = "(end with an empty line; an empty answer means: draft now)"
 REVIEW = f"Write this to {FINAL_RESULT}? [y/N, or type what to change] "
 REVIEW_LAST = f"Write this to {FINAL_RESULT}? [y/N] "
-REVISE = "Nothing survived the checks. Type what to change, or Enter to stop: "
+REVISE = "Type what to change, or Enter to stop: "
+NOTHING_SURVIVED = "Nothing survived the checks."
+ALL_GUARDS = (
+    "Everything in this draft already works today; a goal with nothing left to reach checks nothing."
+)
+GUARDS_TAIL = f"remove any of them by editing {FINAL_RESULT}"
 DRAFT_NOW = "No answer. Draft now with what you have."
+
+
+def guards_head(count: int) -> str:
+    """The first line of the guard summary at review, in plain words."""
+    if count == 1:
+        return "1 thing in your goal already works today — samt will watch that it stays working:"
+    return f"{count} things in your goal already work today — samt will watch that they stay working:"
+
+
+def guard_lines(admitted: Admitted) -> list[str]:
+    """The summary shown after the draft: how many lines already hold, each
+    as its outcome sentence — never a path or a symbol, which the person may
+    not be able to judge — and how to remove one. Empty without a guard."""
+    if not admitted.guards:
+        return []
+    return [
+        guards_head(len(admitted.guards)),
+        *(f"  - {outcome}" for _, outcome in admitted.guards),
+        GUARDS_TAIL,
+    ]
 
 
 @dataclass(frozen=True)
 class Approved:
-    """What the person said yes to: the text, and its counts for the CLI."""
+    """What the person said yes to: the text, and its counts for the CLI —
+    `criteria` is what there is to reach, `guards` what is watched."""
 
     text: str
     phases: int
     criteria: int
+    guards: int = 0
 
 
 def offer_line(model: str, spent: str) -> str:
@@ -657,8 +743,15 @@ def run(
             say("")
         for each in admitted.dropped:
             say(f"dropped {each}")
+        for line in guard_lines(admitted):
+            say(line)
         last = calls >= MAX_CALLS
-        if not admitted.phases:
+        # A draft with nothing to reach is not a goal: nothing survived, or
+        # everything that did already holds. Either way: say why, then one
+        # more call or Enter to stop.
+        refused = NOTHING_SURVIVED if not admitted.phases else ALL_GUARDS if not admitted.checks else None
+        if refused:
+            say(refused)
             if last:
                 say("No calls left; the scaffold stays.")
                 return None
@@ -669,13 +762,21 @@ def run(
         else:
             answer = _line(ask, REVIEW_LAST if last else REVIEW)
             if answer.lower() in ("y", "yes"):
-                return Approved(text, len(admitted.phases), admitted.criteria)
+                return Approved(text, len(admitted.phases), admitted.checks, len(admitted.guards))
             if last or answer.lower() in ("", "n", "no"):
                 say("Not written; the scaffold stays.")
                 return None
             feedback = answer
-        told = shown + ("\n".join(f"dropped by the checker: {each}" for each in admitted.dropped))
-        exchanges.append((told or "(nothing survived the checks)", feedback))
+        notes = [
+            *(f"dropped by the checker: {each}" for each in admitted.dropped),
+            *(
+                f"kept as a guard (already true today, not progress): {where} {outcome} — {reason}"
+                for (where, outcome), reason in zip(admitted.guards, admitted.reasons)
+            ),
+            *([refused] if refused else []),
+        ]
+        told = shown + "\n".join(notes)
+        exchanges.append((told or f"({NOTHING_SURVIVED.lower().rstrip('.')})", feedback))
 
 
 def _paragraph(ask: Callable[[str], str]) -> str:

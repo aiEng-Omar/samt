@@ -31,8 +31,10 @@ import samt.setup
 from samt import draft, ledger
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, init_app
 from samt.draft import (
+    ALL_GUARDS,
     DECLARED,
     EXISTS,
+    GUARDS_TAIL,
     MAX_CALLS,
     MAX_CRITERIA,
     MAX_PER_PHASE,
@@ -52,6 +54,7 @@ from samt.draft import (
     SymbolAnchor,
     admit,
     build_request,
+    guards_head,
     line_of,
     offer,
     parse_reply,
@@ -60,10 +63,10 @@ from samt.draft import (
     tool_schema,
     write,
 )
-from samt.init import SCAFFOLD_MARK, Runner, detect_runner
+from samt.init import SCAFFOLD_MARK, Runner, detect_runner, is_scaffold
 from samt.loader import FINAL_RESULT, parse_final_result
 from samt.setup import OFFER as SETUP_OFFER
-from samt.models import Inputs, ProjectState, Verdict, anchored, command_shaped, placeholder
+from samt.models import GUARD, Inputs, ProjectState, Verdict, anchored, command_shaped, guard, placeholder
 from samt.proposer import (
     KEY_ENV,
     MODEL,
@@ -265,26 +268,100 @@ def test_a_reply_that_does_not_fit_the_schema_is_a_proposer_error():
         parse_reply(raw_tool_call("{not json", name=TOOL_NAME), questions_left=True)
 
 
-# --- the gate: never a criterion the snapshot already satisfies ----------------
+# --- the gate: what the snapshot already satisfies is a guard, never progress ------
 
 
-def test_a_draft_made_of_what_exists_is_admitted_to_nothing(tmp_path: Path):
+def test_a_draft_made_of_what_exists_comes_back_as_guards_and_is_refused_as_a_goal(tmp_path: Path):
     root = project(tmp_path)
     existing = a_draft(
         ("Storage", [
-            criterion(kind="file_exists", path="src/app.py"),
-            criterion(kind="file_exists", path="./src\\app.py"),
-            criterion(kind="contains", path="src/app.py", symbol="class Store"),
-            criterion(kind="contains", path="src/app.py", symbol="Store"),  # the bare name is quotable too
-            criterion(kind="contains", path="src/app.py", symbol="def save"),
+            criterion("the app has a store", kind="file_exists", path="src/app.py"),
+            criterion("the app has a store", kind="file_exists", path="./src\\app.py"),
+            criterion("items are kept in a Store", kind="contains", path="src/app.py", symbol="Store"),  # the bare name is quotable too
+            criterion("an item can be saved", kind="contains", path="src/app.py", symbol="def save"),
         ]),
     )
     admitted = admit(existing, root=root, snapshot_text=outline(root), runner=None)
-    assert admitted.phases == ()
-    assert len(admitted.dropped) == 6
-    assert all(EXISTS in line for line in admitted.dropped[:2])
-    assert all(DECLARED in line for line in admitted.dropped[2:5])
-    assert admitted.dropped[-1] == "phase 1 (Storage): no criterion left"
+    assert admitted.dropped == ()
+    assert admitted.checks == 0 and admitted.criteria == 4
+    (kept,) = admitted.phases
+    assert all(line.startswith(f"{GUARD} `src/app.py` ") and guard(line) for line in kept.lines)
+    assert [where for where, _ in admitted.guards] == ["1.1", "1.2", "1.3", "1.4"]
+    assert [outcome for _, outcome in admitted.guards][:2] == ["the app has a store"] * 2
+    assert EXISTS in admitted.reasons[0] and DECLARED in admitted.reasons[2]
+    # A goal with nothing left to reach checks nothing: it is refused, and the
+    # person may say what to change or stop.
+    approved, terminal = session(root, ScriptedClient(drafted(*existing.model_dump()["phases"])), "a todo app", "", "")
+    assert approved is None
+    assert ALL_GUARDS in terminal.said and terminal.prompts[-1] == draft.REVISE
+    assert terminal.said[-1] == "The scaffold stays."
+
+
+def test_a_guard_keeps_its_place_and_the_rest_is_what_there_is_to_reach(tmp_path: Path):
+    root = project(tmp_path)
+    mixed = a_draft(
+        ("Storage", [
+            criterion("items survive a restart", kind="file_exists", path="src/store.py"),
+            criterion("the app has a store", kind="file_exists", path="src/app.py"),
+            criterion("an item can be loaded by id", kind="contains", path="src/store.py", symbol="def load"),
+        ]),
+    )
+    admitted = admit(mixed, root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == (
+        Kept("Storage", (
+            "`src/store.py` exists: items survive a restart",
+            "guard: `src/app.py` exists: the app has a store",
+            "`src/store.py` defines `def load`: an item can be loaded by id",
+        )),
+    )
+    assert admitted.guards == (("1.2", "the app has a store"),)
+    assert admitted.checks == 2 and admitted.criteria == 3
+
+
+def test_a_guard_whose_outcome_reads_as_a_command_result_is_still_dropped(tmp_path: Path):
+    root = project(tmp_path)
+    shaped = a_draft(("Storage", [criterion("works with tox installed", kind="file_exists", path="src/app.py")]))
+    admitted = admit(shaped, root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == () and admitted.guards == ()
+    assert "reads as a command result" in admitted.dropped[0]
+
+
+def test_the_caps_count_a_guard_like_any_line(tmp_path: Path):
+    root = project(tmp_path)
+    crowded = a_draft(
+        ("Storage", [
+            *(criterion(f"thing {n} works", kind="file_exists", path="src/app.py") for n in range(MAX_PER_PHASE)),
+            criterion("something new", kind="file_exists", path="src/new.py"),
+        ]),
+    )
+    admitted = admit(crowded, root=root, snapshot_text=outline(root), runner=None)
+    assert len(admitted.guards) == MAX_PER_PHASE and admitted.checks == 0
+    assert admitted.dropped == (f"1.{MAX_PER_PHASE + 1}: over the cap of {MAX_PER_PHASE} criteria in one phase",)
+
+
+def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_path: Path):
+    root = project(tmp_path)
+    half = drafted({"title": "Storage", "criteria": [
+        {"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}},
+        {"outcome": "an item can be saved", "anchor": {"kind": "contains", "path": "src/app.py", "symbol": "def save"}},
+        {"outcome": "items survive a restart", "anchor": {"kind": "file_exists", "path": "src/store.py"}},
+    ]})
+    approved, terminal = session(root, ScriptedClient(half), "a todo app", "", "y")
+    assert approved is not None and approved.criteria == 1 and approved.guards == 2
+    at = terminal.said.index(guards_head(2))
+    summary = terminal.said[at : at + 4]
+    assert summary == [
+        "2 things in your goal already work today — samt will watch that they stay working:",
+        "  - the app has a store",
+        "  - an item can be saved",
+        GUARDS_TAIL,
+    ]
+    assert "`" not in "\n".join(summary) and "src/app.py" not in "\n".join(summary)
+    # After the draft as it will be written, before the question.
+    shown = next(i for i, line in enumerate(terminal.said) if line.startswith("# FINAL_RESULT"))
+    assert shown < at and terminal.prompts[-1] == draft.REVIEW
+    assert "- guard: `src/app.py` exists: the app has a store" in terminal.said[shown]
+    assert guards_head(1) == "1 thing in your goal already works today — samt will watch that it stays working:"
 
 
 def test_the_same_anchors_on_what_is_not_there_survive(tmp_path: Path):
@@ -407,6 +484,7 @@ def test_every_rendered_line_parses_is_anchored_and_grounds_a_claim(tmp_path: Pa
     full = a_draft(
         ("Storage", [
             criterion("items survive a restart", kind="file_exists", path="src/store.py"),
+            criterion("the app has a store", kind="file_exists", path="src/app.py"),
             criterion("an item can be loaded by id", kind="contains", path="src/store.py", symbol="def load"),
             criterion("the store round-trips an item", kind="test_passes", argv=["uv", "run", "pytest", "tests/test_store.py"]),
         ]),
@@ -419,6 +497,7 @@ def test_every_rendered_line_parses_is_anchored_and_grounds_a_claim(tmp_path: Pa
     lines = [c for phase in phases for c in phase.criteria]
     assert lines == [
         "`src/store.py` exists: items survive a restart",
+        "guard: `src/app.py` exists: the app has a store",
         "`src/store.py` defines `def load`: an item can be loaded by id",
         "`uv run pytest tests/test_store.py` passes: the store round-trips an item",
         "`uv run pytest tests/test_sync.py` passes: two devices converge",
@@ -426,11 +505,14 @@ def test_every_rendered_line_parses_is_anchored_and_grounds_a_claim(tmp_path: Pa
     for line in lines:
         assert anchored(line) and not placeholder(line)
         assert command_shaped(line) == ("passes:" in line)
-    # The proposer's own gate grounds a claim on each command line and file line.
+        assert guard(line) == line.startswith(GUARD)
+    assert not is_scaffold(text)
+    # The proposer's own gate grounds a claim on each command line and file line, the guard included.
     inputs = Inputs(phases=phases, state=ProjectState(current_phase="", done=[], structure_notes="", next_step="", protected_rules=""))
     for pair, evidence in (
         ((1, 1), {"type": "file_exists", "path": "src/store.py"}),
-        ((1, 3), {"type": "test_passes", "argv": ["uv", "run", "pytest", "tests/test_store.py"]}),
+        ((1, 2), {"type": "file_exists", "path": "src/app.py"}),
+        ((1, 4), {"type": "test_passes", "argv": ["uv", "run", "pytest", "tests/test_store.py"]}),
         ((2, 1), {"type": "test_passes", "argv": ["uv", "run", "pytest", "tests/test_sync.py"]}),
     ):
         proposed = admit_claim({"statement": "the criterion's own words", "evidence": [evidence]}, pair, inputs, outline(root), run_tests=True)
@@ -443,6 +525,7 @@ def test_the_header_comment_sits_above_the_first_heading_and_is_dropped_by_the_l
     text = render(Admitted((Kept("A", ("`src/a.py` exists: a",)),), ()), "demo", TODAY)
     assert text.startswith("# FINAL_RESULT — demo\n\n<!-- Drafted by `samt init --draft` on 2026-09-28")
     assert text.index("-->") < text.index("## Phase 1")
+    assert f"`{GUARD}`" in text.split("-->")[0]  # the prefix is explained where the person will edit it
     assert parse_final_result(text)[0].criteria == ["`src/a.py` exists: a"]
     assert text.endswith("\n") and "\r" not in text
 
@@ -565,21 +648,25 @@ def test_a_question_where_none_was_left_is_the_models_fault_and_ends_the_session
         session(root, client, "a todo app", "", *(["an answer", ""] * MAX_QUESTIONS))
 
 
-def test_feedback_is_one_more_call_that_reenters_the_shown_draft_and_the_drops(tmp_path: Path):
+def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_the_guards(tmp_path: Path):
     root = project(tmp_path)
     stale = drafted({"title": "Old", "criteria": [
         {"outcome": "nothing new", "anchor": {"kind": "file_exists", "path": "src/app.py"}},
         {"outcome": "a new module", "anchor": {"kind": "file_exists", "path": "src/new.py"}},
+        {"outcome": "it is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/other.py"}},
     ]})
     client = ScriptedClient(stale, drafted())
     approved, terminal = session(root, client, "a todo app", "", "drop the old phase", "y")
     assert approved is not None and len(client.calls) == 2
     second = client.calls[1]["messages"]
     assert second[2]["role"] == "assistant"
+    assert "- guard: `src/app.py` exists: nothing new" in second[2]["content"]
     assert "`src/new.py` exists: a new module" in second[2]["content"]
-    assert f"dropped by the checker: 1.1: `src/app.py` {EXISTS}" in second[2]["content"]
+    assert "dropped by the checker: 1.3: outcome " in second[2]["content"]
+    assert "kept as a guard (already true today, not progress): 1.1 nothing new" in second[2]["content"]
     assert second[3] == {"role": "user", "content": "drop the old phase"}
-    assert any(line.startswith(f"dropped 1.1: `src/app.py` {EXISTS}") for line in terminal.said)
+    assert any(line.startswith("dropped 1.3: outcome ") for line in terminal.said)
+    assert guards_head(1) in terminal.said
 
 
 def test_no_and_enter_and_end_of_input_each_write_nothing(tmp_path: Path):
@@ -620,11 +707,24 @@ def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
 
 def test_a_draft_that_survives_nothing_offers_a_revision_or_stops(tmp_path: Path):
     root = project(tmp_path)
-    nothing = drafted({"title": "Old", "criteria": [{"outcome": "x", "anchor": {"kind": "file_exists", "path": "src/app.py"}}]})
+    nothing = drafted({"title": "Old", "criteria": [{"outcome": "x is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/x.py"}}]})
     approved, terminal = session(root, ScriptedClient(nothing, drafted()), "a todo app", "", "name new files", "y")
     assert approved is not None
-    assert draft.REVISE in terminal.prompts
+    assert draft.NOTHING_SURVIVED in terminal.said and draft.REVISE in terminal.prompts
     approved, terminal = session(root, ScriptedClient(nothing), "a todo app", "", "")
+    assert approved is None and terminal.said[-1] == "The scaffold stays."
+
+
+def test_a_draft_of_guards_alone_is_refused_the_same_way_and_the_model_is_told(tmp_path: Path):
+    root = project(tmp_path)
+    guards = drafted({"title": "Old", "criteria": [{"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}}]})
+    client = ScriptedClient(guards, drafted())
+    approved, terminal = session(root, client, "a todo app", "", "name new files", "y")
+    assert approved is not None
+    assert ALL_GUARDS in terminal.said and draft.REVISE in terminal.prompts
+    assert draft.NOTHING_SURVIVED not in terminal.said
+    assert ALL_GUARDS in client.calls[1]["messages"][2]["content"]
+    approved, terminal = session(root, ScriptedClient(guards), "a todo app", "", "")
     assert approved is None and terminal.said[-1] == "The scaffold stays."
 
 
@@ -867,6 +967,22 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="again\n\ny\n")
     assert result.exit_code == EXIT_NO_REPORT and "criteria you wrote" in result.stderr
     assert len(client.calls) == 1
+
+
+def test_a_drafted_guard_is_written_and_said_in_the_users_words(tmp_path: Path, tty, keyed, monkeypatch):
+    root = scaffolded(project(tmp_path))
+    use_client(monkeypatch, FakeClient(drafted({"title": "Storage", "criteria": [
+        {"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}},
+        {"outcome": "items survive a restart", "anchor": {"kind": "file_exists", "path": "src/store.py"}},
+    ]})))
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert parse_final_result((root / FINAL_RESULT).read_text(encoding="utf-8"))[0].criteria == [
+        "guard: `src/app.py` exists: the app has a store",
+        "`src/store.py` exists: items survive a restart",
+    ]
+    assert guards_head(1) in result.stdout and "  - the app has a store" in result.stdout and GUARDS_TAIL in result.stdout
+    assert f"samt: {FINAL_RESULT} written: 1 phase, 1 criterion, 1 guard, from your description" in result.stderr
 
 
 def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp_path: Path, tty, keyed, monkeypatch):

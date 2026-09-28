@@ -86,6 +86,7 @@ from samt.models import (
     Report,
     TestPassesEvidence,
     Verdict,
+    guard,
 )
 from samt.report import (
     CLAIM_INDENT,
@@ -93,6 +94,8 @@ from samt.report import (
     CRITERION_INDENT,
     DETAIL_INDENT,
     DROPPED,
+    GUARD_BROKEN,
+    GUARD_HOLDS,
     MET,
     NOT_MET,
     NOT_PROPOSED,
@@ -198,7 +201,9 @@ class Counts:
 
     @staticmethod
     def of(phase: PhaseReport) -> "Counts":
-        tags = Counter(tag(criterion) for criterion in phase.criteria)
+        # A guard is in none of the three buckets: it is watched, not
+        # counted (`Guards` counts it apart).
+        tags = Counter(tag(criterion) for criterion in phase.criteria if not guard(criterion.text))
         by_tag = tuple((word, tags[word]) for word in UNEXAMINED_TAGS if tags[word])
         return Counts(
             met=tags[MET],
@@ -224,6 +229,59 @@ def overall(report: Report) -> Counts:
     total = Counts()
     for phase in report.phases:
         total = total + Counts.of(phase)
+    return total
+
+
+@dataclass(frozen=True)
+class Guards:
+    """One phase's `guard:` lines by the report's tag — `[guard holds]`,
+    `[guard BROKEN]`, or any tag that means nobody looked. Kept apart from
+    `Counts` and drawn in no bar: a guard is watched, never progress."""
+
+    hold: int = 0
+    broken: int = 0
+    unexamined: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.hold + self.broken + self.unexamined
+
+    def words(self) -> str:
+        return f"guards: {self.hold} hold  {self.broken} BROKEN  {self.unexamined} unexamined"
+
+    def parts(self) -> Line:
+        """`guards: 1 hold  1 BROKEN  0 unexamined` as styled runs: a hold in
+        the met tone, a break in the not-met tone, a zero dim."""
+        runs: list[Part] = [("guards: ", "note")]
+        for kind, word, count in (
+            ("met", "hold", self.hold),
+            ("not_met", "BROKEN", self.broken),
+            ("unexamined", "unexamined", self.unexamined),
+        ):
+            if len(runs) > 1:
+                runs.append(("  ", "sep"))
+            runs.append((f"{count} {word}", kind if count else "note"))
+        return tuple(runs)
+
+    @staticmethod
+    def of(phase: PhaseReport) -> "Guards":
+        tags = Counter(tag(criterion) for criterion in phase.criteria if guard(criterion.text))
+        hold, broken = tags[GUARD_HOLDS], tags[GUARD_BROKEN]
+        return Guards(hold=hold, broken=broken, unexamined=sum(tags.values()) - hold - broken)
+
+    def __add__(self, other: "Guards") -> "Guards":
+        return Guards(
+            hold=self.hold + other.hold,
+            broken=self.broken + other.broken,
+            unexamined=self.unexamined + other.unexamined,
+        )
+
+
+def guards_overall(report: Report) -> Guards:
+    """Every `guard:` line of the goal by its tag: the phases' guards summed."""
+    total = Guards()
+    for phase in report.phases:
+        total = total + Guards.of(phase)
     return total
 
 
@@ -295,7 +353,7 @@ def distance(report: Report | None, inputs: Inputs | None, width: int) -> list[L
     # The whole goal first — the same bar and counts the overview strip shows,
     # so this screen is never poorer than the summary above it.
     total = overall(report)
-    words = total.parts()
+    words = _counts_line(total, guards_overall(report))
     goal_cells = cells_for(width - len("".join(run for run, _ in words)) - 2)
     if goal_cells:
         lines.append((*bar(total, goal_cells, BLOCK_CELL), ("  ", "sep"), *words))
@@ -317,10 +375,13 @@ def distance(report: Report | None, inputs: Inputs | None, width: int) -> list[L
         if not cells:
             legend = "the window is too narrow for a bar; the counts are the same numbers"
         lines.append(((legend, "note"),))
+        if guards_overall(report).total:
+            lines.append((("a `guard:` line is watched, not counted: in no bucket and no bar", "note"),))
     for phase in report.phases:
         current = phase.number == report.current_phase
         label = phase_label(phase, current)
         counts = Counts.of(phase)
+        guards = Guards.of(phase)
         lines.append(())
         heading: list[Part] = [(f"Phase {phase.number} -- {phase_title(phase)}", "phase")]
         if not reached:
@@ -328,15 +389,27 @@ def distance(report: Report | None, inputs: Inputs | None, width: int) -> list[L
             heading += [("  ", "sep"), (f"[{label}]", label)]
         lines.append(tuple(heading))
         # A complete phase is its heading and nothing else; the current
-        # phase and any phase with a not-met or unexamined count open.
-        if not (current or counts.not_met or counts.unexamined):
+        # phase, any phase with a not-met or unexamined count, and any phase
+        # with a broken guard open.
+        if not (current or counts.not_met or counts.unexamined or guards.broken):
             continue
         lines.append((("  ", "sep"), *counts.parts()))
         if current and cells:
             lines.append((("  ", "sep"), *bar(counts, cells, BLOCK_CELL)))
         if counts.tags:
             lines.append((("  ", "sep"), *counts.tag_parts()))
+        if guards.total:
+            lines.append((("  ", "sep"), *guards.parts()))
     return lines
+
+
+def _counts_line(counts: Counts, guards: Guards) -> Line:
+    """The counts beside a goal-wide bar: the three buckets, then the guards
+    when there are any, apart -- never inside the bar."""
+    words = counts.parts()
+    if guards.total:
+        words = (*words, ("   ", "sep"), *guards.parts())
+    return words
 
 
 def _goal_only(inputs: Inputs | None) -> list[Line]:
@@ -411,7 +484,7 @@ def overview(
                 ((f"{STRIP_GLYPH[label]} {phase.number}  {phase_title(phase)}", label),)
             )
     counts = overall(report)
-    words = counts.parts()
+    words = _counts_line(counts, guards_overall(report))
     cells = cells_for(width - len("".join(run for run, _ in words)) - 2)
     if cells:
         lines.append((*bar(counts, cells, BLOCK_CELL), ("  ", "sep"), *words))

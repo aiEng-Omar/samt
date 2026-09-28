@@ -16,7 +16,10 @@ from samt.models import (
     TestPassesEvidence,
     Verdict,
     anchored,
+    command_shaped,
+    guard,
     path_tokens,
+    placeholder,
     runner_of,
 )
 
@@ -375,3 +378,18 @@ def test_prose_that_names_no_file_or_command_is_not_anchored():
 
 def test_a_command_with_no_path_is_still_anchored():
     assert anchored("`uv run pytest` passes")
+
+
+# --- guards: a line that already held when the goal was written --------------------
+
+
+def test_a_guard_line_starts_with_the_word_and_is_still_anchored():
+    line = "guard: `src/app.py` exists: the app has an entry point"
+    assert guard(line) and guard("  GUARD: `src/app.py` exists: x")
+    assert anchored(line) and not placeholder(line) and not command_shaped(line)
+
+
+def test_a_line_that_merely_mentions_a_guard_is_not_one():
+    assert not guard("guarded by a lock: `src/app.py` defines `def lock`")
+    assert not guard("`src/guard.py` exists: guard: x")
+    assert not guard("TODO guard: x") and placeholder("TODO guard: x")

@@ -75,8 +75,11 @@ def result(phase: int, criterion: int, verdict: Verdict, item: str | None = None
     )
 
 
-def make_report(criteria: list[tuple[bool, Verdict | None]], *, current: int | None = 1) -> Report:
-    """One phase, one criterion per entry in `criteria`, counts folded in."""
+def make_report(
+    criteria: list[tuple[bool, Verdict | None]], *, current: int | None = 1, guards: tuple[int, ...] = ()
+) -> Report:
+    """One phase, one criterion per entry in `criteria`, counts folded in;
+    the criteria numbered in `guards` are written as `guard:` lines."""
     reported: list[CriterionReport] = []
     contradictions: list[ClaimResult] = []
     counts = {Verdict.VERIFIED: 0, Verdict.UNVERIFIED: 0, Verdict.CONTRADICTED: 0}
@@ -90,7 +93,12 @@ def make_report(criteria: list[tuple[bool, Verdict | None]], *, current: int | N
             if verdict is Verdict.CONTRADICTED:
                 contradictions.append(each)
         reported.append(
-            CriterionReport(number=number, text=f"criterion {number}", met=met, results=results)
+            CriterionReport(
+                number=number,
+                text=f"{'guard: ' if number in guards else ''}criterion {number}",
+                met=met,
+                results=results,
+            )
         )
     return Report(
         current_phase=current,
@@ -771,3 +779,20 @@ def test_the_snapshot_never_shows_the_model_a_history_file(tmp_path):
     text = render(take(tmp_path))
     assert "app.py" in text
     assert ".samt" not in text and "history" not in text
+
+
+def test_the_trend_and_the_timeline_never_count_a_guard_as_met():
+    # A guard is `met` in the report's own field (the evidence's word) but
+    # never progress: the trend's `met` column counts what is to reach, and
+    # the timeline says holds / BROKEN, never met / NOT met, on a guard.
+    report = make_report(
+        [(True, Verdict.VERIFIED), (True, Verdict.VERIFIED), (False, Verdict.UNVERIFIED)], guards=(2, 3)
+    )
+    row = history.trend([entry(report, 0)])[3].split()
+    assert row[3] == "1/1"
+    holding = history.timeline([entry(report, 0)], 1, 2)
+    assert "holds    VERIFIED" in holding[1] and "met" not in holding[1]
+    broken = history.timeline([entry(report, 0)], 1, 3)
+    assert "BROKEN   UNVERIFIED" in broken[1] and "met" not in broken[1]
+    plain = history.timeline([entry(report, 0)], 1, 1)
+    assert "met      VERIFIED" in plain[1]

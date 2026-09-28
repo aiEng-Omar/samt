@@ -61,7 +61,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt.models import Report
+from samt.models import Report, guard
 
 DIRECTORY = ".samt"
 RUNS = "history"
@@ -392,6 +392,9 @@ class State:
     met: bool
     verdicts: tuple[str, ...]
     text: str
+    guard: bool = False
+    """A `guard:` line: `met` is the evidence's word, never progress, so the
+    timeline says holds / BROKEN for it."""
 
 
 @dataclass(frozen=True)
@@ -421,6 +424,7 @@ def state(entry: Entry, phase: int, criterion: int) -> State | None:
                     met=item.met,
                     verdicts=tuple(sorted(result.verdict.value for result in item.results)),
                     text=item.text,
+                    guard=guard(item.text),
                 )
     return None
 
@@ -558,7 +562,11 @@ def _entry_line(entry: Entry, current: State | None, before: State | None, first
         body = ABSENT
     else:
         verdicts = ", ".join(current.verdicts) if current.verdicts else "no claim"
-        body = f"{'met' if current.met else 'NOT met':7}  {verdicts}"
+        if current.guard:
+            word = "holds" if current.met else "BROKEN"
+        else:
+            word = "met" if current.met else "NOT met"
+        body = f"{word:7}  {verdicts}"
     line = f"  {_when(entry.at)} {_short(entry.commit):8} {body}"
     if first:
         line = f"{line}   {FIRST}"
@@ -668,7 +676,10 @@ def _phase(entry: Entry) -> str:
 
 
 def _met(entry: Entry) -> str:
-    criteria = [item for phase in entry.report.phases for item in phase.criteria]
+    # What there is to reach: a `guard:` line is watched, never counted.
+    criteria = [
+        item for phase in entry.report.phases for item in phase.criteria if not guard(item.text)
+    ]
     return f"{sum(1 for item in criteria if item.met)}/{len(criteria)}"
 
 

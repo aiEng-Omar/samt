@@ -1094,9 +1094,10 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     except DraftError as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
+    guards = f"{approved.guards} guard{'s' if approved.guards != 1 else ''}, " if approved.guards else ""
     print(
         f"samt: {FINAL_RESULT} written: {approved.phases} phase{'s' if approved.phases != 1 else ''}, "
-        f"{approved.criteria} criteri{'a' if approved.criteria != 1 else 'on'}, from your description",
+        f"{approved.criteria} criteri{'a' if approved.criteria != 1 else 'on'}, {guards}from your description",
         file=sys.stderr,
     )
     return True

@@ -214,6 +214,25 @@ def placeholder(criterion: str) -> bool:
     return _PLACEHOLDER.match(criterion.lstrip()) is not None
 
 
+GUARD = "guard:"
+"""The word that marks a criterion as a guard: it already held when the goal
+was written (the goal assistant found the file or symbol on disk and kept the
+line instead of dropping it), and Samt watches that it stays true."""
+
+_GUARD = re.compile(re.escape(GUARD), re.IGNORECASE)
+
+
+def guard(criterion: str) -> bool:
+    """True when the criterion is a guard — it starts with `guard:`, the same
+    mechanism as `placeholder`'s `TODO`, so the loader does not change. A guard
+    is asked about and judged like any line (its `met` is the evidence's word),
+    but it is never progress: the report leaves it out of `complete`, the
+    current phase and the next step, and tags it `[guard holds]` or
+    `[guard BROKEN]` instead of `[met]` / `[NOT met]`. Delete the word and the
+    line is a criterion to reach; delete the line and the guard is gone."""
+    return _GUARD.match(criterion.lstrip()) is not None
+
+
 # A criterion that states a command result -- `pytest tests/` passes -- is met
 # only by a command that ran, never by file evidence alone, and cannot be met
 # at all while commands may not run. Detection is a closed list, like the
