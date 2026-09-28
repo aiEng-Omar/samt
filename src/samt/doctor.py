@@ -72,7 +72,7 @@ from samt.loader import (
     parse_project_state,
     read_input,
 )
-from samt.models import FileEntry, command_shaped, placeholder
+from samt.models import FileEntry, anchored, command_shaped, placeholder
 from samt.proposer import (
     KEY_ENV,
     MODEL,
@@ -286,10 +286,21 @@ def _goal_check(root: Path) -> Check:
     commands = sum(
         1 for criterion in criteria if not placeholder(criterion) and command_shaped(criterion)
     )
+    # A criterion naming no file and no command can only be checked as
+    # something weaker than it says. Its number is named, never its text: a
+    # criterion is the one line a verdict word could ride in on.
+    vague = [
+        f"{p}.{c}"
+        for p, phase in enumerate(phases, start=1)
+        for c, criterion in enumerate(phase.criteria, start=1)
+        if not placeholder(criterion) and not anchored(criterion)
+    ]
     detail = (
         f"{FINAL_RESULT}: {_n(len(phases), 'phase')}, {_n(len(criteria), 'criterion', 'criteria')}; "
         f"{commands} need --run-tests, {todo} TODO"
     )
+    if vague:
+        detail += f"; {len(vague)} name no file or command"
     if written == 0:
         return _check(
             "goal",
@@ -303,6 +314,16 @@ def _goal_check(root: Path) -> Check:
             Status.WARN,
             detail,
             hint="every criterion names a command result: plain `samt .` calls no model; pass --run-tests",
+        )
+    if vague:
+        return _check(
+            "goal",
+            Status.WARN,
+            detail,
+            hint=(
+                "samt can only check something weaker than it says; anchor each to a "
+                f"path, a symbol or a command ({', '.join(vague)})"
+            ),
         )
     return _check("goal", Status.OK, detail)
 

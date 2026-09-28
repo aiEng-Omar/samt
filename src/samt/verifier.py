@@ -76,6 +76,7 @@ from samt.models import (
     ProjectState,
     TestPassesEvidence,
     Verdict,
+    path_tokens,
     runner_of,
     token_problem,
 )
@@ -557,11 +558,10 @@ def _kill_tree(process: subprocess.Popen) -> None:
 # contradicted it with, and a line the rule cannot reach can be said so.
 # They compute no verdict: `_contradicted_item` is still the only place the
 # join becomes one, and it stays private.
-
-# A path-shaped token: something with a directory separator, or a bare filename
-# with an extension. Backticks, commas and trailing punctuation are stripped by
-# the character class itself — only path characters are captured.
-_PATH_TOKEN = re.compile(r"[\w][\w.\-/\\]*")
+#
+# `path_tokens` itself is defined in `models.py` (imported above) so that
+# `samt doctor` and the goal assistant, which may not import this module, can
+# ask "does this line name a file?" by the one rule the join uses.
 
 
 def _contradicted_item(claim: Claim, state: ProjectState) -> str | None:
@@ -603,17 +603,6 @@ def joins(item: str, claim: Claim) -> bool:
     return any(
         same_tail(token, path) for token in path_tokens(item) for path in claim_paths
     )
-
-
-def path_tokens(text: str) -> list[PurePosixPath]:
-    """Pull the path-shaped tokens out of one line of prose."""
-    tokens = []
-    for match in _PATH_TOKEN.findall(text):
-        token = match.replace("\\", "/").rstrip("/.")
-        if "/" not in token and "." not in token:
-            continue  # a plain word like "tests" — too weak to join on
-        tokens.append(PurePosixPath(token))
-    return tokens
 
 
 def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:

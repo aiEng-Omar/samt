@@ -1,0 +1,67 @@
+{
+  "id": "gen-1790592187-w5aiiR6eJ8omeSF3URZ4",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_dY8I3bF8xYMgGWvGsrrOkqbk",
+            "function": {
+              "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What does \\\"easy to set up\\\" mean specifically? For example, what steps should a new user be expected to perform to get the project running? Also, what features or capabilities must be included for the project to be considered \\\"sellable\\\"? Are there particular channels or functionality that must be included?\"}}",
+              "name": "draft_goal"
+            },
+            "type": "function",
+            "index": 0
+          }
+        ],
+        "reasoning": null
+      },
+      "native_finish_reason": "completed"
+    }
+  ],
+  "created": 1790592187,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": "default",
+  "system_fingerprint": null,
+  "usage": {
+    "completion_tokens": 72,
+    "prompt_tokens": 933,
+    "total_tokens": 1005,
+    "completion_tokens_details": {
+      "accepted_prediction_tokens": null,
+      "audio_tokens": 0,
+      "reasoning_tokens": 0,
+      "rejected_prediction_tokens": null,
+      "text_tokens": null,
+      "image_tokens": 0
+    },
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null,
+      "video_tokens": 0
+    },
+    "cost": 0.0004884,
+    "is_byok": false,
+    "cost_details": {
+      "upstream_inference_cost": 0.0004884,
+      "upstream_inference_prompt_cost": 0.0003732,
+      "upstream_inference_completions_cost": 0.0001152
+    }
+  },
+  "provider": "OpenAI"
+}

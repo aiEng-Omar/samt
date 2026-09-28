@@ -108,3 +108,15 @@
   run is still flaky; both runs land in the ledger, the second flagged as a retry.
 - `src/samt/verifier.py` exists and contains `def run_with_retry`, and `src/samt/ledger.py`
   contains `class Call`.
+
+## Phase 14 — The goal assistant: samt init drafts FINAL_RESULT.md from the user's words, never from the disk
+- `uv run pytest tests/test_draft.py tests/test_init.py tests/test_doctor.py tests/test_models.py`
+  passes: the draft tool's schema has no free-text criterion and no field named confidence, score
+  or probability; a draft made of files and symbols the snapshot already lists is admitted to
+  nothing; a command anchor must start with the project's own test command; every rendered line
+  parses, is anchored and grounds a claim through the proposer's gate; every call is announced
+  before it is made and recorded in the ledger as `draft`; nothing is written without a yes, never
+  over a goal a human wrote, and never off a terminal; importing init still pulls in no model; and
+  `samt doctor` warns, by number and never by text, on a criterion that names no file or command.
+- `src/samt/draft.py` exists and contains `def admit` and `def tool_schema`, and
+  `src/samt/models.py` contains `def anchored`.

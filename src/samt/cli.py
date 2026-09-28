@@ -124,7 +124,9 @@ from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
-from samt.init import InitError
+from samt import draft as draft_module
+from samt.draft import DraftError
+from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt import setup as setup_module
@@ -139,6 +141,7 @@ from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Report
 from samt.proposer import (
+    KEY_ENV,
     RUN_OFF,
     Proposed,
     ProposerError,
@@ -244,16 +247,7 @@ def run(
     consent, run_tests = consent_for(root, run_tests)
 
     def announce(model: str) -> None:
-        # The price before the call (the agent layer, rule 5): the model, the
-        # count, and what today has cost already -- against the limit if one.
-        # A typed run is never blocked; in Automatic mode it says when the
-        # automatic work has stopped, so the user knows why the window is quiet.
-        day = ledger.today(root)
-        print(f"samt: {ledger.price_line(model, day, consent)}", file=sys.stderr, flush=True)
-        if consent.mode == "automatic":
-            ok, why = ledger.allowed(consent, day)
-            if not ok:
-                print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
+        announce_price(root, consent, model)
 
     try:
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce)
@@ -308,6 +302,21 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     if note is not None:
         print(f"samt: warning: {note}", file=sys.stderr)
     return consent, run_tests_flag or consent.run_tests
+
+
+def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1) -> None:
+    """The price before the call (the agent layer, rule 5): the model, the
+    count, and what today has cost already -- against the limit if one -- on
+    stderr, flushed, before anything is sent. A typed action is never
+    blocked; in Automatic mode it says when the automatic work has stopped,
+    so the user knows why the window is quiet. `samt .` and the goal
+    assistant's every call say it here; the pre-commit has its own prefix."""
+    day = ledger.today(root)
+    print(f"samt: {ledger.price_line(model, day, consent, calls=calls)}", file=sys.stderr, flush=True)
+    if consent.mode == "automatic":
+        ok, why = ledger.allowed(consent, day)
+        if not ok:
+            print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
 
 class ReplayRunner:
@@ -883,6 +892,20 @@ def init(
             ),
         ),
     ] = False,
+    draft: Annotated[
+        bool,
+        typer.Option(
+            "--draft",
+            help=(
+                "Once the files exist, draft FINAL_RESULT.md with a model from your "
+                "own description: it may ask up to 3 questions, then proposes phases "
+                "and criteria you approve, change or discard; nothing is written "
+                "without your yes. Needs --write, a terminal and an OpenRouter key; "
+                "every call is priced before it is made and recorded. Only over a "
+                "goal file that is still init's scaffold."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Scaffold FINAL_RESULT.md and PROJECT_STATE.md for a project that has neither.
 
@@ -898,15 +921,32 @@ def init(
     command is added as one criterion you can keep or delete.
 
     A file that already exists is left byte for byte; there is no --force. No
-    model is called and no key is needed.
+    model is called and no key is needed -- unless you say yes to the draft:
+    at a terminal with a key, once the files exist, init offers to draft the
+    goal from your own description (see "The draft boundary" in CLAUDE.md), and
+    --draft asks for that without the offer. The draft replaces the goal file
+    only while it is still the scaffold, only on your yes, and each model call
+    is priced on stderr before it is made and recorded in the ledger.
 
     Exit codes: 0 nothing to create (or it was just created). 1 something
-    would be created and --write was not given. 2 nothing could be planned.
+    would be created and --write was not given. 2 nothing could be planned, or
+    --draft was asked for where it cannot run (no --write, no terminal, no
+    key, a goal you wrote) or the model could not draft.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    # Every refusal --draft can meet comes before anything is written.
+    if draft and not write:
+        print(f"samt: --draft writes {FINAL_RESULT} on your approval; pass --write with it", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if draft and not setup_module.interactive():
+        print("samt: --draft is a conversation; run it at a terminal", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         planned = plan_init(root)
+        # The plan detects the runner only when it writes the goal; the draft
+        # and the setup hint need it either way.
+        runner = detect_runner(root)
     except (SnapshotError, SyncError, InitError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -915,10 +955,31 @@ def init(
         traceback.print_exc()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
-    if not planned.changed:
+    existing = (root / FINAL_RESULT).read_bytes() if planned.goal is None else None
+    scaffold = existing is None or is_scaffold(existing.decode("utf-8", "replace"))
+    if draft and not scaffold:
+        print(
+            f"samt: {FINAL_RESULT} has criteria you wrote; refining an existing goal is a "
+            "later step -- edit it by hand",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    # The key may come from ROOT/.env, as it does for `samt .`; a `.env` with
+    # a problem is a warning, never a reason to refuse the scaffold.
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    keyed = has_key()
+    if draft and not keyed:
+        print(f"samt: No OpenRouter credentials found. Set the {KEY_ENV} environment variable.", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    if not planned.changed and not draft:
         print(f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     for line in planned.skips:
+        if draft and line.startswith(FINAL_RESULT):
+            continue  # not left as it is: the draft replaces the scaffold on a yes
         print(f"samt: {line}", file=sys.stderr)
     missing = [name for name, half in ((FINAL_RESULT, planned.goal), (PROJECT_STATE, planned.state)) if half is not None]
     if not write:
@@ -926,11 +987,13 @@ def init(
         print(f"samt: nothing written; pass --write to create {' and '.join(missing)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_WOULD_CHANGE)
 
-    try:
-        created = write_init(planned)
-    except (SyncError, InitError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    created: tuple[str, ...] = ()
+    if planned.changed:
+        try:
+            created = write_init(planned)
+        except (SyncError, InitError) as exc:
+            print(f"samt: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
     if FINAL_RESULT in created:
         print(f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace", file=sys.stderr)
     if PROJECT_STATE in created:
@@ -939,11 +1002,22 @@ def init(
             "samt: Done is empty on purpose -- Samt never writes a Done line; only yours can be checked",
             file=sys.stderr,
         )
-    # The files exist; the last question is how much Samt may do on its own.
-    # At a terminal, offer to ask it now (Enter is yes); anywhere else, say what
-    # to type -- nothing is ever asked of a pipe.
-    edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created else ""
-    tests = f" (setup asks whether to run `{planned.runner.command}`)" if planned.runner is not None else ""
+
+    # The goal: at a terminal with a key, offer the draft (a paid action, so
+    # the default is no); with --draft, run it. Anywhere else, one line says
+    # how to get it -- nothing is ever asked of a pipe.
+    drafted = _draft_goal(
+        root,
+        draft,
+        keyed=keyed,
+        scaffold=scaffold,
+        expected=planned.goal if FINAL_RESULT in created else existing,
+    )
+
+    # The last question is how much Samt may do on its own. At a terminal,
+    # offer to ask it now (Enter is yes); anywhere else, say what to type.
+    edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
+    tests = f" (setup asks whether to run `{runner.command}`)" if runner is not None else ""
     if not setup_module.interactive():
         print(
             f"samt: next: {edit}samt setup (every answer a flag when not at a terminal), then samt watch{tests}",
@@ -969,6 +1043,63 @@ def init(
     print(render_setup(root, recorded, None), end="")
     print(f"samt: next: {edit}samt watch", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
+
+
+def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> bool:
+    """The goal assistant at the end of `samt init --write`: offered at a
+    terminal with a key (default no -- it is paid), run outright with --draft.
+    Returns whether the goal file was written from an approved draft.
+
+    Every call is announced on stderr before it is sent (`announce_price`)
+    and lands in the ledger the moment it returns, as `kind="draft"`; the
+    file is replaced only if it is still the bytes the session started from.
+    A provider or model failure is exit 2 with the files already created
+    left in place; a no, an end of input or an empty description is not.
+    """
+    if not wanted:
+        if not setup_module.interactive() or not scaffold:
+            return False
+        if not keyed:
+            print(
+                f"samt: no key, so no draft offered (set {KEY_ENV}, then samt init --write --draft)",
+                file=sys.stderr,
+            )
+            return False
+    consent, _ = consent_for(root, False)
+    model = resolve_model()
+    if not wanted and not draft_module.offer(input, model, f"${ledger.dollars(ledger.today(root).spent)}"):
+        return False
+
+    def announce(model: str) -> None:
+        announce_price(root, consent, model)
+
+    def record(usage: dict[str, int] | None, cost: float | None) -> None:
+        entry = ledger.call(root, "draft", source="cli", model=model, tokens=usage, cost=cost)
+        note = ledger.append(root, entry)
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
+
+    try:
+        approved = draft_module.run(
+            root, ask=input, say=print, announce=announce, record=record, model=model
+        )
+    except (ProposerError, SnapshotError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        print(f"samt: nothing written; the files created stay, and {FINAL_RESULT} is still the scaffold", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    if approved is None:
+        return False
+    try:
+        draft_module.write(root, approved.text, expected)
+    except DraftError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    print(
+        f"samt: {FINAL_RESULT} written: {approved.phases} phase{'s' if approved.phases != 1 else ''}, "
+        f"{approved.criteria} criteri{'a' if approved.criteria != 1 else 'on'}, from your description",
+        file=sys.stderr,
+    )
+    return True
 
 
 # --- samt setup / pause / resume ---------------------------------------------------

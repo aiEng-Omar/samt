@@ -1008,7 +1008,7 @@ def _admit(
     try:
         wire = _WireClaim.model_validate(item)
     except ValidationError as exc:
-        reason = f"does not fit the claim schema: {_problems(exc)}"
+        reason = f"does not fit the claim schema: {problems(exc)}"
         return _Admission(rejection=_rejection(index, item, reason))
     # Range before the rest: the other rules need the criterion's text.
     reason = _outside_the_goal(pair, inputs) or _placeholder_target(pair, inputs)
@@ -1070,7 +1070,7 @@ def _prune(
     for evidence in claim.evidence:
         if isinstance(evidence, ContainsEvidence):
             shown = outline.get(_normalise(evidence.path), frozenset())
-            if evidence.text.strip() not in _quotable(shown):
+            if evidence.text.strip() not in quotable(shown):
                 dropped.append(
                     Pruned(index=index, path=evidence.path, text=evidence.text, reason=GUESSED)
                 )
@@ -1103,7 +1103,7 @@ def _quoted(command: str, criterion: str) -> bool:
     return re.search(r"(?<!\S)" + re.escape(command) + r"(?!\S)", prose) is not None
 
 
-def _quotable(shown: frozenset[str]) -> frozenset[str]:
+def quotable(shown: frozenset[str]) -> frozenset[str]:
     """Each symbol line as the outline shows it, plus its bare name: `def check`
     and `check`. The prompt asks for the whole line, but a model that drops
     the keywords is still quoting the outline, not guessing at contents — the
@@ -1124,7 +1124,7 @@ def _normalise(path: str) -> str:
     return path.replace("\\", "/").removeprefix("./")
 
 
-def _problems(exc: ValidationError) -> str:
+def problems(exc: ValidationError) -> str:
     """Pydantic's errors as one line: `field.path: message; ...`."""
     return "; ".join(
         f"{'.'.join(str(part) for part in error['loc']) or '<root>'}: {error['msg']}"

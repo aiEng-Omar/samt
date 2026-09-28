@@ -58,8 +58,8 @@ from datetime import date
 from pathlib import Path
 
 from samt import sync
-from samt.loader import FINAL_RESULT, PROJECT_STATE
-from samt.models import PLACEHOLDER, WRAPPER
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, parse_final_result
+from samt.models import PLACEHOLDER, WRAPPER, placeholder
 
 TODO = PLACEHOLDER
 """The marker on every line of the goal file the human must replace — the same
@@ -227,6 +227,33 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
         criteria.append(f"- `{runner.command}` passes")
     lines = [f"# FINAL_RESULT — {name}", "", *comment, "", f"## {PHASE_TITLE}", *criteria]
     return "\n".join(lines) + "\n"
+
+
+SCAFFOLD_MARK = "<!-- Written by `samt init` on "
+"""The first words of `goal_text`'s header comment: what tells a goal file
+init wrote from one a human did."""
+
+
+def is_scaffold(text: str) -> bool:
+    """True when the goal file is still what `samt init` wrote: its header
+    comment, and every criterion either a TODO placeholder or one of the
+    `COMMANDS` runner lines. The closed table rather than `detect_runner`, so a
+    scaffold stays one when a manifest appears later; an edited title still
+    counts — criteria decide, because a criterion is the assertion Samt
+    checks. The goal assistant drafts over a scaffold and never over a
+    human's criteria; anything that does not parse is not a scaffold."""
+    if SCAFFOLD_MARK not in text:
+        return False
+    try:
+        phases = parse_final_result(text)
+    except LoaderError:
+        return False
+    runner_lines = {f"`{' '.join(argv)}` passes" for argv in COMMANDS}
+    return all(
+        placeholder(criterion) or criterion.strip() in runner_lines
+        for phase in phases
+        for criterion in phase.criteria
+    )
 
 
 def _name(root: Path) -> str:

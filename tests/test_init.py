@@ -25,12 +25,14 @@ from samt.init import (
     NPM,
     PNPM,
     PYTEST,
+    SCAFFOLD_MARK,
     TODO,
     YARN,
     InitError,
     Runner,
     detect_runner,
     goal_text,
+    is_scaffold,
     plan,
     write,
 )
@@ -272,10 +274,10 @@ def test_help_declares_write_and_nothing_else(tmp_path, capsys, monkeypatch):
         main()
     assert exit_info.value.code in (0, None)
     out = plain(capsys.readouterr().out)
-    assert "samt init" in out and "--write" in out
+    assert "samt init" in out and "--write" in out and "--draft" in out
     assert "Done" in out and "never writes a Done line" in out
     # As options, not as words: the help itself says "there is no --force".
-    assert declared_options(init_app) == {"--write": True}
+    assert declared_options(init_app) == {"--write": True, "--draft": True}
 
 
 # --- the one derived criterion -------------------------------------------------------------------
@@ -613,3 +615,25 @@ def test_importing_init_pulls_in_no_llm_sdk_and_not_the_proposer():
 
     assert "openai" not in sys.modules
     assert "samt.proposer" not in sys.modules
+
+
+# --- is the goal file still the scaffold? ----------------------------------------
+
+
+def test_the_scaffold_is_a_scaffold_with_and_without_the_runner_line(tmp_path: Path):
+    assert is_scaffold(goal_text("x", None, TODAY))
+    for argv in COMMANDS:
+        assert is_scaffold(goal_text("x", Runner(argv=argv, source="a manifest"), TODAY))
+
+
+def test_an_edited_title_is_still_a_scaffold_but_one_human_criterion_is_not(tmp_path: Path):
+    text = goal_text("x", None, TODAY)
+    assert is_scaffold(text.replace("TODO: name the first milestone", "Storage"))
+    assert not is_scaffold(text.replace(CRITERION, "`src/store.py` defines `class Store`"))
+    assert not is_scaffold(text + "\n## Phase 2 — More\n- `pytest tests/` passes offline\n")
+
+
+def test_a_goal_without_the_mark_or_that_does_not_parse_is_not_a_scaffold():
+    assert not is_scaffold("# goal\n\n## Phase 1 — TODO\n- TODO write it\n")
+    assert not is_scaffold(SCAFFOLD_MARK + "2026-09-05. -->\n# goal\n\n## Phase 1 — empty\n")
+    assert not is_scaffold("")

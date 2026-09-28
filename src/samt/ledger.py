@@ -42,7 +42,7 @@ SUFFIX = ".jsonl"
 KEEP_DAYS = 90
 """Lines older than this are dropped on the next append."""
 
-Kind = Literal["propose", "chat", "probe", "command"]
+Kind = Literal["propose", "chat", "probe", "draft", "command"]
 Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
 
 _AT = "%Y-%m-%dT%H:%M:%SZ"

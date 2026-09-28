@@ -16,14 +16,15 @@ are and where you are heading.
 ## Install and run
 
 ```sh
-uvx samt init --write # the two files below, then four questions: mode, tests, hooks, spend limit
+uvx samt init --write # the two files below; then an offer to draft the goal, then four questions
 uvx samt watch        # the report on a full screen, kept current as you work
 ```
 
 That is the whole first minute. `samt init --write` creates the goal and state
-files (existing ones are never touched) and, at a terminal, offers to run
-`samt setup` right there -- Enter keeps each default. Then `samt watch` opens the
-report beside your editor. Everything else is optional:
+files (existing ones are never touched), offers -- at a terminal, with a key --
+to draft the goal from your own description (see "Drafting the goal"), and
+offers to run `samt setup` right there -- Enter keeps each default. Then
+`samt watch` opens the report beside your editor. Everything else is optional:
 
 ```sh
 uvx samt init         # see what Samt would scaffold, writing nothing
@@ -281,6 +282,53 @@ on — relaunch to change it. The API key stays in the server process; it appear
 in no tool result. A project directory literally named `mcp` is reached as
 `samt ./mcp`.
 
+## Drafting the goal
+
+Writing checkable criteria is the hardest part. Once the files exist,
+`samt init --write` at a terminal with a key offers to draft `FINAL_RESULT.md`
+from what you say you are building; `samt init --write --draft` asks for it
+outright:
+
+```
+Draft FINAL_RESULT.md with openai/gpt-4.1-mini? Up to 3 questions, then a draft; each call is priced before it is made; today $0.00 so far [y/N] y
+What are you building, and what must be true when it is finished? (your own words; end with an empty line)
+> a chatbot template a client can set up in an afternoon
+>
+samt: calling openai/gpt-4.1-mini: 1 model call; today $0.00 so far
+samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
+> no, and a client should need three values in .env, not fourteen
+>
+samt: calling openai/gpt-4.1-mini: 1 model call; today $0.0031 so far
+
+# FINAL_RESULT — chatbot
+...
+## Phase 1 — Setup
+- `.env.example` exists: a new client sets exactly three values
+- `uv run pytest tests/test_setup.py` passes: the template starts with only those three set
+
+Write this to FINAL_RESULT.md? [y/N, or type what to change] y
+samt: FINAL_RESULT.md written: 2 phases, 4 criteria, from your description
+```
+
+The model drafts; you decide. Every criterion it can produce is an outcome in
+your words plus one anchor Samt can check -- a path, a path and a symbol, or the
+project's own test command with a test path -- because the tool's schema has no
+other shape: "the login works" cannot come out of it. A criterion the disk
+already satisfies is dropped and said (a goal made of what exists checks
+nothing), a command that does not start with your test command is dropped, and
+the fewest criteria that cover what you said are asked for, under a cap. The
+model sees the file listing and symbol names, never file contents. It asks at
+most three questions; typing feedback at the review is one more call each, up
+to eight; every call is priced on stderr before it is made and recorded in the
+ledger. The default answer is no, and nothing is written without your yes.
+
+The draft replaces the goal file only while it is still init's scaffold. A goal
+you wrote is refused: refining an existing goal is a later step, so edit it by
+hand. Off a terminal nothing is offered or asked, and `--draft` refuses before
+writing anything; so does a missing key. `samt doctor` warns about a criterion
+in any goal that names no file, symbol or command -- Samt can only check
+something weaker than it says.
+
 ## Setup and modes
 
 How much Samt does on its own is one decision per project, made once:
@@ -422,9 +470,9 @@ connection
                     calling it once: a fixed probe, no project content is sent
   ok    provider    forced strict tool call accepted via OpenAI; 87 tokens in, 6 out ($0.000044)
 project
-  warn  goal        FINAL_RESULT.md: 11 phases, 11 criteria; 11 need --run-tests, 0 TODO
-                    every criterion names a command result: plain `samt .` calls
-                    no model; pass --run-tests
+  warn  goal        FINAL_RESULT.md: 11 phases, 12 criteria; 11 need --run-tests, 0 TODO; 1 name no file or command
+                    samt can only check something weaker than it says; anchor
+                    each to a path, a symbol or a command (4.2)
   ok    state       PROJECT_STATE.md: five sections present, 86 Done items
 outline
   ok    files       117 files, 48 with symbols

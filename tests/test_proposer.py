@@ -40,7 +40,7 @@ from samt.proposer import (
     NOTHING_TO_PROPOSE,
     Proposed,
     ProposerError,
-    _quotable,
+    quotable,
     admit_claim,
     askable,
     build_request,
@@ -1309,7 +1309,7 @@ def test_record_fixture(tmp_path: Path):
     ],
 )
 def test_the_bare_name_of_a_head_is_its_last_word(head: str, bare: str):
-    assert _quotable(frozenset({head})) == {head, bare}
+    assert quotable(frozenset({head})) == {head, bare}
 
 
 def test_a_head_from_a_typescript_file_is_quotable_whole_or_bare(project):

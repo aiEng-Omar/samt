@@ -1,6 +1,30 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 14 -- the goal assistant, Step 1 of the agent layer (2026-09-28):
+`samt init --write` at a terminal with a key offers to draft FINAL_RESULT.md
+from the user's own description (`samt init --write --draft` asks outright);
+the model may ask up to three questions shaped by the outline, then proposes
+phases and criteria the user approves, changes or discards. The new module
+`src/samt/draft.py` holds the wire schema (a criterion is an outcome plus one
+anchor -- a path, a path and a symbol, or the project's own test command --
+never prose), the gate (`admit`: nothing the snapshot already satisfies, no
+command that does not start with the manifest's runner, caps of 6/4/12 named
+when they bite) and the session (every call announced through
+`cli.announce_price` before and written to the ledger as `draft` after). The
+draft replaces the goal file only while it is still `init.is_scaffold` and
+only if its bytes are unchanged; a human's goal refuses before anything is
+written. `samt doctor` now warns, by number, on a criterion that names no
+file or command (`models.anchored`, over `models.path_tokens`, which moved
+out of the verifier so the doctor can use the join's own rule). Built offline
+against scripted answers plus one recording (`tests/fixtures/draft/vague.json`,
+two live calls in all): the first recording, under a prompt that only said
+"ask what you cannot decide", drafted straight from "make it easy to set up
+and sellable" and anchored on `.env.example` and the existing `def handle` --
+both of which the gate drops, but the point of the fixture is that a vague
+description gets a question -- so the prompt now says a vague word is a
+question, not a criterion, and the second recording asked. Before that:
+
 Phase 13 -- a single failed run is never an accusation (2026-09-27): a
 `test_passes` command that started and did not exit 0 is run once more before
 any verdict (`verifier.run_with_retry`, the pair on `Run.retry`). Passed on
@@ -1424,6 +1448,55 @@ cannot be contradicted by a failing command.
   command and its retry land in the ledger as `command` lines. `CLAUDE.md`
   -- the watch boundary's "nothing writes" bullet names them. the ideas list
   -- the entry removed.
+- Phase 14, Step 1 of the agent layer -- the goal assistant (2026-09-28).
+  `src/samt/models.py` -- `PATH_TOKEN` and `path_tokens` moved here from the
+  verifier (one regex, the join's own); `anchored` (command-shaped or names a
+  path token). `src/samt/verifier.py` -- imports `path_tokens` from models;
+  the comment block points there. `src/samt/doctor.py` -- `_goal_check`
+  counts criteria neither placeholder nor anchored, appends `; K name no file
+  or command` and WARNs with the numbers, never the text. `src/samt/init.py`
+  -- `SCAFFOLD_MARK`, `is_scaffold` (the header mark, every criterion a TODO
+  or a `COMMANDS` runner line, through `parse_final_result`).
+  `src/samt/ledger.py` -- `Kind` gains `draft`. `src/samt/proposer.py` --
+  `quotable` and `problems` made public. `src/samt/cli.py` -- `announce_price`
+  lifted out of `run`'s closure; `init` gains `--draft` and the refusals
+  before any write (no `--write`, no tty, a human's goal, no key), detects the
+  runner itself, reads the existing goal's bytes, continues over
+  both-exist-and-scaffold only with `--draft`, and `_draft_goal` (the offer,
+  default no; the session with `announce_price` and a per-call ledger line;
+  `draft.write` with the byte guard; exit 2 on a provider failure with the
+  files kept). `src/samt/draft.py` (new) -- the wire models (`FileAnchor`,
+  `SymbolAnchor`, `CommandAnchor`, `DraftCriterion`, `DraftPhase`,
+  `Question`, `Draft`, `Reply`), `tool_schema` (strict, the command branch cut
+  without a runner, the question branch cut on the last call), `SYSTEM`,
+  `RUNNER`, `build_request`, `parse_reply`, `admit`, `line_of`, `render`,
+  `write`, `offer_line`, `offer`, `run`, the caps. `tests/test_draft.py`
+  (new) -- the schema (refs, no siblings, no extras, no score, the branch
+  cuts, the wire flags equal the probe's), the gate (what exists is dropped,
+  the runner prefix, confinement, the outcome rules, the caps in order, the
+  title prefix), the render round trip through the loader and `admit_claim`,
+  the session against `ScriptedClient` (question, empty answer, the question
+  cap, feedback, no/Enter/EOF, empty description, a pasted paragraph, the
+  call cap, a draft that survives nothing, a provider failure), the offer,
+  the write guard, the record test and the fixture-replay test (skipped
+  until recorded), the boundaries, the CLI (each refusal before any write,
+  the price line per call, the ledger line, the offer and its default, the
+  setup offer after, off a tty, a provider failure, nothing-to-do, a scaffold
+  that changed mid-session). `tests/test_models.py` -- `path_tokens` and
+  `anchored`. `tests/test_doctor.py` -- the vague warning by number, a
+  placeholder not counted, anchored goals carry no suffix; the repo's counts
+  14/28/14. `tests/test_init.py` -- `is_scaffold` with and without the runner
+  line, an edited title, a human criterion, no mark, no parse; the option set
+  gains `--draft`. `tests/test_loader.py` -- Phase 14 in the title pin.
+  `CLAUDE.md` -- `draft.py` in the tree, "The draft boundary" after the init
+  boundary, the init boundary's no-model bullet, the planned rule moved out,
+  Phase 14 in "Done beyond Core". `README.md` -- the quick start, "Drafting
+  the goal", the doctor example's warn line. the ideas list -- `--propose`
+  shipped as `--draft`; `--describe TEXT`, refining an existing goal, `--cap
+  N`, a fixture per language. `FINAL_RESULT.md` -- Phase 14.
+  `tests/fixtures/draft/vague.json` (new) -- the recorded answer to "make it
+  easy to set up and sellable" over a two-channel project: a question. This
+  file -- current phase, Done, next step, the derived block re-synced.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1502,6 +1575,17 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
+The two-command story in a real terminal on a scratch project with a
+`pyproject.toml`: `samt init --write`, `y` to the draft offer, a one-line
+description, answer the question, type one round of feedback, `y`; read the
+goal it wrote (are the outcomes in your words, are the anchors where the work
+will go, did the drops read right) and `samt history --spend` (one `draft`
+line per call); then `samt init --write --draft` again should refuse over the
+drafted goal. Then `samt . --run-tests` here for Phase 14 (one paid call). The
+recording is one model on one description; a second vague description on a
+TypeScript project would say whether the "vague word is a question" paragraph
+holds beyond gpt-4.1-mini (the ideas list).
+
 Run `samt . --run-tests` on this repo once more (one paid call). A flake on
 any phase's command now costs a second run of that command and reads
 `flaky: passed on retry` with the test's name -- UNVERIFIED, no accusation --
@@ -1543,20 +1627,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-27 -->
+<!-- samt:derived begin 2026-09-28 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 137 files in 35 directories; 984 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 74 .py, 25 .md, 20 .json, 9 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 140 files in 36 directories; 1050 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 76 .py, 25 .md, 21 .json, 9 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 24 files; 1 subdirectory: samt (448 top-level symbols)
-- `src/samt/` — 24 files (448 top-level symbols)
-- `tests/` — 101 files, 984 test functions; 2 subdirectories: fixtures, golden; 24 files here (1169 top-level symbols)
-- `tests/fixtures/` — 10 files; 1 subdirectory: golden; 1 file here: proposer_response.json
+- `src/` — 25 files; 1 subdirectory: samt (481 top-level symbols)
+- `src/samt/` — 25 files (481 top-level symbols)
+- `tests/` — 103 files, 1050 test functions; 2 subdirectories: fixtures, golden; 25 files here (1252 top-level symbols)
+- `tests/fixtures/` — 11 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
 - `tests/golden/` — 67 files, 24 test functions; 10 subdirectories: complete, expected, flaky_tests, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (42 top-level symbols)
 <!-- samt:derived end -->

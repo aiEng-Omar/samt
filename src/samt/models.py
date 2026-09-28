@@ -17,6 +17,7 @@ for a schema.
 
 import re
 from enum import Enum
+from pathlib import PurePosixPath
 from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -256,6 +257,37 @@ def command_shaped(criterion: str) -> bool:
     the runner allowlist (`RUNNERS`): `npx jest` is command-shaped and may
     never run, which is the right way round."""
     return _COMMAND_SHAPED.search(criterion) is not None
+
+
+# A path-shaped token: something with a directory separator, or a bare filename
+# with an extension. Backticks, commas and trailing punctuation are stripped by
+# the character class itself — only path characters are captured. This is the
+# verifier's CONTRADICTED join rule (`verifier.path_tokens` is this function),
+# stated here so that `samt doctor`, which may not import the verifier, and the
+# goal assistant's gate can ask "does this line name a file?" by the one rule
+# the verifier joins on. Two regexes would drift apart silently.
+PATH_TOKEN = re.compile(r"[\w][\w.\-/\\]*")
+
+
+def path_tokens(text: str) -> list[PurePosixPath]:
+    """Pull the path-shaped tokens out of one line of prose."""
+    tokens = []
+    for match in PATH_TOKEN.findall(text):
+        token = match.replace("\\", "/").rstrip("/.")
+        if "/" not in token and "." not in token:
+            continue  # a plain word like "tests" — too weak to join on
+        tokens.append(PurePosixPath(token))
+    return tokens
+
+
+def anchored(criterion: str) -> bool:
+    """True when the criterion names something Samt can check: a command
+    result (`command_shaped`) or a path-shaped token (`path_tokens`). A
+    criterion that is neither — "the login works", "easy to set up" — can only
+    be checked as something weaker than it says: `samt doctor` warns on it,
+    and the goal assistant cannot produce one (its wire schema has no
+    free-text criterion). Not a verdict: a property of the line's words."""
+    return command_shaped(criterion) or bool(path_tokens(criterion))
 
 
 class Phase(BaseModel):

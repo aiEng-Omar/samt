@@ -423,7 +423,7 @@ def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
     goal = one(doctor.inputs(REPO), "goal")
-    assert goal.detail == "FINAL_RESULT.md: 13 phases, 26 criteria; 13 need --run-tests, 0 TODO"
+    assert goal.detail == "FINAL_RESULT.md: 14 phases, 28 criteria; 14 need --run-tests, 0 TODO"
 
 
 def test_a_mixed_goal_is_ok_with_no_hint():
@@ -820,3 +820,40 @@ def test_the_probe_lands_in_the_ledger_outside_the_project_and_offline_writes_no
     assert not (project / ".samt").exists()
     runner.invoke(doctor_app, [str(project), "--offline"])
     assert len(ledger.read(project)[0]) == 1
+
+
+def test_a_criterion_naming_no_file_or_command_is_a_warn_naming_its_number(project: Path):
+    write(
+        project,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1 — Login\n- `src/auth.py` exists\n- the login works\n\n"
+        "## Phase 2 — Setup\n- easy to set up\n- `uv run pytest tests/` passes\n",
+    )
+    goal = one(doctor.inputs(project), "goal")
+    assert goal.status is Status.WARN
+    assert goal.detail == (
+        "FINAL_RESULT.md: 2 phases, 4 criteria; 1 need --run-tests, 0 TODO; 2 name no file or command"
+    )
+    assert goal.hint == (
+        "samt can only check something weaker than it says; anchor each to a path, "
+        "a symbol or a command (1.2, 2.1)"
+    )
+    # The number, never the text: a criterion is the one line a verdict word could ride in on.
+    assert "login works" not in goal.detail + goal.hint
+    assert "easy to set up" not in goal.detail + goal.hint
+
+
+def test_a_placeholder_is_not_counted_as_vague(project: Path):
+    write(project, "FINAL_RESULT.md", "# goal\n\n## Phase 1 — A\n- `src/a.py` exists\n- TODO later\n")
+    goal = one(doctor.inputs(project), "goal")
+    assert goal.status is Status.OK
+    assert "name no file" not in goal.detail
+
+
+def test_an_anchored_goal_carries_no_vague_suffix(project: Path):
+    # The sample project, the scaffold and this repo: every criterion names a
+    # path or a command, so the detail line is exactly what it was.
+    for root in (project, REPO):
+        goal = one(doctor.inputs(root), "goal")
+        assert "name no file" not in goal.detail
+        assert goal.hint is None or "weaker" not in goal.hint

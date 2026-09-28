@@ -15,6 +15,8 @@ from samt.models import (
     FileExistsEvidence,
     TestPassesEvidence,
     Verdict,
+    anchored,
+    path_tokens,
     runner_of,
 )
 
@@ -344,3 +346,32 @@ def test_phase_must_be_a_number():
     with pytest.raises(ValidationError) as exc_info:
         Claim(statement="x", evidence=EVIDENCE, phase="one", criterion=1)
     assert "int_parsing" in _codes(exc_info)
+
+
+# --- what a criterion names: the doctor's and the goal assistant's question ----
+
+
+def test_path_tokens_pull_paths_and_filenames_out_of_prose():
+    tokens = [str(t) for t in path_tokens("`src/app.py` defines `class Store`, see README.md.")]
+    assert tokens == ["src/app.py", "README.md"]
+
+
+def test_path_tokens_skip_plain_words_and_normalise_backslashes():
+    assert path_tokens("the tests pass and the login works") == []
+    assert [str(t) for t in path_tokens(r"tests\test_x.py")] == ["tests/test_x.py"]
+
+
+def test_the_three_scaffold_shapes_are_anchored():
+    assert anchored("`src/todo/store.py` exists")
+    assert anchored("`src/todo/store.py` defines `class Store`")
+    assert anchored("`pytest tests/` passes (runs only under --run-tests)")
+
+
+def test_prose_that_names_no_file_or_command_is_not_anchored():
+    assert not anchored("the login works")
+    assert not anchored("easy to set up and sellable")
+    assert not anchored("endpoint /login returns a token")  # Samt cannot check an endpoint
+
+
+def test_a_command_with_no_path_is_still_anchored():
+    assert anchored("`uv run pytest` passes")
