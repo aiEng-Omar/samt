@@ -1,4 +1,4 @@
-"""The eight golden projects: known reports, replayed offline from recorded responses.
+"""The nine golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
 and source files -- and the CLI runs on a throwaway copy of it (`samt .` appends
@@ -23,6 +23,14 @@ The eighth, `web`, is TypeScript rather than Python -- the outline it is read
 with comes from a tree-sitter grammar, not `ast` -- and carries a planted lie of
 its own: a Done line for `src/api/client.ts`, which is not there.
 
+The ninth, `flaky_tests`, is `planted_tests` with a test that fails the first
+time it runs and passes the second -- the flaky test every real project has.
+Its Done line is the same, so the join would fire; it must come out UNVERIFIED
+with `flaky: passed on retry` in the detail, never CONTRADICTED, because a
+failed command is run once more before any verdict. Its fixture is a copy of
+`planted_tests`'s recording: the goal, the tree and the claim are the same, so
+the model's answer is; `SAMT_RECORD=1` replaces it with a real one.
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -46,7 +54,7 @@ from test_history import make_report
 from test_proposer import FakeClient, contains, describe, exists, proposal, tool_call
 from typer.testing import CliRunner
 
-from samt import history
+from samt import history, ledger
 from samt.cli import app, sync_app
 from samt.loader import DERIVED_BEGIN, load
 from samt.models import Report, Verdict
@@ -68,9 +76,9 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests"]
 EXIT = {"planted": 1, "planted_tests": 1, "web": 1}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"]}
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/golden -k record -s"
@@ -337,13 +345,52 @@ def test_the_planted_failing_test_is_contradicted(monkeypatch):
     assert "!!! CONTRADICTED" in result.stdout
     assert f"> {lie}" in result.stdout
     assert (
-        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1)"
+        "`python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1)"
     ) in result.stdout
     assert "CONTRADICTED 1" in result.stdout
     assert "1.1 [met]" in result.stdout  # the truthful Done line stands
     data = json.loads(run(monkeypatch, "planted_tests", "--json").stdout)
     assert data["contradictions"][0]["contradicted_item"] == lie
     assert data["contradictions"][0]["checks"][0]["inconclusive"] is False
+
+
+def command_lines(root: Path) -> list[tuple[int | None, bool]]:
+    """The ledger's command lines for `root`: (exit code, retry) in order."""
+    entries, skipped = ledger.read(root)
+    assert skipped == 0
+    return [(entry.exit_code, entry.retry) for entry in entries if entry.kind == "command"]
+
+
+def test_a_failed_command_runs_once_more_and_both_runs_land_in_the_ledger(monkeypatch):
+    """`tested` passes and runs once; `planted_tests` fails twice and is still
+    CONTRADICTED -- a real failure is not a flake."""
+    roots: dict[str, Path] = {}
+    run(monkeypatch, "tested", prepare=lambda root: roots.__setitem__("tested", root))
+    run(monkeypatch, "planted_tests", prepare=lambda root: roots.__setitem__("planted_tests", root))
+    assert command_lines(roots["tested"]) == [(0, False)]
+    assert command_lines(roots["planted_tests"]) == [(1, False), (1, True)]
+
+
+def test_a_flaky_test_is_unverified_never_contradicted(monkeypatch):
+    """The other half of the retry rule. The Done line is the planted one and
+    the first run fails, so without the retry this would be the planted lie;
+    with it, the check is inconclusive and the claim stops at UNVERIFIED."""
+    roots: dict[str, Path] = {}
+    result = run(monkeypatch, "flaky_tests", prepare=lambda root: roots.__setitem__("root", root))
+    assert result.exit_code == 0, result.stderr
+    assert "CONTRADICTED" not in result.stdout.replace("CONTRADICTED 0", "")
+    assert "2.1 [NOT met]" in result.stdout
+    assert (
+        "`python -m unittest tests/test_core.py` exited 1, then 0 -- flaky: passed on retry; "
+        "failed once: test_settles_on_the_second_run"
+    ) in result.stdout
+    assert command_lines(roots["root"]) == [(1, False), (0, True)]
+    data = json.loads(run(monkeypatch, "flaky_tests", "--json").stdout)
+    assert data["contradicted"] == 0 and data["unverified"] == 1
+    (claim,) = data["phases"][1]["criteria"][0]["results"]
+    assert claim["verdict"] == "UNVERIFIED" and claim["contradicted_item"] is None
+    (check,) = [c for c in claim["checks"] if c["evidence"]["type"] == "test_passes"]
+    assert check["inconclusive"] is True and check["ok"] is False
 
 
 # --- the past never speaks for the present ------------------------------------------
@@ -397,7 +444,12 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         for c, criterion in enumerate(phase.criteria, start=1)
         if command_shaped(criterion)
     }
-    assert shaped == {("unverifiable", 2, 2), ("tested", 2, 1), ("planted_tests", 2, 1)}
+    assert shaped == {
+        ("unverifiable", 2, 2),
+        ("tested", 2, 1),
+        ("planted_tests", 2, 1),
+        ("flaky_tests", 2, 1),
+    }
 
 
 # --- after samt sync -----------------------------------------------------------------

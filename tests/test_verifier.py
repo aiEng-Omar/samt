@@ -432,9 +432,97 @@ def test_a_failing_command_is_unverified_with_the_runners_last_line(tmp_path: Pa
     (check,) = result.checks
     assert not check.ok and not check.inconclusive
     assert check.detail == (
-        "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); "
+        "`python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1); "
         "failed: test_planted"
     )
+
+
+# --- a failed command runs once more -----------------------------------------------------
+#
+# Found necessary live: this repo's own 12.1 once read CONTRADICTED on "1 failed,
+# 281 passed" that a direct run a minute later could not reproduce. A single
+# failed run is never the whole basis of an accusation.
+
+FLAKY = """\
+import pathlib, unittest
+
+class Core(unittest.TestCase):
+    def test_add(self):
+        self.assertEqual(1 + 1, 2)
+    def test_flaky(self):
+        mark = pathlib.Path("tests/first_run.txt")
+        if not mark.exists():
+            mark.write_text("ran once")
+            self.fail("first run")
+"""
+
+
+def test_a_command_that_passes_on_retry_is_inconclusive_and_never_contradicted(tmp_path: Path):
+    write_tests(tmp_path, FLAKY)
+    state = make_state(["tests/test_core.py -- 2 tests pass"])  # names the file: the join would fire
+    runner = CommandRunner(tmp_path)
+    result = verify_claim(command(*UNITTEST), state, tmp_path, runner)
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.contradicted_item is None
+    (check,) = result.checks
+    assert check.inconclusive and not check.ok
+    assert check.detail == (
+        "`python -m unittest tests/test_core.py` exited 1, then 0 -- flaky: passed on retry; "
+        "failed once: test_flaky"
+    )
+    (run,) = runner.ran  # one entry per argv; the second attempt rides on it
+    assert run.exit_code == 1 and run.retry is not None and run.retry.exit_code == 0
+    assert run.retry.retry is None
+    assert run.retry.seconds is not None and run.retry.started_at is not None
+
+
+def test_a_command_that_fails_twice_is_conclusive_and_contradicts_the_done_line(tmp_path: Path):
+    write_tests(tmp_path, FAILING)
+    state = make_state(["tests/test_core.py -- 2 tests pass"])
+    runner = CommandRunner(tmp_path)
+    result = verify_claim(command(*UNITTEST), state, tmp_path, runner)
+    assert result.verdict is Verdict.CONTRADICTED
+    assert result.contradicted_item == "tests/test_core.py -- 2 tests pass"
+    (check,) = result.checks
+    assert not check.inconclusive and "exited 1 twice" in check.detail and "failed: test_planted" in check.detail
+    (run,) = runner.ran
+    assert run.retry is not None and run.retry.exit_code == 1
+
+
+def test_a_passing_command_is_not_run_again(tmp_path: Path):
+    write_tests(tmp_path, PASSING)
+    runner = CommandRunner(tmp_path)
+    verify_claim(command(*UNITTEST), EMPTY, tmp_path, runner)
+    (run,) = runner.ran
+    assert run.exit_code == 0 and run.retry is None
+
+
+def test_a_failing_command_named_by_two_claims_runs_exactly_twice(tmp_path: Path):
+    write_tests(
+        tmp_path,
+        """\
+import unittest
+
+class Count(unittest.TestCase):
+    def test_count(self):
+        with open("runs.txt", "a") as f:
+            f.write("x")
+        self.fail("always")
+""",
+    )
+    claims = [command(*UNITTEST, criterion=1), command(*UNITTEST, criterion=2)]
+    results = verify(claims, EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert [r.verdict for r in results] == [Verdict.UNVERIFIED, Verdict.UNVERIFIED]
+    assert (tmp_path / "runs.txt").read_text() == "xx"  # the pair is cached, like a single run
+
+
+def test_an_environment_line_on_the_first_run_does_not_outrank_a_pass_on_the_second(tmp_path: Path):
+    # The retry ruling comes first: a flake whose message happens to contain an
+    # environment phrase is still "flaky", not "environment".
+    write_tests(tmp_path, FLAKY.replace('self.fail("first run")', 'self.fail("No module named nothing")'))
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    (check,) = result.checks
+    assert check.inconclusive and "flaky: passed on retry" in check.detail
 
 
 # --- the failing tests are named ---------------------------------------------------------
@@ -527,9 +615,11 @@ def test_an_exit_code_the_runner_does_not_use_for_failures_is_inconclusive(tmp_p
 
 def test_a_runner_not_on_path_is_inconclusive(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    result = verify_claim(command("gradle", "test"), EMPTY, tmp_path, CommandRunner(tmp_path))
+    runner = CommandRunner(tmp_path)
+    result = verify_claim(command("gradle", "test"), EMPTY, tmp_path, runner)
     assert result.checks[0].inconclusive
     assert "gradle is not on PATH" in result.checks[0].detail
+    assert runner.ran[0].retry is None  # never started: nothing to run again
 
 
 def test_a_command_built_around_the_schema_is_refused_before_it_spawns(
@@ -607,15 +697,15 @@ class Slow(unittest.TestCase):
     )
     state = make_state(["tests/test_core.py -- done"])
     started = time.monotonic()
-    result = verify_claim(
-        command(*UNITTEST), state, tmp_path, CommandRunner(tmp_path, timeout=1)
-    )
+    runner = CommandRunner(tmp_path, timeout=1)
+    result = verify_claim(command(*UNITTEST), state, tmp_path, runner)
     elapsed = time.monotonic() - started
     assert elapsed < 20, f"the process tree was not killed: {elapsed:.1f}s"
     assert result.verdict is Verdict.UNVERIFIED  # never CONTRADICTED on a timeout
     (check,) = result.checks
     assert check.inconclusive
     assert "timed out after 1s" in check.detail
+    assert runner.ran[0].retry is None  # a timeout is not run again: no second wait
 
 
 def test_argv_path_tokens_join_like_evidence_paths():

@@ -1,6 +1,18 @@
 # PROJECT_STATE — Samt
 
 ## Current phase
+Phase 13 -- a single failed run is never an accusation (2026-09-27): a
+`test_passes` command that started and did not exit 0 is run once more before
+any verdict (`verifier.run_with_retry`, the pair on `Run.retry`). Passed on
+the retry: a flaky test, inconclusive, UNVERIFIED with `flaky: passed on
+retry` and the first run's failing tests named -- never CONTRADICTED. Failed
+twice: as before, `exited 1 twice`. Not retried: exit 0, not on PATH, could
+not start, timeout. Both runs in the ledger, the second flagged `retry`. The
+ninth golden project, `flaky_tests`, pins the flaky half; `planted_tests`
+still pins the other. Prompted by the live 12.1 CONTRADICTED of 2026-09-26
+that a direct run could not reproduce. With it, the runner parity test is
+marked `slow` and skipped unless `--runslow` (CI passes it). Before that:
+
 Phase 12 -- the consent boundary (2026-09-25 to 2026-09-26): the agent-layer
 contract written into CLAUDE.md first, then `samt setup`, `samt pause` and
 `samt resume` over a trust file outside the repo (`src/samt/trust.py`,
@@ -1356,6 +1368,47 @@ cannot be contradicted by a failing command.
   execution" gains the paragraph on a failed run naming its tests, capped,
   names only, and why. This file -- the Next step opens with the one paid
   run that tells whether the accusation was intermittent.
+- Phase 13, a failed command runs once more before any verdict (2026-09-27).
+  `src/samt/verifier.py` -- `Run.retry`, `run_with_retry` (a started non-zero
+  run is run once more; exit 0, not on PATH, could not start and timeout are
+  not), `CommandRunner.run` goes through it; `_check_command` reads the pair:
+  passed on retry is inconclusive with `flaky: passed on retry; failed once:
+  <names>`, failed twice is conclusive with `exited N twice` (or `N, then M`)
+  and names from both outputs; the module docstring's "inconclusive" paragraph
+  names the flake; the orphan `_OUTPUT_KEEP` docstring moved back under it.
+  `src/samt/ledger.py` -- `Call.retry` (default False, so old lines parse) and
+  the `retry=` kwarg of `call`. `src/samt/cli.py` -- `spend_commands` writes
+  the retry as a line of its own with its own moment.
+- Tests for Phase 13 (2026-09-27). `tests/golden/flaky_tests/` -- the ninth
+  golden project: `planted_tests` with a test that fails on the first run of
+  a fresh copy (`tests/first_run.txt` marker) and passes after;
+  `tests/fixtures/golden/flaky_tests.json` is a copy of the planted recording
+  (same goal, tree and claim), `tests/golden/expected/flaky_tests.{txt,json}`
+  written by `SAMT_GOLDEN_UPDATE`; `tests/golden/expected/planted_tests.*`
+  re-written for the `twice` wording. `tests/golden/test_golden.py` -- NAMES,
+  RUN, the command-criteria set and docstring; `command_lines`; two tests:
+  both runs in the ledger (tested once, planted twice) and the flaky project
+  UNVERIFIED never CONTRADICTED with the ledger's `(1, False), (0, True)`.
+  `tests/golden/conftest.py` -- `flaky_tests` not collected.
+  `tests/test_verifier.py` -- `FLAKY`, five tests (flaky is inconclusive with
+  a Done line naming the file; twice is CONTRADICTED; a pass is not re-run;
+  two claims on a failing command run it exactly twice; an environment phrase
+  on the first run does not outrank a pass on the second) and `retry is None`
+  on the PATH and timeout tests. `tests/test_cli.py` -- a retried command is
+  two ledger lines with their own moments; `ReplayRunner` replays a flaky run
+  as flaky with no process. `tests/test_ledger.py` -- a line without `retry`
+  reads as a first run. `tests/test_doctor.py` -- 13 phases, 26 criteria.
+- The slow marker (2026-09-27). `pyproject.toml` -- `[tool.pytest.ini_options]
+  markers = [slow]`. `tests/conftest.py` -- `--runslow` option and the skip
+  in `pytest_collection_modifyitems`, and why a flag and not a variable.
+  `tests/test_runner_parity.py` -- `@pytest.mark.slow`, docstring.
+  `.github/workflows/ci.yml` -- `--runslow`.
+- Docs for Phase 13 (2026-09-27). `CLAUDE.md` -- "Command execution" gains
+  the retry rule; "Testing rules" gains the slow-marker bullet. `README.md`
+  -- the `--run-tests` section says a failed command runs once more.
+  `FINAL_RESULT.md` -- Phase 13; 3.1 says nine sample projects.
+  the ideas list -- the chat's `check_claim` writes no ledger line for its
+  command (found, not fixed here). This file -- current phase, Done, next step.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1434,11 +1487,15 @@ Textual's copy binding; Ctrl+Q still quits. The default `Input` styling is a
 body.
 
 ## Next step
-Run `samt . --run-tests` on this repo once more (one paid call). Green: the
-false CONTRADICTED of 2026-09-26 was intermittent and the report is now
-instrumented for the next one. Red on 12.1: the detail now names the failing
-test, and the hunt has a target -- reproduce it through `CommandRunner` with
-that name, then fix the test or the runner, whichever lied.
+Run `samt . --run-tests` on this repo once more (one paid call). A flake on
+any phase's command now costs a second run of that command and reads
+`flaky: passed on retry` with the test's name -- UNVERIFIED, no accusation --
+so the report can say which test flaked without the hunt. Red twice on 12.1:
+a real failure, and the detail names it. Then the runner parity test once by
+hand, `uv run pytest tests/test_runner_parity.py --runslow`, since a local
+suite run no longer includes it. The chat's `check_claim` still writes no
+ledger line for the command it runs (the ideas list); that is the next small
+fix.
 
 Try the two-command story on a fresh project in a real terminal: `samt init
 --write` (answer the four questions), then `samt watch`. Then a working day of
@@ -1471,20 +1528,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-26 -->
+<!-- samt:derived begin 2026-09-27 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 128 files in 32 directories; 968 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 70 .py, 23 .md, 18 .json, 8 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 137 files in 35 directories; 981 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 74 .py, 25 .md, 20 .json, 9 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 24 files; 1 subdirectory: samt (447 top-level symbols)
-- `src/samt/` — 24 files (447 top-level symbols)
-- `tests/` — 92 files, 968 test functions; 2 subdirectories: fixtures, golden; 24 files here (1151 top-level symbols)
-- `tests/fixtures/` — 9 files; 1 subdirectory: golden; 1 file here: proposer_response.json
-- `tests/golden/` — 59 files, 19 test functions; 9 subdirectories: complete, expected, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (37 top-level symbols)
+- `src/` — 24 files; 1 subdirectory: samt (448 top-level symbols)
+- `src/samt/` — 24 files (448 top-level symbols)
+- `tests/` — 101 files, 981 test functions; 2 subdirectories: fixtures, golden; 24 files here (1166 top-level symbols)
+- `tests/fixtures/` — 10 files; 1 subdirectory: golden; 1 file here: proposer_response.json
+- `tests/golden/` — 67 files, 24 test functions; 10 subdirectories: complete, expected, flaky_tests, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (42 top-level symbols)
 <!-- samt:derived end -->

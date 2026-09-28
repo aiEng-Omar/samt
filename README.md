@@ -178,6 +178,12 @@ only for a project you trust as much as if you typed the command yourself.
 A command that could not be run — no runner, binary missing, timed out, `No module
 named …` — is `UNVERIFIED`, never `CONTRADICTED`. Not knowing is not proof of a lie.
 
+A command that fails is run once more before any verdict. If it passes the second
+time, that is a flaky test, not a lie: the claim is `UNVERIFIED` with
+`flaky: passed on retry` in its detail and the names of the tests that failed the
+first time. Only a command that fails twice can contradict a Done line. Both runs
+are recorded in the ledger; the retry costs time only when something failed.
+
 Without the flag, a command criterion is simply not asked about: the model's
 schema leaves it out, the report tags it `[not run: pass --run-tests]`, and the
 run exits 0 like any other report. A goal made only of such criteria is answered

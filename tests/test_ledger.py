@@ -62,6 +62,25 @@ def test_a_line_refuses_a_field_it_was_not_given(tmp_path):
         Call(at="2026-09-25T12:00:00Z", project="x", kind="propose", source="cli", verdict="VERIFIED")
 
 
+def test_a_command_line_written_before_retry_existed_reads_as_a_first_run(tmp_path):
+    root = tmp_path
+    old_line = {
+        "at": "2026-09-25T12:00:00Z",
+        "project": trust.key(root),
+        "kind": "command",
+        "source": "cli",
+        "argv": ["pytest", "-q"],
+        "exit_code": 1,
+        "seconds": 2.0,
+    }
+    ledger.file(root).parent.mkdir(parents=True, exist_ok=True)
+    ledger.file(root).write_text(json.dumps(old_line) + "\n", encoding="utf-8")
+    entries, skipped = read(root)
+    assert skipped == 0 and entries[0].retry is False
+    again = call(root, "command", source="cli", argv=("pytest", "-q"), exit_code=0, seconds=1.0, retry=True, now=NOW)
+    assert again.retry is True and json.loads(again.model_dump_json())["retry"] is True
+
+
 def test_read_skips_a_bad_line_and_counts_it(tmp_path):
     root = tmp_path
     append(root, priced(root, 0.001))

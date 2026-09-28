@@ -70,6 +70,10 @@ class Call(BaseModel):
     argv: tuple[str, ...] | None = None
     exit_code: int | None = None
     seconds: float | None = None
+    retry: bool = False
+    """A command's second run, after its first failed (`verifier.run_with_retry`).
+    Each attempt is a line of its own; a line written before this field parses
+    as a first run."""
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,7 @@ def call(
     argv: tuple[str, ...] | None = None,
     exit_code: int | None = None,
     seconds: float | None = None,
+    retry: bool = False,
     now: datetime | None = None,
 ) -> Call:
     """A line, stamped now (UTC) and keyed to `root`."""
@@ -129,6 +134,7 @@ def call(
         argv=argv,
         exit_code=exit_code,
         seconds=None if seconds is None else round(seconds, 3),
+        retry=retry,
     )
 
 

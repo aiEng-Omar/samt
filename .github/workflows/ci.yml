@@ -35,4 +35,5 @@ jobs:
 
       # `uv run`, not `.venv/bin/pytest`: the tests spawn the literal token
       # `python`, which only exists on PATH inside the venv on Linux.
-      - run: uv run pytest tests -ra
+      # `--runslow`: the runner parity test is skipped locally and runs here.
+      - run: uv run pytest tests -ra --runslow

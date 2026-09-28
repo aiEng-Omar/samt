@@ -648,6 +648,50 @@ def test_every_command_a_run_started_is_a_ledger_line_and_one_that_never_started
     assert ledger.read(tmp_path)[0][-1].at != "2026-09-26T18:04:01Z"  # falls back to now
 
 
+def test_a_retried_command_is_two_ledger_lines_each_with_its_own_moment(tmp_path: Path):
+    from samt import ledger
+    from samt.cli import spend_commands
+    from samt.verifier import Run as CommandRun
+
+    second = CommandRun(argv=("pytest", "-q"), exit_code=0, output="ok", seconds=2.0, started_at="2026-09-26T18:04:05Z")
+    first = CommandRun(
+        argv=("pytest", "-q"), exit_code=1, output="1 failed", seconds=2.5, started_at="2026-09-26T18:04:01Z", retry=second
+    )
+    assert spend_commands(tmp_path, (first,), source="cli") == ()
+    entries, _ = ledger.read(tmp_path)
+    assert [(e.argv, e.exit_code, e.retry, e.at) for e in entries] == [
+        (("pytest", "-q"), 1, False, "2026-09-26T18:04:01Z"),
+        (("pytest", "-q"), 0, True, "2026-09-26T18:04:05Z"),
+    ]
+
+
+def test_the_replay_runner_replays_a_flaky_run_as_flaky(tmp_path: Path, monkeypatch):
+    """A Balanced-mode save hands the verifier the last look's runs. A run that
+    failed and passed on retry has to come back the same -- UNVERIFIED, never
+    CONTRADICTED -- with no process spawned."""
+    import subprocess
+
+    from samt.cli import ReplayRunner
+    from samt.models import Claim, ProjectState
+    from samt.verifier import Run as CommandRun
+    from samt.verifier import Verdict, verify_claim
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a save must not spawn a command")
+
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    argv = ("python", "-m", "unittest", "tests/test_core.py")
+    passed = CommandRun(argv=argv, exit_code=0, output="OK", seconds=1.0)
+    flaky = CommandRun(argv=argv, exit_code=1, output="FAIL: test_x\nFAILED (failures=1)", seconds=1.0, retry=passed)
+    claim = Claim(statement="tests pass", evidence=[{"type": "test_passes", "argv": list(argv)}], phase=1, criterion=1)
+    state = ProjectState(
+        current_phase="", done=["tests/test_core.py -- 3 tests pass"], structure_notes="", next_step="", protected_rules=""
+    )
+    result = verify_claim(claim, state, tmp_path, ReplayRunner((flaky,)))  # type: ignore[arg-type]
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    assert "flaky: passed on retry; failed once: test_x" in result.checks[0].detail
+
+
 def test_history_spend_reads_the_ledger_back_by_day(planted: Path, replayed):
     from samt.cli import history_app
 

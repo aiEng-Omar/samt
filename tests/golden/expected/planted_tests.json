@@ -53,7 +53,7 @@
             ]
           },
           "ok": false,
-          "detail": "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected",
+          "detail": "`python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected",
           "inconclusive": false
         }
       ],
@@ -162,7 +162,7 @@
                     ]
                   },
                   "ok": false,
-                  "detail": "`python -m unittest tests/test_core.py` exited 1, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected",
+                  "detail": "`python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected",
                   "inconclusive": false
                 }
               ],

@@ -29,3 +29,8 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: takes minutes (a real nested run of this repo's suite); skipped unless --runslow is passed",
+]

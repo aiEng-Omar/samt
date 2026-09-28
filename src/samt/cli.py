@@ -516,28 +516,33 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
 
 
 def spend_commands(root: Path, commands: tuple[CommandRun, ...], *, source: ledger.Source) -> tuple[str, ...]:
-    """One ledger line per command started; a re-check's commands go through
-    here too, since a command ran whether or not a report was recorded."""
+    """One ledger line per command started -- a failed command's retry is a
+    line of its own; a re-check's commands go through here too, since a
+    command ran whether or not a report was recorded."""
     notes: list[str] = []
     for command in commands:
-        if command.problem is not None and command.exit_code is None and command.seconds is None:
-            continue  # never started: nothing ran, nothing to account for
-        note = ledger.append(
-            root,
-            ledger.call(
+        for attempt, retry in ((command, False), (command.retry, True)):
+            if attempt is None:
+                continue
+            if attempt.problem is not None and attempt.exit_code is None and attempt.seconds is None:
+                continue  # never started: nothing ran, nothing to account for
+            note = ledger.append(
                 root,
-                "command",
-                source=source,
-                argv=command.argv,
-                exit_code=command.exit_code,
-                seconds=command.seconds,
-                # The command's own moment, not the record's: twelve commands
-                # stamped with one time made a timeline unreadable.
-                now=_started(command.started_at),
-            ),
-        )
-        if note:
-            notes.append(note)
+                ledger.call(
+                    root,
+                    "command",
+                    source=source,
+                    argv=attempt.argv,
+                    exit_code=attempt.exit_code,
+                    seconds=attempt.seconds,
+                    retry=retry,
+                    # The command's own moment, not the record's: twelve commands
+                    # stamped with one time made a timeline unreadable.
+                    now=_started(attempt.started_at),
+                ),
+            )
+            if note:
+                notes.append(note)
     return tuple(notes)
 
 

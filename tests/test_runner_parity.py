@@ -8,6 +8,11 @@ refuses any difference in the outcome, and, if both fail, any difference in
 which tests failed. The two runs happen in two threads, so the suite pays the
 length of one (about a minute), not two. This file is not in the Phase 12
 command's own list, so the nested run cannot recurse into it.
+
+It is marked `slow` and skipped unless `--runslow` is passed (`tests/conftest.py`):
+CI passes it; locally, `uv run pytest tests/test_runner_parity.py --runslow`.
+Since a failed command is now run once more, a flake inside the nested run
+costs a second run of the Phase 12 suite before the runner answers.
 """
 
 import os
@@ -16,6 +21,8 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+
+import pytest
 
 from samt.models import Claim, ProjectState
 from samt.verifier import CommandRunner, failed_tests, verify_claim
@@ -33,6 +40,7 @@ def phase_12_command() -> tuple[str, ...]:
     return tuple(found.group(1).split())
 
 
+@pytest.mark.slow
 def test_the_runner_and_a_direct_run_agree_on_this_repos_phase_12_command():
     argv = phase_12_command()
     outcomes: dict[str, object] = {}

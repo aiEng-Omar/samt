@@ -1,0 +1,126 @@
+{
+  "schema_version": 3,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 1,
+  "unverified": 1,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Core",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "ledger/core.py defines def balance",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "ledger/core.py defines the function balance",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "ledger/core.py",
+                    "text": "def balance"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "ledger/core.py",
+                    "text": "def balance"
+                  },
+                  "ok": true,
+                  "detail": "ledger/core.py contains 'def balance'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Tests",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_core.py` passes",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_core.py exists and can be run with unittest to pass tests",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "tests/test_core.py"
+                  },
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_core.py"
+                    ]
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "tests/test_core.py"
+                  },
+                  "ok": true,
+                  "detail": "tests/test_core.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_core.py"
+                    ]
+                  },
+                  "ok": false,
+                  "detail": "`python -m unittest tests/test_core.py` exited 1, then 0 -- flaky: passed on retry; failed once: test_settles_on_the_second_run",
+                  "inconclusive": true
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -14,7 +14,9 @@ as strong as its weakest evidence, so one failed check sinks the claim.
 **Inconclusive is not false.** A check that could not be made at all — a
 command with no runner, a binary not on PATH, a timeout, an environment failure
 like `No module named pytest` — fails the claim to UNVERIFIED and stops there:
-it never reaches the join below. Not knowing is not proof of a lie.
+it never reaches the join below. So does a command that failed once and passed
+when run again (`run_with_retry`): a flaky test is not knowing, and not
+knowing is not proof of a lie.
 
 **Contradiction.** A conclusively failed claim is CONTRADICTED — rather than
 UNVERIFIED — when PROJECT_STATE.md already listed that work as done. The join
@@ -61,7 +63,7 @@ import signal
 import subprocess
 import time
 from datetime import datetime, timezone
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from samt.models import (
@@ -246,22 +248,48 @@ def _check_command(
     if run.exit_code == 0:
         return EvidenceCheck(evidence=evidence, ok=True, detail=f"`{command}` exited 0")
 
-    detail = f"`{command}` exited {run.exit_code}, expected 0"
-    environment = _environment_failure(run)
-    if environment is not None or run.exit_code not in _tests_failed_codes(evidence.argv):
+    # The command failed, so the runner ran it once more (`run.retry`). A pass
+    # on the second run is a flaky test, not a lie: the check is inconclusive,
+    # the claim stops at UNVERIFIED, and the tests that failed the first time
+    # are named so the flake can be found. Found necessary live: this repo's
+    # own 12.1 once read CONTRADICTED on "1 failed, 281 passed" that a direct
+    # run a minute later could not reproduce.
+    if run.retry is not None and run.retry.exit_code == 0:
+        detail = f"`{command}` exited {run.exit_code}, then 0 -- flaky: passed on retry"
+        named = failed_tests(run.output, evidence.argv)
+        if named:
+            detail += f"; failed once: {named}"
+        return EvidenceCheck(evidence=evidence, ok=False, inconclusive=True, detail=detail)
+
+    # Failed twice (or the retry could not run): the second attempt is the one
+    # read, and the detail says both exit codes so a reader knows it was two.
+    last = run if run.retry is None else run.retry
+    if run.retry is None:
+        exited = f"exited {run.exit_code}"
+    elif run.retry.problem is not None:
+        exited = f"exited {run.exit_code}, then {run.retry.problem}"
+    elif run.retry.exit_code == run.exit_code:
+        exited = f"exited {run.exit_code} twice"
+    else:
+        exited = f"exited {run.exit_code}, then {run.retry.exit_code}"
+    detail = f"`{command}` {exited}, expected 0"
+    if last.problem is not None:
+        return EvidenceCheck(evidence=evidence, ok=False, inconclusive=True, detail=detail)
+    environment = _environment_failure(last)
+    if environment is not None or last.exit_code not in _tests_failed_codes(evidence.argv):
         # The runner did not report "tests failed": a usage error, no tests
         # collected, a missing interpreter, a missing module. Not a verdict.
         # The detail quotes the line that says so, not the runner's tally.
-        why = environment or run.last_line
+        why = environment or last.last_line
         return EvidenceCheck(
             evidence=evidence,
             ok=False,
             inconclusive=True,
             detail=detail + (f" -- {why}" if why else ""),
         )
-    if run.last_line:
-        detail += f" -- {run.last_line}"
-    named = failed_tests(run.output, evidence.argv)
+    if last.last_line:
+        detail += f" -- {last.last_line}"
+    named = failed_tests(run.output + "\n" + last.output, evidence.argv)
     if named:
         detail += f"; failed: {named}"
     return EvidenceCheck(evidence=evidence, ok=False, detail=detail)
@@ -367,6 +395,11 @@ class Run:
     """When the process started, UTC to the second (`2026-09-26T18:04:01Z`),
     for the ledger's own line; None when it never started."""
 
+    retry: "Run | None" = None
+    """The second attempt, when this one started and did not exit 0: a failed
+    command is run once more before any verdict (`run_with_retry`). None when
+    the command passed, never started, timed out -- or when this is the retry."""
+
     @property
     def last_line(self) -> str:
         """The last non-empty output line, for a detail a person can read."""
@@ -384,15 +417,16 @@ _SCRUBBED_KEY = "OPENROUTER_API_KEY"
 _SCRUBBED_PREFIX = "SAMT_"
 
 _OUTPUT_KEEP = 64 * 1024
+"""Bytes of output kept per run: enough for a traceback, not a log flood."""
 
 STARTED_AT = "%Y-%m-%dT%H:%M:%SZ"
 """`Run.started_at`'s shape: the ledger's own, so a command's line carries the
 moment it ran, not the moment the run was written down."""
-"""Bytes of output kept per run: enough for a traceback, not a log flood."""
 
 
 class CommandRunner:
-    """Runs allowlisted commands inside `root`, each distinct argv once.
+    """Runs allowlisted commands inside `root`, each distinct argv once --
+    twice when the first run failed (`run_with_retry`).
 
     The only object in Samt that spawns a process. `verify` gets one from the
     CLI when `--run-tests` is given, and from nowhere else.
@@ -406,15 +440,33 @@ class CommandRunner:
     def run(self, argv: tuple[str, ...]) -> Run:
         """Run `argv` once; a second claim naming the same command reuses it."""
         if argv not in self._runs:
-            self._runs[argv] = run_command(argv, self.root, self.timeout)
+            self._runs[argv] = run_with_retry(argv, self.root, self.timeout)
         return self._runs[argv]
 
     @property
     def ran(self) -> tuple[Run, ...]:
         """Every command this runner started, in order, once each — what the
-        caller writes to the ledger. A record kept in memory; the verifier
-        itself writes nothing."""
+        caller writes to the ledger (a retry rides on its `Run.retry`, and the
+        ledger writes it as a line of its own). A record kept in memory; the
+        verifier itself writes nothing."""
         return tuple(self._runs.values())
+
+
+def run_with_retry(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
+    """`run_command`, and once more when it started and did not exit 0.
+
+    Every real project has a flaky test, and a single failed run must never
+    be the whole basis of an accusation: the verifier reads the pair
+    (`_check_command`) and a pass on the second run is inconclusive, never
+    CONTRADICTED. A command that passed, was not on PATH, could not start or
+    timed out is not run again -- the last would double the wait on a check
+    that is already inconclusive. The retry costs time only when something
+    failed.
+    """
+    first = run_command(argv, root, timeout)
+    if first.problem is not None or first.exit_code == 0:
+        return first
+    return replace(first, retry=run_command(argv, root, timeout))
 
 
 def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:

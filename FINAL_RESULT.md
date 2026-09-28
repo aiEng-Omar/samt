@@ -14,7 +14,7 @@
   contains `class Verdict`.
 
 ## Phase 3 — Full pipeline behind one CLI command, with --json
-- `uv run pytest tests/golden/` passes offline on all 8 sample projects, including the
+- `uv run pytest tests/golden/` passes offline on all 9 sample projects, including the
   planted false claim reported as CONTRADICTED.
 - `src/samt/cli.py` exists and contains `def full_run`, and `src/samt/report.py`
   contains `def render_json`.
@@ -98,3 +98,13 @@
   importing trust or ledger pulls in no LLM SDK.
 - `src/samt/trust.py` exists and contains `class Consent`, and `src/samt/ledger.py`
   contains `def allowed`.
+
+## Phase 13 — A single failed run is never an accusation: a failed command runs once more
+- `uv run pytest tests/test_verifier.py tests/golden/ tests/test_cli.py tests/test_ledger.py`
+  passes: the `flaky_tests` project's command fails once, passes on the retry and comes out
+  UNVERIFIED with `flaky: passed on retry` naming the first run's failing test, never
+  CONTRADICTED; `planted_tests` fails twice and is still CONTRADICTED; a command that
+  passed, was not on PATH or timed out is not run again; a Balanced-mode replay of a flaky
+  run is still flaky; both runs land in the ledger, the second flagged as a retry.
+- `src/samt/verifier.py` exists and contains `def run_with_retry`, and `src/samt/ledger.py`
+  contains `class Call`.

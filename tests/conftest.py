@@ -19,6 +19,12 @@ guard does.
 `isolated_env` is for tests that start a second interpreter: an environment
 whose platform config variables all point at a temporary directory, so even an
 accidental write in the child lands there.
+
+One option lives here too: `--runslow`. A test marked `slow` (the runner parity
+test, which runs this repo's own Phase 12 suite twice over) is skipped without
+it, so a local run stays short; CI passes it. A flag, not an environment
+variable: CI refuses any `SAMT_*` in its environment, and the goal file's own
+`uv run pytest tests/...` commands must keep meaning exactly what they say.
 """
 
 import hashlib
@@ -33,6 +39,19 @@ from samt import trust
 REAL_CONFIG_DIR = trust.platform_dir(sys.platform, os.environ, Path.home())
 """Where Samt keeps the developer's own trust file and ledger on this machine.
 Read once, before any fixture redirects anything."""
+
+
+def pytest_addoption(parser):
+    parser.addoption("--runslow", action="store_true", default=False, help="run the tests marked slow")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--runslow"):
+        return
+    skip = pytest.mark.skip(reason="needs --runslow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
 
 
 def _fingerprint(root: Path) -> dict[str, str]:
