@@ -599,7 +599,16 @@ def test_both_hooks_call_samt_through_the_absolute_path_of_the_installing_interp
     command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
     assert f'"{py}" -m samt hooks --stop-hook' in command and "did NOT run" in command
     # And `-m samt` is the same entry point as the console script.
-    done = subprocess.run([sys.executable, "-m", "samt", "hooks", "--help"], capture_output=True, text=True)
+    # The child's stdout encoding follows PYTHONIOENCODING, ours follows the
+    # locale; a shell that exports the one and not the other decoded Rich's
+    # UTF-8 box characters as cp1252 here. Both ends are pinned to UTF-8.
+    done = subprocess.run(
+        [sys.executable, "-m", "samt", "hooks", "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
     assert done.returncode == 0 and "samt hooks" in done.stdout
     if shutil.which("sh"):
         # The script itself, run by sh with the interpreter gone: one line out loud, exit 0.

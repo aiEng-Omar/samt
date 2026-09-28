@@ -1409,6 +1409,21 @@ cannot be contradicted by a failing command.
   `FINAL_RESULT.md` -- Phase 13; 3.1 says nine sample projects.
   the ideas list -- the chat's `check_claim` writes no ledger line for its
   command (found, not fixed here). This file -- current phase, Done, next step.
+- Two tests made independent of the shell they run in (2026-09-27).
+  `tests/test_watch.py` -- the no-red test deletes `NO_COLOR` before the
+  window is built (Textual lays a monochrome filter over every colour when
+  it is set). `tests/test_hooks.py` -- the absolute-path test runs the child
+  with `PYTHONIOENCODING=utf-8` and decodes its output as UTF-8.
+- The chat's command reaches the ledger (2026-09-27). `src/samt/chat.py` --
+  `Turn.commands`; `_check_claim` and `dispatch` take a `ran` list the
+  runner's record is appended to, and `ask` collects it into the turn.
+  `src/samt/watch.py` -- `_spend_chat` writes one ledger line per command
+  through `spend_commands`, beside the chat line. `tests/test_chat.py` --
+  `dispatch` hands the command it ran to the caller; a turn carries every
+  command its `check_claim`s ran. `tests/test_watch.py` -- a chat turn's
+  command and its retry land in the ledger as `command` lines. `CLAUDE.md`
+  -- the watch boundary's "nothing writes" bullet names them. the ideas list
+  -- the entry removed.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1533,7 +1548,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 137 files in 35 directories; 981 test functions by name (`test_*`, Go `Test*`)
+- 137 files in 35 directories; 984 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 74 .py, 25 .md, 20 .json, 9 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -1541,7 +1556,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/` — 1 file
 - `src/` — 24 files; 1 subdirectory: samt (448 top-level symbols)
 - `src/samt/` — 24 files (448 top-level symbols)
-- `tests/` — 101 files, 981 test functions; 2 subdirectories: fixtures, golden; 24 files here (1166 top-level symbols)
+- `tests/` — 101 files, 984 test functions; 2 subdirectories: fixtures, golden; 24 files here (1169 top-level symbols)
 - `tests/fixtures/` — 10 files; 1 subdirectory: golden; 1 file here: proposer_response.json
 - `tests/golden/` — 67 files, 24 test functions; 10 subdirectories: complete, expected, flaky_tests, fresh, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (42 top-level symbols)
 <!-- samt:derived end -->

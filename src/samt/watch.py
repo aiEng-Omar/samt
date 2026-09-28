@@ -1758,17 +1758,22 @@ class WatchApp(App[None]):
 
     def _spend_chat(self, turn: Turn) -> None:
         """A chat turn is model calls; its price goes in the ledger whether the
-        turn answered or failed -- the calls happened either way."""
-        if turn.calls == 0:
-            return
-        note = ledger.append(
-            self.session.root,
-            ledger.call(
-                self.session.root, "chat", source="watch", model=self.model, tokens=turn.tokens, cost=turn.cost
-            ),
-        )
-        if note:
-            self.session.notes = (*self.session.notes, note)
+        turn answered or failed -- the calls happened either way. A command a
+        `check_claim` in the turn ran is a ledger line of its own (protection
+        6), like a second look's: code ran, whoever asked for it."""
+        notes: list[str] = []
+        if turn.calls:
+            note = ledger.append(
+                self.session.root,
+                ledger.call(
+                    self.session.root, "chat", source="watch", model=self.model, tokens=turn.tokens, cost=turn.cost
+                ),
+            )
+            if note:
+                notes.append(note)
+        notes.extend(spend_commands(self.session.root, turn.commands, source="watch"))
+        if notes:
+            self.session.notes = (*self.session.notes, *notes)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "pipeline":

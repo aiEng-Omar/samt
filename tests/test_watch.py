@@ -1857,7 +1857,13 @@ def screen_colours(app) -> set[str]:
 
 
 @pytest.mark.anyio
-async def test_no_red_is_ever_emitted_from_any_screen(planted: Path):
+async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch):
+    # Textual honours NO_COLOR with a monochrome filter over every colour it
+    # emits -- the terminal's choice, laid over the window's palette. This test
+    # is about the palette, so the window is built as a colour terminal sees
+    # it. (Found necessary: a shell that exports NO_COLOR=1 turned the three
+    # tones into four greys and this test into a false alarm.)
+    monkeypatch.delenv("NO_COLOR", raising=False)
     # The planted project after `r` has every verdict, the banner, a not-met
     # tag and an unexamined file: every colour the window owns is on screen.
     app, _, _ = make_app(planted)
@@ -2191,6 +2197,39 @@ async def test_a_chat_turn_lands_in_the_ledger_as_one_line_and_writes_no_history
     assert [entry.kind for entry in entries] == ["chat"]
     (entry,) = entries
     assert entry.source == "watch" and entry.model == app.model and entry.cost is None
+    assert calls == [] and not (planted / ".samt").exists()
+
+
+@pytest.mark.anyio
+async def test_a_command_a_chat_check_claim_ran_lands_in_the_ledger(planted: Path):
+    # Protection 6: a `check_claim` under --run-tests ran code; the turn brings
+    # the runner's record back and the window writes one line per command, its
+    # retry a line of its own -- exactly what a second look's commands get.
+    from samt import ledger
+    from samt.verifier import Run as CommandRun
+
+    first = CommandRun(
+        argv=("pytest", "tests/"), exit_code=1, seconds=0.4, started_at="2026-09-27T10:00:00Z"
+    )
+    passed = replace(first, exit_code=0, started_at="2026-09-27T10:00:01Z")
+    ran = (replace(first, retry=passed),)
+
+    def fake_ask(question, history, view, *, progress=lambda n: None, **kwargs):
+        progress(1)
+        return Turn(question=question, answer="flaky", error=None, calls=1, tools_used=("check_claim",), commands=ran)
+
+    app, calls, _ = make_app(planted, ask=fake_ask, run_tests=True)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("slash")
+        await pilot.press("h", "enter")
+        await settle(app, pilot)
+    entries, _ = ledger.read(planted)
+    assert [entry.kind for entry in entries] == ["chat", "command", "command"]
+    attempt, retry = entries[1], entries[2]
+    assert attempt.argv == ("pytest", "tests/") and attempt.exit_code == 1 and attempt.retry is False
+    assert retry.argv == ("pytest", "tests/") and retry.exit_code == 0 and retry.retry is True
+    assert {entry.source for entry in entries} == {"watch"}
     assert calls == [] and not (planted / ".samt").exists()
 
 

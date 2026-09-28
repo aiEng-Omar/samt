@@ -194,6 +194,41 @@ def test_no_tool_writes(planted: Path):
     assert tree(planted) == before
 
 
+GOLDEN = REPO / "tests" / "golden"
+TESTED_COMMAND = {
+    "statement": "the unit tests run",
+    "evidence": [{"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_core.py"]}],
+    "phase": 2,
+    "criterion": 1,
+}
+"""The `tested` golden project's own command, quoted from its criterion."""
+
+
+def test_check_claim_hands_the_command_it_ran_to_the_caller():
+    # Protection 6: every command Samt runs is written down. `dispatch` writes
+    # nothing itself; it gives the caller the runner's record to write.
+    ran = []
+    out = json.loads(dispatch("check_claim", TESTED_COMMAND, view(GOLDEN / "tested", run_tests=True), ran))
+    assert out["admitted"] is True and out["verdict"] == "VERIFIED"
+    assert [command.argv for command in ran] == [("python", "-m", "unittest", "tests/test_core.py")]
+    assert ran[0].exit_code == 0 and ran[0].seconds is not None and ran[0].started_at is not None
+    # Without --run-tests no runner exists, so nothing can have run.
+    nothing = []
+    dispatch("check_claim", TESTED_COMMAND, view(GOLDEN / "tested", run_tests=False), nothing)
+    assert nothing == []
+
+
+def test_a_turn_carries_every_command_its_check_claims_ran():
+    client = ScriptedClient(tool_call(TESTED_COMMAND, name="check_claim"), prose("The report has 2.1 as met."))
+    turn = ask("do the tests pass?", (), view(GOLDEN / "tested", run_tests=True), client=client)
+    assert turn.answer == "The report has 2.1 as met." and turn.tools_used == ("check_claim",)
+    assert [command.argv for command in turn.commands] == [("python", "-m", "unittest", "tests/test_core.py")]
+    assert turn.commands[0].exit_code == 0
+    # A turn that ran no command says so, and a free tool never runs one.
+    free = ask("what phase?", (), view(GOLDEN / "tested", run_tests=True), client=ScriptedClient(prose("Phase 2.")))
+    assert free.commands == ()
+
+
 # --- the prompt and the wire ------------------------------------------------------
 
 

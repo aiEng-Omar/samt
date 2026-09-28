@@ -55,6 +55,7 @@ from samt.proposer import (
 from samt.report import command_shaped, render_text
 from samt.snapshot import render
 from samt.verifier import CommandRunner, verify_claim
+from samt.verifier import Run as CommandRun
 
 MAX_CALLS = 4
 """Model calls per turn, hard-capped. The placeholder in the window quotes it."""
@@ -137,6 +138,12 @@ class Turn:
     cost: float | None = None
     """The provider's prices summed over the turn's calls; None when any call
     came back unpriced, so a partial sum never reads as the whole."""
+
+    commands: tuple[CommandRun, ...] = ()
+    """Every command a `check_claim` in this turn started, in order, whether
+    the turn then answered or failed -- the code ran either way. The window
+    writes one ledger line per command (protection 6); this module writes
+    nothing. Empty without --run-tests."""
 
 
 # --- the five tools, window semantics -------------------------------------------
@@ -255,7 +262,10 @@ def _snapshot(view: ChatView) -> str:
     return render(view.snapshot)
 
 
-def _check_claim(args: dict[str, Any], view: ChatView) -> str:
+def _check_claim(args: dict[str, Any], view: ChatView, ran: list[CommandRun] | None = None) -> str:
+    """The admission gate, then the verifier on the live disk. A command it
+    runs is appended to `ran` for the turn's ledger lines: the runner is this
+    call's, so nothing else knows a process was spawned."""
     if view.inputs is None or view.snapshot is None:
         return _unreadable(view)
     # The tool's schema is `models.Claim`'s, numbers included; the gate takes
@@ -274,6 +284,8 @@ def _check_claim(args: dict[str, Any], view: ChatView) -> str:
     (claim,) = proposed.claims
     runner = CommandRunner(view.root, view.timeout) if view.run_tests else None
     result = verify_claim(claim, view.inputs.state, view.root, runner)
+    if runner is not None and ran is not None:
+        ran.extend(runner.ran)
     return json.dumps(
         {
             "admitted": True,
@@ -285,10 +297,13 @@ def _check_claim(args: dict[str, Any], view: ChatView) -> str:
     )
 
 
-def dispatch(name: str, args: dict[str, Any] | None, view: ChatView) -> str:
+def dispatch(
+    name: str, args: dict[str, Any] | None, view: ChatView, ran: list[CommandRun] | None = None
+) -> str:
     """One tool call to its string result. An unknown tool, unreadable
     arguments or an unreadable project are explanatory strings the model
-    relays, never exceptions — only a bug in Samt raises out of a turn."""
+    relays, never exceptions — only a bug in Samt raises out of a turn.
+    `ran` collects every command `check_claim` started, for the ledger."""
     if args is None:
         return "The tool arguments were not valid JSON."
     if name == "report":
@@ -300,7 +315,7 @@ def dispatch(name: str, args: dict[str, Any] | None, view: ChatView) -> str:
     if name == "snapshot":
         return _snapshot(view)
     if name == "check_claim":
-        return _check_claim(args, view)
+        return _check_claim(args, view, ran)
     return f"There is no tool named {name!r}."
 
 
@@ -497,6 +512,7 @@ def ask(
     used: list[str] = []
     counted: list[dict[str, int] | None] = []
     priced: list[float | None] = []
+    ran: list[CommandRun] = []
 
     def turn(answer: str | None, error: str | None) -> Turn:
         tokens = None
@@ -514,6 +530,7 @@ def ask(
             tools_used=tuple(used),
             tokens=tokens,
             cost=cost,
+            commands=tuple(ran),
         )
 
     try:
@@ -549,7 +566,7 @@ def ask(
                         {
                             "role": "tool",
                             "tool_call_id": call.id,
-                            "content": dispatch(call.function.name, args, view),
+                            "content": dispatch(call.function.name, args, view, ran),
                         }
                     )
                 continue
