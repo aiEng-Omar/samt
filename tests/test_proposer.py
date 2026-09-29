@@ -662,15 +662,24 @@ def test_recorded_claims_flow_through_the_verifier(project):
 # --- one bad claim is dropped, not fatal --------------------------------------
 
 
-def test_a_bad_claim_is_dropped_and_the_rest_survive(project):
+def test_a_verdict_in_the_statement_keeps_the_claim_and_replaces_the_sentence(project):
+    # The evidence is grounded, so the claim stands; the sentence is the
+    # model deciding, so code writes it from the evidence instead. A live run
+    # once dropped 8.1's only claim for "verified second look" beside a
+    # command quoted word for word from the criterion, and the report fell
+    # back a phase for a word.
     _, inputs, text = project
     payload = proposal(claim(), claim(statement="src/app/models.py is VERIFIED"))
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
-    assert [each.statement for each in proposed.claims] == ["src/app/models.py defines Claim"]
-    (dropped,) = proposed.rejected
-    assert dropped.index == 1
-    assert "verdict" in dropped.reason
-    assert dropped.statement == "src/app/models.py is VERIFIED"
+    assert [each.statement for each in proposed.claims] == [
+        "src/app/models.py defines Claim",
+        "src/app/models.py contains class Claim",
+    ]
+    assert proposed.rejected == []
+    (rewritten,) = proposed.rewritten
+    assert rewritten.index == 1
+    assert "reads like a verdict (VERIFIED)" in rewritten.reason
+    assert rewritten.statement == "src/app/models.py is VERIFIED"
 
 
 def test_a_claim_failing_the_schema_is_dropped_naming_the_field(project):
@@ -695,7 +704,7 @@ def test_survivors_keep_their_order(project):
     _, inputs, text = project
     payload = proposal(
             claim(statement="first"),
-            claim(statement="this one is VERIFIED"),
+            claim(statement="second", evidence=[contains("src/app/models.py", "nonsense")]),
             claim(statement="third"),
         )
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
@@ -708,11 +717,13 @@ def test_a_proposal_with_no_usable_claim_is_an_empty_proposal_naming_each(projec
     # dropped, and each reason reaches the user as a warning. Exit 2 is for a
     # run that could produce no report at all.
     _, inputs, text = project
-    payload = proposal(claim(statement="this one is VERIFIED"), claim(phase=9))
+    payload = proposal(
+        claim(evidence=[contains("src/app/models.py", "nonsense")]), claim(phase=9)
+    )
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert proposed.claims == []
     assert [(each.index, each.reason.split(":")[0]) for each in proposed.rejected] == [
-        (0, "reads like a verdict (VERIFIED)"),
+        (0, "every piece of evidence was dropped"),
         (1, "names phase 9, but the goal has 2 phase(s)"),
     ]
     assert proposed.proposed_for == [(1, 1)]  # phase 9 is not coverage of this goal
@@ -765,16 +776,32 @@ def test_quoting_the_attached_criterion_is_accepted():
     assert proposed.claims[0].statement == criterion
 
 
+def only_rewrite(proposed) -> str:
+    """The reason a proposal of exactly one claim had its statement replaced —
+    and the claim itself, still there, now says its evidence and no more."""
+    (kept,) = proposed.claims
+    (rewritten,) = proposed.rewritten
+    assert proposed.rejected == []
+    assert kept.statement == statement_of(kept.evidence)
+    assert not _VERDICT_WORDS.search(kept.statement)
+    return rewritten.reason
+
+
 def test_the_same_words_under_another_criterion_are_a_leak():
     inputs = samt_inputs()
     criterion = inputs.phases[1].criteria[0]
-    reason = only_rejection(parse_proposal(proposal(samt_claim(criterion, 1, 1)), inputs, ""))
+    reason = only_rewrite(parse_proposal(proposal(samt_claim(criterion, 1, 1)), inputs, ""))
     assert "reads like a verdict" in reason
 
 
 def test_a_verdict_asserted_under_a_silent_criterion_is_a_leak():
     payload = proposal(samt_claim("src/samt/verifier.py is VERIFIED", 1, 1))
-    assert "VERIFIED" in only_rejection(parse_proposal(payload, samt_inputs(), ""))
+    proposed = parse_proposal(payload, samt_inputs(), "")
+    assert "VERIFIED" in only_rewrite(proposed)
+    # The leak is display: the claim's grounded evidence still reaches the
+    # verifier, under a sentence code wrote from it.
+    assert proposed.claims[0].statement == "src/samt/verifier.py exists"
+    assert proposed.rewritten[0].statement == "src/samt/verifier.py is VERIFIED"
 
 
 def test_the_exemption_is_exactly_the_criterions_vocabulary():
@@ -793,7 +820,7 @@ def test_the_exemption_is_per_word():
     quoting = proposal(samt_claim("the planted claim comes out CONTRADICTED", 3, 1))
     assert parse_proposal(quoting, inputs, "").rejected == []
     deciding = proposal(samt_claim("every claim on it is VERIFIED", 3, 1))
-    assert "VERIFIED" in only_rejection(parse_proposal(deciding, inputs, ""))
+    assert "VERIFIED" in only_rewrite(parse_proposal(deciding, inputs, ""))
 
 
 def test_quoting_is_case_insensitive_on_both_sides():
@@ -1002,6 +1029,12 @@ DROPPED = {
     "phase zero": (proposal(claim(phase=0)), "phase 0"),
     "phase beyond the goal": (proposal(claim(phase=3)), "phase 3"),
     "criterion beyond the phase": (proposal(claim(phase=1, criterion=2)), "criterion 1.2"),
+}
+
+REWRITTEN = {
+    # A statement that decides is not dropped: its evidence is grounded, so
+    # the claim is kept and the sentence is the evidence in code's words.
+    # The reason names the word, upper-cased, whatever case the model used.
     "statement that is a verdict": (
         proposal(claim(statement="src/app/models.py is VERIFIED")),
         "VERIFIED",
@@ -1028,6 +1061,13 @@ def test_a_claim_that_does_not_fit_is_dropped_naming_the_fault(project, payload,
     _, inputs, text = project
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert names in only_rejection(proposed)
+
+
+@pytest.mark.parametrize("payload, names", REWRITTEN.values(), ids=REWRITTEN.keys())
+def test_a_statement_that_decides_is_replaced_and_the_claim_kept(project, payload, names):
+    _, inputs, text = project
+    proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
+    assert names in only_rewrite(proposed)
 
 
 @pytest.mark.parametrize("payload", EMPTY.values(), ids=EMPTY.keys())
@@ -1499,8 +1539,9 @@ def test_admit_claim_is_the_same_gate_for_one_claim(project):
     assert admitted.proposed_for == [(1, 1)]
     with pytest.raises(ProposerError, match="TODO placeholder|names phase 9"):
         admit_claim(wire, (9, 1), inputs, text)
-    with pytest.raises(ProposerError, match="verdict"):
-        admit_claim({**wire, "statement": "it is VERIFIED"}, (1, 1), inputs, text)
+    leaking = admit_claim({**wire, "statement": "it is VERIFIED"}, (1, 1), inputs, text)
+    assert leaking.claims[0].statement == "src/app/models.py contains class Claim"
+    assert "reads like a verdict" in leaking.rewritten[0].reason
     with pytest.raises(ProposerError, match="phase: Extra inputs are not permitted"):
         admit_claim({**wire, "phase": 1}, (1, 1), inputs, text)
 

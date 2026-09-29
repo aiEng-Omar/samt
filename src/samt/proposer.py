@@ -1050,9 +1050,6 @@ def _admit(
     claim = Claim(
         statement=wire.statement, evidence=wire.evidence, phase=pair[0], criterion=pair[1]
     )
-    reason = _verdict_leak(claim, inputs)
-    if reason:
-        return _Admission(rejection=_rejection(index, item, reason))
     criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
     kept, dropped = _prune(index, claim, outline, criterion, run_tests)
     if kept is None:
@@ -1066,11 +1063,15 @@ def _admit(
     # The evidence left is grounded, so the claim stands; only the sentence
     # beside it is in question. A statement is display -- the verdict is the
     # verifier's -- and it must not say more than the verifier will check: a
-    # sentence that described evidence now pruned would sit beside a verdict
-    # that never checked it. So it becomes the kept evidence in code's words.
+    # verdict word in it is the model deciding, and a sentence that described
+    # evidence now pruned would sit beside a verdict that never checked it.
+    # Either way the sentence becomes the kept evidence in code's words.
+    reason = _verdict_leak(claim, inputs)
+    if reason is None and dropped:
+        reason = "lost evidence to pruning"  # the pruned warnings say which
     rewritten = None
-    if dropped:
-        rewritten = Rewritten(index=index, statement=claim.statement, reason="lost evidence to pruning")
+    if reason is not None:
+        rewritten = Rewritten(index=index, statement=claim.statement, reason=reason)
         kept = kept.model_copy(update={"statement": statement_of(kept.evidence)})
     return _Admission(claim=kept, pruned=dropped, rewritten=rewritten)
 
@@ -1235,8 +1236,8 @@ def _verdict_leak(claim: Claim, inputs: Inputs) -> str | None:
     if not leaked:
         return None
     return (
-        f"reads like a verdict ({', '.join(sorted(leaked))}): {claim.statement!r}. "
-        "The model proposes; it does not decide"
+        f"reads like a verdict ({', '.join(sorted(leaked))}); the model proposes, "
+        "it does not decide"
     )
 
 

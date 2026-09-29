@@ -32,7 +32,7 @@ import subprocess
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
 from samt.loader import load
 from samt.models import Report
-from samt.proposer import KEY_ENV, propose
+from samt.proposer import GUESSED, KEY_ENV, propose
 from samt.report import build, render_text
 from samt.snapshot import render, take
 from samt.verifier import verify
@@ -242,7 +242,7 @@ def test_a_claim_that_is_only_a_guess_is_dropped_and_its_criterion_says_so(
     # it -- in either project, whatever the README happens to say.
     assert (
         "samt: warning: dropped claim 3 of 3: every piece of evidence was dropped: "
-        "'report command' in README.md (not in the outline the model was shown)"
+        f"'report command' in README.md ({GUESSED})"
     ) in result.stderr
     # "We did not look" must never read as "nothing is missing" -- and here
     # the model did look and said only a guess, which is the tag's own word.
@@ -356,18 +356,27 @@ def test_a_dropped_claim_is_a_warning_not_a_failure(planted: Path, monkeypatch):
     payload = proposal(GOOD_CLAIM, LEAKING_CLAIM)
     use_client(monkeypatch, FakeClient(tool_call(payload)))
     result = runner.invoke(app, [str(planted)])
-    assert result.exit_code == 0  # the surviving claim holds; a drop is not an outcome
+    assert result.exit_code == 0  # both claims hold; a replaced sentence is not an outcome
     assert result.stdout.startswith("Current phase")
     assert "is VERIFIED" not in result.stdout
-    assert "samt: warning: dropped claim 2 of 2: reads like a verdict" in result.stderr
-    assert result.stderr.count("dropped claim") == 1
+    # The model's sentence decided; code's says what was checked, no more.
+    assert "VERIFIED      src/app/models.py contains class Claim" in result.stdout
+    assert (
+        "samt: warning: claim 2 of 2: statement replaced by its evidence, it reads like a "
+        "verdict (VERIFIED); the model proposes, it does not decide; the model wrote "
+        "'src/app/models.py is VERIFIED'"
+    ) in result.stderr
+    assert "dropped claim" not in result.stderr
 
 
 def test_a_proposal_with_nothing_usable_is_a_report_that_says_so(planted: Path, monkeypatch):
     # Exit 2 means no report could be produced. One was: every criterion says
     # why it has no verdict, the reason is on stderr, and nothing is met.
-    payload = proposal(LEAKING_CLAIM)
-    use_client(monkeypatch, FakeClient(tool_call(payload)))
+    guessing = {
+        **GOOD_CLAIM,
+        "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "nonsense"}],
+    }
+    use_client(monkeypatch, FakeClient(tool_call(proposal(guessing))))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == 0, result.stderr
     assert "1.1 [dropped]" in result.stdout
@@ -375,7 +384,10 @@ def test_a_proposal_with_nothing_usable_is_a_report_that_says_so(planted: Path, 
     assert "Not proposed: 2 of 3 criteria got no claim from the model -- 2.1, 2.2" in result.stdout
     assert "Verified 0   Unverified 0" in result.stdout
     assert "[met]" not in result.stdout
-    assert "samt: warning: dropped claim 1 of 1: reads like a verdict (VERIFIED)" in result.stderr
+    assert (
+        "samt: warning: dropped claim 1 of 1: every piece of evidence was dropped: "
+        f"'nonsense' in src/app/models.py ({GUESSED})"
+    ) in result.stderr
 
 
 class _Untouchable:

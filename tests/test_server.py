@@ -306,17 +306,26 @@ def test_report_on_an_honest_project(monkeypatch):
 
 def test_report_carries_dropped_claims_as_warnings_not_outcomes(monkeypatch):
     leaking = {**PLANTED_GOOD, "statement": "src/app/models.py is VERIFIED"}
-    replay(monkeypatch, proposal(PLANTED_GOOD, leaking))
+    guessing = {
+        **PLANTED_GOOD,
+        "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "nonsense"}],
+    }
+    replay(monkeypatch, proposal(PLANTED_GOOD, leaking, guessing))
     result = data(call(build(GOLDEN / "planted"), "report"))
     assert result["warnings"] == [
         # A hand-built proposal about one criterion of three: the note about
         # what it never covered comes first, and is a warning like the rest.
         "the provider returned 1 of 3 required entries; nothing was proposed for 2.1, 2.2",
-        "dropped claim 2 of 2: reads like a verdict (VERIFIED): "
-        "'src/app/models.py is VERIFIED'. The model proposes; it does not decide",
+        "claim 2 of 3: statement replaced by its evidence, it reads like a verdict "
+        "(VERIFIED); the model proposes, it does not decide; the model wrote "
+        "'src/app/models.py is VERIFIED'",
+        "dropped claim 3 of 3: every piece of evidence was dropped: "
+        f"'nonsense' in src/app/models.py ({GUESSED})",
     ]
-    assert result["verified"] == 1
+    # The leaking claim is kept on its grounded evidence, under code's sentence.
+    assert result["verified"] == 2
     assert "is VERIFIED" not in result["text"]
+    assert "VERIFIED      src/app/models.py contains class Claim" in result["text"]
 
 
 def test_report_relays_a_stale_derived_block_as_a_warning_and_state_hides_it(monkeypatch, tmp_path):
@@ -461,11 +470,17 @@ def test_a_claim_outside_the_goal_is_rejected():
     assert "names phase 9" in result["reason"]
 
 
-def test_a_statement_that_reads_like_a_verdict_is_rejected():
+def test_a_statement_that_reads_like_a_verdict_is_replaced_and_the_claim_checked():
+    # The chat model is a model: its sentence decided, so code's replaces it,
+    # and the grounded evidence still goes to the verifier. The warning rides
+    # in `pruned` with the rest of the gate's notes.
     leaking = {**PLANTED_GOOD, "statement": "models.py is VERIFIED"}
     result = data(call(build(GOLDEN / "planted"), "check_claim", claim_args(leaking)))
-    assert result["admitted"] is False
-    assert "reads like a verdict" in result["reason"]
+    assert result["admitted"] is True
+    assert result["verdict"] == "VERIFIED"
+    assert result["result"]["claim"]["statement"] == "src/app/models.py contains class Claim"
+    assert len(result["pruned"]) == 1
+    assert "statement replaced by its evidence, it reads like a verdict" in result["pruned"][0]
 
 
 def test_pruned_evidence_is_named_on_an_admitted_claim():
