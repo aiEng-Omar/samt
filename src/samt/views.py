@@ -101,6 +101,7 @@ from samt.report import (
     NOT_PROPOSED,
     NOT_RUN,
     PLACEHOLDER_TAG,
+    SYMBOL_NOT_CLAIMED,
     phase_label,
     phase_lines,
     phase_title,
@@ -131,6 +132,7 @@ UNEXAMINED_TAGS: tuple[str, ...] = (
     NOT_PROPOSED,
     DROPPED,
     COMMAND_NOT_CLAIMED,
+    SYMBOL_NOT_CLAIMED,
     PLACEHOLDER_TAG,
 )
 """Every tag the report gives a criterion that is neither met nor not met: no

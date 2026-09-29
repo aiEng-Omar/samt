@@ -22,7 +22,8 @@ labelled by why: `[not proposed]` when the model never looked (the tool
 failed to look, not the project to be done), `[dropped]` when it proposed and
 the gate dropped every claim, `[placeholder]` for a TODO line, `[command not
 claimed]` when file evidence passed but the command the criterion names was
-never claimed. The header counts the first of those, loudly: a run that
+never claimed, `[symbol not claimed]` when every claim passed but a symbol
+the criterion quotes was never checked. The header counts the first of those, loudly: a run that
 looked at one criterion in ten must not read as a project that regressed.
 Coverage decides labels and one header line only — `met`, the verdicts, the
 counts and the current phase are computed exactly as if it did not exist, and
@@ -47,6 +48,16 @@ never run, which is the right way round — a test asserts every runner on the
 allowlist is command-shaped, so a runnable command can never be met on file
 evidence alone.
 
+The same rule, for a symbol: a criterion that quotes one in backticks
+("`src/auth.py` contains `def login`", `models.symbol_anchors`) is **met**
+only when a VERIFIED claim carries `contains` evidence for that symbol on
+that file (`models.anchors_of`, the rule the proposer's gate grounds the
+evidence by). Without it, every claim can pass on the file alone while the
+symbol is gone — the false success the `guarded` golden was built around —
+so `unchecked_symbols` keeps the line at `[symbol not claimed]` until
+something looked. An unquoted symbol is prose, not an anchor: the README
+says why.
+
 No disk, no LLM: this module imports the standard library and `samt.models`,
 and nothing else. A test asserts that neither the SDK nor any other stage of
 the pipeline is reachable from it.
@@ -59,15 +70,18 @@ from collections.abc import Sequence
 
 from samt.models import (
     ClaimResult,
+    ContainsEvidence,
     CriterionReport,
     Inputs,
     Phase,
     PhaseReport,
     Report,
     Verdict,
+    anchors_of,
     command_shaped,  # noqa: F401  re-exported: this is where its readers found it
     guard,
     placeholder,
+    symbol_anchors,
 )
 
 
@@ -106,12 +120,16 @@ def build(
             verifiable = run_enabled or not commands
             # A TODO line is not a criterion yet: the proposer rejects claims
             # against it, and should one arrive anyway it still cannot be met.
+            # A command criterion needs its command run, and a criterion that
+            # quotes a symbol needs that symbol checked: file evidence alone
+            # meets neither, whatever it says.
             met = (
                 not placeholder(text)
                 and verifiable
                 and bool(here)
                 and all(r.verdict is Verdict.VERIFIED for r in here)
                 and (not commands or any(_ran_a_command(r) for r in here))
+                and not unchecked_symbols(text, here)
             )
             criteria.append(
                 CriterionReport(
@@ -196,6 +214,25 @@ def _count(results: list[ClaimResult], verdict: Verdict) -> int:
     return sum(1 for result in results if result.verdict is verdict)
 
 
+def unchecked_symbols(criterion: str, results: list[ClaimResult]) -> list[str]:
+    """The symbols the criterion quotes (`models.symbol_anchors`) that no
+    VERIFIED claim's `contains` evidence covers, by the gate's own rule
+    (`models.quotes_symbol`). Empty for a criterion that quotes none. The
+    report's half of the symbol rule: the gate lets a quoted symbol through
+    as evidence, and this says whether anything actually carried it — so a
+    claim on the file alone, or on a symbol claimed under the wrong file,
+    cannot make the line read met."""
+    covered = {
+        anchor
+        for result in results
+        if result.verdict is Verdict.VERIFIED
+        for evidence in result.claim.evidence
+        if isinstance(evidence, ContainsEvidence)
+        for anchor in anchors_of(criterion, evidence)
+    }
+    return [symbol for path, symbol in symbol_anchors(criterion) if (path, symbol) not in covered]
+
+
 def _ran_a_command(result: ClaimResult) -> bool:
     return any(evidence.type == "test_passes" for evidence in result.claim.evidence)
 
@@ -217,6 +254,12 @@ this says nothing about whether the project has done it."""
 DROPPED = "[dropped]"
 """The model sent claims and the gate dropped every one; the warnings say why."""
 COMMAND_NOT_CLAIMED = "[command not claimed]"
+SYMBOL_NOT_CLAIMED = "[symbol not claimed]"
+"""Every claim passed, and the criterion quotes a symbol (`def login`, in
+backticks) that no VERIFIED claim's `contains` carried for the file the
+criterion names. The command rule's twin: a symbol criterion is never met on
+file evidence alone, and this says nobody looked at the symbol — not that it
+is gone. Not a verdict."""
 """Every claim passed on file evidence, but the criterion names a command
 result and no claim ran the command."""
 PLACEHOLDER_TAG = "[placeholder]"
@@ -412,8 +455,13 @@ def tag(criterion: CriterionReport) -> str:
         return NOT_MET
     if criterion.results:
         # Every claim passed, and the criterion is still not met: it names a
-        # command result and no claim ran the command.
-        return COMMAND_NOT_CLAIMED
+        # command result and no claim ran the command, or it quotes a symbol
+        # and no claim checked it. The command first: a command line's
+        # backticked argv is skipped by `symbol_anchors`, so the two are
+        # disjoint on the lines `samt init` writes.
+        if command_shaped(criterion.text):
+            return COMMAND_NOT_CLAIMED
+        return SYMBOL_NOT_CLAIMED
     if criterion.proposed:
         return DROPPED
     return NOT_PROPOSED

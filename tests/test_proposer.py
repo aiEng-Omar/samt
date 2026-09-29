@@ -936,6 +936,66 @@ def test_file_exists_on_an_unseen_path_is_never_pruned(project):
 
 
 @needs_fixture
+# --- a symbol the criterion quotes is grounded in the goal ---------------------------
+# The outline is one source for a `contains` string; a symbol the criterion
+# quotes in backticks for that file is the other. The repo's own goal quotes
+# `class Claim` for src/samt/models.py in 1.1 and `def parse_final_result` for
+# src/samt/loader.py; neither is in the empty outline these tests pass.
+
+
+def quoting_criterion() -> int:
+    """The 1-based number, in phase 1 of this repo's goal, of the line that
+    quotes `class Claim` for models.py and `def parse_final_result` for loader.py."""
+    phase_1 = samt_inputs().phases[0].criteria
+    (index,) = [
+        n for n, line in enumerate(phase_1, start=1) if "`src/samt/models.py` exists and contains `class Claim`" in line
+    ]
+    return index
+
+
+def anchored_claim(path: str, text: str, phase: int = 1, criterion: int | None = None) -> dict[str, Any]:
+    return {
+        "statement": f"{path} contains {text}",
+        "evidence": [contains(path, text)],
+        "phase": phase,
+        "criterion": quoting_criterion() if criterion is None else criterion,
+    }
+
+
+def test_a_symbol_the_criterion_quotes_is_kept_with_no_outline_at_all():
+    inputs = samt_inputs()
+    proposed = parse_proposal(proposal(anchored_claim("src/samt/models.py", "class Claim")), inputs, "")
+    assert proposed.rejected == [] and proposed.pruned == []
+    assert proposed.claims[0].evidence[0].text == "class Claim"
+
+
+def test_the_bare_name_of_a_quoted_symbol_is_a_quote_too():
+    proposed = parse_proposal(proposal(anchored_claim("src/samt/models.py", "Claim")), samt_inputs(), "")
+    assert proposed.rejected == [] and proposed.pruned == []
+
+
+def test_a_quoted_symbol_under_the_wrong_file_is_a_guess():
+    # 1.1 pairs `class Claim` with models.py and `def parse_final_result` with
+    # loader.py; the cross pair is grounded by nothing.
+    swapped = anchored_claim("src/samt/loader.py", "class Claim")
+    reason = only_rejection(parse_proposal(proposal(swapped), samt_inputs(), ""))
+    assert GUESSED in reason
+
+
+def test_a_symbol_the_criterion_never_quotes_is_still_a_guess():
+    unquoted = anchored_claim("src/samt/models.py", "class Evidence")
+    reason = only_rejection(parse_proposal(proposal(unquoted), samt_inputs(), ""))
+    assert GUESSED in reason
+
+
+def test_the_criterions_path_matches_by_trailing_slice_like_the_join():
+    # The criterion says src/samt/models.py; evidence naming ./src/samt/models.py
+    # or src\samt\models.py is the same file by the verifier's own rule.
+    for path in ("./src/samt/models.py", "src\\samt\\models.py"):
+        proposed = parse_proposal(proposal(anchored_claim(path, "class Claim")), samt_inputs(), "")
+        assert proposed.pruned == [], path
+
+
 # --- a statement rewritten by code says exactly what the verifier checks -------------
 
 

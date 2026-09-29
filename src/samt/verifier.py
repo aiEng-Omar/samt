@@ -78,6 +78,7 @@ from samt.models import (
     Verdict,
     path_tokens,
     runner_of,
+    same_tail,  # noqa: F401  re-exported: the join's rule, read from here by views.py
     token_problem,
 )
 
@@ -166,10 +167,17 @@ def _check(evidence: Evidence, root: Path, runner: "CommandRunner | None") -> Ev
     if isinstance(evidence, ContainsEvidence):
         text = _read(resolved)
         if text is None:
+            # A symbol quoted from the criterion is checked on a file that
+            # may be gone: say that, not "could not be read", which is for a
+            # directory or bytes that are not text.
             return EvidenceCheck(
                 evidence=evidence,
                 ok=False,
-                detail=f"{evidence.path} could not be read as text",
+                detail=(
+                    f"{evidence.path} does not exist"
+                    if not resolved.exists()
+                    else f"{evidence.path} could not be read as text"
+                ),
             )
         found = evidence.text in text
         return EvidenceCheck(
@@ -604,12 +612,3 @@ def joins(item: str, claim: Claim) -> bool:
         same_tail(token, path) for token in path_tokens(item) for path in claim_paths
     )
 
-
-def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
-    """True when one path's components are a trailing slice of the other's.
-
-    Component-wise, so `models.py` matches `src/samt/models.py` but never
-    `tests/test_models.py` — a suffix match on the raw string would.
-    """
-    short, long = sorted((a.parts, b.parts), key=len)
-    return bool(short) and long[-len(short) :] == short

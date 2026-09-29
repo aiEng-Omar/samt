@@ -1,0 +1,41 @@
+{
+  "id": "gen-hand-built-lost",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "call_test",
+            "function": {
+              "arguments": "{\"1.1\": [{\"statement\": \"auth/login.py defines def login\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"auth/login.py\"}, {\"type\": \"contains\", \"path\": \"auth/login.py\", \"text\": \"def login\"}]}], \"1.2\": [{\"statement\": \"the Session class is verified in auth/session.py\", \"evidence\": [{\"type\": \"contains\", \"path\": \"auth/session.py\", \"text\": \"class Session\"}]}], \"2.1\": [{\"statement\": \"docs/usage.md has a usage section\", \"evidence\": [{\"type\": \"contains\", \"path\": \"docs/usage.md\", \"text\": \"## Usage\"}]}], \"2.2\": [{\"statement\": \"auth/logout.py defines def logout and def signout\", \"evidence\": [{\"type\": \"file_exists\", \"path\": \"auth/logout.py\"}, {\"type\": \"contains\", \"path\": \"auth/logout.py\", \"text\": \"def signout\"}]}]}",
+              "name": "propose_claims"
+            },
+            "type": "function"
+          }
+        ]
+      }
+    }
+  ],
+  "created": 0,
+  "model": "openai/gpt-4.1-mini",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": null,
+  "system_fingerprint": null,
+  "usage": {
+    "prompt_tokens": 1402,
+    "completion_tokens": 196,
+    "total_tokens": 1598,
+    "cost": 0.0008
+  }
+}

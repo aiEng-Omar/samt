@@ -7,6 +7,8 @@ raised — otherwise a typo in the test payload would pass for the wrong reason.
 import pytest
 from pydantic import ValidationError
 
+from pathlib import PurePosixPath
+
 from samt.models import (
     RUNNERS,
     Claim,
@@ -16,11 +18,15 @@ from samt.models import (
     TestPassesEvidence,
     Verdict,
     anchored,
+    anchors_of,
+    bare_name,
     command_shaped,
     guard,
     path_tokens,
     placeholder,
+    quotes_symbol,
     runner_of,
+    symbol_anchors,
 )
 
 
@@ -393,3 +399,78 @@ def test_a_line_that_merely_mentions_a_guard_is_not_one():
     assert not guard("guarded by a lock: `src/app.py` defines `def lock`")
     assert not guard("`src/guard.py` exists: guard: x")
     assert not guard("TODO guard: x") and placeholder("TODO guard: x")
+
+
+# --- a symbol in backticks is an anchor, bound to the file the line names for it ------
+
+
+def anchors(line: str) -> list[tuple[str, str]]:
+    return [(str(path), symbol) for path, symbol in symbol_anchors(line)]
+
+
+def test_the_scaffold_shape_binds_the_symbol_to_its_file():
+    assert anchors("`src/todo/store.py` defines `class Store`: notes are saved") == [
+        ("src/todo/store.py", "class Store")
+    ]
+    assert anchors("guard: `notes/core.py` defines `class Note`: a note has a title") == [
+        ("notes/core.py", "class Note")
+    ]
+
+
+def test_each_symbol_binds_to_the_nearest_path_before_it_never_across():
+    line = (
+        "`src/samt/doctor.py` exists and contains `class Check`, and "
+        "`src/samt/proposer.py` contains `def probe_request`."
+    )
+    assert anchors(line) == [
+        ("src/samt/doctor.py", "class Check"),
+        ("src/samt/proposer.py", "def probe_request"),
+    ]
+    two = "`src/samt/server.py` exists and contains `def serve` and `class CheckClaimResult`."
+    assert anchors(two) == [("src/samt/server.py", "def serve"), ("src/samt/server.py", "class CheckClaimResult")]
+
+
+def test_a_symbol_before_its_path_binds_forward_and_an_unquoted_path_counts():
+    assert anchors("`def login` in `src/auth.py`") == [("src/auth.py", "def login")]
+    assert anchors("src/auth.py contains `def login`") == [("src/auth.py", "def login")]
+
+
+def test_an_unquoted_symbol_is_prose_not_an_anchor():
+    # The README's rule: without backticks samt cannot tell a deleted symbol
+    # from a guess, because there is nothing here to ground a `contains` on.
+    assert anchors("src/inventory/store.py defines def save") == []
+    assert anchors("`src/inventory/store.py` defines def save") == []
+
+
+def test_a_command_and_a_symbol_with_no_file_are_not_anchors():
+    assert anchors("`pytest tests/` passes") == []
+    assert anchors("`uv run pytest tests/test_verifier.py` passes: verdicts hold") == []
+    assert anchors("`def login` is implemented") == []
+
+
+def test_whitespace_inside_a_quoted_symbol_is_collapsed():
+    assert anchors("`src/a.py` defines `def   login`") == [("src/a.py", "def login")]
+
+
+def test_a_dotted_name_reads_as_a_file_the_documented_limit():
+    assert anchors("`src/a.py` defines `Note.save`") == []
+
+
+def test_anchors_of_matches_the_symbol_whole_or_bare_on_that_file_only():
+    line = "`src/samt/models.py` contains `class Claim`, and `src/samt/loader.py` contains `def parse`"
+    on = lambda path, text: ContainsEvidence(type="contains", path=path, text=text)  # noqa: E731
+    assert anchors_of(line, on("src/samt/models.py", "class Claim")) == [
+        (PurePosixPath("src/samt/models.py"), "class Claim")
+    ]
+    assert quotes_symbol(line, on("src/samt/models.py", "Claim"))  # the bare name
+    assert quotes_symbol(line, on("./src/samt/models.py", "class Claim"))  # same file, the join's rule
+    assert quotes_symbol(line, on("models.py", "class Claim"))  # a trailing slice, as the join
+    assert not quotes_symbol(line, on("src/samt/loader.py", "class Claim"))  # the cross pair
+    assert not quotes_symbol(line, on("src/samt/models.py", "class Evidence"))  # never quoted
+    assert not quotes_symbol("src/samt/models.py contains class Claim", on("src/samt/models.py", "class Claim"))
+
+
+def test_bare_name_is_the_last_word_of_a_head():
+    assert bare_name("def check") == "check"
+    assert bare_name("func (s *Server) Start") == "Start"
+    assert bare_name("constructor(") == "constructor"

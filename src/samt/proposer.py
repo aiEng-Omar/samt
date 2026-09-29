@@ -76,7 +76,9 @@ from samt.models import (
     Inputs,
     TestPassesEvidence,
     Verdict,
+    bare_name,
     placeholder,
+    quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
 
@@ -262,7 +264,13 @@ Copy paths exactly as they appear in the listing. For `contains`, copy the \
 symbol exactly as the outline shows it — `def main`, `class Config`, `export \
 function login` — never a bare name. Prefer one specific piece of evidence over several vague ones. A \
 `contains` string that the listing does not show under that exact file is \
-discarded before checking, so never guess at what a file contains.
+discarded before checking, so never guess at what a file contains. The one \
+other string you may use is a symbol the criterion itself quotes in backticks: \
+when a criterion says a file contains `def login`, claim `contains` with that \
+exact string under that file, whether or not the outline shows it — a symbol \
+that is missing then fails on its own, and a criterion that quotes a symbol is \
+not met until that symbol was checked. Pair each quoted symbol with the file the \
+criterion names for it, never another.
 
 Propose claims even for criteria you believe are not met: name the path where \
 the file would have to be, and the check will fail on its own. Do the same for \
@@ -1093,7 +1101,7 @@ def statement_of(evidence: list[Evidence]) -> str:
     return "; ".join(clauses)
 
 
-GUESSED = "not in the outline the model was shown"
+GUESSED = "not in the outline the model was shown, nor quoted by the criterion for that file"
 NOT_QUOTED = "not quoted word for word from the criterion"
 RUN_OFF = "commands do not run without --run-tests"
 
@@ -1108,10 +1116,15 @@ def _prune(
     """Remove evidence the model had no grounds for.
 
     The rule for `contains`: its text must be a symbol the outline lists under
-    that exact path — the only strings the model was shown as file content.
+    that exact path — the only strings the model was shown as file content —
+    or a symbol the criterion itself quotes in backticks for that file
+    (`models.symbol_anchors`): quoted from the goal, like a command from its
+    criterion, so a `def login` the file lost is checked and fails instead of
+    being pruned as a guess and leaving the claim to pass on the file alone.
     Symbols only (not any substring of the snapshot, which would accept `e`),
     under the same path (a symbol from another file is still a guess about
-    this one), and never prose from the goal or the state file.
+    this one, and a quoted symbol on a file the criterion did not pair it
+    with is too), and never unquoted prose from the goal or the state file.
 
     The rule for `test_passes`: the command, tokens joined by one space, must
     occur in `criterion` bounded by whitespace (backticks stripped, whitespace
@@ -1130,7 +1143,10 @@ def _prune(
     for evidence in claim.evidence:
         if isinstance(evidence, ContainsEvidence):
             shown = outline.get(_normalise(evidence.path), frozenset())
-            if evidence.text.strip() not in quotable(shown):
+            grounded = evidence.text.strip() in quotable(shown) or quotes_symbol(
+                criterion, evidence
+            )
+            if not grounded:
                 dropped.append(
                     Pruned(index=index, path=evidence.path, text=evidence.text, reason=GUESSED)
                 )
@@ -1172,11 +1188,10 @@ def quotable(shown: frozenset[str]) -> frozenset[str]:
     return shown | frozenset(_bare(line) for line in shown) - {""}
 
 
-def _bare(line: str) -> str:
-    """The name at the end of a head: `def check` -> `check`, `pub fn new` ->
-    `new`, `func (s *Server) Start` -> `Start`, `constructor(` -> `constructor`.
-    The name is always the last word — every language puts its keywords first."""
-    return line.rsplit(None, 1)[-1].rstrip("(")
+_bare = bare_name
+"""`models.bare_name`, kept under the name this module's tests know it by:
+the report's symbol rule needs the same bare form, and the report may not
+import the proposer."""
 
 
 def _normalise(path: str) -> str:

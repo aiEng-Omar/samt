@@ -44,9 +44,13 @@ the claim it checks.
 
 ```markdown
 ## Phase 1 — Storage
-- src/todo/store.py defines class Store with an add method
+- `src/todo/store.py` defines `class Store` with an add method
 - `pytest tests/` passes
 ```
+
+Put a symbol in backticks — `` `def login` ``, not `def login` — because an
+unquoted symbol is not an anchor, so samt cannot tell a deleted one from a
+guess.
 
 **`PROJECT_STATE.md`** — the claimed state, in five sections: `Current phase`,
 `Done`, `Structure notes`, `Next step`, `Protected rules`.
@@ -111,6 +115,7 @@ when it has none, from *why* it has none:
 | `[met]` | at least one claim, every claim `VERIFIED` (and, for a command criterion, the command ran) |
 | `[NOT met]` | checked, and at least one claim failed |
 | `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it |
+| `[symbol not claimed]` | every claim passed, but the criterion quotes a symbol in backticks and no claim checked it on that file |
 | `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
 | `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |
 | `[placeholder]` | a `TODO` line from `samt init`; nothing is asked about it |

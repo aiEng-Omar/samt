@@ -104,9 +104,14 @@ def test_contains_is_case_sensitive(project: Path):
 
 
 def test_contains_on_a_missing_file_fails_rather_than_raising(project: Path):
+    # A symbol quoted from the criterion is checked on a file that may be
+    # gone: the detail says so, not "could not be read", which is for a
+    # directory or bytes that are not text.
     result = verify_claim(contains("src/samt/report.py", "def report"), EMPTY, project)
     assert result.verdict is Verdict.UNVERIFIED
-    assert "could not be read" in result.checks[0].detail
+    assert result.checks[0].detail == "src/samt/report.py does not exist"
+    directory = verify_claim(contains("src/samt", "def report"), EMPTY, project)
+    assert directory.checks[0].detail == "src/samt could not be read as text"
 
 
 def test_contains_on_a_directory_fails_rather_than_raising(project: Path):

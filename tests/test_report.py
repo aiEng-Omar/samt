@@ -780,6 +780,93 @@ def test_a_placeholder_is_a_placeholder_and_never_not_proposed():
     assert "Not proposed" not in text
 
 
+# --- a criterion that quotes a symbol is met only once that symbol was checked -------
+
+
+def contains_result(
+    phase: int, criterion: int, path: str, text: str, verdict: Verdict = Verdict.VERIFIED
+) -> ClaimResult:
+    from samt.models import ContainsEvidence, EvidenceCheck
+
+    evidence = ContainsEvidence(type="contains", path=path, text=text)
+    ok = verdict is Verdict.VERIFIED
+    return ClaimResult(
+        claim=Claim(statement=f"{path} contains {text}", evidence=[evidence], phase=phase, criterion=criterion),
+        verdict=verdict,
+        checks=[EvidenceCheck(evidence=evidence, ok=ok, detail=f"{path} {'contains' if ok else 'does not contain'} {text!r}")],
+    )
+
+
+SYMBOL_GOAL = [
+    Phase(title="Phase 1", criteria=["`src/app/models.py` defines `class Claim`: claims exist"]),
+]
+
+
+def test_a_symbol_criterion_is_not_met_on_the_file_alone():
+    from samt.report import SYMBOL_NOT_CLAIMED, tag, unchecked_symbols
+
+    report = build([verified(1, 1)], make_inputs(phases=SYMBOL_GOAL))
+    criterion = report.phases[0].criteria[0]
+    assert criterion.met is False
+    assert tag(criterion) == SYMBOL_NOT_CLAIMED
+    assert unchecked_symbols(criterion.text, criterion.results) == ["class Claim"]
+    assert report.current_phase == 1 and report.next_criterion == (1, 1)
+    # Not a verdict: the counts are the verdicts' own, and nothing failed.
+    assert (report.verified, report.unverified, report.contradicted) == (1, 0, 0)
+
+
+def test_a_symbol_criterion_is_met_when_a_verified_contains_carries_the_symbol():
+    checked = contains_result(1, 1, "src/app/models.py", "class Claim")
+    report = build([verified(1, 1), checked], make_inputs(phases=SYMBOL_GOAL))
+    assert report.phases[0].criteria[0].met is True
+    assert report.current_phase is None
+
+    bare = contains_result(1, 1, "src/app/models.py", "Claim")
+    assert build([bare], make_inputs(phases=SYMBOL_GOAL)).phases[0].criteria[0].met is True
+
+
+def test_a_symbol_checked_on_the_wrong_file_or_a_failed_check_does_not_count():
+    from samt.report import NOT_MET, SYMBOL_NOT_CLAIMED, tag
+
+    elsewhere = contains_result(1, 1, "src/app/other.py", "class Claim")
+    report = build([elsewhere], make_inputs(phases=SYMBOL_GOAL))
+    assert tag(report.phases[0].criteria[0]) == SYMBOL_NOT_CLAIMED
+
+    failed = contains_result(1, 1, "src/app/models.py", "class Claim", Verdict.UNVERIFIED)
+    report = build([failed], make_inputs(phases=SYMBOL_GOAL))
+    assert tag(report.phases[0].criteria[0]) == NOT_MET  # a failed claim is a failed claim
+
+
+def test_every_quoted_symbol_must_be_checked_not_just_one():
+    from samt.report import SYMBOL_NOT_CLAIMED, tag, unchecked_symbols
+
+    goal = [Phase(title="Phase 1", criteria=["`src/app/models.py` defines `class Claim` and `def check`"])]
+    one = contains_result(1, 1, "src/app/models.py", "class Claim")
+    report = build([one], make_inputs(phases=goal))
+    criterion = report.phases[0].criteria[0]
+    assert tag(criterion) == SYMBOL_NOT_CLAIMED
+    assert unchecked_symbols(criterion.text, criterion.results) == ["def check"]
+    both = contains_result(1, 1, "src/app/models.py", "def check")
+    assert build([one, both], make_inputs(phases=goal)).phases[0].criteria[0].met is True
+
+
+def test_an_unquoted_symbol_changes_nothing_about_met():
+    # The documented limit, pinned: prose is not an anchor, so the file alone
+    # still meets it, exactly as before.
+    goal = [Phase(title="Phase 1", criteria=["src/app/models.py defines class Claim"])]
+    assert build([verified(1, 1)], make_inputs(phases=goal)).phases[0].criteria[0].met is True
+
+
+def test_a_guard_that_quotes_a_symbol_holds_only_once_the_symbol_was_checked():
+    from samt.report import GUARD_HOLDS, SYMBOL_NOT_CLAIMED, tag
+
+    goal = [Phase(title="Phase 1", criteria=["guard: `src/app/models.py` defines `class Claim`: kept"])]
+    on_file = build([verified(1, 1)], make_inputs(phases=goal)).phases[0].criteria[0]
+    assert tag(on_file) == SYMBOL_NOT_CLAIMED
+    checked = contains_result(1, 1, "src/app/models.py", "class Claim")
+    assert tag(build([checked], make_inputs(phases=goal)).phases[0].criteria[0]) == GUARD_HOLDS
+
+
 def test_tag_precedence_the_most_specific_fact_wins():
     from samt.models import CriterionReport
     from samt.report import (
@@ -790,6 +877,7 @@ def test_tag_precedence_the_most_specific_fact_wins():
         NOT_PROPOSED,
         NOT_RUN,
         PLACEHOLDER_TAG,
+        SYMBOL_NOT_CLAIMED,
         tag,
     )
 
@@ -802,7 +890,12 @@ def test_tag_precedence_the_most_specific_fact_wins():
     assert tag(criterion(met=True, results=[verified(1, 1)])) == MET
     # A verdict beats coverage: the model looked, whatever `proposed` says.
     assert tag(criterion(results=[unverified(1, 1)], proposed=0)) == NOT_MET
-    assert tag(criterion(results=[verified(1, 1)], proposed=0)) == COMMAND_NOT_CLAIMED
+    # Every claim passed and the line is still not met: `build` had a reason,
+    # and the tag names it by the line's shape -- a command, else a symbol.
+    command = "`pytest tests/` passes"
+    assert tag(criterion(text=command, results=[verified(1, 1)], proposed=0)) == COMMAND_NOT_CLAIMED
+    symbol = "`src/app/x.py` defines `def x`"
+    assert tag(criterion(text=symbol, results=[verified(1, 1)], proposed=0)) == SYMBOL_NOT_CLAIMED
     assert tag(criterion(proposed=2)) == DROPPED
     assert tag(criterion()) == NOT_PROPOSED
 

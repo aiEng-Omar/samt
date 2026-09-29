@@ -299,6 +299,20 @@ def path_tokens(text: str) -> list[PurePosixPath]:
     return tokens
 
 
+def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
+    """True when one path's components are a trailing slice of the other's.
+
+    Component-wise, so `models.py` matches `src/samt/models.py` but never
+    `tests/test_models.py` — a suffix match on the raw string would. The
+    verifier's CONTRADICTED join uses it (`verifier.same_tail` is this
+    function); it lives here so the proposer's gate can ask "is this the file
+    the criterion names?" by the join's own rule without importing the
+    verifier.
+    """
+    short, long = sorted((a.parts, b.parts), key=len)
+    return bool(short) and long[-len(short) :] == short
+
+
 def anchored(criterion: str) -> bool:
     """True when the criterion names something Samt can check: a command
     result (`command_shaped`) or a path-shaped token (`path_tokens`). A
@@ -307,6 +321,99 @@ def anchored(criterion: str) -> bool:
     and the goal assistant cannot produce one (its wire schema has no
     free-text criterion). Not a verdict: a property of the line's words."""
     return command_shaped(criterion) or bool(path_tokens(criterion))
+
+
+# A symbol the criterion quotes: `src/auth.py` contains `def login`. The
+# backticks are the goal file's own quoting -- the shape `samt init` documents
+# and the goal assistant writes -- and they are what makes the string an
+# anchor: a `contains` for it is quoted from the goal, like a command from its
+# criterion, and the criterion is met only once that string was checked. An
+# unquoted symbol (contains def login) is prose, not an anchor: the outline is
+# then the only source a `contains` may quote, and a deleted symbol and a
+# guessed one look the same. `samt doctor` may one day say so; today the
+# README does.
+_SPAN_OR_PATH = re.compile(r"`([^`\n]+)`|" + PATH_TOKEN.pattern)
+
+Anchor = tuple[PurePosixPath, str]
+"""A quoted symbol and the file the criterion names for it."""
+
+
+def symbol_anchors(criterion: str) -> list[Anchor]:
+    """The symbols a criterion quotes, each bound to the file it is quoted for.
+
+    Walks the line once, in order, over its backticked spans and its bare
+    path tokens. A path — backticked or not, since `path_tokens` reads both
+    — is the file every symbol after it belongs to; a backticked span that is
+    the criterion's own command (a runner from the allowlist, `pytest tests/`)
+    is skipped; any other backticked span is a symbol, bound to the nearest
+    path before it, or to the first path after it when none came before
+    ("`def login` in `src/auth.py`"). So "`a.py` contains `class A`, and
+    `b.py` contains `def b`" is [(a.py, class A), (b.py, def b)] and never
+    the cross pair: the proposer prunes a symbol claimed on the wrong file,
+    and the report waits for the right one. A symbol with no path anywhere on
+    its line is no anchor — a `contains` needs a file — and is left out.
+    Whitespace inside a span is collapsed, so `def  login` and `def login`
+    are the same anchor. Not a verdict: a property of the line's words, like
+    `path_tokens`.
+
+    Known limit: a dotted name (`Note.save`) is path-shaped and so reads as a
+    file, never as a symbol.
+    """
+    items: list[tuple[str, str]] = []  # ("path", path) or ("symbol", text)
+    for match in _SPAN_OR_PATH.finditer(criterion):
+        span = match.group(1)
+        if span is None:
+            paths = path_tokens(match.group(0))
+            if paths:
+                items.append(("path", str(paths[0])))
+            continue
+        text = " ".join(span.split())
+        if not text:
+            continue
+        paths = path_tokens(text)
+        if len(paths) == 1 and str(paths[0]) == text.replace("\\", "/").rstrip("/."):
+            items.append(("path", str(paths[0])))
+        elif runner_of(tuple(text.split())) is None:
+            items.append(("symbol", text))
+    anchors: list[Anchor] = []
+    for position, (kind, text) in enumerate(items):
+        if kind != "symbol":
+            continue
+        before = [t for k, t in items[:position] if k == "path"]
+        after = [t for k, t in items[position + 1 :] if k == "path"]
+        path = before[-1] if before else after[0] if after else None
+        if path is not None:
+            anchors.append((PurePosixPath(path), text))
+    return anchors
+
+
+def bare_name(head: str) -> str:
+    """The name at the end of a head: `def check` -> `check`, `pub fn new` ->
+    `new`, `func (s *Server) Start` -> `Start`, `constructor(` -> `constructor`.
+    The name is always the last word — every language puts its keywords first."""
+    return head.rsplit(None, 1)[-1].rstrip("(")
+
+
+def anchors_of(criterion: str, evidence: ContainsEvidence) -> list[Anchor]:
+    """The anchors of `criterion` this `contains` evidence quotes: its text
+    is the anchor's symbol — whole, or the bare name the outline rule also
+    accepts — and its path is the anchor's file by the join's own
+    trailing-slice rule (`same_tail`). Asked in two places of one pair: the
+    proposer's gate asks it to ground the evidence (`quotes_symbol`), and the
+    report asks it of a VERIFIED claim to decide whether a quoted symbol was
+    checked. One function, so the two cannot drift."""
+    text = " ".join(evidence.text.split())
+    path = PurePosixPath(evidence.path.replace("\\", "/").removeprefix("./"))
+    return [
+        (anchor_path, symbol)
+        for anchor_path, symbol in symbol_anchors(criterion)
+        if same_tail(anchor_path, path) and text in (symbol, bare_name(symbol))
+    ]
+
+
+def quotes_symbol(criterion: str, evidence: ContainsEvidence) -> bool:
+    """True when the criterion quotes this `contains` text for this file."""
+    return bool(anchors_of(criterion, evidence))
 
 
 class Phase(BaseModel):

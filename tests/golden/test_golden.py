@@ -1,4 +1,4 @@
-"""The nine golden projects: known reports, replayed offline from recorded responses.
+"""The eleven golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
 and source files -- and the CLI runs on a throwaway copy of it (`samt .` appends
@@ -39,6 +39,18 @@ same phase: the phase must read `[complete]` and the header must still say
 `Guards: 1 hold   1 BROKEN`. Its fixture is hand-built in the recorded shape;
 `SAMT_RECORD=1` replaces it with a real one.
 
+The eleventh, `lost`, is the symbol rule in one project: every criterion quotes
+its symbol in backticks. `def login` was deleted from a file that still exists
+and a Done line still claims it -- the `contains` is quoted from the criterion,
+so it is checked, fails, and the line is CONTRADICTED where it used to read met
+on the file alone. `class Session` is there (met); `## Usage` sits in a
+markdown file no outline covers, and is met because the criterion quotes it;
+`auth/logout.py`'s claim carries an invented `def signout`, which is pruned as
+a guess, leaving the claim on the file alone under a rewritten sentence -- and
+`[symbol not claimed]`, never CONTRADICTED, since nothing failed. One
+statement says "verified" and is kept with its sentence replaced. Its fixture
+is hand-built too.
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -76,7 +88,15 @@ from samt.proposer import (
     make_client,
     propose,
 )
-from samt.report import COMMAND_NOT_CLAIMED, DROPPED, GUARD_BROKEN, GUARD_HOLDS, NOT_PROPOSED, command_shaped
+from samt.report import (
+    COMMAND_NOT_CLAIMED,
+    DROPPED,
+    GUARD_BROKEN,
+    GUARD_HOLDS,
+    NOT_PROPOSED,
+    SYMBOL_NOT_CLAIMED,
+    command_shaped,
+)
 from samt.snapshot import render, take
 from samt.sync import STALE
 from samt.verifier import CommandRunner, verify
@@ -84,8 +104,8 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded"]
-EXIT = {"planted": 1, "planted_tests": 1, "web": 1}  # the reports with a CONTRADICTED; the rest exit 0
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost"]
+EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
@@ -419,6 +439,96 @@ def test_a_broken_guard_is_loud_and_never_progress(monkeypatch):
 
 
 # --- the past never speaks for the present ------------------------------------------
+
+
+def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
+    # The recording is the whole story: the report has to say each of the
+    # four things, and the ones that are rules are pinned below with `replay`.
+    result = run(monkeypatch, "lost")
+    assert result.exit_code == 1, result.stderr
+    assert result.stdout.startswith("Current phase: 1 of 2 -- Auth")
+    assert "Next: 1.1 " in result.stdout
+    assert "> auth/login.py -- login() checks the password" in result.stdout
+    assert "- auth/login.py does not contain 'def login'" in result.stdout
+    assert "1.1 [NOT met]" in result.stdout
+    assert "1.2 [met]" in result.stdout
+    assert "2.1 [met]" in result.stdout  # `## Usage`, quoted from the criterion, no outline
+    assert f"2.2 {SYMBOL_NOT_CLAIMED}" in result.stdout
+    assert "Verified 3   Unverified 0   CONTRADICTED 1" in result.stdout
+
+
+def test_a_symbol_the_criterion_quotes_is_checked_on_the_file_the_criterion_names(monkeypatch):
+    """`def login` is in no outline (it is gone), so the outline rule would
+    prune it and the claim would pass on `file_exists` alone -- the false met
+    recorded in the ideas list. Quoted from the criterion, it is evidence."""
+    claim = {
+        "statement": "auth/login.py defines def login",
+        "evidence": [exists("auth/login.py"), contains("auth/login.py", "def login")],
+        "phase": 1,
+        "criterion": 1,
+    }
+    data = json.loads(replay(monkeypatch, "lost", proposal(claim), "--json").stdout)
+    (result,) = data["phases"][0]["criteria"][0]["results"]
+    assert result["verdict"] == "CONTRADICTED"
+    assert result["contradicted_item"] == "auth/login.py -- login() checks the password"
+    assert [check["ok"] for check in result["checks"]] == [True, False]
+
+    present = {**claim, "evidence": [contains("auth/session.py", "class Session")], "criterion": 2}
+    data = json.loads(replay(monkeypatch, "lost", proposal(present), "--json").stdout)
+    assert data["phases"][0]["criteria"][1]["met"] is True
+
+
+def test_a_quoted_symbol_on_the_wrong_file_is_still_a_guess(monkeypatch):
+    # The criterion pairs `def login` with auth/login.py; claimed under
+    # auth/session.py it is grounded by nothing, and is pruned -- so a
+    # misattributed symbol can never produce a false failure on a file the
+    # criterion never paired it with.
+    claim = {
+        "statement": "auth/session.py defines def login",
+        "evidence": [exists("auth/session.py"), contains("auth/session.py", "def login")],
+        "phase": 1,
+        "criterion": 1,
+    }
+    result = replay(monkeypatch, "lost", proposal(claim))
+    assert f"dropped contains evidence 'def login' in auth/session.py -- {GUESSED}" in result.stderr
+    assert "CONTRADICTED" not in result.stdout
+
+
+def test_a_claim_on_the_file_alone_never_meets_a_symbol_criterion(monkeypatch):
+    # An invented symbol is pruned as it always was; what changes is that the
+    # survivor -- the file alone -- no longer makes the line read met. Not a
+    # failure either: nothing failed, nobody looked at `def logout`.
+    claim = {
+        "statement": "auth/logout.py defines def logout and def signout",
+        "evidence": [exists("auth/logout.py"), contains("auth/logout.py", "def signout")],
+        "phase": 2,
+        "criterion": 2,
+    }
+    result = replay(monkeypatch, "lost", proposal(claim))
+    assert result.exit_code == 0, result.stderr
+    assert f"2.2 {SYMBOL_NOT_CLAIMED}" in result.stdout
+    assert "2.2 [met]" not in result.stdout
+    assert "CONTRADICTED" not in result.stdout  # a Done line names auth/logout.py, and nothing failed
+    # The line beside the verdict is honest: the pruned `def signout` is gone
+    # from it, and so is the model's sentence that described it.
+    assert "VERIFIED      auth/logout.py exists" in result.stdout
+    assert "def signout" not in result.stdout
+
+
+def test_a_grounded_claim_with_a_verdict_word_is_kept(monkeypatch):
+    claim = {
+        "statement": "the Session class is verified in auth/session.py",
+        "evidence": [contains("auth/session.py", "class Session")],
+        "phase": 1,
+        "criterion": 2,
+    }
+    result = replay(monkeypatch, "lost", proposal(claim))
+    assert result.exit_code == 0, result.stderr
+    assert "1.2 [met]" in result.stdout
+    assert "VERIFIED      auth/session.py contains class Session" in result.stdout
+    assert "is verified" not in result.stdout
+    assert "dropped claim" not in result.stderr
+    assert "statement replaced by its evidence, it reads like a verdict (VERIFIED)" in result.stderr
 
 
 def past(verdict: Verdict):

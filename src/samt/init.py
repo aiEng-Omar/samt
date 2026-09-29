@@ -213,6 +213,8 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
         "  a path exists            — `src/todo/store.py` exists",
         "  a file contains a symbol — `src/todo/store.py` defines `class Store`",
         "  a test command passes    — `pytest tests/` passes   (runs only under --run-tests)",
+        "Put a symbol in backticks — `def login`, not def login: an unquoted symbol is not an",
+        "anchor, so samt cannot tell a deleted one from a guess.",
         "Write what must be true when the phase is finished, not what is true today.",
         f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes one.",
     ]

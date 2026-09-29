@@ -161,7 +161,7 @@ def test_the_text_rendering_folds_and_opens_as_asked(planted: Path):
         "      report.py  claims: 1 CONTRADICTED  (not on disk)",
         "        CONTRADICTED  2.1  src/app/report.py exists and defines def render",
         "          - src/app/report.py does not exist",
-        "          - src/app/report.py could not be read as text",
+        "          - src/app/report.py does not exist",
         "      models.py  claims: 1 VERIFIED",
         f"      __init__.py  {UNEXAMINED}",
         "  README.md  claims: 1 UNVERIFIED",

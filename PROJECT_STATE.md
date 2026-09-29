@@ -1660,6 +1660,28 @@ cannot be contradicted by a failing command.
   now pin the rewrite; `check_claim` admits such a claim. `CLAUDE.md` -- "The
   statement" covers both cases.
 
+- 2026-09-29: a symbol the criterion quotes is an anchor, and a symbol
+  criterion is never met on the file alone. `src/samt/models.py` --
+  `symbol_anchors`, `anchors_of`, `quotes_symbol`, `bare_name`, `same_tail`
+  (moved here from the verifier, which re-exports it): a backticked symbol is
+  bound to the file the line names for it, nearest path first, never across.
+  `src/samt/proposer.py` -- `_prune` also grounds a `contains` the criterion
+  quotes for that file; the prompt tells the model to quote it. `src/samt/report.py`
+  -- `unchecked_symbols`: met only when a VERIFIED `contains` carried every
+  quoted symbol; `[symbol not claimed]` beside `[command not claimed]`,
+  registered in `views.py` and `watch.py`. `src/samt/verifier.py` -- a `contains`
+  on a missing file says "does not exist". `src/samt/init.py`, `README.md` --
+  symbols go in backticks, and why. `tests/golden/lost/`,
+  `tests/fixtures/golden/lost.json`, `tests/golden/expected/lost.*` -- the
+  eleventh golden: a deleted symbol CONTRADICTED, a present one met, a quoted
+  heading in an unoutlined file met, an invented symbol pruned and
+  `[symbol not claimed]`. `tests/golden/expected/guarded.*` -- its deleted
+  `def main` is now checked. `tests/test_models.py`, `tests/test_report.py`,
+  `tests/test_proposer.py`, `tests/test_verifier.py`, `tests/test_tree.py`,
+  `tests/test_views.py`, `tests/golden/test_golden.py`. the ideas list -- the
+  two parked entries closed, one new (doctor on an unquoted symbol).
+  `CLAUDE.md` -- "Grounding" under the evidence table, the coverage tags.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -1798,15 +1820,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 148 files in 38 directories; 1081 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 79 .py, 27 .md, 23 .json, 10 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 158 files in 41 directories; 1106 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 83 .py, 30 .md, 25 .json, 11 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (498 top-level symbols)
-- `src/samt/` — 25 files (498 top-level symbols)
-- `tests/` — 111 files, 1081 test functions; 2 subdirectories: fixtures, golden; 25 files here (1289 top-level symbols)
-- `tests/fixtures/` — 12 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 74 files, 25 test functions; 11 subdirectories: complete, expected, flaky_tests, fresh, guarded, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (45 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (502 top-level symbols)
+- `src/samt/` — 25 files (502 top-level symbols)
+- `tests/` — 121 files, 1106 test functions; 2 subdirectories: fixtures, golden; 25 files here (1321 top-level symbols)
+- `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
+- `tests/golden/` — 83 files, 30 test functions; 12 subdirectories: complete, expected, flaky_tests, fresh, guarded, lost, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (53 top-level symbols)
 <!-- samt:derived end -->

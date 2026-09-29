@@ -584,7 +584,7 @@ def test_the_planted_contradiction_shows_the_gap_on_both_sides(planted: Path):
         "file src/app/report.py",
         "  - src/app/report.py does not exist",
         "src/app/report.py contains 'def render'",
-        "  - src/app/report.py could not be read as text",
+        "  - src/app/report.py does not exist",
         "claim: src/app/report.py exists and defines def render",
     ]
     assert ("src/app/report.py", "gap") in right[1]

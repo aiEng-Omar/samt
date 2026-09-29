@@ -169,11 +169,16 @@
           "results": [
             {
               "claim": {
-                "statement": "notes/cli.py exists",
+                "statement": "notes/cli.py defines def main",
                 "evidence": [
                   {
                     "type": "file_exists",
                     "path": "notes/cli.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "notes/cli.py",
+                    "text": "def main"
                   }
                 ],
                 "phase": 2,
@@ -185,6 +190,16 @@
                   "evidence": {
                     "type": "file_exists",
                     "path": "notes/cli.py"
+                  },
+                  "ok": false,
+                  "detail": "notes/cli.py does not exist",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "notes/cli.py",
+                    "text": "def main"
                   },
                   "ok": false,
                   "detail": "notes/cli.py does not exist",

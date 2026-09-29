@@ -156,6 +156,7 @@ from samt.report import (
     NOT_PROPOSED,
     NOT_RUN,
     PLACEHOLDER_TAG,
+    SYMBOL_NOT_CLAIMED,
     contradiction_lines,
     goal_lines,
     header_lines,
@@ -719,6 +720,7 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(rf"^  \d+\.\d+ ({re.escape(PLACEHOLDER_TAG)})"), SECONDARY),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(DROPPED)})"), SECONDARY),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(COMMAND_NOT_CLAIMED)})"), SECONDARY),
+    (re.compile(rf"^  \d+\.\d+ ({re.escape(SYMBOL_NOT_CLAIMED)})"), SECONDARY),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(NOT_RUN)})"), SECONDARY),
     # A guard's two tags: a hold in the met tone, a break in the not-met tone.
     (re.compile(rf"^  \d+\.\d+ ({re.escape(GUARD_HOLDS)})"), BRIGHT),
