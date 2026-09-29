@@ -27,7 +27,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/todo/store.py defines class Store with an add method",
+                "statement": "src/todo/store.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -62,7 +62,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/todo/store.py defines def load",
+                "statement": "src/todo/store.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -104,7 +104,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/todo/cli.py defines def main",
+                "statement": "src/todo/cli.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",

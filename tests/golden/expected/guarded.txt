@@ -14,5 +14,5 @@ Phase 1 -- Core  [complete]
 
 Phase 2 -- CLI  [current]
   2.1 [NOT met] `notes/cli.py` defines `def main`: a note is added from the command line
-        UNVERIFIED    notes/cli.py defines def main
+        UNVERIFIED    notes/cli.py exists
                       - notes/cli.py does not exist

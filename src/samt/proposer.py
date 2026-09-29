@@ -160,6 +160,26 @@ class Pruned(BaseModel):
     reason: str = Field(min_length=1)
 
 
+class Rewritten(BaseModel):
+    """One claim whose statement was replaced by its evidence, and why.
+
+    A statement is display: the verdict comes from the verifier, and the
+    sentence beside it must not say more than the verifier checked. Two
+    things make the model's sentence untrustworthy -- it reads like a verdict
+    (`_verdict_leak`), or evidence was pruned out from under it, so it
+    describes checks that never happened. In both cases the evidence that was
+    kept is grounded, so the claim is kept and the sentence is rendered from
+    that evidence by code (`statement_of`). `statement` is the model's
+    original, for the warning; `index` is the claim's position in its list.
+    """
+
+    model_config = _STRICT
+
+    index: int = Field(ge=0)
+    statement: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+
 class Proposed(BaseModel):
     """What `propose` returns: the claims that passed the gate, and the rest.
 
@@ -189,7 +209,8 @@ class Proposed(BaseModel):
     mistake, so not a rejection and not a warning — the report says once,
     per criterion, that it was not run. `claims` may be empty: a run whose
     every claim was withheld or dropped is a report that says so, not an
-    error.
+    error. `rewritten` lists the claims in `claims` whose statement is now
+    their evidence in code's words, with the sentence the model wrote.
     """
 
     model_config = _STRICT
@@ -197,6 +218,7 @@ class Proposed(BaseModel):
     claims: list[Claim]
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
+    rewritten: list[Rewritten] = []
     withheld: list[tuple[int, int]] = []
     model: str | None = None
     proposed_for: list[tuple[int, int]] = []
@@ -902,6 +924,7 @@ def parse_proposal(
     claims: list[Claim] = []
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
+    rewritten: list[Rewritten] = []
     withheld: list[tuple[int, int]] = []
     proposed_for: list[tuple[int, int]] = []
     index = 0
@@ -933,6 +956,8 @@ def parse_proposal(
                 else:
                     claims.append(admitted.claim)
                     pruned.extend(admitted.pruned)
+                    if admitted.rewritten is not None:
+                        rewritten.append(admitted.rewritten)
             index += 1
 
     notes: list[str] = []
@@ -946,6 +971,7 @@ def parse_proposal(
         claims=claims,
         rejected=rejected,
         pruned=pruned,
+        rewritten=rewritten,
         withheld=withheld,
         proposed_for=proposed_for,
         notes=notes,
@@ -964,11 +990,13 @@ def admit_claim(
 
     For `check_claim` in the MCP server and the chat: the chat model is a
     model, so its claim gets the same admission — the wire shape, the numbers
-    inside the goal, no verdict in the statement, `contains` strings that are
-    symbols the outline lists, commands quoted from their criterion. `item` is
-    the claim without its numbers; `pair` is where it points. Returns a
-    one-claim `Proposed` (its `pruned` carries what was stripped), or raises
-    `ProposerError` with the reason.
+    inside the goal, `contains` strings that are symbols the outline lists or
+    the criterion quotes, commands quoted from their criterion, and a
+    statement that is replaced by its evidence when it reads like a verdict
+    or lost evidence to pruning. `item` is the claim without its numbers;
+    `pair` is where it points. Returns a one-claim `Proposed` (its `pruned`
+    and `rewritten` carry what was stripped and whether the sentence is
+    code's), or raises `ProposerError` with the reason.
     """
     admitted = _admit(0, item, pair, inputs, symbols_by_path(snapshot_text), run_tests)
     if admitted.claim is None:
@@ -979,20 +1007,25 @@ def admit_claim(
         raise ProposerError(admitted.rejection.reason)
     inside = _outside_the_goal(pair, inputs) is None
     return Proposed(
-        claims=[admitted.claim], pruned=admitted.pruned, proposed_for=[pair] if inside else []
+        claims=[admitted.claim],
+        pruned=admitted.pruned,
+        rewritten=[admitted.rewritten] if admitted.rewritten is not None else [],
+        proposed_for=[pair] if inside else [],
     )
 
 
 @dataclass(frozen=True)
 class _Admission:
     """What the per-claim gate decided: exactly one of a claim (with what was
-    pruned from it), a rejection, or a rejection that is `withheld` — every
-    piece of evidence a command while commands may not run, which is the
-    user's choice and not the model's mistake."""
+    pruned from it, and whether its statement was rewritten), a rejection, or
+    a rejection that is `withheld` — every piece of evidence a command while
+    commands may not run, which is the user's choice and not the model's
+    mistake."""
 
     claim: Claim | None = None
     rejection: Rejected | None = None
     pruned: list[Pruned] = field(default_factory=list)
+    rewritten: Rewritten | None = None
     withheld: bool = False
 
 
@@ -1030,7 +1063,33 @@ def _admit(
         )
         withheld = all(each.reason == RUN_OFF for each in dropped)
         return _Admission(rejection=_rejection(index, item, reason), withheld=withheld)
-    return _Admission(claim=kept, pruned=dropped)
+    # The evidence left is grounded, so the claim stands; only the sentence
+    # beside it is in question. A statement is display -- the verdict is the
+    # verifier's -- and it must not say more than the verifier will check: a
+    # sentence that described evidence now pruned would sit beside a verdict
+    # that never checked it. So it becomes the kept evidence in code's words.
+    rewritten = None
+    if dropped:
+        rewritten = Rewritten(index=index, statement=claim.statement, reason="lost evidence to pruning")
+        kept = kept.model_copy(update={"statement": statement_of(kept.evidence)})
+    return _Admission(claim=kept, pruned=dropped, rewritten=rewritten)
+
+
+def statement_of(evidence: list[Evidence]) -> str:
+    """A claim's evidence as one sentence in code's words, one clause per
+    piece: `src/auth.py exists`, `src/auth.py contains def login`, `pytest
+    tests/ exits 0`. Exactly what the verifier checks and nothing more, so a
+    statement rendered here can never describe a check that did not happen.
+    Carries no verdict word: a property test pins it."""
+    clauses = []
+    for each in evidence:
+        if isinstance(each, ContainsEvidence):
+            clauses.append(f"{each.path} contains {each.text}")
+        elif isinstance(each, TestPassesEvidence):
+            clauses.append(f"{' '.join(each.argv)} exits 0")
+        else:
+            clauses.append(f"{each.path} exists")
+    return "; ".join(clauses)
 
 
 GUESSED = "not in the outline the model was shown"

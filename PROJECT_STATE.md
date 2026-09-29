@@ -1641,6 +1641,16 @@ cannot be contradicted by a failing command.
   under "Setup and modes". This file -- current phase, Done, next step, the
   derived block re-synced.
 
+- 2026-09-29: a pruned claim's report line is honest. `src/samt/proposer.py` --
+  `Rewritten`, `Proposed.rewritten`, `statement_of`: a claim that lost evidence
+  to the gate is kept on what is grounded and its statement is rendered by code
+  from that evidence, so the sentence beside a verdict never describes a check
+  that did not happen. `src/samt/cli.py` -- one warning per rewritten
+  statement, quoting what the model wrote. `tests/test_proposer.py`,
+  `tests/test_server.py` -- the rule and the MCP warning. `tests/golden/expected/`
+  -- fresh, midway, planted, guarded re-generated: statement lines only.
+  `CLAUDE.md` -- "The statement" under the evidence table.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -1774,20 +1784,20 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-28 -->
+<!-- samt:derived begin 2026-09-29 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 148 files in 38 directories; 1077 test functions by name (`test_*`, Go `Test*`)
+- 148 files in 38 directories; 1080 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 79 .py, 27 .md, 23 .json, 10 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (496 top-level symbols)
-- `src/samt/` — 25 files (496 top-level symbols)
-- `tests/` — 111 files, 1077 test functions; 2 subdirectories: fixtures, golden; 25 files here (1284 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (498 top-level symbols)
+- `src/samt/` — 25 files (498 top-level symbols)
+- `tests/` — 111 files, 1080 test functions; 2 subdirectories: fixtures, golden; 25 files here (1287 top-level symbols)
 - `tests/fixtures/` — 12 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
 - `tests/golden/` — 74 files, 25 test functions; 11 subdirectories: complete, expected, flaky_tests, fresh, guarded, midway, planted, planted_tests, tested, unverifiable, web; 3 files here: __init__.py, conftest.py, test_golden.py (45 top-level symbols)
 <!-- samt:derived end -->

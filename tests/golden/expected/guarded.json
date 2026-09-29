@@ -169,7 +169,7 @@
           "results": [
             {
               "claim": {
-                "statement": "notes/cli.py defines def main",
+                "statement": "notes/cli.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",

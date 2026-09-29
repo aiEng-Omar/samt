@@ -10,10 +10,10 @@ Phase 2 -- Storage  [current]
   2.1 [met] src/inventory/store.py defines def save
         VERIFIED      src/inventory/store.py defines the function save
   2.2 [NOT met] src/inventory/export.py defines def to_csv
-        UNVERIFIED    src/inventory/export.py defines the function to_csv
+        UNVERIFIED    src/inventory/export.py exists
                       - src/inventory/export.py does not exist
 
 Phase 3 -- CLI  [later]
   3.1 [NOT met] src/inventory/cli.py defines def main
-        UNVERIFIED    src/inventory/cli.py defines the function main
+        UNVERIFIED    src/inventory/cli.py exists
                       - src/inventory/cli.py does not exist

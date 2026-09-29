@@ -134,7 +134,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/inventory/export.py defines the function to_csv",
+                "statement": "src/inventory/export.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",
@@ -176,7 +176,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/inventory/cli.py defines the function main",
+                "statement": "src/inventory/cli.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",

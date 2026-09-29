@@ -9,7 +9,7 @@ Verified 2   Unverified 0   CONTRADICTED 1
         > src/app/report.py -- render() writes the report
         disk says:
         - src/app/report.py does not exist
-        claim: src/app/report.py exists and defines def render
+        claim: src/app/report.py exists
 
 Phase 1 -- Data model  [complete]
   1.1 [met] src/app/models.py defines class Claim with a check method
@@ -17,7 +17,7 @@ Phase 1 -- Data model  [complete]
 
 Phase 2 -- Report  [current]
   2.1 [NOT met] src/app/report.py exists and defines def render
-        CONTRADICTED  src/app/report.py exists and defines def render
+        CONTRADICTED  src/app/report.py exists
                       - src/app/report.py does not exist
   2.2 [met] src/app/cli.py defines def main
         VERIFIED      src/app/cli.py defines def main

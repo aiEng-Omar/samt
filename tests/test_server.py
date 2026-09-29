@@ -479,7 +479,11 @@ def test_pruned_evidence_is_named_on_an_admitted_claim():
     result = data(call(build(GOLDEN / "planted"), "check_claim", claim_args(mixed)))
     assert result["admitted"] is True
     assert result["verdict"] == "VERIFIED"
-    assert len(result["pruned"]) == 1 and GUESSED in result["pruned"][0]
+    # Two notes: the guess that was pruned, and the sentence that was
+    # rewritten so it no longer describes the pruned check.
+    assert len(result["pruned"]) == 2 and GUESSED in result["pruned"][0]
+    assert "statement replaced by its evidence, it lost evidence to pruning" in result["pruned"][1]
+    assert result["result"]["claim"]["statement"] == "src/app/models.py contains class Claim"
     assert len(result["result"]["checks"]) == 1
 
 

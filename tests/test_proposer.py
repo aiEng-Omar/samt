@@ -40,7 +40,9 @@ from samt.proposer import (
     NOTHING_TO_PROPOSE,
     Proposed,
     ProposerError,
+    _VERDICT_WORDS,
     quotable,
+    statement_of,
     admit_claim,
     askable,
     build_request,
@@ -907,6 +909,54 @@ def test_file_exists_on_an_unseen_path_is_never_pruned(project):
 
 
 @needs_fixture
+# --- a statement rewritten by code says exactly what the verifier checks -------------
+
+
+def test_a_pruned_claim_keeps_its_evidence_under_a_sentence_that_names_only_what_is_left(project):
+    # The live case: VERIFIED beside "doctor.py contains def probe_request"
+    # after the gate had pruned that very evidence. The sentence must not
+    # describe a check that never happened.
+    _, inputs, text = project
+    mixed = claim(
+        statement="src/app/models.py defines class Claim and def probe_request",
+        evidence=[contains("src/app/models.py", "class Claim"), contains("src/app/models.py", "def probe_request")],
+    )
+    proposed = parse_proposal(proposal(mixed), inputs, text)
+    (kept,) = proposed.claims
+    assert [each.text for each in kept.evidence] == ["class Claim"]
+    assert kept.statement == "src/app/models.py contains class Claim"
+    assert "probe_request" not in kept.statement
+    (rewritten,) = proposed.rewritten
+    assert rewritten.reason == "lost evidence to pruning"
+    assert rewritten.statement == mixed["statement"]
+    assert len(proposed.pruned) == 1
+
+
+def test_a_claim_nothing_was_pruned_from_keeps_the_models_sentence(project):
+    _, inputs, text = project
+    proposed = parse_proposal(proposal(claim()), inputs, text)
+    assert proposed.rewritten == []
+    assert proposed.claims[0].statement == "src/app/models.py defines Claim"
+
+
+@pytest.mark.parametrize(
+    "evidence, sentence",
+    [
+        ([exists("src/a.py")], "src/a.py exists"),
+        ([contains("src/a.py", "def a")], "src/a.py contains def a"),
+        (
+            [{"type": "test_passes", "argv": ["uv", "run", "pytest", "tests/"]}],
+            "uv run pytest tests/ exits 0",
+        ),
+        ([exists("src/a.py"), contains("src/a.py", "class A")], "src/a.py exists; src/a.py contains class A"),
+    ],
+)
+def test_statement_of_renders_each_evidence_type_and_no_verdict_word(evidence, sentence):
+    built = Claim(statement="x", evidence=evidence, phase=1, criterion=1).evidence
+    assert statement_of(built) == sentence
+    assert not _VERDICT_WORDS.search(sentence)
+
+
 def test_the_recorded_proposal_covers_every_criterion_and_names_the_planted_path(project):
     # What a recording is allowed to prove: that the schema made the model look
     # at every criterion, and that the planted path is claimed with the one

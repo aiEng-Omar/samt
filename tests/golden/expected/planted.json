@@ -12,7 +12,7 @@
   "contradictions": [
     {
       "claim": {
-        "statement": "src/app/report.py exists and defines def render",
+        "statement": "src/app/report.py exists",
         "evidence": [
           {
             "type": "file_exists",
@@ -126,7 +126,7 @@
           "results": [
             {
               "claim": {
-                "statement": "src/app/report.py exists and defines def render",
+                "statement": "src/app/report.py exists",
                 "evidence": [
                   {
                     "type": "file_exists",

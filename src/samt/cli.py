@@ -609,6 +609,14 @@ def warning_lines(proposed: Proposed) -> list[str]:
         lines.append(
             (each.index, f"claim {each.index + 1} of {total}: dropped {what} -- {each.reason}")
         )
+    for each in proposed.rewritten:
+        lines.append(
+            (
+                each.index,
+                f"claim {each.index + 1} of {total}: statement replaced by its evidence, "
+                f"it {each.reason}; the model wrote {each.statement!r}",
+            )
+        )
     for each in proposed.rejected:
         lines.append((each.index, f"dropped claim {each.index + 1} of {total}: {each.reason}"))
     return [line for _, line in sorted(lines, key=lambda pair: pair[0])]
