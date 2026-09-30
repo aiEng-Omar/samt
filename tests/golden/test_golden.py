@@ -105,15 +105,18 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable"]
 EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
-RECORDING = {"moving": "planted"}
-"""A project replayed with another project's recording. `moving` is `planted`
+RECORDING = {"moving": "planted", "unreadable": "planted"}
+"""Projects replayed with another project's recording. `moving` is `planted`
 with the planted file present when the walk is taken: the same claims, and
-the same Done line naming the file."""
+the same Done line naming the file. `unreadable` is `planted` with the file
+present but saved in cp1252 -- bytes UTF-8 cannot decode -- and the symbol
+quoted in the goal so the `contains` survives the gate: the verifier could
+not look, so the Done line naming the file is never contradicted, exit 0."""
 DURING = {"moving": lambda root: (root / "src" / "app" / "report.py").unlink()}
 """What happens to the tree inside the model call -- after the walk the model
 sees, before the verifier reads. `moving` loses the file `planted` never had,

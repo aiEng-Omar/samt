@@ -143,7 +143,11 @@
   UNVERIFIED, never CONTRADICTED, whatever a Done line says -- a passing one stays VERIFIED,
   and a command check is untouched; the report names the moved files in one header line with
   no verdict word on it and in `--json`; `changed` touches no verdict, count, phase or exit
-  code; a re-check stamps the claims' files the same way; and the `moving` golden -- a Done
-  line naming a file the run saw at one moment and not the next -- exits 0.
+  code; a re-check stamps the claims' files the same way; the `moving` golden -- a Done
+  line naming a file the run saw at one moment and not the next -- exits 0; and a `contains`
+  on a file the verifier cannot read as text -- a directory, or bytes that are not UTF-8 --
+  is inconclusive with a detail saying which, never CONTRADICTED, while a missing file is
+  still a plain failure: the `unreadable` golden, a Done line naming a cp1252 source file,
+  exits 0.
 - `src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and
   `src/samt/verifier.py` contains `def settle`.

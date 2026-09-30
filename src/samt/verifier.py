@@ -221,16 +221,24 @@ def _check(evidence: Evidence, root: Path, runner: "CommandRunner | None") -> Ev
     if isinstance(evidence, ContainsEvidence):
         text = _read(resolved)
         if text is None:
-            # A symbol quoted from the criterion is checked on a file that
-            # may be gone: say that, not "could not be read", which is for a
-            # directory or bytes that are not text.
+            if not resolved.exists():
+                # A symbol quoted from the criterion is checked on a file
+                # that may be gone: a plain failure, and a Done line naming
+                # the file is contradicted by it.
+                return EvidenceCheck(
+                    evidence=evidence, ok=False, detail=f"{evidence.path} does not exist"
+                )
+            # Unreadable is "could not look", not "not there": a directory,
+            # or bytes that are not UTF-8, give the verifier nothing to
+            # search. Inconclusive -- UNVERIFIED, never CONTRADICTED -- and
+            # the detail says which.
             return EvidenceCheck(
                 evidence=evidence,
                 ok=False,
+                inconclusive=True,
                 detail=(
-                    f"{evidence.path} does not exist"
-                    if not resolved.exists()
-                    else f"{evidence.path} could not be read as text"
+                    f"{evidence.path} {_why_unreadable(resolved)}; "
+                    f"could not look for {evidence.text!r}"
                 ),
             )
         found = evidence.text in text
@@ -273,6 +281,17 @@ def _read(path: Path) -> str | None:
         return path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _why_unreadable(path: Path) -> str:
+    """Why a path that exists gave `_read` nothing, for the check's detail."""
+    if path.is_dir():
+        return "is a directory, not a text file"
+    try:
+        path.read_bytes()
+    except OSError:
+        return "could not be read"
+    return "is not UTF-8 text"
 
 
 # --- test_passes ---------------------------------------------------------------

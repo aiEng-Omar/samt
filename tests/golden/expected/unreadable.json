@@ -1,0 +1,197 @@
+{
+  "schema_version": 4,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2",
+  "verified": 2,
+  "unverified": 1,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Data model",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "src/app/models.py defines class Claim with a check method",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/app/models.py defines class Claim with a check method",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/models.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "src/app/models.py",
+                    "text": "class Claim"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "src/app/models.py",
+                    "text": "def check"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/models.py"
+                  },
+                  "ok": true,
+                  "detail": "src/app/models.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/models.py",
+                    "text": "class Claim"
+                  },
+                  "ok": true,
+                  "detail": "src/app/models.py contains 'class Claim'",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/models.py",
+                    "text": "def check"
+                  },
+                  "ok": true,
+                  "detail": "src/app/models.py contains 'def check'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Report",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/app/report.py` exists and defines `def render`",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/app/report.py exists and defines def render",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/report.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "src/app/report.py",
+                    "text": "def render"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/report.py"
+                  },
+                  "ok": true,
+                  "detail": "src/app/report.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/report.py",
+                    "text": "def render"
+                  },
+                  "ok": false,
+                  "detail": "src/app/report.py is not UTF-8 text; could not look for 'def render'",
+                  "inconclusive": true
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "src/app/cli.py defines def main",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/app/cli.py defines def main",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/cli.py"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "src/app/cli.py",
+                    "text": "def main"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/cli.py"
+                  },
+                  "ok": true,
+                  "detail": "src/app/cli.py exists",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/cli.py",
+                    "text": "def main"
+                  },
+                  "ok": true,
+                  "detail": "src/app/cli.py contains 'def main'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

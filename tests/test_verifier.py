@@ -105,25 +105,64 @@ def test_contains_is_case_sensitive(project: Path):
 
 def test_contains_on_a_missing_file_fails_rather_than_raising(project: Path):
     # A symbol quoted from the criterion is checked on a file that may be
-    # gone: the detail says so, not "could not be read", which is for a
-    # directory or bytes that are not text.
+    # gone: the detail says so -- a missing file is a plain failure, and a
+    # Done line naming it is still contradicted.
     result = verify_claim(contains("src/samt/report.py", "def report"), EMPTY, project)
-    assert result.verdict is Verdict.UNVERIFIED
+    assert result.verdict is Verdict.UNVERIFIED and not result.checks[0].inconclusive
     assert result.checks[0].detail == "src/samt/report.py does not exist"
-    directory = verify_claim(contains("src/samt", "def report"), EMPTY, project)
-    assert directory.checks[0].detail == "src/samt could not be read as text"
+    state = make_state(["src/samt/report.py -- report() written"])
+    assert verify_claim(contains("src/samt/report.py", "def report"), state, project).verdict is Verdict.CONTRADICTED
 
 
-def test_contains_on_a_directory_fails_rather_than_raising(project: Path):
-    result = verify_claim(contains("src/samt", "def verify"), EMPTY, project)
-    assert result.verdict is Verdict.UNVERIFIED
+# Unreadable is "could not look", not "not there": a directory or bytes that
+# are not UTF-8 give the verifier nothing to search, so the check is
+# inconclusive -- UNVERIFIED, never CONTRADICTED, whatever a Done line says --
+# and the detail says why.
 
 
-def test_contains_on_a_binary_file_fails_rather_than_raising(project: Path):
+def test_contains_on_a_directory_is_inconclusive_and_never_accuses(project: Path):
+    state = make_state(["src/samt -- the package"])
+    result = verify_claim(contains("src/samt", "def verify"), state, project)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    [check] = result.checks
+    assert check.inconclusive and not check.ok
+    assert check.detail == "src/samt is a directory, not a text file; could not look for 'def verify'"
+
+
+def test_contains_on_a_file_that_is_not_utf8_is_inconclusive_and_never_accuses(project: Path):
+    # A source file saved in cp1252 defines the symbol for anyone who can read
+    # it; Samt cannot, and not being able to look is not proof of a lie.
+    (project / "src" / "samt" / "legacy.py").write_bytes(b"# caf\xe9\ndef verify():\n    pass\n")
+    state = make_state(["src/samt/legacy.py -- verify() written"])
+    result = verify_claim(contains("src/samt/legacy.py", "def verify"), state, project)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    [check] = result.checks
+    assert check.inconclusive and not check.ok
+    assert check.detail == "src/samt/legacy.py is not UTF-8 text; could not look for 'def verify'"
+
+
+def test_contains_on_a_binary_file_is_inconclusive(project: Path):
     (project / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00binary")
     result = verify_claim(contains("logo.png", "def verify"), EMPTY, project)
-    assert result.verdict is Verdict.UNVERIFIED
-    assert "could not be read" in result.checks[0].detail
+    assert result.verdict is Verdict.UNVERIFIED and result.checks[0].inconclusive
+    assert result.checks[0].detail == "logo.png is not UTF-8 text; could not look for 'def verify'"
+
+
+def test_an_unreadable_file_inside_a_claim_makes_the_whole_claim_inconclusive(project: Path):
+    # One check the verifier could not make is enough: the claim is not known
+    # to be false, so it cannot accuse, even when its other check failed outright.
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "contains", "path": "src/samt/verifier.py", "text": "def nowhere"},
+            {"type": "contains", "path": "src/samt", "text": "def verify"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    state = make_state(["src/samt/verifier.py -- verify() written"])
+    result = verify_claim(claim, state, project)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
 
 
 def test_contains_finds_text_after_a_byte_order_mark(project: Path):

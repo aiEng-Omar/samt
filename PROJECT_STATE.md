@@ -1711,6 +1711,23 @@ cannot be contradicted by a failing command.
   under "Command execution", the "Done beyond Core" list. `README.md` -- the
   header line. the ideas list -- the command-check limit; the
   "could not be read as text" gap.
+- 2026-09-30: a file the verifier cannot read as text is "could not look",
+  not "not there". `src/samt/verifier.py` -- a `contains` on a directory or
+  on bytes that are not UTF-8 is an inconclusive check with a detail saying
+  which (`_why_unreadable`: `is a directory, not a text file`, `is not UTF-8
+  text`, `could not be read`; then `could not look for 'def render'`), so a
+  Done line naming the file is never contradicted by it; a missing file is
+  the plain `does not exist` failure it was. `tests/test_verifier.py` -- a
+  directory, a cp1252 file and a PNG, each beside a Done line that would
+  have accused; a missing file beside one still does; one unreadable check
+  makes the whole claim inconclusive. `tests/golden/unreadable/` -- the
+  thirteenth golden, planted's files with `report.py` saved in cp1252 and
+  the symbol quoted in the goal so the `contains` survives the gate
+  (replaying planted's recording through `RECORDING`), expected
+  `unreadable.txt`/`.json`: UNVERIFIED, exit 0. `tests/golden/test_golden.py`.
+  `FINAL_RESULT.md` -- the clause in 16.1. `CLAUDE.md` -- the sentence under
+  "Command execution" beside the inconclusive rule. `README.md` -- one
+  sentence in the moving-tree paragraph. the ideas list -- the entry closed.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1850,15 +1867,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 166 files in 44 directories; 1129 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 87 .py, 32 .md, 26 .json, 12 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 174 files in 47 directories; 1131 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 91 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (511 top-level symbols)
-- `src/samt/` — 25 files (511 top-level symbols)
-- `tests/` — 129 files, 1129 test functions; 2 subdirectories: fixtures, golden; 25 files here (1350 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (512 top-level symbols)
+- `src/samt/` — 25 files (512 top-level symbols)
+- `tests/` — 137 files, 1131 test functions; 2 subdirectories: fixtures, golden; 25 files here (1354 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 91 files, 30 test functions; 13 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (56 top-level symbols)
+- `tests/golden/` — 99 files, 30 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (58 top-level symbols)
+- 1 file listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

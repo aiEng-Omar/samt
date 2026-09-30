@@ -1,0 +1,14 @@
+Current phase: 2 of 2 -- Report   (PROJECT_STATE.md says: "Phase 2")
+Next: 2.1 `src/app/report.py` exists and defines `def render`
+Verified 2   Unverified 1
+
+Phase 1 -- Data model  [complete]
+  1.1 [met] src/app/models.py defines class Claim with a check method
+        VERIFIED      src/app/models.py defines class Claim with a check method
+
+Phase 2 -- Report  [current]
+  2.1 [NOT met] `src/app/report.py` exists and defines `def render`
+        UNVERIFIED    src/app/report.py exists and defines def render
+                      - src/app/report.py is not UTF-8 text; could not look for 'def render'
+  2.2 [met] src/app/cli.py defines def main
+        VERIFIED      src/app/cli.py defines def main
