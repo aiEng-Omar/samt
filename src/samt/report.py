@@ -90,11 +90,17 @@ def build(
     inputs: Inputs,
     run_enabled: bool = False,
     proposed: Sequence[tuple[int, int]] = (),
+    changed: Sequence[str] = (),
 ) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
 
     `run_enabled` says whether commands could have run this time; it decides
     only how a command-shaped criterion is labelled, never a verdict.
+
+    `changed` is the paths that moved during the run (`snapshot.changed`);
+    the verifier has already settled the results that read one, so here it
+    is copied onto the report for the header to name. Display, never a
+    verdict.
 
     `proposed` is one (phase, criterion) per claim the model sent, before the
     gate (`Proposed.proposed_for`). It is coverage: it fills each criterion's
@@ -185,6 +191,7 @@ def build(
             (p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed == 0
         ],
         dropped=[(p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed > 0],
+        changed=list(changed),
         phases=phases,
     )
 
@@ -312,6 +319,23 @@ def render_text(report: Report) -> str:
     return "\n".join(lines) + "\n"
 
 
+CHANGED_SHOWN = 3
+"""How many moved files the header names before folding to a count."""
+
+
+def changed_line(paths: Sequence[str]) -> str:
+    """One line naming the files that moved during the run."""
+    count = len(paths)
+    noun = "file" if count == 1 else "files"
+    names = ", ".join(paths[:CHANGED_SHOWN])
+    if count > CHANGED_SHOWN:
+        names += f" and {count - CHANGED_SHOWN} more"
+    return (
+        f"Changed during the run: {count} {noun} -- {names}; "
+        "a failing check on one is inconclusive -- run again"
+    )
+
+
 def header_lines(report: Report) -> list[str]:
     """Current phase, next step, the verdict counts, and what could not run."""
     total = len(report.phases)
@@ -344,6 +368,10 @@ def header_lines(report: Report) -> list[str]:
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
     lines.append(summary)
+    if report.changed:
+        # Right under the counts, so a reader learns before any verdict that
+        # some of them were read from a moving tree. Not a verdict word on it.
+        lines.append(changed_line(report.changed))
     hold, broken, unexamined = guard_counts(report)
     if hold or broken or unexamined:
         # Apart from the verdict counts and apart from the phases: a guard

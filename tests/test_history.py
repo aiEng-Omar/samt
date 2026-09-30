@@ -396,6 +396,14 @@ def test_an_entry_written_before_coverage_still_reads():
     assert loaded.report.not_proposed == [] and history._looked(loaded) == "1/1"
 
 
+def test_an_entry_written_before_the_moving_tree_still_reads():
+    # A schema_version 3 document has no `changed` key; the default fills it.
+    raw = entry(make_report([(True, Verdict.VERIFIED)]), 0).model_dump(mode="json")
+    raw["report"]["schema_version"] = 3
+    del raw["report"]["changed"]
+    assert Entry.model_validate(raw).report.changed == []
+
+
 def test_the_trend_names_the_run_a_contradiction_started_in_and_whether_it_still_holds():
     entries = [
         entry(make_report([(True, Verdict.VERIFIED)]), 0),

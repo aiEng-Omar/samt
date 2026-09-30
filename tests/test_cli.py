@@ -31,7 +31,7 @@ import re
 import subprocess
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
 from samt.loader import load
-from samt.models import Report
+from samt.models import Report, Verdict
 from samt.proposer import GUESSED, KEY_ENV, propose
 from samt.report import build, render_text
 from samt.snapshot import render, take
@@ -257,7 +257,7 @@ def test_json_output_is_the_report_document(replayed, planted: Path):
     result = runner.invoke(app, [str(planted), "--json"])
     assert result.exit_code == 1
     data = json.loads(result.stdout)
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["contradicted"] == 1
     assert data["contradictions"][0]["contradicted_item"] == load(planted).state.done[1]
     Report.model_validate(data)
@@ -591,6 +591,99 @@ def test_recheck_judges_the_same_claims_again_without_the_proposer(replayed, pla
     assert again.proposed is run.proposed and again.warnings == run.warnings
     assert again.report.contradicted == 0
     assert again.report.verified == run.report.verified + 1
+
+
+# --- the moving tree: a run that read a file at two moments never accuses -------------
+#
+# The model sees the walk; the verifier reads the files minutes later, after
+# the call and after any commands. A file that changed in between was read
+# from a moving tree, so a failing check on it is inconclusive (UNVERIFIED,
+# never CONTRADICTED), the header names the file, and the exit code follows.
+# Simulated offline by changing the tree inside the (replayed) model call.
+
+
+def _during_the_model_call(monkeypatch, change) -> None:
+    real = samt.cli.propose
+
+    def moving(*args, **kwargs):
+        change()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(samt.cli, "propose", moving)
+
+
+def _planted_result(report: Report):
+    [result] = [
+        r
+        for phase in report.phases
+        for criterion in phase.criteria
+        for r in criterion.results
+        if r.claim.evidence[0].path == PLANTED
+    ]
+    return result
+
+
+def test_a_file_that_vanished_between_the_snapshot_and_the_verifier_is_inconclusive(
+    replayed, honest: Path, monkeypatch
+):
+    from samt.cli import full_run
+
+    _during_the_model_call(monkeypatch, lambda: (honest / PLANTED).unlink())
+    run = full_run(honest, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.report.changed == [PLANTED]
+    assert run.report.contradicted == 0  # the Done line names it; still no accusation
+    result = _planted_result(run.report)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    assert [check.inconclusive for check in result.checks] == [True, True]
+    assert result.checks[0].detail == f"{PLANTED} changed during the run; run again"
+    assert f"Changed during the run: 1 file -- {PLANTED};" in render_text(run.report)
+
+
+def test_a_symbol_removed_between_the_snapshot_and_the_verifier_is_inconclusive(
+    replayed, honest: Path, monkeypatch
+):
+    from samt.cli import full_run
+
+    _during_the_model_call(monkeypatch, lambda: write(honest, PLANTED, "def draw(report):\n    return ''\n"))
+    run = full_run(honest, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.report.changed == [PLANTED] and run.report.contradicted == 0
+    result = _planted_result(run.report)
+    assert result.verdict is Verdict.UNVERIFIED
+    assert [(check.ok, check.inconclusive) for check in result.checks] == [(True, False), (False, True)]
+
+
+def test_a_run_over_a_moving_tree_exits_0_and_says_so_in_the_header(replayed, honest: Path, monkeypatch):
+    _during_the_model_call(monkeypatch, lambda: (honest / PLANTED).unlink())
+    result = runner.invoke(app, [str(honest)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "CONTRADICTED" not in result.stdout
+    assert f"Changed during the run: 1 file -- {PLANTED};" in result.stdout
+    assert f"- {PLANTED} changed during the run; run again" in result.stdout
+
+
+def test_a_tree_that_held_still_reports_no_change(replayed, honest: Path):
+    from samt.cli import full_run
+
+    run = full_run(honest, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.report.changed == [] and run.report.contradicted == 0
+    assert "Changed during the run" not in render_text(run.report)
+
+
+def test_a_recheck_reads_over_time_too_and_settles_the_same_way(replayed, honest: Path, monkeypatch):
+    from samt.cli import full_run, recheck
+
+    run = full_run(honest, run_tests=False, timeout=5, warn=lambda line: None)
+    assert run.report.contradicted == 0 and _planted_result(run.report).verdict is Verdict.VERIFIED
+    real = samt.cli.verify
+
+    def moving(*args, **kwargs):
+        (honest / PLANTED).unlink()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(samt.cli, "verify", moving)
+    again = recheck(run, honest, run_tests=False, timeout=5)
+    assert again.report.changed == [PLANTED] and again.report.contradicted == 0
+    assert _planted_result(again.report).verdict is Verdict.UNVERIFIED
 
 
 def test_recheck_refuses_a_goal_that_changed_even_with_the_same_numbering(replayed, planted: Path):

@@ -75,6 +75,7 @@ from test_proposer import FakeClient, contains, describe, exists, proposal, tool
 from typer.testing import CliRunner
 
 from samt import history, ledger
+import samt.cli
 from samt.cli import app, sync_app
 from samt.loader import DERIVED_BEGIN, load
 from samt.models import Report, Verdict
@@ -104,11 +105,20 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving"]
 EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
+RECORDING = {"moving": "planted"}
+"""A project replayed with another project's recording. `moving` is `planted`
+with the planted file present when the walk is taken: the same claims, and
+the same Done line naming the file."""
+DURING = {"moving": lambda root: (root / "src" / "app" / "report.py").unlink()}
+"""What happens to the tree inside the model call -- after the walk the model
+sees, before the verifier reads. `moving` loses the file `planted` never had,
+so a Done line names a file the run saw at one moment and not the next: the
+run must say the tree moved and never CONTRADICTED, exit 0."""
 RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/golden -k record -s"
 UPDATE_COMMAND = "SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden"
 
@@ -150,16 +160,25 @@ def run(monkeypatch, name: str, *args: str, prepare=None):
     `prepare` is handed the copy before the run, for a test that needs the
     project to have a past.
     """
-    if not fixture(name).exists():
-        pytest.skip(f"no recorded response for {name}; run: {RECORD_COMMAND}")
+    recording = RECORDING.get(name, name)
+    if not fixture(recording).exists():
+        pytest.skip(f"no recorded response for {recording}; run: {RECORD_COMMAND}")
     monkeypatch.delenv(KEY_ENV, raising=False)  # a missed seam fails, it does not dial out
     completion = ChatCompletion.model_validate(
-        json.loads(fixture(name).read_text(encoding="utf-8"))
+        json.loads(fixture(recording).read_text(encoding="utf-8"))
     )
     use_client(monkeypatch, FakeClient(completion))
     root = copy(name)
     if prepare is not None:
         prepare(root)
+    if name in DURING:
+        real = samt.cli.propose
+
+        def moving(*call_args, **call_kwargs):
+            DURING[name](root)
+            return real(*call_args, **call_kwargs)
+
+        monkeypatch.setattr(samt.cli, "propose", moving)
     return runner.invoke(app, [str(root), *RUN.get(name, []), *args])
 
 

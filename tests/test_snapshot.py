@@ -14,13 +14,14 @@ the verifier: an outline the proposer cannot quote verbatim is an outline that
 produces evidence which fails against a file that is perfectly fine.
 """
 
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
 from samt.models import FileEntry, Limits, Snapshot
-from samt.snapshot import SKIP_DIRS, SnapshotError, render, symbols_by_path, take
+from samt.snapshot import SKIP_DIRS, SnapshotError, changed, fingerprint, render, symbols_by_path, take
 
 # A module with one of everything the outline has an opinion about: a plain
 # function, an async one, a class with a method, a function nested inside that
@@ -432,6 +433,68 @@ def test_a_directory_symlink_is_listed_but_not_followed(tmp_path: Path):
 
 
 # --- the boundary -------------------------------------------------------------
+
+
+# --- the moving tree: a stamp before the model call, a stamp after the verifier ---
+#
+# A run reads the disk at two moments -- the walk the model is shown, and the
+# verifier's reads minutes later, after the call and after any commands. A
+# file that differs between them was read from a moving tree, and the report
+# has to be able to say so. Stamps are (size, mtime_ns): stat is cheap twice
+# over; the outline's read is the expensive part and stays single.
+
+
+def test_fingerprint_stamps_present_files_and_marks_missing_ones_none(tmp_path: Path):
+    location = write(tmp_path, "src/a.py", "x = 1\n")
+    stamps = fingerprint(tmp_path, ["src/a.py", "src/gone.py", "./src/a.py"])
+    assert stamps["src/gone.py"] is None
+    assert stamps["src/a.py"] == (location.stat().st_size, location.stat().st_mtime_ns)
+    assert list(stamps) == ["src/a.py", "src/gone.py"]  # `./src/a.py` is the same path
+
+
+def test_fingerprint_stamps_a_directory_too(tmp_path: Path):
+    # `file_exists` accepts a directory, so a directory that vanished mid-run
+    # has to be a change as well.
+    (tmp_path / "docs").mkdir()
+    assert fingerprint(tmp_path, ["docs"])["docs"] is not None
+
+
+def test_changed_names_the_modified_the_vanished_and_the_appeared_sorted(tmp_path: Path):
+    for name in ("b.py", "a.py", "same.py"):
+        write(tmp_path, name, "1\n")
+    before = fingerprint(tmp_path, ["b.py", "a.py", "same.py"])
+    write(tmp_path, "a.py", "22\n")  # a different size
+    (tmp_path / "b.py").unlink()
+    write(tmp_path, "new.py", "1\n")
+    after = fingerprint(tmp_path, ["b.py", "a.py", "same.py", "new.py"])
+    assert changed(before, after, truncated=False) == ["a.py", "b.py", "new.py"]
+
+
+def test_changed_sees_a_rewrite_of_the_same_size_by_its_mtime(tmp_path: Path):
+    location = write(tmp_path, "a.py", "x = 1\n")
+    before = fingerprint(tmp_path, ["a.py"])
+    later = before["a.py"][1] + 1_000_000_000
+    os.utime(location, ns=(later, later))
+    assert changed(before, fingerprint(tmp_path, ["a.py"]), truncated=False) == ["a.py"]
+
+
+def test_a_truncated_walk_cannot_say_a_file_it_never_listed_appeared(tmp_path: Path):
+    # Beyond a cap the walk did not look, so a file it never listed is
+    # unknown, not new. A file it did list is still compared.
+    write(tmp_path, "listed.py", "1\n")
+    write(tmp_path, "beyond.py", "1\n")
+    before = fingerprint(tmp_path, ["listed.py"])
+    after = fingerprint(tmp_path, ["listed.py", "beyond.py"])
+    assert changed(before, after, truncated=False) == ["beyond.py"]
+    assert changed(before, after, truncated=True) == []
+    (tmp_path / "listed.py").unlink()
+    assert changed(before, fingerprint(tmp_path, ["listed.py", "beyond.py"]), truncated=True) == ["listed.py"]
+
+
+def test_nothing_changed_is_an_empty_list(tmp_path: Path):
+    write(tmp_path, "a.py", "1\n")
+    before = fingerprint(tmp_path, ["a.py", "missing.py"])
+    assert changed(before, fingerprint(tmp_path, ["a.py", "missing.py"]), truncated=False) == []
 
 
 def test_importing_the_snapshot_pulls_in_no_llm_sdk():

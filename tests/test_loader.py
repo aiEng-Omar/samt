@@ -32,8 +32,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # --- this repo's FINAL_RESULT.md ---------------------------------------------
 
 
-def test_load_returns_this_repo_fifteen_phases():
-    assert len(load(REPO_ROOT).phases) == 15
+def test_load_returns_this_repo_sixteen_phases():
+    assert len(load(REPO_ROOT).phases) == 16
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -54,6 +54,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 13 — A single failed run is never an accusation: a failed command runs once more",
         "Phase 14 — The goal assistant: samt init drafts FINAL_RESULT.md from the user's words, never from the disk",
         "Phase 15 — Guards, the terminal rule, and consent that only lowers off a terminal",
+        "Phase 16 — A run over a moving tree never accuses",
     ]
 
 
@@ -241,7 +242,7 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 15
+    assert len(load(str(REPO_ROOT)).phases) == 16
 
 
 # --- the derived block --------------------------------------------------------

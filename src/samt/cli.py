@@ -111,7 +111,7 @@ two names in `env.ALLOWED` and nothing else, so it can spare the user an
 import json
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -141,7 +141,7 @@ from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
-from samt.models import Inputs, Report
+from samt.models import Claim, Inputs, Report
 from samt.proposer import (
     KEY_ENV,
     RUN_OFF,
@@ -153,11 +153,11 @@ from samt.proposer import (
     resolve_model,
 )
 from samt.report import build, render_json, render_text
-from samt.snapshot import SnapshotError, render, take
+from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
 from samt.sync import RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
-from samt.verifier import COMMAND_TIMEOUT, STARTED_AT, CommandRunner, verify
+from samt.verifier import COMMAND_TIMEOUT, STARTED_AT, CommandRunner, evidence_paths, settle, verify
 from samt.verifier import Run as CommandRun
 
 EXIT_OK = 0
@@ -401,7 +401,12 @@ def full_run(
     # about the file, said once here. Not a verdict: the block holds no claim.
     if stale(root):
         note(STALE)
-    snapshot_text = render(take(root))
+    snapshot = take(root)
+    snapshot_text = render(snapshot)
+    # The moment the model's picture of the tree is taken. The verifier reads
+    # the files minutes later -- after the call and after any commands -- and
+    # `moved` says which of them changed in between (see `settle`).
+    before = fingerprint(root, (entry.path for entry in snapshot.files))
     # The goal `samt init` leaves behind, or a goal written as test commands
     # without `--run-tests`: `propose` answers either with no model call, and
     # the report says so rather than looking like a run that found nothing.
@@ -415,7 +420,11 @@ def full_run(
         note(line)
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(proposed.claims, inputs.state, root, runner)
-    report = build(results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for)
+    moved = _moved(root, before, proposed.claims, truncated=snapshot.truncated)
+    results = settle(results, moved)
+    report = build(
+        results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for, changed=moved
+    )
     return Run(
         inputs=inputs,
         proposed=proposed,
@@ -454,9 +463,14 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     runner: CommandRunner | ReplayRunner | None = None
     if run_tests:
         runner = CommandRunner(root, timeout) if rerun_commands else ReplayRunner(run.commands)
+    # No walk this time, so the files the claims name are the tree that
+    # matters: stamped before the verifier reads and again after.
+    before = fingerprint(root, _named(run.proposed.claims))
     results = verify(run.proposed.claims, inputs.state, root, runner)  # type: ignore[arg-type]
+    moved = _moved(root, before, run.proposed.claims, truncated=False)
+    results = settle(results, moved)
     report = build(
-        results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for
+        results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for, changed=moved
     )
     return Run(
         inputs=inputs,
@@ -465,6 +479,22 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         warnings=run.warnings,
         commands=runner.ran if runner is not None else (),
     )
+
+
+def _named(claims: Sequence[Claim]) -> list[str]:
+    """Every path the claims' evidence names, one spelling each."""
+    return [path.as_posix() for claim in claims for path in evidence_paths(claim)]
+
+
+def _moved(
+    root: Path, before: dict[str, Stamp], claims: Sequence[Claim], *, truncated: bool
+) -> list[str]:
+    """The paths that changed between `before` and now: everything stamped
+    then, plus every file the claims name -- a path the walk did not list may
+    have appeared since (unless the walk was `truncated`: then it is unknown,
+    not new)."""
+    after = fingerprint(root, [*before, *_named(claims)])
+    return changed(before, after, truncated=truncated)
 
 
 def pipeline(

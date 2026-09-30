@@ -140,6 +140,22 @@ required entry per criterion, so under strict function calling a proposal that
 skips one cannot be constructed; coverage is enforced by the schema, not asked
 for in prose. `[not proposed]` is what you see when a provider ignores that.
 
+One more header line exists for a run that read a moving tree. The model sees
+the files as they were at the start; the verifier reads them minutes later,
+after the call and after any commands, and an agent editing beside the run is
+the normal case. Samt stamps the files at both moments, and a file that changed
+in between is named:
+
+```
+Verified 3   Unverified 1
+Changed during the run: 1 file -- src/app/report.py; a failing check on one is inconclusive -- run again
+```
+
+A failing check on such a file is *inconclusive* — UNVERIFIED, never
+CONTRADICTED, whatever `Done` says — because a read from a moving tree is not
+knowledge, and not knowing is not proof of a lie. A passing check stays
+VERIFIED. Run again once the tree holds still.
+
 ## Cost
 
 One model call per run, whatever the size of the goal. What it costs is mostly

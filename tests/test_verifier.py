@@ -19,8 +19,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from samt.models import Claim, ClaimResult, ProjectState, TestPassesEvidence, Verdict
-from samt.verifier import FAILED_NAMED, CommandRunner, failed_tests, verify, verify_claim
+from samt.models import Claim, ClaimResult, EvidenceCheck, ProjectState, TestPassesEvidence, Verdict
+from samt.verifier import FAILED_NAMED, CommandRunner, failed_tests, settle, verify, verify_claim
 
 
 def make_state(done: list[str]) -> ProjectState:
@@ -734,6 +734,108 @@ def test_the_scrubbed_key_is_the_proposers_key_env():
     from samt import proposer, verifier
 
     assert verifier._SCRUBBED_KEY == proposer.KEY_ENV
+
+
+# --- the moving tree: a file that changed during the run cannot convict ----------
+#
+# The verifier reads a file minutes after the model saw it listed. When the
+# file differs between those two moments, a failing check on it is not
+# knowledge -- it is a read from a moving tree -- and not knowing is not proof
+# of a lie: the check becomes inconclusive and the claim UNVERIFIED, whatever a
+# Done line says. `settle` is the verifier's own step, so the verdict still
+# comes from here and nowhere else.
+
+
+def _settled(claim: Claim, state: ProjectState, root: Path, moved: list[str]) -> ClaimResult:
+    [result] = settle([verify_claim(claim, state, root)], moved)
+    return result
+
+
+def test_a_failing_check_on_a_file_that_moved_is_inconclusive_never_contradicted(project: Path):
+    state = make_state(["src/samt/verifier.py -- verify() written"])
+    claim = contains("src/samt/verifier.py", "def nowhere")
+    assert verify_claim(claim, state, project).verdict is Verdict.CONTRADICTED
+    result = _settled(claim, state, project, ["src/samt/verifier.py"])
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    [check] = result.checks
+    assert check.inconclusive and not check.ok
+    assert check.detail == "src/samt/verifier.py changed during the run; run again"
+
+
+def test_a_file_that_vanished_during_the_run_is_inconclusive_too(project: Path):
+    state = make_state(["src/samt/gone.py -- written"])
+    claim = file_exists("src/samt/gone.py")
+    assert verify_claim(claim, state, project).verdict is Verdict.CONTRADICTED
+    result = _settled(claim, state, project, ["src/samt/gone.py"])
+    assert result.verdict is Verdict.UNVERIFIED and result.checks[0].inconclusive
+
+
+def test_a_failing_check_on_a_file_that_did_not_move_still_accuses(project: Path):
+    state = make_state(["src/samt/verifier.py -- verify() written"])
+    claim = contains("src/samt/verifier.py", "def nowhere")
+    result = _settled(claim, state, project, ["src/samt/other.py"])
+    assert result.verdict is Verdict.CONTRADICTED and not result.checks[0].inconclusive
+
+
+def test_a_passing_check_on_a_file_that_moved_stays_verified(project: Path):
+    # Evidence that was there when read was there: only a failure is a read
+    # that may have landed between two states of the file.
+    claim = contains("src/samt/verifier.py", "def verify")
+    result = _settled(claim, EMPTY, project, ["src/samt/verifier.py"])
+    assert result.verdict is Verdict.VERIFIED and all(check.ok for check in result.checks)
+
+
+def test_only_the_check_on_the_moved_file_changes_inside_a_claim(project: Path):
+    claim = Claim(
+        statement="both files",
+        evidence=[
+            {"type": "contains", "path": "src/samt/verifier.py", "text": "def nowhere"},
+            {"type": "file_exists", "path": "src/samt/gone.py"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = _settled(claim, EMPTY, project, ["src/samt/gone.py"])
+    assert result.verdict is Verdict.UNVERIFIED
+    assert [check.inconclusive for check in result.checks] == [False, True]
+    assert result.checks[0].detail == "src/samt/verifier.py does not contain 'def nowhere'"
+
+
+def test_a_command_check_is_never_demoted_by_a_moving_tree():
+    # A command's subject is the whole tree, and a test that writes an artifact
+    # must not erase a real failure (the limit is written in the ideas list).
+    claim = command("pytest", "tests/test_core.py")
+    failed = ClaimResult(
+        claim=claim,
+        verdict=Verdict.CONTRADICTED,
+        checks=[EvidenceCheck(evidence=claim.evidence[0], ok=False, detail="exited 1 twice")],
+        contradicted_item="tests/test_core.py -- passes",
+    )
+    assert settle([failed], ["tests/test_core.py", "src/core.py"]) == [failed]
+
+
+def test_nothing_moved_leaves_every_result_as_it_was(project: Path):
+    state = make_state(["src/samt/verifier.py -- verify() written"])
+    results = verify(
+        [contains("src/samt/verifier.py", "def nowhere"), contains("src/samt/verifier.py", "def verify")],
+        state,
+        project,
+    )
+    assert settle(results, []) == results
+    assert [r.verdict for r in results] == [Verdict.CONTRADICTED, Verdict.VERIFIED]
+
+
+def test_a_moved_path_is_matched_as_the_file_the_evidence_names(project: Path):
+    # Evidence written with a backslash or a leading `./` still names the file
+    # the stamp names.
+    claim = Claim(
+        statement="x",
+        evidence=[{"type": "contains", "path": "src\\samt\\verifier.py", "text": "def nowhere"}],
+        phase=1,
+        criterion=1,
+    )
+    result = _settled(claim, EMPTY, project, ["src/samt/verifier.py"])
+    assert result.checks[0].inconclusive
 
 
 # --- the boundary -------------------------------------------------------------

@@ -36,7 +36,8 @@ No LLM anywhere in this module: it reads disk and returns data.
 """
 
 from collections import deque
-from pathlib import Path
+from collections.abc import Iterable, Mapping
+from pathlib import Path, PurePosixPath
 
 from samt import languages
 from samt.models import FileEntry, Limits, Snapshot, Symbol
@@ -126,6 +127,55 @@ def take(root: Path = Path("."), limits: Limits = DEFAULT_LIMITS) -> Snapshot:
         truncated=bool(notes) or any(entry.note for entry in files),
         notes=notes,
     )
+
+
+Stamp = tuple[int, int] | None
+"""(size, mtime_ns) of a path, or None where nothing is at it."""
+
+
+def fingerprint(root: Path, paths: Iterable[str]) -> dict[str, Stamp]:
+    """Stamp each relative path under `root`: its size and mtime, or None.
+
+    The moving-tree check compares two of these: one taken right after the
+    walk the model is shown, one after the verifier's last read (`changed`).
+    Stat only, never a read: two stamps of two thousand files cost
+    milliseconds, and the walk's outline is the one read a run pays for. A
+    directory is stamped too, since `file_exists` accepts one.
+    """
+    stamps: dict[str, Stamp] = {}
+    for path in paths:
+        key = _posix(path)
+        if key in stamps:
+            continue
+        try:
+            info = (Path(root) / key).stat()
+        except (OSError, ValueError):
+            stamps[key] = None
+        else:
+            stamps[key] = (info.st_size, info.st_mtime_ns)
+    return stamps
+
+
+def changed(before: Mapping[str, Stamp], after: Mapping[str, Stamp], *, truncated: bool) -> list[str]:
+    """The paths whose stamp differs between two fingerprints, sorted.
+
+    A path only `after` knows appeared during the run -- unless the walk was
+    `truncated`: then a file it never listed is unknown, not new, and only the
+    paths it did list are compared.
+    """
+    moved: list[str] = []
+    for key, stamp in after.items():
+        if key not in before:
+            if not truncated and stamp is not None:
+                moved.append(key)
+        elif before[key] != stamp:
+            moved.append(key)
+    return sorted(moved)
+
+
+def _posix(path: str) -> str:
+    """One spelling per path: forward slashes, no leading `./`."""
+    return PurePosixPath(path.replace("\\", "/")).as_posix()
 
 
 def render(snapshot: Snapshot) -> str:

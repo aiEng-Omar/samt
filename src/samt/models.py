@@ -687,10 +687,11 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 3
+    schema_version: int = 4
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
-    report can say which criteria the model never looked at."""
+    report can say which criteria the model never looked at.
+    4: `changed` — the files that moved during the run."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -717,5 +718,12 @@ class Report(BaseModel):
     """(phase, criterion) of every criterion the model did send claims for,
     all of which the gate dropped — guesses, leaks, ungrounded commands. The
     stderr warnings name each one."""
+
+    changed: list[str] = []
+    """Paths whose stamp (size, mtime) differed between the walk the model was
+    shown and the verifier's last read: the tree moved during the run. A
+    failing file check on one of them was settled inconclusive by the verifier
+    (`verifier.settle`) before this report was built. Display, never a
+    verdict: the header names the files and says to run again."""
 
     phases: list[PhaseReport] = Field(min_length=1)

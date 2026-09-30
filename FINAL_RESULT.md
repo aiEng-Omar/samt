@@ -135,3 +135,15 @@
   from anywhere.
 - `src/samt/models.py` exists and contains `def guard`, `src/samt/ledger.py` contains
   `def permit`, and `src/samt/setup.py` contains `def raises`.
+
+## Phase 16 — A run over a moving tree never accuses
+- `uv run pytest tests/test_snapshot.py tests/test_verifier.py tests/test_report.py tests/test_cli.py tests/golden`
+  passes: the walked files are stamped after the walk and again after the verifier's last
+  read; a failing file check on a file whose stamp changed in between is inconclusive --
+  UNVERIFIED, never CONTRADICTED, whatever a Done line says -- a passing one stays VERIFIED,
+  and a command check is untouched; the report names the moved files in one header line with
+  no verdict word on it and in `--json`; `changed` touches no verdict, count, phase or exit
+  code; a re-check stamps the claims' files the same way; and the `moving` golden -- a Done
+  line naming a file the run saw at one moment and not the next -- exits 0.
+- `src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and
+  `src/samt/verifier.py` contains `def settle`.

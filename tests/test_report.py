@@ -11,6 +11,7 @@ anything else in the text, and the word is absent entirely when there was none.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from samt.report import (
     NOT_RUN,
     build,
     command_shaped,
+    header_lines,
     render_json,
     render_text,
     tag,
@@ -401,7 +403,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -614,9 +616,9 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
     )
 
 
-def test_json_carries_verifiable_and_schema_version_3():
+def test_json_carries_verifiable_and_schema_version_4():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -708,16 +710,49 @@ def test_coverage_changes_no_verdict_no_count_and_no_phase():
     # line, and nothing a hook or a verdict reads. Every combination of
     # results and proposals must fold to the same answer with it and without.
     proposals = [(), [(1, 1)], [(3, 1), (3, 1), (2, 2)], [(1, 1), (2, 1), (2, 2), (3, 1)]]
+    # `changed` -- the files that moved during the run -- is display too: the
+    # verifier settled its verdicts before `build` ever saw the list.
+    moved = [(), ["src/app/report.py"], ["a.py", "b.py", "c.py", "d.py"]]
     for results in ([], STORY, EVERYTHING, [verified(1, 1), verified(1, 1)]):
         plain = build(results, INPUTS)
-        for proposed in proposals:
-            covered = build(results, INPUTS, proposed=proposed)
+        for proposed, changed in [(p, c) for p in proposals for c in moved]:
+            covered = build(results, INPUTS, proposed=proposed, changed=changed)
             for name in ("current_phase", "next_criterion", "verified", "unverified", "contradicted", "contradictions"):
                 assert getattr(plain, name) == getattr(covered, name), name
             for before, after in zip(plain.phases, covered.phases):
                 assert before.complete == after.complete
                 assert [c.met for c in before.criteria] == [c.met for c in after.criteria]
                 assert [c.results for c in before.criteria] == [c.results for c in after.criteria]
+
+
+# --- the moving tree: said in the header, never a verdict ----------------------------
+
+
+def test_changed_files_land_on_the_report_and_in_one_header_line():
+    report = build(STORY, INPUTS, changed=["src/app/report.py"])
+    assert report.changed == ["src/app/report.py"]
+    assert header_lines(report)[3] == (
+        "Changed during the run: 1 file -- src/app/report.py; "
+        "a failing check on one is inconclusive -- run again"
+    )
+    assert "Changed during the run" not in render_text(build(STORY, INPUTS))
+
+
+def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
+    files = [f"src/{i}.py" for i in range(5)]
+    [line] = [line for line in header_lines(build(STORY, INPUTS, changed=files)) if line.startswith("Changed")]
+    assert line.startswith("Changed during the run: 5 files -- src/0.py, src/1.py, src/2.py and 2 more;")
+    assert not re.search(r"\b(VERIFIED|UNVERIFIED|CONTRADICTED)\b", line, re.IGNORECASE)
+    [line] = [line for line in header_lines(build(STORY, INPUTS, changed=files[:4])) if line.startswith("Changed")]
+    assert "src/2.py and 1 more;" in line
+
+
+def test_json_carries_changed_and_an_older_document_without_it_still_loads():
+    data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
+    assert data["schema_version"] == 4 and data["changed"] == ["a.py"]
+    data["schema_version"] = 3
+    del data["changed"]
+    assert Report.model_validate(data).changed == []
 
 
 def test_a_criterion_nobody_looked_at_says_so_and_the_header_counts_it():

@@ -62,6 +62,7 @@ import shutil
 import signal
 import subprocess
 import time
+from collections.abc import Collection
 from datetime import datetime, timezone
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -128,6 +129,59 @@ def verify_claim(
             contradicted_item=contradicted,
         )
     return ClaimResult(claim=claim, verdict=Verdict.UNVERIFIED, checks=checks)
+
+
+# --- the moving tree ----------------------------------------------------------
+
+MOVED = "changed during the run; run again"
+"""The detail of a check settled inconclusive because its file moved."""
+
+
+def settle(results: list[ClaimResult], moved: Collection[str]) -> list[ClaimResult]:
+    """Re-issue the verdict of every claim whose failing file check read a file
+    that changed during the run.
+
+    The model saw the walk; the verifier read the file minutes later, after
+    the call and after any commands. `moved` names the paths whose stamp
+    differed between those two moments (`snapshot.changed`). A failing
+    `file_exists` or `contains` check on one of them is a read from a moving
+    tree, not knowledge -- so it becomes *inconclusive*, and the claim is
+    UNVERIFIED by the rule `verify_claim` applies to any inconclusive check:
+    not knowing is not proof of a lie, whatever a Done line says. A passing
+    check stays: the evidence was there when read. A command check is never
+    settled here -- its subject is the whole tree, and a test that writes an
+    artifact must not erase a real failure. Nothing moved: every result is
+    returned as it was.
+    """
+    if not moved:
+        return list(results)
+    paths = {_posix(path) for path in moved}
+    settled: list[ClaimResult] = []
+    for result in results:
+        checks = [_settle_check(check, paths) for check in result.checks]
+        if checks == list(result.checks):
+            settled.append(result)
+        else:
+            settled.append(ClaimResult(claim=result.claim, verdict=Verdict.UNVERIFIED, checks=checks))
+    return settled
+
+
+def _settle_check(check: EvidenceCheck, moved: set[str]) -> EvidenceCheck:
+    if check.ok or check.inconclusive or isinstance(check.evidence, TestPassesEvidence):
+        return check
+    [path] = paths_of(check.evidence)
+    if path.as_posix() not in moved:
+        return check
+    return EvidenceCheck(
+        evidence=check.evidence,
+        ok=False,
+        inconclusive=True,
+        detail=f"{check.evidence.path} {MOVED}",
+    )
+
+
+def _posix(path: str) -> str:
+    return PurePosixPath(path.replace("\\", "/")).as_posix()
 
 
 # --- checking one piece of evidence -------------------------------------------
