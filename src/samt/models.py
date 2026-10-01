@@ -160,14 +160,65 @@ class TestPassesEvidence(BaseModel):
         return argv
 
 
-# Closed list — one member per row of the evidence types table in CLAUDE.md.
+SEALED_ID = r"^[0-9a-f]{16}$"
+"""A sealed test's id: sixteen hex digits of its criterion's digest
+(`vault.sealed_id`). It says nothing about the test."""
+
+
+class SealedTestEvidence(BaseModel):
+    """Verifier checks: the sealed test the user approved for this criterion
+    runs, on a copy of the project, to exit code 0.
+
+    The one evidence type **built by code and never proposed by a model**.
+    `cli.py` builds one from the vault for every sealed criterion; no schema
+    handed to any model admits it (`Evidence` below is what a model may
+    write), and it carries nothing of the test: an id, and the *subject
+    paths* -- the files the criterion itself names, fixed when the test was
+    sealed. The sealed file lives outside the repo, so those are the paths a
+    failure stands on: the CONTRADICTED join accuses a Done line naming one of
+    them and no other.
+    """
+
+    model_config = _STRICT
+
+    type: Literal["sealed_test"]
+    id: str = Field(pattern=SEALED_ID)
+    subjects: tuple[str, ...] = ()
+
+
+# Closed lists — one member per row of the evidence types table in CLAUDE.md.
 # Discriminating on `type` means an unknown tag fails with one precise
 # `union_tag_invalid` error rather than a pile of per-branch errors. Adding a
 # type here without updating that table first is a bug.
+#
+# Two unions, on purpose. `Evidence` is what a model may write: it is the
+# union every wire schema is built from (the proposer's, `check_claim`'s), so
+# keeping the fourth type out of it is what keeps a sealed test off every
+# model's wire. `AnyEvidence` is what a claim may carry once code has had its
+# say: the three, and the sealed test code builds.
 Evidence = Annotated[
     Union[FileExistsEvidence, ContainsEvidence, TestPassesEvidence],
     Field(discriminator="type"),
 ]
+
+AnyEvidence = Annotated[
+    Union[FileExistsEvidence, ContainsEvidence, TestPassesEvidence, SealedTestEvidence],
+    Field(discriminator="type"),
+]
+
+
+class WireClaim(BaseModel):
+    """A claim as a model may send it whole, numbers included: the schema of
+    `check_claim`. `Claim`'s fields with `Evidence` -- the three types a model
+    may write -- so a sealed test cannot be asked about, by id or at all. The
+    title is `Claim`'s: to the model this *is* a claim."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, title="Claim")
+
+    statement: str = Field(min_length=1)
+    evidence: list[Evidence] = Field(min_length=1)
+    phase: int = Field(ge=1)
+    criterion: int = Field(ge=1)
 
 
 class Claim(BaseModel):
@@ -186,7 +237,7 @@ class Claim(BaseModel):
     model_config = _STRICT
 
     statement: str = Field(min_length=1)
-    evidence: list[Evidence] = Field(min_length=1)
+    evidence: list[AnyEvidence] = Field(min_length=1)
     phase: int = Field(ge=1)
     criterion: int = Field(ge=1)
 
@@ -495,7 +546,7 @@ class EvidenceCheck(BaseModel):
 
     model_config = _STRICT
 
-    evidence: Evidence
+    evidence: AnyEvidence
     ok: bool
     detail: str = Field(min_length=1)
     inconclusive: bool = False
@@ -732,12 +783,14 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 5
+    schema_version: int = 6
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
     4: `changed` — the files that moved during the run.
-    5: `probes` — the load-bearing probes and what each found."""
+    5: `probes` — the load-bearing probes and what each found.
+    6: `sealed_test` evidence (`id`, `subjects`; no `path`, no `argv`) on the
+    claims code builds for sealed criteria."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every

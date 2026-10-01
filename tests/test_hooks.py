@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from samt import hooks
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
 from samt.hooks import (
     MARKER,
@@ -28,6 +29,7 @@ from samt.hooks import (
     interpreter,
     pre_commit_check,
     script,
+    sealed_rule,
     stop_command,
     stop_hook_check,
 )
@@ -182,7 +184,8 @@ def test_install_creates_settings_local_json_with_exactly_the_stop_entry(tmp_pat
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert raw.endswith(b"}\n")
     assert json.loads(raw) == {
-        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command()}]}]}
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command()}]}]},
+        "permissions": {"deny": [sealed_rule()]},
     }
 
 
@@ -199,7 +202,7 @@ def test_install_merges_into_existing_settings_preserving_everything_else(tmp_pa
     (root / SETTINGS).write_text(json.dumps(seeded), encoding="utf-8")
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    assert data["permissions"] == seeded["permissions"]
+    assert data["permissions"] == {"allow": ["Bash(uv run *)"], "deny": [sealed_rule()]}
     assert data["hooks"]["PostToolUse"] == seeded["hooks"]["PostToolUse"]
     assert data["hooks"]["Stop"][0] == seeded["hooks"]["Stop"][0]
     assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": stop_command()}]}
@@ -212,9 +215,14 @@ def test_install_never_duplicates_the_stop_entry(tmp_path):
     (root / SETTINGS).write_text(json.dumps(edited), encoding="utf-8")
     result = runner.invoke(hooks_app, [str(root), "--install"])
     assert result.exit_code == EXIT_OK
-    assert "Stop hook already installed, unchanged" in result.stderr
+    assert "Stop hook already installed, unchanged; read rule for the sealed directory added" in result.stderr
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    assert data == edited  # the user's wrapper form is respected, not replaced
+    assert data["hooks"] == edited["hooks"]  # the user's wrapper form is respected, not replaced
+    assert data["permissions"] == {"deny": [sealed_rule()]}
+    # And a second install has nothing left to do.
+    again = runner.invoke(hooks_app, [str(root), "--install"])
+    assert "Stop hook already installed, unchanged" in again.stderr and "read rule" not in again.stderr
+    assert json.loads((root / SETTINGS).read_text(encoding="utf-8")) == data
 
 
 def test_broken_settings_json_refuses_with_nothing_written(tmp_path):
@@ -246,6 +254,83 @@ def test_uninstall_deletes_a_settings_file_that_held_nothing_but_ours(tmp_path):
     assert result.exit_code == EXIT_OK
     assert not (root / SETTINGS).exists()
     assert "held nothing but Samt's entry" in result.stderr
+
+
+# --- the read rule for the sealed directory ---------------------------------------
+#
+# Installed with the Stop entry and removed with it: one `permissions.deny` rule
+# that keeps Claude Code's file tools out of Samt's sealed tests. It stops the
+# ordinary agent, not a determined one, and nothing here pretends otherwise.
+
+
+def test_the_rule_names_the_vault_s_directory_the_way_claude_code_writes_an_absolute_path(monkeypatch, tmp_path):
+    from samt import trust, vault
+
+    assert hooks.SEALED_DIRECTORY == vault.DIRECTORY
+    monkeypatch.setattr(trust, "config_dir", lambda: Path("/home/alice/.config/samt"))
+    posix = (Path("/home/alice/.config/samt") / "sealed").resolve().as_posix()
+    if ":/" not in posix:
+        assert sealed_rule() == "Read(//home/alice/.config/samt/sealed/**)"
+    # On Windows the drive is a lower-case first component and every slash is
+    # forward: C:\\Users\\alice\\... is //c/Users/alice/...
+    rule = sealed_rule()
+    assert rule.startswith("Read(//") and rule.endswith("/samt/sealed/**)")
+    assert "\\" not in rule and ":" not in rule
+    drive = posix.partition(":/")[0]
+    if ":/" in posix:
+        assert rule.startswith(f"Read(//{drive.lower()}/")
+
+
+def test_uninstall_removes_exactly_our_rule_and_no_other_deny_entry(tmp_path):
+    root = project(tmp_path)
+    seeded = {"permissions": {"deny": ["Read(./.env)", "Bash(curl *)"], "allow": ["Bash(uv run *)"]}}
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps(seeded), encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    installed = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    # Foreign entries keep their place and their order; ours goes last.
+    assert installed["permissions"]["deny"] == ["Read(./.env)", "Bash(curl *)", sealed_rule()]
+    result = runner.invoke(hooks_app, [str(root), "--uninstall"])
+    assert result.exit_code == EXIT_OK
+    assert "Stop hook removed; read rule for the sealed directory removed" in result.stderr
+    assert json.loads((root / SETTINGS).read_text(encoding="utf-8")) == seeded
+
+
+def test_a_rule_written_for_another_config_directory_is_replaced_not_duplicated(tmp_path):
+    root = project(tmp_path)
+    old = "Read(//home/someone/.config/samt/sealed/**)"
+    seeded = {"permissions": {"deny": [old, "Read(./.env)"]}}
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps(seeded), encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    deny = json.loads((root / SETTINGS).read_text(encoding="utf-8"))["permissions"]["deny"]
+    assert deny == ["Read(./.env)", sealed_rule()]
+
+
+def test_a_rule_left_without_its_stop_entry_is_still_removed(tmp_path):
+    root = project(tmp_path)
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps({"permissions": {"deny": [sealed_rule()]}}), encoding="utf-8")
+    result = runner.invoke(hooks_app, [str(root), "--uninstall"])
+    assert result.exit_code == EXIT_OK and not (root / SETTINGS).exists()
+
+
+def test_a_permissions_section_samt_does_not_understand_refuses_with_nothing_written(tmp_path):
+    root = project(tmp_path)
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(json.dumps({"permissions": {"deny": "everything"}}), encoding="utf-8")
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "'permissions' section Samt does not understand" in result.stderr
+    assert listing(root) == before
+
+
+def test_bare_hooks_says_whether_the_rule_is_there(tmp_path):
+    root = project(tmp_path)
+    assert "sealed read rule  not installed" in runner.invoke(hooks_app, [str(root)]).stdout
+    runner.invoke(hooks_app, [str(root), "--install"])
+    assert "sealed read rule  installed" in runner.invoke(hooks_app, [str(root)]).stdout
 
 
 def test_uninstall_removes_both_halves_and_is_a_noop_the_second_time(tmp_path):
@@ -655,7 +740,9 @@ def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapp
     wrapper = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"uv run {STOP_COMMAND}"}]}]}}
     (root / SETTINGS).write_text(json.dumps(wrapper), encoding="utf-8")
     assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install"]).stderr
-    assert json.loads((root / SETTINGS).read_text(encoding="utf-8")) == wrapper
+    kept = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    # The user's wrapper is theirs and stays as typed; the read rule is ours and is added beside it.
+    assert kept["hooks"] == wrapper["hooks"] and kept["permissions"] == {"deny": [sealed_rule()]}
 
 
 def test_the_hook_texts_carry_nothing_sh_would_execute_inside_double_quotes():

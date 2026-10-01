@@ -188,6 +188,7 @@ evidence is rejected by the schema before verification starts.
 | `file_exists` | the path exists on disk |
 | `contains` | the file contains a given string or symbol |
 | `test_passes` | the command runs to exit code 0 — **only under `--run-tests`** |
+| `sealed_test` | the sealed test you approved for the criterion runs to exit code 0 on a copy of the project — **only under `--run-tests`**; built by Samt, never proposed by a model |
 
 ### `--run-tests`
 
@@ -263,6 +264,61 @@ What "load-bearing" means here is *the test executes the symbol*, not *the
 test asserts the right thing about it*: a test that calls `login` and checks
 nothing still counts. Python only for now; a symbol in another language reads
 `not probed: no neutralizer for .go yet`.
+
+### A check the agent cannot see or edit (sealed tests)
+
+A notice tells you a test changed. A probe tells you a test proves nothing.
+Neither gives you a test you can rely on when a coding agent can read every
+test in the repo and edit any of them. A **sealed test** is a check kept
+outside the project, in your own config directory, that no prompt, tool or
+report ever carries.
+
+```sh
+samt seal . 3.1          # draft, review, run once, seal — at a terminal
+samt seal .              # which criteria have one (works anywhere)
+samt seal . 3.1 --show   # what it checks, then its code
+samt seal . --run        # run them now on a copy and see the output
+samt seal . 3.1 --remove # delete it, after a typed yes
+```
+
+`samt seal . 3.1` asks a model to write one test file for criterion 3.1. The
+model is sent the criterion and the *signatures* of the file it names — never
+the code, because a model that sees an implementation writes tests that mirror
+it, bugs included. Then, before anything is kept:
+
+1. **You read what it checks, in plain sentences**, each beside the words of
+   your criterion it quotes — and then the code. A draft whose quote is not in
+   your criterion, whose tests and sentences do not match, or that imports
+   anything outside a short list is refused before you see it.
+2. **It is run once on a copy of your project**, on your yes. A test that does
+   not pass is not offered for sealing: either the criterion is not built yet
+   or the test is wrong, and you find out at the terminal, not later as an
+   accusation. A test that passes even with the criterion's symbol made to
+   fail is refused as hollow.
+3. **It is sealed on a second yes**, and from then on runs, on a copy, on
+   every full run with `--run-tests`.
+
+If it ever fails, the criterion is not met — and a `Done` line naming the file
+your criterion names is `CONTRADICTED`, on that line and no other. The report
+says only that the sealed test failed, never which assertion or what output:
+a report the agent can read must not be a way to read the test. `samt seal .
+--run` shows you the output.
+
+Write the criterion so there is something to test: "an order of 5 and 7 with
+10 percent off comes to 10.8" seals a real check; "pricing works" seals
+nothing worth having.
+
+What it does and does not protect against. The sealed directory is outside
+the repo and outside every prompt, and `samt seal` refuses to show, run or
+remove anything from a process with no terminal. `samt hooks --install` also
+adds a `permissions.deny` rule that keeps Claude Code's file tools out of that
+directory. None of this is encryption: a program running as you can read your
+config directory if it goes looking, and an agent whose harness gives it a
+terminal looks like a person. A sealed test belongs to its criterion's exact
+words — renumber the line and it follows; rewrite the line and the test is no
+longer run, and Samt says so. Without `--run-tests` a sealed criterion reads
+`[not run: pass --run-tests]` and is never met. Python projects only for now
+(pytest, or the standard library's unittest).
 
 ## Exit codes
 
@@ -496,7 +552,12 @@ samt hooks --uninstall          # removes exactly what --install wrote
   finishes a turn with the derived block behind the disk, the agent is told to
   run `samt sync --write` and update Done before stopping — visibly, in the
   transcript. Never a model call. The file is personal and untracked; each
-  developer installs their own.
+  developer installs their own. The same file gets one `permissions.deny`
+  rule — a Read rule for the directory where Samt keeps your sealed tests —
+  so Claude Code's file tools stay out of it. It stops the ordinary agent,
+  not a determined one: another tool, or a script that opens the file itself,
+  is not bound by it. `--uninstall` removes exactly that rule and leaves any
+  deny rule of yours where it was.
 
 Both hooks fail open, never silently: an interpreter that is gone, no key, a
 broken state file — one line on stderr saying the check did not run, and pass.

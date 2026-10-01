@@ -403,7 +403,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 5
+    assert data["schema_version"] == 6
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -618,7 +618,7 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
 
 def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 5
+    assert data["schema_version"] == 6
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -749,7 +749,7 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 5 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 6 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
@@ -802,7 +802,7 @@ def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
 
 def test_json_carries_probes_and_an_older_document_without_them_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
-    assert data["schema_version"] == 5
+    assert data["schema_version"] == 6
     assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
     data["schema_version"] = 4
     del data["probes"]

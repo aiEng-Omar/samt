@@ -25,6 +25,7 @@ pins what the verifier does with one.
 import ast
 import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -606,18 +607,25 @@ def test_the_probe_modules_reach_no_model(module: str):
     assert "samt.proposer" not in sys.modules
 
 
-def test_only_the_cli_imports_the_probe_modules():
+def test_only_the_modules_that_work_on_a_copy_import_the_probe_modules():
     package = Path(bearing.__file__).resolve().parent
+    # A short, checked list. The copy is shared: a probe changes a symbol in
+    # it, a sealed test is dropped into it. The seal assistant uses both, to
+    # run a drafted test once and to refuse one that is hollow. Never the
+    # verifier, never the report.
+    allowed = {
+        "replica": {"cli.py", "bearing.py", "vault.py", "seal.py"},
+        "bearing": {"cli.py", "seal.py"},
+    }
     for name in ("bearing", "replica"):
-        importers = sorted(
+        importers = {
             path.name
             for path in package.glob("*.py")
-            if f"from samt import {name}" in path.read_text(encoding="utf-8")
+            if re.search(rf"from samt import [^\n]*\b{name}\b", path.read_text(encoding="utf-8"))
             or f"from samt.{name} import" in path.read_text(encoding="utf-8")
             or f"import samt.{name}" in path.read_text(encoding="utf-8")
-        )
-        allowed = {"cli.py", "bearing.py"} if name == "replica" else {"cli.py"}
-        assert set(importers) <= allowed, (name, importers)
+        }
+        assert importers <= allowed[name], (name, sorted(importers))
 
 
 def test_every_neutralized_shape_still_parses():

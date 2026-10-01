@@ -282,15 +282,18 @@ def _place(result: ClaimResult, placed: dict[str, list[Mark]]) -> set[str]:
     failed: dict[str, list[str]] = defaultdict(list)
     order: list[str] = []
     for check in result.checks:
+        # A file check names one path. A sealed test names the files its
+        # criterion names -- its subjects, the paths a failure stands on. A
+        # command names none.
         path = getattr(check.evidence, "path", None)
-        if path is None:
-            continue
-        key = normalise(path)
-        if key not in failed:
-            order.append(key)
-            failed[key] = []
-        if not check.ok:
-            failed[key].append(check.detail)
+        paths = [path] if path is not None else list(getattr(check.evidence, "subjects", ()))
+        for each in paths:
+            key = normalise(each)
+            if key not in failed:
+                order.append(key)
+                failed[key] = []
+            if not check.ok:
+                failed[key].append(check.detail)
     for key in order:
         placed[key].append(
             Mark(

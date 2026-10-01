@@ -352,7 +352,7 @@ def test_report_verdicts_are_the_verifiers_word_copied_not_computed(monkeypatch)
     # the server relays, it does not judge.
     replay(monkeypatch, proposal(PLANTED_FILE))
 
-    def stubbed(claims, state, root, runner):
+    def stubbed(claims, state, root, runner, sealed=None):
         return [
             ClaimResult(
                 claim=claim,

@@ -66,7 +66,7 @@ the pipeline is reachable from it.
 import json
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from samt.models import (
     ClaimResult,
@@ -93,6 +93,7 @@ def build(
     proposed: Sequence[tuple[int, int]] = (),
     changed: Sequence[str] = (),
     probes: Sequence[Probed] = (),
+    sealed: Collection[tuple[int, int]] = (),
 ) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
 
@@ -108,6 +109,13 @@ def build(
     The verifier has already made a hollow test's claim UNVERIFIED
     (`verifier.discount`), so here the outcomes are a record, copied onto
     the report for the header to count -- nothing below reads them.
+
+    `sealed` is the (phase, criterion) of every criterion the user keeps a
+    sealed test for. Like a command result, such a criterion cannot be
+    checked while commands may not run, so without `run_enabled` it is
+    reported as not run and is never met: a check withheld is not a check
+    passed. With `run_enabled` the sealed test arrives as a claim like any
+    other, in `results`, and this list changes nothing.
 
     `proposed` is one (phase, criterion) per claim the model sent, before the
     gate (`Proposed.proposed_for`). It is coverage: it fills each criterion's
@@ -130,7 +138,7 @@ def build(
         for c, text in enumerate(phase.criteria, start=1):
             here = placed.get((p, c), [])
             commands = command_shaped(text)
-            verifiable = run_enabled or not commands
+            verifiable = run_enabled or not (commands or (p, c) in sealed)
             # A TODO line is not a criterion yet: the proposer rejects claims
             # against it, and should one arrive anyway it still cannot be met.
             # A command criterion needs its command run, and a criterion that

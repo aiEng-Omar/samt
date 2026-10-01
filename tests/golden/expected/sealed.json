@@ -1,0 +1,165 @@
+{
+  "schema_version": 6,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    1
+  ],
+  "state_says_current_phase": "Phase 1 -- done",
+  "verified": 2,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "the sealed test for 1.1 passes on a copy of the project",
+        "evidence": [
+          {
+            "type": "sealed_test",
+            "id": "20b72f81b72ecfd8",
+            "subjects": [
+              "shop/pricing.py"
+            ]
+          }
+        ],
+        "phase": 1,
+        "criterion": 1
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "sealed_test",
+            "id": "20b72f81b72ecfd8",
+            "subjects": [
+              "shop/pricing.py"
+            ]
+          },
+          "ok": false,
+          "detail": "the sealed test failed on a copy of the project (exited 1 twice)",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "shop/pricing.py -- total() with the discount, done"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Pricing",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`shop/pricing.py` defines `def total`: an order of two items at 5 and 7 totals 12, and 10 percent off makes it 10.8",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "shop/pricing.py defines def total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/pricing.py",
+                    "text": "def total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/pricing.py",
+                    "text": "def total"
+                  },
+                  "ok": true,
+                  "detail": "shop/pricing.py contains 'def total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "the sealed test for 1.1 passes on a copy of the project",
+                "evidence": [
+                  {
+                    "type": "sealed_test",
+                    "id": "20b72f81b72ecfd8",
+                    "subjects": [
+                      "shop/pricing.py"
+                    ]
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "sealed_test",
+                    "id": "20b72f81b72ecfd8",
+                    "subjects": [
+                      "shop/pricing.py"
+                    ]
+                  },
+                  "ok": false,
+                  "detail": "the sealed test failed on a copy of the project (exited 1 twice)",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "shop/pricing.py -- total() with the discount, done"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`shop/cart.py` defines `class Cart`",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "shop/cart.py defines class Cart",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/cart.py",
+                    "text": "class Cart"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/cart.py",
+                    "text": "class Cart"
+                  },
+                  "ok": true,
+                  "detail": "shop/cart.py contains 'class Cart'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

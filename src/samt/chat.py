@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from samt.cli import Run, warning_lines
-from samt.models import Claim, Inputs, Snapshot
+from samt.models import Inputs, Snapshot, WireClaim
 from samt.proposer import (
     cost_of,
     usage_of,
@@ -353,7 +353,7 @@ def tool_definitions() -> list[dict[str, Any]]:
             "function": {
                 "name": "check_claim",
                 "description": CHECK_CLAIM,
-                "parameters": strict_schema(Claim.model_json_schema()),
+                "parameters": strict_schema(WireClaim.model_json_schema()),
                 "strict": True,
             },
         },

@@ -79,7 +79,9 @@ def file_at(built: Built, path: str) -> File:
 
 
 def derived_pairs(report: Report) -> Counter:
-    """(path, verdict) straight from the report, one per claim per path it names."""
+    """(path, verdict) straight from the report, one per claim per path it names:
+    a file check's path, and a sealed test's subject paths -- the files its
+    failure stands on."""
     pairs: Counter = Counter()
     for phase in report.phases:
         for criterion in phase.criteria:
@@ -88,6 +90,10 @@ def derived_pairs(report: Report) -> Counter:
                     normalise(check.evidence.path)
                     for check in result.checks
                     if hasattr(check.evidence, "path")
+                } | {
+                    normalise(subject)
+                    for check in result.checks
+                    for subject in getattr(check.evidence, "subjects", ())
                 }
                 for path in paths:
                     pairs[(path, result.verdict)] += 1

@@ -45,7 +45,7 @@ SUFFIX = ".jsonl"
 KEEP_DAYS = 90
 """Lines older than this are dropped on the next append."""
 
-Kind = Literal["propose", "chat", "probe", "draft", "command"]
+Kind = Literal["propose", "chat", "probe", "draft", "seal", "command"]
 Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
 
 _AT = "%Y-%m-%dT%H:%M:%SZ"
@@ -84,6 +84,10 @@ class Call(BaseModel):
     `src/auth.py withheld`. Still `kind="command"`: it is the user's tests
     running, counted with the rest, and never a model call. None on every
     other line, and on any line written before the field."""
+
+    sealed: str | None = None
+    """Set on a run of a sealed test on a copy of the project: the test's
+    id, which says nothing about the test. Still `kind="command"`."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,7 @@ def call(
     seconds: float | None = None,
     retry: bool = False,
     probe: str | None = None,
+    sealed: str | None = None,
     now: datetime | None = None,
 ) -> Call:
     """A line, stamped now (UTC) and keyed to `root`."""
@@ -147,6 +152,7 @@ def call(
         seconds=None if seconds is None else round(seconds, 3),
         retry=retry,
         probe=probe,
+        sealed=sealed,
     )
 
 

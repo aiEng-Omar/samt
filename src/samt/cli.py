@@ -120,6 +120,7 @@ from typing import Annotated, Literal, TextIO
 import typer
 
 from samt import bearing
+from samt import vault
 from samt import doctor
 from samt import history
 from samt import ledger
@@ -128,6 +129,7 @@ from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_chec
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
 from samt import draft as draft_module
+from samt import seal as seal_module
 from samt.draft import DraftError
 from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
@@ -142,7 +144,7 @@ from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
-from samt.models import Claim, Inputs, Probed, Report
+from samt.models import Claim, Inputs, Probed, Report, SealedTestEvidence, placeholder
 from samt.proposer import (
     KEY_ENV,
     RUN_OFF,
@@ -165,6 +167,7 @@ from samt.verifier import (
     discount,
     evidence_paths,
     run_command,
+    run_with_retry,
     settle,
     verify,
 )
@@ -313,6 +316,14 @@ class Run:
     """Every run a probe made on the copy, with what it was probing, for the
     ledger. Empty on a re-check: nothing ran."""
 
+    sealed_runs: tuple[tuple[str, CommandRun], ...] = ()
+    """(id, run) of every sealed test as last run, kept so a look that may
+    not run code can answer with it (`vault.Replay`)."""
+
+    sealed_ran: tuple[tuple[str, CommandRun], ...] = ()
+    """The sealed tests this pass actually ran, for the ledger. Empty when
+    the last results were carried: nothing ran."""
+
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
@@ -442,9 +453,30 @@ def full_run(
     proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
         note(line)
+    # The sealed tests the user keeps for this goal join the model's claims
+    # here, built by code from the vault: the model never proposes one and
+    # never sees one (CLAUDE.md, "The sealed boundary").
+    sealing = _sealing(root, inputs, run_tests=run_tests)
+    for line in sealing.notes:
+        note(line)
+    claims = [*proposed.claims, *sealing.claims]
     runner = CommandRunner(root, timeout) if run_tests else None
-    results = verify(proposed.claims, inputs.state, root, runner)
-    moved = _moved(root, before, proposed.claims, truncated=snapshot.truncated)
+    sealed_runner = (
+        vault.Runner(
+            root,
+            sealing.index,
+            run=lambda argv, cwd, env: run_with_retry(argv, cwd, timeout, extra_env=env),
+        )
+        if sealing.claims
+        else None
+    )
+    try:
+        results = verify(claims, inputs.state, root, runner, sealed_runner)
+    finally:
+        if sealed_runner is not None:
+            for line in sealed_runner.close():
+                note(line)
+    moved = _moved(root, before, claims, truncated=snapshot.truncated)
     results = settle(results, moved, inputs.state)
     # Only where commands may run, only for a command that passed on a line
     # that pairs it with a symbol: does the test depend on that symbol? The
@@ -475,7 +507,9 @@ def full_run(
         proposed=proposed.proposed_for,
         changed=moved,
         probes=probing.outcomes,
+        sealed=sealing.criteria,
     )
+    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=proposed,
@@ -484,6 +518,8 @@ def full_run(
         commands=runner.ran if runner is not None else (),
         probes=probing.outcomes,
         probe_runs=probing.runs,
+        sealed_runs=sealed_ran,
+        sealed_ran=sealed_ran,
     )
 
 
@@ -518,9 +554,29 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         runner = CommandRunner(root, timeout) if rerun_commands else ReplayRunner(run.commands)
     # No walk this time, so the files the claims name are the tree that
     # matters: stamped before the verifier reads and again after.
-    before = fingerprint(root, _named(run.proposed.claims))
-    results = verify(run.proposed.claims, inputs.state, root, runner)  # type: ignore[arg-type]
-    moved = _moved(root, before, run.proposed.claims, truncated=False)
+    # The sealed tests are read from the vault afresh: one sealed or removed
+    # since the proposal is the user's act, not the model's. They run again
+    # where commands do, and are answered from the last look where not.
+    sealing = _sealing(root, inputs, run_tests=run_tests)
+    claims = [*run.proposed.claims, *sealing.claims]
+    sealed_runner: vault.Runner | vault.Replay | None = None
+    if sealing.claims:
+        sealed_runner = (
+            vault.Runner(
+                root,
+                sealing.index,
+                run=lambda argv, cwd, env: run_with_retry(argv, cwd, timeout, extra_env=env),
+            )
+            if rerun_commands
+            else vault.Replay(run.sealed_runs)
+        )
+    before = fingerprint(root, _named(claims))
+    try:
+        results = verify(claims, inputs.state, root, runner, sealed_runner)  # type: ignore[arg-type]
+    finally:
+        if sealed_runner is not None:
+            sealed_runner.close()
+    moved = _moved(root, before, claims, truncated=False)
     results = settle(results, moved, inputs.state)
     # No probe runs here: the last full run's outcomes are carried, as
     # `ReplayRunner` carries commands. A carried finding can under-report
@@ -533,7 +589,9 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         proposed=run.proposed.proposed_for,
         changed=moved,
         probes=run.probes,
+        sealed=sealing.criteria,
     )
+    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=run.proposed,
@@ -541,6 +599,69 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         warnings=run.warnings,
         commands=runner.ran if runner is not None else (),
         probes=run.probes,
+        # Carried when nothing ran, so the next look that may not run code
+        # still has an answer.
+        sealed_runs=sealed_ran if (rerun_commands or not sealing.claims) else run.sealed_runs,
+        sealed_ran=sealed_ran,
+    )
+
+
+SEALED_STATEMENT = "the sealed test for {phase}.{criterion} passes on a copy of the project"
+
+
+@dataclass(frozen=True)
+class Sealing:
+    """The sealed tests that belong to the goal as it stands, as the run
+    needs them."""
+
+    index: vault.Index
+    criteria: tuple[tuple[int, int], ...] = ()
+    """Every criterion a sealed test is kept for: without `--run-tests` the
+    report has these as not run, never met."""
+
+    claims: tuple[Claim, ...] = ()
+    """One claim per sealed test, built by code -- only where commands may
+    run. A capability that is off is not offered."""
+
+    notes: tuple[str, ...] = ()
+
+
+def _sealing(root: Path, inputs: Inputs, *, run_tests: bool) -> Sealing:
+    """Read the vault and build the sealed claims for this goal. Never
+    raises: a vault that cannot be read is a note, and no sealed test runs.
+
+    The claims carry nothing of the tests -- an id and the subject paths
+    fixed when each was sealed -- and no model had a hand in them: this is
+    the one place a `sealed_test` is ever built. A test whose criterion was
+    rewritten matches nothing and is not run; the note says how many.
+    """
+    index, problem = vault.read(root)
+    matched, orphans = vault.for_goal(index, inputs.phases)
+    matched = [
+        (p, c, sealed)
+        for p, c, sealed in matched
+        if not placeholder(inputs.phases[p - 1].criteria[c - 1])
+    ]
+    notes = [problem] if problem else []
+    if orphans:
+        noun = "sealed test no longer matches" if len(orphans) == 1 else "sealed tests no longer match"
+        notes.append(
+            f"{len(orphans)} {noun} any criterion in the goal and did not run (samt seal --list)"
+        )
+    claims = tuple(
+        Claim(
+            statement=SEALED_STATEMENT.format(phase=p, criterion=c),
+            evidence=[SealedTestEvidence(type="sealed_test", id=sealed.id, subjects=sealed.subjects)],
+            phase=p,
+            criterion=c,
+        )
+        for p, c, sealed in matched
+    )
+    return Sealing(
+        index=index,
+        criteria=tuple((p, c) for p, c, _ in matched),
+        claims=claims if run_tests else (),
+        notes=tuple(notes),
     )
 
 
@@ -692,6 +813,7 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
             notes.append(note)
     notes.extend(spend_commands(root, run.commands, source=source))
     notes.extend(spend_probes(root, run.probe_runs, source=source))
+    notes.extend(spend_sealed(root, run.sealed_ran, source=source))
     return tuple(notes)
 
 
@@ -718,6 +840,38 @@ def spend_commands(root: Path, commands: tuple[CommandRun, ...], *, source: ledg
                     retry=retry,
                     # The command's own moment, not the record's: twelve commands
                     # stamped with one time made a timeline unreadable.
+                    now=_started(attempt.started_at),
+                ),
+            )
+            if note:
+                notes.append(note)
+    return tuple(notes)
+
+
+def spend_sealed(
+    root: Path, runs: tuple[tuple[str, CommandRun], ...], *, source: ledger.Source
+) -> tuple[str, ...]:
+    """One ledger line per run of a sealed test on a copy -- a failed run's
+    retry is a line of its own -- each carrying the test's id and nothing
+    else of it (protection 6)."""
+    notes: list[str] = []
+    for identifier, first in runs:
+        for attempt, retry in ((first, False), (first.retry, True)):
+            if attempt is None:
+                continue
+            if attempt.problem is not None and attempt.exit_code is None and attempt.seconds is None:
+                continue
+            note = ledger.append(
+                root,
+                ledger.call(
+                    root,
+                    "command",
+                    source=source,
+                    argv=attempt.argv,
+                    exit_code=attempt.exit_code,
+                    seconds=attempt.seconds,
+                    retry=retry,
+                    sealed=identifier,
                     now=_started(attempt.started_at),
                 ),
             )
@@ -1656,6 +1810,310 @@ def _criterion_pair(text: str) -> tuple[int, int] | None:
     return int(phase), int(number)
 
 
+# --- samt seal ----------------------------------------------------------------
+
+seal_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+SEAL_NEEDS_TERMINAL = (
+    "samt: {what} needs a person at a terminal: a sealed test shown, run or changed by a "
+    "process with no terminal is no longer sealed (samt seal --list works from anywhere)"
+)
+
+
+@seal_app.command()
+def seal_command(
+    root: RootArgument = Path("."),
+    criterion: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="P.C",
+            help=(
+                "The criterion to seal a test for, by number as the report prints it "
+                "(for example 3.1). With --show, --run or --remove: the sealed test "
+                "they act on."
+            ),
+        ),
+    ] = None,
+    list_flag: Annotated[
+        bool,
+        typer.Option(
+            "--list",
+            help=(
+                "Which criteria have a sealed test, and since when. At a terminal, "
+                "also what each test checks, in plain sentences."
+            ),
+        ),
+    ] = False,
+    show: Annotated[
+        bool,
+        typer.Option("--show", help="What the sealed test for P.C checks, then its code. Terminal only."),
+    ] = False,
+    run_flag: Annotated[
+        bool,
+        typer.Option(
+            "--run",
+            help=(
+                "Run the sealed test for P.C -- or every sealed test -- on a copy of the "
+                "project now, and show the output. Terminal only."
+            ),
+        ),
+    ] = False,
+    remove: Annotated[
+        bool,
+        typer.Option("--remove", help="Delete the sealed test for P.C, after a typed yes. Terminal only."),
+    ] = False,
+    timeout: TimeoutOption = COMMAND_TIMEOUT,
+) -> None:
+    """A check the coding agent never sees and cannot edit.
+
+    `samt seal ROOT P.C` drafts a test for one criterion with a model -- from the
+    criterion's text and the signatures of the file it names, never the code --
+    shows what it checks in plain sentences and then the code, runs it once on a
+    copy of the project, and seals it only on your yes after a run that passed.
+    The sealed test is kept outside the project, in your config directory, and
+    runs on a copy on every full run that may run commands (--run-tests, or the
+    samt setup answer). If it fails, the criterion is not met, and a Done line
+    naming the file is CONTRADICTED.
+
+    Each model call is priced before it is made. Bare `samt seal ROOT` lists.
+
+    Exit codes: 0 done (for --run: every sealed test passed). 1 with --run: a
+    sealed test failed. 2 it could not be done.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    actions = [name for name, on in (("--list", list_flag), ("--show", show), ("--run", run_flag), ("--remove", remove)) if on]
+    if len(actions) > 1:
+        print(f"samt: {' and '.join(actions)} cannot be combined", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not Path(root).is_dir():
+        print(f"samt: {root} is not a directory", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    index, problem = vault.read(root)
+    if problem is not None:
+        print(f"samt: {problem}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    try:
+        inputs: Inputs | None = load(root)
+    except LoaderError as exc:
+        inputs = None
+        goal_problem = str(exc)
+    matched, orphans = vault.for_goal(index, inputs.phases) if inputs is not None else ([], list(index.tests))
+
+    if list_flag or (criterion is None and not actions):
+        _seal_list(root, matched, orphans)
+        raise typer.Exit(code=EXIT_OK)
+
+    what = actions[0] if actions else "sealing a test"
+    if not setup_module.interactive():
+        print(SEAL_NEEDS_TERMINAL.format(what=what), file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    if run_flag and criterion is None:
+        chosen = [(f"{p}.{c}", sealed) for p, c, sealed in matched]
+        if not chosen:
+            print("samt: no sealed test matches a criterion in the goal; nothing to run", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        raise typer.Exit(code=_seal_run(root, index, chosen, timeout))
+
+    if inputs is None:
+        print(f"samt: {goal_problem}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    assert criterion is not None
+    if actions:
+        found = _sealed_named(criterion, matched, orphans)
+        if found is None:
+            print(f"samt: no sealed test for {criterion}; `samt seal {root} --list` shows what is sealed", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        label, sealed = found
+        if show:
+            _seal_show(root, label, sealed)
+            raise typer.Exit(code=EXIT_OK)
+        if run_flag:
+            raise typer.Exit(code=_seal_run(root, index, [(label, sealed)], timeout))
+        _seal_remove(root, label, sealed)
+        raise typer.Exit(code=EXIT_OK)
+
+    pair = _criterion_pair(criterion)
+    if pair is None or pair[0] > len(inputs.phases) or pair[1] > len(inputs.phases[pair[0] - 1].criteria):
+        print(
+            f"samt: {criterion!r} is not a criterion of this goal; give its number as the report prints it (3.1)",
+            file=sys.stderr,
+        )
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    text = inputs.phases[pair[0] - 1].criteria[pair[1] - 1]
+    if placeholder(text):
+        print(f"samt: {criterion} is still a TODO; write the criterion first", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    _seal_draft(root, f"{pair[0]}.{pair[1]}", text, timeout)
+    raise typer.Exit(code=EXIT_OK)
+
+
+def _sealed_named(
+    name: str, matched: list[tuple[int, int, vault.Sealed]], orphans: list[vault.Sealed]
+) -> tuple[str, vault.Sealed] | None:
+    """A sealed test by its criterion's number, or -- for one whose criterion
+    was rewritten -- by the id `--list` shows."""
+    pair = _criterion_pair(name)
+    for p, c, sealed in matched:
+        if (p, c) == pair:
+            return f"{p}.{c}", sealed
+    for sealed in [*orphans, *(each for _, _, each in matched)]:
+        if sealed.id == name.strip().lower():
+            return sealed.id, sealed
+    return None
+
+
+def _seal_list(root: Path, matched: list[tuple[int, int, vault.Sealed]], orphans: list[vault.Sealed]) -> None:
+    """Which criteria carry a sealed test. Off a terminal: numbers and dates,
+    nothing a test's reader could use. At one: what each checks, in the
+    sentences the person approved -- never the code, which is `--show`'s."""
+    if not matched and not orphans:
+        print(f"no sealed tests for {Path(root).resolve()}")
+        return
+    plain = setup_module.interactive()
+    for p, c, sealed in matched:
+        print(f"{p}.{c}  sealed {sealed.sealed_at[:10]}  {len(sealed.checks)} check{'s' if len(sealed.checks) != 1 else ''}")
+        if plain:
+            for check in sealed.checks:
+                print(f"      - {check.sentence}")
+    for sealed in orphans:
+        print(f"-    sealed {sealed.sealed_at[:10]}  no longer matches a criterion in the goal, so it is not run (id {sealed.id})")
+        if plain:
+            print(f"      it was sealed for: {sealed.criterion}")
+    print("(sealed tests run on a copy of the project, on every full run with --run-tests)")
+
+
+def _seal_show(root: Path, label: str, sealed: vault.Sealed) -> None:
+    """What the test checks, then the code: the order it was approved in."""
+    try:
+        source = vault.code(root, sealed)
+    except vault.VaultError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    print(f"The sealed test for {label}, sealed {sealed.sealed_at[:10]}:")
+    print(f"  {sealed.criterion}")
+    print()
+    print("It checks:")
+    for check in sealed.checks:
+        print(f"  - {check.sentence}")
+        print(f'      from the criterion: "{check.quote}"')
+    print()
+    print("The code:")
+    for line in source.decode("utf-8", errors="replace").splitlines():
+        print(f"    {line}")
+
+
+def _seal_run(root: Path, index: vault.Index, chosen: list[tuple[str, vault.Sealed]], timeout: float) -> int:
+    """Run sealed tests on a copy now, and show a person the output -- the one
+    place it is shown. 0 when every one passed, 1 when one failed, 2 when one
+    could not be run."""
+    runner = vault.Runner(
+        root, index, run=lambda argv, cwd, env: run_with_retry(argv, cwd, timeout, extra_env=env)
+    )
+    worst = EXIT_OK
+    try:
+        for label, sealed in chosen:
+            attempt = runner.run(sealed.id)
+            last = attempt if getattr(attempt, "retry", None) is None else attempt.retry
+            if attempt.problem is not None:
+                print(f"{label}  not run: {attempt.problem}")
+                worst = EXIT_NO_REPORT
+            elif attempt.exit_code == 0:
+                print(f"{label}  passed on a copy of the project")
+            elif last.exit_code == 0:
+                print(f"{label}  failed once, then passed: a flaky test")
+            else:
+                print(f"{label}  failed on a copy of the project (exited {last.exit_code})")
+                print()
+                for line in (last.output or "").rstrip().splitlines():
+                    print(f"    {line}")
+                print()
+                worst = max(worst, EXIT_CONTRADICTED) if worst != EXIT_NO_REPORT else worst
+    finally:
+        for note in runner.close():
+            print(f"samt: {note}", file=sys.stderr)
+        for note in spend_sealed(root, runner.ran, source="cli"):
+            print(f"samt: warning: {note}", file=sys.stderr)
+    return worst
+
+
+def _seal_remove(root: Path, label: str, sealed: vault.Sealed) -> None:
+    try:
+        answer = input(f"Remove the sealed test for {label}? It cannot be brought back. [y/N] ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        print("samt: not removed", file=sys.stderr)
+        return
+    try:
+        vault.remove(root, sealed.id)
+    except vault.VaultError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    print(f"samt: the sealed test for {label} is removed", file=sys.stderr)
+
+
+def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
+    """One sealing session: every model call announced before it is sent and
+    recorded as `seal` the moment it returns, every command the pre-run makes
+    recorded as a command. A typed action, so it runs in every mode."""
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    if not has_key():
+        print(f"samt: no key, so no test can be drafted (set {KEY_ENV})", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    consent, run_tests = consent_for(root, False)
+    model = resolve_model()
+    identifier = vault.sealed_id(text)
+
+    def announce(model: str) -> None:
+        announce_price(root, consent, model)
+
+    def record(usage: dict[str, int] | None, cost: float | None) -> None:
+        note = ledger.append(root, ledger.call(root, "seal", source="cli", model=model, tokens=usage, cost=cost))
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
+
+    def ran(runs: tuple[tuple[str, CommandRun], ...]) -> None:
+        for note in spend_sealed(root, tuple((identifier, each) for _, each in runs), source="cli"):
+            print(f"samt: warning: {note}", file=sys.stderr)
+
+    print(f"Sealing a test for {label}: {text}")
+    try:
+        sealed = seal_module.run(
+            root,
+            label,
+            text,
+            ask=input,
+            say=print,
+            announce=announce,
+            record=record,
+            execute=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
+            ran=ran,
+            model=model,
+        )
+    except (seal_module.SealError, ProposerError, vault.VaultError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        print("samt: nothing was sealed", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    if sealed is None:
+        return
+    count = len(sealed.checks)
+    print(
+        f"samt: sealed for {label}: {count} check{'s' if count != 1 else ''}, kept outside the project. "
+        "It runs on a copy on every full run that may run commands.",
+        file=sys.stderr,
+    )
+    if not run_tests:
+        print(
+            f"samt: commands may not run here yet, so {label} will read [not run: pass --run-tests] "
+            "until you pass --run-tests or answer yes to tests in samt setup",
+            file=sys.stderr,
+        )
+
+
 # --- samt doctor --------------------------------------------------------------
 
 doctor_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -1801,5 +2259,7 @@ def main() -> None:
         pause_app(sys.argv[2:], prog_name="samt pause")
     elif sys.argv[1:2] == ["resume"]:
         resume_app(sys.argv[2:], prog_name="samt resume")
+    elif sys.argv[1:2] == ["seal"]:
+        seal_app(sys.argv[2:], prog_name="samt seal")
     else:
         app()

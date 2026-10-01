@@ -62,6 +62,16 @@ its subject at all: the copy cannot be shown to be what ran, so nothing is
 concluded and the line stays met, said in the header and on stderr. Its
 proposal is hand-built (`PAYLOAD`).
 
+The fifteenth, `sealed`, is the sealed test: a check kept outside the project,
+approved by the user, that the model never proposes and never sees. Its Done
+line says the discount is done and `def total` is there -- the model's claim
+about the symbol is VERIFIED -- but `total` accepts a discount and ignores it.
+The sealed test for that criterion, planted in the test's own vault as the
+user's would be, fails on a copy of the project: CONTRADICTED on the Done line
+naming `shop/pricing.py` and on no other, exit 1. Without `--run-tests` the
+same criterion is `[not run: pass --run-tests]` and never met, exit 0. Its
+proposal is hand-built (`PAYLOAD`).
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -85,7 +95,7 @@ from test_history import make_report
 from test_proposer import FakeClient, contains, describe, exists, proposal, tool_call
 from typer.testing import CliRunner
 
-from samt import history, ledger
+from samt import history, ledger, vault
 import samt.cli
 from samt.cli import app, sync_app
 from samt.loader import DERIVED_BEGIN, load
@@ -116,9 +126,9 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow"]
-EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"]}
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed"]
+EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORDING = {"moving": "planted"}
@@ -143,6 +153,20 @@ PAYLOAD = {
         "1.1": paired("test_login", "auth/login.py", "def login"),
         "1.2": paired("test_tokens", "auth/tokens.py", "def issue"),
         "1.3": paired("test_session", "auth/session.py", "def start"),
+    },
+    "sealed": {
+        "1.1": [
+            {
+                "statement": "shop/pricing.py defines def total",
+                "evidence": [contains("shop/pricing.py", "def total")],
+            }
+        ],
+        "1.2": [
+            {
+                "statement": "shop/cart.py defines class Cart",
+                "evidence": [contains("shop/cart.py", "class Cart")],
+            }
+        ],
     },
     "unreadable": {
         "1.1": [
@@ -194,7 +218,42 @@ DURING = {"moving": lambda root: (root / "src" / "app" / "report.py").unlink()}
 sees, before the verifier reads. `moving` loses the file `planted` never had,
 so a Done line names a file the run saw at one moment and not the next: the
 run must say the tree moved and never CONTRADICTED, exit 0."""
-RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/golden -k record -s"
+SEALED_CRITERION = (
+    "`shop/pricing.py` defines `def total`: an order of two items at 5 and 7 totals 12, "
+    "and 10 percent off makes it 10.8"
+)
+SEALED_SOURCE = (
+    "import unittest\n\nfrom shop.pricing import total\n\n\n"
+    "class SealedPricing(unittest.TestCase):\n"
+    "    def test_two_items_total(self):\n"
+    "        self.assertEqual(total([5, 7]), 12)\n\n"
+    "    def test_ten_percent_off(self):\n"
+    "        self.assertAlmostEqual(total([5, 7], 0.1), 10.8)\n"
+).encode("utf-8")
+SEALED_CHECKS = [
+    vault.Check(
+        name="test_two_items_total",
+        sentence="Two items priced 5 and 7 come to 12.",
+        quote="an order of two items at 5 and 7 totals 12",
+    ),
+    vault.Check(
+        name="test_ten_percent_off",
+        sentence="With 10 percent off, the same order comes to 10.8.",
+        quote="10 percent off makes it 10.8",
+    ),
+]
+
+
+def plant_sealed(root: Path) -> None:
+    """The user's sealed test for `sealed`'s 1.1, in this test's own vault --
+    outside the project, keyed by the copy's path, as `samt seal` leaves it."""
+    vault.seal(root, SEALED_CRITERION, SEALED_CHECKS, SEALED_SOURCE, runner=("python", "-m", "unittest"))
+
+
+PREPARE = {"sealed": plant_sealed}
+"""What a golden project needs outside its own directory before a run."""
+
+RECORD_COMMAND =  "SAMT_RECORD=1 uv run pytest tests/golden -k record -s"
 UPDATE_COMMAND = "SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden"
 
 runner = CliRunner()
@@ -249,6 +308,8 @@ def run(monkeypatch, name: str, *args: str, prepare=None):
     monkeypatch.delenv(KEY_ENV, raising=False)  # a missed seam fails, it does not dial out
     use_client(monkeypatch, FakeClient(completion_for(name)))
     root = copy(name)
+    if name in PREPARE:
+        PREPARE[name](root)
     if prepare is not None:
         prepare(root)
     if name in DURING:
@@ -811,6 +872,131 @@ def test_a_recheck_carries_the_last_probe_and_runs_none(monkeypatch):
     assert again.probes == first.probes and again.probe_runs == ()
 
 
+def test_a_sealed_failure_contradicts_the_line_about_its_subject_and_no_other(monkeypatch):
+    result = run(monkeypatch, "sealed", "--json")
+    assert result.exit_code == 1, result.stderr
+    report = Report.model_validate_json(result.stdout)
+    pricing, cart = report.phases[0].criteria
+    assert not pricing.met and cart.met
+    # The model's own claim about the symbol holds: the symbol is there. What
+    # fails is the check the model never saw.
+    symbol, sealed = pricing.results
+    assert symbol.verdict is Verdict.VERIFIED
+    assert sealed.verdict is Verdict.CONTRADICTED
+    assert sealed.contradicted_item == "shop/pricing.py -- total() with the discount, done"
+    assert [each.contradicted_item for each in report.contradictions] == [sealed.contradicted_item]
+    [evidence] = sealed.claim.evidence
+    assert evidence.type == "sealed_test" and evidence.subjects == ("shop/pricing.py",)
+    assert sealed.checks[0].detail == "the sealed test failed on a copy of the project (exited 1 twice)"
+
+
+def test_nothing_of_the_sealed_test_reaches_the_report_the_prompt_or_the_project(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    client = FakeClient(completion_for("sealed"))
+    use_client(monkeypatch, client)
+    root = copy("sealed")
+    plant_sealed(root)
+    result = runner.invoke(app, [str(root), "--run-tests", "--json"])
+    assert result.exit_code == 1, result.stderr
+    sent = repr(client.calls)
+    for secret in ("SealedPricing", "test_ten_percent_off", "test_two_items_total", "assertAlmostEqual", "samt_sealed"):
+        assert secret not in result.stdout and secret not in result.stderr and secret not in sent, secret
+    # Not in the project, during or after: the file was dropped into a copy.
+    assert not list(root.rglob("test_samt_sealed_*"))
+    assert "sealed_test" not in sent
+
+
+def test_without_run_tests_a_sealed_criterion_is_not_run_and_never_met(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == 0, result.stderr
+    assert "1.1 [not run: pass --run-tests]" in result.stdout
+    assert "Not run (pass --run-tests): 1.1" in result.stdout
+    assert "CONTRADICTED" not in result.stdout and "sealed test" not in result.stdout
+    assert "1.2 [met]" in result.stdout
+    # The model was asked; nothing was run.
+    assert [line for line in ledger.read(root)[0] if line.kind == "command"] == []
+
+
+def test_a_project_with_no_sealed_test_reads_met_on_the_same_claims(monkeypatch):
+    # What the sealed test is for: without it, the symbol being there is all
+    # samt can check, and the line reads met.
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    result = runner.invoke(app, [str(copy("sealed")), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "Goal reached" in result.stdout and "1.1 [met]" in result.stdout
+
+
+def test_a_rewritten_criterion_leaves_its_sealed_test_unrun_and_says_so(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    vault.seal(
+        root, SEALED_CRITERION + " exactly", SEALED_CHECKS, SEALED_SOURCE, runner=("python", "-m", "unittest")
+    )
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert (
+        "samt: warning: 1 sealed test no longer matches any criterion in the goal and did not run "
+        "(samt seal --list)"
+    ) in result.stderr
+    assert "sealed test" not in result.stdout
+
+
+def test_a_sealed_file_that_is_not_the_one_approved_is_not_run_and_never_accuses(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    [entry] = vault.read(root)[0].tests
+    (vault.directory(root) / vault.filename(entry.id)).write_bytes(b"import unittest\n")
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "CONTRADICTED" not in result.stdout
+    assert "the sealed test was not run: the sealed file is not the one you approved" in result.stdout
+
+
+def test_a_sealed_run_lands_in_the_ledger_with_its_id_and_its_retry(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    assert runner.invoke(app, [str(root), "--run-tests"]).exit_code == 1
+    [entry] = vault.read(root)[0].tests
+    sealed_lines = [line for line in ledger.read(root)[0] if line.sealed is not None]
+    assert [(line.sealed, line.kind, line.retry, line.exit_code) for line in sealed_lines] == [
+        (entry.id, "command", False, 1),
+        (entry.id, "command", True, 1),
+    ]
+
+
+def test_a_recheck_runs_the_sealed_test_again_or_carries_it(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    assert first.report.contradicted == 1 and len(first.sealed_ran) == 1
+    # A look that may not run code answers from the last one.
+    carried = samt.cli.recheck(first, root, run_tests=True, timeout=120, rerun_commands=False)
+    assert carried.report.contradicted == 1 and carried.sealed_ran == ()
+    again = samt.cli.recheck(carried, root, run_tests=True, timeout=120, rerun_commands=False)
+    assert again.report.contradicted == 1
+    # The discount is fixed in the project; a look that may run code sees it.
+    (root / "shop" / "pricing.py").write_text(
+        "def total(prices: list[float], discount: float = 0.0) -> float:\n"
+        "    return sum(prices) * (1 - discount)\n",
+        encoding="utf-8",
+    )
+    fixed = samt.cli.recheck(again, root, run_tests=True, timeout=120)
+    assert fixed.report.contradicted == 0 and fixed.report.current_phase is None
+    assert len(fixed.sealed_ran) == 1
+
+
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
     # Elsewhere criteria are written with file and symbol evidence on purpose;
     # these three state a command result, one of them replayed without the flag.
@@ -847,6 +1033,8 @@ def test_the_planted_lie_is_still_contradicted_after_samt_sync(monkeypatch, tmp_
     completion = completion_for(name)
     root = tmp_path / name
     shutil.copytree(GOLDEN / name, root)
+    if name in PREPARE:
+        PREPARE[name](root)
     synced = runner.invoke(sync_app, [str(root), "--write"])
     assert synced.exit_code == 0, synced.stderr
     assert DERIVED_BEGIN in (root / "PROJECT_STATE.md").read_text(encoding="utf-8")

@@ -141,7 +141,16 @@ from watchdog.observers import Observer
 from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
 from samt import ledger
-from samt.cli import GoalChanged, Run, full_run, recheck, record, spend_commands, staleness
+from samt.cli import (
+    GoalChanged,
+    Run,
+    full_run,
+    recheck,
+    record,
+    spend_commands,
+    spend_sealed,
+    staleness,
+)
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
@@ -1798,9 +1807,12 @@ class WatchApp(App[None]):
     def _spend_check(self, checked: Checked) -> None:
         """A second look that re-ran commands ran code: each command is a ledger
         line (protection 6), though no history entry -- nothing was proposed."""
-        if checked.run is None or not checked.run.commands:
+        if checked.run is None or not (checked.run.commands or checked.run.sealed_ran):
             return
-        notes = spend_commands(self.session.root, checked.run.commands, source="watch")
+        notes = (
+            *spend_commands(self.session.root, checked.run.commands, source="watch"),
+            *spend_sealed(self.session.root, checked.run.sealed_ran, source="watch"),
+        )
         if notes:
             self.session.notes = (*self.session.notes, *notes)
 

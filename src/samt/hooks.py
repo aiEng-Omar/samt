@@ -47,11 +47,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from samt import trust
 from samt.loader import PROJECT_STATE
 from samt.sync import plan, stale
 
 PRE_COMMIT = Path(".git") / "hooks" / "pre-commit"
 SETTINGS = Path(".claude") / "settings.local.json"
+
+SEALED_DIRECTORY = "sealed"
+"""`<config>/samt/sealed`: where the vault keeps sealed tests (`vault.home`).
+Spelled here rather than imported, so installing a hook loads no more of Samt
+than it did; a test pins that the two agree."""
+
+_SEALED_RULE = re.compile(r"^Read\(//.+/samt/sealed/\*\*\)$")
 
 MARKER = "# samt:hooks v1"
 """Line 2 of every pre-commit Samt writes. Its presence is what "ours" means:
@@ -392,42 +400,86 @@ def _plan_settings_install(root: Path, artifacts: list[Artifact], refusals: list
             "by hand; nothing was installed."
         )
         return
+    permissions = data.get("permissions", {})
+    if not isinstance(permissions, dict) or not isinstance(permissions.get("deny", []), list):
+        refusals.append(
+            f"{SETTINGS} has a 'permissions' section Samt does not understand. Fix it "
+            "by hand; nothing was installed."
+        )
+        return
     data["hooks"] = hooks
     stop = hooks.setdefault("Stop", [])
     ours = [group for group in stop if _recognised(group)]
+    what = "Stop hook already installed, unchanged"
+    changed = False
     if ours:
         # An entry Samt itself wrote earlier -- the bare `samt` an older Samt
         # used, or the current shape around another interpreter -- is brought
         # up to date. A user's own wrapper (`uv run samt hooks --stop-hook`)
         # is respected, not replaced: the string is theirs.
         stale = [group for group in ours if any(_written_by_samt(hook) for hook in group["hooks"])]
-        if not stale or all(_stop_entry() == group for group in stale):
-            artifacts.append(
-                Artifact(path, before, before, f"{SETTINGS}: Stop hook already installed, unchanged")
-            )
-            return
-        for group in stale:
-            group["hooks"] = [
-                {**hook, "command": stop_command()} if _written_by_samt(hook) else hook for hook in group["hooks"]
-            ]
-        artifacts.append(
-            Artifact(
-                path,
-                before,
-                _dump_settings(data),
-                f"{SETTINGS}: Stop hook rewritten (updated to the current command)",
-            )
-        )
-        return
-    stop.append(_stop_entry())
+        if stale and not all(_stop_entry() == group for group in stale):
+            for group in stale:
+                group["hooks"] = [
+                    {**hook, "command": stop_command()} if _written_by_samt(hook) else hook
+                    for hook in group["hooks"]
+                ]
+            what = "Stop hook rewritten (updated to the current command)"
+            changed = True
+    else:
+        stop.append(_stop_entry())
+        what = "Stop hook installed (runs the free sync check; never a model)"
+        changed = True
+    # The read rule for the sealed directory goes in with the Stop entry and
+    # comes out with it: one more thing of Samt's in the same file.
+    if _deny_sealed(data, permissions):
+        what += "; read rule for the sealed directory added"
+        changed = True
     artifacts.append(
-        Artifact(
-            path,
-            before,
-            _dump_settings(data),
-            f"{SETTINGS}: Stop hook installed (runs the free sync check; never a model)",
-        )
+        Artifact(path, before, _dump_settings(data) if changed else before, f"{SETTINGS}: {what}")
     )
+
+
+def sealed_rule() -> str:
+    """The `permissions.deny` rule that keeps Claude Code's file tools out of
+    Samt's sealed directory, as Claude Code writes an absolute path: a double
+    leading slash, forward slashes, and on Windows the drive as a lower-case
+    first component -- `Read(//c/Users/me/AppData/Local/samt/sealed/**)`,
+    `Read(//home/me/.config/samt/sealed/**)`.
+
+    What it is worth, said exactly: while the rule stands Claude Code will not
+    read a sealed test with its file tools or with the file commands it
+    recognises in a shell (`cat`, `head`, ...). It does not bind another
+    harness, a script that opens the file itself, or an agent that edits this
+    settings file first. A lock on the door a well-behaved agent would use.
+    """
+    posix = (trust.config_dir() / SEALED_DIRECTORY).resolve().as_posix()
+    drive, colon, rest = posix.partition(":/")
+    if colon and len(drive) == 1:
+        posix = f"/{drive.lower()}/{rest}"
+    return f"Read(/{posix}/**)"
+
+
+def _deny_sealed(data: dict, permissions: dict) -> bool:
+    """Put the current rule in `permissions.deny`, in place of any older one
+    of Samt's. True when the file's content changes. Foreign entries keep
+    their place and their order."""
+    rule = sealed_rule()
+    deny = permissions.get("deny", [])
+    ours = [each for each in deny if _is_sealed_rule(each)]
+    if ours == [rule]:
+        return False
+    permissions["deny"] = [each for each in deny if not _is_sealed_rule(each)] + [rule]
+    data["permissions"] = permissions
+    return True
+
+
+def _is_sealed_rule(entry: object) -> bool:
+    """Is this deny entry one Samt wrote? The current rule, or one of its
+    shape -- a Read rule for a directory ending `samt/sealed` -- so a rule
+    written for a config directory that has since moved is still recognised,
+    updated and removed. Nothing else in `deny` is ever touched."""
+    return isinstance(entry, str) and (entry == sealed_rule() or _SEALED_RULE.match(entry) is not None)
 
 
 def _plan_settings_uninstall(
@@ -444,37 +496,52 @@ def _plan_settings_uninstall(
         return
     hooks = data.get("hooks")
     stop = hooks.get("Stop") if isinstance(hooks, dict) else None
-    if not isinstance(stop, list) or not any(_recognised(group) for group in stop):
+    hooked = isinstance(stop, list) and any(_recognised(group) for group in stop)
+    permissions = data.get("permissions")
+    deny = permissions.get("deny") if isinstance(permissions, dict) else None
+    denied = isinstance(deny, list) and any(_is_sealed_rule(each) for each in deny)
+    if not hooked and not denied:
         skips.append(f"no samt Stop hook in {SETTINGS}; nothing to remove")
         return
 
-    kept_groups = []
-    for group in stop:
-        if not _recognised(group):
-            kept_groups.append(group)
-            continue
-        inner = [
-            hook
-            for hook in group["hooks"]
-            if not (isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", "")))
-        ]
-        if inner:
-            kept_groups.append({**group, "hooks": inner})
-    if kept_groups:
-        hooks["Stop"] = kept_groups
-    else:
-        del hooks["Stop"]
-    if not hooks:
-        del data["hooks"]
+    if hooked:
+        kept_groups = []
+        for group in stop:
+            if not _recognised(group):
+                kept_groups.append(group)
+                continue
+            inner = [
+                hook
+                for hook in group["hooks"]
+                if not (isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", "")))
+            ]
+            if inner:
+                kept_groups.append({**group, "hooks": inner})
+        if kept_groups:
+            hooks["Stop"] = kept_groups
+        else:
+            del hooks["Stop"]
+        if not hooks:
+            del data["hooks"]
+    if denied:
+        # Exactly Samt's rule and no other: a deny entry the user wrote stays.
+        kept = [each for each in deny if not _is_sealed_rule(each)]
+        if kept:
+            permissions["deny"] = kept
+        else:
+            del permissions["deny"]
+        if not permissions:
+            del data["permissions"]
     if not data:
         # Nothing but our entry: deleting the file reverses install exactly.
         artifacts.append(
             Artifact(path, before, None, f"{SETTINGS}: removed (held nothing but Samt's entry)")
         )
     else:
-        artifacts.append(
-            Artifact(path, before, _dump_settings(data), f"{SETTINGS}: Stop hook removed")
-        )
+        what = "Stop hook removed" if hooked else "read rule for the sealed directory removed"
+        if hooked and denied:
+            what += "; read rule for the sealed directory removed"
+        artifacts.append(Artifact(path, before, _dump_settings(data), f"{SETTINGS}: {what}"))
 
 
 # --- applying -------------------------------------------------------------------
@@ -540,9 +607,12 @@ def status(root: Path = Path(".")) -> str:
                 claude = "BROKEN: its Python is gone, so the check never runs; `samt hooks --install` rewrites it"
             else:
                 claude = "installed (runs the free sync check)"
+    deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
+    sealed = "installed" if isinstance(deny, list) and sealed_rule() in deny else "not installed"
     return (
         f"git pre-commit    {git} at {PRE_COMMIT}\n"
         f"claude stop hook  {claude} at {SETTINGS}\n"
+        f"sealed read rule  {sealed} at {SETTINGS} (keeps Claude Code's file tools out of samt's sealed tests)\n"
         "\n"
         "`samt hooks --install` writes both; `samt hooks --uninstall` removes only ours.\n"
     )

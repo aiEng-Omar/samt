@@ -200,3 +200,25 @@
   keeps the command.
 - `src/samt/replica.py` exists and contains `def make`, `src/samt/verifier.py` contains
   `def discount`, and `src/samt/draft.py` contains `class PairedAnchor`.
+
+## Phase 19 — Sealed tests: a check the agent never sees, kept outside the repo, that can contradict a Done line
+- `uv run pytest tests/test_vault.py tests/test_seal.py tests/test_hooks.py tests/golden`
+  passes: a sealed test is a fourth evidence type built by code, on no schema handed to a
+  model, and refused by the gate when a model sends one; it is kept outside the project
+  beside the trust file, keyed by the project's path and by its criterion's words, and a file
+  that is not the one approved is not run; it runs on a copy and the project never sees it;
+  a failure, after a second run, contradicts the Done line naming the file its criterion
+  names and no other, while a test that could not be run, loaded or trusted is inconclusive,
+  and the detail never says anything about the test; where commands may not run, a sealed
+  criterion is not run and never met; the assistant is sent signatures and the criterion and
+  no line of code, every test must quote the criterion, and a draft that reaches outside a
+  closed import list is refused whole; a test is offered for sealing only after a run on a
+  copy that passed and that fails with its symbol made to fail, and sealed only on a second
+  typed yes, every call priced before and recorded after; nothing is drafted, shown, run or
+  removed off a terminal, and the list says only numbers and dates there; the hooks install
+  one read rule for the sealed directory beside the Stop entry and remove exactly that rule
+  with it; and the sealed golden comes out contradicted on the line about its subject with
+  run-tests, and not run without.
+- `src/samt/vault.py` exists and contains `class Runner` and `def subjects_of`,
+  `src/samt/seal.py` contains `def prerun`, and `src/samt/hooks.py` contains
+  `def sealed_rule`.

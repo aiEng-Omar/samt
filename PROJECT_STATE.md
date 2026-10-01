@@ -1843,6 +1843,44 @@ cannot be contradicted by a failing command.
   line), `CLAUDE.md` (the probe boundary and the draft boundary brought in
   line with what was built, scope, the architecture lines), the ideas list
   (the other four languages with their traps, and four more parked).
+- 2026-10-01: sealed tests, the third layer.
+  `src/samt/models.py` -- `SealedTestEvidence`, the `AnyEvidence` union a
+  claim may carry beside the `Evidence` union a model may write,
+  `WireClaim`, schema version 6. `src/samt/verifier.py` -- the sealed check
+  through a `SealedRunner` protocol (passed, failed twice, flaky, could not
+  speak; the detail says the outcome and nothing of the test), `paths_of`
+  returns a sealed test's subject paths, `settle` leaves it alone,
+  `run_with_retry` takes the copy's environment. `src/samt/vault.py` (new)
+  -- the index and the files outside the project, `sealed_id` from the
+  criterion's words, `subjects_of`, `for_goal`, `code` that refuses a file
+  not the one approved, `seal`, `remove`, `Runner` on one copy, `Replay`.
+  `src/samt/seal.py` (new) -- `signatures` and `module_of`, the forced tool
+  and its request, `admit` (quotes, one-to-one tests and sentences, the
+  closed import list, forbidden names), `prerun` (must pass; must fail with
+  the symbol made to fail), `target`, the session. `src/samt/cli.py` --
+  `_sealing` builds the sealed claims, `full_run` and `recheck` run or
+  replay them, `Run.sealed_runs` and `Run.sealed_ran`, `spend_sealed`, and
+  the `samt seal` command (draft, list, show, run, remove; terminal only
+  but for the list). `src/samt/report.py` -- a sealed criterion is not
+  verifiable where commands may not run. `src/samt/ledger.py` -- the `seal`
+  kind and `Call.sealed`. `src/samt/hooks.py` -- `sealed_rule`, added to
+  and removed from `permissions.deny` with the Stop entry, recognised by
+  shape, said by the bare command. `src/samt/chat.py` -- `check_claim`'s
+  schema is the wire claim's. `src/samt/tree.py`, `src/samt/views.py` -- a
+  sealed claim is placed on its subject files and worded without its test.
+  `src/samt/watch.py` -- a re-check's sealed runs are spent.
+  `tests/test_vault.py` (new), `tests/test_seal.py` (new),
+  `tests/test_hooks.py`, `tests/test_bearing.py`, `tests/test_tree.py`,
+  `tests/test_server.py`, `tests/test_report.py`, `tests/test_cli.py`,
+  `tests/test_env.py`, `tests/test_loader.py`, `tests/test_doctor.py` --
+  the rules above and the pins they move. `tests/golden/sealed/` (new) with
+  its expected reports and every expected JSON regenerated for the schema
+  version; `tests/golden/test_golden.py` -- the planted vault and the rule
+  tests. `README.md`, `FINAL_RESULT.md` (Phase 19), `CLAUDE.md` (the sealed
+  boundary and the hooks boundary brought in line with what was built, the
+  planned rule moved out of its list, scope, the architecture lines),
+  the ideas list (five parked, and one bug found in Balanced mode's replay
+  written down, not fixed).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1982,16 +2020,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 190 files in 50 directories; 1244 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 103 .py, 36 .md, 28 .json, 14 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 201 files in 52 directories; 1325 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 110 .py, 38 .md, 29 .json, 15 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 27 files; 1 subdirectory: samt (574 top-level symbols)
-- `src/samt/` — 27 files (574 top-level symbols)
-- `tests/` — 151 files, 1244 test functions; 2 subdirectories: fixtures, golden; 26 files here (1490 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (632 top-level symbols)
+- `src/samt/` — 29 files (632 top-level symbols)
+- `tests/` — 160 files, 1325 test functions; 2 subdirectories: fixtures, golden; 28 files here (1593 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 112 files, 41 test functions; 15 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (73 top-level symbols)
+- `tests/golden/` — 119 files, 49 test functions; 16 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (84 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

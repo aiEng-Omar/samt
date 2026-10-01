@@ -66,16 +66,18 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
+from typing import Protocol
 
 from samt.models import (
+    AnyEvidence,
     Claim,
     ClaimResult,
     ContainsEvidence,
-    Evidence,
     EvidenceCheck,
     FileExistsEvidence,
     Probed,
     ProjectState,
+    SealedTestEvidence,
     TestPassesEvidence,
     Verdict,
     path_tokens,
@@ -93,13 +95,16 @@ def verify(
     state: ProjectState,
     root: Path = Path("."),
     runner: "CommandRunner | None" = None,
+    sealed: "SealedRunner | None" = None,
 ) -> list[ClaimResult]:
     """Verify every claim against the files under `root`, in the order given.
 
     `runner` is the only way a command gets run. Left as None, `test_passes`
-    evidence is an inconclusive check — reported, never executed.
+    evidence is an inconclusive check — reported, never executed. `sealed` is
+    the same for `sealed_test` evidence: the only way a sealed test gets run,
+    handed in by the caller that may run commands, and None otherwise.
     """
-    return [verify_claim(claim, state, root, runner) for claim in claims]
+    return [verify_claim(claim, state, root, runner, sealed) for claim in claims]
 
 
 def verify_claim(
@@ -107,10 +112,11 @@ def verify_claim(
     state: ProjectState,
     root: Path = Path("."),
     runner: "CommandRunner | None" = None,
+    sealed: "SealedRunner | None" = None,
 ) -> ClaimResult:
     """Check one claim's evidence and issue its verdict."""
     root = Path(root)
-    checks = [_check(evidence, root, runner) for evidence in claim.evidence]
+    checks = [_check(evidence, root, runner, sealed) for evidence in claim.evidence]
     return _judge(claim, checks, state)
 
 
@@ -190,7 +196,9 @@ def settle(
 
 
 def _settle_check(check: EvidenceCheck, moved: set[str]) -> EvidenceCheck:
-    if check.ok or check.inconclusive or isinstance(check.evidence, TestPassesEvidence):
+    # A command and a sealed test are never settled: their subject is the
+    # whole tree, and neither read the file as it stands in the project.
+    if check.ok or check.inconclusive or isinstance(check.evidence, (TestPassesEvidence, SealedTestEvidence)):
         return check
     [path] = paths_of(check.evidence)
     if path.as_posix() not in moved:
@@ -273,15 +281,23 @@ def _discount_check(check: EvidenceCheck, hollow: list[Probed]) -> EvidenceCheck
 # --- checking one piece of evidence -------------------------------------------
 
 
-def _check(evidence: Evidence, root: Path, runner: "CommandRunner | None") -> EvidenceCheck:
+def _check(
+    evidence: AnyEvidence,
+    root: Path,
+    runner: "CommandRunner | None",
+    sealed: "SealedRunner | None" = None,
+) -> EvidenceCheck:
     """Run one evidence type against disk. Never raises — a problem is a failure.
 
     Evidence is written by an LLM, so this is also the trust boundary: a path
     that escapes the project root is a failed check, not a file read, and a
-    command is re-validated here before anything is spawned.
+    command is re-validated here before anything is spawned. (A sealed test's
+    evidence is the exception: code built it from the user's vault.)
     """
     if isinstance(evidence, TestPassesEvidence):
         return _check_command(evidence, root, runner)
+    if isinstance(evidence, SealedTestEvidence):
+        return _check_sealed(evidence, sealed)
 
     resolved = _resolve(evidence.path, root)
     if resolved is None:
@@ -463,6 +479,88 @@ def _check_command(
     return EvidenceCheck(evidence=evidence, ok=False, detail=detail)
 
 
+# --- sealed_test ---------------------------------------------------------------
+#
+# A sealed test is a check the user approved at a terminal and keeps outside
+# the repo (CLAUDE.md, "The sealed boundary"). The verifier never sees the
+# file: it asks a `SealedRunner` -- which only a caller that may run commands
+# constructs -- to run it on a copy of the project, and reads what happened
+# exactly as it reads a command, with one difference: the detail says the
+# outcome and nothing else. A report the coding agent can read must not be a
+# way to read the test -- no test name, no assertion, no line of output.
+
+
+class SealedRunner(Protocol):
+    """What the verifier needs of whatever runs sealed tests: the run of one,
+    by id. A test that could not be run at all -- unknown id, a file that no
+    longer matches what was approved, no copy -- comes back as a `Run` whose
+    `problem` says so."""
+
+    def run(self, sealed_id: str) -> "Run": ...
+
+
+SEALED_PASSED = "the sealed test passed on a copy of the project"
+
+
+def _check_sealed(evidence: SealedTestEvidence, sealed: "SealedRunner | None") -> EvidenceCheck:
+    """Run the sealed test -- or say precisely why it was not run."""
+
+    def inconclusive(detail: str) -> EvidenceCheck:
+        return EvidenceCheck(evidence=evidence, ok=False, inconclusive=True, detail=detail)
+
+    if sealed is None:
+        return inconclusive("the sealed test was not run: pass --run-tests to run it")
+    run = sealed.run(evidence.id)
+    if run.problem is not None:
+        return inconclusive(f"the sealed test was not run: {run.problem}")
+    if run.exit_code == 0:
+        return EvidenceCheck(evidence=evidence, ok=True, detail=SEALED_PASSED)
+
+    # Failed: it was run once more, as every command is. A pass on the second
+    # run is a flaky test, not a lie.
+    if run.retry is not None and run.retry.exit_code == 0:
+        return inconclusive(
+            f"the sealed test exited {run.exit_code} on a copy of the project, then 0 "
+            "-- flaky: passed on retry"
+        )
+    last = run if run.retry is None else run.retry
+    if run.retry is None:
+        exited = f"exited {run.exit_code}"
+    elif run.retry.problem is not None:
+        exited = f"exited {run.exit_code}, then {run.retry.problem}"
+    elif run.retry.exit_code == run.exit_code:
+        exited = f"exited {run.exit_code} twice"
+    else:
+        exited = f"exited {run.exit_code}, then {run.retry.exit_code}"
+    if (
+        last.problem is not None
+        or _environment_failure(last) is not None
+        or _could_not_load(last)
+        or last.exit_code not in _tests_failed_codes(run.argv)
+    ):
+        # The runner did not report "tests failed": the test could not be
+        # loaded, the environment is not the project's, a usage error. The
+        # copy was not a place the test could speak; that is not a verdict.
+        return inconclusive(
+            f"the sealed test could not be run to a result on a copy of the project ({exited})"
+        )
+    return EvidenceCheck(
+        evidence=evidence,
+        ok=False,
+        detail=f"the sealed test failed on a copy of the project ({exited})",
+    )
+
+
+_LOAD_FAILURES = ("unittest.loader._FailedTest", "ImportError while importing test module")
+"""Output that means a test file could not be loaded at all, under an exit
+code a failing suite also uses (unittest reports a module it cannot import as
+one errored test, exit 1). A closed list, like `_ENVIRONMENT_FAILURE`."""
+
+
+def _could_not_load(run: "Run") -> bool:
+    return any(phrase in run.output for phrase in _LOAD_FAILURES)
+
+
 # The output line each runner prints per failed test, keyed by the runner's
 # head as `_TESTS_FAILED` is. Names only -- never the message, whose paths and
 # timings would make a report differ between two runs of the same failure. A
@@ -620,7 +718,12 @@ class CommandRunner:
         return tuple(self._runs.values())
 
 
-def run_with_retry(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
+def run_with_retry(
+    argv: tuple[str, ...],
+    root: Path,
+    timeout: float,
+    extra_env: Mapping[str, str] | None = None,
+) -> Run:
     """`run_command`, and once more when it started and did not exit 0.
 
     Every real project has a flaky test, and a single failed run must never
@@ -631,10 +734,10 @@ def run_with_retry(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
     that is already inconclusive. The retry costs time only when something
     failed.
     """
-    first = run_command(argv, root, timeout)
+    first = run_command(argv, root, timeout, extra_env)
     if first.problem is not None or first.exit_code == 0:
         return first
-    return replace(first, retry=run_command(argv, root, timeout))
+    return replace(first, retry=run_command(argv, root, timeout, extra_env))
 
 
 def run_command(
@@ -780,8 +883,13 @@ def evidence_paths(claim: Claim) -> list[PurePosixPath]:
     return paths
 
 
-def paths_of(evidence: Evidence) -> list[PurePosixPath]:
-    """The paths one piece of evidence names, by the same rule."""
+def paths_of(evidence: AnyEvidence) -> list[PurePosixPath]:
+    """The paths one piece of evidence names, by the same rule. A sealed
+    test's are its *subject paths*: the files its criterion names, fixed when
+    it was sealed -- the sealed file itself is outside the repo, so those are
+    what a failure stands on and what a Done line can be accused over."""
+    if isinstance(evidence, SealedTestEvidence):
+        return [PurePosixPath(path.replace("\\", "/")) for path in evidence.subjects]
     if isinstance(evidence, TestPassesEvidence):
         paths: list[PurePosixPath] = []
         for token in evidence.argv[1:]:

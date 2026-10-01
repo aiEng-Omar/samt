@@ -80,12 +80,13 @@ from pathlib import PurePosixPath
 from samt.models import (
     Claim,
     ClaimResult,
+    AnyEvidence,
     ContainsEvidence,
-    Evidence,
     FileExistsEvidence,
     Inputs,
     PhaseReport,
     Report,
+    SealedTestEvidence,
     TestPassesEvidence,
     Verdict,
     guard,
@@ -688,6 +689,9 @@ def subject_of(claim: Claim) -> str:
     for evidence in claim.evidence:
         if isinstance(evidence, TestPassesEvidence):
             return " ".join(evidence.argv)
+    for evidence in claim.evidence:
+        if isinstance(evidence, SealedTestEvidence):
+            return "sealed test"
     return ""
 
 
@@ -1097,7 +1101,7 @@ def gaps_of(item: str, result: ClaimResult) -> tuple[str, ...]:
     )
 
 
-def evidence_parts(evidence: Evidence, gaps: tuple[str, ...]) -> Line:
+def evidence_parts(evidence: AnyEvidence, gaps: tuple[str, ...]) -> Line:
     """One piece of evidence in words, its path styled as the gap when the
     join matched it: `file src/x.py`, `src/x.py contains 'def f'`,
     `command pytest tests/x.py`."""
@@ -1116,6 +1120,13 @@ def evidence_parts(evidence: Evidence, gaps: tuple[str, ...]) -> Line:
         return tuple(runs)
     if isinstance(evidence, ContainsEvidence):
         return (path_part(evidence.path), (" contains ", "note"), (repr(evidence.text), "statement"))
+    if isinstance(evidence, SealedTestEvidence):
+        # Nothing of the test: the words, and the files its failure stands on.
+        sealed: list[Part] = [("sealed test", "note")]
+        for index, subject in enumerate(evidence.subjects):
+            sealed.append((" on " if not index else ", ", "note"))
+            sealed.append(path_part(subject))
+        return tuple(sealed)
     return (("file ", "note"), path_part(evidence.path))
 
 
