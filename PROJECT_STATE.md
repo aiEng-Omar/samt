@@ -1767,6 +1767,20 @@ cannot be contradicted by a failing command.
   `CLAUDE.md` -- the paragraph under "Command execution", the watch
   boundary's list of public join helpers. `README.md`, `FINAL_RESULT.md`
   (16.1), the ideas list -- the entry closed the same day.
+- 2026-10-01: Steps 2 and 2.5 of the agent layer, the contract before any
+  code. `CLAUDE.md` -- "History notices" under the history boundary (tamper,
+  goal change, regression, staleness; display only, read after the report
+  is built); "The probe boundary" (same-line pairing, neutralize by making
+  the symbol fail, three runs on a copy, hollow is inconclusive and never
+  an accusation); "The sealed boundary" (outside the repo, a fourth evidence
+  type built by code only, a failure stands on the file the criterion
+  names, signatures and the criterion on the wire and never a body, a
+  pre-run that must pass before sealing is offered, terminal only); the
+  evidence types table's fourth row; the draft boundary's paired line; the
+  hooks boundary's deny rule for the sealed directory; the consent
+  boundary's mode table and protection 3; the scope paragraph for what is
+  being built; the planned rule kept in its list until the third step
+  lands. No code and no test changed in this step.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
