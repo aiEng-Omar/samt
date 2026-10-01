@@ -158,7 +158,10 @@ VERIFIED. Run again once the tree holds still. The same rule holds for a file
 Samt cannot read as text — a directory, or a source file saved in an encoding
 that is not UTF-8: the check says `is not UTF-8 text; could not look for
 'def render'` and never accuses. A file that is *missing* is still a plain
-failure, and a `Done` line naming it is still contradicted.
+failure, and a `Done` line naming it is still contradicted — even when the
+same claim also has a check Samt could not make: inside one claim a failure
+is proof and an inconclusive check is only the absence of proof, so the
+unknown never erases the known, and both details are shown.
 
 ## Cost
 

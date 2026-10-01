@@ -8,8 +8,50 @@
   "state_says_current_phase": "Phase 2",
   "verified": 2,
   "unverified": 1,
-  "contradicted": 0,
-  "contradictions": [],
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "src/app/export.py defines def export and src/app/templates/report.html exists",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "src/app/export.py",
+            "text": "def export"
+          },
+          {
+            "type": "file_exists",
+            "path": "src/app/templates/report.html"
+          }
+        ],
+        "phase": 2,
+        "criterion": 2
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "src/app/export.py",
+            "text": "def export"
+          },
+          "ok": false,
+          "detail": "src/app/export.py is not UTF-8 text; could not look for 'def export'",
+          "inconclusive": true
+        },
+        {
+          "evidence": {
+            "type": "file_exists",
+            "path": "src/app/templates/report.html"
+          },
+          "ok": false,
+          "detail": "src/app/templates/report.html does not exist",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "src/app/export.py -- export() writes templates/report.html"
+    }
+  ],
   "not_proposed": [],
   "dropped": [],
   "changed": [],
@@ -143,6 +185,56 @@
         },
         {
           "number": 2,
+          "text": "`src/app/export.py` defines `def export`, and `src/app/templates/report.html` exists",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/app/export.py defines def export and src/app/templates/report.html exists",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/app/export.py",
+                    "text": "def export"
+                  },
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/templates/report.html"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/export.py",
+                    "text": "def export"
+                  },
+                  "ok": false,
+                  "detail": "src/app/export.py is not UTF-8 text; could not look for 'def export'",
+                  "inconclusive": true
+                },
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/templates/report.html"
+                  },
+                  "ok": false,
+                  "detail": "src/app/templates/report.html does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "src/app/export.py -- export() writes templates/report.html"
+            }
+          ]
+        },
+        {
+          "number": 3,
           "text": "src/app/cli.py defines def main",
           "met": true,
           "verifiable": true,
@@ -163,7 +255,7 @@
                   }
                 ],
                 "phase": 2,
-                "criterion": 2
+                "criterion": 3
               },
               "verdict": "VERIFIED",
               "checks": [

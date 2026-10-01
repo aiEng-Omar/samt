@@ -1,6 +1,16 @@
 Current phase: 2 of 2 -- Report   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.1 `src/app/report.py` exists and defines `def render`
-Verified 2   Unverified 1
+Verified 2   Unverified 1   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [2.2] PROJECT_STATE.md says done:
+        > src/app/export.py -- export() writes templates/report.html
+        disk says:
+        - src/app/export.py is not UTF-8 text; could not look for 'def export'
+        - src/app/templates/report.html does not exist
+        claim: src/app/export.py defines def export and src/app/templates/report.html exists
 
 Phase 1 -- Data model  [complete]
   1.1 [met] src/app/models.py defines class Claim with a check method
@@ -10,5 +20,9 @@ Phase 2 -- Report  [current]
   2.1 [NOT met] `src/app/report.py` exists and defines `def render`
         UNVERIFIED    src/app/report.py exists and defines def render
                       - src/app/report.py is not UTF-8 text; could not look for 'def render'
-  2.2 [met] src/app/cli.py defines def main
+  2.2 [NOT met] `src/app/export.py` defines `def export`, and `src/app/templates/report.html` exists
+        CONTRADICTED  src/app/export.py defines def export and src/app/templates/report.html exists
+                      - src/app/export.py is not UTF-8 text; could not look for 'def export'
+                      - src/app/templates/report.html does not exist
+  2.3 [met] src/app/cli.py defines def main
         VERIFIED      src/app/cli.py defines def main

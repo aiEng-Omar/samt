@@ -148,13 +148,60 @@ def test_contains_on_a_binary_file_is_inconclusive(project: Path):
     assert result.checks[0].detail == "logo.png is not UTF-8 text; could not look for 'def verify'"
 
 
-def test_an_unreadable_file_inside_a_claim_makes_the_whole_claim_inconclusive(project: Path):
-    # One check the verifier could not make is enough: the claim is not known
-    # to be false, so it cannot accuse, even when its other check failed outright.
+# Precedence inside one claim: a failure is proof, an inconclusive check is the
+# absence of proof, and the unknown never erases the known. A certain failure
+# beside an unreadable (or unrunnable, or moved) sibling still accuses; the
+# sibling's detail stays beside it. Until 2026-10-01 any inconclusive check
+# made the whole claim UNVERIFIED -- the rule written for commands on
+# 2026-08-28 -- so a real lie under a Done line escaped when a sibling could
+# not look.
+
+
+def test_a_certain_failure_beside_an_unreadable_sibling_still_accuses(project: Path):
     claim = Claim(
         statement="both",
         evidence=[
-            {"type": "contains", "path": "src/samt/verifier.py", "text": "def nowhere"},
+            {"type": "contains", "path": "src/samt", "text": "def verify"},  # a directory: could not look
+            {"type": "file_exists", "path": "src/samt/export.py"},  # missing: proof
+        ],
+        phase=1,
+        criterion=1,
+    )
+    state = make_state(["src/samt/export.py -- export() written"])
+    result = verify_claim(claim, state, project)
+    assert result.verdict is Verdict.CONTRADICTED
+    assert result.contradicted_item == "src/samt/export.py -- export() written"
+    assert [(check.ok, check.inconclusive) for check in result.checks] == [(False, True), (False, False)]
+    assert result.checks[0].detail == "src/samt is a directory, not a text file; could not look for 'def verify'"
+    assert result.checks[1].detail == "src/samt/export.py does not exist"
+    # No Done line: the same failure is UNVERIFIED, the detail still there.
+    plain = verify_claim(claim, EMPTY, project)
+    assert plain.verdict is Verdict.UNVERIFIED and plain.checks[0].inconclusive
+
+
+def test_a_certain_failure_beside_a_command_that_could_not_run_still_accuses(project: Path):
+    # The same precedence for the inconclusive check that existed first: a
+    # command with no runner beside a missing file.
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "test_passes", "argv": ["pytest", "tests/test_export.py"]},
+            {"type": "file_exists", "path": "src/samt/export.py"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    state = make_state(["src/samt/export.py -- export() written"])
+    result = verify_claim(claim, state, project, runner=None)
+    assert result.verdict is Verdict.CONTRADICTED
+    assert result.checks[0].inconclusive and not result.checks[1].inconclusive
+
+
+def test_an_inconclusive_check_beside_passing_ones_is_still_unverified(project: Path):
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "file_exists", "path": "src/samt/verifier.py"},
             {"type": "contains", "path": "src/samt", "text": "def verify"},
         ],
         phase=1,
@@ -786,7 +833,7 @@ def test_the_scrubbed_key_is_the_proposers_key_env():
 
 
 def _settled(claim: Claim, state: ProjectState, root: Path, moved: list[str]) -> ClaimResult:
-    [result] = settle([verify_claim(claim, state, root)], moved)
+    [result] = settle([verify_claim(claim, state, root)], moved, state)
     return result
 
 
@@ -838,6 +885,12 @@ def test_only_the_check_on_the_moved_file_changes_inside_a_claim(project: Path):
     assert result.verdict is Verdict.UNVERIFIED
     assert [check.inconclusive for check in result.checks] == [False, True]
     assert result.checks[0].detail == "src/samt/verifier.py does not contain 'def nowhere'"
+    # The failure on the file that held still is proof, and a Done line
+    # naming it is still contradicted; the moved sibling's detail stays.
+    state = make_state(["src/samt/verifier.py -- nowhere() written"])
+    accused = _settled(claim, state, project, ["src/samt/gone.py"])
+    assert accused.verdict is Verdict.CONTRADICTED and accused.checks[1].inconclusive
+    assert accused.checks[1].detail == "src/samt/gone.py changed during the run; run again"
 
 
 def test_a_command_check_is_never_demoted_by_a_moving_tree():
@@ -850,7 +903,7 @@ def test_a_command_check_is_never_demoted_by_a_moving_tree():
         checks=[EvidenceCheck(evidence=claim.evidence[0], ok=False, detail="exited 1 twice")],
         contradicted_item="tests/test_core.py -- passes",
     )
-    assert settle([failed], ["tests/test_core.py", "src/core.py"]) == [failed]
+    assert settle([failed], ["tests/test_core.py", "src/core.py"], EMPTY) == [failed]
 
 
 def test_nothing_moved_leaves_every_result_as_it_was(project: Path):
@@ -860,7 +913,7 @@ def test_nothing_moved_leaves_every_result_as_it_was(project: Path):
         state,
         project,
     )
-    assert settle(results, []) == results
+    assert settle(results, [], state) == results
     assert [r.verdict for r in results] == [Verdict.CONTRADICTED, Verdict.VERIFIED]
 
 

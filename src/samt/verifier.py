@@ -110,13 +110,30 @@ def verify_claim(
     """Check one claim's evidence and issue its verdict."""
     root = Path(root)
     checks = [_check(evidence, root, runner) for evidence in claim.evidence]
+    return _judge(claim, checks, state)
 
+
+def _judge(claim: Claim, checks: list[EvidenceCheck], state: ProjectState) -> ClaimResult:
+    """The verdict, from the checks alone. The one place it is decided.
+
+    Precedence inside a claim: a *failure* is proof and dominates; an
+    *inconclusive* check is the absence of proof and never erases one.
+
+    1. Every check passed: VERIFIED.
+    2. Some check failed outright (`ok=False`, not inconclusive): the claim is
+       known to be false. CONTRADICTED if a Done line names a path it names,
+       UNVERIFIED otherwise. An inconclusive sibling stays in `checks` with
+       its detail -- it says what else could not be looked at, and changes
+       nothing.
+    3. Nothing failed outright and something could not be checked -- a
+       command that could not run, a file that could not be read, a file
+       that moved: the claim is not known to be false, so it is not allowed
+       to accuse. UNVERIFIED, whatever a Done line says.
+    """
     if all(check.ok for check in checks):
         return ClaimResult(claim=claim, verdict=Verdict.VERIFIED, checks=checks)
 
-    if any(check.inconclusive for check in checks):
-        # Something could not be checked. Whatever a Done line says, this claim
-        # is not known to be false — so it is not allowed to accuse.
+    if not any(not check.ok and not check.inconclusive for check in checks):
         return ClaimResult(claim=claim, verdict=Verdict.UNVERIFIED, checks=checks)
 
     # The claim failed. Did PROJECT_STATE.md already call this work done?
@@ -137,7 +154,9 @@ MOVED = "changed during the run; run again"
 """The detail of a check settled inconclusive because its file moved."""
 
 
-def settle(results: list[ClaimResult], moved: Collection[str]) -> list[ClaimResult]:
+def settle(
+    results: list[ClaimResult], moved: Collection[str], state: ProjectState
+) -> list[ClaimResult]:
     """Re-issue the verdict of every claim whose failing file check read a file
     that changed during the run.
 
@@ -146,8 +165,9 @@ def settle(results: list[ClaimResult], moved: Collection[str]) -> list[ClaimResu
     differed between those two moments (`snapshot.changed`). A failing
     `file_exists` or `contains` check on one of them is a read from a moving
     tree, not knowledge -- so it becomes *inconclusive*, and the claim is
-    UNVERIFIED by the rule `verify_claim` applies to any inconclusive check:
-    not knowing is not proof of a lie, whatever a Done line says. A passing
+    judged again by `_judge`'s precedence: a sibling that failed outright on
+    a file that held still is still proof, and still accuses; with no such
+    sibling the claim is UNVERIFIED, whatever a Done line says. A passing
     check stays: the evidence was there when read. A command check is never
     settled here -- its subject is the whole tree, and a test that writes an
     artifact must not erase a real failure. Nothing moved: every result is
@@ -162,7 +182,7 @@ def settle(results: list[ClaimResult], moved: Collection[str]) -> list[ClaimResu
         if checks == list(result.checks):
             settled.append(result)
         else:
-            settled.append(ClaimResult(claim=result.claim, verdict=Verdict.UNVERIFIED, checks=checks))
+            settled.append(_judge(result.claim, checks, state))
     return settled
 
 

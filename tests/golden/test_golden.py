@@ -106,17 +106,51 @@ GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
 NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable"]
-EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1}  # the reports with a CONTRADICTED; the rest exit 0
+EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
-RECORDING = {"moving": "planted", "unreadable": "planted"}
+RECORDING = {"moving": "planted"}
 """Projects replayed with another project's recording. `moving` is `planted`
 with the planted file present when the walk is taken: the same claims, and
-the same Done line naming the file. `unreadable` is `planted` with the file
-present but saved in cp1252 -- bytes UTF-8 cannot decode -- and the symbol
-quoted in the goal so the `contains` survives the gate: the verifier could
-not look, so the Done line naming the file is never contradicted, exit 0."""
+the same Done line naming the file."""
+PAYLOAD = {
+    "unreadable": {
+        "1.1": [
+            {
+                "statement": "src/app/models.py defines class Claim with a check method",
+                "evidence": [exists("src/app/models.py"), contains("src/app/models.py", "class Claim"), contains("src/app/models.py", "def check")],
+            }
+        ],
+        "2.1": [
+            {
+                "statement": "src/app/report.py exists and defines def render",
+                "evidence": [exists("src/app/report.py"), contains("src/app/report.py", "def render")],
+            }
+        ],
+        "2.2": [
+            {
+                "statement": "src/app/export.py defines def export and src/app/templates/report.html exists",
+                "evidence": [contains("src/app/export.py", "def export"), exists("src/app/templates/report.html")],
+            }
+        ],
+        "2.3": [
+            {
+                "statement": "src/app/cli.py defines def main",
+                "evidence": [exists("src/app/cli.py"), contains("src/app/cli.py", "def main")],
+            }
+        ],
+    },
+}
+"""Projects replayed with a hand-built proposal (see `replay`): the rule
+under test is one a recording would exercise only by luck. `unreadable` is
+`planted`'s shape with two source files saved in cp1252 -- bytes UTF-8 cannot
+decode -- and every symbol quoted in the goal so the `contains` survives the
+gate. 2.1 is unreadable alone: the verifier could not look, so the Done line
+naming the file is never contradicted. 2.2 is a certain failure (a missing
+template) beside an unreadable sibling: the failure is proof and dominates,
+the Done line is contradicted, and the unreadable detail stays beside it.
+Exit 1 for the second, never for the first."""
 DURING = {"moving": lambda root: (root / "src" / "app" / "report.py").unlink()}
 """What happens to the tree inside the model call -- after the walk the model
 sees, before the verifier reads. `moving` loses the file `planted` never had,
@@ -130,6 +164,17 @@ runner = CliRunner()
 
 def fixture(name: str) -> Path:
     return FIXTURES / f"{name}.json"
+
+
+def completion_for(name: str) -> ChatCompletion:
+    """The model's answer for a golden project: a hand-built proposal
+    (`PAYLOAD`), another project's recording (`RECORDING`), or its own."""
+    if name in PAYLOAD:
+        return tool_call(PAYLOAD[name])
+    recording = RECORDING.get(name, name)
+    if not fixture(recording).exists():
+        pytest.skip(f"no recorded response for {recording}; run: {RECORD_COMMAND}")
+    return ChatCompletion.model_validate(json.loads(fixture(recording).read_text(encoding="utf-8")))
 
 
 _workspace: Path | None = None
@@ -163,14 +208,8 @@ def run(monkeypatch, name: str, *args: str, prepare=None):
     `prepare` is handed the copy before the run, for a test that needs the
     project to have a past.
     """
-    recording = RECORDING.get(name, name)
-    if not fixture(recording).exists():
-        pytest.skip(f"no recorded response for {recording}; run: {RECORD_COMMAND}")
     monkeypatch.delenv(KEY_ENV, raising=False)  # a missed seam fails, it does not dial out
-    completion = ChatCompletion.model_validate(
-        json.loads(fixture(recording).read_text(encoding="utf-8"))
-    )
-    use_client(monkeypatch, FakeClient(completion))
+    use_client(monkeypatch, FakeClient(completion_for(name)))
     root = copy(name)
     if prepare is not None:
         prepare(root)
@@ -621,8 +660,7 @@ def test_the_planted_lie_is_still_contradicted_after_samt_sync(monkeypatch, tmp_
     `load` strips the block, so the Done list the verifier joins against is
     the one the human wrote, and the report is the expected one to the byte.
     """
-    if not fixture(name).exists():
-        pytest.skip(f"no recorded response for {name}; run: {RECORD_COMMAND}")
+    completion = completion_for(name)
     root = tmp_path / name
     shutil.copytree(GOLDEN / name, root)
     synced = runner.invoke(sync_app, [str(root), "--write"])
@@ -631,9 +669,6 @@ def test_the_planted_lie_is_still_contradicted_after_samt_sync(monkeypatch, tmp_
     assert load(root).state == load(GOLDEN / name).state
 
     monkeypatch.delenv(KEY_ENV, raising=False)
-    completion = ChatCompletion.model_validate(
-        json.loads(fixture(name).read_text(encoding="utf-8"))
-    )
     use_client(monkeypatch, FakeClient(completion))
     result = runner.invoke(app, [str(root), *RUN.get(name, []), "--json"])
     assert result.exit_code == 1, result.stderr

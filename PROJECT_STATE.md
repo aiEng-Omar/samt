@@ -1728,6 +1728,25 @@ cannot be contradicted by a failing command.
   `FINAL_RESULT.md` -- the clause in 16.1. `CLAUDE.md` -- the sentence under
   "Command execution" beside the inconclusive rule. `README.md` -- one
   sentence in the moving-tree paragraph. the ideas list -- the entry closed.
+- 2026-10-01: inside one claim a failure dominates an inconclusive sibling.
+  `src/samt/verifier.py` -- the verdict decision factored into `_judge`
+  (every check passed: VERIFIED; any outright failure: CONTRADICTED on a
+  joining Done line, else UNVERIFIED, the inconclusive sibling's detail kept;
+  only inconclusive among the non-passing: UNVERIFIED), used by
+  `verify_claim` and by `settle`, which now takes the state and re-judges
+  instead of writing UNVERIFIED itself. `src/samt/cli.py` -- the two
+  `settle` calls pass `inputs.state`. `tests/test_verifier.py` -- a missing
+  file beside a directory, beside a command with no runner, and beside a
+  moved file each still accuse under a Done line; passing-plus-inconclusive
+  is still UNVERIFIED. `tests/golden/unreadable/` -- rebuilt with a
+  hand-built proposal (`PAYLOAD` in `tests/golden/test_golden.py`, read by
+  `completion_for`, which `run` and the sync test share): `export.py` in
+  cp1252 beside a missing `templates/report.html` under a Done line is
+  CONTRADICTED with both details in the banner, `report.py` alone stays
+  UNVERIFIED, exit 1; expected `unreadable.txt`/`.json` regenerated.
+  `CLAUDE.md` -- the precedence paragraph under "Command execution".
+  `README.md`, `FINAL_RESULT.md` (16.1), the ideas list -- the join could
+  rest on the failed check's path alone; parked with the reason.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1862,21 +1881,21 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-09-30 -->
+<!-- samt:derived begin 2026-10-01 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 174 files in 47 directories; 1131 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 91 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 175 files in 47 directories; 1133 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 92 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (512 top-level symbols)
-- `src/samt/` — 25 files (512 top-level symbols)
-- `tests/` — 137 files, 1131 test functions; 2 subdirectories: fixtures, golden; 25 files here (1354 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (513 top-level symbols)
+- `src/samt/` — 25 files (513 top-level symbols)
+- `tests/` — 138 files, 1133 test functions; 2 subdirectories: fixtures, golden; 25 files here (1357 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 99 files, 30 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (58 top-level symbols)
-- 1 file listed but not outlined, so test functions there are not counted
+- `tests/golden/` — 100 files, 30 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (59 top-level symbols)
+- 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

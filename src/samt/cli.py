@@ -421,7 +421,7 @@ def full_run(
     runner = CommandRunner(root, timeout) if run_tests else None
     results = verify(proposed.claims, inputs.state, root, runner)
     moved = _moved(root, before, proposed.claims, truncated=snapshot.truncated)
-    results = settle(results, moved)
+    results = settle(results, moved, inputs.state)
     report = build(
         results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for, changed=moved
     )
@@ -468,7 +468,7 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     before = fingerprint(root, _named(run.proposed.claims))
     results = verify(run.proposed.claims, inputs.state, root, runner)  # type: ignore[arg-type]
     moved = _moved(root, before, run.proposed.claims, truncated=False)
-    results = settle(results, moved)
+    results = settle(results, moved, inputs.state)
     report = build(
         results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for, changed=moved
     )

@@ -5,4 +5,5 @@
 
 ## Phase 2 -- Report
 - `src/app/report.py` exists and defines `def render`
+- `src/app/export.py` defines `def export`, and `src/app/templates/report.html` exists
 - src/app/cli.py defines def main

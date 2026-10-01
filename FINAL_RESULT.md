@@ -146,8 +146,10 @@
   code; a re-check stamps the claims' files the same way; the `moving` golden -- a Done
   line naming a file the run saw at one moment and not the next -- exits 0; and a `contains`
   on a file the verifier cannot read as text -- a directory, or bytes that are not UTF-8 --
-  is inconclusive with a detail saying which, never CONTRADICTED, while a missing file is
-  still a plain failure: the `unreadable` golden, a Done line naming a cp1252 source file,
-  exits 0.
+  is inconclusive with a detail saying which, never CONTRADICTED on its own, while a missing
+  file is still a plain failure, and inside one claim a failure dominates an inconclusive
+  sibling -- the known is never erased by the unknown, and both details stay: the
+  `unreadable` golden has a Done line naming a cp1252 source file alone (UNVERIFIED) and one
+  naming a cp1252 file beside a missing template (CONTRADICTED), exit 1.
 - `src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and
   `src/samt/verifier.py` contains `def settle`.
