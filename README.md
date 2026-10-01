@@ -161,7 +161,10 @@ that is not UTF-8: the check says `is not UTF-8 text; could not look for
 failure, and a `Done` line naming it is still contradicted — even when the
 same claim also has a check Samt could not make: inside one claim a failure
 is proof and an inconclusive check is only the absence of proof, so the
-unknown never erases the known, and both details are shown.
+unknown never erases the known, and both details are shown. The accusation
+itself rests on the failure alone: a `Done` line is contradicted only by a
+check that failed on a file the line names, never because the same claim
+also mentions a file that passed or could not be read.
 
 ## Cost
 

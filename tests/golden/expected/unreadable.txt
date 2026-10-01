@@ -1,6 +1,6 @@
 Current phase: 2 of 2 -- Report   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.1 `src/app/report.py` exists and defines `def render`
-Verified 2   Unverified 1   CONTRADICTED 1
+Verified 2   Unverified 2   CONTRADICTED 1
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
@@ -24,5 +24,9 @@ Phase 2 -- Report  [current]
         CONTRADICTED  src/app/export.py defines def export and src/app/templates/report.html exists
                       - src/app/export.py is not UTF-8 text; could not look for 'def export'
                       - src/app/templates/report.html does not exist
-  2.3 [met] src/app/cli.py defines def main
+  2.3 [NOT met] `src/app/report.py` defines `def render`, and `src/app/template.html` exists
+        UNVERIFIED    src/app/report.py defines def render and src/app/template.html exists
+                      - src/app/report.py is not UTF-8 text; could not look for 'def render'
+                      - src/app/template.html does not exist
+  2.4 [met] src/app/cli.py defines def main
         VERIFIED      src/app/cli.py defines def main

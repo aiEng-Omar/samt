@@ -31,7 +31,7 @@ from samt.models import (
     guard,
 )
 from samt.tree import UNEXAMINED, Mark
-from samt.verifier import joins
+from samt.verifier import joins, names
 from samt.report import (
     GUARD_BROKEN,
     GUARD_HOLDS,
@@ -353,7 +353,7 @@ def derived_line_pairs(report: Report, done: list[str]) -> Counter:
                     pairs[(done.index(result.contradicted_item), result.verdict)] += 1
                     continue
                 for index, item in enumerate(done):
-                    if joins(item, result.claim):
+                    if names(item, result.claim):  # placement: every line naming one of its files
                         pairs[(index, result.verdict)] += 1
     return pairs
 
@@ -381,9 +381,11 @@ def test_every_verdict_beside_a_done_line_is_one_the_join_ties_to_it(name: str):
         else:
             assert line.marks
     # The join agreement that makes the view honest: for every contradiction,
-    # the first line `joins` ties the claim to is the line the report accused.
+    # the first line `joins` ties the result to -- by a path a check failed
+    # outright on, never by a path that passed or could not be looked at --
+    # is the line the report accused.
     for result in report.contradictions:
-        first = next(item for item in done if joins(item, result.claim))
+        first = next(item for item in done if joins(item, result))
         assert first == result.contradicted_item
 
 
@@ -391,7 +393,7 @@ def test_the_join_agreement_holds_on_the_sample_too(planted: Path):
     run = judged(planted)
     done = run.inputs.state.done
     for result in run.report.contradictions:
-        assert next(item for item in done if joins(item, result.claim)) == result.contradicted_item
+        assert next(item for item in done if joins(item, result)) == result.contradicted_item
     assert shown_line_pairs(done_lines(done, run.report)) == derived_line_pairs(run.report, done)
 
 
@@ -599,7 +601,7 @@ def test_every_contradiction_row_is_the_reports_and_its_gap_is_the_joins(name: s
     for result, (left, right) in zip(report.contradictions, rows):
         assert text(left)[1] == f"> {result.contradicted_item}"
         gaps = gaps_of(result.contradicted_item, result)
-        assert gaps and all(joins(gap, result.claim) for gap in gaps)
+        assert gaps and all(joins(gap, result) for gap in gaps)
         failed = [check.detail for check in result.checks if not check.ok]
         assert [line[4:] for line in text(right) if line.startswith("  - ")] == failed
     if not report.contradictions:

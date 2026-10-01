@@ -1747,6 +1747,26 @@ cannot be contradicted by a failing command.
   `CLAUDE.md` -- the precedence paragraph under "Command execution".
   `README.md`, `FINAL_RESULT.md` (16.1), the ideas list -- the join could
   rest on the failed check's path alone; parked with the reason.
+- 2026-10-01: the accusation rests on the failure alone. A probe over the
+  unchanged suite found one test whose verdict moved (a tree test that
+  documented the old join accusing the line about the file that was there)
+  and no golden. `src/samt/verifier.py` -- `_contradicted_item` takes the
+  checks and joins Done lines over `failed_paths` (the paths of checks that
+  failed outright); `joins(item, result)` is that rule asked of one pair;
+  `names(item, claim)` is the old broad rule, kept for placement.
+  `src/samt/views.py` -- `done_lines` lays non-contradicted claims by
+  `names`, `gaps_of` highlights failed paths only; the docstring says which
+  rule is which. `tests/test_verifier.py` -- the join test on the new
+  shapes; a line about the file that passed, could not be read, or moved is
+  not accused, and the line about the failure is, even when it is not the
+  first. `tests/test_views.py` -- placement by `names`, agreement by
+  `joins(item, result)`. `tests/test_tree.py` -- the mover, now UNVERIFIED
+  with the reason. `tests/golden/unreadable/` -- 2.3: `report.py` in
+  cp1252 under its Done line beside a missing `template.html` nobody claimed,
+  UNVERIFIED with both details; cli is 2.4; expected regenerated.
+  `CLAUDE.md` -- the paragraph under "Command execution", the watch
+  boundary's list of public join helpers. `README.md`, `FINAL_RESULT.md`
+  (16.1), the ideas list -- the entry closed the same day.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1886,15 +1906,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 175 files in 47 directories; 1133 test functions by name (`test_*`, Go `Test*`)
+- 175 files in 47 directories; 1136 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 92 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (513 top-level symbols)
-- `src/samt/` — 25 files (513 top-level symbols)
-- `tests/` — 138 files, 1133 test functions; 2 subdirectories: fixtures, golden; 25 files here (1357 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (515 top-level symbols)
+- `src/samt/` — 25 files (515 top-level symbols)
+- `tests/` — 138 files, 1136 test functions; 2 subdirectories: fixtures, golden; 25 files here (1360 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
 - `tests/golden/` — 100 files, 30 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (59 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

@@ -136,8 +136,10 @@ def _judge(claim: Claim, checks: list[EvidenceCheck], state: ProjectState) -> Cl
     if not any(not check.ok and not check.inconclusive for check in checks):
         return ClaimResult(claim=claim, verdict=Verdict.UNVERIFIED, checks=checks)
 
-    # The claim failed. Did PROJECT_STATE.md already call this work done?
-    contradicted = _contradicted_item(claim, state)
+    # The claim failed. Did PROJECT_STATE.md already call this work done? Only
+    # a line naming a path that *failed* is accused: never one about a file
+    # that passed, could not be looked at, or merely sits in the same claim.
+    contradicted = _contradicted_item(checks, state)
     if contradicted is not None:
         return ClaimResult(
             claim=claim,
@@ -665,14 +667,32 @@ def _kill_tree(process: subprocess.Popen) -> None:
 # ask "does this line name a file?" by the one rule the join uses.
 
 
-def _contradicted_item(claim: Claim, state: ProjectState) -> str | None:
-    """The first "Done" line naming a path this claim's evidence names, if any."""
-    claim_paths = evidence_paths(claim)
+def _contradicted_item(checks: list[EvidenceCheck], state: ProjectState) -> str | None:
+    """The first "Done" line naming a path a check that failed outright names.
+
+    The accusation rests on the failure alone. A path that passed, that could
+    not be looked at, or that is only in the same claim as the failure is not
+    evidence against the line that names it: a claim spanning `models.py`
+    (there) and `nope.py` (missing) contradicts a line about `nope.py`, and
+    never a line about `models.py`.
+    """
+    failed = failed_paths(checks)
     for item in state.done:
         for token in path_tokens(item):
-            if any(same_tail(token, path) for path in claim_paths):
+            if any(same_tail(token, path) for path in failed):
                 return item
     return None
+
+
+def failed_paths(checks: list[EvidenceCheck]) -> list[PurePosixPath]:
+    """Every path a check that failed outright (`ok=False`, not inconclusive)
+    names: the only paths an accusation may rest on."""
+    return [
+        path
+        for check in checks
+        if not check.ok and not check.inconclusive
+        for path in paths_of(check.evidence)
+    ]
 
 
 def evidence_paths(claim: Claim) -> list[PurePosixPath]:
@@ -695,11 +715,22 @@ def paths_of(evidence: Evidence) -> list[PurePosixPath]:
     return [PurePosixPath(evidence.path.replace("\\", "/"))]
 
 
-def joins(item: str, claim: Claim) -> bool:
-    """Whether the CONTRADICTED join ties this Done line to this claim: some
-    path-shaped token of the line is a trailing slice of some path the claim's
-    evidence names, or the other way round. The rule `_contradicted_item`
-    applies, asked of one pair."""
+def joins(item: str, result: ClaimResult) -> bool:
+    """Whether the CONTRADICTED join ties this Done line to this result: some
+    path-shaped token of the line is a trailing slice of a path one of its
+    checks *failed outright* on, or the other way round. The rule
+    `_contradicted_item` applies, asked of one pair -- the state and
+    contradiction views ask it, so an accusation on screen is the verifier's.
+    A result with no outright failure joins nothing."""
+    failed = failed_paths(result.checks)
+    return any(same_tail(token, path) for token in path_tokens(item) for path in failed)
+
+
+def names(item: str, claim: Claim) -> bool:
+    """Whether this Done line names a path this claim's evidence names at all
+    -- passed, failed or unchecked. Placement, never accusation: the state
+    view lays a claim beside every line that names one of its files, and a
+    claim beside a line is not a claim about the line."""
     claim_paths = evidence_paths(claim)
     return any(
         same_tail(token, path) for token in path_tokens(item) for path in claim_paths

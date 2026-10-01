@@ -29,9 +29,11 @@ For the state and contradiction views, one more source and one rule about it:
 - **A Done line is laid beside the claims the verifier's own join ties to
   it.** The report ties a Done line to a claim in one place — a CONTRADICTED
   result's `contradicted_item` — so to put anything else beside a line the
-  view has to ask the verifier's rule (`verifier.joins`, `path_tokens`,
-  `same_tail`: the path-shaped tokens of the line against the paths the
-  claim's evidence names). It must be that rule and not a look-alike: a line
+  view has to ask the verifier's rules (`verifier.names` for placement:
+  the path-shaped tokens of the line against every path the claim's
+  evidence names; `verifier.joins` for the accusation: the same tokens
+  against the paths its checks failed outright on, the one join
+  `_contradicted_item` applies). It must be those rules and not a look-alike: a line
   showing VERIFIED beside it under a join that would never have contradicted
   it would be a lie about what the verifier can see. The words placed are the
   tree's — a claim's verdict, its criterion, its statement, the verifier's
@@ -109,7 +111,7 @@ from samt.report import (
     trim_title,
 )
 from samt.tree import UNEXAMINED, Mark, Part, Tally
-from samt.verifier import joins, path_tokens, paths_of, same_tail
+from samt.verifier import failed_paths, names, path_tokens, same_tail
 
 Line = tuple[Part, ...]
 """One line of a view as styled runs (`tree.Part`). Kinds used here, beyond
@@ -695,8 +697,9 @@ def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
     A CONTRADICTED claim lands on the line the report named — the first with
     that text, which is the one `_contradicted_item` returned — and nowhere
     else: the accusation is the report's, and it accused one line. Any other
-    claim lands on every line `joins` ties it to. Marks are sorted worst
-    first, the tree's order.
+    claim lands on every line that `names` one of its files — placement,
+    not accusation: a claim beside a line is not a claim about the line.
+    Marks are sorted worst first, the tree's order.
     """
     placed: dict[int, list[Mark]] = defaultdict(list)
     for result in results_of(report) if report is not None else ():
@@ -709,7 +712,7 @@ def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
                 placed[accused].append(mark)
             continue
         for i, item in enumerate(done):
-            if joins(item, result.claim):
+            if names(item, result.claim):
                 placed[i].append(mark)
     lines: list[DoneLine] = []
     for i, item in enumerate(done):
@@ -1083,13 +1086,14 @@ class Contradiction:
 
 
 def gaps_of(item: str, result: ClaimResult) -> tuple[str, ...]:
-    """The line's path tokens that the join matched against the claim's
-    evidence paths — `same_tail`, the verifier's rule."""
-    claim_paths = [path for evidence in result.claim.evidence for path in paths_of(evidence)]
+    """The line's path tokens that the join matched against the paths the
+    claim's checks failed outright on — `failed_paths` and `same_tail`, the
+    verifier's rule, so the gap shown is the one the accusation rests on."""
+    failed = failed_paths(result.checks)
     return tuple(
         str(token)
         for token in path_tokens(item)
-        if any(same_tail(token, path) for path in claim_paths)
+        if any(same_tail(token, path) for path in failed)
     )
 
 

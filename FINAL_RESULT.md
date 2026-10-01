@@ -148,8 +148,12 @@
   on a file the verifier cannot read as text -- a directory, or bytes that are not UTF-8 --
   is inconclusive with a detail saying which, never CONTRADICTED on its own, while a missing
   file is still a plain failure, and inside one claim a failure dominates an inconclusive
-  sibling -- the known is never erased by the unknown, and both details stay: the
-  `unreadable` golden has a Done line naming a cp1252 source file alone (UNVERIFIED) and one
-  naming a cp1252 file beside a missing template (CONTRADICTED), exit 1.
+  sibling -- the known is never erased by the unknown, and both details stay -- while a Done
+  line is contradicted only by a check that failed outright on a path the line names, never
+  by a path that passed, could not be looked at, or merely sits in the same claim: the
+  `unreadable` golden has a Done line naming a cp1252 source file alone (UNVERIFIED), one
+  naming a cp1252 file beside a missing template the line names (CONTRADICTED), and one
+  naming a cp1252 file beside a missing template nobody claimed (UNVERIFIED, nothing
+  accused), exit 1.
 - `src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and
   `src/samt/verifier.py` contains `def settle`.

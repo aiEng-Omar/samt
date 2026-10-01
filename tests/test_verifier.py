@@ -803,16 +803,83 @@ def test_argv_path_tokens_join_like_evidence_paths():
     # The join is component-wise, as for `path` evidence: `test_core.py` in a
     # Done line matches `tests/test_core.py` in argv; `core.py` does not.
     claim = command("python", "-m", "unittest", "tests/test_core.py::Core.test_add")
-    from samt.verifier import _contradicted_item, joins
+    from samt.verifier import _contradicted_item, joins, names
 
-    assert _contradicted_item(claim, make_state(["test_core.py has 3 tests"])) is not None
-    assert _contradicted_item(claim, make_state(["src/core.py -- done"])) is None
-    assert _contradicted_item(command("pytest", "-q"), make_state(["q.py -- done"])) is None
+    def failed(c: Claim) -> list[EvidenceCheck]:
+        return [EvidenceCheck(evidence=c.evidence[0], ok=False, detail="exited 1 twice")]
+
+    assert _contradicted_item(failed(claim), make_state(["test_core.py has 3 tests"])) is not None
+    assert _contradicted_item(failed(claim), make_state(["src/core.py -- done"])) is None
+    assert _contradicted_item(failed(command("pytest", "-q")), make_state(["q.py -- done"])) is None
     # `joins` is the same rule asked of one pair: it agrees with the verdict's join.
-    assert joins("test_core.py has 3 tests", claim)
-    assert not joins("src/core.py -- done", claim)
-    assert not joins("q.py -- done", command("pytest", "-q"))
-    assert not joins("297 tests pass", claim)
+    result = ClaimResult(claim=claim, verdict=Verdict.UNVERIFIED, checks=failed(claim))
+    assert joins("test_core.py has 3 tests", result)
+    assert not joins("src/core.py -- done", result)
+    assert not joins("q.py -- done", ClaimResult(claim=command("pytest", "-q"), verdict=Verdict.UNVERIFIED, checks=failed(command("pytest", "-q"))))
+    assert not joins("297 tests pass", result)
+    # `names` is placement: the same tokens against every path, failed or not.
+    assert names("test_core.py has 3 tests", claim) and not names("src/core.py -- done", claim)
+
+
+# --- the join rests on the failure alone -------------------------------------------
+#
+# A Done line is contradicted only by a check that failed outright on a path
+# the line names -- never by a path that passed, could not be looked at, or
+# merely sits in the same claim. Until 2026-10-01 the join took every path
+# the claim named, so a claim spanning a file that was there and a file that
+# was not accused the line about the file that was there.
+
+
+def test_a_done_line_about_the_file_that_passed_is_not_accused(project: Path):
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "file_exists", "path": "src/samt/verifier.py"},  # there
+            {"type": "file_exists", "path": "src/samt/nope.py"},  # missing, nobody claimed it
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = verify_claim(claim, make_state(["src/samt/verifier.py -- verify() written"]), project)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    accused = verify_claim(claim, make_state(["src/samt/nope.py -- nope() written"]), project)
+    assert accused.verdict is Verdict.CONTRADICTED
+    assert accused.contradicted_item == "src/samt/nope.py -- nope() written"
+    both = verify_claim(claim, make_state(["src/samt/verifier.py -- done", "src/samt/nope.py -- done"]), project)
+    assert both.contradicted_item == "src/samt/nope.py -- done"  # the line about the failure, not the first line
+
+
+def test_a_done_line_about_the_file_that_could_not_be_read_is_not_accused(project: Path):
+    # The case failure-dominates opened: unreadable on the file the line
+    # names, a certain failure on a file no line names. UNVERIFIED, nothing
+    # accused -- and the failure still shows in the checks.
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "contains", "path": "src/samt", "text": "def verify"},  # a directory: could not look
+            {"type": "file_exists", "path": "src/samt/template.html"},  # missing, unclaimed
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = verify_claim(claim, make_state(["src/samt -- the package"]), project)
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    assert [(check.ok, check.inconclusive) for check in result.checks] == [(False, True), (False, False)]
+
+
+def test_a_done_line_about_the_file_that_moved_is_not_accused(project: Path):
+    claim = Claim(
+        statement="both",
+        evidence=[
+            {"type": "file_exists", "path": "src/samt/gone.py"},  # missing and moved: could not look
+            {"type": "file_exists", "path": "src/samt/nope.py"},  # missing, unclaimed
+        ],
+        phase=1,
+        criterion=1,
+    )
+    state = make_state(["src/samt/gone.py -- gone() written"])
+    result = _settled(claim, state, project, ["src/samt/gone.py"])
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
 
 
 def test_the_scrubbed_key_is_the_proposers_key_env():

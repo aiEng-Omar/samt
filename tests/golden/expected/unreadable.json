@@ -7,7 +7,7 @@
   ],
   "state_says_current_phase": "Phase 2",
   "verified": 2,
-  "unverified": 1,
+  "unverified": 2,
   "contradicted": 1,
   "contradictions": [
     {
@@ -235,6 +235,56 @@
         },
         {
           "number": 3,
+          "text": "`src/app/report.py` defines `def render`, and `src/app/template.html` exists",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/app/report.py defines def render and src/app/template.html exists",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/app/report.py",
+                    "text": "def render"
+                  },
+                  {
+                    "type": "file_exists",
+                    "path": "src/app/template.html"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 3
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/app/report.py",
+                    "text": "def render"
+                  },
+                  "ok": false,
+                  "detail": "src/app/report.py is not UTF-8 text; could not look for 'def render'",
+                  "inconclusive": true
+                },
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "src/app/template.html"
+                  },
+                  "ok": false,
+                  "detail": "src/app/template.html does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 4,
           "text": "src/app/cli.py defines def main",
           "met": true,
           "verifiable": true,
@@ -255,7 +305,7 @@
                   }
                 ],
                 "phase": 2,
-                "criterion": 3
+                "criterion": 4
               },
               "verdict": "VERIFIED",
               "checks": [

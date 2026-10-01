@@ -136,6 +136,12 @@ PAYLOAD = {
         ],
         "2.3": [
             {
+                "statement": "src/app/report.py defines def render and src/app/template.html exists",
+                "evidence": [contains("src/app/report.py", "def render"), exists("src/app/template.html")],
+            }
+        ],
+        "2.4": [
+            {
                 "statement": "src/app/cli.py defines def main",
                 "evidence": [exists("src/app/cli.py"), contains("src/app/cli.py", "def main")],
             }
@@ -148,9 +154,12 @@ under test is one a recording would exercise only by luck. `unreadable` is
 decode -- and every symbol quoted in the goal so the `contains` survives the
 gate. 2.1 is unreadable alone: the verifier could not look, so the Done line
 naming the file is never contradicted. 2.2 is a certain failure (a missing
-template) beside an unreadable sibling: the failure is proof and dominates,
-the Done line is contradicted, and the unreadable detail stays beside it.
-Exit 1 for the second, never for the first."""
+template) beside an unreadable sibling, and the Done line names the template:
+the failure is proof and dominates, the line is contradicted, and the
+unreadable detail stays beside it. 2.3 is the same shape with the Done line
+naming only the unreadable file and nobody claiming the missing one: the join
+rests on the failure alone, so nothing is accused -- UNVERIFIED. Exit 1 for
+2.2, never for the others."""
 DURING = {"moving": lambda root: (root / "src" / "app" / "report.py").unlink()}
 """What happens to the tree inside the model call -- after the walk the model
 sees, before the verifier reads. `moving` loses the file `planted` never had,

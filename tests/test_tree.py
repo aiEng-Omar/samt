@@ -130,9 +130,11 @@ def test_a_file_no_claim_named_is_unexamined_never_blank_never_green(planted: Pa
 def test_a_passing_check_inside_a_failed_claim_is_not_called_fine(planted: Path):
     # The README claim has one check and it failed; the planted claim has two
     # checks, both on the missing file. Make a claim whose evidence spans a
-    # file that is there and one that is not: both carry the claim's verdict
-    # (CONTRADICTED here -- models.py is a Done line and the claim failed, the
-    # verifier's join), and only the missing one carries a detail.
+    # file that is there and one that is not: both carry the claim's verdict,
+    # and only the missing one carries a detail. The verdict is UNVERIFIED:
+    # models.py is a Done line, but the join rests on the failure alone and
+    # nobody claimed nope.py -- until 2026-10-01 this claim accused the line
+    # about the file that was there.
     claim = Claim(
         statement="both halves",
         evidence=[
@@ -143,12 +145,13 @@ def test_a_passing_check_inside_a_failed_claim_is_not_called_fine(planted: Path)
         criterion=1,
     )
     run = judged(planted, [claim])
+    assert run.report.contradicted == 0
     built = build(take(planted), run.report)
     fine = file_at(built, "src/app/models.py")
     missing = file_at(built, "src/app/nope.py")
-    assert fine.marks[0].verdict is missing.marks[0].verdict is Verdict.CONTRADICTED
+    assert fine.marks[0].verdict is missing.marks[0].verdict is Verdict.UNVERIFIED
     assert fine.marks[0].failed == () and missing.marks[0].failed != ()
-    assert fine.label() == "models.py  claims: 1 CONTRADICTED"
+    assert fine.label() == "models.py  claims: 1 UNVERIFIED"
     assert fine.on_disk and not missing.on_disk
 
 
