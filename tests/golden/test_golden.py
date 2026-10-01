@@ -997,6 +997,58 @@ def test_a_recheck_runs_the_sealed_test_again_or_carries_it(monkeypatch):
     assert len(fixed.sealed_ran) == 1
 
 
+def test_a_second_carried_recheck_still_answers_every_command(monkeypatch):
+    # Balanced mode, two saves. The first carried look answered from the full
+    # run and handed on `commands == ()` -- nothing ran -- so the second had
+    # nothing to replay and the met command criterion read "not re-run on save".
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("tested")))
+    root = copy("tested")
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    assert first.report.current_phase is None and len(first.commands) == 1
+
+    class Forbidden:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a save must not spawn a command")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(samt.cli, "CommandRunner", Forbidden)
+        carried = samt.cli.recheck(first, root, run_tests=True, timeout=120, rerun_commands=False)
+        again = samt.cli.recheck(carried, root, run_tests=True, timeout=120, rerun_commands=False)
+    for look in (carried, again):
+        assert look.report.model_dump() == first.report.model_dump()
+        assert "not re-run on save" not in look.report.model_dump_json()
+        # Nothing ran, so the ledger is handed nothing: no command is charged twice.
+        assert look.commands == ()
+        assert look.command_runs == first.command_runs
+    # A typed check runs the command again, and what it found is what the next save replays.
+    typed = samt.cli.recheck(again, root, run_tests=True, timeout=120)
+    assert len(typed.commands) == 1 and typed.command_runs == typed.commands
+    assert typed.command_runs[0] is not first.command_runs[0]
+
+
+def test_two_saves_in_balanced_mode_leave_a_met_command_criterion_met(monkeypatch):
+    # The same bug where the user saw it: the window keeps each look's `Run`
+    # and hands it to the next check.
+    from samt.watch import View, check
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("tested")))
+    root = copy("tested")
+    run = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    view = View(run, run.inputs, take(root))
+    for save in ("one", "two"):
+        # A new file each time: the snapshot is paths and symbols, and only a
+        # change it can see makes the verifier look again.
+        (root / f"notes-{save}.txt").write_text(save, encoding="utf-8")
+        checked = check(view, root, run_tests=True, timeout=120, rerun_commands=False)
+        assert checked.run is not None and checked.run.commands == ()
+        tests = checked.run.report.phases[1].criteria[0]
+        assert tests.met, save
+        assert "2.1 [met]" in samt.cli.render_text(checked.run.report)
+        view = View(checked.run, checked.inputs, checked.snapshot)
+
+
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
     # Elsewhere criteria are written with file and symbol evidence on purpose;
     # these three state a command result, one of them replayed without the flag.

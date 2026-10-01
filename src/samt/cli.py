@@ -304,8 +304,14 @@ class Run:
     report: Report
     warnings: tuple[str, ...]
     commands: tuple[CommandRun, ...] = ()
-    """Every command the run started, for the ledger (protection 6). Empty
-    without `--run-tests`."""
+    """Every command this pass started, for the ledger (protection 6). Empty
+    without `--run-tests`, and empty when the last results were carried:
+    nothing ran."""
+
+    command_runs: tuple[CommandRun, ...] = ()
+    """Every command as last run, kept so a look that may not run code can
+    answer with it (`ReplayRunner`). Carried through a look that ran nothing,
+    so the look after it still has an answer."""
 
     probes: tuple[Probed, ...] = ()
     """What the load-bearing probes found (`bearing.probe`), kept so a
@@ -382,7 +388,8 @@ class ReplayRunner:
     save. So the verifier is handed the previous results -- its own word,
     unchanged -- and a command it never ran is UNVERIFIED with a detail that
     says a typed check re-runs it. `ran` is empty: nothing ran, so the
-    ledger gets no line.
+    ledger gets no line -- which is why what it replays is kept apart, on
+    `Run.command_runs`, and carried to the save after this one.
     """
 
     NOT_RERUN = "not re-run on save (balanced mode); shift+c or shift+r re-runs it"
@@ -510,12 +517,14 @@ def full_run(
         sealed=sealing.criteria,
     )
     sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
+    commands = runner.ran if runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=proposed,
         report=report,
         warnings=tuple(warnings),
-        commands=runner.ran if runner is not None else (),
+        commands=commands,
+        command_runs=commands,
         probes=probing.outcomes,
         probe_runs=probing.runs,
         sealed_runs=sealed_ran,
@@ -527,9 +536,10 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     """The verifier looks again: the same claims, the disk as it is now.
 
     With `rerun_commands` off (Balanced mode's second look after a save) no
-    command is spawned: `ReplayRunner` answers each with the last look's
-    result, and a command never run is inconclusive with a detail saying a
-    typed check re-runs it.
+    command is spawned: `ReplayRunner` answers each with the result of the
+    last look that ran it (`Run.command_runs`, carried from save to save),
+    and a command never run is inconclusive with a detail saying a typed
+    check re-runs it.
 
     No model is involved — the proposal is `run.proposed`, unchanged — so this
     is free, and it is still the verifier's word: a file that appeared since
@@ -551,7 +561,7 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         )
     runner: CommandRunner | ReplayRunner | None = None
     if run_tests:
-        runner = CommandRunner(root, timeout) if rerun_commands else ReplayRunner(run.commands)
+        runner = CommandRunner(root, timeout) if rerun_commands else ReplayRunner(run.command_runs)
     # No walk this time, so the files the claims name are the tree that
     # matters: stamped before the verifier reads and again after.
     # The sealed tests are read from the vault afresh: one sealed or removed
@@ -592,12 +602,16 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         sealed=sealing.criteria,
     )
     sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
+    commands = runner.ran if runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=run.proposed,
         report=report,
         warnings=run.warnings,
-        commands=runner.ran if runner is not None else (),
+        commands=commands,
+        # What ran is what the next look replays; when nothing ran, what this
+        # look replayed is carried, or the look after it would have no answer.
+        command_runs=commands if isinstance(runner, CommandRunner) else run.command_runs,
         probes=run.probes,
         # Carried when nothing ran, so the next look that may not run code
         # still has an answer.

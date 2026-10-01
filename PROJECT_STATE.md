@@ -1881,6 +1881,13 @@ cannot be contradicted by a failing command.
   planned rule moved out of its list, scope, the architecture lines),
   the ideas list (five parked, and one bug found in Balanced mode's replay
   written down, not fixed).
+- 2026-10-01: Balanced mode's second save no longer loses command results.
+  `src/samt/cli.py` -- `Run.command_runs` (what a look that may not run code
+  replays, carried through a look that ran nothing) beside `Run.commands`
+  (what this pass ran, for the ledger); `full_run` and `recheck` fill both,
+  `ReplayRunner` is handed the first. `tests/golden/test_golden.py` -- two
+  regression tests on the `tested` project, one through `recheck` and one
+  through `watch.check`. the ideas list -- the parked bug struck as closed.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2020,7 +2027,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 201 files in 52 directories; 1325 test functions by name (`test_*`, Go `Test*`)
+- 201 files in 52 directories; 1327 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 110 .py, 38 .md, 29 .json, 15 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -2028,8 +2035,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/` — 1 file
 - `src/` — 29 files; 1 subdirectory: samt (632 top-level symbols)
 - `src/samt/` — 29 files (632 top-level symbols)
-- `tests/` — 160 files, 1325 test functions; 2 subdirectories: fixtures, golden; 28 files here (1593 top-level symbols)
+- `tests/` — 160 files, 1327 test functions; 2 subdirectories: fixtures, golden; 28 files here (1595 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 119 files, 49 test functions; 16 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (84 top-level symbols)
+- `tests/golden/` — 119 files, 51 test functions; 16 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (86 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
