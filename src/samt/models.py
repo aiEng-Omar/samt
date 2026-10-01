@@ -763,10 +763,15 @@ class Probed(BaseModel):
     symbol: str = Field(min_length=1)
     outcome: Literal["load-bearing", "hollow", "not probed"]
     """`load-bearing`: the command failed with the symbol made to fail -- the
-    test executes it. `hollow`: it still passed, and failed once the whole
-    file was withheld -- the copy is what ran, and the symbol does not matter
-    to the test. `not probed`: nothing could be concluded, and `detail` says
-    why."""
+    test executes it. `hollow`: it still passed, so the symbol does not
+    matter to the test. `not probed`: the probe could not be made or a run of
+    it could not finish, nothing is concluded, and `detail` says why."""
+
+    unloaded: bool = False
+    """Which kind of hollow, and False for every other outcome. False: the
+    command failed once the whole file was withheld -- the test loads the
+    file and ignores the symbol. True: it passed even then -- on the copy,
+    the test does not depend on the file at all."""
 
     detail: str = Field(min_length=1)
 
@@ -783,14 +788,16 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 6
+    schema_version: int = 7
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
     4: `changed` — the files that moved during the run.
     5: `probes` — the load-bearing probes and what each found.
     6: `sealed_test` evidence (`id`, `subjects`; no `path`, no `argv`) on the
-    claims code builds for sealed criteria."""
+    claims code builds for sealed criteria.
+    7: `probes[].unloaded` — a hollow test that passes even with its subject
+    file withheld, which until then was `not probed`."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every

@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "current_phase": 1,
   "next_criterion": [
     1,
@@ -26,6 +26,7 @@
       "path": "auth/login.py",
       "symbol": "def login",
       "outcome": "load-bearing",
+      "unloaded": false,
       "detail": "`python -m unittest tests/test_login.py` fails on a copy with `def login` in auth/login.py made to fail: the test depends on it"
     },
     {
@@ -40,6 +41,7 @@
       "path": "auth/tokens.py",
       "symbol": "def issue",
       "outcome": "hollow",
+      "unloaded": false,
       "detail": "`python -m unittest tests/test_tokens.py` still exits 0 on a copy with `def issue` in auth/tokens.py made to fail, and fails with the file withheld: the test does not depend on it"
     },
     {
@@ -52,9 +54,10 @@
         "tests/test_session.py"
       ],
       "path": "auth/session.py",
-      "symbol": "def start",
+      "symbol": "class Session",
       "outcome": "not probed",
-      "detail": "`def start` in auth/session.py not probed: the command passes even with auth/session.py withheld from the copy -- either the test never loads it or it loads another copy of the project, and samt cannot tell which"
+      "unloaded": false,
+      "detail": "`class Session` in auth/session.py not probed: `class Session` defines no method to make fail"
     }
   ],
   "phases": [
@@ -185,14 +188,14 @@
         },
         {
           "number": 3,
-          "text": "`python -m unittest tests/test_session.py` passes and `auth/session.py` defines `def start`",
+          "text": "`python -m unittest tests/test_session.py` passes and `auth/session.py` defines `class Session`",
           "met": true,
           "verifiable": true,
           "proposed": 1,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_session.py passes and auth/session.py defines def start",
+                "statement": "tests/test_session.py passes and auth/session.py defines class Session",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -206,7 +209,7 @@
                   {
                     "type": "contains",
                     "path": "auth/session.py",
-                    "text": "def start"
+                    "text": "class Session"
                   }
                 ],
                 "phase": 1,
@@ -232,10 +235,10 @@
                   "evidence": {
                     "type": "contains",
                     "path": "auth/session.py",
-                    "text": "def start"
+                    "text": "class Session"
                   },
                   "ok": true,
-                  "detail": "auth/session.py contains 'def start'",
+                  "detail": "auth/session.py contains 'class Session'",
                   "inconclusive": false
                 }
               ],

@@ -1031,9 +1031,12 @@ def paired(root: Path, state: ProjectState = EMPTY) -> ClaimResult:
     return result
 
 
-def probed(outcome: str, *, symbol: str = "def add", path: str = "core.py", criterion: int = 1) -> Probed:
+def probed(
+    outcome: str, *, symbol: str = "def add", path: str = "core.py", criterion: int = 1, unloaded: bool = False
+) -> Probed:
     return Probed(
-        phase=1, criterion=criterion, argv=UNITTEST, path=path, symbol=symbol, outcome=outcome, detail="x"
+        phase=1, criterion=criterion, argv=UNITTEST, path=path, symbol=symbol, outcome=outcome,
+        unloaded=unloaded, detail="x",
     )
 
 
@@ -1065,6 +1068,51 @@ def test_two_hollow_symbols_are_named_in_one_detail(tmp_path: Path):
     assert result.checks[0].detail.endswith(
         "on a copy with `def add` in core.py and `def sub` in more.py made to fail: "
         "the test does not depend on them"
+    )
+
+
+def test_a_test_that_passes_with_its_file_removed_is_unverified_and_says_so_plainly(tmp_path: Path):
+    # `assert True` with no import: the command passes with the symbol made
+    # to fail and passes again with the whole file withheld. Until 2026-10-01
+    # that was "not probed" and the criterion stayed met.
+    [result] = discount([paired(tmp_path)], [probed("hollow", unloaded=True)], EMPTY)
+    assert result.verdict is Verdict.UNVERIFIED
+    command_check, symbol_check = result.checks
+    assert not command_check.ok and command_check.inconclusive
+    assert command_check.detail == (
+        "`python -m unittest tests/test_core.py` exited 0 -- and still exits 0 on a copy of the "
+        "project with core.py removed: it does not test that file"
+    )
+    assert symbol_check.ok
+
+
+def test_a_test_that_passes_with_its_file_removed_never_contradicts_a_done_line(tmp_path: Path):
+    state = make_state(["tests/test_core.py and core.py -- add(), tested"])
+    [result] = discount([paired(tmp_path, state)], [probed("hollow", unloaded=True)], state)
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.contradicted_item is None
+
+
+def test_a_file_is_named_once_however_many_of_its_symbols_were_probed(tmp_path: Path):
+    hollow = [probed("hollow", unloaded=True), probed("hollow", symbol="def sub", unloaded=True)]
+    [result] = discount([paired(tmp_path)], hollow, EMPTY)
+    assert result.checks[0].detail.endswith(
+        "on a copy of the project with core.py removed: it does not test that file"
+    )
+    two = [probed("hollow", unloaded=True), probed("hollow", symbol="def sub", path="more.py", unloaded=True)]
+    [result] = discount([paired(tmp_path)], two, EMPTY)
+    assert result.checks[0].detail.endswith(
+        "with core.py and more.py removed: it does not test those files"
+    )
+
+
+def test_both_kinds_of_hollow_on_one_command_are_each_said(tmp_path: Path):
+    hollow = [probed("hollow"), probed("hollow", symbol="def sub", path="more.py", unloaded=True)]
+    [result] = discount([paired(tmp_path)], hollow, EMPTY)
+    assert result.checks[0].detail == (
+        "`python -m unittest tests/test_core.py` exited 0 -- and still exits 0 on a copy with "
+        "`def add` in core.py made to fail: the test does not depend on it; and still exits 0 on a "
+        "copy of the project with more.py removed: it does not test that file"
     )
 
 

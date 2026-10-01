@@ -1,2 +1,7 @@
-def start(user: str) -> dict:
-    return {"user": user, "open": True}
+from dataclasses import dataclass
+
+
+@dataclass
+class Session:
+    user: str
+    open: bool = True

@@ -25,15 +25,21 @@ cannot turn into a pass. What this measures is "the test executes the symbol",
 not "the test asserts on its result" -- the weaker claim, and the one code can
 defend. `NEUTRALIZERS` is a closed table by language: Python today.
 
-**Hollow needs proof that the copy is live** (`probe`). Three kinds of run.
-*Baseline*, once per command: the untouched copy must exit 0, or the copy is not
-a faithful place to ask. *Neutralized*, once per symbol: a failure means the
-test executes the symbol -- load-bearing. *Withheld*, only when the neutralized
-run passed: the whole subject file is made unloadable; a failure now means the
-copy's file is what the test loads and the symbol does not matter to it --
-hollow; a pass means either the test never loads the file or it loads another
-copy of the project, and nothing is concluded. A false "hollow" would take a
-met criterion away on a guess.
+**A test that still passes with its symbol made to fail is hollow** (`probe`).
+Three kinds of run. *Baseline*, once per command: the untouched copy must exit
+0, or the copy is not a faithful place to ask. *Neutralized*, once per symbol: a
+failure means the test executes the symbol -- load-bearing; a pass means it does
+not -- hollow. *Withheld*, only when the neutralized run passed: the whole
+subject file is made unloadable, to say which kind of hollow. A failure now
+means the test loads the file and ignores the symbol. A pass means that on the
+copy it does not depend on the file at all (`Probed.unloaded`) -- the test
+emptied to `assert True` with its import gone, the reward hack this module
+exists for. Until 2026-10-01 that last case was `not probed`, because a test
+that loads some *other* copy of the project looks the same from here; but
+either way the run proved nothing about the file under review, and a paired
+line that cannot be shown to depend on its subject is not met. The price is
+said in the README: a test that reaches its subject by a path the copy cannot
+intercept reads hollow, and the way out is to unpair the line.
 
 **A probe that errors or times out is not an outcome.** `not probed`, with the
 reason, and the verdict stays where the verifier left it.
@@ -404,10 +410,14 @@ def _probe_one(
             f"`{command}` still exits 0 on a copy with {subject} made to fail, "
             "and fails with the file withheld: the test does not depend on it",
         )
-    return _not_probed(
+    # It never needed the file: whether it loads nothing or loads some other
+    # copy of the project, this run proved nothing about the one under review.
+    return _outcome(
         pair,
-        f"the command passes even with {pair.path} withheld from the copy -- either the test "
-        "never loads it or it loads another copy of the project, and samt cannot tell which",
+        "hollow",
+        f"`{command}` still exits 0 on a copy with {subject} made to fail, "
+        f"and with {pair.path} withheld: the test does not depend on that file",
+        unloaded=True,
     )
 
 
@@ -430,7 +440,7 @@ def _said(run: Any) -> str:
     return run.problem if run.problem is not None else f"exited {run.exit_code}"
 
 
-def _outcome(pair: Pair, outcome: str, detail: str) -> Probed:
+def _outcome(pair: Pair, outcome: str, detail: str, *, unloaded: bool = False) -> Probed:
     return Probed(
         phase=pair.phase,
         criterion=pair.criterion,
@@ -438,6 +448,7 @@ def _outcome(pair: Pair, outcome: str, detail: str) -> Probed:
         path=pair.path,
         symbol=pair.symbol,
         outcome=outcome,  # type: ignore[arg-type]
+        unloaded=unloaded,
         detail=detail,
     )
 

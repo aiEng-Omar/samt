@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "current_phase": null,
   "next_criterion": null,
   "state_says_current_phase": "Phase 2 -- done",

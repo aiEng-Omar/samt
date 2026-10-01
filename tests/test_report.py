@@ -403,7 +403,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 6
+    assert data["schema_version"] == 7
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -618,7 +618,7 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
 
 def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 6
+    assert data["schema_version"] == 7
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -749,7 +749,7 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 6 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 7 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
@@ -802,11 +802,24 @@ def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
 
 def test_json_carries_probes_and_an_older_document_without_them_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
-    assert data["schema_version"] == 6
+    assert data["schema_version"] == 7
     assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
     data["schema_version"] = 4
     del data["probes"]
     assert Report.model_validate(data).probes == []
+
+
+def test_json_says_which_kind_of_hollow_and_a_schema_6_probe_without_it_still_loads():
+    unloaded = probe("hollow").model_copy(update={"unloaded": True})
+    report = build(STORY, INPUTS, probes=[probe("hollow"), unloaded, probe("load-bearing", criterion=2)])
+    # Both kinds are one word in the header: either way the reader has a test to look at.
+    assert "Probed: 1 load-bearing   2 hollow (2.1)" in header_lines(report)
+    data = json.loads(render_json(report))
+    assert [each["unloaded"] for each in data["probes"]] == [False, True, False]
+    data["schema_version"] = 6
+    for each in data["probes"]:
+        del each["unloaded"]
+    assert [each.unloaded for each in Report.model_validate(data).probes] == [False, False, False]
 
 
 def test_a_probe_outcome_is_one_of_three_words():

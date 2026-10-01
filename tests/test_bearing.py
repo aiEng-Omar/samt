@@ -304,7 +304,8 @@ def test_a_test_that_fails_with_the_symbol_made_to_fail_is_load_bearing(project:
 def test_a_test_that_still_passes_and_fails_with_the_file_withheld_is_hollow(project: Path):
     run = Staged(lambda state: 1 if state == "withheld" else 0)
     [outcome] = probe(project, [ADD], run=run).outcomes
-    assert outcome.outcome == "hollow"
+    # The kind that loads its subject: the file matters to it, the symbol does not.
+    assert outcome.outcome == "hollow" and outcome.unloaded is False
     assert outcome.detail == (
         "`python -m unittest tests/test_core.py` still exits 0 on a copy with `def add` in core.py "
         "made to fail, and fails with the file withheld: the test does not depend on it"
@@ -312,16 +313,20 @@ def test_a_test_that_still_passes_and_fails_with_the_file_withheld_is_hollow(pro
     assert [state for _, _, _, state in run.calls] == ["untouched", "neutralized", "withheld"]
 
 
-def test_a_test_that_passes_even_with_the_file_withheld_proves_nothing_about_the_copy(project: Path):
+def test_a_test_that_passes_even_with_the_file_withheld_is_hollow_too(project: Path):
+    # `assert True` with no import: the reward hack the probe exists for.
     # Either the test never loads the file or it loads some other copy of the
-    # project. Samt cannot tell which, so it concludes nothing: a false
-    # "hollow" would take a met criterion away on a guess.
-    [outcome] = probe(project, [ADD], run=Staged(lambda state: 0)).outcomes
-    assert outcome.outcome == "not probed"
+    # project -- and either way this run proved nothing about the file under
+    # review. Until 2026-10-01 this was "not probed" and the criterion stayed
+    # met.
+    run = Staged(lambda state: 0)
+    [outcome] = probe(project, [ADD], run=run).outcomes
+    assert outcome.outcome == "hollow" and outcome.unloaded is True
     assert outcome.detail == (
-        "`def add` in core.py not probed: the command passes even with core.py withheld from the copy -- "
-        "either the test never loads it or it loads another copy of the project, and samt cannot tell which"
+        "`python -m unittest tests/test_core.py` still exits 0 on a copy with `def add` in core.py "
+        "made to fail, and with core.py withheld: the test does not depend on that file"
     )
+    assert [state for _, _, _, state in run.calls] == ["untouched", "neutralized", "withheld"]
 
 
 def test_a_copy_where_the_command_does_not_pass_concludes_nothing(project: Path):
@@ -533,6 +538,12 @@ REAL = {
     "tests/test_session.py": (
         "import unittest\n\nclass T(unittest.TestCase):\n    def test_start(self):\n        self.assertTrue(True)\n"
     ),
+    # A real test of a class that defines no method: there is nothing to make fail.
+    "calc/role.py": "class Role:\n    name = 'admin'\n",
+    "tests/test_role.py": (
+        "import unittest\nfrom calc.role import Role\n\nclass T(unittest.TestCase):\n"
+        "    def test_role(self):\n        self.assertEqual(Role.name, 'admin')\n"
+    ),
     # Swallows any ordinary exception around the call.
     "tests/test_swallow.py": (
         "import unittest\nfrom calc.core import add\n\nclass T(unittest.TestCase):\n"
@@ -559,7 +570,7 @@ def unittest_pair(test: str, path: str, symbol: str) -> Pair:
     return Pair(1, 1, ("python", "-m", "unittest", f"tests/{test}.py"), path, symbol)
 
 
-def test_three_real_tests_come_out_load_bearing_hollow_and_not_probed(real: Path):
+def test_four_real_tests_come_out_load_bearing_hollow_both_ways_and_not_probed(real: Path):
     before = digest(real)
     outcomes = probe(
         real,
@@ -567,10 +578,16 @@ def test_three_real_tests_come_out_load_bearing_hollow_and_not_probed(real: Path
             unittest_pair("test_core", "calc/core.py", "def add"),
             unittest_pair("test_tokens", "calc/tokens.py", "def issue"),
             unittest_pair("test_session", "calc/session.py", "def start"),
+            unittest_pair("test_role", "calc/role.py", "class Role"),
         ],
         run=really,
     ).outcomes
-    assert [each.outcome for each in outcomes] == ["load-bearing", "hollow", "not probed"]
+    assert [(each.outcome, each.unloaded) for each in outcomes] == [
+        ("load-bearing", False),
+        ("hollow", False),  # imports its subject, asserts nothing about it
+        ("hollow", True),  # never loads its subject: passes with the file withheld
+        ("not probed", False),  # a class with no method: nothing to make fail
+    ]
     assert digest(real) == before
 
 

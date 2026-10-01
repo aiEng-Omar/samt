@@ -182,10 +182,11 @@
   line; a neutralized definition still loads, keeps every byte of its text and fails when
   called, in every shape a Python definition comes in, and a handler for ordinary exceptions
   cannot swallow it; what cannot be neutralized is not probed and says why; the three runs on a
-  copy conclude load-bearing when the neutralized run fails, hollow only when it passes and the
-  run with the file withheld fails, and nothing in every other case, a timeout included; the
-  project is never written and the copy is gone afterwards, even when a run raises; and three
-  real tests come out load-bearing, hollow and not probed. This line is itself paired, so a
+  copy conclude load-bearing when the neutralized run fails, hollow when it passes -- whether
+  the run with the file withheld then fails or passes too, which only says which kind -- and
+  nothing when a run could not finish, a timeout included; the
+  project is never written and the copy is gone afterwards, even when a run raises; and four
+  real tests come out load-bearing, hollow both ways and not probed. This line is itself paired, so a
   full run of this repo makes one real probe.
 - `uv run pytest tests/test_verifier.py tests/test_report.py tests/golden tests/test_draft.py tests/test_ledger.py tests/test_watch.py`
   passes: a hollow test makes its passing command check inconclusive, so the claim is

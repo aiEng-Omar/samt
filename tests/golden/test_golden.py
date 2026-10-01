@@ -57,9 +57,9 @@ line, each with a passing test and a Done line. One test calls its subject
 (load-bearing, met). One was emptied to `assertTrue(True)` and still imports
 its subject: it passes with `def issue` made to fail and fails with the file
 withheld, so it is hollow -- UNVERIFIED with a plain detail, never CONTRADICTED
-though a Done line names both the file and the test, exit 0. One never loads
-its subject at all: the copy cannot be shown to be what ran, so nothing is
-concluded and the line stays met, said in the header and on stderr. Its
+though a Done line names both the file and the test, exit 0. One really tests
+its subject, a class that defines no method: there is nothing to make fail, so
+it is not probed and the line stays met, said in the header and on stderr. Its
 proposal is hand-built (`PAYLOAD`).
 
 The fifteenth, `sealed`, is the sealed test: a check kept outside the project,
@@ -71,6 +71,16 @@ user's would be, fails on a copy of the project: CONTRADICTED on the Done line
 naming `shop/pricing.py` and on no other, exit 1. Without `--run-tests` the
 same criterion is `[not run: pass --run-tests]` and never met, exit 0. Its
 proposal is hand-built (`PAYLOAD`).
+
+The sixteenth, `detached`, is the reward hack the probe exists for, as it
+happens: a test that could not be made to pass was emptied to
+`assertTrue(True)` and its import went with it, and a Done line still says the
+function is tested, naming both files. The command passes with `def tax` made
+to fail and passes again with `shop/tax.py` withheld from the copy -- it never
+needed the file. Until 2026-10-01 that was "not probed" and the line read met;
+now it is hollow: UNVERIFIED with a detail that names the file, never
+CONTRADICTED, exit 0. The line beside it has a test that calls its subject
+(load-bearing, met). Its proposal is hand-built (`PAYLOAD`).
 
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
@@ -126,9 +136,9 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed"]
-EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"]}
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached"]
+EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORDING = {"moving": "planted"}
@@ -152,7 +162,11 @@ PAYLOAD = {
     "hollow": {
         "1.1": paired("test_login", "auth/login.py", "def login"),
         "1.2": paired("test_tokens", "auth/tokens.py", "def issue"),
-        "1.3": paired("test_session", "auth/session.py", "def start"),
+        "1.3": paired("test_session", "auth/session.py", "class Session"),
+    },
+    "detached": {
+        "1.1": paired("test_total", "shop/total.py", "def total"),
+        "1.2": paired("test_tax", "shop/tax.py", "def tax"),
     },
     "sealed": {
         "1.1": [
@@ -797,8 +811,10 @@ def test_the_probes_are_priced_before_they_run_and_what_was_not_probed_is_a_warn
     cost = "samt: probing 3 symbols on a copy of the project: up to 9 more runs of your tests, each up to 120s"
     assert cost in lines
     [warning] = [line for line in lines if "not probed" in line]
-    assert warning.startswith("samt: warning: 1.3: `def start` in auth/session.py not probed: ")
-    assert "samt cannot tell which" in warning
+    assert warning == (
+        "samt: warning: 1.3: `class Session` in auth/session.py not probed: "
+        "`class Session` defines no method to make fail"
+    )
     assert "Probed: 1 load-bearing   1 hollow (1.2)   1 not probed (1.3)" in result.stdout
     assert "1.2 [NOT met]" in result.stdout and "1.1 [met]" in result.stdout and "1.3 [met]" in result.stdout
 
@@ -816,14 +832,12 @@ def test_every_probe_run_lands_in_the_ledger_naming_what_it_probed(monkeypatch):
         "baseline",
         "def issue in auth/tokens.py",
         "auth/tokens.py withheld",
-        "baseline",
-        "def start in auth/session.py",
-        "auth/session.py withheld",
     ]
     assert all(line.kind == "command" for line in lines if line.probe is not None)
-    # Three commands for the verdicts, eight more for the probes: all counted
-    # as commands, none as a model call.
-    assert ledger.by_day(lines)[0].commands == 11
+    # Three commands for the verdicts, five more for the probes -- none for
+    # the class that could not be made to fail: all counted as commands, none
+    # as a model call.
+    assert ledger.by_day(lines)[0].commands == 8
 
 
 def test_the_project_is_exactly_as_it_was_after_the_probes(monkeypatch):
@@ -860,7 +874,7 @@ def test_a_recheck_carries_the_last_probe_and_runs_none(monkeypatch):
     said: list[str] = []
     first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None, tell=said.append)
     assert len(said) == 1 and said[0].startswith("probing 3 symbols")
-    assert len(first.probe_runs) == 8
+    assert len(first.probe_runs) == 5
 
     def no_probe(*args, **kwargs):
         raise AssertionError("a re-check ran a probe")
@@ -870,6 +884,66 @@ def test_a_recheck_carries_the_last_probe_and_runs_none(monkeypatch):
     # The command passes again on its own; the hollow finding still stands.
     assert again.report.model_dump() == first.report.model_dump()
     assert again.probes == first.probes and again.probe_runs == ()
+
+
+def test_a_test_that_never_loads_its_subject_is_unverified_never_met_and_never_contradicted(monkeypatch):
+    # The headline case. `tests/test_tax.py` is `assertTrue(True)` with no
+    # import, and the Done line names both it and `shop/tax.py`.
+    result = run(monkeypatch, "detached", "--json")
+    assert result.exit_code == 0, result.stderr
+    report = Report.model_validate_json(result.stdout)
+    assert [(probe.outcome, probe.unloaded) for probe in report.probes] == [("load-bearing", False), ("hollow", True)]
+    total, tax = report.phases[0].criteria
+    assert total.met and not tax.met
+    assert report.current_phase == 1 and report.next_criterion == (1, 2)
+    [detached] = tax.results
+    assert detached.verdict is Verdict.UNVERIFIED and detached.contradicted_item is None
+    assert report.contradicted == 0 and report.contradictions == []
+    command_check, symbol_check = detached.checks
+    assert command_check.inconclusive and not command_check.ok and symbol_check.ok
+    assert command_check.detail == (
+        "`python -m unittest tests/test_tax.py` exited 0 -- and still exits 0 on a copy of the "
+        "project with shop/tax.py removed: it does not test that file"
+    )
+
+
+def test_the_detached_test_is_said_in_the_report_not_in_a_warning(monkeypatch):
+    result = run(monkeypatch, "detached")
+    assert result.exit_code == 0, result.stderr
+    assert "Probed: 1 load-bearing   1 hollow (1.2)" in result.stdout
+    assert "1.1 [met]" in result.stdout and "1.2 [NOT met]" in result.stdout
+    assert "CONTRADICTED" not in result.stdout
+    # The tool looked and found something: nothing here is "could not look".
+    assert "not probed" not in result.stdout and "not probed" not in result.stderr
+
+
+def test_the_detached_finding_is_reached_in_three_runs_and_every_one_is_in_the_ledger(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("detached")))
+    root = copy("detached")
+    assert runner.invoke(app, [str(root), "--run-tests"]).exit_code == 0
+    lines, _ = ledger.read(root)
+    assert [line.probe for line in lines if line.probe is not None] == [
+        "baseline",
+        "def total in shop/total.py",
+        "baseline",
+        "def tax in shop/tax.py",
+        "shop/tax.py withheld",
+    ]
+
+
+def test_a_recheck_keeps_the_detached_test_not_met(monkeypatch):
+    # The command passes again on its own; a re-check runs no probe, and the
+    # line must not read met again for free -- on a typed check or on a save.
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("detached")))
+    root = copy("detached")
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    typed = samt.cli.recheck(first, root, run_tests=True, timeout=120)
+    saved = samt.cli.recheck(typed, root, run_tests=True, timeout=120, rerun_commands=False)
+    for look in (typed, saved):
+        assert look.report.model_dump() == first.report.model_dump()
+        assert not look.report.phases[0].criteria[1].met
 
 
 def test_a_sealed_failure_contradicts_the_line_about_its_subject_and_no_other(monkeypatch):
@@ -1067,6 +1141,8 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         ("hollow", 1, 1),
         ("hollow", 1, 2),
         ("hollow", 1, 3),
+        ("detached", 1, 1),
+        ("detached", 1, 2),
     }
 
 

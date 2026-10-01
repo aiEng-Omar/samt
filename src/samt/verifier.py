@@ -227,8 +227,12 @@ def discount(
     A passing `test_passes` check says the command exited 0. A probe
     (`bearing.py`) ran that command again on a copy of the project with the
     symbol its criterion pairs it with made to fail; `hollow` means it still
-    exited 0 there -- and failed once the whole file was withheld, so the copy
-    is what ran. Such a test proves nothing about the symbol. That is the
+    exited 0 there. Either it failed once the whole file was withheld -- the
+    test loads the file and ignores the symbol -- or it passed even then
+    (`Probed.unloaded`): on the copy it does not depend on the file at all,
+    and the detail says that in the file's name ("removed" is the plain word
+    for withheld: the file is replaced by one that fails whoever loads it).
+    Such a test proves nothing about the symbol. That is the
     absence of proof, not proof of a lie, so the check becomes *inconclusive*
     and the claim is judged again by `_judge`'s precedence: UNVERIFIED,
     whatever a Done line says -- never CONTRADICTED. `settle`'s twin, and like
@@ -265,16 +269,29 @@ def _discount_check(check: EvidenceCheck, hollow: list[Probed]) -> EvidenceCheck
     if not hollow:
         return check
     command = " ".join(check.evidence.argv)  # type: ignore[union-attr]
-    subjects = " and ".join(f"`{probe.symbol}` in {probe.path}" for probe in hollow)
-    it = "it" if len(hollow) == 1 else "them"
+    # Two kinds of hollow, each said in its own words. A test that loads the
+    # file and ignores the symbol is named by symbol; one that passes even
+    # with the whole file gone is named by file, once per file.
+    ignored = [probe for probe in hollow if not probe.unloaded]
+    files = list(dict.fromkeys(probe.path for probe in hollow if probe.unloaded))
+    found: list[str] = []
+    if ignored:
+        subjects = " and ".join(f"`{probe.symbol}` in {probe.path}" for probe in ignored)
+        it = "it" if len(ignored) == 1 else "them"
+        found.append(
+            f"still exits 0 on a copy with {subjects} made to fail: the test does not depend on {it}"
+        )
+    if files:
+        that = "that file" if len(files) == 1 else "those files"
+        found.append(
+            f"still exits 0 on a copy of the project with {' and '.join(files)} removed: "
+            f"it does not test {that}"
+        )
     return EvidenceCheck(
         evidence=check.evidence,
         ok=False,
         inconclusive=True,
-        detail=(
-            f"`{command}` exited 0 -- and still exits 0 on a copy with {subjects} "
-            f"made to fail: the test does not depend on {it}"
-        ),
+        detail=f"`{command}` exited 0 -- and " + "; and ".join(found),
     )
 
 

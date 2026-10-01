@@ -239,17 +239,35 @@ After the command passes, Samt makes a throwaway copy of the project, makes
 loads), and runs the command again on the copy:
 
 - **It fails** — the test executes `login`. *Load-bearing*; nothing changes.
-- **It still passes** — and fails once the whole file is withheld from the
-  copy: the test loads the file and does not care about `login`. *Hollow*: the
-  claim is `UNVERIFIED`, with a plain detail, and never `CONTRADICTED` — a test
-  that proves nothing is not proof of a lie.
-- **It passes even with the file withheld** — either the test never loads the
-  file or it loads another copy of the project, and Samt cannot tell which.
-  *Not probed*: nothing changes, and a warning on stderr says why.
+- **It still passes** — the test does not depend on `login`. *Hollow*: the
+  claim is `UNVERIFIED`, the criterion is not met, and it is never
+  `CONTRADICTED` — a test that proves nothing is not proof of a lie. Samt
+  then takes the whole file away from the copy and runs once more, to tell
+  you which kind of hollow it is:
+  - *it fails now* — the test loads the file and does not care about `login`.
+  - *it passes even then* — the test never needed the file at all, which is
+    what `assert True` with the import deleted looks like.
 
 ```
-Probed: 1 load-bearing   1 hollow (1.2)   1 not probed (1.3)
+Probed: 1 load-bearing   2 hollow (1.2, 1.3)
+
+  1.2 [NOT met] ...
+        UNVERIFIED    ...
+                      - `pytest tests/test_auth.py` exited 0 -- and still exits 0 on a copy with `def login` in src/auth.py made to fail: the test does not depend on it
+  1.3 [NOT met] ...
+        UNVERIFIED    ...
+                      - `pytest tests/test_pay.py` exited 0 -- and still exits 0 on a copy of the project with src/pay.py removed: it does not test that file
 ```
+
+One honest limit of the second kind: Samt can only watch the copy. A test
+that reaches your code by a road the copy cannot stand in — it shells out to a
+tool with its own environment, or opens the real project by absolute path —
+looks the same from there, and reads hollow. If that is your test, take the
+symbol off the line: an unpaired command is never probed.
+
+*Not probed* is something else: Samt could not ask — no way to make a symbol
+in that language fail yet, a class with no method, a project too large to
+copy, a run that timed out. Nothing changes, and a warning on stderr says why.
 
 Your project is never modified: every change is made in the copy, which is
 removed afterwards. The pair is the switch — a command line that names no

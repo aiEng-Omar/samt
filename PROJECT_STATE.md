@@ -1888,6 +1888,24 @@ cannot be contradicted by a failing command.
   `ReplayRunner` is handed the first. `tests/golden/test_golden.py` -- two
   regression tests on the `tested` project, one through `recheck` and one
   through `watch.check`. the ideas list -- the parked bug struck as closed.
+- 2026-10-01: a test that passes even with its subject file withheld is
+  hollow, no longer "not probed". `src/samt/models.py` -- `Probed.unloaded`,
+  schema version 7. `src/samt/bearing.py` -- `_probe_one` returns `hollow`
+  with `unloaded` set where it returned `not probed`; the module's rule
+  rewritten. `src/samt/verifier.py` -- `_discount_check` writes the detail by
+  kind and names a withheld file once. `tests/test_bearing.py`,
+  `tests/test_verifier.py`, `tests/test_report.py`, `tests/test_cli.py`,
+  `tests/test_env.py` -- the rule and the pins it moves.
+  `tests/golden/detached/` (new) with `tests/golden/expected/detached.txt`
+  and `tests/golden/expected/detached.json`; `tests/golden/hollow/` -- its
+  third line now pairs a class with no method (`auth/session.py`,
+  `tests/test_session.py`, `FINAL_RESULT.md`, `PROJECT_STATE.md`), with
+  `tests/golden/expected/hollow.txt` and every expected JSON regenerated for
+  the schema version; `tests/golden/test_golden.py` -- the detached tests and
+  the hollow ones moved; `tests/golden/conftest.py` -- `hollow` and `detached`
+  left out of pytest's own collection. `CLAUDE.md` (the probe boundary's
+  fourth rule and its goldens), `README.md`, `FINAL_RESULT.md` (18.1's
+  wording), the ideas list (the entry struck, its open half kept).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2027,16 +2045,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 201 files in 52 directories; 1327 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 110 .py, 38 .md, 29 .json, 15 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 211 files in 55 directories; 1338 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 116 .py, 40 .md, 30 .json, 16 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
 - `src/` — 29 files; 1 subdirectory: samt (632 top-level symbols)
 - `src/samt/` — 29 files (632 top-level symbols)
-- `tests/` — 160 files, 1327 test functions; 2 subdirectories: fixtures, golden; 28 files here (1595 top-level symbols)
+- `tests/` — 170 files, 1338 test functions; 2 subdirectories: fixtures, golden; 28 files here (1608 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 119 files, 51 test functions; 16 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (86 top-level symbols)
+- `tests/golden/` — 129 files, 57 test functions; 17 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (94 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
