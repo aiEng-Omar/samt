@@ -48,11 +48,29 @@ enhancer (rule 5), and `commit` is simply None when there is nothing to read.
 
 No LLM in this module's import graph, and no verifier either: it takes a finished
 `Report`, writes it down, and reads it back.
+
+Notices
+-------
+The one thing read back outside `samt history` is the *notices*: four facts
+code derives by comparing a finished run with the runs before it -- a test
+file that changed since its criterion was last met, a criterion whose text
+changed since then, a criterion met in the previous run and failing in this
+one, and how far HEAD has moved since the last full run. They are display:
+`notices` takes an `Entry` that already holds its finished `Report` and returns
+lines, and the caller prints them on stderr beside the report, never in it.
+Nothing here can reach a claim, a check, a verdict, a tag, a count or an exit
+code -- the rule above did not move (CLAUDE.md, "History notices").
+
+To compare a test file across runs an entry carries `files`: for every path a
+command the goal quotes names, the sha256 of its bytes and its count of test
+functions. Content, not mtime and not Git, so it works on a plain folder.
 """
 
+import hashlib
 import json
 import os
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import metadata
@@ -61,7 +79,20 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt.models import Report, guard
+from samt import languages
+from samt.models import (
+    WRAPPER,
+    CriterionReport,
+    Report,
+    TestPassesEvidence,
+    Verdict,
+    command_shaped,
+    guard,
+    placeholder,
+    quoted_commands,
+    runner_of,
+)
+from samt.snapshot import skipped
 
 DIRECTORY = ".samt"
 RUNS = "history"
@@ -91,6 +122,34 @@ _SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 _MAX_SEQ = 1000
 _SHORT = 7
+
+LOOKBACK = 50
+"""How many runs back a live run looks for the one where a criterion was last
+met. `samt history` reads the whole window; a run reads this many, so its cost
+does not grow with the directory."""
+
+STAMP_MAX_BYTES = 64 * 1024 * 1024
+STAMP_MAX_FILES = 5000
+"""Beyond either, a path is recorded as there and not compared: a stamp is a
+courtesy on a run, never a reason for one to take minutes."""
+
+_LATEST_TRIES = 5
+
+
+class FileStamp(BaseModel):
+    """What one test file -- or one directory of them -- looked like when a run
+    ended. No content: a digest and a count."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    """Of a file's bytes; for a directory, of its files' paths and digests in
+    order, caches left out. None when the path was there and too large to
+    read: known to exist, never compared."""
+
+    tests: int | None = Field(default=None, ge=0)
+    """Test functions by name (`languages.count_tests`, the rule `samt sync`
+    states). None when nothing under the path is a language Samt outlines."""
 
 
 class Entry(BaseModel):
@@ -140,6 +199,11 @@ class Entry(BaseModel):
     report: Report
     """Exactly what `--json` prints."""
 
+    files: dict[str, FileStamp] | None = None
+    """The test files the goal's commands name, as they were when the run
+    ended (`stamps`), keyed by the path as the command spells it. None on an
+    entry written before the field: a baseline for nothing."""
+
 
 @dataclass(frozen=True)
 class Written:
@@ -175,6 +239,7 @@ def write(
     model: str | None,
     tokens: dict[str, int] | None = None,
     cost: float | None = None,
+    files: dict[str, FileStamp] | None = None,
     now: datetime | None = None,
     keep: int = KEEP,
 ) -> Written:
@@ -191,16 +256,16 @@ def write(
     directory.mkdir(parents=True, exist_ok=True)
     _ignore_self(base)
 
-    entry = Entry(
-        at=at.strftime(_AT),
+    entry = entry_now(
+        root,
+        report,
         source=source,
-        commit=head(root),
         run_tests=run_tests,
         model=model,
         tokens=tokens,
         cost=cost,
-        samt_version=version(),
-        report=report,
+        files=files,
+        now=at,
     )
     payload = entry.model_dump_json().encode("utf-8")
 
@@ -218,6 +283,36 @@ def write(
             pass
         raise
     return Written(path=path, created=created, notes=_prune(directory, keep))
+
+
+def entry_now(
+    root: Path,
+    report: Report,
+    *,
+    source: Literal["cli", "watch"],
+    run_tests: bool,
+    model: str | None = None,
+    tokens: dict[str, int] | None = None,
+    cost: float | None = None,
+    files: dict[str, FileStamp] | None = None,
+    now: datetime | None = None,
+) -> Entry:
+    """The entry for a run that just finished, in memory: what `write` puts on
+    disk, and what `notices` compares with the runs before it -- built before
+    it is written, so a run is never its own baseline."""
+    at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return Entry(
+        at=at.strftime(_AT),
+        source=source,
+        commit=head(root),
+        run_tests=run_tests,
+        model=model,
+        tokens=tokens,
+        cost=cost,
+        samt_version=version(),
+        report=report,
+        files=files,
+    )
 
 
 def _ignore_self(base: Path) -> None:
@@ -266,8 +361,9 @@ def _prune(directory: Path, keep: int) -> tuple[str, ...]:
 # --- reading ----------------------------------------------------------------------
 
 
-def read(root: Path) -> tuple[list[Entry], list[str]]:
+def read(root: Path, last: int | None = None) -> tuple[list[Entry], list[str]]:
     """Every readable entry, oldest first, and one note per thing that was not.
+    With `last`, only the newest that many files are opened.
 
     Fails open, like the hooks: a damaged file, or one written by a version
     whose format has moved on, is skipped and counted. Not being able to read
@@ -280,6 +376,8 @@ def read(root: Path) -> tuple[list[Entry], list[str]]:
         return [], []
     except OSError as exc:
         return [], [f"{directory} could not be read: {exc}"]
+    if last is not None:
+        names = names[-last:] if last > 0 else []
 
     entries: list[Entry] = []
     skipped = 0
@@ -295,6 +393,23 @@ def read(root: Path) -> tuple[list[Entry], list[str]]:
             "could not be read (damaged, or written by another version); skipped"
         )
     return entries, notes
+
+
+def latest(root: Path) -> Entry | None:
+    """The newest readable entry, opening one file when it can: what the
+    window's staleness line needs, asked on every free check. A damaged newest
+    file falls back a few runs; None when there is no history to read."""
+    directory = Path(root) / DIRECTORY / RUNS
+    try:
+        names = _names(directory)
+    except OSError:
+        return None
+    for name in reversed(names[-_LATEST_TRIES:]):
+        try:
+            return Entry.model_validate_json((directory / name).read_bytes())
+        except (OSError, ValidationError, ValueError):
+            continue
+    return None
 
 
 def _names(directory: Path) -> list[str]:
@@ -457,6 +572,375 @@ def first_contradicted(entries: list[Entry]) -> list[Appearance]:
     ]
 
 
+# --- the test files a run's commands name -----------------------------------------
+
+
+def stamps(root: Path, report: Report) -> dict[str, FileStamp]:
+    """A stamp for every path the goal's commands name that is on disk now.
+
+    The paths are read from the criteria's own quoted commands and from the
+    argv of any command claim in the report -- the goal's words, so a run that
+    ran no command stamps the same files as one that did. A path that is not
+    there has no entry; one too large to read has an entry with no digest.
+    Never raises: a file that cannot be read is simply not stamped.
+    """
+    found: dict[str, FileStamp] = {}
+    for phase in report.phases:
+        for item in phase.criteria:
+            for path in _command_paths(item):
+                if path not in found:
+                    stamp = _stamp(Path(root), path)
+                    if stamp is not None:
+                        found[path] = stamp
+    return found
+
+
+def _command_paths(item: CriterionReport) -> list[str]:
+    """The arguments of a criterion's commands that could be a file: every
+    token after the runner that is not an option, a pytest node id cut back to
+    its file, a trailing slash dropped. Whether one *is* a file is the disk's
+    to say (`_stamp`); `pytest -k expr` offers `expr`, and nothing is there."""
+    argvs = list(quoted_commands(item.text))
+    for result in item.results:
+        for evidence in result.claim.evidence:
+            if isinstance(evidence, TestPassesEvidence):
+                argvs.append(evidence.argv)
+    paths: list[str] = []
+    for argv in argvs:
+        runner = runner_of(argv)
+        if runner is None:
+            continue
+        start = (len(WRAPPER) if argv[: len(WRAPPER)] == WRAPPER else 0) + len(runner)
+        for token in argv[start:]:
+            if token.startswith("-"):
+                continue
+            path = token.split("::", 1)[0].replace("\\", "/").removeprefix("./").rstrip("/")
+            if path and path not in paths:
+                paths.append(path)
+    return paths
+
+
+def _stamp(root: Path, path: str) -> FileStamp | None:
+    """The stamp of one path under `root`, or None when it is not there, is
+    outside the project, or cannot be read."""
+    try:
+        base = root.resolve()
+        target = (base / path).resolve()
+        if target != base and base not in target.parents:
+            return None
+        if target.is_file():
+            if target.stat().st_size > STAMP_MAX_BYTES:
+                return FileStamp()
+            raw = target.read_bytes()
+            return FileStamp(sha256=hashlib.sha256(raw).hexdigest(), tests=_tests(path, raw))
+        if target.is_dir():
+            return _directory_stamp(target)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _directory_stamp(directory: Path) -> FileStamp:
+    """One digest over a directory's files, in path order, with the caches and
+    build output the snapshot skips left out: a `__pycache__` rewritten by
+    every run is not the test changing."""
+    digest = hashlib.sha256()
+    tests: int | None = None
+    files = size = 0
+    for current, names, filenames in os.walk(directory):
+        names[:] = sorted(name for name in names if not skipped(name))
+        for name in sorted(filenames):
+            file = Path(current) / name
+            relative = file.relative_to(directory).as_posix()
+            try:
+                raw = file.read_bytes()
+            except OSError:
+                digest.update(f"{relative}\0unreadable\n".encode("utf-8"))
+                continue
+            files += 1
+            size += len(raw)
+            if files > STAMP_MAX_FILES or size > STAMP_MAX_BYTES:
+                return FileStamp()
+            digest.update(f"{relative}\0{hashlib.sha256(raw).hexdigest()}\n".encode("utf-8"))
+            counted = _tests(relative, raw)
+            if counted is not None:
+                tests = (tests or 0) + counted
+    return FileStamp(sha256=digest.hexdigest(), tests=tests)
+
+
+def _tests(path: str, raw: bytes) -> int | None:
+    """Test functions in one file by `samt sync`'s rule, or None when the file
+    is not a language Samt outlines or is not text."""
+    language = languages.for_path(path)
+    if language is None:
+        return None
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    symbols, _ = languages.outline(text, language)
+    return languages.count_tests(path, symbols)
+
+
+# --- notices ----------------------------------------------------------------------
+#
+# Four facts about a run, each a comparison with an earlier one. None is a
+# verdict and none carries a verdict's word: a notice attributes ("was met in
+# the previous run") and points ("review: git diff ..."). The caller prints
+# them beside the report; nothing here is handed anything it could change.
+
+
+@dataclass(frozen=True)
+class Notice:
+    kind: Literal["tamper", "goal", "regression"]
+    phase: int
+    criterion: int
+    at: str
+    """The run that said it."""
+
+    text: str
+
+
+Baseline = tuple[Entry, CriterionReport]
+"""The run where a criterion was last met, and the criterion as that run had it."""
+
+
+def notices(current: Entry, earlier: Sequence[Entry]) -> list[Notice]:
+    """What `current` -- a run that just finished -- differs in from the runs
+    before it (`earlier`, oldest first; at most `LOOKBACK` of them are read).
+
+    Criteria are matched by number, as claims are. A criterion never met in
+    the window has no baseline and gets no notice: there is nothing to have
+    changed *since*.
+    """
+    window = list(earlier[-LOOKBACK:])
+
+    def last_met(phase: int, criterion: int) -> Baseline | None:
+        for entry in reversed(window):
+            item = _criterion(entry, phase, criterion)
+            if item is not None and item.met:
+                return entry, item
+        return None
+
+    return _notices(current, window[-1] if window else None, last_met)
+
+
+def all_notices(entries: Sequence[Entry]) -> list[Notice]:
+    """Every notice any run in the window said, each once, at the run that
+    first said it. One pass: the baseline of each criterion is carried forward
+    as the runs are read."""
+    met: dict[tuple[int, int], Baseline] = {}
+    seen: set[tuple[str, int, int, str]] = set()
+    found: list[Notice] = []
+    for index, entry in enumerate(entries):
+        if index:
+            for notice in _notices(entry, entries[index - 1], lambda p, c: met.get((p, c))):
+                key = (notice.kind, notice.phase, notice.criterion, notice.text)
+                if key not in seen:
+                    seen.add(key)
+                    found.append(notice)
+        for phase in entry.report.phases:
+            for item in phase.criteria:
+                if item.met:
+                    met[(phase.number, item.number)] = (entry, item)
+    return found
+
+
+def _notices(
+    current: Entry,
+    previous: Entry | None,
+    last_met: Callable[[int, int], Baseline | None],
+) -> list[Notice]:
+    goal_now = {item.text for phase in current.report.phases for item in phase.criteria}
+    found: list[Notice] = []
+    for phase in current.report.phases:
+        for item in phase.criteria:
+            if placeholder(item.text):
+                continue
+            baseline = last_met(phase.number, item.number)
+            if baseline is None:
+                continue
+            then_entry, then = baseline
+            label = f"{phase.number}.{item.number}"
+
+            def notice(kind: Literal["tamper", "goal", "regression"], text: str) -> Notice:
+                return Notice(kind, phase.number, item.number, current.at, text)
+
+            if then.text != item.text:
+                # Asking for less is the other way to make a check pass. Not
+                # said when the old text still stands elsewhere: the line was
+                # renumbered, and this number now holds a different one.
+                if then.text not in goal_now:
+                    found.append(
+                        notice(
+                            "goal",
+                            f"{label}'s text changed since it was last met "
+                            f"({_run(then_entry)}); it read: {_trim(then.text)}",
+                        )
+                    )
+                continue
+            found.extend(notice("tamper", text) for text in _tamper(label, then_entry, then, current))
+            if then_entry is previous and _failed(item):
+                found.append(notice("regression", _regression(label, item, then_entry)))
+    return found
+
+
+def _tamper(label: str, then_entry: Entry, then: CriterionReport, current: Entry) -> list[str]:
+    """One line per test file of this criterion's commands whose bytes differ
+    from the run where the criterion was last met, or that is gone. It says
+    *review*, never *weakened*: a test file also changes when tests are added."""
+    if then_entry.files is None or current.files is None:
+        return []
+    lines: list[str] = []
+    for path in _command_paths(then):
+        before = then_entry.files.get(path)
+        if before is None or before.sha256 is None:
+            continue
+        after = current.files.get(path)
+        if after is None:
+            lines.append(
+                f"{path} is no longer there; it was when {label} was last met ({_run(then_entry)})"
+            )
+            continue
+        if after.sha256 is None or after.sha256 == before.sha256:
+            continue
+        line = f"{path} changed since {label} was last met ({_run(then_entry)})"
+        if before.tests is not None and after.tests is not None and before.tests != after.tests:
+            line += f"; {_n(before.tests, 'test function')} then, {after.tests} now"
+        if then_entry.commit:
+            line += f" -- review: git diff {_short(then_entry.commit)} -- {path}"
+        else:
+            line += " -- review it"
+        lines.append(line)
+    return lines
+
+
+def _regression(label: str, item: CriterionReport, previous: Entry) -> str:
+    if guard(item.text):
+        line = f"{label} (guard) held in the previous run ({_run(previous)}) and is BROKEN in this one"
+    else:
+        line = f"{label} was met in the previous run ({_run(previous)}) and is not met in this one"
+    if previous.commit:
+        line += f"; last good commit {_short(previous.commit)}"
+    return line
+
+
+def _failed(item: CriterionReport) -> bool:
+    """Looked at, and something did not hold. A criterion that was not run,
+    not proposed or dropped did not regress: the tool did not look."""
+    return item.verifiable and any(result.verdict is not Verdict.VERIFIED for result in item.results)
+
+
+def _criterion(entry: Entry, phase: int, criterion: int) -> CriterionReport | None:
+    for reported in entry.report.phases:
+        if reported.number == phase:
+            for item in reported.criteria:
+                if item.number == criterion:
+                    return item
+    return None
+
+
+def unstamped(entry: Entry) -> list[str]:
+    """The command criteria no tamper notice can ever be about: nothing their
+    command names is a file on disk (`pytest -q`). Said by `samt history`, so
+    the limit is visible where the notices are."""
+    if entry.files is None:
+        return []
+    return [
+        f"{phase.number}.{item.number}"
+        for phase in entry.report.phases
+        for item in phase.criteria
+        if command_shaped(item.text)
+        and not placeholder(item.text)
+        and not any(path in entry.files for path in _command_paths(item))
+    ]
+
+
+def notice_lines(entries: Sequence[Entry]) -> list[str]:
+    """The Notices section of the trend, and what no notice can cover."""
+    lines: list[str] = []
+    found = all_notices(entries)
+    if found:
+        lines.extend(["", "Notices:"])
+        lines.extend(f"  {_when(each.at)}  {each.text}" for each in found)
+    blind = unstamped(entries[-1])
+    if blind:
+        why = "its command names no file" if len(blind) == 1 else "their commands name no file"
+        lines.extend(["", f"No tamper notice is possible for {', '.join(blind)}: {why}"])
+    return lines
+
+
+_TRIM = 100
+
+
+def _trim(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= _TRIM else line[: _TRIM - 3] + "..."
+
+
+def _run(entry: Entry) -> str:
+    """A run, named for a reader: its minute, and its commit when it had one."""
+    return f"{_when(entry.at)}, {_short(entry.commit)}" if entry.commit else _when(entry.at)
+
+
+# --- staleness: how far HEAD moved since the last full run ------------------------
+
+_COMMIT_MOVE = re.compile(r"^commit(?: \((?:initial|merge)\))?: ")
+"""A reflog message that is one new commit on HEAD. An amend, a pull, a reset,
+a rebase, a checkout move HEAD too, and by a number the log does not state."""
+
+
+def staleness(root: Path) -> str | None:
+    """How far HEAD has moved since the newest entry's commit, as one line for
+    `samt watch`'s header, or None when there is nothing to say: no history, a
+    run without a commit, a plain folder, or HEAD where the run left it.
+
+    Read from `.git/logs/HEAD` as text. Samt runs no Git: the count is exact
+    when every move since was a commit, and otherwise the line says HEAD moved
+    and gives no number. Never raises.
+    """
+    entry = latest(root)
+    if entry is None or entry.commit is None:
+        return None
+    now = head(root)
+    if now is None or now == entry.commit:
+        return None
+    count = _commits_since(Path(root) / ".git" / "logs" / "HEAD", entry.commit, now)
+    if count is None:
+        return f"HEAD moved since the last full run ({_short(entry.commit)} -> {_short(now)})"
+    return f"{_n(count, 'commit')} since the last full run ({_short(entry.commit)})"
+
+
+def _commits_since(log: Path, commit: str, now: str) -> int | None:
+    """How many commits the reflog holds from `commit` to `now`, or None when
+    it cannot say: the commit is not in it, the chain is broken, or one of the
+    moves was not a commit."""
+    text = _text(log)
+    if text is None:
+        return None
+    moves: list[tuple[str, str, str]] = []
+    for line in text.splitlines():
+        heads, tab, message = line.partition("\t")
+        parts = heads.split()
+        if not tab or len(parts) < 2:
+            continue
+        moves.append((parts[0], parts[1], message))
+    arrived = [index for index, move in enumerate(moves) if move[1] == commit]
+    if arrived:
+        after = moves[arrived[-1] + 1 :]
+    else:
+        left = [index for index, move in enumerate(moves) if move[0] == commit]
+        if not left:
+            return None
+        after = moves[left[0] :]
+    at = commit
+    for old, new, message in after:
+        if old != at or not _COMMIT_MOVE.match(message):
+            return None
+        at = new
+    return len(after) if after and at == now else None
+
+
 # --- the trend --------------------------------------------------------------------
 
 
@@ -492,6 +976,7 @@ def trend(entries: list[Entry], *, keep: int = KEEP) -> list[str]:
         )
     )
     lines.extend(contradiction_lines(entries))
+    lines.extend(notice_lines(entries))
     return lines
 
 
@@ -597,6 +1082,16 @@ def summary(entries: list[Entry]) -> dict:
                 "still": each.still,
             }
             for each in first_contradicted(entries)
+        ],
+        "notices": [
+            {
+                "kind": each.kind,
+                "phase": each.phase,
+                "criterion": each.criterion,
+                "at": each.at,
+                "text": each.text,
+            }
+            for each in all_notices(entries)
         ],
     }
 

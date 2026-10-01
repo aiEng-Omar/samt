@@ -157,3 +157,21 @@
   accused), exit 1.
 - `src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and
   `src/samt/verifier.py` contains `def settle`.
+
+## Phase 17 — History notices: what changed since a criterion was last met, said beside the report and never in it
+- `uv run pytest tests/test_history.py tests/golden tests/test_watch.py tests/test_cli.py`
+  passes: an entry carries the stamps of the test files the goal's commands name -- a digest
+  and a count of test functions, never a file's contents -- and one written before them still
+  reads; a test file that changed or is gone since its criterion was last met, a criterion
+  whose text changed since then, and a criterion met in the previous run and failing in this
+  one are each one notice, naming the run and the commit to compare against; a line nobody
+  looked at did not regress and a renumbered line did not change; no notice carries a verdict
+  word; a run prints its notices on stderr and the same report on stdout with the same exit
+  code, over an empty past, a flattering one and a slanderous one; a run is never its own
+  baseline; `samt history` lists each notice once at the run that first said it and says
+  which commands name no file; `samt watch`'s header says how many commits since the last
+  full run, read from the reflog without running Git, and says only that HEAD moved when a
+  move was not a commit; and on the `tested` golden a deleted test leaves the report and the
+  exit code as they were and is said on stderr with the count of test functions then and now.
+- `src/samt/history.py` exists and contains `def notices`, `def stamps` and `def staleness`,
+  and `src/samt/models.py` contains `def quoted_commands`.

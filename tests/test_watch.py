@@ -321,6 +321,31 @@ def test_an_unreadable_input_is_a_problem_not_an_exception(planted: Path):
     assert checked.inputs is None and "FINAL_RESULT.md" in checked.problem
 
 
+def test_a_check_asks_how_far_head_moved_and_the_header_relays_it(planted: Path):
+    # History's word, asked through the CLI on every free check and shown as
+    # the window's own line: a reminder, with no verdict word on it, gone the
+    # moment a full run makes this session the last one.
+    line = "3 commits since the last full run (a1b2c3d)"
+    checked = check(
+        View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, staleness=lambda root: line
+    )
+    assert checked.moved == line
+    s = session(root=planted)
+    assert line not in header(s)
+    s.on_check_done(checked)
+    assert header(s)[3] == line and len(header(s)) == 5
+    assert styles_at(line, 0) == [SECONDARY]
+    assert styles_at("HEAD moved since the last full run (a1b2c3d -> d4e5f6a)", 0) == [SECONDARY]
+    assert not any(verdict.value in line for verdict in Verdict)
+    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    assert line not in header(s)
+
+
+def test_a_plain_folder_has_no_staleness_line(planted: Path):
+    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert checked.moved is None
+
+
 # --- the watcher -------------------------------------------------------------------
 
 

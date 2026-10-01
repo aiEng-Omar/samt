@@ -637,6 +637,51 @@ def test_a_history_of_the_opposite_verdict_changes_no_line_of_the_report(
     result = run(monkeypatch, name, prepare=past(verdict))
     assert result.exit_code == EXIT.get(name, 0), result.stderr
     check(name, ".txt", result.stdout)
+    # The run did open that past -- for the notices -- and what it found there
+    # is on stderr, beside the report and never in it. A past that met 1.1
+    # under other words is a notice; a past that never met anything is no
+    # baseline for one.
+    said = "samt: notice: 1.1's text changed since it was last met" in result.stderr
+    assert said == (verdict is Verdict.VERIFIED)
+    assert "notice" not in result.stdout
+
+
+def test_a_test_file_edited_after_its_criterion_was_met_is_a_notice_and_never_a_verdict(monkeypatch):
+    """The weakened test, end to end, on a real `python -m unittest`.
+
+    `tested` is met on its command. Then one of its two tests is deleted --
+    the edit an agent makes when it cannot make a test pass -- and the suite
+    still exits 0, so the verifier, correctly, still has the command as
+    passing: the report and the exit code are the first run's, byte for byte.
+    What changed is said on stderr, by code that compared two history entries
+    and judged nothing.
+    """
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    root = copy("tested")
+    use_client(monkeypatch, FakeClient(completion_for("tested")))
+    first = runner.invoke(app, [str(root), "--run-tests"])
+    assert first.exit_code == 0, first.stderr
+    assert "notice" not in first.stderr
+
+    test_file = root / "tests" / "test_core.py"
+    kept = test_file.read_text(encoding="utf-8").split("    def test_zero")[0].rstrip() + "\n"
+    test_file.write_text(kept, encoding="utf-8", newline="\n")
+
+    use_client(monkeypatch, FakeClient(completion_for("tested")))
+    second = runner.invoke(app, [str(root), "--run-tests"])
+    assert second.exit_code == 0, second.stderr
+    assert second.stdout == first.stdout
+    assert "samt: notice: tests/test_core.py changed since 2.1 was last met" in second.stderr
+    assert "2 test functions then, 1 now" in second.stderr
+    assert "notice" not in second.stdout
+
+    # The run that saw the change is now the last one where 2.1 was met: the
+    # next run has nothing new to say, and `samt history` still does.
+    use_client(monkeypatch, FakeClient(completion_for("tested")))
+    third = runner.invoke(app, [str(root), "--run-tests"])
+    assert "notice" not in third.stderr
+    trend = "\n".join(history.trend(history.read(root)[0]))
+    assert "Notices:" in trend and "tests/test_core.py changed since 2.1 was last met" in trend
 
 
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():

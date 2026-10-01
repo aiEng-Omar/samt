@@ -13,6 +13,7 @@ recording only shows the shapes the model happened to produce the day it was
 made.
 """
 
+import hashlib
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,7 @@ from typer.testing import CliRunner
 import samt.cli
 from samt import history
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, history_app, main, sync_app
-from samt.history import Entry
+from samt.history import Entry, FileStamp
 from samt.models import (
     Claim,
     ClaimResult,
@@ -33,6 +34,7 @@ from samt.models import (
     FileExistsEvidence,
     PhaseReport,
     Report,
+    TestPassesEvidence,
     Verdict,
 )
 from samt.proposer import KEY_ENV
@@ -151,6 +153,7 @@ def test_an_entry_holds_the_report_and_the_circumstances_and_nothing_else(tmp_pa
         "cost",
         "samt_version",
         "report",
+        "files",
     }
     assert raw["at"] == "2026-09-01T09:12:00Z"
     assert raw["source"] == "cli" and raw["run_tests"] is True and raw["model"] == "a/b"
@@ -804,3 +807,413 @@ def test_the_trend_and_the_timeline_never_count_a_guard_as_met():
     assert "BROKEN   UNVERIFIED" in broken[1] and "met" not in broken[1]
     plain = history.timeline([entry(report, 0)], 1, 1)
     assert "met      VERIFIED" in plain[1]
+
+
+# --- notices: what history can say about a test file, a criterion and a run ----------
+#
+# Display only. Every test below builds entries by hand and asks what code says
+# about the difference between two of them; none of them asks the verifier
+# anything, because a notice never reaches one.
+
+VERDICT_WORDS = ("VERIFIED", "UNVERIFIED", "CONTRADICTED")
+COMMAND = "`python -m unittest tests/test_core.py` passes"
+OTHER = "`python -m unittest tests/test_more.py` passes"
+ONE = "a" * 64
+TWO = "b" * 64
+
+
+def command_result(phase: int, criterion: int, verdict: Verdict) -> ClaimResult:
+    evidence = TestPassesEvidence(type="test_passes", argv=("python", "-m", "unittest", "tests/test_core.py"))
+    claim = Claim(statement="the tests pass", evidence=[evidence], phase=phase, criterion=criterion)
+    return ClaimResult(
+        claim=claim,
+        verdict=verdict,
+        checks=[
+            EvidenceCheck(
+                evidence=evidence,
+                ok=verdict is Verdict.VERIFIED,
+                detail="`python -m unittest tests/test_core.py` exited",
+            )
+        ],
+        contradicted_item="tests/test_core.py -- passing" if verdict is Verdict.CONTRADICTED else None,
+    )
+
+
+def goal(*criteria: tuple[str, bool, Verdict | None], verifiable: bool = True) -> Report:
+    """One phase; each criterion is (text, met, the verdict of its one claim or None)."""
+    reported = []
+    for number, (text, met, verdict) in enumerate(criteria, start=1):
+        results = [] if verdict is None else [command_result(1, number, verdict)]
+        reported.append(
+            CriterionReport(number=number, text=text, met=met, verifiable=verifiable, results=results)
+        )
+    return Report(
+        current_phase=1,
+        next_criterion=(1, 1),
+        state_says_current_phase="Phase 1",
+        verified=0,
+        unverified=0,
+        contradicted=0,
+        phases=[PhaseReport(number=1, title="Tests", complete=False, criteria=reported)],
+    )
+
+
+def stamp(sha: str = ONE, tests: int | None = 2) -> dict[str, FileStamp]:
+    return {"tests/test_core.py": FileStamp(sha256=sha, tests=tests)}
+
+
+MET = (COMMAND, True, Verdict.VERIFIED)
+FAILED = (COMMAND, False, Verdict.UNVERIFIED)
+
+
+def test_a_stamp_is_the_bytes_and_the_test_functions_of_a_file(tmp_path):
+    (tmp_path / "tests").mkdir()
+    body = (
+        b"import unittest\n\nclass T(unittest.TestCase):\n"
+        b"    def test_a(self): pass\n    def test_b(self): pass\n    def helper(self): pass\n"
+    )
+    (tmp_path / "tests" / "test_core.py").write_bytes(body)
+    found = history.stamps(tmp_path, goal(MET))
+    assert set(found) == {"tests/test_core.py"}
+    assert found["tests/test_core.py"].sha256 == hashlib.sha256(body).hexdigest()
+    assert found["tests/test_core.py"].tests == 2
+
+
+def test_a_stamp_reads_the_command_the_criterion_quotes_even_when_nobody_claimed_it(tmp_path):
+    # The goal's own words, not the model's claims: a run that never ran the
+    # command still records what the test file looked like.
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_core.py").write_bytes(b"def test_a(): pass\n")
+    found = history.stamps(tmp_path, goal((COMMAND, False, None)))
+    assert set(found) == {"tests/test_core.py"}
+
+
+def test_a_directory_token_stands_for_the_files_under_it(tmp_path):
+    tests = tmp_path / "tests"
+    (tests / "__pycache__").mkdir(parents=True)
+    (tests / "test_a.py").write_bytes(b"def test_one(): pass\n")
+    (tests / "test_b.py").write_bytes(b"def test_two(): pass\ndef test_three(): pass\n")
+    (tests / "__pycache__" / "test_a.cpython-312.pyc").write_bytes(b"\x00\x01")
+    report = goal(("`pytest tests/` passes", True, None))
+    first = history.stamps(tmp_path, report)["tests"]
+    assert first.tests == 3
+    # A bytecode cache is not the test: it changes on every run.
+    (tests / "__pycache__" / "test_a.cpython-312.pyc").write_bytes(b"\x02\x03")
+    assert history.stamps(tmp_path, report)["tests"] == first
+    (tests / "test_b.py").write_bytes(b"def test_two(): pass\n")
+    second = history.stamps(tmp_path, report)["tests"]
+    assert second.sha256 != first.sha256 and second.tests == 2
+
+
+def test_a_file_that_is_not_there_has_no_stamp(tmp_path):
+    assert history.stamps(tmp_path, goal(MET)) == {}
+
+
+def test_a_command_that_names_no_file_stamps_nothing(tmp_path):
+    assert history.stamps(tmp_path, goal(("`pytest -q` passes", True, None))) == {}
+
+
+def test_a_file_too_large_to_stamp_is_there_and_not_compared(tmp_path, monkeypatch):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_core.py").write_bytes(b"def test_a(): pass\n")
+    monkeypatch.setattr(history, "STAMP_MAX_BYTES", 4)
+    found = history.stamps(tmp_path, goal(MET))["tests/test_core.py"]
+    assert found.sha256 is None
+    # There, and unknown: neither "changed" nor "gone".
+    then = entry(goal(MET), 0, files=stamp())
+    assert history.notices(entry(goal(MET), 5, files={"tests/test_core.py": found}), [then]) == []
+
+
+def test_an_entry_carries_the_stamps_and_one_written_before_them_still_reads(tmp_path):
+    written = history.write(
+        tmp_path, goal(MET), source="cli", run_tests=True, model=None, files=stamp()
+    )
+    [read_back] = history.read(tmp_path)[0]
+    assert read_back.files == stamp()
+    old = json.loads(written.path.read_text(encoding="utf-8"))
+    del old["files"]
+    assert Entry.model_validate(old).files is None
+
+
+def test_a_changed_test_file_under_a_met_criterion_is_a_notice_with_the_diff_to_review():
+    then = entry(goal(MET), 0, files=stamp(ONE, 12))
+    now = entry(goal(MET), 5, files=stamp(TWO, 9), commit="f" * 40)
+    [notice] = history.notices(now, [then])
+    assert notice.kind == "tamper" and (notice.phase, notice.criterion) == (1, 1)
+    assert notice.at == now.at
+    assert notice.text == (
+        "tests/test_core.py changed since 1.1 was last met (2026-09-01 09:12Z, e704b06); "
+        "12 test functions then, 9 now -- review: git diff e704b06 -- tests/test_core.py"
+    )
+
+
+def test_the_count_is_said_only_when_it_moved_and_the_diff_only_when_there_is_a_commit():
+    then = entry(goal(MET), 0, files=stamp(ONE, 4), commit=None)
+    now = entry(goal(MET), 5, files=stamp(TWO, 4))
+    [notice] = history.notices(now, [then])
+    assert notice.text == "tests/test_core.py changed since 1.1 was last met (2026-09-01 09:12Z) -- review it"
+
+
+def test_an_unchanged_test_file_is_no_notice():
+    then = entry(goal(MET), 0, files=stamp())
+    assert history.notices(entry(goal(MET), 5, files=stamp()), [then]) == []
+
+
+def test_the_baseline_is_the_run_where_the_criterion_was_last_met_not_the_last_run():
+    met = entry(goal(MET), 0, files=stamp(ONE))
+    broke = entry(goal(FAILED), 5, files=stamp(TWO))
+    now = entry(goal(FAILED), 10, files=stamp(TWO))
+    found = history.notices(now, [met, broke])
+    assert [each.kind for each in found] == ["tamper"]
+    assert "since 1.1 was last met (2026-09-01 09:12Z" in found[0].text
+
+
+def test_a_test_file_that_is_gone_is_said():
+    then = entry(goal(MET), 0, files=stamp())
+    [notice] = history.notices(entry(goal(MET), 5, files={}), [then])
+    assert notice.kind == "tamper"
+    assert notice.text.startswith("tests/test_core.py is no longer there; it was when 1.1 was last met")
+
+
+def test_no_baseline_no_tamper_notice():
+    # Never met; met before the stamps existed; stamped then and not now; no past.
+    assert history.notices(entry(goal(MET), 5, files=stamp(TWO)), [entry(goal(FAILED), 0, files=stamp())]) == []
+    assert history.notices(entry(goal(MET), 5, files=stamp(TWO)), [entry(goal(MET), 0)]) == []
+    assert history.notices(entry(goal(MET), 5), [entry(goal(MET), 0, files=stamp())]) == []
+    assert history.notices(entry(goal(MET), 5, files=stamp()), []) == []
+
+
+def test_a_criterion_whose_text_changed_since_it_was_last_met_is_a_notice():
+    then = entry(goal(("`python -m unittest tests/` passes", True, Verdict.VERIFIED)), 0, files=stamp())
+    now = entry(goal(MET), 5, files=stamp(TWO))
+    [notice] = history.notices(now, [then])
+    assert notice.kind == "goal"
+    assert notice.text == (
+        "1.1's text changed since it was last met (2026-09-01 09:12Z, e704b06); "
+        "it read: `python -m unittest tests/` passes"
+    )
+
+
+def test_a_renumbered_criterion_is_not_a_changed_one():
+    # The old text still stands elsewhere in the goal: a line was inserted
+    # above it. Nothing is said about the number that now holds another line.
+    then = entry(goal(MET), 0, files=stamp())
+    now = entry(goal(("src/core.py exists", True, None), MET), 5, files=stamp(TWO))
+    assert [each for each in history.notices(now, [then]) if each.criterion == 1] == []
+
+
+def test_met_in_the_previous_run_and_failing_now_is_a_regression_with_the_last_good_commit():
+    then = entry(goal(MET), 0, files=stamp())
+    [notice] = history.notices(entry(goal(FAILED), 5, files=stamp()), [then])
+    assert notice.kind == "regression"
+    assert notice.text == (
+        "1.1 was met in the previous run (2026-09-01 09:12Z, e704b06) and is not met in this one; "
+        "last good commit e704b06"
+    )
+
+
+def test_a_guard_regresses_in_its_own_words():
+    held = ("guard: " + COMMAND, True, Verdict.VERIFIED)
+    broken = ("guard: " + COMMAND, False, Verdict.UNVERIFIED)
+    [notice] = history.notices(entry(goal(broken), 5), [entry(goal(held), 0, commit=None)])
+    assert notice.text == "1.1 (guard) held in the previous run (2026-09-01 09:12Z) and is BROKEN in this one"
+
+
+def test_a_criterion_nobody_looked_at_did_not_regress():
+    then = entry(goal(MET), 0)
+    not_proposed = entry(goal((COMMAND, False, None)), 5)
+    not_run = entry(goal((COMMAND, False, None), verifiable=False), 5)
+    assert history.notices(not_proposed, [then]) == []
+    assert history.notices(not_run, [then]) == []
+
+
+def test_a_regression_is_against_the_previous_run_only():
+    met = entry(goal(MET), 0)
+    broke = entry(goal(FAILED), 5)
+    assert history.notices(entry(goal(FAILED), 10), [met, broke]) == []
+
+
+def test_no_notice_carries_a_verdict_word():
+    then = entry(goal(MET, (OTHER, True, Verdict.VERIFIED)), 0, files=stamp(ONE, 3))
+    reworded = ("`python -m unittest tests/test_more.py -v` passes", False, Verdict.CONTRADICTED)
+    now = entry(goal(FAILED, reworded), 5, files=stamp(TWO, 1))
+    found = history.notices(now, [then])
+    assert {each.kind for each in found} == {"tamper", "goal", "regression"}
+    for each in found:
+        assert not any(word in each.text for word in VERDICT_WORDS), each.text
+
+
+def test_the_trend_lists_each_notice_once_at_the_run_that_first_said_it():
+    runs = [
+        entry(goal(MET), 0, files=stamp(ONE)),
+        entry(goal(FAILED), 5, files=stamp(TWO)),
+        entry(goal(FAILED), 10, files=stamp(TWO)),
+    ]
+    lines = history.trend(runs)
+    section = lines[lines.index("Notices:") + 1 :]
+    assert len([line for line in section if "tests/test_core.py changed" in line]) == 1
+    assert len([line for line in section if "was met in the previous run" in line]) == 1
+    assert all(line.startswith("  2026-09-01 09:17Z  ") for line in section if "1.1" in line)
+
+
+def test_a_history_with_nothing_to_notice_has_no_section():
+    lines = history.trend([entry(goal(MET), 0, files=stamp()), entry(goal(MET), 5, files=stamp())])
+    assert "Notices:" not in lines
+    assert not any("No tamper notice" in line for line in lines)
+
+
+def test_the_trend_says_which_commands_name_no_file():
+    quiet = ("`pytest -q` passes", True, None)
+    lines = history.trend([entry(goal(MET, quiet), 0, files=stamp())])
+    assert "No tamper notice is possible for 1.2: its command names no file" in lines
+
+
+def test_the_json_summary_carries_the_notices():
+    runs = [entry(goal(MET), 0, files=stamp(ONE)), entry(goal(MET), 5, files=stamp(TWO))]
+    [notice] = history.summary(runs)["notices"]
+    assert notice["kind"] == "tamper" and notice["phase"] == 1 and notice["criterion"] == 1
+    assert notice["at"] == runs[1].at and "changed since 1.1 was last met" in notice["text"]
+
+
+# --- staleness: how far HEAD moved since the last full run ---------------------------
+
+A, B, C, D = ("1" * 40, "2" * 40, "3" * 40, "4" * 40)
+ZERO = "0" * 40
+
+
+def git(root: Path, moves: list[tuple[str, str, str]]) -> None:
+    """A `.git` holding a reflog of (old, new, message), HEAD at the last new."""
+    (root / ".git" / "logs").mkdir(parents=True, exist_ok=True)
+    lines = [f"{old} {new} A <a@b> 1790000000 +0000\t{message}\n" for old, new, message in moves]
+    (root / ".git" / "logs" / "HEAD").write_bytes("".join(lines).encode("utf-8"))
+    (root / ".git" / "HEAD").write_bytes((moves[-1][1] + "\n").encode("utf-8"))
+
+
+def last_run_at(root: Path, commit: str | None, minute: int = 0) -> None:
+    written = history.write(
+        root, goal(MET), source="cli", run_tests=False, model=None, now=START + timedelta(minutes=minute)
+    )
+    saved = json.loads(written.path.read_text(encoding="utf-8"))
+    saved["commit"] = commit
+    written.path.write_bytes(json.dumps(saved).encode("utf-8"))
+
+
+def test_commits_since_the_last_full_run_are_counted_from_the_reflog(tmp_path):
+    git(tmp_path, [(ZERO, A, "commit (initial): one"), (A, B, "commit: two"), (B, C, "commit (merge): three")])
+    last_run_at(tmp_path, A)
+    assert history.staleness(tmp_path) == "2 commits since the last full run (1111111)"
+    last_run_at(tmp_path, B, minute=1)
+    assert history.staleness(tmp_path) == "1 commit since the last full run (2222222)"
+
+
+def test_nothing_moved_is_no_line(tmp_path):
+    git(tmp_path, [(ZERO, A, "commit (initial): one")])
+    last_run_at(tmp_path, A)
+    assert history.staleness(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "commit (amend): two",
+        "pull: Fast-forward",
+        "reset: moving to HEAD~1",
+        "rebase (finish): returning to refs/heads/main",
+        "checkout: moving from a to b",
+    ],
+)
+def test_a_move_that_is_not_a_commit_is_said_without_a_number(tmp_path, message):
+    git(tmp_path, [(ZERO, A, "commit (initial): one"), (A, B, "commit: two"), (B, C, message)])
+    last_run_at(tmp_path, A)
+    assert history.staleness(tmp_path) == "HEAD moved since the last full run (1111111 -> 3333333)"
+
+
+def test_a_commit_the_reflog_does_not_hold_is_said_without_a_number(tmp_path):
+    git(tmp_path, [(B, C, "commit: three")])
+    last_run_at(tmp_path, D)
+    assert history.staleness(tmp_path) == "HEAD moved since the last full run (4444444 -> 3333333)"
+
+
+def test_a_plain_folder_a_run_without_a_commit_and_no_history_say_nothing(tmp_path):
+    assert history.staleness(tmp_path) is None
+    last_run_at(tmp_path, None)
+    assert history.staleness(tmp_path) is None
+    git(tmp_path, [(ZERO, A, "commit (initial): one")])
+    assert history.staleness(tmp_path) is None
+
+
+def test_the_latest_entry_is_read_without_reading_the_rest(tmp_path, monkeypatch):
+    for minute in range(3):
+        last_run_at(tmp_path, None, minute=minute)
+    opened: list[str] = []
+    real = Path.read_bytes
+
+    def counting(self):
+        opened.append(self.name)
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    newest = history.latest(tmp_path)
+    assert newest is not None and newest.at == (START + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert len(opened) == 1
+
+
+def test_a_damaged_newest_entry_falls_back_to_the_one_before(tmp_path):
+    last_run_at(tmp_path, None, minute=0)
+    last_run_at(tmp_path, None, minute=1)
+    newest = tmp_path / history.DIRECTORY / history.RUNS / stored(tmp_path)[-1]
+    newest.write_bytes(b"{not json")
+    found = history.latest(tmp_path)
+    assert found is not None and found.at == START.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --- notices on a real run: beside the report, never in it ---------------------------
+
+
+@needs_fixture
+def test_a_second_run_prints_its_notices_on_stderr_and_the_same_report_on_stdout(monkeypatch, planted):  # noqa: F811
+    use_client(monkeypatch, FakeClient(recorded()))
+    first = runner.invoke(app, [str(planted)])
+    # A past in which every criterion was met under other words.
+    path = planted / history.DIRECTORY / history.RUNS / stored(planted)[0]
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for phase in saved["report"]["phases"]:
+        for item in phase["criteria"]:
+            item["met"] = True
+            item["text"] = "an earlier wording of " + item["text"]
+    path.write_bytes(json.dumps(saved).encode("utf-8"))
+    use_client(monkeypatch, FakeClient(recorded()))
+    second = runner.invoke(app, [str(planted)])
+    assert second.exit_code == first.exit_code == EXIT_CONTRADICTED
+    assert second.stdout == first.stdout
+    assert "samt: notice: 1.1's text changed since it was last met" in second.stderr
+    assert "notice" not in second.stdout
+    assert "notice" not in first.stderr
+
+
+@needs_fixture
+def test_a_run_is_never_its_own_baseline(monkeypatch, planted):  # noqa: F811
+    use_client(monkeypatch, FakeClient(recorded()))
+    assert "notice" not in runner.invoke(app, [str(planted)]).stderr
+    assert len(stored(planted)) == 1
+
+
+@needs_fixture
+def test_notices_that_cannot_be_derived_cost_the_run_nothing(monkeypatch, planted):  # noqa: F811
+    def broken(*args, **kwargs):
+        raise RuntimeError("the past is unavailable")
+
+    monkeypatch.setattr(samt.cli.history, "notices", broken)
+    use_client(monkeypatch, FakeClient(recorded()))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_CONTRADICTED
+    assert "CONTRADICTED" in result.stdout
+    assert len(stored(planted)) == 1
+
+
+@needs_fixture
+def test_the_entry_a_run_writes_carries_its_stamps(monkeypatch, planted):  # noqa: F811
+    use_client(monkeypatch, FakeClient(recorded()))
+    runner.invoke(app, [str(planted)])
+    [written] = history.read(planted)[0]
+    assert written.files is not None

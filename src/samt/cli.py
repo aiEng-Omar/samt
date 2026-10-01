@@ -528,6 +528,10 @@ def record(
     neither is a run a human asked to see, and history counts those.
     """
     lines = list(spend(root, run, source=ledger_source or source))
+    # The notices first, against the runs already on disk: a run must never
+    # be its own baseline. They are lines to say, like everything here.
+    files = _stamps(root, run)
+    lines.extend(_notices(root, run, source=source, run_tests=run_tests, files=files))
     try:
         written = (write or history.write)(
             root,
@@ -537,6 +541,7 @@ def record(
             model=run.proposed.model,
             tokens=run.proposed.usage,
             cost=run.proposed.cost,
+            files=files,
         )
     except OSError as exc:
         return (*lines, f"history not written: {exc}")
@@ -546,6 +551,56 @@ def record(
         lines.append(history.created_note(root))
     lines.extend(written.notes)
     return tuple(lines)
+
+
+def _stamps(root: Path, run: Run) -> dict[str, history.FileStamp] | None:
+    """The test files the goal's commands name, as they are now, for the
+    entry (`history.stamps`). None when they could not be taken: an entry
+    without stamps is a baseline for nothing, and never a failed run."""
+    try:
+        return history.stamps(root, run.report)
+    except Exception:  # a courtesy on the entry; the report is already built
+        return None
+
+
+def _notices(
+    root: Path,
+    run: Run,
+    *,
+    source: Literal["cli", "watch"],
+    run_tests: bool,
+    files: dict[str, history.FileStamp] | None,
+) -> list[str]:
+    """What this run differs in from the runs before it (`history.notices`):
+    a test file that changed since its criterion was last met, a criterion
+    reworded since then, one met in the previous run and failing in this one.
+
+    Called after the report is built, with the report frozen, and returns
+    lines for stderr or the window's footer -- never stdout, never the
+    `Report`. Display only (CLAUDE.md, "History notices"): no verdict, tag,
+    count or exit code can depend on what was read here, and a past that
+    cannot be read is no notice at all, never a failed run.
+    """
+    try:
+        earlier, _ = history.read(root, last=history.LOOKBACK)
+        if not earlier:
+            return []
+        current = history.entry_now(
+            root, run.report, source=source, run_tests=run_tests, files=files
+        )
+        return [f"notice: {each.text}" for each in history.notices(current, earlier)]
+    except Exception:  # reading the past is fail-open
+        return []
+
+
+def staleness(root: Path) -> str | None:
+    """How far HEAD has moved since the last full run, as one line for the
+    window's header (`history.staleness`), or None. Here so that `watch.py`
+    can ask without importing the history module; never raises."""
+    try:
+        return history.staleness(root)
+    except Exception:
+        return None
 
 
 def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:

@@ -32,6 +32,7 @@ No LLM anywhere in this module: it reads text and returns names.
 import ast
 import functools
 import importlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -195,6 +196,21 @@ def for_path(path: str) -> Language | None:
     if "." not in name:
         return None
     return _BY_EXTENSION.get("." + name.rsplit(".", 1)[-1].lower())
+
+
+def count_tests(path: str, symbols: Iterable[Symbol]) -> int:
+    """Functions a test runner would collect by name: pytest's and unittest's
+    `test_*`, Go's `Test*`. Other conventions (`it(...)`, `#[test]`) are calls
+    or attributes, not declarations, and are not counted. One rule, stated in
+    `samt sync`'s block and used again by `samt history`'s stamps, so the two
+    numbers a reader may compare were counted the same way."""
+    go = path.endswith(".go")
+    return sum(
+        1
+        for symbol in symbols
+        if symbol.kind in ("function", "method")
+        and (symbol.name.startswith("test_") or (go and symbol.name.startswith("Test")))
+    )
 
 
 def unavailable(language: Language) -> str | None:

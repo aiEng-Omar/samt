@@ -1781,6 +1781,32 @@ cannot be contradicted by a failing command.
   boundary's mode table and protection 3; the scope paragraph for what is
   being built; the planned rule kept in its list until the third step
   lands. No code and no test changed in this step.
+- 2026-10-01: history notices, the first of the three layers.
+  `src/samt/history.py` -- `FileStamp` and `Entry.files` (optional, so an
+  older entry reads); `stamps` (a digest and a test-function count for each
+  file or directory a quoted command names, caches left out, too large is
+  there and not compared); `notices` and `all_notices` over one shared
+  comparison (tamper, gone, goal change with the renumbering exception,
+  regression against the previous run only, guards in their own words);
+  `notice_lines` and `unstamped` for the trend, `notices` in the JSON
+  summary; `latest`, `staleness` and the reflog reader; `entry_now`, which
+  `write` now builds its entry with; `read(last=)`.
+  `src/samt/models.py` -- `quoted_commands`. `src/samt/languages.py` --
+  `count_tests`, the rule moved out of `src/samt/sync.py`, which now calls
+  it. `src/samt/cli.py` -- `record` stamps, derives the notices before the
+  entry is written and returns them as `notice:` lines; `staleness` for the
+  window. `src/samt/watch.py` -- `Checked.moved`, `Session.moved`, the
+  header line and its tone; `check` takes the staleness seam.
+  `tests/test_history.py` -- stamps, each notice and its silences, the
+  trend's section, the reflog cases, a run's stderr beside an unchanged
+  stdout. `tests/test_watch.py` -- the header relays the line and a full run
+  clears it. `tests/golden/test_golden.py` -- the two pasts now assert where
+  the notice goes; `tested` run three times around a deleted test.
+  `tests/test_loader.py`, `tests/test_doctor.py` -- this repo's goal pinned
+  with its new phase.
+  `README.md` (Notices), `FINAL_RESULT.md` (Phase 17), `CLAUDE.md` (the
+  notice text brought in line with what was built, scope, the architecture
+  line), the ideas list (four parked).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1920,16 +1946,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 175 files in 47 directories; 1136 test functions by name (`test_*`, Go `Test*`)
+- 175 files in 47 directories; 1174 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 92 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (515 top-level symbols)
-- `src/samt/` — 25 files (515 top-level symbols)
-- `tests/` — 138 files, 1136 test functions; 2 subdirectories: fixtures, golden; 25 files here (1360 top-level symbols)
+- `src/` — 25 files; 1 subdirectory: samt (542 top-level symbols)
+- `src/samt/` — 25 files (542 top-level symbols)
+- `tests/` — 138 files, 1174 test functions; 2 subdirectories: fixtures, golden; 25 files here (1403 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 100 files, 30 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (59 top-level symbols)
+- `tests/golden/` — 100 files, 31 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (60 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

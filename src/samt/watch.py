@@ -141,7 +141,7 @@ from watchdog.observers import Observer
 from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
 from samt import ledger
-from samt.cli import GoalChanged, Run, full_run, recheck, record, spend_commands
+from samt.cli import GoalChanged, Run, full_run, recheck, record, spend_commands, staleness
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
@@ -240,6 +240,10 @@ class Checked:
     """The verifier's second look, when there was one."""
 
     goal_changed: bool
+    moved: str | None = None
+    """How far HEAD has moved since the last full run on record
+    (`cli.staleness`), as the header's line; None when there is nothing to
+    say. Display: no tier and no verdict reads it."""
 
 
 @dataclass
@@ -277,6 +281,9 @@ class Session:
     inputs: Inputs | None = None
     snapshot: Snapshot | None = None
     behind: bool = False
+    moved: str | None = None
+    """The staleness line as the last check found it; a full run clears it."""
+
     problem: str | None = None
     goal_changed: bool = False
     note: str | None = None
@@ -428,6 +435,7 @@ class Session:
         self.checked_at = checked.at
         self.changes = 0
         self.behind = checked.behind
+        self.moved = checked.moved
         self.problem = checked.problem
         if checked.inputs is not None:
             self.inputs = checked.inputs
@@ -447,6 +455,7 @@ class Session:
         self.run = run
         self.run_at = at or datetime.now()
         self.rechecked_at = None
+        self.moved = None  # the last full run is this one
         self.inputs = run.inputs
         self.goal_changed = False
         self.problem = None
@@ -512,19 +521,24 @@ def check(
     timeout: float,
     recheck: Callable[..., Run] = recheck,
     rerun_commands: bool = True,
+    staleness: Callable[[Path], str | None] = staleness,
 ) -> Checked:
     """The free tier, on a worker thread: never raises, never calls a model.
-    With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`)."""
+    With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
+    `staleness` is asked once per check for the header's line -- how far HEAD
+    has moved since the last full run on record -- and through `cli.py`, so
+    this module still does not open the history."""
     at = datetime.now()
     try:
         inputs = load(root)
     except LoaderError as exc:
         return Checked(at, None, str(exc), None, False, None, False)
     behind = stale(root)
+    moved = staleness(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        return Checked(at, inputs, str(exc), None, behind, None, False)
+        return Checked(at, inputs, str(exc), None, behind, None, False, moved)
 
     run = None
     goal_changed = False
@@ -538,7 +552,7 @@ def check(
                 )
             except GoalChanged:
                 goal_changed = True
-    return Checked(at, inputs, None, snapshot, behind, run, goal_changed)
+    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved)
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -739,6 +753,9 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     # reminder in the secondary tone, plain, never dressed as a contradiction.
     (re.compile(r"^(samt watch) "), f"bold {BRIGHT}"),
     (re.compile(rf"^{re.escape(PROJECT_STATE)} behind the disk.*$"), SECONDARY),
+    # How far HEAD is from the last full run on record: the same kind of
+    # reminder, and the same tone.
+    (re.compile(r"^(\d+ commits? since|HEAD moved since) the last full run .*$"), SECONDARY),
     (re.compile(r"^(phase \d+ of \d+|goal reached|\d+ phases?)$"), f"bold {BRIGHT}"),
     (re.compile(r"^goal changed .*$"), f"bold {PRIMARY}"),
 )
@@ -858,6 +875,10 @@ def header(session: Session) -> list[str]:
         plural = "" if session.runs == 1 else "s"
         auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
         lines.append(f"{session.runs} full run{plural} this session (one model call each{auto})")
+    if session.moved:
+        # History's word, relayed: how far the tree is from the last full run
+        # on record. Not a verdict and not on a verdict's line.
+        lines.append(session.moved)
     lines.append(mode_line(session))
     if session.goal_changed:
         lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")

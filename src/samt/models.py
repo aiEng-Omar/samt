@@ -387,6 +387,24 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
     return anchors
 
 
+_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def quoted_commands(criterion: str) -> list[tuple[str, ...]]:
+    """The commands a criterion quotes in backticks, as argv: every span that
+    starts with an allowed runner and holds only tokens a command may carry
+    -- the spans `symbol_anchors` skips. Read from the goal's own words, with
+    no model: `samt history` stamps the test files these name, whether or not
+    any claim ran them. Not a verdict and not evidence: a property of the
+    line's words, like `path_tokens`."""
+    commands: list[tuple[str, ...]] = []
+    for span in _SPAN.findall(criterion):
+        argv = tuple(span.split())
+        if runner_of(argv) is not None and all(token_problem(token) is None for token in argv):
+            commands.append(argv)
+    return commands
+
+
 def bare_name(head: str) -> str:
     """The name at the end of a head: `def check` -> `check`, `pub fn new` ->
     `new`, `func (s *Server) Start` -> `Start`, `constructor(` -> `constructor`.

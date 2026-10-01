@@ -505,11 +505,47 @@ a project that fell apart. The directory keeps the last 500 runs and ignores its
 write drops a `.gitignore` holding `*`, so history never reaches `git status`
 and Samt never edits a file you wrote.
 
-**Nothing reads it back.** The verifier, the proposer and the snapshot cannot
-reach `.samt/` at all; history is for you, not for Samt. A verdict is always
-decided fresh, from the disk as it is now — which is why a project whose
-history is full of `VERIFIED` still gets caught the moment a `Done` line stops
-being true.
+**Nothing reads it back into a verdict.** The verifier, the proposer and the
+snapshot cannot reach `.samt/` at all; history is for you, not for Samt. A
+verdict is always decided fresh, from the disk as it is now — which is why a
+project whose history is full of `VERIFIED` still gets caught the moment a
+`Done` line stops being true.
+
+### Notices
+
+A test that passes is only as good as the test. The easiest way to make one
+pass is to edit it, and the second easiest is to ask for less. History
+remembers what things looked like the last time a criterion was met, so after
+a run Samt compares and tells you where to look:
+
+```
+samt: notice: tests/test_auth.py changed since 3.1 was last met (2026-09-30 14:03Z, a1b2c3d); 12 test functions then, 9 now -- review: git diff a1b2c3d -- tests/test_auth.py
+samt: notice: 2.2's text changed since it was last met (2026-09-29 09:11Z, 9f8e7d6); it read: `pytest tests/` passes
+samt: notice: 4.1 was met in the previous run (2026-09-30 14:03Z, a1b2c3d) and is not met in this one; last good commit a1b2c3d
+```
+
+- **A test file changed.** A file (or directory) named in a criterion's
+  quoted command is different from the run where that criterion was last met.
+  It says *review*, not *weakened*: a test file also changes when you add
+  tests. Samt compares content, so this works without Git; with Git you get
+  the `git diff` to run.
+- **A criterion's text changed** since it was last met. Renumbering a line
+  is not a change.
+- **A regression**: met in the previous run, checked and not met in this one.
+  A line that was not run or not proposed this time did not regress — nobody
+  looked.
+- **Staleness**, in `samt watch`'s header: `3 commits since the last full
+  run`, or `HEAD moved since the last full run` when a pull or a rebase is in
+  between and the count cannot be read off the reflog.
+
+Notices are printed on stderr after a run, shown in the window's footer, and
+listed under `Notices:` in `samt history` (and in its `--json`), each once,
+at the run that first said it. They are never part of the report: no verdict,
+tag, count or exit code depends on one, and `samt . --json` is unchanged.
+
+What a notice cannot see: a command that names no file (`pytest -q`) has
+nothing to compare, and `samt history` says which criteria those are. Name the
+test file or directory in the criterion and it is covered.
 
 ## Doctor
 

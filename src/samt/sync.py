@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from samt.languages import count_tests
 from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END
 from samt.models import FileEntry, Snapshot
 from samt.snapshot import COUNT_LIMITS, take
@@ -323,14 +324,9 @@ def _test_functions(entry: FileEntry) -> int:
     """Functions a test runner would collect by name: pytest's and unittest's
     `test_*`, Go's `Test*`. Other conventions (`it(...)`, `#[test]`) are calls
     or attributes, not declarations, and are not counted — the rule is
-    stated in the block so a reader knows what the number is."""
-    go = entry.path.endswith(".go")
-    return sum(
-        1
-        for symbol in entry.symbols
-        if symbol.kind in ("function", "method")
-        and (symbol.name.startswith("test_") or (go and symbol.name.startswith("Test")))
-    )
+    stated in the block so a reader knows what the number is. The rule itself
+    is `languages.count_tests`, which `samt history`'s stamps share."""
+    return count_tests(entry.path, entry.symbols)
 
 
 def _named(names: list[str]) -> str:
