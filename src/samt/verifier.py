@@ -62,7 +62,7 @@ import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -74,6 +74,7 @@ from samt.models import (
     Evidence,
     EvidenceCheck,
     FileExistsEvidence,
+    Probed,
     ProjectState,
     TestPassesEvidence,
     Verdict,
@@ -204,6 +205,69 @@ def _settle_check(check: EvidenceCheck, moved: set[str]) -> EvidenceCheck:
 
 def _posix(path: str) -> str:
     return PurePosixPath(path.replace("\\", "/")).as_posix()
+
+
+# --- the hollow test ----------------------------------------------------------
+
+
+def discount(
+    results: list[ClaimResult], probes: Sequence[Probed], state: ProjectState
+) -> list[ClaimResult]:
+    """Re-issue the verdict of every claim whose passing command a
+    load-bearing probe found *hollow*.
+
+    A passing `test_passes` check says the command exited 0. A probe
+    (`bearing.py`) ran that command again on a copy of the project with the
+    symbol its criterion pairs it with made to fail; `hollow` means it still
+    exited 0 there -- and failed once the whole file was withheld, so the copy
+    is what ran. Such a test proves nothing about the symbol. That is the
+    absence of proof, not proof of a lie, so the check becomes *inconclusive*
+    and the claim is judged again by `_judge`'s precedence: UNVERIFIED,
+    whatever a Done line says -- never CONTRADICTED. `settle`'s twin, and like
+    it the outcomes arrive as plain data: this module runs no probe and
+    imports nothing that does.
+
+    A load-bearing outcome, and a probe that could not be made, change
+    nothing here; they are recorded on the report. Nothing hollow: every
+    result is returned as it was.
+    """
+    hollow: dict[tuple[int, int, tuple[str, ...]], list[Probed]] = {}
+    for probe in probes:
+        if probe.outcome == "hollow":
+            hollow.setdefault((probe.phase, probe.criterion, probe.argv), []).append(probe)
+    if not hollow:
+        return list(results)
+    discounted: list[ClaimResult] = []
+    for result in results:
+        claim = result.claim
+        checks = [
+            _discount_check(check, hollow.get((claim.phase, claim.criterion, check.evidence.argv), []))
+            if check.ok and isinstance(check.evidence, TestPassesEvidence)
+            else check
+            for check in result.checks
+        ]
+        if checks == list(result.checks):
+            discounted.append(result)
+        else:
+            discounted.append(_judge(claim, checks, state))
+    return discounted
+
+
+def _discount_check(check: EvidenceCheck, hollow: list[Probed]) -> EvidenceCheck:
+    if not hollow:
+        return check
+    command = " ".join(check.evidence.argv)  # type: ignore[union-attr]
+    subjects = " and ".join(f"`{probe.symbol}` in {probe.path}" for probe in hollow)
+    it = "it" if len(hollow) == 1 else "them"
+    return EvidenceCheck(
+        evidence=check.evidence,
+        ok=False,
+        inconclusive=True,
+        detail=(
+            f"`{command}` exited 0 -- and still exits 0 on a copy with {subjects} "
+            f"made to fail: the test does not depend on {it}"
+        ),
+    )
 
 
 # --- checking one piece of evidence -------------------------------------------
@@ -573,15 +637,26 @@ def run_with_retry(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
     return replace(first, retry=run_command(argv, root, timeout))
 
 
-def run_command(argv: tuple[str, ...], root: Path, timeout: float) -> Run:
-    """Spawn `argv` in `root` — no shell — and wait at most `timeout` seconds."""
+def run_command(
+    argv: tuple[str, ...],
+    root: Path,
+    timeout: float,
+    extra_env: Mapping[str, str] | None = None,
+) -> Run:
+    """Spawn `argv` in `root` — no shell — and wait at most `timeout` seconds.
+
+    `extra_env` is for a run on a copy of the project (a probe, a sealed
+    test): names code sets so the copy's own source is what gets loaded. It
+    is laid over the parent's environment *before* the scrub, so nothing in
+    it can hand the child the credential or a `SAMT_` switch.
+    """
     binary = shutil.which(argv[0])
     if binary is None:
         return Run(argv=argv, problem=f"{argv[0]} is not on PATH")
 
     env = {
         name: value
-        for name, value in os.environ.items()
+        for name, value in {**os.environ, **(extra_env or {})}.items()
         if name != _SCRUBBED_KEY and not name.startswith(_SCRUBBED_PREFIX)
     }
     options: dict = {

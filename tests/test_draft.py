@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import httpx2
@@ -51,6 +51,7 @@ from samt.draft import (
     DraftPhase,
     FileAnchor,
     Kept,
+    PairedAnchor,
     SymbolAnchor,
     admit,
     build_request,
@@ -63,10 +64,25 @@ from samt.draft import (
     tool_schema,
     write,
 )
-from samt.init import SCAFFOLD_MARK, Runner, detect_runner, is_scaffold
+from samt.bearing import Pair, pairs
+from samt.init import SCAFFOLD_MARK, Runner, detect_runner, goal_text, is_scaffold
 from samt.loader import FINAL_RESULT, parse_final_result
 from samt.setup import OFFER as SETUP_OFFER
-from samt.models import GUARD, Inputs, ProjectState, Verdict, anchored, command_shaped, guard, placeholder
+from samt.models import (
+    GUARD,
+    Claim,
+    ClaimResult,
+    EvidenceCheck,
+    Inputs,
+    ProjectState,
+    Verdict,
+    anchored,
+    command_shaped,
+    guard,
+    placeholder,
+    quoted_commands,
+    symbol_anchors,
+)
 from samt.proposer import (
     KEY_ENV,
     MODEL,
@@ -176,7 +192,7 @@ def test_every_object_forbids_extra_keys_and_requires_every_property():
     nodes: list[Any] = []
     _walk(schema, nodes)
     objects = [node for node in nodes if node.get("type") == "object"]
-    assert len(objects) == 8  # the root and the seven definitions
+    assert len(objects) == 9  # the root and the eight definitions
     for node in objects:
         assert node["additionalProperties"] is False
         assert sorted(node["required"]) == sorted(node["properties"])
@@ -532,6 +548,150 @@ def test_the_header_comment_sits_above_the_first_heading_and_is_dropped_by_the_l
 
 def test_line_of_normalises_the_path_and_collapses_the_outcome():
     assert line_of(criterion("  two   words ", kind="file_exists", path=".\\src\\x.py")) == "`src/x.py` exists: two words"
+
+
+# --- the paired line: a command and the one symbol it is there to check -----------
+#
+# A load-bearing probe fires only on a line that states its own subject, and a
+# person who does not read the code will not think to write one. So the
+# assistant can: a fourth anchor, the command's tokens plus a path and a symbol.
+
+STORE_TEST = ["uv", "run", "pytest", "tests/test_store.py"]
+
+
+def paired(outcome: str = "a saved item can be read back", **subject: Any) -> DraftCriterion:
+    return DraftCriterion(
+        outcome=outcome,
+        anchor=PairedAnchor(
+            kind="test_checks",
+            argv=list(subject.get("argv", STORE_TEST)),
+            path=subject.get("path", "src/store.py"),
+            symbol=subject.get("symbol", "def save"),
+        ),
+    )
+
+
+def test_the_fourth_anchor_is_a_command_and_its_subject_and_is_cut_with_the_command():
+    schema = tool_schema(runner=True, questions_left=True)
+    paired_schema = schema["$defs"]["PairedAnchor"]
+    assert paired_schema["properties"]["kind"]["const"] == "test_checks"
+    assert sorted(paired_schema["properties"]) == ["argv", "kind", "path", "symbol"]
+    without = tool_schema(runner=False, questions_left=True)
+    assert "PairedAnchor" not in json.dumps(without) and "CommandAnchor" not in json.dumps(without)
+    kinds = sorted(
+        without["$defs"][name]["properties"]["kind"]["const"] for name in ("FileAnchor", "SymbolAnchor")
+    )
+    assert kinds == ["contains", "file_exists"]
+
+
+def test_a_paired_line_reads_back_as_a_command_and_a_symbol_and_is_what_a_probe_fires_on(tmp_path: Path):
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Storage", [paired()])), root=root, snapshot_text=outline(root), runner=UV_PYTEST)
+    [line] = admitted.phases[0].lines
+    assert line == (
+        "`uv run pytest tests/test_store.py` passes and `src/store.py` defines `def save`: "
+        "a saved item can be read back"
+    )
+    assert admitted.dropped == ()
+    # The goal's own readers agree on what the line says.
+    assert quoted_commands(line) == [tuple(STORE_TEST)]
+    assert symbol_anchors(line) == [(PurePosixPath("src/store.py"), "def save")]
+    assert command_shaped(line) and anchored(line) and not guard(line)
+    # And it is the pair a probe looks for, once the command has passed.
+    [phase] = parse_final_result(render(admitted, "demo", TODAY))
+    inputs = Inputs(
+        phases=[phase],
+        state=ProjectState(current_phase="", done=[], structure_notes="", next_step="", protected_rules=""),
+    )
+    claim = Claim(
+        statement="the store test passes",
+        evidence=[{"type": "test_passes", "argv": STORE_TEST}],
+        phase=1,
+        criterion=1,
+    )
+    passed = ClaimResult(
+        claim=claim,
+        verdict=Verdict.VERIFIED,
+        checks=[EvidenceCheck(evidence=claim.evidence[0], ok=True, detail="ran")],
+    )
+    assert pairs([passed], inputs) == [Pair(1, 1, tuple(STORE_TEST), "src/store.py", "def save")]
+
+
+def test_the_proposers_gate_grounds_both_halves_of_a_paired_line(tmp_path: Path):
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Storage", [paired()])), root=root, snapshot_text=outline(root), runner=UV_PYTEST)
+    phases = parse_final_result(render(admitted, "demo", TODAY))
+    inputs = Inputs(
+        phases=phases,
+        state=ProjectState(current_phase="", done=[], structure_notes="", next_step="", protected_rules=""),
+    )
+    both = {
+        "statement": "the criterion's own words",
+        "evidence": [
+            {"type": "test_passes", "argv": STORE_TEST},
+            {"type": "contains", "path": "src/store.py", "text": "def save"},
+        ],
+    }
+    proposed = admit_claim(both, (1, 1), inputs, outline(root), run_tests=True)
+    assert len(proposed.claims) == 1 and proposed.pruned == []
+    assert len(proposed.claims[0].evidence) == 2
+
+
+@pytest.mark.parametrize(
+    ("subject", "why"),
+    [
+        ({"path": "../store.py"}, "path leaves the project root"),
+        ({"path": "/etc/store.py"}, "path is absolute; paths are relative to the project root"),
+        ({"symbol": "def `save`"}, "symbol contains a backtick"),
+        ({"symbol": "  "}, "symbol is empty"),
+        # A dotted name reads back as a file, never as a symbol.
+        ({"symbol": "Store.save"}, "symbol does not read back as a symbol of that file"),
+        # A runner's name in backticks reads back as a command.
+        ({"symbol": "pytest"}, "symbol does not read back as a symbol of that file"),
+    ],
+)
+def test_a_subject_that_fails_its_checks_is_dropped_and_the_command_is_kept(tmp_path: Path, subject, why: str):
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Storage", [paired(**subject)])), root=root, snapshot_text=outline(root), runner=UV_PYTEST)
+    # A weaker line, never a lost one.
+    assert admitted.phases[0].lines == ("`uv run pytest tests/test_store.py` passes: a saved item can be read back",)
+    assert admitted.dropped == (f"1.1: subject dropped ({why}); the command is kept without it",)
+
+
+def test_a_paired_line_needs_the_projects_own_command_like_any_command(tmp_path: Path):
+    root = project(tmp_path)
+    foreign = admit(
+        a_draft(("Storage", [paired(argv=["npx", "jest"])])), root=root, snapshot_text=outline(root), runner=UV_PYTEST
+    )
+    assert foreign.phases == () and foreign.dropped[0].startswith("1.1: command ")
+    none = admit(a_draft(("Storage", [paired()])), root=root, snapshot_text=outline(root), runner=None)
+    assert none.dropped[0] == f"1.1: {NO_RUNNER}"
+
+
+def test_a_paired_line_is_never_a_guard_even_when_its_symbol_is_already_there(tmp_path: Path):
+    # `class Store` is in src/app.py today. Whether the command passes is not
+    # something the listing can say, so the line is something to reach.
+    root = project(tmp_path)
+    admitted = admit(
+        a_draft(("Storage", [paired(path="src/app.py", symbol="class Store")])),
+        root=root,
+        snapshot_text=outline(root),
+        runner=UV_PYTEST,
+    )
+    [line] = admitted.phases[0].lines
+    assert not guard(line) and admitted.guards == () and admitted.checks == 1
+
+
+def test_the_prompt_offers_the_paired_anchor_only_with_a_runner_and_the_files_document_the_shape(tmp_path: Path):
+    with_runner = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
+    assert "test_checks" in with_runner and "depends on that symbol" in with_runner
+    without = build_request("x", (), "", model=MODEL, runner=None, questions_left=True)["system"]
+    assert "test_checks" not in without
+    header = render(Admitted((Kept("A", ("`src/a.py` exists: a",)),), ()), "demo", TODAY).split("-->")[0]
+    assert "a test command passes and names the symbol it checks" in header
+    scaffold = goal_text("demo", None, TODAY).split("-->")[0]
+    assert "`pytest tests/test_store.py` passes and `src/todo/store.py` defines `class Store`" in scaffold
+    assert "four shapes" in scaffold
 
 
 # --- the session -------------------------------------------------------------------

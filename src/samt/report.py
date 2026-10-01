@@ -75,6 +75,7 @@ from samt.models import (
     Inputs,
     Phase,
     PhaseReport,
+    Probed,
     Report,
     Verdict,
     anchors_of,
@@ -91,6 +92,7 @@ def build(
     run_enabled: bool = False,
     proposed: Sequence[tuple[int, int]] = (),
     changed: Sequence[str] = (),
+    probes: Sequence[Probed] = (),
 ) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
 
@@ -101,6 +103,11 @@ def build(
     the verifier has already settled the results that read one, so here it
     is copied onto the report for the header to name. Display, never a
     verdict.
+
+    `probes` is the load-bearing probes and what each found (`bearing.py`).
+    The verifier has already made a hollow test's claim UNVERIFIED
+    (`verifier.discount`), so here the outcomes are a record, copied onto
+    the report for the header to count -- nothing below reads them.
 
     `proposed` is one (phase, criterion) per claim the model sent, before the
     gate (`Proposed.proposed_for`). It is coverage: it fills each criterion's
@@ -192,6 +199,7 @@ def build(
         ],
         dropped=[(p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed > 0],
         changed=list(changed),
+        probes=list(probes),
         phases=phases,
     )
 
@@ -336,6 +344,34 @@ def changed_line(paths: Sequence[str]) -> str:
     )
 
 
+PROBE_OUTCOMES = ("load-bearing", "hollow", "not probed")
+"""`Probed.outcome`'s three words, in the order the header counts them. None
+is a verdict or a tag: a hollow test's line reads `[NOT met]` because the
+verifier made its claim UNVERIFIED, and the detail under it says why."""
+
+
+def probed_line(probes: Sequence[Probed]) -> str:
+    """One line counting the probes by outcome, a count of zero left out, the
+    criteria named where a reader has something to do about it:
+    `Probed: 2 load-bearing   1 hollow (3.1)   1 not probed (4.2)`. Why a
+    symbol was not probed is a stderr warning and `probes[].detail`."""
+    parts: list[str] = []
+    for outcome in PROBE_OUTCOMES:
+        found = [probe for probe in probes if probe.outcome == outcome]
+        if not found:
+            continue
+        part = f"{len(found)} {outcome}"
+        if outcome != "load-bearing":
+            numbers: list[str] = []
+            for probe in found:
+                number = f"{probe.phase}.{probe.criterion}"
+                if number not in numbers:
+                    numbers.append(number)
+            part += f" ({', '.join(numbers)})"
+        parts.append(part)
+    return "Probed: " + "   ".join(parts)
+
+
 def header_lines(report: Report) -> list[str]:
     """Current phase, next step, the verdict counts, and what could not run."""
     total = len(report.phases)
@@ -372,6 +408,8 @@ def header_lines(report: Report) -> list[str]:
         # Right under the counts, so a reader learns before any verdict that
         # some of them were read from a moving tree. Not a verdict word on it.
         lines.append(changed_line(report.changed))
+    if report.probes:
+        lines.append(probed_line(report.probes))
     hold, broken, unexamined = guard_counts(report)
     if hold or broken or unexamined:
         # Apart from the verdict counts and apart from the phases: a guard

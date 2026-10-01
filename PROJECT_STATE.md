@@ -1807,6 +1807,42 @@ cannot be contradicted by a failing command.
   `README.md` (Notices), `FINAL_RESULT.md` (Phase 17), `CLAUDE.md` (the
   notice text brought in line with what was built, scope, the architecture
   line), the ideas list (four parked).
+- 2026-10-01: load-bearing probes, the second layer, and the paired line.
+  `src/samt/replica.py` (new) -- `make` copies the project under the temp
+  directory with the snapshot's skipped directories left behind and links
+  not followed, capped; `remove`; `environment` puts the copy's own source
+  first on the import path and names the project's existing environment so
+  nothing is rebuilt. `src/samt/bearing.py` (new) -- `pairs` (same line
+  only), `neutralize` and `withhold` over a closed table with Python in it
+  (the body's first statement becomes a failure, the rest stays, edited on
+  bytes at the parser's own offsets), `probe` (baseline, neutralized,
+  withheld; the project read and never written; the copy removed in a
+  finally), `cost_line`. `src/samt/verifier.py` -- `discount` makes a hollow
+  test's command check inconclusive and re-judges; `run_command` takes the
+  extra environment a copy needs and still scrubs. `src/samt/models.py` --
+  `Probed`, `Report.probes`, schema version 5. `src/samt/report.py` --
+  `build` copies the probes, `probed_line` counts them in the header and
+  names the hollow and unprobed criteria. `src/samt/cli.py` -- `full_run`
+  pairs, says the cost through `tell`, probes, discounts and warns once per
+  symbol not probed; `recheck` carries the last outcomes; `Run.probes` and
+  `Run.probe_runs`; `spend_probes`. `src/samt/ledger.py` -- `Call.probe`.
+  `src/samt/watch.py` -- the status line says what the run in flight said.
+  `src/samt/server.py` -- the cost line goes to the log.
+  `src/samt/draft.py` -- `PairedAnchor`, the fourth shape, cut with the
+  command when there is no runner; a subject that fails its checks is
+  dropped and the command kept. `src/samt/init.py` -- the scaffold comment
+  documents the fourth shape. `tests/test_bearing.py` (new),
+  `tests/test_verifier.py`, `tests/test_report.py`, `tests/test_draft.py`,
+  `tests/test_watch.py` -- the rules above, the three runs staged and once
+  for real on unittest and pytest. `tests/golden/hollow/` (new) with its
+  expected reports, and every expected JSON regenerated for the new schema
+  version; `tests/golden/test_golden.py` -- the hand-built proposal and the
+  rule tests. `tests/test_loader.py`, `tests/test_doctor.py`,
+  `tests/test_cli.py`, `tests/test_env.py` -- the pinned phase count and
+  schema version. `README.md`, `FINAL_RESULT.md` (Phase 18, with one paired
+  line), `CLAUDE.md` (the probe boundary and the draft boundary brought in
+  line with what was built, scope, the architecture lines), the ideas list
+  (the other four languages with their traps, and four more parked).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -1946,16 +1982,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 175 files in 47 directories; 1174 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 92 .py, 34 .md, 27 .json, 13 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 190 files in 50 directories; 1244 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 103 .py, 36 .md, 28 .json, 14 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 25 files; 1 subdirectory: samt (542 top-level symbols)
-- `src/samt/` — 25 files (542 top-level symbols)
-- `tests/` — 138 files, 1174 test functions; 2 subdirectories: fixtures, golden; 25 files here (1403 top-level symbols)
+- `src/` — 27 files; 1 subdirectory: samt (574 top-level symbols)
+- `src/samt/` — 27 files (574 top-level symbols)
+- `tests/` — 151 files, 1244 test functions; 2 subdirectories: fixtures, golden; 26 files here (1490 top-level symbols)
 - `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 100 files, 31 test functions; 14 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (60 top-level symbols)
+- `tests/golden/` — 112 files, 41 test functions; 15 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (73 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

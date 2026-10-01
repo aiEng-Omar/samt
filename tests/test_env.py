@@ -267,7 +267,7 @@ def test_a_model_named_in_the_env_file_reaches_the_request(monkeypatch, tmp_path
     result = runner.invoke(app, [str(root), "--json"])
     assert result.exit_code == 0, result.stderr
     assert client.calls[0]["model"] == "anthropic/claude-3.5-haiku"
-    assert json.loads(result.stdout)["schema_version"] == 4
+    assert json.loads(result.stdout)["schema_version"] == 5
 
 
 def test_the_cli_warns_but_still_reports_when_the_env_file_is_unreadable(

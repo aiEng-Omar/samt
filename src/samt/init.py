@@ -209,10 +209,12 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
     comment = [
         f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt .`.",
         "A phase is a `## ` heading. Each `- ` bullet under it is one acceptance criterion,",
-        "and Samt checks exactly three shapes:",
+        "and Samt checks exactly four shapes:",
         "  a path exists            — `src/todo/store.py` exists",
         "  a file contains a symbol — `src/todo/store.py` defines `class Store`",
         "  a test command passes    — `pytest tests/` passes   (runs only under --run-tests)",
+        "  a test checks a symbol   — `pytest tests/test_store.py` passes and `src/todo/store.py` defines `class Store`",
+        "                             (Samt also checks that the test depends on that symbol)",
         "Put a symbol in backticks — `def login`, not def login: an unquoted symbol is not an",
         "anchor, so samt cannot tell a deleted one from a guess.",
         "Write what must be true when the phase is finished, not what is true today.",

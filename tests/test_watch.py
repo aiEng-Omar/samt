@@ -614,7 +614,7 @@ def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
 
-    def fake_run(root_, *, run_tests, timeout, warn):
+    def fake_run(root_, *, run_tests, timeout, warn, tell=None):
         calls.append(root_)
         return judged(root_)
 
@@ -723,7 +723,7 @@ async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
     gate = threading.Event()
     calls: list[Path] = []
 
-    def slow_run(root, *, run_tests, timeout, warn):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None):
         calls.append(root)
         gate.wait(5)
         return judged(root)
@@ -770,7 +770,7 @@ async def test_changes_during_a_run_collapse_into_one_check_after_it(planted: Pa
     monkeypatch.setattr(samt.watch, "check", lambda v, r, **k: (checks.append(v), real_check(v, r, **k))[1])
     gate = threading.Event()
 
-    def slow_run(root, *, run_tests, timeout, warn):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None):
         gate.wait(5)
         return judged(root)
 
@@ -809,7 +809,7 @@ async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path,
 
 @pytest.mark.anyio
 async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted: Path):
-    def failing(root, *, run_tests, timeout, warn):
+    def failing(root, *, run_tests, timeout, warn, tell=None):
         raise ProposerError("no credentials: set OPENROUTER_API_KEY")
 
     app, _, _ = make_app(planted, full_run=failing)
@@ -829,7 +829,7 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
 @pytest.mark.anyio
 async def test_a_run_that_failed_records_nothing(planted: Path):
     # There is no report to record, and half a run is not a run.
-    def failing(root, *, run_tests, timeout, warn):
+    def failing(root, *, run_tests, timeout, warn, tell=None):
         raise ProposerError("no credentials: set OPENROUTER_API_KEY")
 
     app, _, _ = make_app(planted, full_run=failing)
@@ -876,7 +876,7 @@ async def test_the_recorded_run_is_the_one_the_screen_is_showing(planted: Path):
 
 @pytest.mark.anyio
 async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(planted: Path):
-    def buggy(root, *, run_tests, timeout, warn):
+    def buggy(root, *, run_tests, timeout, warn, tell=None):
         raise RuntimeError("boom")
 
     app, _, _ = make_app(planted, full_run=buggy)
@@ -1058,6 +1058,19 @@ def test_the_header_and_status_price_the_chat(planted: Path):
     queued.on_started(Tier.CHECK)
     queued.on_ask("q?")
     assert "question queued" in status(queued)[0]
+
+
+def test_the_status_line_says_the_probes_cost_while_the_run_is_in_flight(planted: Path):
+    # What a run is about to do, and what it will cost in time, is on screen
+    # before the wait and gone when the run is.
+    s = session(root=planted)
+    s.on_started(Tier.RUN)
+    assert "running (model call)..." in status(s)[0]
+    s.telling = "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, each up to 120s"
+    assert status(s)[0].startswith("probing 2 symbols on a copy of the project")
+    assert "running (model call)" not in status(s)[0]
+    s.after(Tier.RUN)
+    assert s.telling is None
 
 
 def test_the_price_is_stated_before_it_is_paid():
@@ -1274,7 +1287,7 @@ async def test_enter_asks_once_with_the_sessions_view(planted: Path):
 async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_report(planted: Path):
     gate = threading.Event()
 
-    def slow_run(root, *, run_tests, timeout, warn):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None):
         gate.wait(5)
         return judged(root)
 

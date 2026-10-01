@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from samt.loader import parse_final_result
-from samt.models import Claim, ClaimResult, Inputs, Phase, ProjectState, Report, Verdict
+from samt.models import Claim, ClaimResult, Inputs, Phase, Probed, ProjectState, Report, Verdict
 from samt.report import (
     DROPPED,
     GUARD_BROKEN,
@@ -403,7 +403,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 4
+    assert data["schema_version"] == 5
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -481,17 +481,17 @@ COMMAND_PHASES = [
 ]
 
 
-@pytest.mark.parametrize("text", [p.criteria[0] for p in samt_phases()])
+@pytest.mark.parametrize("text", [c for p in samt_phases() for c in p.criteria[:-1]])
 def test_this_repos_own_command_criteria_are_command_shaped(text: str):
     assert command_shaped(text)
 
 
-@pytest.mark.parametrize("text", [c for p in samt_phases() for c in p.criteria[1:]])
+@pytest.mark.parametrize("text", [p.criteria[-1] for p in samt_phases()])
 def test_this_repos_own_file_criteria_are_not_command_shaped(text: str):
-    # Each phase's second criterion names a file and a symbol beside the
-    # command. It must stay file-shaped: a command-shaped one would be
-    # unaskable without --run-tests and could never be met on file evidence,
-    # which is the whole reason it was written.
+    # Each phase's last criterion names a file and a symbol beside the
+    # commands above it. It must stay file-shaped: a command-shaped one would
+    # be unaskable without --run-tests and could never be met on file
+    # evidence, which is the whole reason it was written.
     assert not command_shaped(text)
 
 
@@ -616,28 +616,28 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
     )
 
 
-def test_json_carries_verifiable_and_schema_version_4():
+def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 4
+    assert data["schema_version"] == 5
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
 
 def test_this_repos_goal_still_has_a_next_step_without_the_flag():
-    # Samt applying its own standard to itself. Every phase pairs a pytest
-    # command with a criterion naming a file and a symbol: without
-    # --run-tests the commands cannot run, but the file criteria can, so the
-    # report points at one instead of reporting no gap it could check.
+    # Samt applying its own standard to itself. Every phase puts its pytest
+    # commands first and ends on a criterion naming a file and a symbol:
+    # without --run-tests the commands cannot run, but the file criterion
+    # can, so the report points at one instead of reporting no gap it could
+    # check.
     report = build([], make_inputs(phases=samt_phases()))
-    phases = range(1, len(report.phases) + 1)
     verifiable = [(p.number, c.number) for p in report.phases for c in p.criteria if c.verifiable]
-    assert verifiable == [(n, 2) for n in phases]
-    assert [(p.number, c.number) for p in report.phases for c in p.criteria if not c.verifiable] == [
-        (n, 1) for n in phases
-    ]
+    assert verifiable == [(p.number, len(p.criteria)) for p in report.phases]
+    not_run = [(p.number, c.number) for p in report.phases for c in p.criteria if not c.verifiable]
+    assert not_run == [(p.number, c.number) for p in report.phases for c in p.criteria[:-1]]
+    assert all(len(p.criteria) >= 2 for p in report.phases)
     assert report.current_phase == 1
     assert report.next_criterion == (1, 2)
-    numbers = ", ".join(f"{n}.1" for n in phases)
+    numbers = ", ".join(f"{p}.{c}" for p, c in not_run)
     assert f"Not run (pass --run-tests): {numbers}" in render_text(report)
 
 
@@ -749,10 +749,69 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 4 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 5 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
+
+
+# --- the probes: stated in the header, never a verdict -------------------------------
+
+
+def probe(outcome: str, criterion: int = 1) -> Probed:
+    return Probed(
+        phase=2,
+        criterion=criterion,
+        argv=("pytest", "tests/test_report.py"),
+        path="src/app/report.py",
+        symbol="def render",
+        outcome=outcome,
+        detail=f"{outcome}: a detail",
+    )
+
+
+def test_probes_land_on_the_report_and_in_one_header_line():
+    probes = [probe("load-bearing"), probe("load-bearing"), probe("hollow"), probe("not probed")]
+    report = build(STORY, INPUTS, probes=probes)
+    assert report.probes == probes
+    assert "Probed: 2 load-bearing   1 hollow (2.1)   1 not probed (2.1)" in header_lines(report)
+    assert not any(line.startswith("Probed") for line in header_lines(build(STORY, INPUTS)))
+
+
+def test_the_probed_line_leaves_out_a_count_of_zero_and_names_no_verdict():
+    [line] = [
+        line for line in header_lines(build(STORY, INPUTS, probes=[probe("load-bearing")])) if line.startswith("Probed")
+    ]
+    assert line == "Probed: 1 load-bearing"
+    for outcome in ("load-bearing", "hollow", "not probed"):
+        assert not re.search(r"\b(VERIFIED|UNVERIFIED|CONTRADICTED)\b", outcome, re.IGNORECASE)
+
+
+def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
+    # The verifier discounted a hollow test before `build` ever saw the list:
+    # here the outcomes are a record, copied through.
+    probes = [probe("hollow"), probe("load-bearing", criterion=2), probe("not probed")]
+    for results in ([], STORY, EVERYTHING):
+        plain = build(results, INPUTS)
+        probed = build(results, INPUTS, probes=probes)
+        assert plain.model_dump(exclude={"probes"}) == probed.model_dump(exclude={"probes"})
+        assert [tag(c) for p in plain.phases for c in p.criteria] == [
+            tag(c) for p in probed.phases for c in p.criteria
+        ]
+
+
+def test_json_carries_probes_and_an_older_document_without_them_still_loads():
+    data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
+    assert data["schema_version"] == 5
+    assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
+    data["schema_version"] = 4
+    del data["probes"]
+    assert Report.model_validate(data).probes == []
+
+
+def test_a_probe_outcome_is_one_of_three_words():
+    with pytest.raises(ValueError):
+        probe("VERIFIED")
 
 
 def test_a_criterion_nobody_looked_at_says_so_and_the_header_counts_it():

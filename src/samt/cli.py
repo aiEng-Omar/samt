@@ -119,6 +119,7 @@ from typing import Annotated, Literal, TextIO
 
 import typer
 
+from samt import bearing
 from samt import doctor
 from samt import history
 from samt import ledger
@@ -141,7 +142,7 @@ from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
-from samt.models import Claim, Inputs, Report
+from samt.models import Claim, Inputs, Probed, Report
 from samt.proposer import (
     KEY_ENV,
     RUN_OFF,
@@ -157,7 +158,16 @@ from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, ta
 from samt.sync import RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
-from samt.verifier import COMMAND_TIMEOUT, STARTED_AT, CommandRunner, evidence_paths, settle, verify
+from samt.verifier import (
+    COMMAND_TIMEOUT,
+    STARTED_AT,
+    CommandRunner,
+    discount,
+    evidence_paths,
+    run_command,
+    settle,
+    verify,
+)
 from samt.verifier import Run as CommandRun
 
 EXIT_OK = 0
@@ -254,7 +264,9 @@ def run(
         announce_price(root, consent, model)
 
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce)
+        completed = full_run(
+            root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell
+        )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -291,6 +303,15 @@ class Run:
     commands: tuple[CommandRun, ...] = ()
     """Every command the run started, for the ledger (protection 6). Empty
     without `--run-tests`."""
+
+    probes: tuple[Probed, ...] = ()
+    """What the load-bearing probes found (`bearing.probe`), kept so a
+    re-check can hand the same outcomes to the verifier again: a re-check
+    runs no probe, and a hollow test must not read met again for free."""
+
+    probe_runs: tuple[tuple[str, CommandRun], ...] = ()
+    """Every run a probe made on the copy, with what it was probing, for the
+    ledger. Empty on a re-check: nothing ran."""
 
 
 class GoalChanged(ValueError):
@@ -375,6 +396,7 @@ def full_run(
     timeout: float,
     warn: Callable[[str], None],
     announce: Callable[[str], None] = lambda model: None,
+    tell: Callable[[str], None] = lambda line: None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -386,7 +408,9 @@ def full_run(
     warnings, not outcomes: the verdicts come from the report alone.
     `announce` is called with the model's name right before the one model
     call, and not at all when there is none: the price is stated before it is
-    paid (the agent layer, rule 5).
+    paid (the agent layer, rule 5). `tell` is the same idea for time instead
+    of money: it receives one line right before the load-bearing probes run
+    the user's tests again, saying how many more runs may follow.
     """
     warnings: list[str] = []
 
@@ -422,8 +446,35 @@ def full_run(
     results = verify(proposed.claims, inputs.state, root, runner)
     moved = _moved(root, before, proposed.claims, truncated=snapshot.truncated)
     results = settle(results, moved, inputs.state)
+    # Only where commands may run, only for a command that passed on a line
+    # that pairs it with a symbol: does the test depend on that symbol? The
+    # probes run on a copy and decide nothing; the verifier discounts a
+    # hollow test (CLAUDE.md, "The probe boundary").
+    probing = bearing.Probing()
+    if runner is not None:
+        paired = bearing.pairs(results, inputs)
+        if paired:
+            tell(bearing.cost_line(paired, timeout))
+            probing = bearing.probe(
+                root,
+                paired,
+                run=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
+            )
+            for line in probing.notes:
+                note(line)
+            # Why a symbol could not be probed is the tool failing to look,
+            # said where a dropped claim is said: a warning, never an outcome.
+            for each in probing.outcomes:
+                if each.outcome == "not probed":
+                    note(f"{each.phase}.{each.criterion}: {each.detail}")
+            results = discount(results, probing.outcomes, inputs.state)
     report = build(
-        results, inputs, run_enabled=run_tests, proposed=proposed.proposed_for, changed=moved
+        results,
+        inputs,
+        run_enabled=run_tests,
+        proposed=proposed.proposed_for,
+        changed=moved,
+        probes=probing.outcomes,
     )
     return Run(
         inputs=inputs,
@@ -431,6 +482,8 @@ def full_run(
         report=report,
         warnings=tuple(warnings),
         commands=runner.ran if runner is not None else (),
+        probes=probing.outcomes,
+        probe_runs=probing.runs,
     )
 
 
@@ -469,8 +522,17 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     results = verify(run.proposed.claims, inputs.state, root, runner)  # type: ignore[arg-type]
     moved = _moved(root, before, run.proposed.claims, truncated=False)
     results = settle(results, moved, inputs.state)
+    # No probe runs here: the last full run's outcomes are carried, as
+    # `ReplayRunner` carries commands. A carried finding can under-report
+    # until the next full run; it never over-reports.
+    results = discount(results, run.probes, inputs.state)
     report = build(
-        results, inputs, run_enabled=run_tests, proposed=run.proposed.proposed_for, changed=moved
+        results,
+        inputs,
+        run_enabled=run_tests,
+        proposed=run.proposed.proposed_for,
+        changed=moved,
+        probes=run.probes,
     )
     return Run(
         inputs=inputs,
@@ -478,6 +540,7 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         report=report,
         warnings=run.warnings,
         commands=runner.ran if runner is not None else (),
+        probes=run.probes,
     )
 
 
@@ -628,6 +691,7 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
         if note:
             notes.append(note)
     notes.extend(spend_commands(root, run.commands, source=source))
+    notes.extend(spend_probes(root, run.probe_runs, source=source))
     return tuple(notes)
 
 
@@ -659,6 +723,34 @@ def spend_commands(root: Path, commands: tuple[CommandRun, ...], *, source: ledg
             )
             if note:
                 notes.append(note)
+    return tuple(notes)
+
+
+def spend_probes(
+    root: Path, runs: tuple[tuple[str, CommandRun], ...], *, source: ledger.Source
+) -> tuple[str, ...]:
+    """One ledger line per run a load-bearing probe made on the copy, each
+    naming what it was probing: the user's tests ran, so it is recorded
+    (protection 6). A run that never started leaves no line."""
+    notes: list[str] = []
+    for label, attempt in runs:
+        if attempt.problem is not None and attempt.exit_code is None and attempt.seconds is None:
+            continue
+        note = ledger.append(
+            root,
+            ledger.call(
+                root,
+                "command",
+                source=source,
+                argv=attempt.argv,
+                exit_code=attempt.exit_code,
+                seconds=attempt.seconds,
+                probe=label,
+                now=_started(attempt.started_at),
+            ),
+        )
+        if note:
+            notes.append(note)
     return tuple(notes)
 
 
@@ -709,6 +801,13 @@ def warning_lines(proposed: Proposed) -> list[str]:
 
 def _warn(line: str) -> None:
     print(f"samt: warning: {line}", file=sys.stderr)
+
+
+def _tell(line: str) -> None:
+    """A line that is neither a warning nor an outcome: what is about to
+    happen and what it will cost in time. Flushed, so it is on screen before
+    the wait it announces."""
+    print(f"samt: {line}", file=sys.stderr, flush=True)
 
 
 def _utf8(stream: TextIO) -> None:
@@ -972,7 +1071,9 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
         def announce(model: str) -> None:
             print(f"samt: pre-commit: {ledger.price_line(model, ledger.today(root), consent)}", file=sys.stderr)
 
-        completed = full_run(root, run_tests=run_tests, timeout=COMMAND_TIMEOUT, warn=_warn, announce=announce)
+        completed = full_run(
+            root, run_tests=run_tests, timeout=COMMAND_TIMEOUT, warn=_warn, announce=announce, tell=_tell
+        )
         for line in record(root, completed, source="cli", run_tests=run_tests, ledger_source="hook"):
             print(f"samt: {line}", file=sys.stderr)
         return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK

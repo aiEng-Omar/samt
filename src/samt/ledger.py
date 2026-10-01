@@ -78,6 +78,13 @@ class Call(BaseModel):
     Each attempt is a line of its own; a line written before this field parses
     as a first run."""
 
+    probe: str | None = None
+    """Set on a command a load-bearing probe ran on a copy of the project:
+    what that run was probing -- `baseline`, `def login in src/auth.py`,
+    `src/auth.py withheld`. Still `kind="command"`: it is the user's tests
+    running, counted with the rest, and never a model call. None on every
+    other line, and on any line written before the field."""
+
 
 @dataclass(frozen=True)
 class Day:
@@ -122,6 +129,7 @@ def call(
     exit_code: int | None = None,
     seconds: float | None = None,
     retry: bool = False,
+    probe: str | None = None,
     now: datetime | None = None,
 ) -> Call:
     """A line, stamped now (UTC) and keyed to `root`."""
@@ -138,6 +146,7 @@ def call(
         exit_code=exit_code,
         seconds=None if seconds is None else round(seconds, 3),
         retry=retry,
+        probe=probe,
     )
 
 

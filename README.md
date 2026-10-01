@@ -222,6 +222,48 @@ schema leaves it out, the report tags it `[not run: pass --run-tests]`, and the
 run exits 0 like any other report. A goal made only of such criteria is answered
 without a model at all.
 
+### Does the test mean anything? (load-bearing probes)
+
+A passing test says the command exited 0. It does not say the test depends on
+the thing your criterion is about: a test can be emptied to `assert True` and
+still pass. When a criterion names **both** a command and a symbol on one line,
+Samt checks that too:
+
+```
+- `pytest tests/test_auth.py` passes and `src/auth.py` defines `def login`: users can sign in
+```
+
+After the command passes, Samt makes a throwaway copy of the project, makes
+`def login` fail whenever it runs (the name still resolves, the file still
+loads), and runs the command again on the copy:
+
+- **It fails** — the test executes `login`. *Load-bearing*; nothing changes.
+- **It still passes** — and fails once the whole file is withheld from the
+  copy: the test loads the file and does not care about `login`. *Hollow*: the
+  claim is `UNVERIFIED`, with a plain detail, and never `CONTRADICTED` — a test
+  that proves nothing is not proof of a lie.
+- **It passes even with the file withheld** — either the test never loads the
+  file or it loads another copy of the project, and Samt cannot tell which.
+  *Not probed*: nothing changes, and a warning on stderr says why.
+
+```
+Probed: 1 load-bearing   1 hollow (1.2)   1 not probed (1.3)
+```
+
+Your project is never modified: every change is made in the copy, which is
+removed afterwards. The pair is the switch — a command line that names no
+symbol is never probed, and nothing is inferred from a neighbouring line. The
+cost is stated before it starts (`samt: probing 2 symbols on a copy of the
+project: up to 5 more runs of your tests, each up to 120s`), every run lands
+in the ledger, and it happens only on a full run with `--run-tests`; a
+re-check in `samt watch` carries the last result. `samt init --draft` writes
+paired lines for you.
+
+What "load-bearing" means here is *the test executes the symbol*, not *the
+test asserts the right thing about it*: a test that calls `login` and checks
+nothing still counts. Python only for now; a symbol in another language reads
+`not probed: no neutralizer for .go yet`.
+
 ## Exit codes
 
 | | |

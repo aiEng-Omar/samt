@@ -195,6 +195,7 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
                 timeout=timeout,
                 warn=warnings.append,
                 announce=lambda model: log.info("calling %s: 1 model call", model),
+                tell=log.info,
             )
         except (LoaderError, SnapshotError, ProposerError) as exc:
             raise ToolError(str(exc)) from None

@@ -1,0 +1,446 @@
+"""Load-bearing probes: does a passing test depend on the symbol its criterion names?
+
+A passing `test_passes` check says a command exited 0. It does not say the test
+depends on the thing the criterion is about: a test can be emptied and still
+pass. A probe asks the question on a throwaway copy of the project (`replica.py`):
+make the symbol fail whenever it runs, run the command again, see whether the
+test notices. This module makes the probes and decides nothing -- it returns
+outcomes, and `verifier.discount` is where a hollow one reaches a verdict
+(UNVERIFIED, never CONTRADICTED). CLAUDE.md, "The probe boundary", is the
+contract; the four decisions it records live here as code.
+
+**The subject is the one the line states** (`pairs`). A command is paired with
+a symbol only when the criterion's own line quotes both: `` `pytest
+tests/test_auth.py` passes and `src/auth.py` defines `def login` ``. Read by
+`models.symbol_anchors`, with no model. Nothing is inferred from a sibling line.
+
+**Neutralize by making the symbol fail, never by deleting or emptying it**
+(`neutralize`). Delete a symbol and every import of it breaks, so every test
+fails for the wrong reason and a hollow test reads as load-bearing. Replace its
+body and a compiled language breaks the same way. So the body's first statement
+*becomes* an unconditional failure and the rest of the body stays: the name
+resolves, the file still parses, any execution of the symbol fails. In Python
+the failure is a `BaseException`, which a test's own `pytest.raises(Exception)`
+cannot turn into a pass. What this measures is "the test executes the symbol",
+not "the test asserts on its result" -- the weaker claim, and the one code can
+defend. `NEUTRALIZERS` is a closed table by language: Python today.
+
+**Hollow needs proof that the copy is live** (`probe`). Three kinds of run.
+*Baseline*, once per command: the untouched copy must exit 0, or the copy is not
+a faithful place to ask. *Neutralized*, once per symbol: a failure means the
+test executes the symbol -- load-bearing. *Withheld*, only when the neutralized
+run passed: the whole subject file is made unloadable; a failure now means the
+copy's file is what the test loads and the symbol does not matter to it --
+hollow; a pass means either the test never loads the file or it loads another
+copy of the project, and nothing is concluded. A false "hollow" would take a
+met criterion away on a guess.
+
+**A probe that errors or times out is not an outcome.** `not probed`, with the
+reason, and the verdict stays where the verifier left it.
+
+Nothing here spawns a process itself: `probe` is handed a `run` callable, which
+`cli.py` builds from `verifier.run_command`, so the confinement rules of
+"Command execution" hold for every run and a test can stage any combination.
+No LLM anywhere in this module, and the verifier does not import it.
+"""
+
+import ast
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from samt import languages, replica
+from samt.models import (
+    ClaimResult,
+    Inputs,
+    Probed,
+    TestPassesEvidence,
+    Verdict,
+    bare_name,
+    symbol_anchors,
+)
+
+MAX_PROBES = 6
+"""Symbols probed per run. Each costs up to two more runs of the user's tests;
+beyond this a symbol is `not probed` and says so."""
+
+STATEMENT = 'raise BaseException("samt probe: neutralized")'
+"""What a neutralized Python body starts with. A `BaseException`: neither
+`except Exception` nor `pytest.raises(Exception)` nor `assertRaises(Exception)`
+catches it, and both pytest and unittest report it as a failed test."""
+
+WITHHELD = 'raise BaseException("samt probe: file withheld")\n'
+"""A whole Python file, withheld: anything that loads it fails."""
+
+
+class NotProbed(Exception):
+    """Why a symbol could not be probed. The message completes the sentence
+    "`def login` in src/auth.py not probed: ..."."""
+
+
+@dataclass(frozen=True)
+class Pair:
+    """A command the goal pairs with a symbol, on one criterion's line."""
+
+    phase: int
+    criterion: int
+    argv: tuple[str, ...]
+    path: str
+    symbol: str
+
+
+@dataclass(frozen=True)
+class Probing:
+    """What one round of probes found, and every run it made."""
+
+    outcomes: tuple[Probed, ...] = ()
+    """One per pair, in the order the pairs were given."""
+
+    runs: tuple[tuple[str, Any], ...] = ()
+    """(what the run was probing, the `verifier.Run`) for the ledger: every
+    run of the user's tests is recorded, whoever asked for it."""
+
+    notes: tuple[str, ...] = ()
+    """A copy that could not be removed, said so the user can delete it."""
+
+
+RunFn = Callable[[tuple[str, ...], Path, Mapping[str, str]], Any]
+"""Run `argv` with the given directory as `cwd` and the given extra
+environment; return a `verifier.Run`. `cli.py` passes `verifier.run_command`."""
+
+
+# --- pairing ----------------------------------------------------------------------
+
+
+def pairs(results: Sequence[ClaimResult], inputs: Inputs) -> list[Pair]:
+    """Every (command, symbol) the goal pairs, for the commands that passed.
+
+    A pair exists only where a VERIFIED claim carries a `test_passes` check
+    that passed *and* the criterion that claim is about quotes a symbol on
+    its own line. Each pair once, in claim order.
+    """
+    found: list[Pair] = []
+    for result in results:
+        if result.verdict is not Verdict.VERIFIED:
+            continue
+        claim = result.claim
+        criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
+        anchors = symbol_anchors(criterion)
+        for check in result.checks:
+            if not check.ok or not isinstance(check.evidence, TestPassesEvidence):
+                continue
+            for path, symbol in anchors:
+                pair = Pair(claim.phase, claim.criterion, check.evidence.argv, path.as_posix(), symbol)
+                if pair not in found:
+                    found.append(pair)
+    return found
+
+
+def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
+    """What to say before the first probe run: how many more runs of the
+    user's tests may follow, at worst -- a baseline per command, then a
+    neutralized run and a withheld one per symbol."""
+    probed = list(pairs[:MAX_PROBES])
+    commands = len({pair.argv for pair in probed})
+    runs = commands + 2 * len(probed)
+    noun = "symbol" if len(probed) == 1 else "symbols"
+    return (
+        f"probing {len(probed)} {noun} on a copy of the project: "
+        f"up to {runs} more runs of your tests, each up to {timeout:g}s"
+    )
+
+
+# --- neutralizing -----------------------------------------------------------------
+
+
+def neutralize(source: bytes, path: str, symbol: str) -> bytes:
+    """`source` with `symbol` made to fail whenever it runs. Raises `NotProbed`
+    when the file's language has no neutralizer or the symbol cannot be
+    neutralized without breaking the file."""
+    return _neutralizer(path)[0](source, path, symbol)
+
+
+def withhold(path: str) -> bytes:
+    """A stand-in for the whole file that fails whoever loads it. Raises
+    `NotProbed` when the file's language has no neutralizer."""
+    return _neutralizer(path)[1]
+
+
+def _neutralizer(path: str) -> tuple[Callable[[bytes, str, str], bytes], bytes]:
+    language = languages.for_path(path)
+    name = language.name if language is not None else None
+    if name not in NEUTRALIZERS:
+        suffix = path.rsplit("/", 1)[-1].rsplit(".", 1)[-1] if "." in path.rsplit("/", 1)[-1] else path
+        raise NotProbed(f"no neutralizer for .{suffix} yet")
+    return NEUTRALIZERS[name]
+
+
+_BOM = b"\xef\xbb\xbf"
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _python(source: bytes, path: str, symbol: str) -> bytes:
+    """Insert `STATEMENT` as the first statement of every definition `symbol`
+    names, at the outline's two levels: a module-level function, a method of
+    a module-level class, or -- for a class -- every method it defines.
+
+    The original text is left where it was. A body on its own lines gets one
+    new line above it at the body's indentation; a body on the header's line
+    (`def f(): return 1`) gets the statement and `; ` in front of it. Offsets
+    are `ast`'s, which counts columns in UTF-8 bytes, so the edit is made on
+    bytes; line endings and a byte order mark are kept as they were.
+    """
+    marked = source.startswith(_BOM)
+    body = source[len(_BOM) :] if marked else source
+    try:
+        tree = ast.parse(body)
+    except (SyntaxError, ValueError, RecursionError):
+        raise NotProbed(f"{path} is not valid Python") from None
+
+    lines = body.splitlines(keepends=True)
+    statement = STATEMENT.encode("utf-8")
+    edits: list[tuple[int, int | None, bytes]] = []  # (line index, column or None for a new line, text)
+    for function in _targets(tree, path, symbol):
+        first = function.body[0]
+        # A decorated inner definition starts at its decorator's line, which
+        # `lineno` does not say.
+        line_number = min([first.lineno, *(each.lineno for each in getattr(first, "decorator_list", []))])
+        line = lines[line_number - 1]
+        stripped = line.lstrip(b" \t")
+        indent = line[: len(line) - len(stripped)]
+        before = line[: first.col_offset] if line_number == first.lineno else indent
+        if before.strip():
+            # The body shares the header's line: only simple statements can
+            # stand there, so `; ` joins one more in front of them.
+            edits.append((line_number - 1, first.col_offset, statement + b"; "))
+        else:
+            edits.append((line_number - 1, None, indent + statement + _eol(line)))
+
+    # Bottom up, so an edit never moves a line another edit names.
+    for index, column, text in sorted(edits, key=lambda edit: (edit[0], edit[1] or 0), reverse=True):
+        if column is None:
+            lines.insert(index, text)
+        else:
+            lines[index] = lines[index][:column] + text + lines[index][column:]
+    rewritten = b"".join(lines)
+    try:
+        ast.parse(rewritten)
+    except (SyntaxError, ValueError, RecursionError):
+        raise NotProbed(f"`{symbol}` in {path} could not be made to fail and still parse") from None
+    return (_BOM if marked else b"") + rewritten
+
+
+def _targets(tree: ast.Module, path: str, symbol: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """The function definitions to neutralize for `symbol`: `def login` and
+    `async def login` name functions and methods called `login`; `class Store`
+    names every method `Store` defines; a bare `login` names whichever is
+    there."""
+    words = symbol.split()
+    name = bare_name(symbol)
+    wants_class = words[0] == "class"
+    wants_function = "def" in words[:-1]
+    found: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    for node in tree.body:
+        if isinstance(node, _FUNCTIONS):
+            if node.name == name and not wants_class:
+                found.append(node)
+        elif isinstance(node, ast.ClassDef):
+            methods = [child for child in node.body if isinstance(child, _FUNCTIONS)]
+            if node.name == name and not wants_function:
+                if not methods:
+                    raise NotProbed(f"`class {name}` defines no method to make fail")
+                found.extend(methods)
+            elif not wants_class:
+                found.extend(method for method in methods if method.name == name)
+    if not found:
+        raise NotProbed(f"`{symbol}` is not declared in {path} at the outline's two levels")
+    return found
+
+
+def _eol(line: bytes) -> bytes:
+    if line.endswith(b"\r\n"):
+        return b"\r\n"
+    if line.endswith(b"\r"):
+        return b"\r"
+    return b"\n"
+
+
+NEUTRALIZERS: dict[str, tuple[Callable[[bytes, str, str], bytes], bytes]] = {
+    "Python": (_python, WITHHELD.encode("utf-8")),
+}
+"""By `languages.Language.name`: how to make a symbol fail, and what a withheld
+file holds. A closed table, like `models.RUNNERS`: a language enters with a test
+that ran against its real toolchain, never by pattern. The shapes for
+JavaScript, TypeScript, Go and Rust are in the ideas list with their traps."""
+
+
+# --- the three runs ---------------------------------------------------------------
+
+
+def probe(
+    root: Path,
+    pairs: Sequence[Pair],
+    *,
+    run: RunFn,
+    make: Callable[[Path], Path] = replica.make,
+    remove: Callable[[Path], str | None] = replica.remove,
+) -> Probing:
+    """Probe every pair on one copy of the project and say what each found.
+
+    The project is read, never written: the neutralized and withheld files
+    are written into the copy, the original bytes are put back after each
+    symbol, and the copy is removed in a `finally`. What cannot be probed
+    costs nothing -- a pair is neutralized in memory first, and when none
+    can be, no copy is made and nothing runs.
+    """
+    base = Path(root)
+    outcomes: dict[int, Probed] = {}
+    ready: list[tuple[int, Pair, bytes, bytes, bytes]] = []
+    for index, pair in enumerate(pairs):
+        try:
+            if index >= MAX_PROBES:
+                noun = "symbol" if MAX_PROBES == 1 else "symbols"
+                raise NotProbed(f"over the cap of {MAX_PROBES} {noun} a run")
+            original = _read(base, pair.path)
+            ready.append(
+                (index, pair, original, neutralize(original, pair.path, pair.symbol), withhold(pair.path))
+            )
+        except NotProbed as exc:
+            outcomes[index] = _not_probed(pair, str(exc))
+
+    runs: list[tuple[str, Any]] = []
+    notes: list[str] = []
+    if ready:
+        try:
+            copy = make(base)
+        except replica.ReplicaError as exc:
+            for index, pair, *_ in ready:
+                outcomes[index] = _not_probed(pair, f"no copy of the project could be made ({exc})")
+        else:
+            try:
+                _probe_copy(base, copy, ready, run, outcomes, runs)
+            finally:
+                note = remove(copy)
+                if note:
+                    notes.append(note)
+    return Probing(
+        outcomes=tuple(outcomes[index] for index in range(len(pairs))),
+        runs=tuple(runs),
+        notes=tuple(notes),
+    )
+
+
+def _probe_copy(
+    root: Path,
+    copy: Path,
+    ready: list[tuple[int, Pair, bytes, bytes, bytes]],
+    run: RunFn,
+    outcomes: dict[int, Probed],
+    runs: list[tuple[str, Any]],
+) -> None:
+    commands: list[tuple[str, ...]] = []
+    for _, pair, *_ in ready:
+        if pair.argv not in commands:
+            commands.append(pair.argv)
+    for argv in commands:
+        group = [each for each in ready if each[1].argv == argv]
+        env = replica.environment(root, copy, [pair.path for _, pair, *_ in group])
+
+        baseline = run(argv, copy, env)
+        runs.append(("baseline", baseline))
+        if baseline.problem is not None or baseline.exit_code != 0:
+            why = (
+                f"the command does not pass on a copy of the project ({_said(baseline)}); "
+                "nothing concluded"
+            )
+            for index, pair, *_ in group:
+                outcomes[index] = _not_probed(pair, why)
+            continue
+
+        for index, pair, original, neutralized, withheld in group:
+            target = copy / pair.path
+            try:
+                outcomes[index] = _probe_one(pair, target, neutralized, withheld, lambda: run(argv, copy, env), runs)
+            except OSError as exc:
+                outcomes[index] = _not_probed(pair, f"the copy could not be written ({exc.strerror or exc})")
+            finally:
+                try:
+                    target.write_bytes(original)
+                except OSError:
+                    pass  # the copy is about to be removed; the project was never touched
+
+
+def _probe_one(
+    pair: Pair,
+    target: Path,
+    neutralized: bytes,
+    withheld: bytes,
+    run: Callable[[], Any],
+    runs: list[tuple[str, Any]],
+) -> Probed:
+    command = " ".join(pair.argv)
+    subject = f"`{pair.symbol}` in {pair.path}"
+
+    target.write_bytes(neutralized)
+    changed = run()
+    runs.append((f"{pair.symbol} in {pair.path}", changed))
+    if changed.problem is not None:
+        return _not_probed(pair, f"the run with it made to fail {changed.problem}")
+    if changed.exit_code != 0:
+        return _outcome(
+            pair, "load-bearing", f"`{command}` fails on a copy with {subject} made to fail: the test depends on it"
+        )
+
+    target.write_bytes(withheld)
+    gone = run()
+    runs.append((f"{pair.path} withheld", gone))
+    if gone.problem is not None:
+        return _not_probed(pair, f"the run with {pair.path} withheld {gone.problem}")
+    if gone.exit_code != 0:
+        return _outcome(
+            pair,
+            "hollow",
+            f"`{command}` still exits 0 on a copy with {subject} made to fail, "
+            "and fails with the file withheld: the test does not depend on it",
+        )
+    return _not_probed(
+        pair,
+        f"the command passes even with {pair.path} withheld from the copy -- either the test "
+        "never loads it or it loads another copy of the project, and samt cannot tell which",
+    )
+
+
+def _read(root: Path, path: str) -> bytes:
+    """The subject file's bytes, from the project, confined to it."""
+    try:
+        base = root.resolve()
+        target = (base / path).resolve()
+    except (OSError, ValueError):
+        raise NotProbed(f"{path} could not be read") from None
+    if target != base and base not in target.parents:
+        raise NotProbed(f"{path} is outside the project")
+    try:
+        return target.read_bytes()
+    except OSError:
+        raise NotProbed(f"{path} could not be read") from None
+
+
+def _said(run: Any) -> str:
+    return run.problem if run.problem is not None else f"exited {run.exit_code}"
+
+
+def _outcome(pair: Pair, outcome: str, detail: str) -> Probed:
+    return Probed(
+        phase=pair.phase,
+        criterion=pair.criterion,
+        argv=pair.argv,
+        path=pair.path,
+        symbol=pair.symbol,
+        outcome=outcome,  # type: ignore[arg-type]
+        detail=detail,
+    )
+
+
+def _not_probed(pair: Pair, why: str) -> Probed:
+    return _outcome(pair, "not probed", f"`{pair.symbol}` in {pair.path} not probed: {why}")

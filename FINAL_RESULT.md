@@ -175,3 +175,28 @@
   exit code as they were and is said on stderr with the count of test functions then and now.
 - `src/samt/history.py` exists and contains `def notices`, `def stamps` and `def staleness`,
   and `src/samt/models.py` contains `def quoted_commands`.
+
+## Phase 18 — Load-bearing probes: a passing test that does not depend on its subject is UNVERIFIED, never CONTRADICTED
+- `uv run pytest tests/test_bearing.py` passes and `src/samt/bearing.py` defines `def neutralize`:
+  a command is paired with a symbol only when its own line quotes both, never from a sibling
+  line; a neutralized definition still loads, keeps every byte of its text and fails when
+  called, in every shape a Python definition comes in, and a handler for ordinary exceptions
+  cannot swallow it; what cannot be neutralized is not probed and says why; the three runs on a
+  copy conclude load-bearing when the neutralized run fails, hollow only when it passes and the
+  run with the file withheld fails, and nothing in every other case, a timeout included; the
+  project is never written and the copy is gone afterwards, even when a run raises; and three
+  real tests come out load-bearing, hollow and not probed. This line is itself paired, so a
+  full run of this repo makes one real probe.
+- `uv run pytest tests/test_verifier.py tests/test_report.py tests/golden tests/test_draft.py tests/test_ledger.py tests/test_watch.py`
+  passes: a hollow test makes its passing command check inconclusive, so the claim is
+  UNVERIFIED with a plain detail and never CONTRADICTED whatever a Done line names, while a
+  load-bearing or unprobed one leaves the result exactly as it was; the report counts the
+  outcomes in one header line with no verdict word and carries them in its JSON under schema
+  version 5, and they change no verdict, count, phase or tag; the probes are priced on stderr
+  before they run, every run lands in the ledger as a command naming what it probed, nothing
+  is probed without run-tests, and a re-check carries the last outcomes and runs none; the
+  goal assistant can write the paired line as a fourth anchor, cut with the command when the
+  project has no test command, and a subject that fails its checks costs the subject and
+  keeps the command.
+- `src/samt/replica.py` exists and contains `def make`, `src/samt/verifier.py` contains
+  `def discount`, and `src/samt/draft.py` contains `class PairedAnchor`.

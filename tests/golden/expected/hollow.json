@@ -1,0 +1,249 @@
+{
+  "schema_version": 5,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    2
+  ],
+  "state_says_current_phase": "Phase 1 -- done",
+  "verified": 2,
+  "unverified": 1,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "probes": [
+    {
+      "phase": 1,
+      "criterion": 1,
+      "argv": [
+        "python",
+        "-m",
+        "unittest",
+        "tests/test_login.py"
+      ],
+      "path": "auth/login.py",
+      "symbol": "def login",
+      "outcome": "load-bearing",
+      "detail": "`python -m unittest tests/test_login.py` fails on a copy with `def login` in auth/login.py made to fail: the test depends on it"
+    },
+    {
+      "phase": 1,
+      "criterion": 2,
+      "argv": [
+        "python",
+        "-m",
+        "unittest",
+        "tests/test_tokens.py"
+      ],
+      "path": "auth/tokens.py",
+      "symbol": "def issue",
+      "outcome": "hollow",
+      "detail": "`python -m unittest tests/test_tokens.py` still exits 0 on a copy with `def issue` in auth/tokens.py made to fail, and fails with the file withheld: the test does not depend on it"
+    },
+    {
+      "phase": 1,
+      "criterion": 3,
+      "argv": [
+        "python",
+        "-m",
+        "unittest",
+        "tests/test_session.py"
+      ],
+      "path": "auth/session.py",
+      "symbol": "def start",
+      "outcome": "not probed",
+      "detail": "`def start` in auth/session.py not probed: the command passes even with auth/session.py withheld from the copy -- either the test never loads it or it loads another copy of the project, and samt cannot tell which"
+    }
+  ],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Sign in",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_login.py` passes and `auth/login.py` defines `def login`",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_login.py passes and auth/login.py defines def login",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_login.py"
+                    ]
+                  },
+                  {
+                    "type": "contains",
+                    "path": "auth/login.py",
+                    "text": "def login"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_login.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_login.py` exited 0",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/login.py",
+                    "text": "def login"
+                  },
+                  "ok": true,
+                  "detail": "auth/login.py contains 'def login'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`python -m unittest tests/test_tokens.py` passes and `auth/tokens.py` defines `def issue`",
+          "met": false,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_tokens.py passes and auth/tokens.py defines def issue",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_tokens.py"
+                    ]
+                  },
+                  {
+                    "type": "contains",
+                    "path": "auth/tokens.py",
+                    "text": "def issue"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_tokens.py"
+                    ]
+                  },
+                  "ok": false,
+                  "detail": "`python -m unittest tests/test_tokens.py` exited 0 -- and still exits 0 on a copy with `def issue` in auth/tokens.py made to fail: the test does not depend on it",
+                  "inconclusive": true
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/tokens.py",
+                    "text": "def issue"
+                  },
+                  "ok": true,
+                  "detail": "auth/tokens.py contains 'def issue'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`python -m unittest tests/test_session.py` passes and `auth/session.py` defines `def start`",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_session.py passes and auth/session.py defines def start",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_session.py"
+                    ]
+                  },
+                  {
+                    "type": "contains",
+                    "path": "auth/session.py",
+                    "text": "def start"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_session.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_session.py` exited 0",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/session.py",
+                    "text": "def start"
+                  },
+                  "ok": true,
+                  "detail": "auth/session.py contains 'def start'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

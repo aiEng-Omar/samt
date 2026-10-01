@@ -22,7 +22,8 @@ meant, or come out met on a README existing. Four rules, each structural:
 - **A criterion on the wire is an outcome plus one anchor, never prose.** The
   strict tool schema (`tool_schema`) has no free-text criterion: `outcome` is
   the sentence in the person's words, `anchor` is a path, a path and a symbol,
-  or a command's argv. Code renders the line in `samt init`'s three shapes,
+  a command's argv, or a command's argv with the one symbol it is there to
+  check. Code renders the line in `samt init`'s four shapes,
   so every drafted criterion is `models.anchored` by construction and the
   proposer's gate already knows how to ground a claim against it.
 - **Commands are quoted from the manifest.** The `test_passes` anchor is on
@@ -66,6 +67,7 @@ from samt.models import (
     Verdict,
     command_shaped,
     placeholder,
+    symbol_anchors,
 )
 from samt.proposer import (
     MAX_TOKENS,
@@ -141,7 +143,22 @@ class CommandAnchor(BaseModel):
     argv: list[str] = Field(min_length=1)
 
 
-Anchor = Annotated[Union[FileAnchor, SymbolAnchor, CommandAnchor], Field(discriminator="kind")]
+class PairedAnchor(BaseModel):
+    """A test command that must pass and the one symbol that test is there to
+    check: the command's tokens, as for test_passes, plus the path of the file
+    and the symbol it must declare, written as its head. The checker then also
+    confirms that the test depends on that symbol."""
+
+    model_config = _STRICT
+    kind: Literal["test_checks"]
+    argv: list[str] = Field(min_length=1)
+    path: str = Field(min_length=1)
+    symbol: str = Field(min_length=1)
+
+
+Anchor = Annotated[
+    Union[FileAnchor, SymbolAnchor, CommandAnchor, PairedAnchor], Field(discriminator="kind")
+]
 
 
 class DraftCriterion(BaseModel):
@@ -189,14 +206,15 @@ def tool_schema(*, runner: bool, questions_left: bool) -> dict[str, Any]:
     """The tool's parameter schema, reduced to what strict function calling
     accepts. The root is `Reply`'s own schema, so every `$ref` stays
     `#/$defs/X` and nothing is re-rooted. A capability that is off is not
-    offered (the proposer's `askable` idea): without a runner the command
-    branch is cut, and on the last allowed call the question branch is, so
+    offered (the proposer's `askable` idea): without a runner both command
+    branches are cut, and on the last allowed call the question branch is, so
     that call can only be a draft. Each cut is two deletions, the `$ref` out
     of its `anyOf` and the definition; `Reply` itself still accepts both, so
     `admit` and `parse_reply` refuse what the wire could not have carried."""
     schema = strict_schema(Reply.model_json_schema())
     if not runner:
-        _cut(schema, schema["$defs"]["DraftCriterion"]["properties"]["anchor"], "CommandAnchor")
+        for name in ("CommandAnchor", "PairedAnchor"):
+            _cut(schema, schema["$defs"]["DraftCriterion"]["properties"]["anchor"], name)
     if not questions_left:
         _cut(schema, schema["properties"]["turn"], "Question")
     return schema
@@ -260,13 +278,18 @@ available, one for its behaviour.
 
 RUNNER = """\
 
-This project's test command is `{command}` ({source}), so a third anchor is \
-available:
+This project's test command is `{command}` ({source}), so two more anchors \
+are available:
 
 - test_passes: that command, as a list of tokens, optionally followed by one \
 test path — {example}. The tokens must start with exactly {argv}; any other \
 runner is discarded. Use it for behaviour: the test named should show the \
 outcome.
+- test_checks: the same command, plus the one symbol that test is there to \
+check -- a path and the symbol's head, as for contains. Prefer it over \
+test_passes whenever a test is meant to show one function or class working: \
+the checker then also confirms that the test really depends on that symbol, \
+so a test that was emptied to make it pass is caught.
 """
 
 TOOL_DESCRIPTION = (
@@ -412,6 +435,16 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             if problem:
                 dropped.append(f"{where}: {problem}")
                 continue
+            if isinstance(criterion.anchor, PairedAnchor):
+                # A subject that fails its checks costs the subject, not the
+                # line: the command alone is weaker, and still a criterion.
+                problem = _subject_problem(criterion)
+                if problem:
+                    dropped.append(f"{where}: subject dropped ({problem}); the command is kept without it")
+                    criterion = DraftCriterion(
+                        outcome=criterion.outcome,
+                        anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
+                    )
             if len(lines) >= MAX_PER_PHASE:
                 dropped.append(f"{where}: over the cap of {MAX_PER_PHASE} criteria in one phase")
                 continue
@@ -446,15 +479,21 @@ def _outcome(criterion: DraftCriterion) -> str:
 
 
 def line_of(criterion: DraftCriterion) -> str:
-    """The goal line, in `samt init`'s three shapes: the anchor first, in
+    """The goal line, in `samt init`'s four shapes: the anchor first, in
     backticks, then the outcome. The proposer's grounding rule reads the
-    command back out of exactly this (`_quoted` strips the backticks)."""
+    command back out of exactly this (`_quoted` strips the backticks), and
+    `models.symbol_anchors` reads a paired line's symbol back out of it."""
     anchor = criterion.anchor
     outcome = " ".join(criterion.outcome.split())
     if isinstance(anchor, FileAnchor):
         return f"`{_normalise(anchor.path)}` exists: {outcome}"
     if isinstance(anchor, SymbolAnchor):
         return f"`{_normalise(anchor.path)}` defines `{anchor.symbol.strip()}`: {outcome}"
+    if isinstance(anchor, PairedAnchor):
+        return (
+            f"`{' '.join(anchor.argv)}` passes and `{_normalise(anchor.path)}` "
+            f"defines `{anchor.symbol.strip()}`: {outcome}"
+        )
     return f"`{' '.join(anchor.argv)}` passes: {outcome}"
 
 
@@ -468,7 +507,9 @@ def _problem(
     if problem:
         return f"outcome {problem}"
     anchor = criterion.anchor
-    if isinstance(anchor, CommandAnchor):
+    if isinstance(anchor, (CommandAnchor, PairedAnchor)):
+        # A paired anchor's command is checked exactly as a command anchor's;
+        # its subject is `_subject_problem`'s, and costs only the subject.
         if runner is None:
             return NO_RUNNER
         try:
@@ -504,11 +545,12 @@ def _already(
     """Why the line is a guard, or None when it is something to reach: a
     `file_exists` anchor whose path is on disk, a `contains` anchor whose
     symbol the outline already lists (the proposer's own `quotable` rule). A
-    command anchor is never asked: it cannot be satisfied at draft time.
+    command anchor, paired or not, is never asked: whether a command passes
+    is not something the listing can say.
     Asked only after `_problem` said nothing, so a guard passes every other
     rule a criterion passes."""
     anchor = criterion.anchor
-    if isinstance(anchor, CommandAnchor):
+    if isinstance(anchor, (CommandAnchor, PairedAnchor)):
         return None
     path = _normalise(anchor.path)
     if isinstance(anchor, FileAnchor):
@@ -516,6 +558,29 @@ def _already(
     symbol = anchor.symbol.strip()
     if symbol in quotable(outline.get(path, frozenset())):
         return f"`{symbol}` in `{path}` {DECLARED}"
+    return None
+
+
+def _subject_problem(criterion: DraftCriterion) -> str | None:
+    """Why a paired anchor's subject cannot stand, or None. The symbol
+    anchor's own checks on the path and the symbol, then the one that
+    matters: the rendered line must read back, by the goal's own reader
+    (`models.symbol_anchors`), as exactly this symbol on exactly this file --
+    a dotted name reads as a file and a runner's name as a command, and a
+    line a probe cannot find its subject on is a paired line in name only."""
+    anchor = criterion.anchor
+    assert isinstance(anchor, PairedAnchor)
+    path = _normalise(anchor.path)
+    problem = _path_problem(path)
+    if problem:
+        return f"path {problem}"
+    symbol = anchor.symbol.strip()
+    problem = _text_problem(symbol)
+    if problem:
+        return f"symbol {problem}"
+    ContainsEvidence(type="contains", path=path, text=symbol)
+    if symbol_anchors(line_of(criterion)) != [(PurePosixPath(path), " ".join(symbol.split()))]:
+        return "symbol does not read back as a symbol of that file"
     return None
 
 
@@ -566,7 +631,9 @@ def render(admitted: Admitted, name: str, today: date) -> str:
         f"<!-- Drafted by `samt init --draft` on {today} from your description. Every line",
         "is yours to change. A phase is a `## ` heading; each `- ` bullet is one acceptance",
         "criterion Samt checks against the files on disk: a path exists, a file defines a",
-        "symbol, or a test command passes (only under --run-tests). Write what must be",
+        "symbol, a test command passes, or a test command passes and names the symbol it checks",
+        "(commands only under --run-tests; with a symbol, Samt also checks that the test",
+        "depends on it). Write what must be",
         f"true when the phase is finished. A line that starts with `{GUARD}` already held",
         "when this was drafted: Samt watches that it stays true and never counts it as",
         "progress; delete the word to make it a goal, delete the line to drop the guard.",

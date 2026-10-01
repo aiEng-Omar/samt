@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "current_phase": 2,
   "next_criterion": [
     2,
@@ -15,6 +15,7 @@
   "changed": [
     "src/app/report.py"
   ],
+  "probes": [],
   "phases": [
     {
       "number": 1,

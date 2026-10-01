@@ -693,6 +693,33 @@ class PhaseReport(BaseModel):
     criteria: list[CriterionReport] = Field(min_length=1)
 
 
+class Probed(BaseModel):
+    """One load-bearing probe: a command the goal pairs with a symbol, and
+    what happened when the command was run again, on a copy of the project,
+    with that symbol made to fail.
+
+    A record, not a verdict: `outcome` is one of three words that are not
+    verdicts. The verdict a hollow test leads to is the verifier's
+    (`verifier.discount`), issued before this reaches a report.
+    """
+
+    model_config = _STRICT
+
+    phase: int = Field(ge=1)
+    criterion: int = Field(ge=1)
+    argv: tuple[str, ...] = Field(min_length=1)
+    path: str = Field(min_length=1)
+    symbol: str = Field(min_length=1)
+    outcome: Literal["load-bearing", "hollow", "not probed"]
+    """`load-bearing`: the command failed with the symbol made to fail -- the
+    test executes it. `hollow`: it still passed, and failed once the whole
+    file was withheld -- the copy is what ran, and the symbol does not matter
+    to the test. `not probed`: nothing could be concluded, and `detail` says
+    why."""
+
+    detail: str = Field(min_length=1)
+
+
 class Report(BaseModel):
     """The answer to Samt's one question, as data.
 
@@ -705,11 +732,12 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 4
+    schema_version: int = 5
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
-    4: `changed` — the files that moved during the run."""
+    4: `changed` — the files that moved during the run.
+    5: `probes` — the load-bearing probes and what each found."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -743,5 +771,11 @@ class Report(BaseModel):
     failing file check on one of them was settled inconclusive by the verifier
     (`verifier.settle`) before this report was built. Display, never a
     verdict: the header names the files and says to run again."""
+
+    probes: list[Probed] = []
+    """Every load-bearing probe the run made -- or, on a re-check, carried
+    from the last full run -- with its outcome. A hollow test's claim was
+    already made UNVERIFIED by the verifier (`verifier.discount`) before this
+    report was built. A record: the header counts the outcomes."""
 
     phases: list[PhaseReport] = Field(min_length=1)

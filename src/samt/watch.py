@@ -316,6 +316,10 @@ class Session:
     chat_call_now: int = 0
     """Which model call of the turn is in flight; 0 outside a turn."""
 
+    telling: str | None = None
+    """What the run in flight said it is about to do -- the probes' extra runs
+    of the user's tests -- for the status line; cleared when the run ends."""
+
     screen: str = "report"
     """What the body shows: the report, the file tree behind `shift+t`, or one of
     `DERIVED` behind its key. Display state only — no tier reads it, and
@@ -502,6 +506,7 @@ class Session:
         period held back, a queued question, or nothing. The question comes
         last on purpose — it is answered against the freshest verdicts."""
         self.busy = None
+        self.telling = None
         if self.run_pending:
             self.run_pending = False
             return Tier.RUN
@@ -964,7 +969,7 @@ def body(session: Session) -> list[str]:
 def status(session: Session) -> list[str]:
     parts = []
     if session.busy is Tier.RUN:
-        parts.append("running (model call)...")
+        parts.append(f"{session.telling}..." if session.telling else "running (model call)...")
     elif session.busy is Tier.CHECK:
         parts.append("checking...")
     elif session.busy is Tier.CHAT:
@@ -1559,6 +1564,19 @@ class WatchApp(App[None]):
         self.session.chat_call_now = n
         self._render()
 
+    def _told_from_thread(self, line: str) -> None:
+        """The run's thread -> the app's loop: what the run is about to do and
+        what it will cost in time (the load-bearing probes' extra runs), so
+        the status line says it before the wait and not after."""
+        try:
+            self.call_from_thread(self._told, line)
+        except RuntimeError:
+            pass
+
+    def _told(self, line: str) -> None:
+        self.session.telling = line
+        self._render()
+
     def _changed(self) -> None:
         if self._debounce is not None:
             self._debounce.stop()
@@ -1752,6 +1770,7 @@ class WatchApp(App[None]):
                 run_tests=self.session.run_tests,
                 timeout=self._timeout,
                 warn=lambda line: None,
+                tell=self._told_from_thread,
             )
         # No `exclusive`: cancelling a thread worker is cooperative, so it would
         # orphan a model call or a running test command, not stop it. `busy`

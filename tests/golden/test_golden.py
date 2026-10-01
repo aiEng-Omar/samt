@@ -1,4 +1,4 @@
-"""The eleven golden projects: known reports, replayed offline from recorded responses.
+"""The golden projects: known reports, replayed offline from recorded responses.
 
 Each directory here is a complete Samt input -- FINAL_RESULT.md, PROJECT_STATE.md
 and source files -- and the CLI runs on a throwaway copy of it (`samt .` appends
@@ -50,6 +50,17 @@ a guess, leaving the claim on the file alone under a rewritten sentence -- and
 `[symbol not claimed]`, never CONTRADICTED, since nothing failed. One
 statement says "verified" and is kept with its sentence replaced. Its fixture
 is hand-built too.
+
+The fourteenth, `hollow`, is the load-bearing probe on a real `python -m
+unittest`: three criteria, each pairing a command with a symbol on its own
+line, each with a passing test and a Done line. One test calls its subject
+(load-bearing, met). One was emptied to `assertTrue(True)` and still imports
+its subject: it passes with `def issue` made to fail and fails with the file
+withheld, so it is hollow -- UNVERIFIED with a plain detail, never CONTRADICTED
+though a Done line names both the file and the test, exit 0. One never loads
+its subject at all: the copy cannot be shown to be what ran, so nothing is
+concluded and the line stays met, said in the header and on stderr. Its
+proposal is hand-built (`PAYLOAD`).
 
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
@@ -105,16 +116,34 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow"]
 EXIT = {"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"]}
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORDING = {"moving": "planted"}
 """Projects replayed with another project's recording. `moving` is `planted`
 with the planted file present when the walk is taken: the same claims, and
 the same Done line naming the file."""
+def paired(test: str, path: str, symbol: str) -> list[dict]:
+    """The claim a paired line asks for: its command ran, and its symbol is there."""
+    return [
+        {
+            "statement": f"tests/{test}.py passes and {path} defines {symbol}",
+            "evidence": [
+                {"type": "test_passes", "argv": ["python", "-m", "unittest", f"tests/{test}.py"]},
+                contains(path, symbol),
+            ],
+        }
+    ]
+
+
 PAYLOAD = {
+    "hollow": {
+        "1.1": paired("test_login", "auth/login.py", "def login"),
+        "1.2": paired("test_tokens", "auth/tokens.py", "def issue"),
+        "1.3": paired("test_session", "auth/session.py", "def start"),
+    },
     "unreadable": {
         "1.1": [
             {
@@ -684,6 +713,104 @@ def test_a_test_file_edited_after_its_criterion_was_met_is_a_notice_and_never_a_
     assert "Notices:" in trend and "tests/test_core.py changed since 2.1 was last met" in trend
 
 
+def test_a_hollow_test_is_unverified_never_contradicted_and_the_load_bearing_one_is_met(monkeypatch):
+    result = run(monkeypatch, "hollow", "--json")
+    assert result.exit_code == 0, result.stderr
+    report = Report.model_validate_json(result.stdout)
+    assert [probe.outcome for probe in report.probes] == ["load-bearing", "hollow", "not probed"]
+    login, tokens, session = report.phases[0].criteria
+    assert login.met and session.met and not tokens.met
+    [hollow] = tokens.results
+    # A Done line names both auth/tokens.py and tests/test_tokens.py, and the
+    # symbol is there. A test that proves nothing is not proof of a lie.
+    assert hollow.verdict is Verdict.UNVERIFIED and hollow.contradicted_item is None
+    assert report.contradicted == 0
+    command_check, symbol_check = hollow.checks
+    assert command_check.inconclusive and symbol_check.ok
+    assert "made to fail: the test does not depend on it" in command_check.detail
+
+
+def test_the_probes_are_priced_before_they_run_and_what_was_not_probed_is_a_warning(monkeypatch):
+    result = run(monkeypatch, "hollow")
+    lines = result.stderr.splitlines()
+    cost = "samt: probing 3 symbols on a copy of the project: up to 9 more runs of your tests, each up to 120s"
+    assert cost in lines
+    [warning] = [line for line in lines if "not probed" in line]
+    assert warning.startswith("samt: warning: 1.3: `def start` in auth/session.py not probed: ")
+    assert "samt cannot tell which" in warning
+    assert "Probed: 1 load-bearing   1 hollow (1.2)   1 not probed (1.3)" in result.stdout
+    assert "1.2 [NOT met]" in result.stdout and "1.1 [met]" in result.stdout and "1.3 [met]" in result.stdout
+
+
+def test_every_probe_run_lands_in_the_ledger_naming_what_it_probed(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("hollow")))
+    root = copy("hollow")
+    assert runner.invoke(app, [str(root), "--run-tests"]).exit_code == 0
+    lines, _ = ledger.read(root)
+    probes = [line.probe for line in lines if line.probe is not None]
+    assert probes == [
+        "baseline",
+        "def login in auth/login.py",
+        "baseline",
+        "def issue in auth/tokens.py",
+        "auth/tokens.py withheld",
+        "baseline",
+        "def start in auth/session.py",
+        "auth/session.py withheld",
+    ]
+    assert all(line.kind == "command" for line in lines if line.probe is not None)
+    # Three commands for the verdicts, eight more for the probes: all counted
+    # as commands, none as a model call.
+    assert ledger.by_day(lines)[0].commands == 11
+
+
+def test_the_project_is_exactly_as_it_was_after_the_probes(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("hollow")))
+    root = copy("hollow")
+
+    def digest() -> dict[str, bytes]:
+        return {
+            path.relative_to(root).as_posix(): path.read_bytes()
+            for path in sorted(root.rglob("*"))
+            if path.is_file() and ".samt" not in path.parts and "__pycache__" not in path.parts
+        }
+
+    before = digest()
+    assert runner.invoke(app, [str(root), "--run-tests"]).exit_code == 0
+    assert digest() == before
+
+
+def test_without_run_tests_nothing_is_probed(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("hollow")))
+    root = copy("hollow")
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == 0, result.stderr
+    assert "probing" not in result.stderr and "Probed" not in result.stdout
+    assert ledger.read(root)[0] == []
+
+
+def test_a_recheck_carries_the_last_probe_and_runs_none(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("hollow")))
+    root = copy("hollow")
+    said: list[str] = []
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None, tell=said.append)
+    assert len(said) == 1 and said[0].startswith("probing 3 symbols")
+    assert len(first.probe_runs) == 8
+
+    def no_probe(*args, **kwargs):
+        raise AssertionError("a re-check ran a probe")
+
+    monkeypatch.setattr(samt.cli.bearing, "probe", no_probe)
+    again = samt.cli.recheck(first, root, run_tests=True, timeout=120)
+    # The command passes again on its own; the hollow finding still stands.
+    assert again.report.model_dump() == first.report.model_dump()
+    assert again.probes == first.probes and again.probe_runs == ()
+
+
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
     # Elsewhere criteria are written with file and symbol evidence on purpose;
     # these three state a command result, one of them replayed without the flag.
@@ -699,6 +826,9 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         ("tested", 2, 1),
         ("planted_tests", 2, 1),
         ("flaky_tests", 2, 1),
+        ("hollow", 1, 1),
+        ("hollow", 1, 2),
+        ("hollow", 1, 3),
     }
 
 

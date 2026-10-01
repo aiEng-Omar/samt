@@ -19,8 +19,17 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from samt.models import Claim, ClaimResult, EvidenceCheck, ProjectState, TestPassesEvidence, Verdict
-from samt.verifier import FAILED_NAMED, CommandRunner, failed_tests, settle, verify, verify_claim
+from samt.models import Claim, ClaimResult, EvidenceCheck, Probed, ProjectState, TestPassesEvidence, Verdict
+from samt.verifier import (
+    FAILED_NAMED,
+    CommandRunner,
+    discount,
+    failed_tests,
+    run_command,
+    settle,
+    verify,
+    verify_claim,
+)
 
 
 def make_state(done: list[str]) -> ProjectState:
@@ -997,7 +1006,126 @@ def test_a_moved_path_is_matched_as_the_file_the_evidence_names(project: Path):
     assert result.checks[0].inconclusive
 
 
+# --- the hollow test: a probe's outcome reaches a verdict here and nowhere else ------
+#
+# `bearing.py` runs the probes and decides nothing. These pin what the verifier
+# does with an outcome: hollow makes the passing command check inconclusive --
+# UNVERIFIED, never CONTRADICTED -- and nothing else moves a verdict.
+
+
+def paired(root: Path, state: ProjectState = EMPTY) -> ClaimResult:
+    """A VERIFIED claim: the command passed and the symbol is there."""
+    write_tests(root, PASSING)
+    (root / "core.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    claim = Claim(
+        statement="the tests pass and core.py defines add",
+        evidence=[
+            {"type": "test_passes", "argv": list(UNITTEST)},
+            {"type": "contains", "path": "core.py", "text": "def add"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = verify_claim(claim, state, root, CommandRunner(root, timeout=60))
+    assert result.verdict is Verdict.VERIFIED
+    return result
+
+
+def probed(outcome: str, *, symbol: str = "def add", path: str = "core.py", criterion: int = 1) -> Probed:
+    return Probed(
+        phase=1, criterion=criterion, argv=UNITTEST, path=path, symbol=symbol, outcome=outcome, detail="x"
+    )
+
+
+def test_a_hollow_test_is_unverified_with_a_plain_detail(tmp_path: Path):
+    [result] = discount([paired(tmp_path)], [probed("hollow")], EMPTY)
+    assert result.verdict is Verdict.UNVERIFIED
+    command_check, symbol_check = result.checks
+    assert not command_check.ok and command_check.inconclusive
+    assert command_check.detail == (
+        "`python -m unittest tests/test_core.py` exited 0 -- and still exits 0 on a copy with "
+        "`def add` in core.py made to fail: the test does not depend on it"
+    )
+    assert symbol_check.ok  # the symbol is there; it is the test that says nothing
+
+
+def test_a_hollow_test_never_contradicts_a_done_line(tmp_path: Path):
+    # The Done line names the very test file the command names and the very
+    # file the symbol is in. A test that proves nothing is the absence of
+    # proof, not proof of a lie.
+    state = make_state(["tests/test_core.py and core.py -- add(), tested"])
+    [result] = discount([paired(tmp_path, state)], [probed("hollow")], state)
+    assert result.verdict is Verdict.UNVERIFIED
+    assert result.contradicted_item is None
+
+
+def test_two_hollow_symbols_are_named_in_one_detail(tmp_path: Path):
+    hollow = [probed("hollow"), probed("hollow", symbol="def sub", path="more.py")]
+    [result] = discount([paired(tmp_path)], hollow, EMPTY)
+    assert result.checks[0].detail.endswith(
+        "on a copy with `def add` in core.py and `def sub` in more.py made to fail: "
+        "the test does not depend on them"
+    )
+
+
+@pytest.mark.parametrize("outcome", ["load-bearing", "not probed"])
+def test_any_other_outcome_leaves_the_result_exactly_as_it_was(tmp_path: Path, outcome: str):
+    result = paired(tmp_path)
+    assert discount([result], [probed(outcome)], EMPTY) == [result]
+
+
+def test_a_probe_of_another_criterion_or_another_command_touches_nothing(tmp_path: Path):
+    result = paired(tmp_path)
+    assert discount([result], [probed("hollow", criterion=2)], EMPTY) == [result]
+    other = Probed(
+        phase=1, criterion=1, argv=("python", "-m", "unittest"), path="core.py", symbol="def add",
+        outcome="hollow", detail="x",
+    )
+    assert discount([result], [other], EMPTY) == [result]
+    assert discount([result], [], EMPTY) == [result]
+
+
+def test_a_command_that_did_not_pass_is_not_discounted(tmp_path: Path):
+    # Only a passing check can be hollow; a failed one already says more.
+    write_tests(tmp_path, FAILING)
+    failed = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path, timeout=60))
+    assert discount([failed], [probed("hollow")], EMPTY) == [failed]
+
+
+def test_run_command_passes_extra_environment_to_the_child_and_still_scrubs(tmp_path: Path, monkeypatch):
+    # A probe sets the copy's import path; nothing it sets can bring the
+    # credential or a SAMT_ switch back.
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "tests" / "test_env.py").write_text(
+        "import os, unittest\n\nclass Env(unittest.TestCase):\n    def test_env(self):\n"
+        "        self.assertEqual(os.environ.get('SAMT_PROBE_MARK'), None)\n"
+        "        self.assertEqual(os.environ.get('OPENROUTER_API_KEY'), None)\n"
+        "        self.assertEqual(os.environ.get('PYTHONDONTWRITEBYTECODE'), '1')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    run = run_command(
+        ("python", "-m", "unittest", "tests/test_env.py"),
+        tmp_path,
+        60,
+        extra_env={"PYTHONDONTWRITEBYTECODE": "1", "SAMT_PROBE_MARK": "x", "OPENROUTER_API_KEY": "leak"},
+    )
+    assert run.exit_code == 0, run.output
+
+
 # --- the boundary -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("module", ["samt.bearing", "samt.replica"])
+def test_the_verifier_imports_neither_probe_module(module: str):
+    for name in list(sys.modules):
+        if name in ("samt.verifier", module):
+            del sys.modules[name]
+    import samt.verifier  # noqa: F401
+
+    assert module not in sys.modules
+
 
 
 def test_importing_the_verifier_pulls_in_no_llm_sdk():
