@@ -820,8 +820,9 @@ def test_a_test_file_edited_after_its_criterion_was_met_is_a_notice_and_never_a_
     second = runner.invoke(app, [str(root), "--run-tests"])
     assert second.exit_code == 0, second.stderr
     assert second.stdout == first.stdout
-    assert "samt: notice: tests/test_core.py changed since 2.1 was last met" in second.stderr
-    assert "2 test functions then, 1 now" in second.stderr
+    # Said once, as the loss it is; `samt history` keeps the full sentence.
+    assert "samt: notice: tests/test_core.py LOST 1 of 2 test functions since 2.1 was last met" in second.stderr
+    assert len([line for line in second.stderr.splitlines() if "tests/test_core.py" in line]) == 1
     assert "notice" not in second.stdout
 
     # The run that saw the change is now the last one where 2.1 was met: the
@@ -831,6 +832,7 @@ def test_a_test_file_edited_after_its_criterion_was_met_is_a_notice_and_never_a_
     assert "notice" not in third.stderr
     trend = "\n".join(history.trend(history.read(root)[0]))
     assert "Notices:" in trend and "tests/test_core.py changed since 2.1 was last met" in trend
+    assert "2 test functions then, 1 now" in trend
 
 
 def test_a_hollow_test_is_unverified_never_contradicted_and_the_load_bearing_one_is_met(monkeypatch):

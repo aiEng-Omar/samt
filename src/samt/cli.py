@@ -924,7 +924,9 @@ def _notices(
         current = history.entry_now(
             root, run.report, source=source, run_tests=run_tests, files=files
         )
-        return [f"notice: {each.text}" for each in history.notices(current, earlier)]
+        # Said once per file, the loss first (`history.said`); `samt history`
+        # keeps one line per criterion.
+        return [f"notice: {line}" for line in history.said(history.notices(current, earlier))]
     except Exception:  # reading the past is fail-open
         return []
 

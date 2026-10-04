@@ -1217,3 +1217,125 @@ def test_the_entry_a_run_writes_carries_its_stamps(monkeypatch, planted):  # noq
     runner.invoke(app, [str(planted)])
     [written] = history.read(planted)[0]
     assert written.files is not None
+
+
+# --- how a run says its notices: once per file, the loss first ----------------------
+#
+# Found live on 2026-10-04: one run printed 18 tamper notices, `tests/golden`
+# nine times over -- once per criterion whose command names it -- and every
+# one said the count went up. True, and noise: what the notices exist for is a
+# test file that lost test functions, or vanished, since its criterion was
+# last met. `notices` still says one per criterion (`samt history` keeps that
+# detail); `said` is how a run prints them.
+
+
+def on(path: str) -> tuple[str, bool, None]:
+    return (f"`python -m unittest {path}` passes", True, None)
+
+
+def files(**stamps: tuple[str, int | None]) -> dict[str, FileStamp]:
+    return {
+        path.replace("__py", ".py").replace("__", "/"): FileStamp(sha256=sha, tests=tests)
+        for path, (sha, tests) in stamps.items()
+    }
+
+
+def test_nine_criteria_on_one_directory_that_only_grew_are_one_quiet_line():
+    nine = [on("tests/golden")] * 9
+    then = entry(goal(*nine), 0, files=files(tests__golden=(ONE, 57)))
+    now = entry(goal(*nine), 5, files=files(tests__golden=(TWO, 66)))
+    found = history.notices(now, [then])
+    assert len(found) == 9  # the full detail, kept for `samt history`
+    assert history.said(found) == [
+        "1 test file gained test functions since its criteria were last met (tests/golden) "
+        "-- samt history has the detail"
+    ]
+
+
+def test_one_file_under_three_criteria_that_lost_tests_is_one_line_naming_all_three():
+    three = [on("tests/test_auth.py")] * 3
+    then = entry(goal(*three), 0, files=files(tests__test_auth__py=(ONE, 12)))
+    now = entry(goal(*three), 5, files=files(tests__test_auth__py=(TWO, 9)))
+    assert history.said(history.notices(now, [then])) == [
+        "tests/test_auth.py LOST 3 of 12 test functions since 1.1, 1.2 and 1.3 were last met "
+        "(2026-09-01 09:12Z, e704b06) -- review: git diff e704b06 -- tests/test_auth.py"
+    ]
+
+
+def test_gone_then_lost_then_changed_then_grew():
+    criteria = [on("tests/a.py"), on("tests/b.py"), on("tests/c.py"), on("tests/d.py"), on("tests/e.py")]
+    then = entry(
+        goal(*criteria),
+        0,
+        files=files(
+            tests__a__py=(ONE, 3), tests__b__py=(ONE, 5), tests__c__py=(ONE, 4), tests__d__py=(ONE, 2),
+            tests__e__py=(ONE, None),
+        ),
+    )
+    now = entry(
+        goal(*criteria),
+        5,
+        files=files(tests__b__py=(TWO, 1), tests__c__py=(TWO, 4), tests__d__py=(TWO, 6), tests__e__py=(TWO, None)),
+    )
+    lines = history.said(history.notices(now, [then]))
+    assert lines == [
+        "tests/a.py is GONE -- it was there when 1.1 was last met (2026-09-01 09:12Z, e704b06)",
+        "tests/b.py LOST 4 of 5 test functions since 1.2 was last met (2026-09-01 09:12Z, e704b06) "
+        "-- review: git diff e704b06 -- tests/b.py",
+        "tests/c.py changed since 1.3 was last met (2026-09-01 09:12Z, e704b06) "
+        "-- review: git diff e704b06 -- tests/c.py",
+        "tests/e.py changed since 1.5 was last met (2026-09-01 09:12Z, e704b06) "
+        "-- review: git diff e704b06 -- tests/e.py",
+        "1 test file gained test functions since its criteria were last met (tests/d.py) "
+        "-- samt history has the detail",
+    ]
+
+
+def test_with_different_baselines_the_line_names_the_biggest_loss_and_says_so():
+    # 1.1 was last met at minute 0, when the file had 12; 1.2 at minute 5,
+    # when it had 10. Now it has 9.
+    early = entry(goal(on("tests/x.py"), (on("tests/x.py")[0], False, None)), 0, files=files(tests__x__py=(ONE, 12)))
+    later = entry(goal((on("tests/x.py")[0], False, None), on("tests/x.py")), 5, files=files(tests__x__py=(TWO, 10)))
+    now = entry(goal(on("tests/x.py"), on("tests/x.py")), 10, files=files(tests__x__py=("c" * 64, 9)))
+    [line] = history.said(history.notices(now, [early, later]))
+    assert line.startswith("tests/x.py LOST 3 of 12 test functions since 1.1 and 1.2 were last met ")
+    assert "(the biggest loss: 1.1, 2026-09-01 09:12Z, e704b06)" in line
+
+
+def test_a_file_in_two_tiers_is_said_once_in_the_worse():
+    # Grew since 1.2's baseline, lost since 1.1's: it lost tests.
+    early = entry(goal(on("tests/x.py"), (on("tests/x.py")[0], False, None)), 0, files=files(tests__x__py=(ONE, 12)))
+    later = entry(goal((on("tests/x.py")[0], False, None), on("tests/x.py")), 5, files=files(tests__x__py=(TWO, 4)))
+    now = entry(goal(on("tests/x.py"), on("tests/x.py")), 10, files=files(tests__x__py=("c" * 64, 9)))
+    [line] = history.said(history.notices(now, [early, later]))
+    assert "LOST 3 of 12" in line and "gained" not in line
+
+
+def test_the_grown_line_names_three_files_then_a_count():
+    paths = [f"tests/t{n}.py" for n in range(5)]
+    then = entry(goal(*map(on, paths)), 0, files={p: FileStamp(sha256=ONE, tests=1) for p in paths})
+    now = entry(goal(*map(on, paths)), 5, files={p: FileStamp(sha256=TWO, tests=2) for p in paths})
+    assert history.said(history.notices(now, [then])) == [
+        "5 test files gained test functions since their criteria were last met "
+        "(tests/t0.py, tests/t1.py, tests/t2.py and 2 more) -- samt history has the detail"
+    ]
+
+
+def test_regressions_and_goal_changes_are_said_as_they_were_between_loss_and_change():
+    then = entry(goal(MET, (OTHER, True, Verdict.VERIFIED)), 0, files=stamp(ONE, 3))
+    reworded = ("`python -m unittest tests/test_more.py -v` passes", False, Verdict.UNVERIFIED)
+    now = entry(goal(FAILED, reworded), 5, files=stamp(TWO, 3))
+    found = history.notices(now, [then])
+    lines = history.said(found)
+    texts = {each.kind: each.text for each in found}
+    assert lines == [texts["regression"], texts["goal"], lines[2]]
+    assert lines[2].startswith("tests/test_core.py changed since 1.1 was last met")
+
+
+def test_nothing_said_carries_a_verdict_word():
+    then = entry(goal(MET, (OTHER, True, Verdict.VERIFIED)), 0, files=stamp(ONE, 3))
+    reworded = ("`python -m unittest tests/test_more.py -v` passes", False, Verdict.CONTRADICTED)
+    now = entry(goal(FAILED, reworded), 5, files=stamp(TWO, 1))
+    for line in history.said(history.notices(now, [then])):
+        assert not any(word in line for word in VERDICT_WORDS), line
+    assert history.said([]) == []

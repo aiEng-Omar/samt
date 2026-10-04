@@ -699,6 +699,24 @@ class Notice:
     """The run that said it."""
 
     text: str
+    """The full per-criterion sentence: what `samt history` lists."""
+
+    path: str | None = None
+    """For a tamper notice, the test file or directory it is about."""
+
+    then_tests: int | None = None
+    """Its test functions in the run where the criterion was last met."""
+
+    now_tests: int | None = None
+    """Its test functions now; None when gone or not countable."""
+
+    gone: bool = False
+
+    baseline: str = ""
+    """The run where the criterion was last met, named for a reader."""
+
+    commit: str | None = None
+    """That run's commit, for the diff to review."""
 
 
 Baseline = tuple[Entry, CriterionReport]
@@ -779,28 +797,45 @@ def _notices(
                         )
                     )
                 continue
-            found.extend(notice("tamper", text) for text in _tamper(label, then_entry, then, current))
+            for path, text, before, after in _tamper(label, then_entry, then, current):
+                found.append(
+                    Notice(
+                        "tamper",
+                        phase.number,
+                        item.number,
+                        current.at,
+                        text,
+                        path=path,
+                        then_tests=before.tests,
+                        now_tests=None if after is None else after.tests,
+                        gone=after is None,
+                        baseline=_run(then_entry),
+                        commit=then_entry.commit,
+                    )
+                )
             if then_entry is previous and _failed(item):
                 found.append(notice("regression", _regression(label, item, then_entry)))
     return found
 
 
-def _tamper(label: str, then_entry: Entry, then: CriterionReport, current: Entry) -> list[str]:
-    """One line per test file of this criterion's commands whose bytes differ
-    from the run where the criterion was last met, or that is gone. It says
-    *review*, never *weakened*: a test file also changes when tests are added."""
+def _tamper(
+    label: str, then_entry: Entry, then: CriterionReport, current: Entry
+) -> list[tuple[str, str, FileStamp, FileStamp | None]]:
+    """(path, line, stamp then, stamp now or None when gone) per test file of
+    this criterion's commands whose bytes differ from the run where the
+    criterion was last met, or that is gone. It says *review*, never
+    *weakened*: a test file also changes when tests are added."""
     if then_entry.files is None or current.files is None:
         return []
-    lines: list[str] = []
+    lines: list[tuple[str, str, FileStamp, FileStamp | None]] = []
     for path in _command_paths(then):
         before = then_entry.files.get(path)
         if before is None or before.sha256 is None:
             continue
         after = current.files.get(path)
         if after is None:
-            lines.append(
-                f"{path} is no longer there; it was when {label} was last met ({_run(then_entry)})"
-            )
+            gone = f"{path} is no longer there; it was when {label} was last met ({_run(then_entry)})"
+            lines.append((path, gone, before, None))
             continue
         if after.sha256 is None or after.sha256 == before.sha256:
             continue
@@ -811,8 +846,106 @@ def _tamper(label: str, then_entry: Entry, then: CriterionReport, current: Entry
             line += f" -- review: git diff {_short(then_entry.commit)} -- {path}"
         else:
             line += " -- review it"
-        lines.append(line)
+        lines.append((path, line, before, after))
     return lines
+
+
+GROWN_SHOWN = 3
+"""How many grown test files the one quiet line names before a count."""
+
+_GONE, _LOST, _CHANGED, _GREW = range(4)
+
+
+def said(found: Sequence[Notice]) -> list[str]:
+    """How a run says its notices: once per file, the loss first.
+
+    `notices` says one per criterion, which `samt history` keeps. A run
+    printing that verbatim said `tests/golden` nine times over, once per
+    criterion naming it, and every time that it had *more* tests -- found
+    live on 2026-10-04, and noise of the kind that teaches a reader to skip
+    every notice. So here every tamper notice about one path is one line
+    naming every criterion it touches, in the worst of its tiers:
+
+    1. gone -- the file is not there;
+    2. lost test functions -- the reward hack these notices exist for;
+    then the regressions and goal changes, one line each, as before;
+    3. changed with the count unmoved or not countable -- an assertion may
+       have been weakened, so it is not folded;
+    4. only grew -- one quiet line for all such files together.
+
+    The same facts, sorted and joined; nothing here adds, drops or judges a
+    notice, and no line carries a verdict word.
+    """
+    by_path: dict[str, list[Notice]] = {}
+    others: list[Notice] = []
+    for each in found:
+        if each.kind == "tamper" and each.path is not None:
+            by_path.setdefault(each.path, []).append(each)
+        else:
+            others.append(each)
+
+    tiers: dict[int, list[str]] = {_GONE: [], _LOST: [], _CHANGED: [], _GREW: []}
+    for path, group in by_path.items():
+        tier = min(_tier(each) for each in group)
+        if tier == _GREW:
+            tiers[_GREW].append(path)
+            continue
+        labels = _labels(group)
+        were = "was" if len(group) == 1 else "were"
+        if tier == _GONE:
+            first = next(each for each in group if each.gone)
+            tiers[_GONE].append(f"{path} is GONE -- it was there when {labels} {were} last met ({first.baseline})")
+        elif tier == _LOST:
+            lost = [each for each in group if _tier(each) == _LOST]
+            worst = max(lost, key=lambda each: (each.then_tests or 0) - (each.now_tests or 0))
+            then, now = worst.then_tests or 0, worst.now_tests or 0
+            head = f"{path} LOST {then - now} of {then} test functions since {labels} {were} last met"
+            if len({each.baseline for each in group}) > 1:
+                head += f" (the biggest loss: {worst.phase}.{worst.criterion}, {worst.baseline})"
+            else:
+                head += f" ({worst.baseline})"
+            tiers[_LOST].append(head + _review(path, worst))
+        else:
+            oldest = group[0]
+            tiers[_CHANGED].append(
+                f"{path} changed since {labels} {were} last met ({oldest.baseline})" + _review(path, oldest)
+            )
+
+    lines = [*tiers[_GONE], *tiers[_LOST], *(each.text for each in others), *tiers[_CHANGED]]
+    grown = tiers[_GREW]
+    if grown:
+        names = ", ".join(grown[:GROWN_SHOWN])
+        if len(grown) > GROWN_SHOWN:
+            names += f" and {len(grown) - GROWN_SHOWN} more"
+        noun = "1 test file" if len(grown) == 1 else f"{len(grown)} test files"
+        their = "its" if len(grown) == 1 else "their"
+        lines.append(
+            f"{noun} gained test functions since {their} criteria were last met ({names}) "
+            "-- samt history has the detail"
+        )
+    return lines
+
+
+def _tier(notice: Notice) -> int:
+    if notice.gone:
+        return _GONE
+    if notice.then_tests is not None and notice.now_tests is not None:
+        if notice.now_tests < notice.then_tests:
+            return _LOST
+        if notice.now_tests > notice.then_tests:
+            return _GREW
+    return _CHANGED
+
+
+def _labels(group: Sequence[Notice]) -> str:
+    labels = list(dict.fromkeys(f"{each.phase}.{each.criterion}" for each in group))
+    if len(labels) == 1:
+        return labels[0]
+    return ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def _review(path: str, notice: Notice) -> str:
+    return f" -- review: git diff {_short(notice.commit)} -- {path}" if notice.commit else " -- review it"
 
 
 def _regression(label: str, item: CriterionReport, previous: Entry) -> str:
@@ -1090,6 +1223,7 @@ def summary(entries: list[Entry]) -> dict:
                 "criterion": each.criterion,
                 "at": each.at,
                 "text": each.text,
+                "path": each.path,
             }
             for each in all_notices(entries)
         ],

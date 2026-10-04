@@ -667,10 +667,18 @@ remembers what things looked like the last time a criterion was met, so after
 a run Samt compares and tells you where to look:
 
 ```
-samt: notice: tests/test_auth.py changed since 3.1 was last met (2026-09-30 14:03Z, a1b2c3d); 12 test functions then, 9 now -- review: git diff a1b2c3d -- tests/test_auth.py
-samt: notice: 2.2's text changed since it was last met (2026-09-29 09:11Z, 9f8e7d6); it read: `pytest tests/` passes
+samt: notice: tests/test_auth.py LOST 3 of 12 test functions since 3.1 and 3.2 were last met (2026-09-30 14:03Z, a1b2c3d) -- review: git diff a1b2c3d -- tests/test_auth.py
 samt: notice: 4.1 was met in the previous run (2026-09-30 14:03Z, a1b2c3d) and is not met in this one; last good commit a1b2c3d
+samt: notice: 2.2's text changed since it was last met (2026-09-29 09:11Z, 9f8e7d6); it read: `pytest tests/` passes
+samt: notice: 2 test files gained test functions since their criteria were last met (tests/golden, tests/test_cli.py) -- samt history has the detail
 ```
+
+A run says each changed test file once, naming every criterion it touches,
+and puts first what these notices are for: a test file that is gone, or that
+lost test functions. One whose count did not move (an assertion may have been
+weakened) gets a line of its own. Files that only gained tests — usually good
+news — share one quiet line. `samt history` keeps the full detail, one line
+per criterion.
 
 - **A test file changed.** A file (or directory) named in a criterion's
   quoted command is different from the run where that criterion was last met.
