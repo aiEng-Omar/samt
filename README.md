@@ -51,15 +51,33 @@ the claim it checks.
 Put a symbol in backticks, written the way it is declared — `` `def login` ``,
 `` `class Store` ``, `` `export function login` ``, `` `func (s *Server) Start` ``
 — because an unquoted symbol is not an anchor, so samt cannot tell a deleted
-one from a guess. A markdown heading (`` `## Usage` ``) counts too.
+one from a guess. In a markdown file, a heading (`` `## Usage` ``) counts too.
 
-Anything else in backticks is just prose, and you can use backticks freely for
-it: a key (`` `r` ``), a flag (`` `--run` ``), a command (`` `samt watch` ``), a
-tag (`` `[unexamined]` ``), a bare name (`` `login` ``). Samt checks none of
-those. Two limits: a JavaScript or TypeScript method is declared with no
-keyword, so quoting `` `login` `` does not anchor it (samt can still find it
-from the file's outline); and a symbol is tied to the nearest *file* on its
-line — a token with an extension, not a directory or a version number.
+Samt checks a quoted declaration itself, straight from your line: it looks for
+`def login` in `src/auth.py` whether or not the model thought to. If it is
+there the line can be met; if it is gone the line fails, and a Done line that
+claims the file is `CONTRADICTED`.
+
+The declaration has to be one in *that file's* language: `def` and `class` in
+a `.py`, `func` and `type` in a `.go`, `function`, `class`, `interface` and
+`type` in a `.ts`, `fn`, `struct`, `enum` and `trait` in a `.rs`. Anything
+else in backticks is just prose, and you can use backticks freely for it: a
+key (`` `r` ``), a flag (`` `--run` ``), a command (`` `samt watch` ``), a tag
+(`` `[unexamined]` ``), a bare name (`` `login` ``), a phrase like
+`` `type checker` `` beside a Python file. Samt checks none of those.
+
+Three limits:
+
+- A JavaScript or TypeScript method is declared with no keyword, so quoting
+  `` `login` `` does not anchor it (samt can still find it from the file's
+  outline).
+- A symbol is tied to the nearest *file* on its line — a token with an
+  extension, not a directory or a version number. Write the path in full: a
+  bare `models.py` that matches two files is checked on neither, and a
+  warning says so.
+- A phrase that happens to start with a keyword of the file's own language —
+  `` `class action` `` beside a `.py` — still reads as a declaration, and
+  since it is not in the file, the check fails. Take the backticks off.
 
 **`PROJECT_STATE.md`** — the claimed state, in five sections: `Current phase`,
 `Done`, `Structure notes`, `Next step`, `Protected rules`.
@@ -124,7 +142,7 @@ when it has none, from *why* it has none:
 | `[met]` | at least one claim, every claim `VERIFIED` (and, for a command criterion, the command ran) |
 | `[NOT met]` | checked, and at least one claim failed |
 | `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it |
-| `[symbol not claimed]` | every claim passed, but the criterion quotes a declaration in backticks (`def login`) and no claim checked it on that file |
+| `[symbol not claimed]` | every claim passed, but samt could not tell which file a quoted declaration (`def login`) belongs to — the path matches several files — so nobody checked it; a warning names them |
 | `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
 | `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |
 | `[placeholder]` | a `TODO` line from `samt init`; nothing is asked about it |

@@ -6,7 +6,7 @@
     1
   ],
   "state_says_current_phase": "Phase 2",
-  "verified": 3,
+  "verified": 4,
   "unverified": 0,
   "contradicted": 1,
   "contradictions": [
@@ -154,7 +154,7 @@
     {
       "number": 2,
       "title": "Phase 2 -- Docs and logout",
-      "complete": false,
+      "complete": true,
       "criteria": [
         {
           "number": 1,
@@ -196,7 +196,7 @@
         {
           "number": 2,
           "text": "`auth/logout.py` defines `def logout`: a session is closed",
-          "met": false,
+          "met": true,
           "verifiable": true,
           "proposed": 1,
           "results": [
@@ -221,6 +221,34 @@
                   },
                   "ok": true,
                   "detail": "auth/logout.py exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "auth/logout.py contains def logout",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "auth/logout.py",
+                    "text": "def logout"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/logout.py",
+                    "text": "def logout"
+                  },
+                  "ok": true,
+                  "detail": "auth/logout.py contains 'def logout'",
                   "inconclusive": false
                 }
               ],

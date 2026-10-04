@@ -144,7 +144,20 @@ from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
-from samt.models import Claim, Inputs, Probed, Report, SealedTestEvidence, placeholder
+from pydantic import ValidationError
+
+from samt.models import (
+    Claim,
+    ContainsEvidence,
+    Inputs,
+    Probed,
+    Report,
+    SealedTestEvidence,
+    anchors_of,
+    placeholder,
+    same_tail,
+    symbol_anchors,
+)
 from samt.proposer import (
     KEY_ENV,
     RUN_OFF,
@@ -154,6 +167,7 @@ from samt.proposer import (
     nothing_to_check,
     propose,
     resolve_model,
+    statement_of,
 )
 from samt.report import build, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
@@ -330,6 +344,11 @@ class Run:
     """The sealed tests this pass actually ran, for the ledger. Empty when
     the last results were carried: nothing ran."""
 
+    anchored: tuple[Claim, ...] = ()
+    """The claims code built from the goal's own quoted heads (`_anchoring`),
+    kept so a re-check hands the verifier the same ones, as it does the
+    model's: the goal cannot have changed, and the disk is read afresh."""
+
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
@@ -466,7 +485,19 @@ def full_run(
     sealing = _sealing(root, inputs, run_tests=run_tests)
     for line in sealing.notes:
         note(line)
-    claims = [*proposed.claims, *sealing.claims]
+    # A definition head the goal quotes for a file is checked whether or not
+    # the model remembered to claim it: code knows the pair from the line
+    # itself (CLAUDE.md, "Grounding").
+    anchoring = _anchoring(
+        root,
+        inputs,
+        proposed.claims,
+        listed=[entry.path for entry in snapshot.files],
+        truncated=snapshot.truncated,
+    )
+    for line in anchoring.notes:
+        note(line)
+    claims = [*proposed.claims, *anchoring.claims, *sealing.claims]
     runner = CommandRunner(root, timeout) if run_tests else None
     sealed_runner = (
         vault.Runner(
@@ -529,6 +560,7 @@ def full_run(
         probe_runs=probing.runs,
         sealed_runs=sealed_ran,
         sealed_ran=sealed_ran,
+        anchored=anchoring.claims,
     )
 
 
@@ -568,7 +600,7 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     # since the proposal is the user's act, not the model's. They run again
     # where commands do, and are answered from the last look where not.
     sealing = _sealing(root, inputs, run_tests=run_tests)
-    claims = [*run.proposed.claims, *sealing.claims]
+    claims = [*run.proposed.claims, *run.anchored, *sealing.claims]
     sealed_runner: vault.Runner | vault.Replay | None = None
     if sealing.claims:
         sealed_runner = (
@@ -617,10 +649,116 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         # still has an answer.
         sealed_runs=sealed_ran if (rerun_commands or not sealing.claims) else run.sealed_runs,
         sealed_ran=sealed_ran,
+        anchored=run.anchored,
     )
 
 
-SEALED_STATEMENT = "the sealed test for {phase}.{criterion} passes on a copy of the project"
+@dataclass(frozen=True)
+class Anchoring:
+    """The checks code builds from the goal's own quoted heads."""
+
+    claims: tuple[Claim, ...] = ()
+    """At most one per criterion: a `contains` for every quoted head no
+    admitted claim of the model's already carries for that file."""
+
+    notes: tuple[str, ...] = ()
+    """One line per head whose check could not be built, saying why: the
+    only reason a line is left `[symbol not claimed]`."""
+
+
+ANCHORS_SHOWN = 3
+"""How many candidate files an ambiguous path's note names before a count."""
+
+
+def _anchoring(
+    root: Path,
+    inputs: Inputs,
+    proposed: Sequence[Claim],
+    *,
+    listed: Sequence[str],
+    truncated: bool = False,
+) -> Anchoring:
+    """Build a `contains` check for every definition head the goal quotes,
+    on the file the line binds it to. Never raises.
+
+    The pair is the goal's, read by code (`models.symbol_anchors`), so
+    whether it is checked must not depend on the model remembering to claim
+    it -- the coverage problem, solved the same way: by construction. No
+    model has a hand in these claims and the gate has nothing to ground:
+    the string is the criterion's own. The verifier judges them like any
+    claim, so a head that is gone fails, and a Done line naming its file is
+    contradicted, whatever the model said.
+
+    Merged, never duplicated: a head an admitted claim of the model's already
+    carries for that file (`models.anchors_of`, the gate's and the report's
+    own question) gets no second check. A head the criterion does not quote
+    is still the model's to propose, through the guess gate as always.
+
+    The file is the path as written when it is there; else the one listed
+    file it is a trailing slice of (`models.py` for `src/samt/models.py`, the
+    join's rule); else, when nothing matches, the path as written -- the
+    check then fails on a file that does not exist, the plain failure it
+    always was. Two cases build nothing and say so: a path that matches
+    several files, and a path not found by a walk that was cut short. `listed`
+    is the snapshot's files; `truncated` says the walk did not see them all.
+    """
+    claims: list[Claim] = []
+    notes: list[str] = []
+    for p, phase in enumerate(inputs.phases, start=1):
+        for c, text in enumerate(phase.criteria, start=1):
+            if placeholder(text):
+                continue
+            anchors = symbol_anchors(text)
+            if not anchors:
+                continue
+            covered = {
+                anchor
+                for claim in proposed
+                if (claim.phase, claim.criterion) == (p, c)
+                for evidence in claim.evidence
+                if isinstance(evidence, ContainsEvidence)
+                for anchor in anchors_of(text, evidence)
+            }
+            evidence: list[ContainsEvidence] = []
+            for anchor in dict.fromkeys(anchors):
+                if anchor in covered:
+                    continue
+                path, symbol = anchor
+                bound, why = _bind(root, path, listed, truncated)
+                if bound is None:
+                    notes.append(f"{p}.{c}: `{symbol}` in {path} not checked: {why}")
+                    continue
+                try:
+                    evidence.append(ContainsEvidence(type="contains", path=bound, text=symbol))
+                except ValidationError:
+                    notes.append(f"{p}.{c}: `{symbol}` in {path} not checked: it is not evidence samt can build")
+            if evidence:
+                claims.append(Claim(statement=statement_of(evidence), evidence=evidence, phase=p, criterion=c))
+    return Anchoring(claims=tuple(claims), notes=tuple(notes))
+
+
+def _bind(root: Path, path: Path, listed: Sequence[str], truncated: bool) -> tuple[str | None, str]:
+    """The file a quoted head is checked on, or None and why not."""
+    written = path.as_posix()
+    try:
+        if (root / written).is_file():
+            return written, ""
+    except OSError:
+        pass
+    matches = [name for name in listed if same_tail(type(path)(name.replace("\\", "/")), path)]
+    if len(matches) == 1:
+        return matches[0].replace("\\", "/"), ""
+    if len(matches) > 1:
+        shown = ", ".join(matches[:ANCHORS_SHOWN])
+        if len(matches) > ANCHORS_SHOWN:
+            shown += f" and {len(matches) - ANCHORS_SHOWN} more"
+        return None, f"{written} is {len(matches)} files ({shown}); write the path in full"
+    if truncated:
+        return None, f"{written} was not found, and the walk of the project was cut short; write the path in full"
+    return written, ""
+
+
+SEALED_STATEMENT ="the sealed test for {phase}.{criterion} passes on a copy of the project"
 
 
 @dataclass(frozen=True)

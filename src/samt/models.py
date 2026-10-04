@@ -391,61 +391,74 @@ def anchored(criterion: str) -> bool:
 # filled the probe cap ahead of the one real pair. So an anchor has to *look*
 # like what it claims to be: a head, as the outline writes one.
 
-HEAD_KEYWORDS = frozenset(
-    {
-        "def",
-        "class",
-        "function",
-        "function*",
-        "func",
-        "fn",
-        "struct",
-        "enum",
-        "trait",
-        "impl",
-        "interface",
-        "type",
-        "namespace",
-        "module",
-        "mod",
-        "const",
-        "let",
-        "var",
-        "macro_rules!",
-    }
-)
-"""The words that declare a name in the languages Samt outlines
-(`languages.py`). A closed table, like `RUNNERS`: a keyword enters when a
-language does, never by pattern. A test pins it against the outline's own
-heads for every language."""
+_PYTHON = frozenset({"def", "class"})
+_JAVASCRIPT = frozenset({"function", "function*", "class", "const", "let", "var"})
+_TYPESCRIPT = _JAVASCRIPT | {"interface", "type", "enum", "namespace", "module"}
+_GO = frozenset({"func", "type"})
+_RUST = frozenset({"fn", "struct", "enum", "trait", "impl", "mod", "type", "macro_rules!"})
+
+HEAD_KEYWORDS: dict[str, frozenset[str]] = {
+    ".py": _PYTHON,
+    ".js": _JAVASCRIPT,
+    ".mjs": _JAVASCRIPT,
+    ".cjs": _JAVASCRIPT,
+    ".jsx": _JAVASCRIPT,
+    ".ts": _TYPESCRIPT,
+    ".mts": _TYPESCRIPT,
+    ".cts": _TYPESCRIPT,
+    ".tsx": _TYPESCRIPT,
+    ".go": _GO,
+    ".rs": _RUST,
+}
+"""By file extension: the words that declare a name in that file's language,
+for every language Samt outlines (`languages.py`). A closed table, like
+`RUNNERS`: an extension and a keyword enter when a language does, never by
+pattern. A test pins it against the outline's own heads and extensions."""
+
+HEADING_EXTENSIONS = frozenset({".md", ".markdown"})
+"""The files whose declaration is a heading: no outline covers them, so a
+quoted heading is the only way to anchor a section."""
 
 _HEAD_NAME = re.compile(r"[A-Za-z_$]")
 _HEADING = re.compile(r"#{1,6} \S")
 
 
-def definition_head(text: str) -> bool:
-    """True when `text` has the shape of a definition head: a declaration
-    keyword and, as its last word, a name -- `def login`, `async def login`,
-    `class Store`, `export function login`, `func (s *Server) Start`,
-    `pub fn new`, `impl Display for Point` -- or a markdown heading
-    (`## Usage`), the declaration of a file no outline covers.
+def definition_head(text: str, path: PurePosixPath) -> bool:
+    """True when `text` has the shape of a definition head *in the language
+    of `path`*: a keyword that declares something there and, as its last
+    word, a name -- `def login` or `class Store` in a `.py`, `export function
+    login` in a `.ts`, `func (s *Server) Start` in a `.go`, `pub fn new` in a
+    `.rs` -- or a heading (`## Usage`) in a markdown file.
 
     The shapes `languages.py` produces, asked of a string: it reads no file
     and proves nothing is declared anywhere. It is what separates a symbol a
     criterion quotes from everything else people put in backticks.
 
+    Scoped by the file because a head becomes a check code builds (see
+    `symbol_anchors`'s readers), and a check that fails can accuse. A phrase
+    that merely starts with some language's keyword -- `type checker`, `class
+    action`, `let me` -- beside a `.py` is not a Python declaration, so it is
+    prose there: nothing is built and nothing is accused. A file in a language
+    Samt does not outline has no keyword at all, and every span beside it is
+    prose.
+
     Two limits, both on the side of saying less. A JavaScript or TypeScript
     method has no keyword (`login`, `constructor(`, `static async load`), so
     it cannot be anchored by quoting; a claim can still ground on it from the
-    outline. And a backticked phrase that starts with a keyword and ends in a
-    word (`type checker`) reads as a head.
+    outline. And a phrase that starts with a keyword of the file's *own*
+    language and ends in a word (`class action` beside a `.py`) still reads
+    as a head.
     """
-    if _HEADING.match(text):
-        return True
+    suffix = path.suffix.lower()
+    if suffix in HEADING_EXTENSIONS:
+        return _HEADING.match(text) is not None
+    keywords = HEAD_KEYWORDS.get(suffix)
+    if keywords is None:
+        return False
     words = text.split()
     return (
         len(words) >= 2
-        and any(word in HEAD_KEYWORDS for word in words[:-1])
+        and any(word in keywords for word in words[:-1])
         and _HEAD_NAME.match(words[-1]) is not None
     )
 
@@ -475,12 +488,13 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
     Walks the line once, in order, over its backticked spans and its bare
     path tokens. A file-shaped path (`file_shaped`) — backticked or not,
     since `path_tokens` reads both — is the file every symbol after it
-    belongs to; a backticked span that is a definition head
-    (`definition_head`) is a symbol, bound to the nearest such path before
-    it, or to the first one after it when none came before ("`def login` in
-    `src/auth.py`"). Every other span is prose and is skipped: the
-    criterion's own command (`pytest tests/`), a key, a flag, a tag, a bare
-    word, a directory. So "`a.py` contains `class A`, and `b.py` contains
+    belongs to; a backticked span binds to the nearest such path before it, or
+    to the first one after it when none came before ("`def login` in
+    `src/auth.py`"), and is a symbol when it is a definition head in that
+    file's language (`definition_head`). Every other span is prose and is
+    skipped: the criterion's own command (`pytest tests/`), a key, a flag, a
+    tag, a bare word, a directory, a phrase that starts with another
+    language's keyword. So "`a.py` contains `class A`, and `b.py` contains
     `def b`" is [(a.py, class A), (b.py, def b)] and never the cross pair:
     the proposer prunes a symbol claimed on the wrong file, and the report
     waits for the right one. A symbol with no file anywhere on its line is no
@@ -491,7 +505,7 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
     Known limit: a dotted name (`Note.save`) is path-shaped and so reads as a
     file, never as a symbol.
     """
-    items: list[tuple[str, str]] = []  # ("path", path) or ("symbol", text)
+    items: list[tuple[str, str]] = []  # ("path", path) or ("span", text)
     for match in _SPAN_OR_PATH.finditer(criterion):
         span = match.group(1)
         if span is None:
@@ -506,16 +520,18 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
         if len(paths) == 1 and str(paths[0]) == text.replace("\\", "/").rstrip("/."):
             if file_shaped(paths[0]):
                 items.append(("path", str(paths[0])))
-        elif runner_of(tuple(text.split())) is None and definition_head(text):
-            items.append(("symbol", text))
+        elif runner_of(tuple(text.split())) is None:
+            items.append(("span", text))
     anchors: list[Anchor] = []
     for position, (kind, text) in enumerate(items):
-        if kind != "symbol":
+        if kind != "span":
             continue
         before = [t for k, t in items[:position] if k == "path"]
         after = [t for k, t in items[position + 1 :] if k == "path"]
         path = before[-1] if before else after[0] if after else None
-        if path is not None:
+        # The file decides what a declaration looks like: a span that is not
+        # one in that file's language is prose, and binds nowhere else.
+        if path is not None and definition_head(text, PurePosixPath(path)):
             anchors.append((PurePosixPath(path), text))
     return anchors
 

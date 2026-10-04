@@ -3,7 +3,7 @@
   "current_phase": null,
   "next_criterion": null,
   "state_says_current_phase": "Phase 1 -- done",
-  "verified": 3,
+  "verified": 4,
   "unverified": 0,
   "contradicted": 0,
   "contradictions": [],
@@ -168,6 +168,41 @@
                   },
                   "ok": true,
                   "detail": "app/keys.py contains 'def bind'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "text": "`app/keys.py` exists: it is clean under the `type checker`, with no `function calling` tricks and no `struct layout` to keep",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/keys.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "app/keys.py"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 4
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "app/keys.py"
+                  },
+                  "ok": true,
+                  "detail": "app/keys.py exists",
                   "inconclusive": false
                 }
               ],

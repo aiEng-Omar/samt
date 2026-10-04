@@ -91,7 +91,12 @@ checked on the nearest such token, so a command line could never be met and
 its "symbols" filled the probe cap (found live on this repo's own 8.1 and
 10.1). Now only a definition head is an anchor: the command line is met by its
 command, the file line by its one real head, and the paired line queues
-exactly one probe. Its proposal is hand-built (`PAYLOAD`).
+exactly one probe. Its last line is the misread that would have become an
+accusation once code built the checks: `type checker`, `function calling` and
+`struct layout` in backticks beside a `.py` file a Done line names. Each
+starts with a keyword of some other language, none declares anything in
+Python, so nothing is built and nothing is accused. Its proposal is hand-built
+(`PAYLOAD`).
 
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
@@ -193,6 +198,7 @@ PAYLOAD = {
             }
         ],
         "1.3": paired("test_bind", "app/keys.py", "def bind"),
+        "1.4": [{"statement": "app/keys.py exists", "evidence": [exists("app/keys.py")]}],
     },
     "sealed": {
         "1.1": [
@@ -653,8 +659,12 @@ def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
     assert "1.1 [NOT met]" in result.stdout
     assert "1.2 [met]" in result.stdout
     assert "2.1 [met]" in result.stdout  # `## Usage`, quoted from the criterion, no outline
-    assert f"2.2 {SYMBOL_NOT_CLAIMED}" in result.stdout
-    assert "Verified 3   Unverified 0   CONTRADICTED 1" in result.stdout
+    # The model's claim for 2.2 carried an invented `def signout`, pruned as a
+    # guess, and nothing about `def logout`. Until 2026-10-04 the line waited
+    # there as [symbol not claimed]; code checks the quoted head itself now.
+    assert "2.2 [met]" in result.stdout and SYMBOL_NOT_CLAIMED not in result.stdout
+    assert "VERIFIED      auth/logout.py contains def logout" in result.stdout
+    assert "Verified 4   Unverified 0   CONTRADICTED 1" in result.stdout
 
 
 def test_a_symbol_the_criterion_quotes_is_checked_on_the_file_the_criterion_names(monkeypatch):
@@ -689,15 +699,22 @@ def test_a_quoted_symbol_on_the_wrong_file_is_still_a_guess(monkeypatch):
         "phase": 1,
         "criterion": 1,
     }
-    result = replay(monkeypatch, "lost", proposal(claim))
+    result = replay(monkeypatch, "lost", proposal(claim), "--json")
     assert f"dropped contains evidence 'def login' in auth/session.py -- {GUESSED}" in result.stderr
-    assert "CONTRADICTED" not in result.stdout
+    report = Report.model_validate_json(result.stdout)
+    # The lie is still caught -- by the check code builds on the file the
+    # criterion does pair `def login` with -- and auth/session.py is accused
+    # of nothing.
+    [accused] = report.contradictions
+    assert accused.contradicted_item == "auth/login.py -- login() checks the password"
+    assert [check.detail for check in accused.checks] == ["auth/login.py does not contain 'def login'"]
+    assert "auth/session.py does not contain" not in result.stdout
 
 
-def test_a_claim_on_the_file_alone_never_meets_a_symbol_criterion(monkeypatch):
-    # An invented symbol is pruned as it always was; what changes is that the
-    # survivor -- the file alone -- no longer makes the line read met. Not a
-    # failure either: nothing failed, nobody looked at `def logout`.
+def test_an_invented_symbol_is_pruned_and_the_quoted_one_is_checked_by_code(monkeypatch):
+    # An invented symbol is pruned as it always was, and the model's claim
+    # survives on the file alone. That used to leave the line at [symbol not
+    # claimed]: nobody had looked at `def logout`. Code looks now.
     claim = {
         "statement": "auth/logout.py defines def logout and def signout",
         "evidence": [exists("auth/logout.py"), contains("auth/logout.py", "def signout")],
@@ -705,14 +722,14 @@ def test_a_claim_on_the_file_alone_never_meets_a_symbol_criterion(monkeypatch):
         "criterion": 2,
     }
     result = replay(monkeypatch, "lost", proposal(claim))
-    assert result.exit_code == 0, result.stderr
-    assert f"2.2 {SYMBOL_NOT_CLAIMED}" in result.stdout
-    assert "2.2 [met]" not in result.stdout
-    assert "CONTRADICTED" not in result.stdout  # a Done line names auth/logout.py, and nothing failed
+    assert "2.2 [met]" in result.stdout and SYMBOL_NOT_CLAIMED not in result.stdout
     # The line beside the verdict is honest: the pruned `def signout` is gone
     # from it, and so is the model's sentence that described it.
     assert "VERIFIED      auth/logout.py exists" in result.stdout
+    assert "VERIFIED      auth/logout.py contains def logout" in result.stdout
     assert "def signout" not in result.stdout
+    # And 1.1, which this proposal never mentioned, is caught all the same.
+    assert result.exit_code == 1 and "auth/login.py does not contain 'def login'" in result.stdout
 
 
 def test_a_grounded_claim_with_a_verdict_word_is_kept(monkeypatch):
@@ -723,7 +740,9 @@ def test_a_grounded_claim_with_a_verdict_word_is_kept(monkeypatch):
         "criterion": 2,
     }
     result = replay(monkeypatch, "lost", proposal(claim))
-    assert result.exit_code == 0, result.stderr
+    # Exit 1 is 1.1's: the proposal says nothing of it, and code checks its
+    # quoted head against the Done line anyway.
+    assert result.exit_code == 1, result.stderr
     assert "1.2 [met]" in result.stdout
     assert "VERIFIED      auth/session.py contains class Session" in result.stdout
     assert "is verified" not in result.stdout
@@ -976,7 +995,7 @@ def test_backticked_keys_commands_flags_and_tags_are_prose_and_the_goal_is_reach
     result = run(monkeypatch, "prose", "--json")
     assert result.exit_code == 0, result.stderr
     report = Report.model_validate_json(result.stdout)
-    assert report.current_phase is None and (report.verified, report.unverified, report.contradicted) == (3, 0, 0)
+    assert report.current_phase is None and (report.verified, report.unverified, report.contradicted) == (4, 0, 0)
     assert all(line.met for line in report.phases[0].criteria)
     # One pair in the whole goal, and it is the real one: nothing was queued
     # for `r`, `!`, `app .`, `--run`, `[unexamined]`, `b` or `app watch`.
@@ -1018,18 +1037,54 @@ def test_a_key_claimed_as_a_symbol_is_pruned_as_a_guess_and_the_line_is_still_me
     assert "1.1 [met]" in result.stdout and "Goal reached" in result.stdout
 
 
-def test_the_one_real_head_on_a_prose_line_still_has_to_be_checked(monkeypatch):
-    # Prose around a head does not loosen the head: on the file alone the line
-    # is not met, and it says which rule held it back.
+def test_a_head_the_model_never_claimed_is_checked_by_code_and_the_line_is_met(monkeypatch):
+    # Found live on this repo's 18.1: the model claimed the command and forgot
+    # the head, and the line could not be met. The pair is the goal's, so code
+    # builds the check from the line itself.
     payload = {
         **PAYLOAD["prose"],
         "1.2": [{"statement": "app/keys.py exists", "evidence": [exists("app/keys.py")]}],
+        "1.3": [
+            {
+                "statement": "tests/test_bind.py passes",
+                "evidence": [{"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_bind.py"]}],
+            }
+        ],
     }
     result = replay(monkeypatch, "prose", payload, "--run-tests")
     assert result.exit_code == 0, result.stderr
-    assert f"1.2 {SYMBOL_NOT_CLAIMED}" in result.stdout and "1.2 [met]" not in result.stdout
-    # The paired line whose command ran and whose symbol nobody claimed says
-    # the symbol, never the command.
+    assert "Goal reached" in result.stdout
+    for line in ("1.2 [met]", "1.3 [met]"):
+        assert line in result.stdout
+    assert "VERIFIED      app/keys.py contains class Keymap" in result.stdout
+    assert "VERIFIED      app/keys.py contains def bind" in result.stdout
+    assert SYMBOL_NOT_CLAIMED not in result.stdout and COMMAND_NOT_CLAIMED not in result.stdout
+    # Two more claims than the model sent, both code's; and the probe ran.
+    assert "Verified 6   Unverified 0" in result.stdout
+    assert "Probed: 1 load-bearing" in result.stdout
+
+
+def test_a_head_the_model_did_claim_is_not_checked_twice(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("prose")))
+    root = copy("prose")
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    assert first.anchored == () and first.report.verified == 4
+    # Nor is anything built for a key, a command, a flag or a tag -- and not
+    # for `type checker`, `function calling` or `struct layout` beside a .py.
+    built = samt.cli._anchoring(root, first.inputs, [], listed=["app/keys.py"])
+    assert [(claim.phase, claim.criterion, claim.statement) for claim in built.claims] == [
+        (1, 2, "app/keys.py contains class Keymap"),
+        (1, 3, "app/keys.py contains def bind"),
+    ]
+    assert built.notes == ()
+
+
+def test_a_recheck_looks_again_at_the_heads_code_checks(monkeypatch):
+    # The same claims, the disk as it is now -- code's claims as much as the
+    # model's. `def bind` is deleted after the run; no model is asked, and
+    # the Done line naming app/keys.py is caught.
+    monkeypatch.delenv(KEY_ENV, raising=False)
     payload = {
         **PAYLOAD["prose"],
         "1.3": [
@@ -1039,10 +1094,43 @@ def test_the_one_real_head_on_a_prose_line_still_has_to_be_checked(monkeypatch):
             }
         ],
     }
-    result = replay(monkeypatch, "prose", payload, "--run-tests")
-    assert f"1.3 {SYMBOL_NOT_CLAIMED}" in result.stdout and COMMAND_NOT_CLAIMED not in result.stdout
-    # Its probe still ran: the pair is the line's, whatever the model claimed.
-    assert "Probed: 1 load-bearing" in result.stdout
+    use_client(monkeypatch, FakeClient(tool_call(payload)))
+    root = copy("prose")
+    first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None)
+    assert [claim.statement for claim in first.anchored] == ["app/keys.py contains def bind"]
+    assert first.report.current_phase is None
+
+    keys = root / "app" / "keys.py"
+    keys.write_text(keys.read_text(encoding="utf-8").replace("def bind", "def attach"), encoding="utf-8")
+    again = samt.cli.recheck(first, root, run_tests=True, timeout=120, rerun_commands=False)
+    assert again.anchored == first.anchored
+    line = again.report.phases[0].criteria[2]
+    assert not line.met
+    [accused] = again.report.contradictions
+    assert accused.claim.statement == "app/keys.py contains def bind"
+    assert accused.checks[0].detail == "app/keys.py does not contain 'def bind'"
+
+
+def test_a_phrase_that_starts_with_another_languages_keyword_accuses_nothing(monkeypatch):
+    # 1.4 backticks `type checker` beside app/keys.py, and a Done line names
+    # that file. Were it a symbol, code would build a `contains` for it, the
+    # check would fail, and the Done line would be contradicted.
+    result = run(monkeypatch, "prose", "--json")
+    assert result.exit_code == 0, result.stderr
+    report = Report.model_validate_json(result.stdout)
+    assert report.contradicted == 0 and report.unverified == 0
+    line = report.phases[0].criteria[3]
+    assert "`type checker`" in line.text and line.met
+    [only] = line.results
+    assert [evidence.type for evidence in only.claim.evidence] == ["file_exists"]
+    assert "type checker" not in result.stdout.split('"phases"')[0]  # in no banner, no contradiction
+    assert not any(
+        getattr(evidence, "text", None) in ("type checker", "function calling", "struct layout")
+        for phase in report.phases
+        for criterion in phase.criteria
+        for claimed in criterion.results
+        for evidence in claimed.claim.evidence
+    )
 
 
 def test_a_sealed_failure_contradicts_the_line_about_its_subject_and_no_other(monkeypatch):

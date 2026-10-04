@@ -73,10 +73,11 @@ def test_the_two_prose_lines_read_met_on_their_verified_command(recorded):
     assert report.phases[7].complete and report.phases[9].complete
 
 
-def test_the_one_line_still_open_is_the_one_whose_symbol_nobody_claimed(recorded):
+def test_on_the_models_claims_alone_one_line_is_open_and_its_tag_names_the_symbol(recorded):
     # 18.1 pairs a command with `def neutralize`, and the model's claim carried
-    # the command alone. That is the symbol rule doing its job -- and the tag
-    # has to say so: a claim ran the command, so "command not claimed" was false.
+    # the command alone. On those claims alone the line is open -- and the tag
+    # has to say why: a claim ran the command, so "command not claimed" was
+    # false. (The next test is what a run does about it.)
     inputs, results = recorded
     report = build(results, inputs, run_enabled=True, proposed=[(r.claim.phase, r.claim.criterion) for r in results])
     assert report.current_phase == 18 and report.next_criterion == (18, 1)
@@ -86,6 +87,36 @@ def test_the_one_line_still_open_is_the_one_whose_symbol_nobody_claimed(recorded
         (phase.number, line.number) for phase in report.phases for line in phase.criteria if not line.met
     ]
     assert open_lines == [(18, 1)]
+
+
+def test_code_checks_the_head_the_model_forgot_and_the_goal_is_reached(recorded, tmp_path: Path):
+    # Whether a quoted head is checked must not depend on the model: the pair
+    # is the goal's, so code builds the check. Every other head the goal
+    # quotes the model did claim, and those are not checked twice.
+    from samt.cli import _anchoring
+    from samt.verifier import verify
+
+    inputs, results = recorded
+    (tmp_path / "src" / "samt").mkdir(parents=True)
+    (tmp_path / "src" / "samt" / "bearing.py").write_text("def neutralize(source, path, symbol):\n    ...\n", encoding="utf-8")
+    anchoring = _anchoring(tmp_path, inputs, [result.claim for result in results], listed=["src/samt/bearing.py"])
+    [built] = anchoring.claims
+    assert (built.phase, built.criterion) == (18, 1)
+    assert built.statement == "src/samt/bearing.py contains def neutralize"
+    assert anchoring.notes == ()
+
+    [checked] = verify([built], inputs.state, tmp_path, None)
+    assert checked.verdict.value == "VERIFIED"
+    everything = [*results, checked]
+    report = build(
+        everything, inputs, run_enabled=True, proposed=[(r.claim.phase, r.claim.criterion) for r in results]
+    )
+    paired = report.phases[17].criteria[0]
+    assert paired.met and tag(paired) == MET
+    # Met on its command and its head: one claim each.
+    assert [[evidence.type for evidence in r.claim.evidence] for r in paired.results] == [["test_passes"], ["contains"]]
+    assert report.current_phase is None and report.verified == 57
+    assert len(bearing.pairs(everything, inputs)) == 1
 
 
 def test_the_only_probe_queued_is_the_real_pair(recorded):

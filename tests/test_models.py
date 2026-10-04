@@ -462,38 +462,76 @@ def test_a_dotted_name_reads_as_a_file_the_documented_limit():
 
 
 @pytest.mark.parametrize(
-    "head",
+    ("path", "head"),
     [
-        "def login",
-        "async def login",
-        "class Store",
-        "function helper",
-        "export function login",
-        "export default async function* gen",
-        "export const handler",
-        "export abstract class Base",
-        "export interface Props",
-        "export type Id",
-        "namespace Util",
-        "func New",
-        "func (s *Server) Start",
-        "func (b *Box[T]) Get",
-        "type Server",
-        "fn area",
-        "pub fn new",
-        "pub(crate) async fn run",
-        "pub struct Point",
-        "pub trait Area",
-        "impl fmt::Display for Point",
-        "mod tests",
-        "macro_rules! vec2",
-        "## Usage",
-        "# Getting started",
+        ("src/a.py", "def login"),
+        ("src/a.py", "async def login"),
+        ("src/a.py", "class Store"),
+        ("src/a.js", "function helper"),
+        ("src/a.js", "export function login"),
+        ("src/a.mjs", "export default async function* gen"),
+        ("src/a.jsx", "export const handler"),
+        ("src/a.ts", "export abstract class Base"),
+        ("src/a.ts", "export interface Props"),
+        ("src/a.tsx", "export type Id"),
+        ("src/a.ts", "namespace Util"),
+        ("src/a.go", "func New"),
+        ("src/a.go", "func (s *Server) Start"),
+        ("src/a.go", "func (b *Box[T]) Get"),
+        ("src/a.go", "type Server"),
+        ("src/a.rs", "fn area"),
+        ("src/a.rs", "pub fn new"),
+        ("src/a.rs", "pub(crate) async fn run"),
+        ("src/a.rs", "pub struct Point"),
+        ("src/a.rs", "pub trait Area"),
+        ("src/a.rs", "impl fmt::Display for Point"),
+        ("src/a.rs", "mod tests"),
+        ("src/a.rs", "macro_rules! vec2"),
+        ("docs/a.md", "## Usage"),
+        ("docs/a.md", "# Getting started"),
     ],
 )
-def test_a_declaration_keyword_and_a_name_is_a_definition_head(head: str):
-    assert definition_head(head)
-    assert anchors(f"`src/a.md` has `{head}`") == [("src/a.md", head)]
+def test_a_keyword_of_the_files_language_and_a_name_is_a_definition_head(path: str, head: str):
+    assert definition_head(head, PurePosixPath(path))
+    assert anchors(f"`{path}` has `{head}`") == [(path, head)]
+
+
+@pytest.mark.parametrize(
+    ("path", "span"),
+    [
+        # English that starts with another language's keyword: the misread
+        # that would become an accusation once code builds the check.
+        ("src/a.py", "type checker"),
+        ("src/a.py", "let me"),
+        ("src/a.py", "function calling"),
+        ("src/a.py", "struct layout"),
+        ("src/a.go", "class action"),
+        ("src/a.go", "def login"),
+        ("src/a.rs", "class Store"),
+        ("src/a.js", "interface Props"),  # TypeScript's, not JavaScript's
+        ("src/a.ts", "def login"),
+        # A heading is a markdown file's declaration and nobody else's.
+        ("src/a.py", "## Usage"),
+        ("docs/a.md", "def login"),
+        ("docs/a.md", "class Store"),
+        # A file in a language samt does not outline declares nothing it can read.
+        ("src/a.rb", "def login"),
+        ("src/a.java", "class Store"),
+        ("config/app.yml", "type checker"),
+        ("notes.txt", "## Usage"),
+    ],
+)
+def test_a_keyword_from_another_language_is_prose_beside_this_file(path: str, span: str):
+    assert not definition_head(span, PurePosixPath(path))
+    assert anchors(f"`{path}` has `{span}`") == []
+    assert anchors(f"`{span}` in `{path}`") == []
+
+
+def test_a_span_binds_to_its_nearest_file_and_is_judged_by_that_file_alone():
+    # `func New` belongs to the .go file before it; the .py file further back
+    # does not adopt it, and `def run` is not Go.
+    line = "`a.py` defines `def run`, and `b.go` defines `func New` and `def run`"
+    assert anchors(line) == [("a.py", "def run"), ("b.go", "func New")]
 
 
 @pytest.mark.parametrize(
@@ -509,7 +547,7 @@ def test_a_declaration_keyword_and_a_name_is_a_definition_head(head: str):
     ],
 )
 def test_a_key_a_flag_a_command_a_tag_and_a_bare_word_are_prose(span: str):
-    assert not definition_head(span)
+    assert not definition_head(span, PurePosixPath("src/a.py"))
     assert anchors(f"`src/a.py` handles `{span}` and `tests/test_a.py` covers it") == []
 
 

@@ -55,8 +55,10 @@ that file (`models.anchors_of`, the rule the proposer's gate grounds the
 evidence by). Without it, every claim can pass on the file alone while the
 symbol is gone — the false success the `guarded` golden was built around —
 so `unchecked_symbols` keeps the line at `[symbol not claimed]` until
-something looked. An unquoted symbol is prose, not an anchor: the README
-says why.
+something looked. The run sees to it that something does: code builds the
+check for every quoted head the model left out (`cli._anchoring`), and this
+module judges nothing about who wrote a claim. An unquoted symbol is prose,
+not an anchor: the README says why.
 
 No disk, no LLM: this module imports the standard library and `samt.models`,
 and nothing else. A test asserts that neither the SDK nor any other stage of
@@ -277,14 +279,17 @@ this says nothing about whether the project has done it."""
 DROPPED = "[dropped]"
 """The model sent claims and the gate dropped every one; the warnings say why."""
 COMMAND_NOT_CLAIMED = "[command not claimed]"
-SYMBOL_NOT_CLAIMED = "[symbol not claimed]"
-"""Every claim passed, and the criterion quotes a symbol (`def login`, in
-backticks) that no VERIFIED claim's `contains` carried for the file the
-criterion names. The command rule's twin: a symbol criterion is never met on
-file evidence alone, and this says nobody looked at the symbol — not that it
-is gone. Not a verdict."""
 """Every claim passed on file evidence, but the criterion names a command
 result and no claim ran the command."""
+SYMBOL_NOT_CLAIMED = "[symbol not claimed]"
+"""Every claim passed, and the criterion quotes a definition head (`def
+login`, in backticks) that no VERIFIED claim's `contains` carried for the
+file the criterion names. The command rule's twin: a symbol criterion is
+never met on file evidence alone, and this says nobody looked at the symbol
+— not that it is gone. Since code builds that check from the line itself
+(`cli._anchoring`), a run reaches this tag only when the check could not be
+built — the path matches several files, or was not found by a walk cut
+short — and a warning says which. Not a verdict."""
 PLACEHOLDER_TAG = "[placeholder]"
 """A TODO line from `samt init`; the model was told to propose nothing."""
 GUARD_HOLDS = "[guard holds]"

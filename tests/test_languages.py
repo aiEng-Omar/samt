@@ -280,10 +280,19 @@ def test_a_quoted_head_is_an_anchor_in_every_language_the_outline_reads(project:
     # the shapes the outline itself writes, so the two cannot drift apart.
     heads = symbols_by_path(render(take(project)))[path]
     assert heads
-    refused = {head for head in heads if not definition_head(head)}
+    refused = {head for head in heads if not definition_head(head, PurePosixPath(path))}
     assert refused == NO_KEYWORD & set(heads)
     for head in set(heads) - NO_KEYWORD:
         assert symbol_anchors(f"`{path}` defines `{head}`") == [(PurePosixPath(path), head)]
+
+
+def test_the_keyword_table_covers_exactly_the_extensions_samt_outlines():
+    # A keyword is scoped by the file's language; a language that enters the
+    # outline without entering this table would have no quotable head at all.
+    from samt.models import HEAD_KEYWORDS
+
+    outlined = {extension for language in languages.LANGUAGES for extension in language.extensions}
+    assert set(HEAD_KEYWORDS) == outlined
 
 
 @pytest.mark.parametrize("path", sorted(SOURCES))
