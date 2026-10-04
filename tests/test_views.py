@@ -174,7 +174,9 @@ def test_the_label_and_the_counts_on_screen_are_the_reports(name: str):
     (goal_line,) = [line for line in lines if line.startswith("[") and line.endswith(goal)]
     assert set(goal_line[1 : goal_line.index("]")]) <= set(BLOCK_CELL.values())
     if reached:
-        assert lines.count(f"goal reached: all {len(report.phases)} phases complete") == 1
+        # One phase is "1 phase", as the report's own header says it.
+        noun = "phase" if len(report.phases) == 1 else "phases"
+        assert lines.count(f"goal reached: all {len(report.phases)} {noun} complete") == 1
         assert not any("[complete]" in line for line in lines)
     assert not any(VERDICT_WORD.search(line) for line in lines)
 

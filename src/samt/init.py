@@ -215,8 +215,9 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
         "  a test command passes    — `pytest tests/` passes   (runs only under --run-tests)",
         "  a test checks a symbol   — `pytest tests/test_store.py` passes and `src/todo/store.py` defines `class Store`",
         "                             (Samt also checks that the test depends on that symbol)",
-        "Put a symbol in backticks — `def login`, not def login: an unquoted symbol is not an",
-        "anchor, so samt cannot tell a deleted one from a guess.",
+        "Put a symbol in backticks, as it is declared — `def login`, not def login and not",
+        "`login`: only a declaration in backticks is an anchor, and without one samt cannot",
+        "tell a deleted symbol from a guess. Anything else in backticks is just prose.",
         "Write what must be true when the phase is finished, not what is true today.",
         f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes one.",
     ]

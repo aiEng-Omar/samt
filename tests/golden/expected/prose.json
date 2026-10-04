@@ -1,0 +1,181 @@
+{
+  "schema_version": 7,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 1 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "probes": [
+    {
+      "phase": 1,
+      "criterion": 3,
+      "argv": [
+        "python",
+        "-m",
+        "unittest",
+        "tests/test_bind.py"
+      ],
+      "path": "app/keys.py",
+      "symbol": "def bind",
+      "outcome": "load-bearing",
+      "unloaded": false,
+      "detail": "`python -m unittest tests/test_bind.py` fails on a copy with `def bind` in app/keys.py made to fail: the test depends on it"
+    }
+  ],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Keys",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_keys.py` passes: `r` runs once, `!` opens the contradictions, `app .` loads nothing, `--run` is typed, every line is keys.py's, and a file nobody named reads `[unexamined]`",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_keys.py passes",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_keys.py"
+                    ]
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_keys.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_keys.py` exited 0",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/keys.py`, since v0.5, defines `class Keymap`: `shift+r` and `--run` reach the same `pipeline`, and nothing under .app/cache/ is read",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/keys.py defines class Keymap",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/keys.py",
+                    "text": "class Keymap"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/keys.py",
+                    "text": "class Keymap"
+                  },
+                  "ok": true,
+                  "detail": "app/keys.py contains 'class Keymap'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`python -m unittest tests/test_bind.py` passes and `app/keys.py` defines `def bind`: `b` binds a key and `app watch` shows it",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "tests/test_bind.py passes and app/keys.py defines def bind",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_bind.py"
+                    ]
+                  },
+                  {
+                    "type": "contains",
+                    "path": "app/keys.py",
+                    "text": "def bind"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_bind.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_bind.py` exited 0",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/keys.py",
+                    "text": "def bind"
+                  },
+                  "ok": true,
+                  "detail": "app/keys.py contains 'def bind'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

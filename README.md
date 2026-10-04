@@ -48,9 +48,18 @@ the claim it checks.
 - `pytest tests/` passes
 ```
 
-Put a symbol in backticks — `` `def login` ``, not `def login` — because an
-unquoted symbol is not an anchor, so samt cannot tell a deleted one from a
-guess.
+Put a symbol in backticks, written the way it is declared — `` `def login` ``,
+`` `class Store` ``, `` `export function login` ``, `` `func (s *Server) Start` ``
+— because an unquoted symbol is not an anchor, so samt cannot tell a deleted
+one from a guess. A markdown heading (`` `## Usage` ``) counts too.
+
+Anything else in backticks is just prose, and you can use backticks freely for
+it: a key (`` `r` ``), a flag (`` `--run` ``), a command (`` `samt watch` ``), a
+tag (`` `[unexamined]` ``), a bare name (`` `login` ``). Samt checks none of
+those. Two limits: a JavaScript or TypeScript method is declared with no
+keyword, so quoting `` `login` `` does not anchor it (samt can still find it
+from the file's outline); and a symbol is tied to the nearest *file* on its
+line — a token with an extension, not a directory or a version number.
 
 **`PROJECT_STATE.md`** — the claimed state, in five sections: `Current phase`,
 `Done`, `Structure notes`, `Next step`, `Protected rules`.
@@ -115,7 +124,7 @@ when it has none, from *why* it has none:
 | `[met]` | at least one claim, every claim `VERIFIED` (and, for a command criterion, the command ran) |
 | `[NOT met]` | checked, and at least one claim failed |
 | `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it |
-| `[symbol not claimed]` | every claim passed, but the criterion quotes a symbol in backticks and no claim checked it on that file |
+| `[symbol not claimed]` | every claim passed, but the criterion quotes a declaration in backticks (`def login`) and no claim checked it on that file |
 | `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
 | `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |
 | `[placeholder]` | a `TODO` line from `samt init`; nothing is asked about it |

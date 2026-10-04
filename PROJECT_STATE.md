@@ -1906,6 +1906,23 @@ cannot be contradicted by a failing command.
   left out of pytest's own collection. `CLAUDE.md` (the probe boundary's
   fourth rule and its goldens), `README.md`, `FINAL_RESULT.md` (18.1's
   wording), the ideas list (the entry struck, its open half kept).
+- 2026-10-04: a backticked span is a symbol anchor only when it is a
+  definition head. `src/samt/models.py` -- `definition_head`,
+  `HEAD_KEYWORDS`, `file_shaped`; `symbol_anchors` skips every other span
+  and binds a symbol only to a file-shaped token. `src/samt/report.py` --
+  `tag` says `[symbol not claimed]` for a paired line whose command a claim
+  did run. `src/samt/draft.py` -- `NOT_A_HEAD`: a symbol line whose symbol
+  does not read back as an anchor is dropped. `src/samt/proposer.py`,
+  `src/samt/init.py` -- the prompt and the scaffold comment say a head.
+  `tests/test_self_run.py` (new) with `tests/fixtures/self_run_20261001.json`
+  (new) -- the claims of one real run of this repo, replayed.
+  `tests/test_models.py`, `tests/test_languages.py`, `tests/test_report.py`,
+  `tests/test_draft.py` -- the rule, the table against the outline's heads,
+  the tag, the dropped line. `tests/golden/prose/` (new) with
+  `tests/golden/expected/prose.txt` and `tests/golden/expected/prose.json`;
+  `tests/golden/test_golden.py`, `tests/golden/conftest.py`. `CLAUDE.md`
+  (Grounding, the coverage tags, the probe boundary's first rule),
+  `README.md`, the ideas list (three parked).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2040,21 +2057,21 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-01 -->
+<!-- samt:derived begin 2026-10-04 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 211 files in 55 directories; 1338 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 116 .py, 40 .md, 30 .json, 16 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 222 files in 58 directories; 1359 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 122 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 29 files; 1 subdirectory: samt (632 top-level symbols)
-- `src/samt/` — 29 files (632 top-level symbols)
-- `tests/` — 170 files, 1338 test functions; 2 subdirectories: fixtures, golden; 28 files here (1608 top-level symbols)
-- `tests/fixtures/` — 13 files; 2 subdirectories: draft, golden; 1 file here: proposer_response.json
-- `tests/golden/` — 129 files, 57 test functions; 17 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (94 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (634 top-level symbols)
+- `src/samt/` — 29 files (634 top-level symbols)
+- `tests/` — 181 files, 1359 test functions; 2 subdirectories: fixtures, golden; 29 files here (1633 top-level symbols)
+- `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/golden/` — 138 files, 63 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (102 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

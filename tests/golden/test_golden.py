@@ -82,6 +82,17 @@ now it is hollow: UNVERIFIED with a detail that names the file, never
 CONTRADICTED, exit 0. The line beside it has a test that calls its subject
 (load-bearing, met). Its proposal is hand-built (`PAYLOAD`).
 
+The seventeenth, `prose`, is a goal written the way people write: every line
+backticks things that are not symbols -- a key (`r`, `!`), a command (`app .`,
+`app watch`), a flag (`--run`), a tag (`[unexamined]`), a bare word
+(`pipeline`) -- beside path-shaped tokens that are not files (`v0.5`,
+`.app/cache/`). Until 2026-10-04 each backticked span was a symbol to be
+checked on the nearest such token, so a command line could never be met and
+its "symbols" filled the probe cap (found live on this repo's own 8.1 and
+10.1). Now only a definition head is an anchor: the command line is met by its
+command, the file line by its one real head, and the paired line queues
+exactly one probe. Its proposal is hand-built (`PAYLOAD`).
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -136,9 +147,9 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose"]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"]}
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORDING = {"moving": "planted"}
@@ -167,6 +178,21 @@ PAYLOAD = {
     "detached": {
         "1.1": paired("test_total", "shop/total.py", "def total"),
         "1.2": paired("test_tax", "shop/tax.py", "def tax"),
+    },
+    "prose": {
+        "1.1": [
+            {
+                "statement": "tests/test_keys.py passes",
+                "evidence": [{"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_keys.py"]}],
+            }
+        ],
+        "1.2": [
+            {
+                "statement": "app/keys.py defines class Keymap",
+                "evidence": [contains("app/keys.py", "class Keymap")],
+            }
+        ],
+        "1.3": paired("test_bind", "app/keys.py", "def bind"),
     },
     "sealed": {
         "1.1": [
@@ -946,6 +972,79 @@ def test_a_recheck_keeps_the_detached_test_not_met(monkeypatch):
         assert not look.report.phases[0].criteria[1].met
 
 
+def test_backticked_keys_commands_flags_and_tags_are_prose_and_the_goal_is_reached(monkeypatch):
+    result = run(monkeypatch, "prose", "--json")
+    assert result.exit_code == 0, result.stderr
+    report = Report.model_validate_json(result.stdout)
+    assert report.current_phase is None and (report.verified, report.unverified, report.contradicted) == (3, 0, 0)
+    assert all(line.met for line in report.phases[0].criteria)
+    # One pair in the whole goal, and it is the real one: nothing was queued
+    # for `r`, `!`, `app .`, `--run`, `[unexamined]`, `b` or `app watch`.
+    [probe] = report.probes
+    assert (probe.phase, probe.criterion, probe.path, probe.symbol, probe.outcome) == (
+        1, 3, "app/keys.py", "def bind", "load-bearing",
+    )
+
+
+def test_the_prose_goal_prices_one_probe_and_warns_about_nothing(monkeypatch):
+    result = run(monkeypatch, "prose")
+    assert "samt: probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s" in (
+        result.stderr.splitlines()
+    )
+    assert "not probed" not in result.stderr and "warning" not in result.stderr
+    assert "Goal reached" in result.stdout and "Probed: 1 load-bearing" in result.stdout
+    for tag in (COMMAND_NOT_CLAIMED, SYMBOL_NOT_CLAIMED):
+        assert tag not in result.stdout
+
+
+def test_a_key_claimed_as_a_symbol_is_pruned_as_a_guess_and_the_line_is_still_met(monkeypatch):
+    # The other half of the old bug: the gate grounded `r` on keys.py because
+    # the criterion "quoted" it. It is a guess now, and it costs nothing.
+    payload = {
+        **PAYLOAD["prose"],
+        "1.1": [
+            {
+                "statement": "tests/test_keys.py passes and keys.py handles r",
+                "evidence": [
+                    {"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_keys.py"]},
+                    contains("app/keys.py", "r"),
+                ],
+            }
+        ],
+    }
+    result = replay(monkeypatch, "prose", payload, "--run-tests")
+    assert result.exit_code == 0, result.stderr
+    assert f"dropped contains evidence 'r' in app/keys.py -- {GUESSED}" in result.stderr
+    assert "1.1 [met]" in result.stdout and "Goal reached" in result.stdout
+
+
+def test_the_one_real_head_on_a_prose_line_still_has_to_be_checked(monkeypatch):
+    # Prose around a head does not loosen the head: on the file alone the line
+    # is not met, and it says which rule held it back.
+    payload = {
+        **PAYLOAD["prose"],
+        "1.2": [{"statement": "app/keys.py exists", "evidence": [exists("app/keys.py")]}],
+    }
+    result = replay(monkeypatch, "prose", payload, "--run-tests")
+    assert result.exit_code == 0, result.stderr
+    assert f"1.2 {SYMBOL_NOT_CLAIMED}" in result.stdout and "1.2 [met]" not in result.stdout
+    # The paired line whose command ran and whose symbol nobody claimed says
+    # the symbol, never the command.
+    payload = {
+        **PAYLOAD["prose"],
+        "1.3": [
+            {
+                "statement": "tests/test_bind.py passes",
+                "evidence": [{"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_bind.py"]}],
+            }
+        ],
+    }
+    result = replay(monkeypatch, "prose", payload, "--run-tests")
+    assert f"1.3 {SYMBOL_NOT_CLAIMED}" in result.stdout and COMMAND_NOT_CLAIMED not in result.stdout
+    # Its probe still ran: the pair is the line's, whatever the model claimed.
+    assert "Probed: 1 load-bearing" in result.stdout
+
+
 def test_a_sealed_failure_contradicts_the_line_about_its_subject_and_no_other(monkeypatch):
     result = run(monkeypatch, "sealed", "--json")
     assert result.exit_code == 1, result.stderr
@@ -1143,6 +1242,8 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         ("hollow", 1, 3),
         ("detached", 1, 1),
         ("detached", 1, 2),
+        ("prose", 1, 1),
+        ("prose", 1, 3),
     }
 
 

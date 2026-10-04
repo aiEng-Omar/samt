@@ -530,10 +530,11 @@ def tag(criterion: CriterionReport) -> str:
     if criterion.results:
         # Every claim passed, and the criterion is still not met: it names a
         # command result and no claim ran the command, or it quotes a symbol
-        # and no claim checked it. The command first: a command line's
-        # backticked argv is skipped by `symbol_anchors`, so the two are
-        # disjoint on the lines `samt init` writes.
-        if command_shaped(criterion.text):
+        # and no claim checked it. The command first -- but only when it is
+        # the command that is missing: a paired line whose command a claim
+        # did run is waiting for its symbol, and saying "command not claimed"
+        # above a VERIFIED claim for that very command is false.
+        if command_shaped(criterion.text) and not any(_ran_a_command(r) for r in criterion.results):
             return COMMAND_NOT_CLAIMED
         return SYMBOL_NOT_CLAIMED
     if criterion.proposed:

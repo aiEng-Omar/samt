@@ -1,0 +1,2939 @@
+{
+ "about": "The phases of one real full run of samt on its own repo (commit 5022a36, 2026-10-01T23:23:00Z): criterion texts as they stood, the claims the model sent and the verdicts the verifier issued. Cut from .samt/history; no key, no file contents.",
+ "phases": [
+  {
+   "number": 1,
+   "title": "Phase 1 — Claim/evidence contracts and the two input files parse",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_models.py tests/test_loader.py` passes: a Claim with no evidence raises ValidationError, and load() returns all of this file's phases with their criteria.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_models.py tests/test_loader.py' passes, including raising a ValidationError for a Claim with no evidence and load() returning all phases with their criteria.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_models.py",
+           "tests/test_loader.py"
+          ]
+         }
+        ],
+        "phase": 1,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_models.py",
+           "tests/test_loader.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_models.py tests/test_loader.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/models.py` exists and contains `class Claim`, and `src/samt/loader.py` contains `def parse_final_result`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the class 'Claim'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class Claim"
+         }
+        ],
+        "phase": 1,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class Claim"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'class Claim'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/loader.py' exists and contains the function 'def parse_final_result'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/loader.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/loader.py",
+          "text": "def parse_final_result"
+         }
+        ],
+        "phase": 1,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/loader.py"
+         },
+         "ok": true,
+         "detail": "src/samt/loader.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/loader.py",
+          "text": "def parse_final_result"
+         },
+         "ok": true,
+         "detail": "src/samt/loader.py contains 'def parse_final_result'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 2,
+   "title": "Phase 2 — Verifier: three verdicts decided from disk, zero LLM imports",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_verifier.py` passes: file_exists/contains yield VERIFIED and UNVERIFIED, a failed \"done\" item yields CONTRADICTED, importing it pulls in no SDK.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_verifier.py' passes, verifying file_exists/contains yield VERIFIED and UNVERIFIED, a failed done item yields CONTRADICTED, and importing it pulls no SDK.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py"
+          ]
+         }
+        ],
+        "phase": 2,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_verifier.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/verifier.py` exists and contains `def verify_claim`, and `src/samt/models.py` contains `class Verdict`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/verifier.py' exists and contains the function 'def verify_claim'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def verify_claim"
+         }
+        ],
+        "phase": 2,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def verify_claim"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py contains 'def verify_claim'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the class 'Verdict'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class Verdict"
+         }
+        ],
+        "phase": 2,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class Verdict"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'class Verdict'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 3,
+   "title": "Phase 3 — Full pipeline behind one CLI command, with --json",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/golden/` passes offline on all 9 sample projects, including the planted false claim reported as CONTRADICTED.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/golden/' passes offline on all 9 sample projects including the planted false claim reported as CONTRADICTED.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/golden/"
+          ]
+         }
+        ],
+        "phase": 3,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/golden/"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/golden/` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/cli.py` exists and contains `def full_run`, and `src/samt/report.py` contains `def render_json`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/cli.py' exists and contains the function 'def full_run'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/cli.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/cli.py",
+          "text": "def full_run"
+         }
+        ],
+        "phase": 3,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/cli.py"
+         },
+         "ok": true,
+         "detail": "src/samt/cli.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/cli.py",
+          "text": "def full_run"
+         },
+         "ok": true,
+         "detail": "src/samt/cli.py contains 'def full_run'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/report.py' exists and contains the function 'def render_json'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/report.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/report.py",
+          "text": "def render_json"
+         }
+        ],
+        "phase": 3,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/report.py"
+         },
+         "ok": true,
+         "detail": "src/samt/report.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/report.py",
+          "text": "def render_json"
+         },
+         "ok": true,
+         "detail": "src/samt/report.py contains 'def render_json'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 4,
+   "title": "Phase 4 — test_passes evidence: commands quoted from the goal run only under --run-tests",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/golden/ tests/test_cli.py` passes: the `tested` project's command criterion comes out met, the `planted_tests` lie comes out CONTRADICTED, and without --run-tests no process is spawned.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/golden/ tests/test_cli.py' passes including the tested project's command criterion met, the planted_tests lie contradicting, and no process spawned without --run-tests.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/golden/",
+           "tests/test_cli.py"
+          ]
+         }
+        ],
+        "phase": 4,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/golden/",
+           "tests/test_cli.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/golden/ tests/test_cli.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/models.py` exists and contains `class TestPassesEvidence`, and `src/samt/verifier.py` contains `class CommandRunner`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the class 'TestPassesEvidence'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class TestPassesEvidence"
+         }
+        ],
+        "phase": 4,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "class TestPassesEvidence"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'class TestPassesEvidence'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/verifier.py' exists and contains the class 'CommandRunner'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "class CommandRunner"
+         }
+        ],
+        "phase": 4,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "class CommandRunner"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py contains 'class CommandRunner'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 5,
+   "title": "Phase 5 — Samt as an MCP server: five read-only tools, verdicts from the verifier only",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_server.py` passes: `samt mcp` lists exactly report, snapshot, goal, state and check_claim; the planted lie comes out CONTRADICTED through the server; no tool argument turns --run-tests on; the API key appears in no tool result.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_server.py' passes verifying 'samt mcp' lists report, snapshot, goal, state and check_claim, plant lie contradiction, no tool turns on run-tests, and no API key appears in results.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_server.py"
+          ]
+         }
+        ],
+        "phase": 5,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_server.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_server.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/server.py` exists and contains `def serve` and `class CheckClaimResult`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/server.py' exists and contains the function 'def serve' and the class 'CheckClaimResult'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/server.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/server.py",
+          "text": "def serve"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/server.py",
+          "text": "class CheckClaimResult"
+         }
+        ],
+        "phase": 5,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/server.py"
+         },
+         "ok": true,
+         "detail": "src/samt/server.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/server.py",
+          "text": "def serve"
+         },
+         "ok": true,
+         "detail": "src/samt/server.py contains 'def serve'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/server.py",
+          "text": "class CheckClaimResult"
+         },
+         "ok": true,
+         "detail": "src/samt/server.py contains 'class CheckClaimResult'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 6,
+   "title": "Phase 6 — samt sync: the disk half of PROJECT_STATE.md derived by code, written only on --write",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_sync.py tests/test_loader.py tests/golden/` passes: the planted lies still come out CONTRADICTED after `samt sync --write` has run on the project, a line inside the derived block never becomes a Done item, and `--write` changes exactly one file.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_sync.py tests/test_loader.py tests/golden/' passes with CONTRADICTED lies after 'samt sync --write', one line inside derived block never a Done item, and '--write' changing exactly one file.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_sync.py",
+           "tests/test_loader.py",
+           "tests/golden/"
+          ]
+         }
+        ],
+        "phase": 6,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_sync.py",
+           "tests/test_loader.py",
+           "tests/golden/"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_sync.py tests/test_loader.py tests/golden/` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/sync.py` exists and contains `def derive` and `def write`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/sync.py' exists and contains the functions 'def derive' and 'def write'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/sync.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/sync.py",
+          "text": "def derive"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/sync.py",
+          "text": "def write"
+         }
+        ],
+        "phase": 6,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/sync.py"
+         },
+         "ok": true,
+         "detail": "src/samt/sync.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/sync.py",
+          "text": "def derive"
+         },
+         "ok": true,
+         "detail": "src/samt/sync.py contains 'def derive'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/sync.py",
+          "text": "def write"
+         },
+         "ok": true,
+         "detail": "src/samt/sync.py contains 'def write'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 7,
+   "title": "Phase 7 — samt hooks: commit and stop-turn gates that warn or block, and never write the state",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_hooks.py tests/test_loader.py` passes: --install writes exactly the pre-commit script and the settings entry (only the entry on a plain folder), a pre-commit Samt did not write refuses with nothing installed, no installed artifact runs `samt sync --write` or calls a model unless the project is in Automatic mode, and the stop hook blocks only when the derived block is behind the disk.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_hooks.py tests/test_loader.py' passes including --install writes exactly the pre-commit script and settings entry, a pre-commit Samt didn't write refuses, no installed artifact runs 'samt sync --write' or calls model unless Automatic, and stop hook blocks only when behind.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_hooks.py",
+           "tests/test_loader.py"
+          ]
+         }
+        ],
+        "phase": 7,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_hooks.py",
+           "tests/test_loader.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_hooks.py tests/test_loader.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/hooks.py` exists and contains `def plan_install` and `def stop_hook_check`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/hooks.py' exists and contains the functions 'def plan_install' and 'def stop_hook_check'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/hooks.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def plan_install"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def stop_hook_check"
+         }
+        ],
+        "phase": 7,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/hooks.py"
+         },
+         "ok": true,
+         "detail": "src/samt/hooks.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def plan_install"
+         },
+         "ok": true,
+         "detail": "src/samt/hooks.py contains 'def plan_install'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def stop_hook_check"
+         },
+         "ok": true,
+         "detail": "src/samt/hooks.py contains 'def stop_hook_check'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 8,
+   "title": "Phase 8 — samt watch: the report kept current on one screen, every verdict the verifier's",
+   "complete": false,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_watch.py tests/test_tree.py tests/test_views.py tests/test_cli.py tests/test_loader.py` passes: the window computes no verdict (every content line is report.py's), a file change never calls the model, `r` calls it once, the verifier's second look after a change is the real verifier's, nothing but the history entry a full run leaves behind is written to disk, `samt .` loads neither Textual nor watchdog, the tree screen behind `t` shows on every file exactly the verdicts the report issued on claims naming it — a file no claim named reads `[unexamined]`, a directory reads counts and never a verdict of its own — the distance view behind `d` counts each phase's criteria by the report's own tag into met, not met and unexamined, with a three-segment bar and no percentage, and the state and contradiction views behind `s` and `!` place claims beside Done lines by the verifier's own join, a contradicted claim only on the line the report accused.",
+     "met": false,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_watch.py tests/test_tree.py tests/test_views.py tests/test_cli.py tests/test_loader.py' passes verifying the watch window computes no verdict, on file change only one model call with 'r', tree screen verdicts match report, and state/contradiction views place claims and contradicted claims as specified.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_watch.py",
+           "tests/test_tree.py",
+           "tests/test_views.py",
+           "tests/test_cli.py",
+           "tests/test_loader.py"
+          ]
+         }
+        ],
+        "phase": 8,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_watch.py",
+           "tests/test_tree.py",
+           "tests/test_views.py",
+           "tests/test_cli.py",
+           "tests/test_loader.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_watch.py tests/test_tree.py tests/test_views.py tests/test_cli.py tests/test_loader.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/watch.py` exists and contains `class Session`, and `src/samt/views.py` contains `def state`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/watch.py' exists and contains the class 'Session'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/watch.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/watch.py",
+          "text": "class Session"
+         }
+        ],
+        "phase": 8,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/watch.py"
+         },
+         "ok": true,
+         "detail": "src/samt/watch.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/watch.py",
+          "text": "class Session"
+         },
+         "ok": true,
+         "detail": "src/samt/watch.py contains 'class Session'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/views.py' exists and contains the function 'def state'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/views.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/views.py",
+          "text": "def state"
+         }
+        ],
+        "phase": 8,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/views.py"
+         },
+         "ok": true,
+         "detail": "src/samt/views.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/views.py",
+          "text": "def state"
+         },
+         "ok": true,
+         "detail": "src/samt/views.py contains 'def state'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 9,
+   "title": "Phase 9 — samt init: both input files scaffolded for an existing project, never a Done line",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py` passes: bare `samt init` writes nothing, `--write` creates exactly the missing files and leaves an existing one byte for byte, the created state file has an empty Done and a derived block already current, every criterion init writes passes the evidence schemas, and importing init pulls in no LLM SDK.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py' passes verifying 'samt init' writes nothing bare, '--write' creates exactly missing files leaving existing unchanged, state file with empty Done and current derived block, every criterion init writes passes evidence schemas, and init importing pulls no LLM SDK.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_init.py",
+           "tests/test_sync.py",
+           "tests/test_loader.py"
+          ]
+         }
+        ],
+        "phase": 9,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_init.py",
+           "tests/test_sync.py",
+           "tests/test_loader.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_init.py tests/test_sync.py tests/test_loader.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/init.py` exists and contains `def plan` and `def detect_runner`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/init.py' exists and contains the functions 'def plan' and 'def detect_runner'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/init.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/init.py",
+          "text": "def plan"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/init.py",
+          "text": "def detect_runner"
+         }
+        ],
+        "phase": 9,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/init.py"
+         },
+         "ok": true,
+         "detail": "src/samt/init.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/init.py",
+          "text": "def plan"
+         },
+         "ok": true,
+         "detail": "src/samt/init.py contains 'def plan'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/init.py",
+          "text": "def detect_runner"
+         },
+         "ok": true,
+         "detail": "src/samt/init.py contains 'def detect_runner'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 10,
+   "title": "Phase 10 — samt history: every full report appended under .samt/, read back by code alone",
+   "complete": false,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_history.py tests/golden/ tests/test_watch.py tests/test_cli.py` passes: `samt .` and `r` in `samt watch` append exactly one entry under .samt/history/ and nothing else, a free check, a chat turn, a run that produced no report, bare `samt sync` and everything served through `pipeline` append nothing, `samt history` names the run where a criterion first came out CONTRADICTED and exits 0 either way, the planted lie is still CONTRADICTED beside a history full of VERIFIED entries and the report is byte for byte the golden one, and no module but cli.py can reach the history module.",
+     "met": false,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_history.py tests/golden/ tests/test_watch.py tests/test_cli.py' passes with 'samt .' and 'r' in watch appending one entry under .samt/history/, query commands appending nothing, sealed lie still CONTRADICTED, and only cli.py reaching history module.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_history.py",
+           "tests/golden/",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         }
+        ],
+        "phase": 10,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_history.py",
+           "tests/golden/",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_history.py tests/golden/ tests/test_watch.py tests/test_cli.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/history.py` exists and contains `class Entry` and `def read`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/history.py' exists and contains the class 'Entry' and the function 'def read'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/history.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "class Entry"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def read"
+         }
+        ],
+        "phase": 10,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/history.py"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "class Entry"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py contains 'class Entry'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def read"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py contains 'def read'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 11,
+   "title": "Phase 11 — samt doctor: can Samt run here, answered once before a run; writes nothing, judges nothing",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_doctor.py tests/test_proposer.py tests/test_loader.py` passes: the probe body carries every wire flag a real run sends and no project content, no key means zero calls and exit 1, `--offline` means zero calls, doctor writes nothing and appends no history entry, no verdict word and no key appears in its output, and importing it pulls in neither the verifier, the report nor the history module.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_doctor.py tests/test_proposer.py tests/test_loader.py' passes verifying the probe body has every wire flag, no calls with no key means exit 1, --offline means zero calls, doctor writes nothing and appends no history entry, no verdict word, and importing it pulls no verifier, report, or history.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_doctor.py",
+           "tests/test_proposer.py",
+           "tests/test_loader.py"
+          ]
+         }
+        ],
+        "phase": 11,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_doctor.py",
+           "tests/test_proposer.py",
+           "tests/test_loader.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_doctor.py tests/test_proposer.py tests/test_loader.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/doctor.py` exists and contains `class Check`, and `src/samt/proposer.py` contains `def probe_request`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/doctor.py' exists and contains the class 'Check'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/doctor.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/doctor.py",
+          "text": "class Check"
+         }
+        ],
+        "phase": 11,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/doctor.py"
+         },
+         "ok": true,
+         "detail": "src/samt/doctor.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/doctor.py",
+          "text": "class Check"
+         },
+         "ok": true,
+         "detail": "src/samt/doctor.py contains 'class Check'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/proposer.py' exists and contains the function 'def probe_request'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/proposer.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/proposer.py",
+          "text": "def probe_request"
+         }
+        ],
+        "phase": 11,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/proposer.py"
+         },
+         "ok": true,
+         "detail": "src/samt/proposer.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/proposer.py",
+          "text": "def probe_request"
+         },
+         "ok": true,
+         "detail": "src/samt/proposer.py contains 'def probe_request'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 12,
+   "title": "Phase 12 — samt setup: consent recorded once, outside the repo; every automatic action reads it",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_trust.py tests/test_setup.py tests/test_ledger.py tests/test_hooks.py tests/test_watch.py tests/test_cli.py` passes: an unknown folder is Manual, no file in the project changes a mode, Automatic cannot be saved without a limit, reaching the limit stops automatic paid work while a typed run still goes, pause wins over every automatic action, non-interactive setup never prompts, every model call and every command lands in the ledger with its cost, and importing trust or ledger pulls in no LLM SDK.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_trust.py tests/test_setup.py tests/test_ledger.py tests/test_hooks.py tests/test_watch.py tests/test_cli.py' passes verifying unknown folder Manual, no mode change by project files, Automatic needs a limit, pause wins, noninteractive setup never prompts, every model call and command lands in ledger with cost, and importing trust or ledger pulls no LLM SDK.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_trust.py",
+           "tests/test_setup.py",
+           "tests/test_ledger.py",
+           "tests/test_hooks.py",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         }
+        ],
+        "phase": 12,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_trust.py",
+           "tests/test_setup.py",
+           "tests/test_ledger.py",
+           "tests/test_hooks.py",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_trust.py tests/test_setup.py tests/test_ledger.py tests/test_hooks.py tests/test_watch.py tests/test_cli.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/trust.py` exists and contains `class Consent`, and `src/samt/ledger.py` contains `def allowed`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/trust.py' exists and contains the class 'Consent'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/trust.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/trust.py",
+          "text": "class Consent"
+         }
+        ],
+        "phase": 12,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/trust.py"
+         },
+         "ok": true,
+         "detail": "src/samt/trust.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/trust.py",
+          "text": "class Consent"
+         },
+         "ok": true,
+         "detail": "src/samt/trust.py contains 'class Consent'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/ledger.py' exists and contains the function 'def allowed'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "def allowed"
+         }
+        ],
+        "phase": 12,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "def allowed"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py contains 'def allowed'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 13,
+   "title": "Phase 13 — A single failed run is never an accusation: a failed command runs once more",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_verifier.py tests/golden/ tests/test_cli.py tests/test_ledger.py` passes: the `flaky_tests` project's command fails once, passes on the retry and comes out UNVERIFIED with `flaky: passed on retry` naming the first run's failing test, never CONTRADICTED; `planted_tests` fails twice and is still CONTRADICTED; a command that passed, was not on PATH or timed out is not run again; a Balanced-mode replay of a flaky run is still flaky; both runs land in the ledger, the second flagged as a retry.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_verifier.py tests/golden/ tests/test_cli.py tests/test_ledger.py' passes verifying flaky_tests command fails once, retried passing run is UNVERIFIED with details, planted_tests fails twice still CONTRADICTED, never CONTRADICTED on pass or timeout, and both runs land in ledger flagged as retry.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py",
+           "tests/golden/",
+           "tests/test_cli.py",
+           "tests/test_ledger.py"
+          ]
+         }
+        ],
+        "phase": 13,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py",
+           "tests/golden/",
+           "tests/test_cli.py",
+           "tests/test_ledger.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_verifier.py tests/golden/ tests/test_cli.py tests/test_ledger.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/verifier.py` exists and contains `def run_with_retry`, and `src/samt/ledger.py` contains `class Call`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/verifier.py' exists and contains the function 'def run_with_retry'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def run_with_retry"
+         }
+        ],
+        "phase": 13,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def run_with_retry"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py contains 'def run_with_retry'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/ledger.py' exists and contains the class 'Call'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "class Call"
+         }
+        ],
+        "phase": 13,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "class Call"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py contains 'class Call'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 14,
+   "title": "Phase 14 — The goal assistant: samt init drafts FINAL_RESULT.md from the user's words, never from the disk",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_draft.py tests/test_init.py tests/test_doctor.py tests/test_models.py` passes: the draft tool's schema has no free-text criterion and no field named confidence, score or probability; a draft made of files and symbols the snapshot already lists comes back as guards, never as progress; a command anchor must start with the project's own test command; every rendered line parses, is anchored and grounds a claim through the proposer's gate; every call is announced before it is made and recorded in the ledger as `draft`; nothing is written without a yes, never over a goal a human wrote, and never off a terminal; importing init still pulls in no model; and `samt doctor` warns, by number and never by text, on a criterion that names no file or command.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_draft.py tests/test_init.py tests/test_doctor.py tests/test_models.py' passes verifying the draft tool's schema, every call recorded in the ledger as 'draft', guards not counted, nothing is written without a yes, and importing init pulls no model.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_draft.py",
+           "tests/test_init.py",
+           "tests/test_doctor.py",
+           "tests/test_models.py"
+          ]
+         }
+        ],
+        "phase": 14,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_draft.py",
+           "tests/test_init.py",
+           "tests/test_doctor.py",
+           "tests/test_models.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_draft.py tests/test_init.py tests/test_doctor.py tests/test_models.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/draft.py` exists and contains `def admit` and `def tool_schema`, and `src/samt/models.py` contains `def anchored`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/draft.py' exists and contains the functions 'def admit' and 'def tool_schema'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/draft.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "def admit"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "def tool_schema"
+         }
+        ],
+        "phase": 14,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/draft.py"
+         },
+         "ok": true,
+         "detail": "src/samt/draft.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "def admit"
+         },
+         "ok": true,
+         "detail": "src/samt/draft.py contains 'def admit'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "def tool_schema"
+         },
+         "ok": true,
+         "detail": "src/samt/draft.py contains 'def tool_schema'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the function 'def anchored'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def anchored"
+         }
+        ],
+        "phase": 14,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def anchored"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'def anchored'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 15,
+   "title": "Phase 15 — Guards, the terminal rule, and consent that only lowers off a terminal",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_draft.py tests/test_report.py tests/test_views.py tests/test_history.py tests/golden tests/test_cli.py tests/test_server.py tests/test_doctor.py tests/test_ledger.py tests/test_setup.py tests/test_trust.py` passes: what already works is kept as a guard -- written with the `guard:` prefix, listed at review in the user's own sentences and never as a path or symbol, tagged `[guard holds]` or `[guard BROKEN]`, never counted in `complete`, the current phase, the next step, the bar or the trend, and a draft of guards alone is refused as a goal with nothing to do; a model call from a process with no terminal is an automatic action -- refused with the reason and how to allow it in Manual and Balanced mode, held by the ledger in Automatic, nothing spent and nothing recorded -- while a person at a terminal is unchanged; and off a terminal `samt setup` only lowers consent -- a lower mode, a lower limit, run-tests off, hooks off -- a raise is refused naming every raise at once, `samt resume` needs a terminal, and `samt pause` works from anywhere.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_draft.py tests/test_report.py tests/test_views.py tests/test_history.py tests/golden tests/test_cli.py tests/test_server.py tests/test_doctor.py tests/test_ledger.py tests/test_setup.py tests/test_trust.py' passes verifying guards are prefix 'guard:', tagged properly, dropped from count, model calls from no terminal refused or held, and paused blocks automatic actions.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_draft.py",
+           "tests/test_report.py",
+           "tests/test_views.py",
+           "tests/test_history.py",
+           "tests/golden",
+           "tests/test_cli.py",
+           "tests/test_server.py",
+           "tests/test_doctor.py",
+           "tests/test_ledger.py",
+           "tests/test_setup.py",
+           "tests/test_trust.py"
+          ]
+         }
+        ],
+        "phase": 15,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_draft.py",
+           "tests/test_report.py",
+           "tests/test_views.py",
+           "tests/test_history.py",
+           "tests/golden",
+           "tests/test_cli.py",
+           "tests/test_server.py",
+           "tests/test_doctor.py",
+           "tests/test_ledger.py",
+           "tests/test_setup.py",
+           "tests/test_trust.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_draft.py tests/test_report.py tests/test_views.py tests/test_history.py tests/golden tests/test_cli.py tests/test_server.py tests/test_doctor.py tests/test_ledger.py tests/test_setup.py tests/test_trust.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/models.py` exists and contains `def guard`, `src/samt/ledger.py` contains `def permit`, and `src/samt/setup.py` contains `def raises`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 3,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the function 'def guard'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def guard"
+         }
+        ],
+        "phase": 15,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def guard"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'def guard'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/ledger.py' exists and contains the function 'def permit'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "def permit"
+         }
+        ],
+        "phase": 15,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/ledger.py"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/ledger.py",
+          "text": "def permit"
+         },
+         "ok": true,
+         "detail": "src/samt/ledger.py contains 'def permit'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/setup.py' exists and contains the function 'def raises'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/setup.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/setup.py",
+          "text": "def raises"
+         }
+        ],
+        "phase": 15,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/setup.py"
+         },
+         "ok": true,
+         "detail": "src/samt/setup.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/setup.py",
+          "text": "def raises"
+         },
+         "ok": true,
+         "detail": "src/samt/setup.py contains 'def raises'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 16,
+   "title": "Phase 16 — A run over a moving tree never accuses",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_snapshot.py tests/test_verifier.py tests/test_report.py tests/test_cli.py tests/golden` passes: the walked files are stamped after the walk and again after the verifier's last read; a failing file check on a file whose stamp changed in between is inconclusive -- UNVERIFIED, never CONTRADICTED, whatever a Done line says -- a passing one stays VERIFIED, and a command check is untouched; the report names the moved files in one header line with no verdict word on it and in `--json`; `changed` touches no verdict, count, phase or exit code; a re-check stamps the claims' files the same way; the `moving` golden -- a Done line naming a file the run saw at one moment and not the next -- exits 0; and a `contains` on a file the verifier cannot read as text -- a directory, or bytes that are not UTF-8 -- is inconclusive with a detail saying which, never CONTRADICTED on its own, while a missing file is still a plain failure, and inside one claim a failure dominates an inconclusive sibling -- the known is never erased by the unknown, and both details stay -- while a Done line is contradicted only by a check that failed outright on a path the line names, never by a path that passed, could not be looked at, or merely sits in the same claim: the `unreadable` golden has a Done line naming a cp1252 source file alone (UNVERIFIED), one naming a cp1252 file beside a missing template the line names (CONTRADICTED), and one naming a cp1252 file beside a missing template nobody claimed (UNVERIFIED, nothing accused), exit 1.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_snapshot.py tests/test_verifier.py tests/test_report.py tests/test_cli.py tests/golden' passes, verifying walked files are stamped, failing file checks on moved file inconclusive, passing unchanged, report lists moved files, changed does not count as verdict, re-check stamps unchanged, moving runs exit 0, contains on unreadable file inconclusive, missing file fails, failure dominates inconclusive, contradicts only on failed checks named by Done line.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_snapshot.py",
+           "tests/test_verifier.py",
+           "tests/test_report.py",
+           "tests/test_cli.py",
+           "tests/golden"
+          ]
+         }
+        ],
+        "phase": 16,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_snapshot.py",
+           "tests/test_verifier.py",
+           "tests/test_report.py",
+           "tests/test_cli.py",
+           "tests/golden"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_snapshot.py tests/test_verifier.py tests/test_report.py tests/test_cli.py tests/golden` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/snapshot.py` exists and contains `def fingerprint` and `def changed`, and `src/samt/verifier.py` contains `def settle`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/snapshot.py' exists and contains the functions 'def fingerprint' and 'def changed'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/snapshot.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/snapshot.py",
+          "text": "def fingerprint"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/snapshot.py",
+          "text": "def changed"
+         }
+        ],
+        "phase": 16,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/snapshot.py"
+         },
+         "ok": true,
+         "detail": "src/samt/snapshot.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/snapshot.py",
+          "text": "def fingerprint"
+         },
+         "ok": true,
+         "detail": "src/samt/snapshot.py contains 'def fingerprint'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/snapshot.py",
+          "text": "def changed"
+         },
+         "ok": true,
+         "detail": "src/samt/snapshot.py contains 'def changed'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/verifier.py' exists and contains the function 'def settle'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def settle"
+         }
+        ],
+        "phase": 16,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def settle"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py contains 'def settle'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 17,
+   "title": "Phase 17 — History notices: what changed since a criterion was last met, said beside the report and never in it",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_history.py tests/golden tests/test_watch.py tests/test_cli.py` passes: an entry carries the stamps of the test files the goal's commands name -- a digest and a count of test functions, never a file's contents -- and one written before them still reads; a test file that changed or is gone since its criterion was last met, a criterion whose text changed since then, and a criterion met in the previous run and failing in this one are each one notice, naming the run and the commit to compare against; a line nobody looked at did not regress and a renumbered line did not change; no notice carries a verdict word; a run prints its notices on stderr and the same report on stdout with the same exit code, over an empty past, a flattering one and a slanderous one; a run is never its own baseline; `samt history` lists each notice once at the run that first said it and says which commands name no file; `samt watch`'s header says how many commits since the last full run, read from the reflog without running Git, and says only that HEAD moved when a move was not a commit; and on the `tested` golden a deleted test leaves the report and the exit code as they were and is said on stderr with the count of test functions then and now.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_history.py tests/golden tests/test_watch.py tests/test_cli.py' passes verifying entries carry stamps of test files named by goal commands, notices on test file or criterion changes, no notice with verdict, run prints notices separately on stderr, history lists only once and names non-file commands, watch header shows commits since last run, and deleted test leaves report unchanged.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_history.py",
+           "tests/golden",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         }
+        ],
+        "phase": 17,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_history.py",
+           "tests/golden",
+           "tests/test_watch.py",
+           "tests/test_cli.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_history.py tests/golden tests/test_watch.py tests/test_cli.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/history.py` exists and contains `def notices`, `def stamps` and `def staleness`, and `src/samt/models.py` contains `def quoted_commands`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 2,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/history.py' exists and contains the functions 'def notices', 'def stamps' and 'def staleness'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/history.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def notices"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def stamps"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def staleness"
+         }
+        ],
+        "phase": 17,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/history.py"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def notices"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py contains 'def notices'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def stamps"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py contains 'def stamps'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/history.py",
+          "text": "def staleness"
+         },
+         "ok": true,
+         "detail": "src/samt/history.py contains 'def staleness'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/models.py' exists and contains the function 'def quoted_commands'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def quoted_commands"
+         }
+        ],
+        "phase": 17,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/models.py"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/models.py",
+          "text": "def quoted_commands"
+         },
+         "ok": true,
+         "detail": "src/samt/models.py contains 'def quoted_commands'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 18,
+   "title": "Phase 18 — Load-bearing probes: a passing test that does not depend on its subject is UNVERIFIED, never CONTRADICTED",
+   "complete": false,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_bearing.py` passes and `src/samt/bearing.py` defines `def neutralize`: a command is paired with a symbol only when its own line quotes both, never from a sibling line; a neutralized definition still loads, keeps every byte of its text and fails when called, in every shape a Python definition comes in, and a handler for ordinary exceptions cannot swallow it; what cannot be neutralized is not probed and says why; the three runs on a copy conclude load-bearing when the neutralized run fails, hollow when it passes -- whether the run with the file withheld then fails or passes too, which only says which kind -- and nothing when a run could not finish, a timeout included; the project is never written and the copy is gone afterwards, even when a run raises; and four real tests come out load-bearing, hollow both ways and not probed. This line is itself paired, so a full run of this repo makes one real probe.",
+     "met": false,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_bearing.py' passes; 'neutralize' defined; command paired with symbol only when line quotes both; neutralized def loads, fails on call; non-neutralizable not probed with reason; three runs on copy conclude load-bearing or hollow or nothing; project never written; four real tests come out load-bearing or hollow or not probed.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_bearing.py"
+          ]
+         }
+        ],
+        "phase": 18,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_bearing.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_bearing.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`uv run pytest tests/test_verifier.py tests/test_report.py tests/golden tests/test_draft.py tests/test_ledger.py tests/test_watch.py` passes: a hollow test makes its passing command check inconclusive, so the claim is UNVERIFIED with a plain detail and never CONTRADICTED whatever a Done line names, while a load-bearing or unprobed one leaves the result exactly as it was; the report counts the outcomes in one header line with no verdict word and carries them in its JSON under schema version 5, and they change no verdict, count, phase or tag; the probes are priced on stderr before they run, every run lands in the ledger as a command naming what it probed, nothing is probed without run-tests, and a re-check carries the last outcomes and runs none; the goal assistant can write the paired line as a fourth anchor, cut with the command when the project has no test command, and a subject that fails its checks costs the subject and keeps the command.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_verifier.py tests/test_report.py tests/golden tests/test_draft.py tests/test_ledger.py tests/test_watch.py' passes verifying hollow test marks command check inconclusive and leaves claim UNVERIFIED never CONTRADICTED, counts outcomes in header and JSON schema 5, probes priced on stderr and charted, no probes without run-tests, and the goal assistant drafts valid paired lines.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py",
+           "tests/test_report.py",
+           "tests/golden",
+           "tests/test_draft.py",
+           "tests/test_ledger.py",
+           "tests/test_watch.py"
+          ]
+         }
+        ],
+        "phase": 18,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_verifier.py",
+           "tests/test_report.py",
+           "tests/golden",
+           "tests/test_draft.py",
+           "tests/test_ledger.py",
+           "tests/test_watch.py"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_verifier.py tests/test_report.py tests/golden tests/test_draft.py tests/test_ledger.py tests/test_watch.py` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 3,
+     "text": "`src/samt/replica.py` exists and contains `def make`, `src/samt/verifier.py` contains `def discount`, and `src/samt/draft.py` contains `class PairedAnchor`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 3,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/replica.py' exists and contains the function 'def make'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/replica.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/replica.py",
+          "text": "def make"
+         }
+        ],
+        "phase": 18,
+        "criterion": 3
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/replica.py"
+         },
+         "ok": true,
+         "detail": "src/samt/replica.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/replica.py",
+          "text": "def make"
+         },
+         "ok": true,
+         "detail": "src/samt/replica.py contains 'def make'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/verifier.py' exists and contains the function 'def discount'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def discount"
+         }
+        ],
+        "phase": 18,
+        "criterion": 3
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/verifier.py"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/verifier.py",
+          "text": "def discount"
+         },
+         "ok": true,
+         "detail": "src/samt/verifier.py contains 'def discount'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/draft.py' exists and contains the class 'PairedAnchor'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/draft.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "class PairedAnchor"
+         }
+        ],
+        "phase": 18,
+        "criterion": 3
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/draft.py"
+         },
+         "ok": true,
+         "detail": "src/samt/draft.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/draft.py",
+          "text": "class PairedAnchor"
+         },
+         "ok": true,
+         "detail": "src/samt/draft.py contains 'class PairedAnchor'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 19,
+   "title": "Phase 19 — Sealed tests: a check the agent never sees, kept outside the repo, that can contradict a Done line",
+   "complete": true,
+   "criteria": [
+    {
+     "number": 1,
+     "text": "`uv run pytest tests/test_vault.py tests/test_seal.py tests/test_hooks.py tests/golden` passes: a sealed test is a fourth evidence type built by code, on no schema handed to a model, and refused by the gate when a model sends one; it is kept outside the project beside the trust file, keyed by the project's path and by its criterion's words, and a file that is not the one approved is not run; it runs on a copy and the project never sees it; a failure, after a second run, contradicts the Done line naming the file its criterion names and no other, while a test that could not be run, loaded or trusted is inconclusive, and the detail never says anything about the test; where commands may not run, a sealed criterion is not run and never met; the assistant is sent signatures and the criterion and no line of code, every test must quote the criterion, and a draft that reaches outside a closed import list is refused whole; a test is offered for sealing only after a run on a copy that passed and that fails with its symbol made to fail, and sealed only on a second typed yes, every call priced before and recorded after; nothing is drafted, shown, run or removed off a terminal, and the list says only numbers and dates there; the hooks install one read rule for the sealed directory beside the Stop entry and remove exactly that rule with it; and the sealed golden comes out contradicted on the line about its subject with run-tests, and not run without.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 1,
+     "results": [
+      {
+       "claim": {
+        "statement": "The test command 'uv run pytest tests/test_vault.py tests/test_seal.py tests/test_hooks.py tests/golden' passes verifying sealed test as a fourth evidence type built by code only, refused by gate, kept outside project, keyed by path and criterion's words, runs on a copy, failure after second run contradicts the Done line naming the file and no other, with detail never about the test; the list only names numbers and dates; hooks set a read-only rule; sealed golden comes out contradicted with run-tests only.",
+        "evidence": [
+         {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_vault.py",
+           "tests/test_seal.py",
+           "tests/test_hooks.py",
+           "tests/golden"
+          ]
+         }
+        ],
+        "phase": 19,
+        "criterion": 1
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "test_passes",
+          "argv": [
+           "uv",
+           "run",
+           "pytest",
+           "tests/test_vault.py",
+           "tests/test_seal.py",
+           "tests/test_hooks.py",
+           "tests/golden"
+          ]
+         },
+         "ok": true,
+         "detail": "`uv run pytest tests/test_vault.py tests/test_seal.py tests/test_hooks.py tests/golden` exited 0",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    },
+    {
+     "number": 2,
+     "text": "`src/samt/vault.py` exists and contains `class Runner` and `def subjects_of`, `src/samt/seal.py` contains `def prerun`, and `src/samt/hooks.py` contains `def sealed_rule`.",
+     "met": true,
+     "verifiable": true,
+     "proposed": 3,
+     "results": [
+      {
+       "claim": {
+        "statement": "The file 'src/samt/vault.py' exists and contains the class 'Runner' and the function 'def subjects_of'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/vault.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/vault.py",
+          "text": "class Runner"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/vault.py",
+          "text": "def subjects_of"
+         }
+        ],
+        "phase": 19,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/vault.py"
+         },
+         "ok": true,
+         "detail": "src/samt/vault.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/vault.py",
+          "text": "class Runner"
+         },
+         "ok": true,
+         "detail": "src/samt/vault.py contains 'class Runner'",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/vault.py",
+          "text": "def subjects_of"
+         },
+         "ok": true,
+         "detail": "src/samt/vault.py contains 'def subjects_of'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/seal.py' exists and contains the function 'def prerun'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/seal.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/seal.py",
+          "text": "def prerun"
+         }
+        ],
+        "phase": 19,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/seal.py"
+         },
+         "ok": true,
+         "detail": "src/samt/seal.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/seal.py",
+          "text": "def prerun"
+         },
+         "ok": true,
+         "detail": "src/samt/seal.py contains 'def prerun'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      },
+      {
+       "claim": {
+        "statement": "The file 'src/samt/hooks.py' exists and contains the function 'def sealed_rule'.",
+        "evidence": [
+         {
+          "type": "file_exists",
+          "path": "src/samt/hooks.py"
+         },
+         {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def sealed_rule"
+         }
+        ],
+        "phase": 19,
+        "criterion": 2
+       },
+       "verdict": "VERIFIED",
+       "checks": [
+        {
+         "evidence": {
+          "type": "file_exists",
+          "path": "src/samt/hooks.py"
+         },
+         "ok": true,
+         "detail": "src/samt/hooks.py exists",
+         "inconclusive": false
+        },
+        {
+         "evidence": {
+          "type": "contains",
+          "path": "src/samt/hooks.py",
+          "text": "def sealed_rule"
+         },
+         "ok": true,
+         "detail": "src/samt/hooks.py contains 'def sealed_rule'",
+         "inconclusive": false
+        }
+       ],
+       "contradicted_item": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

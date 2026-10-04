@@ -21,6 +21,8 @@ from samt.models import (
     anchors_of,
     bare_name,
     command_shaped,
+    definition_head,
+    file_shaped,
     guard,
     path_tokens,
     placeholder,
@@ -454,6 +456,102 @@ def test_whitespace_inside_a_quoted_symbol_is_collapsed():
 
 def test_a_dotted_name_reads_as_a_file_the_documented_limit():
     assert anchors("`src/a.py` defines `Note.save`") == []
+
+
+# --- and only when it has the shape of a definition head ------------------------------
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "def login",
+        "async def login",
+        "class Store",
+        "function helper",
+        "export function login",
+        "export default async function* gen",
+        "export const handler",
+        "export abstract class Base",
+        "export interface Props",
+        "export type Id",
+        "namespace Util",
+        "func New",
+        "func (s *Server) Start",
+        "func (b *Box[T]) Get",
+        "type Server",
+        "fn area",
+        "pub fn new",
+        "pub(crate) async fn run",
+        "pub struct Point",
+        "pub trait Area",
+        "impl fmt::Display for Point",
+        "mod tests",
+        "macro_rules! vec2",
+        "## Usage",
+        "# Getting started",
+    ],
+)
+def test_a_declaration_keyword_and_a_name_is_a_definition_head(head: str):
+    assert definition_head(head)
+    assert anchors(f"`src/a.md` has `{head}`") == [("src/a.md", head)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        # Every span this repo's own 8.1 and 10.1 put in backticks.
+        "r", "t", "d", "s", "!", "samt .", "[unexamined]",
+        "samt watch", "samt sync", "samt history", "pipeline",
+        # A flag, a chord, a tag, a bare name, a call, a value, a keyword alone.
+        "--run-tests", "shift+r", "[NOT met]", "login", "login()", "Store", "True", "class", "def",
+        # A keyword with no name after it, and a hash that is not a heading.
+        "def 42", "#hashtag", "####### seven",
+    ],
+)
+def test_a_key_a_flag_a_command_a_tag_and_a_bare_word_are_prose(span: str):
+    assert not definition_head(span)
+    assert anchors(f"`src/a.py` handles `{span}` and `tests/test_a.py` covers it") == []
+
+
+def test_prose_spans_around_a_real_head_leave_exactly_the_head():
+    line = (
+        "`pytest tests/test_keys.py` passes and `app/keys.py` defines `def bind`: `r` runs once, "
+        "`!` opens the view, `app .` loads nothing, a file reads `[unexamined]`"
+    )
+    assert anchors(line) == [("app/keys.py", "def bind")]
+
+
+@pytest.mark.parametrize(
+    ("token", "shaped"),
+    [
+        ("report.py", True),
+        ("src/samt/models.py", True),
+        ("docs/usage.md", True),
+        ("App.tsx", True),
+        ("samt/history", False),  # what is left of `.samt/history/`: a directory
+        ("tests/golden", False),
+        ("v0.5", False),
+        ("3.12", False),
+    ],
+)
+def test_only_a_token_that_looks_like_a_file_can_hold_a_symbol(token: str, shaped: bool):
+    assert file_shaped(PurePosixPath(token)) is shaped
+
+
+def test_a_symbol_binds_past_a_token_that_is_not_a_file():
+    # Until 2026-10-04 `def bind` bound to `v0.5`, the first path-shaped token
+    # after it, and to `samt/history` when a directory came before it.
+    assert anchors("`def bind` (since v0.5) in `app/keys.py`") == [("app/keys.py", "def bind")]
+    assert anchors("under .samt/history/ nothing is read; `def read` is in `src/history.py`") == [
+        ("src/history.py", "def read")
+    ]
+    assert anchors("`tests/golden/` holds `class Case`") == []  # a directory holds no symbol
+
+
+def test_the_join_s_own_path_rule_did_not_move():
+    # `file_shaped` narrows what a symbol binds to; the CONTRADICTED join still
+    # reads a directory and a version as path-shaped tokens, as it always did.
+    assert [str(p) for p in path_tokens("see .samt/history/ and v0.5")] == ["samt/history", "v0.5"]
 
 
 def test_anchors_of_matches_the_symbol_whole_or_bare_on_that_file_only():

@@ -265,7 +265,9 @@ symbol exactly as the outline shows it — `def main`, `class Config`, `export \
 function login` — never a bare name. Prefer one specific piece of evidence over several vague ones. A \
 `contains` string that the listing does not show under that exact file is \
 discarded before checking, so never guess at what a file contains. The one \
-other string you may use is a symbol the criterion itself quotes in backticks: \
+other string you may use is a symbol the criterion itself quotes in backticks \
+as a definition head — a keyword and a name, `def login`, `class Config` — \
+never a key, a flag, a command or a tag in backticks, which is prose: \
 when a criterion says a file contains `def login`, claim `contains` with that \
 exact string under that file, whether or not the outline shows it — a symbol \
 that is missing then fails on its own, and a criterion that quotes a symbol is \

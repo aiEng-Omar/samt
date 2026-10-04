@@ -11,12 +11,12 @@ the caps; nothing here changes what those tests see.
 """
 
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from samt import languages
-from samt.models import Limits
+from samt.models import Limits, definition_head, symbol_anchors
 from samt.snapshot import render, symbols_by_path, take
 
 JAVASCRIPT = '''\
@@ -252,6 +252,38 @@ def test_every_head_is_a_literal_substring_of_its_file(project: Path, path: str)
     assert heads
     for head in heads:
         assert head in SOURCES[path]
+
+
+NO_KEYWORD = {
+    # A JavaScript or TypeScript method declares its name with no keyword.
+    "static async load",
+    "constructor(",
+    "get value",
+    "#secret(",
+    "private override async run",
+    "abstract build",
+    # A Go type inside a `type (...)` group: the keyword is on the group's line.
+    "A",
+    "B",
+    # A head that spans lines falls back to the name's own line.
+    "> Sync for Wrapper<T>",
+}
+"""The heads the outline produces that `models.definition_head` does not take
+for one. A criterion cannot anchor these by quoting them -- a claim can still
+ground on them from the outline -- and the list is closed: a new shape here is
+a decision, not a drift."""
+
+
+@pytest.mark.parametrize("path", [*sorted(SOURCES), "tool.py"])
+def test_a_quoted_head_is_an_anchor_in_every_language_the_outline_reads(project: Path, path: str):
+    # `definition_head` is what lets a goal quote a symbol; this pins it to
+    # the shapes the outline itself writes, so the two cannot drift apart.
+    heads = symbols_by_path(render(take(project)))[path]
+    assert heads
+    refused = {head for head in heads if not definition_head(head)}
+    assert refused == NO_KEYWORD & set(heads)
+    for head in set(heads) - NO_KEYWORD:
+        assert symbol_anchors(f"`{path}` defines `{head}`") == [(PurePosixPath(path), head)]
 
 
 @pytest.mark.parametrize("path", sorted(SOURCES))

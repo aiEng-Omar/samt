@@ -376,13 +376,93 @@ def anchored(criterion: str) -> bool:
 
 # A symbol the criterion quotes: `src/auth.py` contains `def login`. The
 # backticks are the goal file's own quoting -- the shape `samt init` documents
-# and the goal assistant writes -- and they are what makes the string an
-# anchor: a `contains` for it is quoted from the goal, like a command from its
-# criterion, and the criterion is met only once that string was checked. An
-# unquoted symbol (contains def login) is prose, not an anchor: the outline is
-# then the only source a `contains` may quote, and a deleted symbol and a
-# guessed one look the same. `samt doctor` may one day say so; today the
-# README does.
+# and the goal assistant writes -- and, on a span that is a definition head,
+# they are what makes the string an anchor: a `contains` for it is quoted from
+# the goal, like a command from its criterion, and the criterion is met only
+# once that string was checked. An unquoted symbol (contains def login) is
+# prose, not an anchor: the outline is then the only source a `contains` may
+# quote, and a deleted symbol and a guessed one look the same. `samt doctor`
+# may one day say so; today the README does.
+#
+# Backticks alone are not enough. People backtick everything -- a key (`r`), a
+# flag (`--run`), a command (`samt watch`), a tag (`[unexamined]`), a bare word
+# (`pipeline`) -- and until 2026-10-04 every such span was an anchor: this
+# repo's own 8.1 and 10.1 could never be met, and their thirteen "symbols"
+# filled the probe cap ahead of the one real pair. So an anchor has to *look*
+# like what it claims to be: a head, as the outline writes one.
+
+HEAD_KEYWORDS = frozenset(
+    {
+        "def",
+        "class",
+        "function",
+        "function*",
+        "func",
+        "fn",
+        "struct",
+        "enum",
+        "trait",
+        "impl",
+        "interface",
+        "type",
+        "namespace",
+        "module",
+        "mod",
+        "const",
+        "let",
+        "var",
+        "macro_rules!",
+    }
+)
+"""The words that declare a name in the languages Samt outlines
+(`languages.py`). A closed table, like `RUNNERS`: a keyword enters when a
+language does, never by pattern. A test pins it against the outline's own
+heads for every language."""
+
+_HEAD_NAME = re.compile(r"[A-Za-z_$]")
+_HEADING = re.compile(r"#{1,6} \S")
+
+
+def definition_head(text: str) -> bool:
+    """True when `text` has the shape of a definition head: a declaration
+    keyword and, as its last word, a name -- `def login`, `async def login`,
+    `class Store`, `export function login`, `func (s *Server) Start`,
+    `pub fn new`, `impl Display for Point` -- or a markdown heading
+    (`## Usage`), the declaration of a file no outline covers.
+
+    The shapes `languages.py` produces, asked of a string: it reads no file
+    and proves nothing is declared anywhere. It is what separates a symbol a
+    criterion quotes from everything else people put in backticks.
+
+    Two limits, both on the side of saying less. A JavaScript or TypeScript
+    method has no keyword (`login`, `constructor(`, `static async load`), so
+    it cannot be anchored by quoting; a claim can still ground on it from the
+    outline. And a backticked phrase that starts with a keyword and ends in a
+    word (`type checker`) reads as a head.
+    """
+    if _HEADING.match(text):
+        return True
+    words = text.split()
+    return (
+        len(words) >= 2
+        and any(word in HEAD_KEYWORDS for word in words[:-1])
+        and _HEAD_NAME.match(words[-1]) is not None
+    )
+
+
+_FILE_SUFFIX = re.compile(r"\.[A-Za-z]\w*")
+
+
+def file_shaped(path: PurePosixPath) -> bool:
+    """True when a path token looks like a file the snapshot could list: its
+    last component ends in an extension that starts with a letter.
+    `report.py` and `docs/usage.md` do; `samt/history` (a directory) and
+    `v0.5` do not. Only a file can hold a symbol, so only such a token is
+    one a quoted symbol binds to. Narrower than `path_tokens` on purpose: the
+    CONTRADICTED join keeps its own, wider rule."""
+    return _FILE_SUFFIX.fullmatch(path.suffix) is not None
+
+
 _SPAN_OR_PATH = re.compile(r"`([^`\n]+)`|" + PATH_TOKEN.pattern)
 
 Anchor = tuple[PurePosixPath, str]
@@ -393,19 +473,20 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
     """The symbols a criterion quotes, each bound to the file it is quoted for.
 
     Walks the line once, in order, over its backticked spans and its bare
-    path tokens. A path — backticked or not, since `path_tokens` reads both
-    — is the file every symbol after it belongs to; a backticked span that is
-    the criterion's own command (a runner from the allowlist, `pytest tests/`)
-    is skipped; any other backticked span is a symbol, bound to the nearest
-    path before it, or to the first path after it when none came before
-    ("`def login` in `src/auth.py`"). So "`a.py` contains `class A`, and
-    `b.py` contains `def b`" is [(a.py, class A), (b.py, def b)] and never
-    the cross pair: the proposer prunes a symbol claimed on the wrong file,
-    and the report waits for the right one. A symbol with no path anywhere on
-    its line is no anchor — a `contains` needs a file — and is left out.
-    Whitespace inside a span is collapsed, so `def  login` and `def login`
-    are the same anchor. Not a verdict: a property of the line's words, like
-    `path_tokens`.
+    path tokens. A file-shaped path (`file_shaped`) — backticked or not,
+    since `path_tokens` reads both — is the file every symbol after it
+    belongs to; a backticked span that is a definition head
+    (`definition_head`) is a symbol, bound to the nearest such path before
+    it, or to the first one after it when none came before ("`def login` in
+    `src/auth.py`"). Every other span is prose and is skipped: the
+    criterion's own command (`pytest tests/`), a key, a flag, a tag, a bare
+    word, a directory. So "`a.py` contains `class A`, and `b.py` contains
+    `def b`" is [(a.py, class A), (b.py, def b)] and never the cross pair:
+    the proposer prunes a symbol claimed on the wrong file, and the report
+    waits for the right one. A symbol with no file anywhere on its line is no
+    anchor — a `contains` needs a file — and is left out. Whitespace inside a
+    span is collapsed, so `def  login` and `def login` are the same anchor.
+    Not a verdict: a property of the line's words, like `path_tokens`.
 
     Known limit: a dotted name (`Note.save`) is path-shaped and so reads as a
     file, never as a symbol.
@@ -415,7 +496,7 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
         span = match.group(1)
         if span is None:
             paths = path_tokens(match.group(0))
-            if paths:
+            if paths and file_shaped(paths[0]):
                 items.append(("path", str(paths[0])))
             continue
         text = " ".join(span.split())
@@ -423,8 +504,9 @@ def symbol_anchors(criterion: str) -> list[Anchor]:
             continue
         paths = path_tokens(text)
         if len(paths) == 1 and str(paths[0]) == text.replace("\\", "/").rstrip("/."):
-            items.append(("path", str(paths[0])))
-        elif runner_of(tuple(text.split())) is None:
+            if file_shaped(paths[0]):
+                items.append(("path", str(paths[0])))
+        elif runner_of(tuple(text.split())) is None and definition_head(text):
             items.append(("symbol", text))
     anchors: list[Anchor] = []
     for position, (kind, text) in enumerate(items):

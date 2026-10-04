@@ -974,6 +974,49 @@ def test_a_guard_that_quotes_a_symbol_holds_only_once_the_symbol_was_checked():
     assert tag(build([checked], make_inputs(phases=goal)).phases[0].criteria[0]) == GUARD_HOLDS
 
 
+PAIRED_GOAL = [
+    Phase(title="Phase 1", criteria=["`pytest tests/` passes and `src/app/models.py` defines `class Claim`"]),
+]
+
+
+def test_a_paired_line_whose_command_ran_is_waiting_for_its_symbol_and_says_so():
+    # Found live on this repo's 18.1: "[command not claimed]" above a VERIFIED
+    # claim for that very command. The command was claimed; the symbol was not.
+    from samt.report import COMMAND_NOT_CLAIMED, MET, SYMBOL_NOT_CLAIMED, tag
+
+    command_only = build([ran(1, 1)], make_inputs(phases=PAIRED_GOAL), run_enabled=True)
+    line = command_only.phases[0].criteria[0]
+    assert not line.met and tag(line) == SYMBOL_NOT_CLAIMED
+
+    symbol_only = build(
+        [contains_result(1, 1, "src/app/models.py", "class Claim")], make_inputs(phases=PAIRED_GOAL), run_enabled=True
+    )
+    line = symbol_only.phases[0].criteria[0]
+    assert not line.met and tag(line) == COMMAND_NOT_CLAIMED
+
+    both = build(
+        [ran(1, 1), contains_result(1, 1, "src/app/models.py", "class Claim")],
+        make_inputs(phases=PAIRED_GOAL),
+        run_enabled=True,
+    )
+    assert tag(both.phases[0].criteria[0]) == MET
+
+
+def test_a_command_line_full_of_backticked_prose_is_met_by_its_command():
+    # Keys, a command, a flag and a tag in backticks are not symbols: nothing
+    # is left unchecked once the command ran.
+    from samt.report import MET, tag, unchecked_symbols
+
+    text = (
+        "`pytest tests/` passes: `r` calls the model once, `samt .` loads nothing, `--run` is typed, "
+        "and a file report.py never named reads `[unexamined]`"
+    )
+    report = build([ran(1, 1)], make_inputs(phases=[Phase(title="Phase 1", criteria=[text])]), run_enabled=True)
+    line = report.phases[0].criteria[0]
+    assert unchecked_symbols(text, line.results) == []
+    assert line.met and tag(line) == MET and report.current_phase is None
+
+
 def test_tag_precedence_the_most_specific_fact_wins():
     from samt.models import CriterionReport
     from samt.report import (

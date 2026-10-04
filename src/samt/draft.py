@@ -531,12 +531,23 @@ def _problem(
         if problem:
             return f"symbol {problem}"
         ContainsEvidence(type="contains", path=path, text=symbol)
+        # The line must read back, by the goal's own reader, as this symbol
+        # on this file. A bare name (`Store`), a key or a phrase is prose to
+        # that reader, and the line would be met on the file alone.
+        if symbol_anchors(line_of(criterion)) != [(PurePosixPath(path), " ".join(symbol.split()))]:
+            return NOT_A_HEAD
     if command_shaped(line_of(criterion)):
         return (
             "reads as a command result, so a file criterion would wait for a command "
             "that never runs; keep command words out of the outcome"
         )
     return None
+
+
+NOT_A_HEAD = (
+    "symbol does not read back as a symbol of that file: write its head "
+    "(def login, class Store), not a bare name"
+)
 
 
 def _already(
@@ -580,7 +591,7 @@ def _subject_problem(criterion: DraftCriterion) -> str | None:
         return f"symbol {problem}"
     ContainsEvidence(type="contains", path=path, text=symbol)
     if symbol_anchors(line_of(criterion)) != [(PurePosixPath(path), " ".join(symbol.split()))]:
-        return "symbol does not read back as a symbol of that file"
+        return NOT_A_HEAD
     return None
 
 

@@ -1,0 +1,95 @@
+"""One real run of samt on its own repo, replayed: prose in backticks is not a symbol.
+
+`fixtures/self_run_20261001.json` is the `phases` of a full run recorded in
+this repo's history on 2026-10-01 (commit 5022a36): every criterion's text as
+it stood, the claims the model sent, the verdicts the verifier issued. The
+report that run printed was wrong. 8.1 and 10.1 are command lines whose prose
+backticks keys and commands -- `r`, `!`, `samt .`, `[unexamined]`, `samt
+watch` -- and every such span was read as a symbol to be checked on a file, so
+neither line could be met, the report stopped at phase 8 of 19 with nothing
+unverified, and the thirteen junk "symbols" filled the probe cap ahead of the
+one real pair, 18.1's.
+
+These tests put the same claims and verdicts through `report.build` and
+`bearing.pairs`. They read the recorded texts, never the live goal file, so
+editing FINAL_RESULT.md cannot break them. No model, no command, no disk
+beyond the fixture.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from samt import bearing
+from samt.models import ClaimResult, Inputs, Phase, ProjectState, symbol_anchors
+from samt.report import MET, SYMBOL_NOT_CLAIMED, build, tag
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "self_run_20261001.json"
+
+JUNK = {
+    (8, 1): ["r", "samt .", "t", "[unexamined]", "d", "s", "!"],
+    (10, 1): ["samt .", "r", "samt watch", "samt sync", "pipeline", "samt history"],
+}
+"""What the run took for symbols: keys, commands, a tag and a bare word."""
+
+
+@pytest.fixture(scope="module")
+def recorded() -> tuple[Inputs, list[ClaimResult]]:
+    phases = json.loads(FIXTURE.read_text(encoding="utf-8"))["phases"]
+    inputs = Inputs(
+        phases=[Phase(title=p["title"], criteria=[c["text"] for c in p["criteria"]]) for p in phases],
+        state=ProjectState(current_phase="", done=[], structure_notes="", next_step="", protected_rules=""),
+    )
+    results = [ClaimResult.model_validate(r) for p in phases for c in p["criteria"] for r in c["results"]]
+    return inputs, results
+
+
+def criterion(inputs: Inputs, phase: int, number: int) -> str:
+    return inputs.phases[phase - 1].criteria[number - 1]
+
+
+def test_the_recording_is_the_run_that_went_wrong(recorded):
+    inputs, results = recorded
+    assert len(inputs.phases) == 19 and len(results) == 56
+    assert all(result.verdict.value == "VERIFIED" for result in results)
+    for (phase, number), spans in JUNK.items():
+        for span in spans:
+            assert f"`{span}`" in criterion(inputs, phase, number)
+
+
+@pytest.mark.parametrize("where", sorted(JUNK))
+def test_a_key_a_command_a_tag_and_a_bare_word_are_not_symbols(recorded, where):
+    inputs, _ = recorded
+    assert symbol_anchors(criterion(inputs, *where)) == []
+
+
+def test_the_two_prose_lines_read_met_on_their_verified_command(recorded):
+    inputs, results = recorded
+    report = build(results, inputs, run_enabled=True, proposed=[(r.claim.phase, r.claim.criterion) for r in results])
+    for phase, number in JUNK:
+        line = report.phases[phase - 1].criteria[number - 1]
+        assert line.met and tag(line) == MET, (phase, number)
+    assert report.phases[7].complete and report.phases[9].complete
+
+
+def test_the_one_line_still_open_is_the_one_whose_symbol_nobody_claimed(recorded):
+    # 18.1 pairs a command with `def neutralize`, and the model's claim carried
+    # the command alone. That is the symbol rule doing its job -- and the tag
+    # has to say so: a claim ran the command, so "command not claimed" was false.
+    inputs, results = recorded
+    report = build(results, inputs, run_enabled=True, proposed=[(r.claim.phase, r.claim.criterion) for r in results])
+    assert report.current_phase == 18 and report.next_criterion == (18, 1)
+    paired = report.phases[17].criteria[0]
+    assert not paired.met and tag(paired) == SYMBOL_NOT_CLAIMED
+    open_lines = [
+        (phase.number, line.number) for phase in report.phases for line in phase.criteria if not line.met
+    ]
+    assert open_lines == [(18, 1)]
+
+
+def test_the_only_probe_queued_is_the_real_pair(recorded):
+    inputs, results = recorded
+    assert bearing.pairs(results, inputs) == [
+        bearing.Pair(18, 1, ("uv", "run", "pytest", "tests/test_bearing.py"), "src/samt/bearing.py", "def neutralize")
+    ]

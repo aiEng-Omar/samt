@@ -34,6 +34,7 @@ from samt.draft import (
     ALL_GUARDS,
     DECLARED,
     EXISTS,
+    NOT_A_HEAD,
     GUARDS_TAIL,
     MAX_CALLS,
     MAX_CRITERIA,
@@ -293,7 +294,7 @@ def test_a_draft_made_of_what_exists_comes_back_as_guards_and_is_refused_as_a_go
         ("Storage", [
             criterion("the app has a store", kind="file_exists", path="src/app.py"),
             criterion("the app has a store", kind="file_exists", path="./src\\app.py"),
-            criterion("items are kept in a Store", kind="contains", path="src/app.py", symbol="Store"),  # the bare name is quotable too
+            criterion("items are kept in a Store", kind="contains", path="src/app.py", symbol="class Store"),
             criterion("an item can be saved", kind="contains", path="src/app.py", symbol="def save"),
         ]),
     )
@@ -645,9 +646,10 @@ def test_the_proposers_gate_grounds_both_halves_of_a_paired_line(tmp_path: Path)
         ({"symbol": "def `save`"}, "symbol contains a backtick"),
         ({"symbol": "  "}, "symbol is empty"),
         # A dotted name reads back as a file, never as a symbol.
-        ({"symbol": "Store.save"}, "symbol does not read back as a symbol of that file"),
+        ({"symbol": "Store.save"}, NOT_A_HEAD),
         # A runner's name in backticks reads back as a command.
-        ({"symbol": "pytest"}, "symbol does not read back as a symbol of that file"),
+        ({"symbol": "pytest"}, NOT_A_HEAD),
+        ({"symbol": "Store"}, NOT_A_HEAD),  # a bare name is prose to the goal's reader
     ],
 )
 def test_a_subject_that_fails_its_checks_is_dropped_and_the_command_is_kept(tmp_path: Path, subject, why: str):
@@ -656,6 +658,17 @@ def test_a_subject_that_fails_its_checks_is_dropped_and_the_command_is_kept(tmp_
     # A weaker line, never a lost one.
     assert admitted.phases[0].lines == ("`uv run pytest tests/test_store.py` passes: a saved item can be read back",)
     assert admitted.dropped == (f"1.1: subject dropped ({why}); the command is kept without it",)
+
+
+@pytest.mark.parametrize("symbol", ["save", "r", "--run", "samt watch", "[unexamined]"])
+def test_a_symbol_line_whose_symbol_is_not_a_head_is_dropped_with_the_reason(tmp_path: Path, symbol: str):
+    # `src/app.py` defines `save` would be written, and read back as a line
+    # that names a file and quotes prose: met on the file alone.
+    root = project(tmp_path)
+    draft = a_draft(("Storage", [criterion("an item can be saved", kind="contains", path="src/new.py", symbol=symbol)]))
+    admitted = admit(draft, root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == ()
+    assert admitted.dropped == (f"1.1: {NOT_A_HEAD}", "phase 1 (Storage): no criterion left")
 
 
 def test_a_paired_line_needs_the_projects_own_command_like_any_command(tmp_path: Path):
