@@ -2030,6 +2030,19 @@ cannot be contradicted by a failing command.
   spelling case, one run for a command claimed twice, the re-check.
   `CLAUDE.md` (Grounding, Coverage, Command execution layer 4, consent
   protection 3), `README.md` (the tag table).
+- 2026-10-05: a goal anchored end to end is checked without a model.
+  `src/samt/cli.py` -- `Anchoring.open`, `_left_for_a_model`, `NO_MODEL`,
+  `_no_model_line`; `full_run` asks `_anchoring` first and skips `propose`
+  and `announce` when nothing is open. `src/samt/models.py` --
+  `quoted_files`. `tests/test_anchoring.py` -- what is left for a model,
+  rule by rule; `tests/test_cli.py` -- no call, no price, the stderr line,
+  the same output twice, off a terminal, a lie still caught, one open line
+  asks the model; `tests/test_self_run.py` -- this repo's goal leaves
+  nothing open; `tests/golden/test_golden.py` -- `asked`, `replay` takes
+  `prepare`; `tests/golden/expected/` -- `lost`, `hollow`, `detached`,
+  `sealed`, text and JSON. `CLAUDE.md` (Grounding, the sealed golden,
+  Working with the developer), `README.md` (Cost), the ideas list (the
+  open lines only; permit before a run that calls no model).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2169,16 +2182,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1455 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1468 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 29 files; 1 subdirectory: samt (655 top-level symbols)
-- `src/samt/` — 29 files (655 top-level symbols)
-- `tests/` — 182 files, 1455 test functions; 2 subdirectories: fixtures, golden; 30 files here (1749 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (658 top-level symbols)
+- `src/samt/` — 29 files (658 top-level symbols)
+- `tests/` — 182 files, 1468 test functions; 2 subdirectories: fixtures, golden; 30 files here (1765 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (112 top-level symbols)
+- `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (113 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

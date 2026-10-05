@@ -201,9 +201,23 @@ Output is at most three claims per criterion at roughly fifty tokens each, cappe
 at 16,000 — room for about a hundred criteria, beyond which the run fails with
 a message that names the count, rather than reporting half a goal. Every
 history entry records the tokens the provider counted (`samt history` shows
-them), so the cost of a run is a number you can read, not an estimate. On this
-repository, ten criteria and seventy-odd `Done` lines, a run is about 26,000
-tokens in and 1,000 out.
+them), so the cost of a run is a number you can read, not an estimate.
+
+**Or no call at all.** samt builds the check itself for every command and
+every declaration a criterion quotes in backticks. When every criterion in the
+goal is made of those -- `` `pytest tests/test_auth.py` passes and
+`src/auth.py` defines `def login` `` -- nothing is left for a model to
+propose, so none is called: no key, no price, and the same tree reads the same
+every time. stderr says so:
+
+```
+samt: no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes (41)
+```
+
+One line with something only a model would claim -- prose with nothing quoted,
+a bare `` `README.md` exists ``, a command written outside backticks -- and the
+whole goal goes to the model as before. This repository's own goal is fully
+quoted, so a run here costs nothing but the time its test commands take.
 
 ## Evidence
 

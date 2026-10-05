@@ -6,7 +6,7 @@
     2
   ],
   "state_says_current_phase": "Phase 1 -- done",
-  "verified": 1,
+  "verified": 3,
   "unverified": 1,
   "contradicted": 0,
   "contradictions": [],
@@ -58,11 +58,39 @@
           "text": "`python -m unittest tests/test_total.py` passes and `shop/total.py` defines `def total`",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_total.py passes and shop/total.py defines def total",
+                "statement": "shop/total.py contains def total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/total.py",
+                    "text": "def total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/total.py",
+                    "text": "def total"
+                  },
+                  "ok": true,
+                  "detail": "shop/total.py contains 'def total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_total.py exits 0",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -72,11 +100,6 @@
                       "unittest",
                       "tests/test_total.py"
                     ]
-                  },
-                  {
-                    "type": "contains",
-                    "path": "shop/total.py",
-                    "text": "def total"
                   }
                 ],
                 "phase": 1,
@@ -97,16 +120,6 @@
                   "ok": true,
                   "detail": "`python -m unittest tests/test_total.py` exited 0",
                   "inconclusive": false
-                },
-                {
-                  "evidence": {
-                    "type": "contains",
-                    "path": "shop/total.py",
-                    "text": "def total"
-                  },
-                  "ok": true,
-                  "detail": "shop/total.py contains 'def total'",
-                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -118,11 +131,39 @@
           "text": "`python -m unittest tests/test_tax.py` passes and `shop/tax.py` defines `def tax`",
           "met": false,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_tax.py passes and shop/tax.py defines def tax",
+                "statement": "shop/tax.py contains def tax",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/tax.py",
+                    "text": "def tax"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/tax.py",
+                    "text": "def tax"
+                  },
+                  "ok": true,
+                  "detail": "shop/tax.py contains 'def tax'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_tax.py exits 0",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -132,11 +173,6 @@
                       "unittest",
                       "tests/test_tax.py"
                     ]
-                  },
-                  {
-                    "type": "contains",
-                    "path": "shop/tax.py",
-                    "text": "def tax"
                   }
                 ],
                 "phase": 1,
@@ -157,16 +193,6 @@
                   "ok": false,
                   "detail": "`python -m unittest tests/test_tax.py` exited 0 -- and still exits 0 on a copy of the project with shop/tax.py removed: it does not test that file",
                   "inconclusive": true
-                },
-                {
-                  "evidence": {
-                    "type": "contains",
-                    "path": "shop/tax.py",
-                    "text": "def tax"
-                  },
-                  "ok": true,
-                  "detail": "shop/tax.py contains 'def tax'",
-                  "inconclusive": false
                 }
               ],
               "contradicted_item": null

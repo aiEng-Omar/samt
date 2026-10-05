@@ -380,7 +380,19 @@ def run(monkeypatch, name: str, *args: str, prepare=None):
     return runner.invoke(app, [str(root), *RUN.get(name, []), *args])
 
 
-def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str):
+def asked(root: Path) -> None:
+    """One line of prose nothing anchors, so the goal still goes to a model.
+
+    A goal whose every criterion quotes its command and its heads is checked
+    by code and calls no model. A test about what the gate does with a
+    model's claim on such a goal needs the model to be asked: this is the
+    line that asks it. It gets no claim and is tagged [not proposed].
+    """
+    goal = root / "FINAL_RESULT.md"
+    goal.write_text(goal.read_text(encoding="utf-8").rstrip("\n") + "\n- the docs read well\n", encoding="utf-8")
+
+
+def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str, prepare=None):
     """The CLI on a golden project, answering with a hand-built proposal.
 
     `run` replays what the model actually said -- the right input for "is this
@@ -391,7 +403,10 @@ def replay(monkeypatch, name: str, payload: dict[str, Any], *args: str):
     """
     monkeypatch.delenv(KEY_ENV, raising=False)
     use_client(monkeypatch, FakeClient(tool_call(payload)))
-    return runner.invoke(app, [str(copy(name)), *args])
+    root = copy(name)
+    if prepare is not None:
+        prepare(root)
+    return runner.invoke(app, [str(root), *args])
 
 
 def check(name: str, suffix: str, actual: str) -> None:
@@ -659,10 +674,13 @@ def test_a_broken_guard_is_loud_and_never_progress(monkeypatch):
 
 
 def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
-    # The recording is the whole story: the report has to say each of the
-    # four things, and the ones that are rules are pinned below with `replay`.
+    # Every line of this goal quotes its head, so code checks all four and no
+    # model is called: the recording is not read. What the gate does with a
+    # model's claim on these lines is pinned below with `replay`.
     result = run(monkeypatch, "lost")
     assert result.exit_code == 1, result.stderr
+    assert result.stderr.count("samt: no model called: code checks every criterion") == 1
+    assert "samt: calling" not in result.stderr
     assert result.stdout.startswith("Current phase: 1 of 2 -- Auth")
     assert "Next: 1.1 " in result.stdout
     assert "> auth/login.py -- login() checks the password" in result.stdout
@@ -670,12 +688,10 @@ def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
     assert "1.1 [NOT met]" in result.stdout
     assert "1.2 [met]" in result.stdout
     assert "2.1 [met]" in result.stdout  # `## Usage`, quoted from the criterion, no outline
-    # The model's claim for 2.2 carried an invented `def signout`, pruned as a
-    # guess, and nothing about `def logout`. Until 2026-10-04 the line waited
-    # there as [symbol not claimed]; code checks the quoted head itself now.
     assert "2.2 [met]" in result.stdout and SYMBOL_NOT_CLAIMED not in result.stdout
     assert "VERIFIED      auth/logout.py contains def logout" in result.stdout
-    assert "Verified 4   Unverified 0   CONTRADICTED 1" in result.stdout
+    # One claim per line, each built from the line: the count is the goal's.
+    assert "Verified 3   Unverified 0   CONTRADICTED 1" in result.stdout
 
 
 def test_a_symbol_the_criterion_quotes_is_checked_on_the_file_the_criterion_names(monkeypatch):
@@ -688,14 +704,14 @@ def test_a_symbol_the_criterion_quotes_is_checked_on_the_file_the_criterion_name
         "phase": 1,
         "criterion": 1,
     }
-    data = json.loads(replay(monkeypatch, "lost", proposal(claim), "--json").stdout)
+    data = json.loads(replay(monkeypatch, "lost", proposal(claim), "--json", prepare=asked).stdout)
     (result,) = data["phases"][0]["criteria"][0]["results"]
     assert result["verdict"] == "CONTRADICTED"
     assert result["contradicted_item"] == "auth/login.py -- login() checks the password"
     assert [check["ok"] for check in result["checks"]] == [True, False]
 
     present = {**claim, "evidence": [contains("auth/session.py", "class Session")], "criterion": 2}
-    data = json.loads(replay(monkeypatch, "lost", proposal(present), "--json").stdout)
+    data = json.loads(replay(monkeypatch, "lost", proposal(present), "--json", prepare=asked).stdout)
     assert data["phases"][0]["criteria"][1]["met"] is True
 
 
@@ -710,7 +726,7 @@ def test_a_quoted_symbol_on_the_wrong_file_is_still_a_guess(monkeypatch):
         "phase": 1,
         "criterion": 1,
     }
-    result = replay(monkeypatch, "lost", proposal(claim), "--json")
+    result = replay(monkeypatch, "lost", proposal(claim), "--json", prepare=asked)
     assert f"dropped contains evidence 'def login' in auth/session.py -- {GUESSED}" in result.stderr
     report = Report.model_validate_json(result.stdout)
     # The lie is still caught -- by the check code builds on the file the
@@ -732,7 +748,7 @@ def test_an_invented_symbol_is_pruned_and_the_quoted_one_is_checked_by_code(monk
         "phase": 2,
         "criterion": 2,
     }
-    result = replay(monkeypatch, "lost", proposal(claim))
+    result = replay(monkeypatch, "lost", proposal(claim), prepare=asked)
     assert "2.2 [met]" in result.stdout and SYMBOL_NOT_CLAIMED not in result.stdout
     # The line beside the verdict is honest: the pruned `def signout` is gone
     # from it, and so is the model's sentence that described it.
@@ -750,7 +766,7 @@ def test_a_grounded_claim_with_a_verdict_word_is_kept(monkeypatch):
         "phase": 1,
         "criterion": 2,
     }
-    result = replay(monkeypatch, "lost", proposal(claim))
+    result = replay(monkeypatch, "lost", proposal(claim), prepare=asked)
     # Exit 1 is 1.1's: the proposal says nothing of it, and code checks its
     # quoted head against the Done line anyway.
     assert result.exit_code == 1, result.stderr
@@ -853,12 +869,14 @@ def test_a_hollow_test_is_unverified_never_contradicted_and_the_load_bearing_one
     assert [probe.outcome for probe in report.probes] == ["load-bearing", "hollow", "not probed"]
     login, tokens, session = report.phases[0].criteria
     assert login.met and session.met and not tokens.met
-    [hollow] = tokens.results
+    # Two claims, both built from the line: its head, and its command.
+    symbol, hollow = tokens.results
     # A Done line names both auth/tokens.py and tests/test_tokens.py, and the
     # symbol is there. A test that proves nothing is not proof of a lie.
+    assert symbol.verdict is Verdict.VERIFIED
     assert hollow.verdict is Verdict.UNVERIFIED and hollow.contradicted_item is None
     assert report.contradicted == 0
-    command_check, symbol_check = hollow.checks
+    [symbol_check], [command_check] = symbol.checks, hollow.checks
     assert command_check.inconclusive and symbol_check.ok
     assert "made to fail: the test does not depend on it" in command_check.detail
 
@@ -931,7 +949,8 @@ def test_a_recheck_carries_the_last_probe_and_runs_none(monkeypatch):
     root = copy("hollow")
     said: list[str] = []
     first = samt.cli.full_run(root, run_tests=True, timeout=120, warn=lambda line: None, tell=said.append)
-    assert len(said) == 1 and said[0].startswith("probing 3 symbols")
+    # Every line is a pair, so no model was asked; then the probes' price.
+    assert [line.split(":")[0].split(" on ")[0] for line in said] == ["no model called", "probing 3 symbols"]
     assert len(first.probe_runs) == 5
 
     def no_probe(*args, **kwargs):
@@ -954,10 +973,11 @@ def test_a_test_that_never_loads_its_subject_is_unverified_never_met_and_never_c
     total, tax = report.phases[0].criteria
     assert total.met and not tax.met
     assert report.current_phase == 1 and report.next_criterion == (1, 2)
-    [detached] = tax.results
+    symbol, detached = tax.results
+    assert symbol.verdict is Verdict.VERIFIED
     assert detached.verdict is Verdict.UNVERIFIED and detached.contradicted_item is None
     assert report.contradicted == 0 and report.contradictions == []
-    command_check, symbol_check = detached.checks
+    [symbol_check], [command_check] = symbol.checks, detached.checks
     assert command_check.inconclusive and not command_check.ok and symbol_check.ok
     assert command_check.detail == (
         "`python -m unittest tests/test_tax.py` exited 0 -- and still exits 0 on a copy of the "

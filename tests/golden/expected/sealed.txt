@@ -13,8 +13,8 @@ Verified 2   Unverified 0   CONTRADICTED 1
 
 Phase 1 -- Pricing  [current]
   1.1 [NOT met] `shop/pricing.py` defines `def total`: an order of two items at 5 and 7 totals 12, and 10 percent off makes it 10.8
-        VERIFIED      shop/pricing.py defines def total
+        VERIFIED      shop/pricing.py contains def total
         CONTRADICTED  the sealed test for 1.1 passes on a copy of the project
                       - the sealed test failed on a copy of the project (exited 1 twice)
   1.2 [met] `shop/cart.py` defines `class Cart`
-        VERIFIED      shop/cart.py defines class Cart
+        VERIFIED      shop/cart.py contains class Cart

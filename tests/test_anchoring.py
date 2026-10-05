@@ -338,3 +338,53 @@ def test_a_built_command_that_fails_is_judged_like_any_claim(tmp_path: Path):
     assert not line.met and tag(line) == NOT_MET
     [accused] = report.contradictions
     assert accused.contradicted_item == "tests/test_auth.py -- the sign-in tests pass"
+
+
+# --- what is left for a model ---------------------------------------------------------
+#
+# `Anchoring.open` lists the criteria a model still has something to say about.
+# When it is empty, every check the goal asks for was built by code from the
+# goal's own words, and a run calls no model (`cli.full_run`).
+
+
+def left_open(root: Path, *criteria: str, listed: tuple[str, ...] = ("src/auth.py",), run_tests: bool = True):
+    return _anchoring(root, goal(*criteria), [], listed=list(listed), run_tests=run_tests).open
+
+
+def test_a_line_whose_heads_and_commands_code_built_leaves_nothing_for_a_model(tmp_path: Path):
+    write(tmp_path, "src/auth.py", "def login(user):\n    return True\n")
+    paired = "`pytest tests/test_auth.py` passes and `src/auth.py` defines `def login`"
+    assert left_open(tmp_path, LOGIN, SUITE, paired, f"guard: {LOGIN}") == ()
+    # A file mentioned in passing, outside backticks, is prose: nothing to claim.
+    assert left_open(tmp_path, f"{LOGIN}, as README.md says and report.py shows") == ()
+
+
+def test_prose_nothing_anchors_is_left_for_a_model(tmp_path: Path):
+    assert left_open(tmp_path, LOGIN, "a user can sign in") == ((1, 2),)
+    assert left_open(tmp_path, "`r` signs in and `samt .` loads nothing") == ((1, 1),)
+
+
+def test_a_quoted_file_no_head_binds_to_is_left_for_a_model(tmp_path: Path):
+    # `path` exists is a shape `samt init` documents, and only a model's
+    # file_exists claims it: code builds no check for a bare path.
+    assert left_open(tmp_path, "`src/auth.py` exists: a user signs in") == ((1, 1),)
+    assert left_open(tmp_path, f"{LOGIN} and `README.md` exists") == ((1, 1),)
+
+
+def test_a_command_code_cannot_read_is_left_for_a_model(tmp_path: Path):
+    unquoted = "pytest tests/test_auth.py passes and `src/auth.py` defines `def login`"
+    assert left_open(tmp_path, unquoted) == ((1, 1),)
+    assert left_open(tmp_path, "`npm run build` exits 0") == ((1, 1),)
+
+
+def test_a_head_code_could_not_bind_is_left_for_a_model(tmp_path: Path):
+    listed = ("src/a/models.py", "src/b/models.py")
+    assert left_open(tmp_path, "models.py defines `class Claim`", listed=listed) == ((1, 1),)
+
+
+def test_what_the_proposer_would_not_be_asked_is_not_left_for_it(tmp_path: Path):
+    # A TODO is never asked about; a command line is not asked about without
+    # the flag (`proposer.askable`): [placeholder] and [not run], no model.
+    assert left_open(tmp_path, f"TODO {LOGIN}", "TODO: write this") == ()
+    assert left_open(tmp_path, SUITE, "pytest passes", run_tests=False) == ()
+    assert left_open(tmp_path, SUITE, "pytest passes", run_tests=True) == ((1, 2),)

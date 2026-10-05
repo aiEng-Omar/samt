@@ -60,11 +60,11 @@
           "text": "`shop/pricing.py` defines `def total`: an order of two items at 5 and 7 totals 12, and 10 percent off makes it 10.8",
           "met": false,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "shop/pricing.py defines def total",
+                "statement": "shop/pricing.py contains def total",
                 "evidence": [
                   {
                     "type": "contains",
@@ -129,11 +129,11 @@
           "text": "`shop/cart.py` defines `class Cart`",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "shop/cart.py defines class Cart",
+                "statement": "shop/cart.py contains class Cart",
                 "evidence": [
                   {
                     "type": "contains",

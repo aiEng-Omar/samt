@@ -6,18 +6,14 @@
     1
   ],
   "state_says_current_phase": "Phase 2",
-  "verified": 4,
+  "verified": 3,
   "unverified": 0,
   "contradicted": 1,
   "contradictions": [
     {
       "claim": {
-        "statement": "auth/login.py defines def login",
+        "statement": "auth/login.py contains def login",
         "evidence": [
-          {
-            "type": "file_exists",
-            "path": "auth/login.py"
-          },
           {
             "type": "contains",
             "path": "auth/login.py",
@@ -29,15 +25,6 @@
       },
       "verdict": "CONTRADICTED",
       "checks": [
-        {
-          "evidence": {
-            "type": "file_exists",
-            "path": "auth/login.py"
-          },
-          "ok": true,
-          "detail": "auth/login.py exists",
-          "inconclusive": false
-        },
         {
           "evidence": {
             "type": "contains",
@@ -69,16 +56,12 @@
           "text": "`auth/login.py` defines `def login`: a user logs in with a password",
           "met": false,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "auth/login.py defines def login",
+                "statement": "auth/login.py contains def login",
                 "evidence": [
-                  {
-                    "type": "file_exists",
-                    "path": "auth/login.py"
-                  },
                   {
                     "type": "contains",
                     "path": "auth/login.py",
@@ -90,15 +73,6 @@
               },
               "verdict": "CONTRADICTED",
               "checks": [
-                {
-                  "evidence": {
-                    "type": "file_exists",
-                    "path": "auth/login.py"
-                  },
-                  "ok": true,
-                  "detail": "auth/login.py exists",
-                  "inconclusive": false
-                },
                 {
                   "evidence": {
                     "type": "contains",
@@ -119,7 +93,7 @@
           "text": "`auth/session.py` defines `class Session`: a login opens a session",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
@@ -163,11 +137,11 @@
           "text": "`docs/usage.md` contains `## Usage`: the docs say how to log in",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "docs/usage.md has a usage section",
+                "statement": "docs/usage.md contains ## Usage",
                 "evidence": [
                   {
                     "type": "contains",
@@ -200,34 +174,8 @@
           "text": "`auth/logout.py` defines `def logout`: a session is closed",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
-            {
-              "claim": {
-                "statement": "auth/logout.py exists",
-                "evidence": [
-                  {
-                    "type": "file_exists",
-                    "path": "auth/logout.py"
-                  }
-                ],
-                "phase": 2,
-                "criterion": 2
-              },
-              "verdict": "VERIFIED",
-              "checks": [
-                {
-                  "evidence": {
-                    "type": "file_exists",
-                    "path": "auth/logout.py"
-                  },
-                  "ok": true,
-                  "detail": "auth/logout.py exists",
-                  "inconclusive": false
-                }
-              ],
-              "contradicted_item": null
-            },
             {
               "claim": {
                 "statement": "auth/logout.py contains def logout",

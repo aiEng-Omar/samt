@@ -156,8 +156,10 @@ from samt.models import (
     SealedTestEvidence,
     TestPassesEvidence,
     anchors_of,
+    command_shaped,
     placeholder,
     quoted_commands,
+    quoted_files,
     same_tail,
     symbol_anchors,
 )
@@ -166,6 +168,7 @@ from samt.proposer import (
     RUN_OFF,
     Proposed,
     ProposerError,
+    askable,
     has_key,
     nothing_to_check,
     propose,
@@ -483,11 +486,21 @@ def full_run(
     # without `--run-tests`: `propose` answers either with no model call, and
     # the report says so rather than looking like a run that found nothing.
     reason = nothing_to_check(inputs, run_tests)
+    listed = [entry.path for entry in snapshot.files]
+    # What code builds from the goal's own words with no model's claims to
+    # merge into: when that leaves nothing for a model, none is called. The
+    # run is free, and the same tree reads the same every time (CLAUDE.md,
+    # "Grounding").
+    alone = _anchoring(root, inputs, [], listed=listed, truncated=snapshot.truncated, run_tests=run_tests)
     if reason:
         note(reason)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests)
+    elif not alone.open:
+        tell(_no_model_line(inputs, run_tests))
+        proposed = Proposed(claims=[])
     else:
         announce(resolve_model())
-    proposed = propose(snapshot_text, inputs, run_tests=run_tests)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests)
     for line in warning_lines(proposed):
         note(line)
     # The sealed tests the user keeps for this goal join the model's claims
@@ -504,7 +517,7 @@ def full_run(
         root,
         inputs,
         proposed.claims,
-        listed=[entry.path for entry in snapshot.files],
+        listed=listed,
         truncated=snapshot.truncated,
         run_tests=run_tests,
     )
@@ -689,6 +702,11 @@ class Anchoring:
     """One line per head whose check could not be built, saying why: the
     only reason a line is left `[symbol not claimed]`."""
 
+    open: tuple[tuple[int, int], ...] = ()
+    """The criteria with something left for a model to propose
+    (`_left_for_a_model`). Empty means every check the goal asks for was
+    built by code from the goal's own words, and a run calls no model."""
+
 
 ANCHORS_SHOWN = 3
 """How many candidate files an ambiguous path's note names before a count."""
@@ -745,10 +763,12 @@ def _anchoring(
     """
     claims: list[Claim] = []
     notes: list[str] = []
+    left: list[tuple[int, int]] = []
     for p, phase in enumerate(inputs.phases, start=1):
         for c, text in enumerate(phase.criteria, start=1):
             if placeholder(text):
                 continue
+            said = len(notes)
             anchors = symbol_anchors(text)
             covered = {
                 anchor
@@ -774,6 +794,8 @@ def _anchoring(
             if evidence:
                 claims.append(Claim(statement=statement_of(evidence), evidence=evidence, phase=p, criterion=c))
             if not run_tests:
+                if askable(text, run_tests) and _left_for_a_model(text, anchors, False, len(notes) > said):
+                    left.append((p, c))
                 continue
             claimed = {
                 tuple(evidence.argv)
@@ -792,7 +814,45 @@ def _anchoring(
                     notes.append(f"{p}.{c}: `{' '.join(argv)}` not run: it is not a command samt can build")
             if commands:
                 claims.append(Claim(statement=statement_of(commands), evidence=commands, phase=p, criterion=c))
-    return Anchoring(claims=tuple(claims), notes=tuple(notes))
+            if _left_for_a_model(text, anchors, True, len(notes) > said):
+                left.append((p, c))
+    return Anchoring(claims=tuple(claims), notes=tuple(notes), open=tuple(left))
+
+
+def _left_for_a_model(criterion: str, anchors: Sequence[tuple[Path, str]], run_tests: bool, noted: bool) -> bool:
+    """Does this criterion still hold something only a model would claim?
+
+    No, when code built every check its words ask for: it quotes a head or
+    (where commands may run) a command, every head bound to a file, a line
+    that reads like a command result quotes the command in backticks, and
+    every file it quotes is the file of a head. Anything else errs toward
+    asking: prose nothing anchors, a command outside backticks or off the
+    runner list, a head code could not bind (`noted`), a bare `` `path`
+    exists `` -- a model's `file_exists` is the only check that line gets.
+    A file named outside backticks is prose, as an unquoted symbol is.
+    Not a verdict: a property of the line's words and of what could be built.
+    """
+    commands = quoted_commands(criterion)
+    if noted or not (anchors or (run_tests and commands)):
+        return True
+    if command_shaped(criterion) and not commands:
+        return True
+    heads = [path for path, _ in anchors]
+    return any(not any(same_tail(path, head) for head in heads) for path in quoted_files(criterion))
+
+
+NO_MODEL = "no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes"
+
+
+def _no_model_line(inputs: Inputs, run_tests: bool) -> str:
+    """The stderr line of a run that had nothing to ask a model."""
+    written = [text for phase in inputs.phases for text in phase.criteria if not placeholder(text)]
+    checked = sum(1 for text in written if askable(text, run_tests))
+    held = len(written) - checked
+    if not held:
+        return f"{NO_MODEL} ({checked})"
+    verb = "names a command result and is" if held == 1 else "name a command result and are"
+    return f"{NO_MODEL} ({checked}; {held} more {verb} not run without --run-tests)"
 
 
 def _bind(root: Path, path: Path, listed: Sequence[str], truncated: bool) -> tuple[str | None, str]:

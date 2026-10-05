@@ -435,6 +435,116 @@ def test_a_goal_of_test_commands_gets_a_report_without_the_flag_and_without_a_mo
     assert recorded_run["model"] is None and recorded_run["tokens"] is None
 
 
+# --- a goal anchored end to end: checked by code, no model -----------------------
+
+ANCHORED_GOAL = (
+    "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `class Claim`: a claim has a shape\n\n"
+    "## Phase 2 -- Tests\n- `python -m unittest tests/test_core.py` passes and `src/app/models.py` defines `def check`\n"
+)
+NO_MODEL = "samt: no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes"
+
+
+def anchored_project(tmp_path: Path) -> Path:
+    root, _, _ = sample_project(tmp_path)
+    write(root, "FINAL_RESULT.md", ANCHORED_GOAL)
+    write(root, "tests/__init__.py", "")
+    write(root, "tests/test_core.py", CHECKING)
+    return root
+
+
+CHECKING = (
+    "import unittest\n\nfrom src.app.models import Claim\n\n\n"
+    "class T(unittest.TestCase):\n    def test_check(self):\n        self.assertTrue(Claim().check())\n"
+)
+"""A test that calls its subject: the line is paired, so a full run probes it."""
+
+
+def test_a_goal_anchored_end_to_end_is_checked_without_a_model(monkeypatch, tmp_path: Path):
+    # Every criterion quotes its command and its heads, and code builds a
+    # check for each: nothing is left for a model to propose, so none is
+    # called -- no key, no price, no ledger line but the command's.
+    from samt import ledger
+
+    root = anchored_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.count(f"{NO_MODEL} (2)") == 1
+    assert "calling" not in result.stderr
+    assert "Goal reached: all 2 phases complete" in result.stdout
+    assert "1.1 [met]" in result.stdout and "2.1 [met]" in result.stdout
+    assert "Not proposed" not in result.stdout
+    assert "Probed: 1 load-bearing" in result.stdout  # the pair is probed like any other
+    assert {entry.kind for entry in ledger.read(root)[0]} == {"command"}
+    (entry,) = (root / ".samt" / "history").glob("*.json")
+    recorded_run = json.loads(entry.read_text(encoding="utf-8"))
+    assert recorded_run["model"] is None and recorded_run["tokens"] is None
+
+
+def test_without_the_flag_an_anchored_goal_still_needs_no_model_and_says_what_was_not_run(monkeypatch, tmp_path: Path):
+    from samt import ledger
+
+    root = anchored_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr.count(
+        f"{NO_MODEL} (1; 1 more names a command result and is not run without --run-tests)"
+    ) == 1
+    assert "1.1 [met]" in result.stdout and "2.1 [not run: pass --run-tests]" in result.stdout
+    assert ledger.read(root) == ([], 0)
+
+
+def test_the_same_tree_reads_the_same_every_time_when_no_model_is_called(monkeypatch, tmp_path: Path):
+    root = anchored_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    first = runner.invoke(app, [str(root), "--run-tests"])
+    second = runner.invoke(app, [str(root), "--run-tests"])
+    assert first.exit_code == second.exit_code == 0
+    assert first.stdout == second.stdout
+
+
+def test_an_anchored_goal_reports_off_a_terminal(monkeypatch, tmp_path: Path, no_terminal):
+    # Protection 8 refuses a model call from a process with no terminal; a run
+    # that makes none has nothing to refuse.
+    root = anchored_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == 0, result.stderr
+    assert "no model call:" not in result.stderr and "1.1 [met]" in result.stdout
+
+
+def test_a_lie_in_an_anchored_goal_is_caught_with_no_model(monkeypatch, tmp_path: Path):
+    root = anchored_project(tmp_path)
+    write(root, "FINAL_RESULT.md", ANCHORED_GOAL.replace("`class Claim`", "`class Ledger`"))
+    state = (root / "PROJECT_STATE.md").read_text(encoding="utf-8")
+    assert "## Done\n" in state
+    write(root, "PROJECT_STATE.md", state.replace("## Done\n", "## Done\n- src/app/models.py -- the Ledger class\n", 1))
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "src/app/models.py does not contain 'class Ledger'" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "users can read the report",  # prose nothing anchors
+        "`README.md` exists",  # a quoted file no head binds to
+        "python -m unittest tests/test_core.py passes",  # a command outside backticks
+    ],
+)
+def test_one_line_left_for_a_model_and_the_goal_goes_to_the_model_as_before(monkeypatch, tmp_path: Path, line: str):
+    root = anchored_project(tmp_path)
+    write(root, "FINAL_RESULT.md", ANCHORED_GOAL + f"- {line}\n")
+    client = FakeClient(tool_call(proposal(GOOD_CLAIM)))
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert len(client.calls) == 1
+    assert "no model called" not in result.stderr and "samt: calling" in result.stderr
+
+
 def test_an_unknown_option_is_a_usage_error():
     result = runner.invoke(app, ["--bogus"])
     assert result.exit_code == 2

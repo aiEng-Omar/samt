@@ -124,3 +124,19 @@ def test_the_only_probe_queued_is_the_real_pair(recorded):
     assert bearing.pairs(results, inputs) == [
         bearing.Pair(18, 1, ("uv", "run", "pytest", "tests/test_bearing.py"), "src/samt/bearing.py", "def neutralize")
     ]
+
+
+def test_this_repos_own_goal_leaves_nothing_for_a_model():
+    # The live goal file, not the recording: every criterion quotes its
+    # command or its heads, so a full run of this repo calls no model, costs
+    # nothing and reads the same tree the same way every time. A line added
+    # with prose nothing anchors would quietly make the run paid again; this
+    # names it. Reads the goal file and nothing else: no walk, no model.
+    from samt.cli import _anchoring
+    from samt.loader import load
+
+    root = Path(__file__).parent.parent
+    inputs = load(root)
+    for run_tests in (True, False):
+        anchoring = _anchoring(root, inputs, [], listed=[], run_tests=run_tests)
+        assert anchoring.open == () and anchoring.notes == ()

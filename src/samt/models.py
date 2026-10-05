@@ -554,6 +554,22 @@ def quoted_commands(criterion: str) -> list[tuple[str, ...]]:
     return commands
 
 
+def quoted_files(criterion: str) -> list[PurePosixPath]:
+    """The files a criterion quotes in backticks: every span that is one
+    path-shaped token a snapshot could list (`file_shaped`) -- the
+    `` `path` exists `` shape `samt init` documents. A file named outside
+    backticks is prose, as an unquoted symbol is. Read by `cli._anchoring` to
+    ask whether a line names a file no code-built check is about. Not a
+    verdict and not evidence: a property of the line's words."""
+    files: list[PurePosixPath] = []
+    for span in _SPAN.findall(criterion):
+        text = " ".join(span.split())
+        paths = path_tokens(text)
+        if len(paths) == 1 and str(paths[0]) == text.replace("\\", "/").rstrip("/.") and file_shaped(paths[0]):
+            files.append(paths[0])
+    return files
+
+
 def bare_name(head: str) -> str:
     """The name at the end of a head: `def check` -> `check`, `pub fn new` ->
     `new`, `func (s *Server) Start` -> `Start`, `constructor(` -> `constructor`.

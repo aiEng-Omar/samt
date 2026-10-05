@@ -6,7 +6,7 @@
     2
   ],
   "state_says_current_phase": "Phase 1 -- done",
-  "verified": 2,
+  "verified": 5,
   "unverified": 1,
   "contradicted": 0,
   "contradictions": [],
@@ -73,11 +73,39 @@
           "text": "`python -m unittest tests/test_login.py` passes and `auth/login.py` defines `def login`",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_login.py passes and auth/login.py defines def login",
+                "statement": "auth/login.py contains def login",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "auth/login.py",
+                    "text": "def login"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/login.py",
+                    "text": "def login"
+                  },
+                  "ok": true,
+                  "detail": "auth/login.py contains 'def login'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_login.py exits 0",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -87,11 +115,6 @@
                       "unittest",
                       "tests/test_login.py"
                     ]
-                  },
-                  {
-                    "type": "contains",
-                    "path": "auth/login.py",
-                    "text": "def login"
                   }
                 ],
                 "phase": 1,
@@ -112,16 +135,6 @@
                   "ok": true,
                   "detail": "`python -m unittest tests/test_login.py` exited 0",
                   "inconclusive": false
-                },
-                {
-                  "evidence": {
-                    "type": "contains",
-                    "path": "auth/login.py",
-                    "text": "def login"
-                  },
-                  "ok": true,
-                  "detail": "auth/login.py contains 'def login'",
-                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -133,11 +146,39 @@
           "text": "`python -m unittest tests/test_tokens.py` passes and `auth/tokens.py` defines `def issue`",
           "met": false,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_tokens.py passes and auth/tokens.py defines def issue",
+                "statement": "auth/tokens.py contains def issue",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "auth/tokens.py",
+                    "text": "def issue"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/tokens.py",
+                    "text": "def issue"
+                  },
+                  "ok": true,
+                  "detail": "auth/tokens.py contains 'def issue'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_tokens.py exits 0",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -147,11 +188,6 @@
                       "unittest",
                       "tests/test_tokens.py"
                     ]
-                  },
-                  {
-                    "type": "contains",
-                    "path": "auth/tokens.py",
-                    "text": "def issue"
                   }
                 ],
                 "phase": 1,
@@ -172,16 +208,6 @@
                   "ok": false,
                   "detail": "`python -m unittest tests/test_tokens.py` exited 0 -- and still exits 0 on a copy with `def issue` in auth/tokens.py made to fail: the test does not depend on it",
                   "inconclusive": true
-                },
-                {
-                  "evidence": {
-                    "type": "contains",
-                    "path": "auth/tokens.py",
-                    "text": "def issue"
-                  },
-                  "ok": true,
-                  "detail": "auth/tokens.py contains 'def issue'",
-                  "inconclusive": false
                 }
               ],
               "contradicted_item": null
@@ -193,11 +219,39 @@
           "text": "`python -m unittest tests/test_session.py` passes and `auth/session.py` defines `class Session`",
           "met": true,
           "verifiable": true,
-          "proposed": 1,
+          "proposed": 0,
           "results": [
             {
               "claim": {
-                "statement": "tests/test_session.py passes and auth/session.py defines class Session",
+                "statement": "auth/session.py contains class Session",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "auth/session.py",
+                    "text": "class Session"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "auth/session.py",
+                    "text": "class Session"
+                  },
+                  "ok": true,
+                  "detail": "auth/session.py contains 'class Session'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            },
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_session.py exits 0",
                 "evidence": [
                   {
                     "type": "test_passes",
@@ -207,11 +261,6 @@
                       "unittest",
                       "tests/test_session.py"
                     ]
-                  },
-                  {
-                    "type": "contains",
-                    "path": "auth/session.py",
-                    "text": "class Session"
                   }
                 ],
                 "phase": 1,
@@ -231,16 +280,6 @@
                   },
                   "ok": true,
                   "detail": "`python -m unittest tests/test_session.py` exited 0",
-                  "inconclusive": false
-                },
-                {
-                  "evidence": {
-                    "type": "contains",
-                    "path": "auth/session.py",
-                    "text": "class Session"
-                  },
-                  "ok": true,
-                  "detail": "auth/session.py contains 'class Session'",
                   "inconclusive": false
                 }
               ],

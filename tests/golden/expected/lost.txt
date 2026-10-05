@@ -1,6 +1,6 @@
 Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
 Next: 1.1 `auth/login.py` defines `def login`: a user logs in with a password
-Verified 4   Unverified 0   CONTRADICTED 1
+Verified 3   Unverified 0   CONTRADICTED 1
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
@@ -9,18 +9,17 @@ Verified 4   Unverified 0   CONTRADICTED 1
         > auth/login.py -- login() checks the password
         disk says:
         - auth/login.py does not contain 'def login'
-        claim: auth/login.py defines def login
+        claim: auth/login.py contains def login
 
 Phase 1 -- Auth  [current]
   1.1 [NOT met] `auth/login.py` defines `def login`: a user logs in with a password
-        CONTRADICTED  auth/login.py defines def login
+        CONTRADICTED  auth/login.py contains def login
                       - auth/login.py does not contain 'def login'
   1.2 [met] `auth/session.py` defines `class Session`: a login opens a session
         VERIFIED      auth/session.py contains class Session
 
 Phase 2 -- Docs and logout  [complete]
   2.1 [met] `docs/usage.md` contains `## Usage`: the docs say how to log in
-        VERIFIED      docs/usage.md has a usage section
+        VERIFIED      docs/usage.md contains ## Usage
   2.2 [met] `auth/logout.py` defines `def logout`: a session is closed
-        VERIFIED      auth/logout.py exists
         VERIFIED      auth/logout.py contains def logout

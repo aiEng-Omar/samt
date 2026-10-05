@@ -1,11 +1,13 @@
 Current phase: 1 of 1 -- Checkout   (PROJECT_STATE.md says: "Phase 1 -- done")
 Next: 1.2 `python -m unittest tests/test_tax.py` passes and `shop/tax.py` defines `def tax`
-Verified 1   Unverified 1
+Verified 3   Unverified 1
 Probed: 1 load-bearing   1 hollow (1.2)
 
 Phase 1 -- Checkout  [current]
   1.1 [met] `python -m unittest tests/test_total.py` passes and `shop/total.py` defines `def total`
-        VERIFIED      tests/test_total.py passes and shop/total.py defines def total
+        VERIFIED      shop/total.py contains def total
+        VERIFIED      python -m unittest tests/test_total.py exits 0
   1.2 [NOT met] `python -m unittest tests/test_tax.py` passes and `shop/tax.py` defines `def tax`
-        UNVERIFIED    tests/test_tax.py passes and shop/tax.py defines def tax
+        VERIFIED      shop/tax.py contains def tax
+        UNVERIFIED    python -m unittest tests/test_tax.py exits 0
                       - `python -m unittest tests/test_tax.py` exited 0 -- and still exits 0 on a copy of the project with shop/tax.py removed: it does not test that file
