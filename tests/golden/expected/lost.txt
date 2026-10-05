@@ -1,5 +1,6 @@
 Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
 Next: 1.1 `auth/login.py` defines `def login`: a user logs in with a password
+Criteria: 3 of 4 met   1 not met
 Verified 3   Unverified 0   CONTRADICTED 1
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!

@@ -1,5 +1,6 @@
 Current phase: 2 of 2 -- CLI   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.1 `notes/cli.py` defines `def main`: a note is added from the command line
+Criteria: 1 of 2 met   1 not met
 Verified 2   Unverified 2
 Guards: 1 hold   1 BROKEN
 

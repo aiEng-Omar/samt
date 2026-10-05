@@ -28,6 +28,7 @@ from samt.report import (
     NOT_RUN,
     build,
     command_shaped,
+    criteria_counts,
     header_lines,
     render_json,
     render_text,
@@ -731,7 +732,7 @@ def test_coverage_changes_no_verdict_no_count_and_no_phase():
 def test_changed_files_land_on_the_report_and_in_one_header_line():
     report = build(STORY, INPUTS, changed=["src/app/report.py"])
     assert report.changed == ["src/app/report.py"]
-    assert header_lines(report)[3] == (
+    assert header_lines(report)[4] == (
         "Changed during the run: 1 file -- src/app/report.py; "
         "a failing check on one is inconclusive -- run again"
     )
@@ -1096,6 +1097,10 @@ def test_a_guard_holds_or_is_broken_and_never_moves_the_phase():
     text = render_text(report)
     assert text.startswith("Current phase: 2 of 2 -- Ship")
     assert "Verified 2   Unverified 1\nGuards: 1 hold   1 BROKEN\n" in text
+    # The guards are on their own line and in no bucket of the criteria line.
+    reach = sum(1 for phase in GUARDED for text_ in phase.criteria if not text_.lstrip().startswith("guard:"))
+    assert criteria_counts(report) == (1, 0, reach - 1, reach)
+    assert f"Criteria: 1 of {reach} met   {reach - 1} unexamined\nVerified 2" in text
     assert "  1.2 [guard BROKEN] guard: src/app/cli.py defines def main" in text
     assert "  1.1 [guard holds] guard: src/app/models.py defines class Claim" in text
     assert "Phase 1 -- Core  [complete]" in text
@@ -1185,3 +1190,48 @@ def test_json_carries_timed_out_and_an_older_document_without_it_still_loads():
     del data["timed_out"], data["timeout"]
     loaded = Report.model_validate(data)
     assert loaded.timed_out == [] and loaded.timeout is None
+
+
+# --- the criteria line: what no model can move, above what one can -------------------
+#
+# Found live on 2026-10-05: the same tree read Verified 61, 71 and 99 on three
+# runs, by how many claims the model chose to send. A count of claims is the
+# model's; a count of criteria is the goal's. The header leads its counts
+# with the second and keeps the first beneath.
+
+
+def test_the_criteria_line_counts_met_not_met_and_unexamined_above_the_claim_counts():
+    report = build(STORY, INPUTS)
+    # 1.1 met; 2.1 and 2.2 checked and failed; 3.1 nobody looked at.
+    assert criteria_counts(report) == (1, 2, 1, 4)
+    lines = header_lines(report)
+    assert lines[2] == "Criteria: 1 of 4 met   2 not met   1 unexamined"
+    assert lines[3] == "Verified 1   Unverified 1   CONTRADICTED 1"
+
+
+def test_a_bucket_with_nothing_in_it_is_left_out_and_met_is_always_said():
+    assert header_lines(build(EVERYTHING, INPUTS))[1] == "Criteria: 4 of 4 met"
+    assert header_lines(build([], INPUTS))[2] == "Criteria: 0 of 4 met   4 unexamined"
+    failed = build([unverified(1, 1), unverified(2, 1), unverified(2, 2), unverified(3, 1)], INPUTS)
+    assert header_lines(failed)[2] == "Criteria: 0 of 4 met   4 not met"
+
+
+def test_three_buckets_never_two_a_line_nobody_ran_is_not_a_line_that_failed():
+    inputs = make_inputs([Phase(title="Tests", criteria=["`pytest tests/` passes", "TODO: write this"])], "Phase 1")
+    report = build([], inputs)
+    assert [tag(c) for c in report.phases[0].criteria] == [NOT_RUN, "[placeholder]"]
+    assert "Criteria: 0 of 2 met   2 unexamined" in header_lines(report)
+
+
+def test_more_claims_on_the_same_criteria_move_the_claim_counts_and_not_the_criteria_line():
+    few = build(EVERYTHING, INPUTS)
+    many = build(EVERYTHING + [verified(1, 1, "README.md"), verified(2, 2, "README.md")], INPUTS)
+    assert (few.verified, many.verified) == (4, 6)
+    criteria = [line for report in (few, many) for line in header_lines(report) if line.startswith("Criteria:")]
+    assert criteria == ["Criteria: 4 of 4 met"] * 2
+
+
+def test_the_criteria_line_is_display_and_the_json_does_not_carry_it():
+    report = build(STORY, INPUTS)
+    assert "Criteria" not in render_json(report) and report.schema_version == 8
+    assert not hasattr(report, "criteria")

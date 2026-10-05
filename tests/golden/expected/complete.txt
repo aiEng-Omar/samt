@@ -1,4 +1,5 @@
 Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 4 of 4 met
 Verified 4   Unverified 0
 
 Phase 1 -- Core  [complete]

@@ -753,6 +753,7 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     # A guard's two tags: a hold in the met tone, a break in the not-met tone.
     (re.compile(rf"^  \d+\.\d+ ({re.escape(GUARD_HOLDS)})"), BRIGHT),
     (re.compile(rf"^  \d+\.\d+ ({re.escape(GUARD_BROKEN)})"), f"bold {PRIMARY}"),
+    (re.compile(r"^(Criteria:)"), f"bold {BRIGHT}"),
     (re.compile(r"^(Guards:)"), f"bold {BRIGHT}"),
     # What this run did not look at: a tool failure, said in the tool's voice.
     (re.compile(r"^(Not proposed|Dropped):"), f"bold {SECONDARY}"),

@@ -1,5 +1,6 @@
 Current phase: 2 of 2 -- Report   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.1 src/app/report.py exists and defines def render
+Criteria: 2 of 3 met   1 not met
 Verified 2   Unverified 1
 Changed during the run: 1 file -- src/app/report.py; a failing check on one is inconclusive -- run again
 

@@ -90,7 +90,8 @@ class ReportResult(Report):
 
     text: str
     """The report exactly as `samt` prints it — written to be read top-down:
-    current phase, next step, counts, contradictions first."""
+    current phase, next step, the criteria met / not met / unexamined, the
+    claim counts beneath, contradictions first."""
 
     honest: bool
     """True when no claim was CONTRADICTED: PROJECT_STATE.md told no lie the

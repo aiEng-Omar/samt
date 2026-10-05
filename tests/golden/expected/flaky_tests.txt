@@ -1,5 +1,6 @@
 Current phase: 2 of 2 -- Tests   (PROJECT_STATE.md says: "Phase 2 -- done")
 Next: 2.1 `python -m unittest tests/test_core.py` passes
+Criteria: 1 of 2 met   1 not met
 Verified 1   Unverified 1
 
 Phase 1 -- Core  [complete]

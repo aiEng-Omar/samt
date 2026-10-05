@@ -1,5 +1,6 @@
 Current phase: 1 of 1 -- Sign in   (PROJECT_STATE.md says: "Phase 1 -- done")
 Next: 1.2 `python -m unittest tests/test_tokens.py` passes and `auth/tokens.py` defines `def issue`
+Criteria: 2 of 3 met   1 not met
 Verified 5   Unverified 1
 Probed: 1 load-bearing   1 hollow (1.2)   1 not probed (1.3)
 

@@ -1,5 +1,6 @@
 Current phase: 2 of 2 -- Quality   (PROJECT_STATE.md says: "Phase 2")
 Next: nothing to check in this phase without --run-tests -- 2.2 names a command result
+Criteria: 3 of 4 met   1 unexamined
 Verified 3   Unverified 0
 Not run (pass --run-tests): 2.2
 

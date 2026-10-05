@@ -1,5 +1,6 @@
 Current phase: 1 of 1 -- Checkout   (PROJECT_STATE.md says: "Phase 1 -- done")
 Next: 1.2 `python -m unittest tests/test_tax.py` passes and `shop/tax.py` defines `def tax`
+Criteria: 1 of 2 met   1 not met
 Verified 3   Unverified 1
 Probed: 1 load-bearing   1 hollow (1.2)
 

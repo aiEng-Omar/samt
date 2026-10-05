@@ -1,5 +1,6 @@
 Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
 Next: 1.2 src/api/client.ts exists and defines export function request
+Criteria: 2 of 3 met   1 not met
 Verified 3   Unverified 0   CONTRADICTED 1
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!

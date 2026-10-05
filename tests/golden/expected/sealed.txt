@@ -1,5 +1,6 @@
 Current phase: 1 of 1 -- Pricing   (PROJECT_STATE.md says: "Phase 1 -- done")
 Next: 1.1 `shop/pricing.py` defines `def total`: an order of two items at 5 and 7 totals 12, and 10 percent off makes it 10.8
+Criteria: 1 of 2 met   1 not met
 Verified 2   Unverified 0   CONTRADICTED 1
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!

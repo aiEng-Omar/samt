@@ -33,6 +33,8 @@ from samt.models import (
 from samt.tree import UNEXAMINED, Mark
 from samt.verifier import joins, names
 from samt.report import (
+    criteria_counts,
+    header_lines,
     GUARD_BROKEN,
     GUARD_HOLDS,
     MET,
@@ -135,6 +137,20 @@ def test_every_count_is_a_count_of_the_reports_tags(name: str):
         assert guards.broken == guard_tags.count(GUARD_BROKEN)
         assert guards.unexamined == sum(1 for t in guard_tags if t in UNEXAMINED_TAGS)
         assert all(t in (GUARD_HOLDS, GUARD_BROKEN) or t in UNEXAMINED_TAGS for t in guard_tags)
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_the_headers_criteria_line_and_the_distance_view_count_the_same_things(name: str):
+    # One number, two places: the report's header and this module's goal bar.
+    # `report.py` cannot import `views.py`, so each counts for itself, and
+    # this is what keeps them from drifting apart.
+    report = golden(name)
+    counts = overall(report)
+    assert criteria_counts(report) == (counts.met, counts.not_met, counts.unexamined, counts.total)
+    [line] = [line for line in header_lines(report) if line.startswith("Criteria:")]
+    assert line.startswith(f"Criteria: {counts.met} of {counts.total} met")
+    assert (f"   {counts.not_met} not met" in line) is bool(counts.not_met)
+    assert (f"   {counts.unexamined} unexamined" in line) is bool(counts.unexamined)
 
 
 @pytest.mark.parametrize("name", GOLDEN_NAMES)

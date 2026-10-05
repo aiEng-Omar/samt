@@ -1,5 +1,6 @@
 Current phase: 2 of 3 -- Storage   (PROJECT_STATE.md says: "Phase 2")
 Next: 2.2 src/inventory/export.py defines def to_csv
+Criteria: 2 of 4 met   2 not met
 Verified 2   Unverified 2
 
 Phase 1 -- Models  [complete]

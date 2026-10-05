@@ -422,6 +422,7 @@ def header_lines(report: Report) -> list[str]:
                 f"Next: nothing to check in this phase without --run-tests -- "
                 f"{', '.join(blocked)} {verb} a command result"
             )
+    lines.append(criteria_line(report))
     summary = f"Verified {report.verified}   Unverified {report.unverified}"
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
@@ -568,6 +569,45 @@ def tag(criterion: CriterionReport) -> str:
     if criterion.proposed:
         return DROPPED
     return NOT_PROPOSED
+
+
+def criteria_counts(report: Report) -> tuple[int, int, int, int]:
+    """The goal's criteria by tag: (met, not met, unexamined, total). Counts
+    of the report's own words, like `guard_counts`: met is `[met]`, not met
+    is `[NOT met]`, unexamined is every other tag -- not run, not proposed,
+    dropped, a placeholder, a command or symbol nobody claimed. Three buckets
+    and never two: folding "nobody looked" into either side would turn it
+    into a number about the project (`views.Counts` counts the same way, and
+    a test pins the two equal). A `guard:` line is in none of them: it is
+    watched, not counted, and has its own line."""
+    met = not_met = total = 0
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            if guard(criterion.text):
+                continue
+            total += 1
+            word = tag(criterion)
+            if word == MET:
+                met += 1
+            elif word == NOT_MET:
+                not_met += 1
+    return met, not_met, total - met - not_met, total
+
+
+def criteria_line(report: Report) -> str:
+    """`Criteria: 36 of 41 met   1 not met   4 unexamined`: where the goal
+    stands, counted in criteria -- above the claim counts, because a model
+    that sends more claims moves those and cannot move this. Found live on
+    2026-10-05: one tree read Verified 61, 71 and 99 on three runs. Met is
+    always said; a bucket with nothing in it is left out. Display only: no
+    field on the report, no verdict, tag or exit code behind it."""
+    met, not_met, unexamined, total = criteria_counts(report)
+    line = f"Criteria: {met} of {total} met"
+    if not_met:
+        line += f"   {not_met} not met"
+    if unexamined:
+        line += f"   {unexamined} unexamined"
+    return line
 
 
 def guard_counts(report: Report) -> tuple[int, int, int]:

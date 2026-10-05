@@ -1,4 +1,5 @@
 Goal reached: all 1 phase complete   (PROJECT_STATE.md says: "Phase 1 -- done")
+Criteria: 4 of 4 met
 Verified 4   Unverified 0
 Probed: 1 load-bearing
 

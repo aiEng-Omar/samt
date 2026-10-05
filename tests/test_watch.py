@@ -522,6 +522,12 @@ def test_the_summary_count_and_the_banner_are_still_painted():
     assert styles_at(HEADLINE, HEADLINE.index("CONTRADICTED"))
 
 
+def test_the_criteria_line_is_painted_like_the_other_header_labels():
+    line = "Criteria: 36 of 41 met   1 not met   4 unexamined"
+    assert styles_at(line, 0) == styles_at("Guards: 1 hold", 0) != []
+    assert paint(line).plain == line
+
+
 def test_the_golden_reports_paint_the_verdicts_report_py_actually_printed():
     # The anchors are positions in report.py's output; these pin them against
     # the real thing, so a spacing change there cannot silently unpaint them.

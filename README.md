@@ -89,6 +89,7 @@ run unless you say so. So plain `samt` on such a goal makes no model call, needs
 no key, and prints a report that says exactly that:
 
 ```
+Criteria: 0 of 2 met   2 unexamined
 Verified 0   Unverified 0
 Not run (pass --run-tests): 1.1, 2.1
 ```
@@ -149,10 +150,18 @@ when it has none, from *why* it has none:
 | `[guard holds]` / `[guard BROKEN]` | a `guard:` line -- something that already worked when the goal was written. Watched, never counted: it does not move the phase, and the header says `Guards: 1 hold   1 BROKEN` |
 | `[not run: pass --run-tests]` | a command criterion, and commands may not run this time |
 
+The header counts these before it counts claims. `Criteria: 36 of 41 met   1 not
+met   4 unexamined` is the goal's own number: *unexamined* is every tag that
+means nobody looked, kept apart from *not met* so that "not checked" never reads
+as "failed". The `Verified` / `Unverified` line beneath it counts claims, and a
+model that sends more claims about the same lines moves that count and not the
+one above it.
+
 When a run leaves criteria `[not proposed]`, the header says so before anything
 else can be misread:
 
 ```
+Criteria: 1 of 10 met   9 unexamined
 Verified 3   Unverified 0
 Not proposed: 9 of 10 criteria got no claim from the model -- 2.1, 3.1, 4.1, ...
 ```
