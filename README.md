@@ -365,6 +365,62 @@ longer run, and Samt says so. Without `--run-tests` a sealed criterion reads
 `[not run: pass --run-tests]` and is never met. Python projects only for now
 (pytest, or the standard library's unittest).
 
+Each sealed test also carries a random marker, a comment on its first line.
+Every full run looks for those markers in your project's files, and one that
+turns up is said on stderr: `samt: notice: the sealed test for 3.1 was read
+and copied from: its marker is in src/pricing.py`. It changes no verdict and
+no exit code; it tells you the test is no longer one the agent has not seen,
+and sealing the criterion again replaces it. It finds copied text only. A
+test sealed before markers existed has none (`samt seal --list` says which).
+
+## Samt and an agent determined to cheat
+
+Most false "done" lines are an agent being wrong, not an agent cheating. But
+an agent that cannot make a check pass will sometimes look for a way around
+it, and when agents under evaluation have gone looking for the answer key,
+the failure was in the isolation around them, not in the checks. So here is
+what Samt holds against that agent, what it only notices, and what it cannot
+do at all.
+
+**What Samt catches no matter what.** Three checks are worked out again from
+your project's files on every run, by code, and keep no answer anywhere an
+agent could edit ahead of time:
+
+- `CONTRADICTED`. A `Done` line names a file, and the disk is read on that
+  run. There is no stored verdict to change.
+- The symbol checks code builds from your goal. A criterion that quotes
+  `` `def login` `` for a file is checked on that file every run, whether or
+  not the model mentioned it.
+- The load-bearing probes. A test paired with a symbol is run again on a
+  copy with that symbol made to fail; a test that still passes is not
+  counted.
+
+The only way to get a yes out of these is to make the thing true. The other
+way is to ask for less, by editing the goal, and that is a change to a file
+you can diff; a run after it says which criterion was reworded since it was
+last met.
+
+**What an agent running as you can still reach.** Samt keeps four things on
+your machine, and a program running under your account can open every one of
+them. What Samt does there is notice, not prevent:
+
+| | what a determined agent could do | what Samt does about it |
+|---|---|---|
+| sealed tests, `<config>/samt/sealed/` | read a test and write code that satisfies it | each sealed test carries a random marker; if its text is copied into your project, the next run says so. A test that was read and then rewritten in the agent's own words leaves no marker, and is not noticed |
+| consent, `<config>/samt/trust.json` | raise its own mode or spend limit | each entry has a fingerprint in a second file; an entry edited on its own reads as Manual, with a line that says why. An agent that rewrites both files is not noticed |
+| the spend ledger, `<config>/samt/spend/` | delete lines so the day's limit starts over | nothing. Your provider's own usage page is the record |
+| run history, `.samt/history/` | delete or rewrite past runs | no verdict ever reads it, so nothing false can be planted; the notices that compare against it simply go quiet |
+
+The hooks' `permissions.deny` rule and the terminal checks are in the same
+family: they stop an agent that behaves, and say so.
+
+**The real fix is isolation.** If you run an agent you do not trust to stay
+inside the project, do not run it as you. Give it its own OS user, or a
+container that mounts the project and nothing else: then your config
+directory is not a file it failed to resist, it is a file that is not there.
+Run Samt yourself, from outside. More checks inside Samt would be more
+things for the same agent to reach.
+
 ## Exit codes
 
 | | |
@@ -548,6 +604,15 @@ names every raise at once with nothing written. So a coding agent cannot grant
 itself a budget from its shell, and a folder first set up off a terminal can
 only be Manual. Automatic cannot be saved without `--limit`. `samt pause`
 works from anywhere.
+
+The file is plain JSON, so Samt keeps a fingerprint of each project's answers
+in a second file beside it (`trust.seal`), written whenever `samt setup`,
+`samt pause` or `samt resume` writes. An entry that no longer matches its
+fingerprint -- edited by hand, or by an agent raising its own limit -- is
+treated as Manual, and one line says why. It can only lower what Samt does,
+never lock you out: `samt setup` at a terminal records your answers again.
+**Upgrading:** answers recorded before fingerprints existed have none, so each
+project you had set up is Manual until you run `samt setup` there once.
 
 **A model call from a process with no terminal is an automatic action.** Samt
 cannot tell you from a coding agent, and a typed run was never blocked — so an

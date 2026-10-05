@@ -223,3 +223,18 @@
 - `src/samt/vault.py` exists and contains `class Runner` and `def subjects_of`,
   `src/samt/seal.py` contains `def prerun`, and `src/samt/hooks.py` contains
   `def sealed_rule`.
+
+## Phase 20 — An agent that goes looking: a copied sealed test is said, and a trust entry edited by hand is Manual
+- `uv run pytest tests/test_vault.py tests/test_seal.py tests/test_trust.py tests/test_setup.py tests/golden`
+  passes: a sealed test opens with a random canary the index records, written before the
+  person is shown the code so the bytes reviewed, run and sealed are the same, and never sent
+  to the model; a run searches the files it walked for every canary of the project, and one
+  found is a notice naming the criterion and the files and never the canary, with the report
+  and the exit code as they were, and nothing said when the search cannot be made; each entry
+  of the trust file has a fingerprint kept in a second file beside it, and an entry edited or
+  added by hand, copied from another project, or left without one reads as Manual with one
+  line that says why; a pause lifted by hand still reads as paused; setup restores an entry
+  at a terminal and can only lower it off one, and neither a pause nor saving another project
+  ever restores an edited entry; and a missing or damaged fingerprint file only lowers.
+- `src/samt/vault.py` exists and contains `def leaks` and `def new_canary`, and
+  `src/samt/trust.py` contains `def fingerprint`.

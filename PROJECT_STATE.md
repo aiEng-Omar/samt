@@ -1977,6 +1977,17 @@ cannot be contradicted by a failing command.
   nothing, the writes that must not bless one, and where the reason is said.
   `CLAUDE.md` (the consent boundary's ninth protection, the lists of files
   Samt writes, the module list).
+- 2026-10-05: the README says what holds against an agent determined to
+  cheat, and the goal gains its twentieth phase. `README.md` -- the section
+  "Samt and an agent determined to cheat" (what is worked out fresh every
+  run, what an agent running as the user can still reach and what samt only
+  notices there, isolation as the fix), the marker paragraph under sealed
+  tests, the fingerprint and upgrade paragraph under Setup and modes.
+  the ideas list -- two recorded and not built: chaining history entries,
+  and an environment allowlist for test commands (rejected).
+  `FINAL_RESULT.md` -- Phase 20. `tests/test_loader.py`,
+  `tests/test_doctor.py` -- the pins on this repo's goal. `CLAUDE.md` (Done
+  beyond Core).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
