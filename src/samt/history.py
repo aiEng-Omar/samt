@@ -959,9 +959,14 @@ def _regression(label: str, item: CriterionReport, previous: Entry) -> str:
 
 
 def _failed(item: CriterionReport) -> bool:
-    """Looked at, and something did not hold. A criterion that was not run,
-    not proposed or dropped did not regress: the tool did not look."""
-    return item.verifiable and any(result.verdict is not Verdict.VERIFIED for result in item.results)
+    """Looked at, and a check failed outright. A criterion that was not run,
+    not proposed or dropped did not regress: the tool did not look. Nor did
+    one whose every failing check is inconclusive -- a command that timed out
+    or could not start, a file that could not be read or moved, a hollow
+    test: a known failure is proof, the unknown is its absence."""
+    return item.verifiable and any(
+        not check.ok and not check.inconclusive for result in item.results for check in result.checks
+    )
 
 
 def _criterion(entry: Entry, phase: int, criterion: int) -> CriterionReport | None:

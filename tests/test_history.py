@@ -1339,3 +1339,50 @@ def test_nothing_said_carries_a_verdict_word():
     for line in history.said(history.notices(now, [then])):
         assert not any(word in line for word in VERDICT_WORDS), line
     assert history.said([]) == []
+
+
+def inconclusive_result(phase: int, criterion: int, detail: str) -> ClaimResult:
+    evidence = TestPassesEvidence(type="test_passes", argv=("python", "-m", "unittest", "tests/test_core.py"))
+    claim = Claim(statement="the tests pass", evidence=[evidence], phase=phase, criterion=criterion)
+    return ClaimResult(
+        claim=claim,
+        verdict=Verdict.UNVERIFIED,
+        checks=[EvidenceCheck(evidence=evidence, ok=False, inconclusive=True, detail=detail)],
+    )
+
+
+def with_results(report: Report, *results: ClaimResult) -> Report:
+    [phase] = report.phases
+    [item] = phase.criteria
+    item = item.model_copy(update={"results": list(results), "met": False})
+    return report.model_copy(update={"phases": [phase.model_copy(update={"criteria": [item]})]})
+
+
+TIMED_OUT = "`python -m unittest tests/test_core.py` not run: timed out after 120s and was killed"
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        TIMED_OUT,
+        "`python -m unittest tests/test_core.py` not run: python is not on PATH",
+        "`python -m unittest tests/test_core.py` exited 0 -- and still exits 0 on a copy with "
+        "`def run` in src/core.py made to fail: the test does not depend on it",
+    ],
+)
+def test_a_line_whose_failing_checks_are_all_inconclusive_did_not_regress(detail):
+    # Found live: four commands timed out at the default limit, and each
+    # line was said to have regressed. The tool did not finish its look.
+    then = entry(goal(MET), 0)
+    now = entry(with_results(goal(FAILED), inconclusive_result(1, 1, detail)), 5)
+    assert history.notices(now, [then]) == []
+
+
+def test_an_outright_failure_beside_a_timed_out_sibling_is_still_a_regression():
+    then = entry(goal(MET), 0)
+    now = entry(
+        with_results(goal(FAILED), inconclusive_result(1, 1, TIMED_OUT), command_result(1, 1, Verdict.UNVERIFIED)),
+        5,
+    )
+    [notice] = history.notices(now, [then])
+    assert notice.kind == "regression"

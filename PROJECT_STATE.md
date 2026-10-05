@@ -1994,6 +1994,12 @@ cannot be contradicted by a failing command.
   (it passed with that line removed). `tests/test_watch.py` -- a canary
   found by a full run reaches the window's warnings with the report
   unchanged; the trust note is handed to the window at launch.
+- 2026-10-05: a line whose failing checks are all inconclusive did not
+  regress. `src/samt/history.py` -- `_failed` asks for a check that failed
+  outright, not any verdict short of VERIFIED. `tests/test_history.py` --
+  a timed-out, an unrunnable and a hollow check say nothing; an outright
+  failure beside a timed-out sibling is still a regression. `CLAUDE.md`
+  (History notices, Regression).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2133,7 +2139,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1425 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1427 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -2141,7 +2147,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/` — 1 file
 - `src/` — 29 files; 1 subdirectory: samt (649 top-level symbols)
 - `src/samt/` — 29 files (649 top-level symbols)
-- `tests/` — 182 files, 1425 test functions; 2 subdirectories: fixtures, golden; 30 files here (1712 top-level symbols)
+- `tests/` — 182 files, 1427 test functions; 2 subdirectories: fixtures, golden; 30 files here (1716 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 138 files, 71 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (111 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
