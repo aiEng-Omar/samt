@@ -305,7 +305,13 @@ def test_report_on_an_honest_project(monkeypatch):
 
 
 def test_report_carries_dropped_claims_as_warnings_not_outcomes(monkeypatch):
-    leaking = {**PLANTED_GOOD, "statement": "src/app/models.py is VERIFIED"}
+    # Its own check: a copy of PLANTED_GOOD's would be merged away (one check
+    # per criterion and evidence), and this claim is about its sentence.
+    leaking = {
+        **PLANTED_GOOD,
+        "statement": "src/app/models.py is VERIFIED",
+        "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "def check"}],
+    }
     guessing = {
         **PLANTED_GOOD,
         "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "nonsense"}],
@@ -325,7 +331,7 @@ def test_report_carries_dropped_claims_as_warnings_not_outcomes(monkeypatch):
     # The leaking claim is kept on its grounded evidence, under code's sentence.
     assert result["verified"] == 2
     assert "is VERIFIED" not in result["text"]
-    assert "VERIFIED      src/app/models.py contains class Claim" in result["text"]
+    assert "VERIFIED      src/app/models.py contains def check" in result["text"]
 
 
 def test_report_relays_a_stale_derived_block_as_a_warning_and_state_hides_it(monkeypatch, tmp_path):

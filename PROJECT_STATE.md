@@ -2010,6 +2010,17 @@ cannot be contradicted by a failing command.
   the schema pins in `tests/test_env.py`; every
   `tests/golden/expected/*.json` for the schema version. `CLAUDE.md`
   (Command execution), the ideas list (the remembered timeout).
+- 2026-10-05: one check per (criterion, evidence), whoever proposed it.
+  `src/samt/proposer.py` -- `_distinct`, `_evidence_key`, `REPEATED`;
+  `parse_proposal` merges a repeated piece away before the cap counts, a
+  claim of nothing but repeats is not kept, and a sentence that named a
+  check which left its claim is rewritten; `Proposed.merged`,
+  `Proposed.merged_away`. `src/samt/cli.py` -- `warning_lines` says the
+  repeats in one line and counts merged-away claims in its totals.
+  `tests/test_proposer.py`, `tests/golden/test_golden.py` -- the merge, the
+  cap, the rewrite, the totals, and no golden criterion carrying a check
+  twice; `tests/test_cli.py`, `tests/test_server.py` -- claims that reused
+  one check to test a sentence now carry their own. `CLAUDE.md` (Coverage).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2149,16 +2160,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1433 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1440 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 29 files; 1 subdirectory: samt (653 top-level symbols)
-- `src/samt/` — 29 files (653 top-level symbols)
-- `tests/` — 182 files, 1433 test functions; 2 subdirectories: fixtures, golden; 30 files here (1722 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (655 top-level symbols)
+- `src/samt/` — 29 files (655 top-level symbols)
+- `tests/` — 182 files, 1440 test functions; 2 subdirectories: fixtures, golden; 30 files here (1730 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 138 files, 71 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (111 top-level symbols)
+- `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (112 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

@@ -1453,6 +1453,21 @@ def test_the_mcp_report_and_a_recheck_search_for_nothing(monkeypatch):
         "for a copy of a sealed test"
     )
     assert len(samt.cli._canaries(root, first)) == 1
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_criterion_carries_the_same_check_twice(name):
+    # One check per (criterion, evidence), whoever proposed it -- the model,
+    # the code that checks a quoted head, or the vault.
+    report = Report.model_validate_json((EXPECTED / f"{name}.json").read_text(encoding="utf-8"))
+    for phase in report.phases:
+        for item in phase.criteria:
+            keys = [
+                json.dumps(check.evidence.model_dump(mode="json"), sort_keys=True)
+                for result in item.results
+                for check in result.checks
+            ]
+            assert len(keys) == len(set(keys)), (name, phase.number, item.number)
 # --- after samt sync -----------------------------------------------------------------
 
 

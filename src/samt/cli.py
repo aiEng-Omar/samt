@@ -1194,7 +1194,7 @@ def warning_lines(proposed: Proposed) -> list[str]:
     per criterion, `[not run: pass --run-tests]`. Ten warnings saying the
     same thing would bury the one that matters.
     """
-    total = len(proposed.claims) + len(proposed.rejected)
+    total = len(proposed.claims) + len(proposed.rejected) + proposed.merged_away
     lines: list[tuple[int, str]] = [(-1, note) for note in proposed.notes]
     for each in proposed.pruned:
         if each.reason == RUN_OFF:
@@ -1217,7 +1217,16 @@ def warning_lines(proposed: Proposed) -> list[str]:
         )
     for each in proposed.rejected:
         lines.append((each.index, f"dropped claim {each.index + 1} of {total}: {each.reason}"))
-    return [line for _, line in sorted(lines, key=lambda pair: pair[0])]
+    ordered = [line for _, line in sorted(lines, key=lambda pair: pair[0])]
+    if proposed.merged:
+        # One line for the run, not one per repeat: a check made once is not
+        # the model's mistake worth a warning each.
+        count = len(proposed.merged)
+        noun = "check" if count == 1 else "checks"
+        them = "it" if count == 1 else "them"
+        where = ", ".join(f"{p}.{c}" for p, c in dict.fromkeys(proposed.merged))
+        ordered.append(f"{count} repeated {noun} merged into the claim that makes {them} first: {where}")
+    return ordered
 
 
 def _warn(line: str) -> None:

@@ -669,11 +669,14 @@ def test_a_verdict_in_the_statement_keeps_the_claim_and_replaces_the_sentence(pr
     # command quoted word for word from the criterion, and the report fell
     # back a phase for a word.
     _, inputs, text = project
-    payload = proposal(claim(), claim(statement="src/app/models.py is VERIFIED"))
+    payload = proposal(
+        claim(),
+        claim(statement="src/app/models.py is VERIFIED", evidence=[contains("src/app/models.py", "def check")]),
+    )
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert [each.statement for each in proposed.claims] == [
         "src/app/models.py defines Claim",
-        "src/app/models.py contains class Claim",
+        "src/app/models.py contains def check",
     ]
     assert proposed.rejected == []
     (rewritten,) = proposed.rewritten
@@ -705,7 +708,7 @@ def test_survivors_keep_their_order(project):
     payload = proposal(
             claim(statement="first"),
             claim(statement="second", evidence=[contains("src/app/models.py", "nonsense")]),
-            claim(statement="third"),
+            claim(statement="third", evidence=[exists("src/app/models.py")]),
         )
     proposed = propose(text, inputs, client=FakeClient(tool_call(payload)))
     assert [each.statement for each in proposed.claims] == ["first", "third"]
@@ -1533,7 +1536,15 @@ def test_more_than_three_claims_on_one_criterion_keeps_the_first_three(project):
     # rejected with a reason, never dropped in silence, and they still count
     # as the model having looked.
     _, inputs, text = project
-    payload = proposal(*[claim(statement=f"claim {n}") for n in range(5)])
+    # Five different checks: a repeat is merged away before the cap counts.
+    distinct = [
+        contains("src/app/models.py", "class Claim"),
+        contains("src/app/models.py", "def check"),
+        exists("src/app/models.py"),
+        exists("src/app/__init__.py"),
+        exists("README.md"),
+    ]
+    payload = proposal(*[claim(statement=f"claim {n}", evidence=[e]) for n, e in enumerate(distinct)])
     proposed = parse_proposal(payload, inputs, text)
     assert [each.statement for each in proposed.claims] == ["claim 0", "claim 1", "claim 2"]
     assert [(each.index, each.statement) for each in proposed.rejected] == [
@@ -1685,3 +1696,101 @@ def test_the_wire_asks_the_provider_for_the_price(project):
     body = chat_completion_body(build_request(text, inputs, "a/b"))
     assert body["extra_body"]["usage"] == {"include": True}
     assert body["extra_body"]["provider"] == {"require_parameters": True}
+
+
+# --- one check per (criterion, evidence), whoever proposed it -------------------------
+
+
+def models_claim(statement: str, *evidence: dict[str, Any]) -> dict[str, Any]:
+    return claim(statement=statement, evidence=list(evidence))
+
+
+def test_a_repeated_file_check_is_made_once_and_the_sentence_stands(tmp_path: Path):
+    # Found live: the model's claims on one criterion each began with the same
+    # `file_exists`, so the file was checked once per claim.
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("models.py defines Claim", exists("src/app/models.py"), contains("src/app/models.py", "class Claim")),
+        models_claim("models.py defines check", exists("src/app/models.py"), contains("src/app/models.py", "def check")),
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    first, second = proposed.claims
+    assert [e.type for e in first.evidence] == ["file_exists", "contains"]
+    assert [(e.type, e.text) for e in second.evidence] == [("contains", "def check")]
+    # The sentence still says nothing the criterion's checks do not cover:
+    # a `contains` on the same file is a check that it exists.
+    assert second.statement == "models.py defines check" and proposed.rewritten == []
+    assert proposed.merged == [(1, 1)]
+
+
+def test_a_claim_made_only_of_repeats_is_merged_away_and_does_not_count_against_the_cap(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("Claim is there", contains("src/app/models.py", "class Claim")),
+        models_claim("Claim is there, again", contains("src/app/models.py", "class Claim")),
+        models_claim("check is there", contains("src/app/models.py", "def check")),
+        models_claim("the file is there", exists("src/app/models.py")),
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    assert [c.statement for c in proposed.claims] == ["Claim is there", "check is there", "the file is there"]
+    assert proposed.rejected == []  # no "more than 3 claims": the repeat was not a claim
+    assert proposed.merged == [(1, 1)]
+    assert proposed.proposed_for == [(1, 1)] * 4  # coverage still counts what the model sent
+
+
+def test_a_repeated_symbol_beside_other_evidence_leaves_and_the_sentence_is_rewritten(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("Claim is there", contains("src/app/models.py", "class Claim")),
+        models_claim(
+            "models.py defines Claim and check",
+            contains("src/app/models.py", "class Claim"),
+            contains("src/app/models.py", "def check"),
+        ),
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    _, second = proposed.claims
+    assert [e.text for e in second.evidence] == ["def check"]
+    # The sentence named a check that left its claim: it would sit beside a
+    # verdict that never looked at it. Code's words instead.
+    assert second.statement == "src/app/models.py contains def check"
+    [rewritten] = proposed.rewritten
+    assert rewritten.index == 1 and rewritten.statement == "models.py defines Claim and check"
+
+
+def test_the_same_check_on_two_criteria_is_two_checks(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    one = models_claim("Claim is there", contains("src/app/models.py", "class Claim"))
+    two = {**one, "phase": 2, "criterion": 1}
+    proposed = parse_proposal(proposal(one, two), inputs, text)
+    assert len(proposed.claims) == 2 and proposed.merged == []
+
+
+def test_repeats_are_one_warning_line_per_run(tmp_path: Path):
+    from samt.cli import warning_lines
+
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("a", exists("src/app/models.py"), contains("src/app/models.py", "class Claim")),
+        models_claim("b", exists("src/app/models.py"), contains("src/app/models.py", "def check")),
+        models_claim("c", exists("src/app/models.py")),
+    )
+    lines = warning_lines(parse_proposal(payload, inputs, text))
+    assert [line for line in lines if "repeated" in line] == [
+        "2 repeated checks merged into the claim that makes them first: 1.1"
+    ]
+
+
+def test_a_claim_merged_away_still_counts_in_every_warning_s_total(tmp_path: Path):
+    # Found when the gate began merging: a claim merged away whole fell out of
+    # "claim N of M", and a warning read "dropped claim 3 of 2".
+    from samt.cli import warning_lines
+
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("Claim is there", contains("src/app/models.py", "class Claim")),
+        models_claim("Claim is there, again", contains("src/app/models.py", "class Claim")),
+        models_claim("a guess", contains("src/app/models.py", "nonsense")),
+    )
+    lines = warning_lines(parse_proposal(payload, inputs, text))
+    assert any(line.startswith("dropped claim 3 of 3:") for line in lines), lines

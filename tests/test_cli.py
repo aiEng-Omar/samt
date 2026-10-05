@@ -53,7 +53,13 @@ GOOD_CLAIM = {
     "phase": 1,
     "criterion": 1,
 }
-LEAKING_CLAIM = {**GOOD_CLAIM, "statement": "src/app/models.py is VERIFIED"}
+LEAKING_CLAIM = {
+    **GOOD_CLAIM,
+    "statement": "src/app/models.py is VERIFIED",
+    # Its own check: one check per (criterion, evidence) would merge a copy of
+    # GOOD_CLAIM's away, and this claim is about its sentence.
+    "evidence": [{"type": "contains", "path": "src/app/models.py", "text": "def check"}],
+}
 
 # The two claims that decide whether a `contains` string is a quote or a guess.
 # Hand-built, not taken from the recording: whether the model guesses at a
@@ -360,7 +366,7 @@ def test_a_dropped_claim_is_a_warning_not_a_failure(planted: Path, monkeypatch):
     assert result.stdout.startswith("Current phase")
     assert "is VERIFIED" not in result.stdout
     # The model's sentence decided; code's says what was checked, no more.
-    assert "VERIFIED      src/app/models.py contains class Claim" in result.stdout
+    assert "VERIFIED      src/app/models.py contains def check" in result.stdout
     assert (
         "samt: warning: claim 2 of 2: statement replaced by its evidence, it reads like a "
         "verdict (VERIFIED); the model proposes, it does not decide; the model wrote "

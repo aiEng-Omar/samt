@@ -73,6 +73,7 @@ from samt.models import (
     ContainsEvidence,
     command_shaped,
     Evidence,
+    FileExistsEvidence,
     Inputs,
     TestPassesEvidence,
     Verdict,
@@ -226,6 +227,16 @@ class Proposed(BaseModel):
     proposed_for: list[tuple[int, int]] = []
     notes: list[str] = []
     usage: dict[str, int] | None = None
+    merged: list[tuple[int, int]] = []
+    """One (phase, criterion) per piece of evidence merged away because an
+    earlier claim for the same criterion already carries it: one check per
+    (criterion, evidence). A claim made only of repeats is not kept and does
+    not count against `MAX_PER_CRITERION`."""
+
+    merged_away: int = 0
+    """How many claims were nothing but repeats, so a warning's "claim N of
+    M" still counts every claim the model sent."""
+
     cost: float | None = None
     """What the provider said the call cost, in USD; None when it sent no
     price. Recorded in the ledger and counted against a daily limit, never
@@ -937,6 +948,8 @@ def parse_proposal(
     rewritten: list[Rewritten] = []
     withheld: list[tuple[int, int]] = []
     proposed_for: list[tuple[int, int]] = []
+    merged: list[tuple[int, int]] = []
+    merged_away = 0
     index = 0
     # Numeric order, whatever order the model wrote the keys in, so a claim's
     # index in a warning follows the goal's own numbering.
@@ -944,7 +957,9 @@ def parse_proposal(
         pair = _unkey(key)
         assert pair is not None  # every key passed the check above
         inside = _outside_the_goal(pair, inputs) is None
-        for position, item in enumerate(payload[key]):
+        seen: set[str] = set()
+        position = 0
+        for item in payload[key]:
             if inside:
                 proposed_for.append(pair)
             if position >= MAX_PER_CRITERION:
@@ -964,10 +979,19 @@ def parse_proposal(
                     assert admitted.rejection is not None
                     rejected.append(admitted.rejection)
                 else:
-                    claims.append(admitted.claim)
+                    kept, repeats, said = _distinct(admitted.claim, seen, index, admitted.rewritten)
+                    merged.extend([pair] * repeats)
+                    if kept is None:
+                        # Nothing left that another claim does not already
+                        # check: not a claim, so not one the cap counts.
+                        merged_away += 1
+                        index += 1
+                        continue
+                    claims.append(kept)
                     pruned.extend(admitted.pruned)
-                    if admitted.rewritten is not None:
-                        rewritten.append(admitted.rewritten)
+                    if said is not None:
+                        rewritten.append(said)
+            position += 1
             index += 1
 
     notes: list[str] = []
@@ -985,7 +1009,54 @@ def parse_proposal(
         withheld=withheld,
         proposed_for=proposed_for,
         notes=notes,
+        merged=merged,
+        merged_away=merged_away,
     )
+
+
+REPEATED = "repeated a check another claim for the same criterion already makes"
+
+
+def _evidence_key(evidence: Any) -> str:
+    """What makes two pieces of evidence the same check: the type and what it
+    names, a path in forward slashes."""
+    data = evidence.model_dump(mode="json")
+    if isinstance(data.get("path"), str):
+        data["path"] = data["path"].replace("\\", "/")
+    return json.dumps(data, sort_keys=True)
+
+
+def _distinct(
+    claim: Claim, seen: set[str], index: int, rewritten: Rewritten | None
+) -> tuple[Claim | None, int, Rewritten | None]:
+    """One check per (criterion, evidence): `claim` without the evidence an
+    earlier claim for the same criterion already carries (`seen`, updated in
+    place), how many pieces left, and the rewrite to record.
+
+    None when nothing is left. The sentence is rewritten in code's words when
+    a piece that left is one it may describe -- anything but a `file_exists`
+    on a path the claim's own remaining `contains` still names, which checks
+    that the file is there anyway."""
+    keep: list[Any] = []
+    gone: list[Any] = []
+    for evidence in claim.evidence:
+        key = _evidence_key(evidence)
+        if key in seen:
+            gone.append(evidence)
+        else:
+            seen.add(key)
+            keep.append(evidence)
+    if not gone:
+        return claim, 0, rewritten
+    if not keep:
+        return None, len(gone), None
+    still_named = {e.path for e in keep if isinstance(e, ContainsEvidence)}
+    silent = all(isinstance(e, FileExistsEvidence) and e.path in still_named for e in gone)
+    kept = claim.model_copy(update={"evidence": keep})
+    if silent and rewritten is None:
+        return kept, len(gone), None
+    kept = kept.model_copy(update={"statement": statement_of(keep)})
+    return kept, len(gone), rewritten or Rewritten(index=index, statement=claim.statement, reason=REPEATED)
 
 
 def admit_claim(
