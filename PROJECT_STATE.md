@@ -1950,6 +1950,18 @@ cannot be contradicted by a failing command.
   directory, one line) and the tiers; `tests/golden/test_golden.py` -- the
   `tested` deletion now reads LOST. `CLAUDE.md` (History notices),
   `README.md` (Notices).
+- 2026-10-05: each sealed test carries a canary, and a copy of it in the
+  project is said as a notice. `src/samt/vault.py` -- `Sealed.canary`,
+  `CANARY_PREFIX`, `new_canary`, `leaks` (the files a run walked, searched as
+  bytes for every canary of the project), `seal` takes and records the
+  canary. `src/samt/seal.py` -- `run` writes the canary as the file's first
+  line before the review, the pre-run and the sealing. `src/samt/cli.py` --
+  `Run.walked`, `Run.walk_truncated`, `_canaries` beside `_notices` in
+  `record`; `_seal_list` marks a test sealed before canaries.
+  `tests/test_vault.py`, `tests/test_seal.py`, `tests/golden/test_golden.py`
+  -- the search, the session's bytes, the notice on the `sealed` project and
+  everything it must not move. `CLAUDE.md` (the sealed boundary's twelfth
+  rule, a sentence in History notices, the module list).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2084,21 +2096,21 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-04 -->
+<!-- samt:derived begin 2026-10-05 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1389 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1404 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 29 files; 1 subdirectory: samt (641 top-level symbols)
-- `src/samt/` — 29 files (641 top-level symbols)
-- `tests/` — 182 files, 1389 test functions; 2 subdirectories: fixtures, golden; 30 files here (1671 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (644 top-level symbols)
+- `src/samt/` — 29 files (644 top-level symbols)
+- `tests/` — 182 files, 1404 test functions; 2 subdirectories: fixtures, golden; 30 files here (1688 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 138 files, 66 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (105 top-level symbols)
+- `tests/golden/` — 138 files, 71 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (111 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

@@ -652,6 +652,10 @@ def run(
     except ValidationError as exc:
         raise SealError(f"the test command is not one samt may run: {problems(exc)}") from None
 
+    # One mark for the session, written on the file before the person sees
+    # it: what is reviewed, pre-run, hashed and sealed is one set of bytes.
+    # It never goes back to the model -- feedback carries `reply.code`.
+    canary = vault.new_canary()
     exchanges: list[tuple[str, str]] = []
     calls = 0
     while calls < MAX_CALLS:
@@ -684,6 +688,7 @@ def run(
                 return None
             exchanges.append((reply.code, "Refused by the checker: " + "; ".join(refused.reasons) + "\n" + feedback))
             continue
+        admitted = Admitted(checks=admitted.checks, source=f"# {canary}\n".encode("utf-8") + admitted.source)
 
         say("")
         for line in review_lines(admitted):
@@ -709,7 +714,7 @@ def run(
                 say(NOT_SEALED)
                 return None
             return vault.seal(
-                base, criterion, admitted.checks, admitted.source, runner=wanted.runner, model=model
+                base, criterion, admitted.checks, admitted.source, runner=wanted.runner, model=model, canary=canary
             )
 
         say(f"Not offered for sealing: {outcome.why}.")

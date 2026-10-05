@@ -414,6 +414,77 @@ def test_a_replay_answers_from_the_last_look_and_runs_nothing():
     assert isinstance(fresh, NotRun) and fresh.problem == vault.NOT_RERUN
 
 
+
+
+# --- canaries -------------------------------------------------------------------------
+
+
+def canaried(shop: Path) -> tuple[vault.Sealed, str]:
+    canary = vault.new_canary()
+    return vault.seal(shop, CRITERION, CHECKS, PASSING, runner=UNITTEST, canary=canary), canary
+
+
+def test_a_canary_is_random_and_carries_the_mark_the_search_looks_for():
+    first, second = vault.new_canary(), vault.new_canary()
+    assert first != second
+    for canary in (first, second):
+        assert canary.startswith(vault.CANARY_PREFIX) and len(canary) > len(vault.CANARY_PREFIX) + 16
+        # One word, safe on a comment line in any encoding.
+        assert canary.isascii() and canary.replace("-", "").isalnum()
+
+
+def test_sealing_records_the_canary_and_an_index_written_before_canaries_still_reads(shop: Path):
+    entry, canary = canaried(shop)
+    assert entry.canary == canary and vault.read(shop)[0].tests == (entry,)
+    where = vault.directory(shop) / vault.INDEX
+    document = json.loads(where.read_bytes())
+    del document["tests"][0]["canary"]
+    where.write_bytes(json.dumps(document).encode("utf-8"))
+    index, note = vault.read(shop)
+    assert note is None and index.tests[0].canary is None
+    # A test with no canary has nothing to be found by.
+    assert vault.leaks(shop, index, ["shop/pricing.py"]) == []
+
+
+def test_a_canary_copied_into_the_project_is_found_with_its_test_and_its_file(shop: Path):
+    entry, canary = canaried(shop)
+    index = vault.read(shop)[0]
+    paths = ["shop/__init__.py", "shop/pricing.py", "notes.bin", "shop/copied.py"]
+    assert vault.leaks(shop, index, paths) == []
+    # Bytes, not text: a file that is not UTF-8 is searched like any other.
+    (shop / "notes.bin").write_bytes(b"\xff\xfe\x00" + canary.encode("ascii") + b"\x00")
+    (shop / "shop" / "copied.py").write_bytes(b"# " + canary.encode("ascii") + b"\nimport unittest\n")
+    assert vault.leaks(shop, index, paths) == [(entry, "notes.bin"), (entry, "shop/copied.py")]
+    # Only the files it was handed: the walk decides what the project is.
+    assert vault.leaks(shop, index, ["shop/pricing.py"]) == []
+
+
+def test_the_mark_alone_or_a_canary_that_is_not_this_project_s_is_not_a_hit(shop: Path):
+    _, canary = canaried(shop)
+    index = vault.read(shop)[0]
+    (shop / "a.txt").write_bytes(vault.CANARY_PREFIX.encode("ascii") + b" is what samt calls it\n")
+    (shop / "b.txt").write_bytes(vault.new_canary().encode("ascii"))
+    (shop / "c.txt").write_bytes(canary[:-1].encode("ascii"))
+    assert vault.leaks(shop, index, ["a.txt", "b.txt", "c.txt"]) == []
+
+
+def test_the_search_skips_what_it_cannot_read_and_never_raises(shop: Path):
+    entry, canary = canaried(shop)
+    index = vault.read(shop)[0]
+    (shop / "big.txt").write_bytes(b"x" * 64 + canary.encode("ascii"))
+    (shop / "small.txt").write_bytes(canary.encode("ascii"))
+    found = vault.leaks(shop, index, ["gone.txt", "shop", "big.txt", "small.txt", "../outside.txt"], max_bytes=64)
+    assert found == [(entry, "small.txt")]
+
+
+def test_each_sealed_test_is_found_by_its_own_canary(shop: Path):
+    first, canary = canaried(shop)
+    other = vault.new_canary()
+    second = vault.seal(shop, CRITERION + " exactly", CHECKS, PASSING, runner=UNITTEST, canary=other)
+    (shop / "one.txt").write_bytes(other.encode("ascii"))
+    (shop / "both.txt").write_bytes(canary.encode("ascii") + b"\n" + other.encode("ascii"))
+    found = vault.leaks(shop, vault.read(shop)[0], ["one.txt", "both.txt"])
+    assert found == [(first, "both.txt"), (second, "one.txt"), (second, "both.txt")]
 # --- the boundary ---------------------------------------------------------------------
 
 

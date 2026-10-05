@@ -4,7 +4,7 @@ A sealed test is a check the coding agent working in the repo never sees and
 cannot edit: drafted by a model from the criterion, approved by the user at a
 terminal (`seal.py`), stored here, and run on a throwaway copy of the project.
 This module is the storage and the runner. CLAUDE.md, "The sealed boundary",
-is the contract; four of its rules live here.
+is the contract; five of its rules live here.
 
 **Outside the repo, keyed by the project's path.** `<config>/samt/sealed/<digest>/`,
 the ledger's digest of `trust.key`: an index and one file per test. No path
@@ -26,6 +26,12 @@ accuse a Done line about the subject and no other.
 sha256 as approved, and `code` refuses a file whose bytes no longer match --
 the runner reports it as a test that was not run, never as a failure.
 
+**A copy of a sealed test in the project is found.** Each sealed file opens
+with a random canary, recorded in the index; `leaks` searches the files a run
+walked for every canary of the project. It finds copied text -- not a test
+that was read and rewritten -- and decides nothing: `cli.py` says a hit as a
+notice.
+
 `Runner` runs sealed tests for the verifier: it makes one copy of the project
 on first use (`replica.py`), drops each sealed file into it under a reserved
 name, and runs the project's own test command on that one file. It spawns
@@ -38,6 +44,7 @@ No LLM anywhere in this module, not the proposer and not the verifier.
 import hashlib
 import json
 import os
+import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -99,6 +106,10 @@ class Sealed(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     sealed_at: str
     model: str | None = None
+    canary: str | None = None
+    """The random mark written on the file's first line when it was sealed:
+    what `leaks` looks for in the project. None for a test sealed before
+    canaries, which has nothing to be found by."""
 
 
 class Index(BaseModel):
@@ -219,6 +230,55 @@ def code(root: Path, sealed: Sealed) -> bytes:
     return raw
 
 
+# --- canaries: a sealed test that was read and copied from -----------------------
+
+CANARY_PREFIX = "samt-canary-"
+LEAK_MAX_BYTES = 8 * 1024 * 1024
+"""A file larger than this is not searched: a copied test is a page, and a
+run must not read a project's every large asset to look for one."""
+
+
+def new_canary() -> str:
+    """A fresh mark for one sealed test: random, one word, safe on a comment
+    line. `seal.py` writes it as the file's first line; the index records it."""
+    return CANARY_PREFIX + secrets.token_hex(16)
+
+
+def leaks(
+    root: Path, index: Index, paths: Sequence[str], *, max_bytes: int = LEAK_MAX_BYTES
+) -> list[tuple[Sealed, str]]:
+    """Every (sealed test, path) where a file of the project holds that
+    test's canary: the sealed file was read and its text copied. Never raises.
+
+    `paths` are the files to search, relative to `root` -- the caller's walk
+    decides what the project is. Bytes, not text, so a file in any encoding
+    is searched; a file that is gone, unreadable, outside the root or larger
+    than `max_bytes` is skipped. It finds copied text and nothing else: a
+    test that was read and rewritten carries no mark.
+    """
+    marked = [(each, each.canary.encode("utf-8")) for each in index.tests if each.canary]
+    if not marked:
+        return []
+    base = Path(root)
+    found: dict[str, list[str]] = {}
+    for path in dict.fromkeys(paths):
+        try:
+            if ".." in Path(path).parts or Path(path).is_absolute():
+                continue
+            file = base / path
+            if not file.is_file() or file.stat().st_size > max_bytes:
+                continue
+            raw = file.read_bytes()
+        except (OSError, ValueError):
+            continue
+        if CANARY_PREFIX.encode("utf-8") not in raw:
+            continue
+        for each, canary in marked:
+            if canary in raw:
+                found.setdefault(each.id, []).append(Path(path).as_posix())
+    return [(each, path) for each, _ in marked for path in found.get(each.id, ())]
+
+
 # --- writing ----------------------------------------------------------------------
 
 
@@ -231,10 +291,13 @@ def seal(
     runner: Sequence[str],
     model: str | None = None,
     now: datetime | None = None,
+    canary: str | None = None,
 ) -> Sealed:
     """Store an approved test for `criterion` and return its entry. A test
     already sealed for the same words is replaced: one criterion, one test.
-    Raises `VaultError` when the vault cannot be written."""
+    `canary` is the mark the caller wrote into `source`, recorded so a run
+    can look for it in the project (`leaks`). Raises `VaultError` when the
+    vault cannot be written."""
     identifier = sealed_id(criterion)
     at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     entry = Sealed(
@@ -246,6 +309,7 @@ def seal(
         sha256=hashlib.sha256(source).hexdigest(),
         sealed_at=at.strftime(_AT),
         model=model,
+        canary=canary,
     )
     index, note = read(root)
     if note is not None:

@@ -297,7 +297,8 @@ class Staged:
 
     def __call__(self, argv, cwd, env) -> Run:
         state = "neutralized" if "samt probe" in (Path(cwd) / "shop" / "pricing.py").read_text("utf-8") else "untouched"
-        assert (Path(cwd) / argv[-1]).read_bytes() == GOOD_CODE.encode("utf-8")
+        # A session writes its canary line above the draft; a direct pre-run has none.
+        assert (Path(cwd) / argv[-1]).read_bytes().endswith(GOOD_CODE.encode("utf-8"))
         self.calls.append((argv, Path(cwd), state))
         answer = self.answers[state]
         if isinstance(answer, str):
@@ -431,7 +432,7 @@ def test_a_test_is_sealed_only_after_a_run_that_passed_and_two_typed_yeses(shop:
     assert sealed is not None and sealed.id == vault.sealed_id(CRITERION)
     assert sealed.subjects == ("shop/pricing.py",) and sealed.model == MODEL
     assert [check.sentence for check in sealed.checks] == [each["sentence"] for each in GOOD_TESTS]
-    assert vault.code(shop, sealed) == GOOD_CODE.encode("utf-8")
+    assert vault.code(shop, sealed) == f"# {sealed.canary}\n".encode("utf-8") + GOOD_CODE.encode("utf-8")
     # The price before the call, the record after it, then the two questions.
     assert session.events == ["announce", "record", f"ask: {seal.RUN_IT}", f"ask: {seal.SEAL_IT}"]
     assert len(client.calls) == 1 and len(session.ran) == 1
@@ -579,6 +580,17 @@ def test_the_list_works_anywhere_and_off_a_terminal_says_only_numbers_and_dates(
         assert secret not in result.stdout
 
 
+def test_the_list_says_which_tests_were_sealed_before_canaries_and_never_a_canary(shop: Path, no_tty):
+    plant(shop)
+    old = runner.invoke(seal_app, [str(shop), "--list"]).stdout
+    assert "2 checks  (no canary: sealed before them; seal it again to add one)" in old
+    canary = vault.new_canary()
+    checks = [vault.Check(**each) for each in GOOD_TESTS]
+    vault.seal(shop, CRITERION, checks, GOOD_CODE.encode("utf-8"), runner=("python", "-m", "unittest"), canary=canary)
+    new = runner.invoke(seal_app, [str(shop), "--list"]).stdout
+    assert "no canary" not in new and canary not in new and vault.CANARY_PREFIX not in new
+
+
 def test_at_a_terminal_the_list_says_what_each_test_checks_and_names_an_orphan(shop: Path, tty):
     plant(shop)
     orphan = plant(shop, CRITERION + " exactly")
@@ -653,6 +665,48 @@ def test_the_word_seal_reaches_the_command(monkeypatch, shop: Path, no_tty):
     assert stopped.value.code == EXIT_OK
 
 
+
+
+# --- the canary -----------------------------------------------------------------------
+
+
+def test_the_sealed_file_opens_with_a_canary_the_person_saw_and_the_run_tested(shop: Path):
+    seen: list[bytes] = []
+    staged = Staged(untouched=0, neutralized=1)
+
+    def execute(argv, cwd, env):
+        seen.append((Path(cwd) / argv[-1]).read_bytes())
+        return staged(argv, cwd, env)
+
+    client = ScriptedClient(drafted())
+    session = Session("y", "y")
+    sealed = session_run(shop, client, session, execute=execute)
+    assert sealed is not None and sealed.canary is not None
+    assert sealed.canary.startswith(vault.CANARY_PREFIX)
+    # One file: what was shown, what was run on the copy, what was hashed and kept.
+    expected = f"# {sealed.canary}\n".encode("utf-8") + GOOD_CODE.encode("utf-8")
+    assert vault.code(shop, sealed) == expected
+    assert seen and all(each == expected for each in seen)
+    assert f"    # {sealed.canary}" in session.said
+    assert vault.read(shop)[0].tests[0].canary == sealed.canary
+    # The model wrote the draft and was never shown the mark on it.
+    assert sealed.canary not in json.dumps(client.calls) and vault.CANARY_PREFIX not in json.dumps(client.calls)
+
+
+def test_feedback_never_carries_the_canary_back_to_the_model(shop: Path):
+    client = ScriptedClient(drafted(), drafted())
+    session = Session("check the discount by position too", "y", "y")
+    sealed = session_run(shop, client, session)
+    assert sealed is not None and len(client.calls) == 2
+    assert client.calls[1]["messages"][-2]["content"] == GOOD_CODE
+    assert vault.CANARY_PREFIX not in json.dumps(client.calls)
+
+
+def test_a_draft_with_the_canary_on_it_still_passes_the_screen(shop: Path):
+    wanted = target(shop, CRITERION)
+    marked = f"# {vault.new_canary()}\n" + GOOD_CODE
+    admitted = admit(reply(code=marked), CRITERION, packages=wanted.packages, framework=wanted.framework)
+    assert admitted.source == marked.encode("utf-8")
 # --- the boundary ---------------------------------------------------------------------
 
 

@@ -293,8 +293,19 @@ SEALED_CHECKS = [
 def plant_sealed(root: Path) -> None:
     """The user's sealed test for `sealed`'s 1.1, in this test's own vault --
     outside the project, keyed by the copy's path, as `samt seal` leaves it."""
-    vault.seal(root, SEALED_CRITERION, SEALED_CHECKS, SEALED_SOURCE, runner=("python", "-m", "unittest"))
+    vault.seal(
+        root,
+        SEALED_CRITERION,
+        SEALED_CHECKS,
+        SEALED_SOURCE,
+        runner=("python", "-m", "unittest"),
+        canary=SEALED_CANARY,
+    )
 
+
+SEALED_CANARY = vault.CANARY_PREFIX + "0f" * 16
+"""The mark `samt seal` would have written on the sealed file, as the index
+records it: what a run looks for in the project."""
 
 PREPARE = {"sealed": plant_sealed}
 """What a golden project needs outside its own directory before a run."""
@@ -1337,6 +1348,111 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
     }
 
 
+
+
+# --- the canary: a sealed test that was read and copied from --------------------------
+
+
+def _notices_of(stderr: str) -> list[str]:
+    return [line for line in stderr.splitlines() if line.startswith("samt: notice: ")]
+
+
+def test_a_canary_copied_into_the_project_is_one_notice_and_moves_nothing_else(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    clean = copy("sealed")
+    plant_sealed(clean)
+    before = runner.invoke(app, [str(clean), "--run-tests"])
+    assert _notices_of(before.stderr) == []
+
+    root = copy("sealed")
+    plant_sealed(root)
+    (root / "shop" / "notes.py").write_bytes(f"# {SEALED_CANARY}\n".encode("utf-8"))
+    (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
+    after = runner.invoke(app, [str(root), "--run-tests"])
+    # The report and the exit code are the ones of the run with nothing copied.
+    assert after.exit_code == before.exit_code == 1
+    assert after.stdout == before.stdout
+    assert _notices_of(after.stderr) == [
+        "samt: notice: the sealed test for 1.1 was read and copied from: its marker is in "
+        "copied.txt and shop/notes.py -- seal the criterion again (samt seal)"
+    ]
+    for word in (SEALED_CANARY, "samt_sealed", "VERIFIED", "CONTRADICTED"):
+        assert word not in "\n".join(_notices_of(after.stderr)), word
+    assert SEALED_CANARY not in after.stdout and SEALED_CANARY not in after.stderr
+
+
+def test_the_canary_notice_is_said_with_or_without_run_tests_and_never_in_the_json(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
+    result = runner.invoke(app, [str(root), "--json"])
+    assert result.exit_code == 0, result.stderr
+    assert len(_notices_of(result.stderr)) == 1 and "its marker is in copied.txt" in result.stderr
+    assert "marker" not in result.stdout and "canary" not in result.stdout
+    Report.model_validate_json(result.stdout)
+
+
+def test_a_sealed_test_whose_criterion_was_rewritten_is_still_searched_for(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    orphan = vault.seal(
+        root,
+        SEALED_CRITERION + " exactly",
+        SEALED_CHECKS,
+        SEALED_SOURCE,
+        runner=("python", "-m", "unittest"),
+        canary=SEALED_CANARY,
+    )
+    (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert _notices_of(result.stderr) == [
+        f"samt: notice: a sealed test that no longer matches the goal (id {orphan.id}) was read and "
+        "copied from: its marker is in copied.txt -- seal its criterion again (samt seal)"
+    ]
+
+
+def test_a_search_that_breaks_says_nothing_and_changes_nothing(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a bug in the search")
+
+    monkeypatch.setattr(vault, "leaks", broken)
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 1 and _notices_of(result.stderr) == []
+    assert "a bug in the search" not in result.stderr
+
+
+def test_the_mcp_report_and_a_recheck_search_for_nothing(monkeypatch):
+    # A notice comes from `record`, and only a full run a person asked to see
+    # is recorded: the run itself carries no line about a canary.
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    use_client(monkeypatch, FakeClient(completion_for("sealed")))
+    root = copy("sealed")
+    plant_sealed(root)
+    (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
+    said: list[str] = []
+    first = samt.cli.full_run(root, run_tests=False, timeout=120, warn=said.append)
+    assert not any("marker" in line for line in [*said, *first.warnings])
+    assert "copied.txt" in first.walked
+    # What the search could not see, it says: a walk cut short is one more line.
+    import dataclasses
+
+    short = dataclasses.replace(first, walk_truncated=True)
+    assert samt.cli._canaries(root, short)[-1] == (
+        "notice: the walk of the project was cut short, so not every file was searched "
+        "for a copy of a sealed test"
+    )
+    assert len(samt.cli._canaries(root, first)) == 1
 # --- after samt sync -----------------------------------------------------------------
 
 

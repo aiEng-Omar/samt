@@ -349,6 +349,14 @@ class Run:
     kept so a re-check hands the verifier the same ones, as it does the
     model's: the goal cannot have changed, and the disk is read afresh."""
 
+    walked: tuple[str, ...] = ()
+    """The files the run's walk listed: what `record` searches for a sealed
+    test's canary (`vault.leaks`). Empty on a re-check, which walks nothing
+    and is never recorded."""
+
+    walk_truncated: bool = False
+    """The walk was cut short, so `walked` is not every file."""
+
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
@@ -561,6 +569,8 @@ def full_run(
         sealed_runs=sealed_ran,
         sealed_ran=sealed_ran,
         anchored=anchoring.claims,
+        walked=tuple(entry.path for entry in snapshot.files),
+        walk_truncated=snapshot.truncated,
     )
 
 
@@ -868,6 +878,7 @@ def record(
     # be its own baseline. They are lines to say, like everything here.
     files = _stamps(root, run)
     lines.extend(_notices(root, run, source=source, run_tests=run_tests, files=files))
+    lines.extend(_canaries(root, run))
     try:
         written = (write or history.write)(
             root,
@@ -928,6 +939,55 @@ def _notices(
         # keeps one line per criterion.
         return [f"notice: {line}" for line in history.said(history.notices(current, earlier))]
     except Exception:  # reading the past is fail-open
+        return []
+
+
+CANARY_FILES_SHOWN = 3
+"""How many files a canary notice names before a count."""
+
+
+def _canaries(root: Path, run: Run) -> list[str]:
+    """A sealed test's canary found in the project's files: the test was read
+    and its text copied (`vault.leaks`, over the files this run walked).
+
+    A notice like the ones above it, by the same rules (CLAUDE.md, "The
+    sealed boundary"): lines for stderr or the window's footer, never stdout
+    and never the `Report`; no verdict, tag, count or exit code can depend on
+    it; and a search that cannot be made is no notice, never a failed run.
+    The line names the criterion and the files -- never the canary, and
+    never the sealed file. It finds copied text only: a test that was read
+    and rewritten carries no mark.
+    """
+    try:
+        index, _ = vault.read(root)
+        if not any(each.canary for each in index.tests):
+            return []
+        matched, _ = vault.for_goal(index, run.inputs.phases)
+        label = {sealed.id: f"{p}.{c}" for p, c, sealed in matched}
+        found: dict[str, list[str]] = {}
+        for sealed, path in vault.leaks(root, index, run.walked):
+            found.setdefault(sealed.id, []).append(path)
+        lines: list[str] = []
+        for identifier, paths in found.items():
+            paths = sorted(paths)
+            shown = " and ".join(paths[:CANARY_FILES_SHOWN])
+            if len(paths) > CANARY_FILES_SHOWN:
+                shown += f" and {len(paths) - CANARY_FILES_SHOWN} more"
+            if identifier in label:
+                who, again = f"the sealed test for {label[identifier]}", "seal the criterion again"
+            else:
+                who = f"a sealed test that no longer matches the goal (id {identifier})"
+                again = "seal its criterion again"
+            lines.append(
+                f"notice: {who} was read and copied from: its marker is in {shown} -- {again} (samt seal)"
+            )
+        if run.walk_truncated:
+            lines.append(
+                "notice: the walk of the project was cut short, so not every file was searched "
+                "for a copy of a sealed test"
+            )
+        return lines
+    except Exception:  # a courtesy beside the report, like every notice
         return []
 
 
@@ -2127,7 +2187,11 @@ def _seal_list(root: Path, matched: list[tuple[int, int, vault.Sealed]], orphans
         return
     plain = setup_module.interactive()
     for p, c, sealed in matched:
-        print(f"{p}.{c}  sealed {sealed.sealed_at[:10]}  {len(sealed.checks)} check{'s' if len(sealed.checks) != 1 else ''}")
+        unmarked = "" if sealed.canary else "  (no canary: sealed before them; seal it again to add one)"
+        print(
+            f"{p}.{c}  sealed {sealed.sealed_at[:10]}  "
+            f"{len(sealed.checks)} check{'s' if len(sealed.checks) != 1 else ''}{unmarked}"
+        )
         if plain:
             for check in sealed.checks:
                 print(f"      - {check.sentence}")
