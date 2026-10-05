@@ -2400,3 +2400,32 @@ async def test_in_manual_mode_a_change_starts_no_check(planted: Path):
         await settle(app, pilot)
         assert app.session.checked_at != first and app.session.changes == 0
     assert calls == []
+
+
+@pytest.mark.anyio
+async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(planted: Path):
+    # Protection 9: stderr is invisible under the window, so the reason an
+    # entry reads as Manual has to be a note on screen -- at launch, and when
+    # the edit happens while the window is open.
+    import json
+
+    from samt.trust import key, load, path, save
+
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        ran = list(calls)
+        document = json.loads(path().read_text(encoding="utf-8"))
+        document["projects"][key(planted)]["daily_limit_usd"] = 500.0
+        path().write_text(json.dumps(document), encoding="utf-8")  # another process
+        app._changed()
+        await settle(app, pilot)
+        assert app.session.consent.mode == "manual"
+        assert any("does not carry samt's fingerprint" in note for note in app.session.notes)
+        assert calls == ran
+        # Said once, however many changes follow.
+        app._changed()
+        await settle(app, pilot)
+        assert sum("fingerprint" in note for note in app.session.notes) == 1
+    assert load(planted)[1] is not None
+    save(planted, Consent(mode="balanced"))

@@ -184,10 +184,14 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
         # A chat model asking is not a person typing, and stdio has no
         # terminal: an automatic action in every mode (protection 8), read
         # fresh so a `samt pause` typed elsewhere lands on the next ask.
-        consent, _ = trust.load(root)
+        # An entry that lost samt's fingerprint reads as Manual (protection
+        # 9); the reason travels with the refusal, so the person is told.
+        consent, trust_note = trust.load(root)
+        if trust_note:
+            log.warning(trust_note)
         ok, why = ledger.permit(consent, ledger.today(root), terminal=False)
         if not ok:
-            raise ToolError(f"no model call: {why}")
+            raise ToolError(f"no model call: {why}" + (f" ({trust_note})" if trust_note else ""))
         try:
             run = full_run(
                 root,

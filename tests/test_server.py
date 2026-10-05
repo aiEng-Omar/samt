@@ -821,3 +821,21 @@ def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_p
     save(root, Consent(mode="automatic", daily_limit_usd=5.0))
     assert not call(build(root), "report").is_error
     assert [entry.kind for entry in ledger.read(root)[0]] == ["propose", "propose"]
+
+
+def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch, tmp_path):
+    """Protection 9: the refusal a chat model relays carries the reason the
+    entry reads as Manual, so the person learns what to run."""
+    from samt import ledger, trust
+    from samt.trust import Consent
+
+    root = tmp_path / "planted"
+    shutil.copytree(GOLDEN / "planted", root)
+    why = "its entry does not carry samt's fingerprint; it is Manual until you run samt setup at a terminal"
+    monkeypatch.setattr(trust, "load", lambda root: (Consent(), why))
+    recording(monkeypatch, "planted")
+    refused = call(build(root), "report")
+    assert refused.is_error
+    text = refused.content[0].text
+    assert "no model call" in text and "manual mode" in text and why in text
+    assert ledger.read(root) == ([], 0)

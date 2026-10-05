@@ -21,9 +21,11 @@ from samt.trust import (
     DEFAULT,
     FILE,
     MODES,
+    SEAL,
     Consent,
     Trust,
     TrustError,
+    fingerprint,
     key,
     load,
     path,
@@ -154,7 +156,7 @@ def test_save_round_trips_stamps_set_at_and_keeps_other_projects(tmp_path):
 
 def test_save_is_atomic_and_leaves_no_temp_file(tmp_path):
     save(tmp_path, Consent(), now=NOW)
-    assert [entry.name for entry in path().parent.iterdir()] == [FILE]
+    assert sorted(entry.name for entry in path().parent.iterdir()) == [FILE, SEAL]
 
 
 def test_a_broken_file_reads_as_manual_with_a_note_and_is_never_overwritten(tmp_path):
@@ -216,6 +218,183 @@ def test_pause_all_wins_over_every_project_and_resume_all_clears_it(tmp_path):
 def test_pause_needs_a_project_or_all():
     with pytest.raises(TrustError, match="--all"):
         pause(None)
+
+
+# --- the fingerprint: an entry counts only while it carries samt's -----------------------
+
+
+def edit(change) -> None:
+    """Edit trust.json by hand, the way a process running as the user can."""
+    document = json.loads(path().read_text(encoding="utf-8"))
+    change(document)
+    path().write_text(json.dumps(document), encoding="utf-8")
+
+
+def seal_path() -> Path:
+    return trust.config_dir() / SEAL
+
+
+AUTOMATIC = Consent(mode="automatic", daily_limit_usd=5, run_tests=True, hooks=True)
+
+
+def test_what_setup_wrote_reads_back_with_no_note(tmp_path):
+    save(tmp_path, AUTOMATIC, now=NOW)
+    consent, note = load(tmp_path)
+    assert note is None and consent.mode == "automatic" and consent.daily_limit_usd == 5
+    assert seal_path().is_file()
+    # The fingerprint file holds digests and nothing of the answers.
+    text = seal_path().read_text(encoding="utf-8")
+    assert "automatic" not in text and fingerprint(key(tmp_path), consent) in text
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [("mode", "balanced"), ("daily_limit_usd", 500), ("run_tests", True), ("hooks", True), ("paused", True)],
+)
+def test_an_entry_edited_by_hand_is_manual_with_one_line_that_says_why(tmp_path, field, value):
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)].__setitem__(field, value))
+    consent, note = load(tmp_path)
+    assert consent == DEFAULT
+    assert note is not None and "\n" not in note
+    assert "does not carry samt's fingerprint" in note and "Manual until you run samt setup at a terminal" in note
+    assert str(tmp_path.resolve()).lower() in note.lower()
+
+
+def test_an_entry_raised_from_manual_by_hand_grants_nothing(tmp_path):
+    save(tmp_path, Consent(), now=NOW)
+    edit(
+        lambda document: document["projects"][key(tmp_path)].update(
+            {"mode": "automatic", "daily_limit_usd": 100, "run_tests": True}
+        )
+    )
+    consent, note = load(tmp_path)
+    assert consent.mode == "manual" and not consent.run_tests and consent.daily_limit_usd is None
+    assert note is not None
+
+
+def test_an_entry_added_by_hand_or_copied_from_another_project_grants_nothing(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    save(a, AUTOMATIC, now=NOW)
+
+    def copy_entry(document):
+        document["projects"][key(b)] = document["projects"][key(a)]
+
+    edit(copy_entry)
+    assert load(b)[0] == DEFAULT and load(b)[1] is not None
+    # And its fingerprint copied with it is the wrong one: it is over the key too.
+    seals = json.loads(seal_path().read_text(encoding="utf-8"))
+    seals["entries"][key(b)] = seals["entries"][key(a)]
+    seal_path().write_text(json.dumps(seals), encoding="utf-8")
+    assert load(b)[0] == DEFAULT
+    assert load(a) == (load(a)[0], None) and load(a)[0].mode == "automatic"
+
+
+@pytest.mark.parametrize("damage", ["delete", "garbage", "wrong shape", "entry removed"])
+def test_a_missing_or_damaged_fingerprint_file_only_lowers_and_setup_restores(tmp_path, damage):
+    save(tmp_path, AUTOMATIC, now=NOW)
+    if damage == "delete":
+        seal_path().unlink()
+    elif damage == "garbage":
+        seal_path().write_bytes(b"\xff{not json")
+    elif damage == "wrong shape":
+        seal_path().write_text(json.dumps({"entries": [1, 2], "paused_all": 7}), encoding="utf-8")
+    else:
+        seal_path().write_text(json.dumps({"seal_version": 1, "entries": {}}), encoding="utf-8")
+    consent, note = load(tmp_path)
+    assert consent == DEFAULT and note is not None  # never an error, never a lockout
+    # Setup -- the only thing that writes an answer -- puts it right.
+    save(tmp_path, Consent(mode="balanced", run_tests=True), now=NOW)
+    consent, note = load(tmp_path)
+    assert note is None and consent.mode == "balanced" and consent.run_tests
+
+
+def test_an_entry_written_before_fingerprints_is_manual_until_setup(tmp_path):
+    path().parent.mkdir(parents=True, exist_ok=True)
+    path().write_text(
+        json.dumps({"trust_version": 1, "projects": {key(tmp_path): {"mode": "balanced", "run_tests": True}}}),
+        encoding="utf-8",
+    )
+    consent, note = load(tmp_path)
+    assert consent == DEFAULT and note is not None and "older samt" in note
+    save(tmp_path, Consent(mode="balanced", run_tests=True), now=NOW)
+    assert load(tmp_path) == (load(tmp_path)[0], None) and load(tmp_path)[0].run_tests
+
+
+def test_saving_one_project_never_blesses_another_s_edited_entry(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    save(a, Consent(mode="balanced"), now=NOW)
+    save(b, Consent(mode="balanced"), now=NOW)
+    edit(lambda document: document["projects"][key(a)].update({"mode": "automatic", "daily_limit_usd": 50}))
+    save(b, Consent(mode="balanced", run_tests=True), now=NOW)
+    assert load(a)[0] == DEFAULT and load(a)[1] is not None
+    assert load(b)[0].run_tests and load(b)[1] is None
+
+
+def test_pause_never_blesses_an_edited_entry(tmp_path):
+    save(tmp_path, Consent(mode="balanced"), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)].update({"mode": "automatic", "daily_limit_usd": 50}))
+    pause(tmp_path)
+    consent, note = load(tmp_path)
+    assert consent.mode == "manual" and consent.daily_limit_usd is None and note is not None
+    resume(tmp_path)
+    assert load(tmp_path)[0].mode == "manual" and load(tmp_path)[1] is not None
+    # What the hand wrote is still in the file, and still worth nothing.
+    assert json.loads(path().read_text(encoding="utf-8"))["projects"][key(tmp_path)]["mode"] == "automatic"
+
+
+def test_pause_all_blesses_no_edited_entry_and_keeps_the_honest_ones(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    save(a, Consent(mode="balanced"), now=NOW)
+    save(b, AUTOMATIC, now=NOW)
+    edit(lambda document: document["projects"][key(a)].update({"mode": "automatic", "daily_limit_usd": 50}))
+    pause(everything=True)
+    resume(everything=True)
+    assert load(a)[0] == DEFAULT and load(a)[1] is not None
+    consent, note = load(b)
+    assert note is None and consent.mode == "automatic" and not consent.paused
+
+
+def test_pause_and_resume_keep_an_honest_entry_s_fingerprint(tmp_path):
+    save(tmp_path, AUTOMATIC, now=NOW)
+    pause(tmp_path)
+    consent, note = load(tmp_path)
+    assert note is None and consent.paused and consent.mode == "automatic"
+    resume(tmp_path)
+    consent, note = load(tmp_path)
+    assert note is None and not consent.paused and consent.mode == "automatic"
+
+
+def test_a_pause_lifted_by_hand_still_reads_as_paused(tmp_path):
+    save(tmp_path, AUTOMATIC, now=NOW)
+    pause(everything=True)
+    edit(lambda document: document.__setitem__("paused_all", False))
+    consent, note = load(tmp_path)
+    assert consent.paused and trust.paused_all()
+    assert note is not None and "samt resume --all" in note
+    resume(everything=True)
+    consent, note = load(tmp_path)
+    assert not consent.paused and note is None and not trust.paused_all()
+
+
+def test_one_project_s_pause_lifted_by_hand_leaves_it_manual(tmp_path):
+    save(tmp_path, AUTOMATIC, now=NOW)
+    pause(tmp_path)
+    edit(lambda document: document["projects"][key(tmp_path)].__setitem__("paused", False))
+    consent, note = load(tmp_path)
+    assert consent.mode == "manual" and note is not None  # Manual: nothing runs on its own
+
+
+def test_a_folder_with_no_entry_and_a_fresh_machine_say_nothing(tmp_path):
+    assert load(tmp_path) == (DEFAULT, None)
+    assert not seal_path().exists()
+    assert not trust.paused_all()
 
 
 # --- the guardrail -----------------------------------------------------------------------

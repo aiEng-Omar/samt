@@ -422,3 +422,58 @@ def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer(isolated_env):
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)
+
+
+# --- the fingerprint: an entry edited outside samt setup ----------------------------------
+
+
+def raise_by_hand(root: Path) -> None:
+    """What a process running as the user can do to the file: hand itself Automatic."""
+    import json
+
+    from samt.trust import key
+
+    document = json.loads(path().read_text(encoding="utf-8"))
+    document["projects"][key(root)].update({"mode": "automatic", "daily_limit_usd": 100.0, "run_tests": True})
+    path().write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_an_entry_raised_by_hand_is_shown_as_manual_and_cannot_be_raised_off_a_terminal(no_tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced"))
+    raise_by_hand(root)
+    shown = runner.invoke(setup_app, [str(root), "--show"])
+    assert shown.exit_code == EXIT_OK
+    assert "mode        manual" in shown.stdout and "does not carry samt's fingerprint" in shown.stdout
+    # What the hand wrote is not a baseline: keeping it would be a raise.
+    kept = runner.invoke(setup_app, [str(root), "--limit", "100"])
+    assert kept.exit_code == EXIT_NO_REPORT and "limit none -> 100.00" in kept.stderr
+    raised = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "1"])
+    assert raised.exit_code == EXIT_NO_REPORT and "mode manual -> automatic" in raised.stderr
+    assert load(root)[0] == DEFAULT and load(root)[1] is not None
+    # A lowering is still recorded, and what it records is Manual.
+    lowered = runner.invoke(setup_app, [str(root), "--no-run-tests"])
+    assert lowered.exit_code == EXIT_OK, lowered.stderr
+    consent, note = load(root)
+    assert note is None and consent.mode == "manual" and not consent.run_tests and consent.daily_limit_usd is None
+
+
+def test_setup_at_a_terminal_restores_an_entry_edited_by_hand(tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced"))
+    raise_by_hand(root)
+    result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--run-tests", "--no-hooks"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt: warning:" in result.stderr and "does not carry samt's fingerprint" in result.stderr
+    consent, note = load(root)
+    assert note is None and consent.mode == "balanced" and consent.run_tests
+    assert "fingerprint" not in runner.invoke(setup_app, [str(root), "--show"]).stdout
+
+
+def test_pause_from_anywhere_never_restores_an_entry_edited_by_hand(no_tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced"))
+    raise_by_hand(root)
+    assert runner.invoke(pause_app, [str(root)]).exit_code == EXIT_OK
+    consent, note = load(root)
+    assert consent.mode == "manual" and note is not None

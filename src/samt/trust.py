@@ -26,14 +26,28 @@ the rule. `paused` on a project, or `paused_all` on the file, is folded into
 what `load` returns, and it is read fresh before every automatic action, so
 `samt pause` typed in another terminal lands on the next event.
 
+**An entry counts only while it carries Samt's fingerprint.** The file is
+plain JSON, and a process running as the user can edit it and hand itself
+Automatic and a limit. So every write here also writes `trust.seal` beside it
+-- one sha256 per project over its key and its entry (`fingerprint`), one
+over the pause-everything flag -- and `load` returns an entry whose
+fingerprint is missing or different as Manual, with a note that says why.
+Setup's `save` seals what it writes; `pause` and `resume` re-seal an entry
+only if it matched before, so they never bless an edit; a missing or damaged
+seal file only lowers, and the next write replaces it. Not a secret and not a
+signature: it catches the entry edited alone, never a process that rewrites
+both files.
+
 No LLM anywhere in this module, and nothing of Samt imported: it reads and
-writes one small JSON file.
+writes two small JSON files.
 """
 
+import hashlib
 import json
 import os
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -43,6 +57,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 APP = "samt"
 FILE = "trust.json"
 TRUST_VERSION = 1
+SEAL = "trust.seal"
+"""The fingerprints of what Samt itself wrote into `FILE`, beside it."""
+SEAL_VERSION = 1
 
 Mode = Literal["manual", "balanced", "automatic"]
 MODES: tuple[Mode, ...] = ("manual", "balanced", "automatic")
@@ -159,20 +176,91 @@ def read() -> tuple[Trust, str | None]:
 
 
 def load(root: Path = Path(".")) -> tuple[Consent, str | None]:
-    """`root`'s consent as it stands, pause folded in, and the file's note if any.
+    """`root`'s consent as it stands, pause folded in, and a note if any.
 
     `DEFAULT` for a folder with no entry. `paused_all` makes every project's
     answer read as paused, so one flag stops everything.
+
+    An entry that does not carry the fingerprint Samt wrote for it -- edited
+    by hand, added by hand, or written before fingerprints -- is returned as
+    Manual, and the note says why and what restores it. A mismatch only ever
+    lowers: nothing here raises, and `samt setup` at a terminal writes a
+    fresh entry and its fingerprint.
     """
     trust, note = read()
-    consent = trust.projects.get(key(root), DEFAULT)
-    if trust.paused_all and not consent.paused:
+    seals = _seals()
+    name = key(root)
+    entry = trust.projects.get(name)
+    if entry is None:
+        consent = DEFAULT
+    elif seals.entries.get(name) == fingerprint(name, entry):
+        consent = entry
+    else:
+        consent = DEFAULT
+        note = note or (
+            f"{name}'s entry in {path()} does not carry samt's fingerprint (it was written by an "
+            "older samt, or changed outside samt setup); it is Manual until you run samt setup at a terminal"
+        )
+    paused, forced = _everything_paused(trust, seals)
+    if forced:
+        note = note or (
+            f"the pause-everything flag in {path()} was changed outside samt; everything stays "
+            "paused until you run samt resume --all at a terminal"
+        )
+    if paused and not consent.paused:
         consent = consent.model_copy(update={"paused": True})
     return consent, note
 
 
 def paused_all() -> bool:
-    return read()[0].paused_all
+    return _everything_paused(read()[0], _seals())[0]
+
+
+# --- the fingerprint ----------------------------------------------------------------
+
+
+def fingerprint(project: str, consent: Consent) -> str:
+    """What Samt records beside an entry it wrote: a sha256 over the project's
+    key and the entry's every field. Over the key too, so an entry copied to
+    another project is not that project's."""
+    payload = json.dumps({"project": project, "entry": consent.model_dump()}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _flag(value: bool) -> str:
+    return hashlib.sha256(f"paused_all:{value}".encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class _Seals:
+    """The seal file: a fingerprint per project, and one for `paused_all`."""
+
+    entries: dict[str, str] = field(default_factory=dict)
+    paused_all: str | None = None
+
+
+def _seals() -> _Seals:
+    """The fingerprints on disk, or none at all when the file is missing,
+    unreadable or not one Samt wrote -- which makes every entry a mismatch,
+    the safe direction. Never raises."""
+    try:
+        document = json.loads((config_dir() / SEAL).read_bytes())
+        entries = document["entries"]
+        flag = document.get("paused_all")
+        if not isinstance(entries, dict) or not all(isinstance(each, str) for each in entries.values()):
+            return _Seals()
+        return _Seals(entries=dict(entries), paused_all=flag if isinstance(flag, str) else None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return _Seals()
+
+
+def _everything_paused(trust: Trust, seals: _Seals) -> tuple[bool, bool]:
+    """Whether the file-wide pause holds, and whether only because the flag
+    no longer matches its fingerprint: a pause lifted by hand is still a
+    pause. A flag never sealed (a fresh machine, an older Samt) is read as
+    it stands."""
+    forced = not trust.paused_all and seals.paused_all is not None and seals.paused_all != _flag(False)
+    return trust.paused_all or forced, forced
 
 
 # --- writing ----------------------------------------------------------------------
@@ -184,14 +272,24 @@ def save(root: Path, consent: Consent, *, now: datetime | None = None) -> Path:
     The file is rewritten whole, temp-then-`os.replace`, with every other
     project's entry kept. A file that exists but cannot be read is never
     overwritten: `TrustError` names it and the user fixes or deletes it.
+
+    The entry written is sealed with its fingerprint; every other project's
+    fingerprint is carried as it was, never recomputed -- saving one project
+    must not bless another's edited entry. The caller is `samt setup`, whose
+    answers were resolved from `load`'s view: off a terminal that is Manual
+    at most for an entry that did not match.
     """
     trust, note = read()
     if note is not None:
         raise TrustError(note.split("; every project")[0] + "; fix or delete it before running samt setup")
+    seals = _seals()
     stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entry = consent.model_copy(update={"set_at": stamp})
-    projects = {**trust.projects, key(root): entry}
-    _write(trust.model_copy(update={"projects": projects}))
+    name = key(root)
+    projects = {**trust.projects, name: entry}
+    entries = {each: digest for each, digest in seals.entries.items() if each in projects}
+    entries[name] = fingerprint(name, entry)
+    _write(trust.model_copy(update={"projects": projects}), _Seals(entries, seals.paused_all))
     return path()
 
 
@@ -208,26 +306,55 @@ def resume(root: Path | None = None, *, everything: bool = False) -> None:
 
 
 def _set_paused(root: Path | None, everything: bool, value: bool) -> None:
+    """Flip the flag, and never bless an edit while doing it: an entry is
+    re-sealed only if it matched its fingerprint before this write. One that
+    did not gets the flag and keeps its mismatch -- `samt pause` runs from
+    anywhere, and must not be a way to launder a hand-raised entry."""
     trust, note = read()
     if note is not None:
         raise TrustError(note.split("; every project")[0] + "; fix or delete it before pausing or resuming")
+    seals = _seals()
     if everything:
-        projects = {name: entry.model_copy(update={"paused": value}) for name, entry in trust.projects.items()}
-        _write(trust.model_copy(update={"paused_all": value, "projects": projects}))
-        return
-    if root is None:
+        touched = list(trust.projects)
+    elif root is None:
         raise TrustError("pause and resume need a project, or --all")
-    entry = trust.projects.get(key(root), DEFAULT).model_copy(update={"paused": value})
-    _write(trust.model_copy(update={"projects": {**trust.projects, key(root): entry}}))
+    else:
+        touched = [key(root)]
+    projects = dict(trust.projects)
+    entries = {each: digest for each, digest in seals.entries.items() if each in projects}
+    for name in touched:
+        before = trust.projects.get(name)
+        after = (before or DEFAULT).model_copy(update={"paused": value})
+        projects[name] = after
+        if before is None or seals.entries.get(name) == fingerprint(name, before):
+            entries[name] = fingerprint(name, after)
+    flag = seals.paused_all
+    update: dict[str, object] = {"projects": projects}
+    if everything:
+        update["paused_all"] = value
+        flag = _flag(value)
+    _write(trust.model_copy(update=update), _Seals(entries, flag))
 
 
-def _write(trust: Trust) -> None:
+def _write(trust: Trust, seals: _Seals) -> None:
+    """The trust file, then its fingerprints: a write cut between the two
+    leaves entries that do not match, which reads as Manual and is put right
+    by the next `samt setup`."""
     where = path()
     payload = json.dumps(trust.model_dump(), indent=2, sort_keys=True).encode("utf-8") + b"\n"
+    sealed = (
+        json.dumps(
+            {"seal_version": SEAL_VERSION, "entries": seals.entries, "paused_all": seals.paused_all},
+            indent=2,
+            sort_keys=True,
+        ).encode("utf-8")
+        + b"\n"
+    )
     try:
         where.parent.mkdir(parents=True, exist_ok=True)
-        temp = where.with_name(f"{where.name}.{os.getpid()}.tmp")
-        temp.write_bytes(payload)
-        os.replace(temp, where)
+        for target, content in ((where, payload), (where.with_name(SEAL), sealed)):
+            temp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            temp.write_bytes(content)
+            os.replace(temp, target)
     except OSError as exc:
         raise TrustError(f"{where} could not be written: {exc}") from None

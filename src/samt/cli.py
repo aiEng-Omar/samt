@@ -1899,6 +1899,8 @@ def watch(
     # the problem also becomes a note on screen.
     _, env_problem = apply_env_file(root)
     consent, run_tests = consent_for(root, run_tests)
+    # The same for why the answers read lower than the trust file says.
+    _, trust_note = load_trust(root)
     # Lazy on purpose: `samt .` never loads Textual or watchdog.
     from samt.watch import WatchApp
 
@@ -1907,7 +1909,7 @@ def watch(
         run_tests=run_tests,
         timeout=timeout,
         run_at_launch=run,
-        notes=(env_problem,) if env_problem else (),
+        notes=tuple(note for note in (env_problem, trust_note) if note),
         consent=consent,
     )
     try:

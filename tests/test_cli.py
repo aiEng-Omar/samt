@@ -938,3 +938,28 @@ def test_off_a_terminal_a_goal_that_needs_no_model_still_reports(tmp_path: Path,
     result = runner.invoke(app, [str(tmp_path)])
     assert result.exit_code == EXIT_OK, result.stderr
     assert "[not run: pass --run-tests]" in result.stdout and "no model call" not in result.stderr
+
+
+@needs_fixture
+def test_off_a_terminal_an_entry_raised_by_hand_buys_no_run_and_no_command(planted: Path, no_terminal, monkeypatch):
+    # Protection 9: the trust file is plain JSON, and an agent running as the
+    # user can edit it. An entry that no longer carries samt's fingerprint is
+    # Manual, and the line that refuses the call is preceded by the reason.
+    from samt import ledger
+    from samt.cli import consent_for
+    from samt.ledger import NO_TERMINAL
+    from samt.trust import Consent, key, path, save
+
+    use_client(monkeypatch, _Untouchable())
+    save(planted, Consent(mode="balanced"))
+    document = json.loads(path().read_text(encoding="utf-8"))
+    document["projects"][key(planted)].update({"mode": "automatic", "daily_limit_usd": 100.0, "run_tests": True})
+    path().write_text(json.dumps(document), encoding="utf-8")
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: warning:" in result.stderr and "does not carry samt's fingerprint" in result.stderr
+    assert f"samt: no model call: {NO_TERMINAL}, and manual mode" in result.stderr
+    assert result.stdout == "" and ledger.read(planted) == ([], 0)
+    # The standing yes to run-tests the hand wrote is worth nothing either.
+    consent, run_tests = consent_for(planted, False)
+    assert consent.mode == "manual" and run_tests is False

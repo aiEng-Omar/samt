@@ -1600,8 +1600,13 @@ class WatchApp(App[None]):
         self._render()
 
     def _refresh_consent(self) -> None:
-        consent, _ = load_trust(self.session.root)
+        consent, note = load_trust(self.session.root)
         self.session.consent = consent
+        # Why the answers read lower than the file says (a trust file that
+        # cannot be read, an entry without samt's fingerprint): stderr is
+        # invisible here, so it is a note on screen, said once.
+        if note and note not in self.session.notes:
+            self.session.notes = (*self.session.notes, note)
 
     def _maybe_auto_run(self) -> None:
         """Automatic mode's proposal: owed by the session's rule, allowed by the
