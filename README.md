@@ -141,7 +141,7 @@ when it has none, from *why* it has none:
 |---|---|
 | `[met]` | at least one claim, every claim `VERIFIED` (and, for a command criterion, the command ran) |
 | `[NOT met]` | checked, and at least one claim failed |
-| `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it |
+| `[command not claimed]` | every claim passed on file evidence, but the criterion names a command and nothing ran it. samt runs every command a line quotes in backticks itself, so this means the command is written outside backticks or is not a test runner samt knows |
 | `[symbol not claimed]` | every claim passed, but samt could not tell which file a quoted declaration (`def login`) belongs to — the path matches several files — so nobody checked it; a warning names them |
 | `[dropped]` | the model proposed claims and every one failed the gate; the warnings say why |
 | `[not proposed]` | **the model sent no claim for it. Nothing was checked. This is the tool failing to look, not the project failing to be done** |

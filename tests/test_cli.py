@@ -527,6 +527,76 @@ def test_with_run_tests_a_passing_command_meets_its_criterion(monkeypatch, tmp_p
     }
 
 
+def _file_claim(evidence: dict) -> dict:
+    return {"statement": "a file claim on the command line", "evidence": [evidence], "phase": 2, "criterion": 3}
+
+
+def test_a_command_the_cap_dropped_is_still_run_and_its_criterion_met(monkeypatch, tmp_path: Path):
+    # Found live on this repo's 15.1: the model listed three file claims first,
+    # so the cap dropped the fourth -- the one carrying the criterion's own
+    # command -- and the line read [command not claimed]. The command is the
+    # goal's, quoted on the line: code builds its check whatever the model sent.
+    root = commanded(tmp_path, PASSING)
+    files = [
+        _file_claim({"type": "contains", "path": "src/app/models.py", "text": "class Claim"}),
+        _file_claim({"type": "contains", "path": "src/app/models.py", "text": "def check"}),
+        _file_claim({"type": "file_exists", "path": "README.md"}),
+    ]
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, *files, COMMAND_CLAIM))))
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "more than 3 claims for 2.3" in result.stderr  # the cap still speaks
+    assert "2.3 [met]" in result.stdout
+    assert "[command not claimed]" not in result.stdout
+    assert f"VERIFIED      {' '.join(COMMAND)} exits 0" in result.stdout
+
+
+def test_a_command_the_model_misspelled_is_still_run_as_the_goal_quotes_it(monkeypatch, tmp_path: Path):
+    # Found live on this repo's 18.2: `tests/golden/` for the line's
+    # `tests/golden`. Grounding drops the model's spelling, as it must; the
+    # line's own spelling is what runs.
+    root = commanded(tmp_path, PASSING)
+    misspelled = {**COMMAND_CLAIM, "evidence": [{"type": "test_passes", "argv": [*COMMAND[:-1], "tests/test_core"]}]}
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, misspelled))))
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "not quoted word for word from the criterion" in result.stderr
+    assert "2.3 [met]" in result.stdout
+    data = json.loads(runner.invoke(app, [str(root), "--run-tests", "--json"]).stdout)
+    [built] = data["phases"][1]["criteria"][2]["results"]
+    assert built["claim"]["evidence"] == [{"type": "test_passes", "argv": COMMAND}]
+    assert built["claim"]["statement"] == f"{' '.join(COMMAND)} exits 0"
+
+
+def test_a_command_the_model_also_claimed_runs_once_and_is_one_claim(monkeypatch, tmp_path: Path):
+    from samt import ledger
+
+    root = commanded(tmp_path, PASSING)
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
+    result = runner.invoke(app, [str(root), "--run-tests", "--json"])
+    [only] = json.loads(result.stdout)["phases"][1]["criteria"][2]["results"]
+    assert only["claim"]["statement"] == COMMAND_CLAIM["statement"]  # the model's, merged: nothing added
+    assert [entry.kind for entry in ledger.read(root)[0]].count("command") == 1
+
+
+def test_a_recheck_carries_the_command_code_built(monkeypatch, tmp_path: Path):
+    from samt.cli import full_run, recheck
+
+    root = commanded(tmp_path, PASSING)
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
+    first = full_run(root, run_tests=True, timeout=60, warn=lambda line: None)
+    assert first.report.phases[1].criteria[2].met
+    assert [claim.statement for claim in first.anchored] == [f"{' '.join(COMMAND)} exits 0"]
+
+    class Forbidden:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a save must not spawn a command")
+
+    monkeypatch.setattr(samt.cli, "CommandRunner", Forbidden)
+    again = recheck(first, root, run_tests=True, timeout=60, rerun_commands=False)
+    assert again.report.phases[1].criteria[2].met and again.commands == ()
+
+
 def test_timeout_reaches_the_runner_and_a_timed_out_command_is_not_met(
     monkeypatch, tmp_path: Path
 ):

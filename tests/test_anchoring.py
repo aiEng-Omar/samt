@@ -14,9 +14,11 @@ No model, no command: a goal in memory, files in `tmp_path`, the real verifier.
 
 from pathlib import Path
 
-from samt.cli import _anchoring
+from samt import bearing
+from samt.cli import ReplayRunner, _anchoring
 from samt.models import Claim, Inputs, Phase, ProjectState, Verdict
-from samt.report import GUARD_BROKEN, MET, NOT_MET, SYMBOL_NOT_CLAIMED, build, tag
+from samt.report import COMMAND_NOT_CLAIMED, GUARD_BROKEN, MET, NOT_MET, SYMBOL_NOT_CLAIMED, build, tag
+from samt.verifier import Run as CommandRun
 from samt.verifier import verify
 
 LOGIN = "`src/auth.py` defines `def login`: a user signs in"
@@ -218,3 +220,121 @@ def test_a_file_a_cut_short_walk_did_not_find_is_not_called_missing(tmp_path: Pa
         "project was cut short; write the path in full",
     )
     assert report.contradicted == 0 and report.unverified == 0
+
+
+# --- a quoted command: built from the line too, where commands may run -----------------
+#
+# Found live on 2026-10-05, on this repo's own goal. On 15.1 the model listed
+# three file claims first, so the cap dropped the fourth -- the one carrying the
+# criterion's own command. On 18.2 it wrote `tests/golden/` where the line quotes
+# `tests/golden`, so grounding dropped the command. Both lines read [command not
+# claimed] on a command the goal itself states. A quoted command is the goal's,
+# like a quoted head: code builds its check, and whether a command line can be
+# met no longer depends on a model's order, count or spelling.
+
+SUITE = "`pytest tests/test_auth.py` passes: a user signs in"
+ARGV = ("pytest", "tests/test_auth.py")
+
+
+def command(*argv: str) -> dict:
+    return {"type": "test_passes", "argv": list(argv)}
+
+
+def passing(*argvs: tuple[str, ...]) -> ReplayRunner:
+    """A runner that spawns nothing: each argv answered as a run that exited 0."""
+    return ReplayRunner(tuple(CommandRun(argv=argv, exit_code=0, output="ok") for argv in argvs))
+
+
+def ran(root: Path, inputs: Inputs, proposed: list[Claim], runner, listed: tuple[str, ...] = ()):
+    """A run where commands may run: the model's claims, then code's."""
+    anchoring = _anchoring(root, inputs, proposed, listed=list(listed), run_tests=True)
+    results = verify([*proposed, *anchoring.claims], inputs.state, root, runner)
+    return anchoring, build(results, inputs, run_enabled=True), results
+
+
+def test_a_command_the_model_never_claimed_is_built_run_and_met(tmp_path: Path):
+    write(tmp_path, "src/auth.py", "def login(user):\n    return True\n")
+    anchoring, report, _ = ran(tmp_path, goal(SUITE), [claim(1, exists("src/auth.py"))], passing(ARGV))
+    [built] = anchoring.claims
+    assert (built.phase, built.criterion, built.statement) == (1, 1, "pytest tests/test_auth.py exits 0")
+    assert [evidence.type for evidence in built.evidence] == ["test_passes"]
+    line = report.phases[0].criteria[0]
+    assert line.met and tag(line) == MET
+
+
+def test_a_command_line_is_met_when_the_model_said_nothing_at_all(tmp_path: Path):
+    _, report, _ = ran(tmp_path, goal(SUITE), [], passing(ARGV))
+    assert report.phases[0].criteria[0].met and report.current_phase is None
+
+
+def test_a_command_the_model_claimed_is_not_run_as_a_second_check(tmp_path: Path):
+    anchoring = _anchoring(tmp_path, goal(SUITE), [claim(1, command(*ARGV))], listed=[], run_tests=True)
+    assert anchoring.claims == ()
+
+
+def test_a_command_claimed_under_another_criterion_or_spelled_differently_covers_nothing(tmp_path: Path):
+    inputs = goal(SUITE, "`pytest tests/test_auth.py tests/test_more.py` passes")
+    elsewhere = [claim(2, command(*ARGV)), claim(1, command("pytest", "tests/test_auth.py", "-q"))]
+    anchoring = _anchoring(tmp_path, inputs, elsewhere, listed=[], run_tests=True)
+    assert [(built.criterion, built.statement) for built in anchoring.claims] == [
+        (1, "pytest tests/test_auth.py exits 0"),
+        (2, "pytest tests/test_auth.py tests/test_more.py exits 0"),
+    ]
+
+
+def test_every_quoted_command_of_a_line_rides_on_one_claim_and_a_repeat_is_one_check(tmp_path: Path):
+    inputs = goal("`pytest tests/a.py` passes, `uv run pytest tests/b.py` passes, and `pytest tests/a.py` again")
+    anchoring = _anchoring(tmp_path, inputs, [], listed=[], run_tests=True)
+    [built] = anchoring.claims
+    assert built.statement == "pytest tests/a.py exits 0; uv run pytest tests/b.py exits 0"
+
+
+def test_only_the_commands_the_model_left_out_are_built(tmp_path: Path):
+    inputs = goal("`pytest tests/a.py` passes and `pytest tests/b.py` passes")
+    anchoring = _anchoring(tmp_path, inputs, [claim(1, command("pytest", "tests/a.py"))], listed=[], run_tests=True)
+    assert [built.statement for built in anchoring.claims] == ["pytest tests/b.py exits 0"]
+
+
+def test_without_run_tests_no_command_is_built(tmp_path: Path):
+    # A capability that is off is not offered: the line is [not run], and a
+    # claim that could only say "not run" beneath it would be noise.
+    for kwargs in ({}, {"run_tests": False}):
+        assert _anchoring(tmp_path, goal(SUITE), [], listed=[], **kwargs).claims == ()
+
+
+def test_a_todo_line_builds_no_command_and_a_guard_does(tmp_path: Path):
+    inputs = goal(f"guard: {SUITE}", f"TODO {SUITE}")
+    anchoring = _anchoring(tmp_path, inputs, [], listed=[], run_tests=True)
+    assert [(built.phase, built.criterion) for built in anchoring.claims] == [(1, 1)]
+
+
+def test_a_command_outside_backticks_or_off_the_runner_list_builds_nothing(tmp_path: Path):
+    # What [command not claimed] still means: the line reads like a command
+    # result, and code found no runner's command quoted in backticks.
+    inputs = goal("pytest tests/test_auth.py passes", "`npm run build` exits 0", "`samt .` exits 0")
+    assert _anchoring(tmp_path, inputs, [], listed=[], run_tests=True).claims == ()
+    write(tmp_path, "src/auth.py", "")
+    _, report, _ = ran(tmp_path, goal("pytest tests/test_auth.py passes"), [claim(1, exists("src/auth.py"))], passing())
+    assert tag(report.phases[0].criteria[0]) == COMMAND_NOT_CLAIMED
+
+
+def test_a_paired_line_gets_its_head_and_its_command_as_two_claims_and_one_probe(tmp_path: Path):
+    write(tmp_path, "src/auth.py", "def login(user):\n    return True\n")
+    inputs = goal("`pytest tests/test_auth.py` passes and `src/auth.py` defines `def login`")
+    anchoring, report, results = ran(tmp_path, inputs, [], passing(ARGV), listed=("src/auth.py",))
+    assert [built.statement for built in anchoring.claims] == [
+        "src/auth.py contains def login",
+        "pytest tests/test_auth.py exits 0",
+    ]
+    assert report.phases[0].criteria[0].met
+    assert bearing.pairs(results, inputs) == [bearing.Pair(1, 1, ARGV, "src/auth.py", "def login")]
+
+
+def test_a_built_command_that_fails_is_judged_like_any_claim(tmp_path: Path):
+    failed = CommandRun(argv=ARGV, exit_code=1, output="1 failed", retry=CommandRun(argv=ARGV, exit_code=1, output="1 failed"))
+    inputs = goal(SUITE, done=("tests/test_auth.py -- the sign-in tests pass",))
+    _, report, _ = ran(tmp_path, inputs, [], ReplayRunner((failed,)))
+    line = report.phases[0].criteria[0]
+    assert not line.met and tag(line) == NOT_MET
+    [accused] = report.contradictions
+    assert accused.contradicted_item == "tests/test_auth.py -- the sign-in tests pass"

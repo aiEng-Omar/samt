@@ -157,6 +157,7 @@ from samt.models import (
     TestPassesEvidence,
     anchors_of,
     placeholder,
+    quoted_commands,
     same_tail,
     symbol_anchors,
 )
@@ -496,14 +497,16 @@ def full_run(
     for line in sealing.notes:
         note(line)
     # A definition head the goal quotes for a file is checked whether or not
-    # the model remembered to claim it: code knows the pair from the line
-    # itself (CLAUDE.md, "Grounding").
+    # the model remembered to claim it, and so is a command it quotes, where
+    # commands may run: code knows both from the line itself (CLAUDE.md,
+    # "Grounding").
     anchoring = _anchoring(
         root,
         inputs,
         proposed.claims,
         listed=[entry.path for entry in snapshot.files],
         truncated=snapshot.truncated,
+        run_tests=run_tests,
     )
     for line in anchoring.notes:
         note(line)
@@ -674,11 +677,13 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
 
 @dataclass(frozen=True)
 class Anchoring:
-    """The checks code builds from the goal's own quoted heads."""
+    """The checks code builds from the goal's own quoted heads and commands."""
 
     claims: tuple[Claim, ...] = ()
-    """At most one per criterion: a `contains` for every quoted head no
-    admitted claim of the model's already carries for that file."""
+    """At most two per criterion: one holding a `contains` for every quoted
+    head no admitted claim of the model's already carries for that file, and
+    -- where commands may run -- one holding a `test_passes` for every quoted
+    command no admitted claim of the model's already carries."""
 
     notes: tuple[str, ...] = ()
     """One line per head whose check could not be built, saying why: the
@@ -696,9 +701,11 @@ def _anchoring(
     *,
     listed: Sequence[str],
     truncated: bool = False,
+    run_tests: bool = False,
 ) -> Anchoring:
     """Build a `contains` check for every definition head the goal quotes,
-    on the file the line binds it to. Never raises.
+    on the file the line binds it to, and -- with `run_tests` -- a
+    `test_passes` check for every command it quotes. Never raises.
 
     The pair is the goal's, read by code (`models.symbol_anchors`), so
     whether it is checked must not depend on the model remembering to claim
@@ -720,6 +727,21 @@ def _anchoring(
     always was. Two cases build nothing and say so: a path that matches
     several files, and a path not found by a walk that was cut short. `listed`
     is the snapshot's files; `truncated` says the walk did not see them all.
+
+    A quoted command is the goal's in the same way (`models.quoted_commands`:
+    a backticked span that starts with an allowed runner), so its check is
+    built the same way and for the same reason: found live on 2026-10-05,
+    where the cap kept three file claims and dropped the one carrying 15.1's
+    command, and a trailing slash cost 18.2 its own. Grounding (layer 4 of
+    "Command execution") holds by construction -- the argv is a slice of the
+    criterion -- and every other layer is the verifier's, unchanged. Only
+    with `run_tests`: a capability that is off is not offered (`_sealing`'s
+    rule), and the line is `[not run]` without a claim beneath it saying so
+    again. Merged like a head: an argv an admitted claim of the model's
+    carries on that criterion gets no second claim, and the runner runs one
+    argv once whoever asked. Its own claim, apart from the heads': a verdict
+    is a property of a claim, and a failed command must not sit on a head
+    that is there.
     """
     claims: list[Claim] = []
     notes: list[str] = []
@@ -728,8 +750,6 @@ def _anchoring(
             if placeholder(text):
                 continue
             anchors = symbol_anchors(text)
-            if not anchors:
-                continue
             covered = {
                 anchor
                 for claim in proposed
@@ -753,6 +773,25 @@ def _anchoring(
                     notes.append(f"{p}.{c}: `{symbol}` in {path} not checked: it is not evidence samt can build")
             if evidence:
                 claims.append(Claim(statement=statement_of(evidence), evidence=evidence, phase=p, criterion=c))
+            if not run_tests:
+                continue
+            claimed = {
+                tuple(evidence.argv)
+                for claim in proposed
+                if (claim.phase, claim.criterion) == (p, c)
+                for evidence in claim.evidence
+                if isinstance(evidence, TestPassesEvidence)
+            }
+            commands: list[TestPassesEvidence] = []
+            for argv in dict.fromkeys(quoted_commands(text)):
+                if argv in claimed:
+                    continue
+                try:
+                    commands.append(TestPassesEvidence(type="test_passes", argv=argv))
+                except ValidationError:
+                    notes.append(f"{p}.{c}: `{' '.join(argv)}` not run: it is not a command samt can build")
+            if commands:
+                claims.append(Claim(statement=statement_of(commands), evidence=commands, phase=p, criterion=c))
     return Anchoring(claims=tuple(claims), notes=tuple(notes))
 
 
