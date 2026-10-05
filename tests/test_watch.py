@@ -2429,3 +2429,62 @@ async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(
         assert sum("fingerprint" in note for note in app.session.notes) == 1
     assert load(planted)[1] is not None
     save(planted, Consent(mode="balanced"))
+
+
+@pytest.mark.anyio
+async def test_a_canary_found_by_a_full_run_reaches_the_window_and_moves_no_verdict(planted: Path):
+    # The canary notice comes from `cli.record`, the window's own recorder:
+    # it must reach the footer's warnings like any notice, beside the report.
+    from samt import vault
+
+    criterion = load(planted).phases[0].criteria[0]
+    canary = vault.new_canary()
+    vault.seal(
+        planted,
+        criterion,
+        [vault.Check(name="test_it", sentence="It works.", quote=criterion.split()[0])],
+        f"# {canary}\nimport unittest\n".encode("utf-8"),
+        runner=("python", "-m", "unittest"),
+        canary=canary,
+    )
+    (planted / "copied.txt").write_text(canary, encoding="utf-8")
+
+    def walked_run(root_, *, run_tests, timeout, warn, tell=None):
+        return replace(judged(root_), walked=("copied.txt",))
+
+    app, _, _ = make_app(planted, full_run=walked_run)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot)
+        await pilot.press("R")
+        await settle(app, pilot)
+        assert app.session.run is not None and app.session.crashes == []
+        said = [line for line in app.session.run.warnings if "marker" in line]
+        assert said == [
+            "notice: the sealed test for 1.1 was read and copied from: its marker is in copied.txt "
+            "-- seal the criterion again (samt seal)"
+        ]
+        assert canary not in "\n".join(app.session.run.warnings)
+        assert app.session.report == judged(planted).report
+
+
+def test_the_trust_note_is_handed_to_the_window_at_launch(monkeypatch, planted: Path):
+    # Under the window stderr is invisible: an entry without samt's
+    # fingerprint must be a note on screen from the first frame, before any
+    # change makes the window read the trust file again.
+    import json
+
+    from samt.trust import key, path, save
+
+    save(planted, Consent(mode="balanced"))
+    document = json.loads(path().read_text(encoding="utf-8"))
+    document["projects"][key(planted)]["mode"] = "automatic"
+    document["projects"][key(planted)]["daily_limit_usd"] = 50.0
+    path().write_text(json.dumps(document), encoding="utf-8")
+    opened: list[WatchApp] = []
+    monkeypatch.setattr(WatchApp, "run", lambda self: opened.append(self))
+    result = CliRunner().invoke(watch_app, [str(planted)])
+    assert result.exit_code == 0, result.stderr
+    (app,) = opened
+    assert app.session.consent.mode == "manual"
+    said = [note for note in app.session.notes if "fingerprint" in note]
+    assert len(said) == 1 and "does not carry samt's fingerprint" in said[0]

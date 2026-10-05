@@ -823,9 +823,13 @@ def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_p
     assert [entry.kind for entry in ledger.read(root)[0]] == ["propose", "propose"]
 
 
-def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch, tmp_path):
+def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch, tmp_path, caplog):
     """Protection 9: the refusal a chat model relays carries the reason the
-    entry reads as Manual, so the person learns what to run."""
+    entry reads as Manual, so the person learns what to run -- and the
+    server's log (stderr, the person's side of stdio) says it too."""
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="samt")
     from samt import ledger, trust
     from samt.trust import Consent
 
@@ -839,3 +843,4 @@ def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch,
     text = refused.content[0].text
     assert "no model call" in text and "manual mode" in text and why in text
     assert ledger.read(root) == ([], 0)
+    assert [r.getMessage() for r in caplog.records if r.name == "samt" and r.levelno == logging.WARNING] == [why]
