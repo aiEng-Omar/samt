@@ -2488,3 +2488,13 @@ def test_the_trust_note_is_handed_to_the_window_at_launch(monkeypatch, planted: 
     assert app.session.consent.mode == "manual"
     said = [note for note in app.session.notes if "fingerprint" in note]
     assert len(said) == 1 and "does not carry samt's fingerprint" in said[0]
+
+
+def test_what_timed_out_is_said_in_the_window_s_summary(planted: Path):
+    s = session(root=planted)
+    run = judged(planted)
+    timed = run.report.model_copy(update={"timed_out": [(1, 1)], "timeout": 120.0})
+    s.on_run_done(replace(run, report=timed), datetime(2026, 10, 5, 15, 0))
+    assert (
+        "Timed out at 120s: 1.1 -- its command did not finish; pass --timeout SECONDS to give it longer"
+    ) in summary(s)

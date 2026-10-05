@@ -886,7 +886,7 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 7
+    schema_version: int = 8
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
@@ -895,7 +895,9 @@ class Report(BaseModel):
     6: `sealed_test` evidence (`id`, `subjects`; no `path`, no `argv`) on the
     claims code builds for sealed criteria.
     7: `probes[].unloaded` — a hollow test that passes even with its subject
-    file withheld, which until then was `not probed`."""
+    file withheld, which until then was `not probed`.
+    8: `timed_out`, `timeout` — the criteria whose command or sealed test was
+    killed at the limit, and the limit, for one header line."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -929,6 +931,16 @@ class Report(BaseModel):
     failing file check on one of them was settled inconclusive by the verifier
     (`verifier.settle`) before this report was built. Display, never a
     verdict: the header names the files and says to run again."""
+
+    timed_out: list[tuple[int, int]] = []
+    """(phase, criterion) of every criterion with an inconclusive command or
+    sealed-test check whose run was killed at the limit. The verifier already
+    made those checks inconclusive; display, never a verdict: the header
+    names them, the limit, and the flag that raises it."""
+
+    timeout: float | None = None
+    """The limit those runs were killed at, in seconds; None when nothing
+    timed out."""
 
     probes: list[Probed] = []
     """Every load-bearing probe the run made -- or, on a re-check, carried

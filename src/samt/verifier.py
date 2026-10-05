@@ -683,6 +683,11 @@ class Run:
     command is run once more before any verdict (`run_with_retry`). None when
     the command passed, never started, timed out -- or when this is the retry."""
 
+    timed_out: float | None = None
+    """The limit, in seconds, the run was killed at; None when it was not.
+    The most common inconclusive check on a real project, said once in the
+    report's header (`Report.timed_out`)."""
+
     @property
     def last_line(self) -> str:
         """The last non-empty output line, for a detail a person can read."""
@@ -810,6 +815,7 @@ def run_command(
             problem=f"timed out after {timeout:g}s and was killed",
             seconds=time.monotonic() - started,
             started_at=started_at,
+            timed_out=timeout,
         )
     except BaseException:
         _kill_tree(process)  # Ctrl-C must not leave the tests running

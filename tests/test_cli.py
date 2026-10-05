@@ -257,7 +257,7 @@ def test_json_output_is_the_report_document(replayed, planted: Path):
     result = runner.invoke(app, [str(planted), "--json"])
     assert result.exit_code == 1
     data = json.loads(result.stdout)
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 8
     assert data["contradicted"] == 1
     assert data["contradictions"][0]["contradicted_item"] == load(planted).state.done[1]
     Report.model_validate(data)
@@ -963,3 +963,28 @@ def test_off_a_terminal_an_entry_raised_by_hand_buys_no_run_and_no_command(plant
     # The standing yes to run-tests the hand wrote is worth nothing either.
     consent, run_tests = consent_for(planted, False)
     assert consent.mode == "manual" and run_tests is False
+
+
+def test_the_header_names_what_timed_out_the_limit_and_how_to_raise_it(monkeypatch, tmp_path: Path):
+    # Found live: four lines read NOT met at the default limit with the cause
+    # buried under each; at a longer limit every one was met.
+    root = commanded(tmp_path, SLEEPING)
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
+    result = runner.invoke(app, [str(root), "--run-tests", "--timeout", "1"])
+    assert result.exit_code == 0, result.stderr
+    assert (
+        "Timed out at 1s: 2.3 -- its command did not finish; pass --timeout SECONDS to give it longer"
+    ) in result.stdout.splitlines()
+    # A look that may not run code answers from the last run, and says it too.
+    first = samt.cli.full_run(root, run_tests=True, timeout=1, warn=lambda line: None)
+    assert first.report.timed_out == [(2, 3)] and first.report.timeout == 1
+    carried = samt.cli.recheck(first, root, run_tests=True, timeout=1, rerun_commands=False)
+    assert carried.report.timed_out == [(2, 3)] and carried.report.timeout == 1
+
+
+def test_a_command_that_finishes_is_never_said_to_have_timed_out(monkeypatch, tmp_path: Path):
+    root = commanded(tmp_path, PASSING)
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM, COMMAND_CLAIM))))
+    result = runner.invoke(app, [str(root), "--run-tests"])
+    assert result.exit_code == 0, result.stderr
+    assert "Timed out" not in result.stdout

@@ -403,7 +403,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 8
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -618,7 +618,7 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
 
 def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 8
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -749,7 +749,7 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 7 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 8 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
@@ -802,7 +802,7 @@ def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
 
 def test_json_carries_probes_and_an_older_document_without_them_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 8
     assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
     data["schema_version"] = 4
     del data["probes"]
@@ -1146,3 +1146,42 @@ def test_the_guard_prefix_changes_no_verdict_no_met_and_no_count():
         for guarded, bare in zip(with_guards.phases, plain.phases):
             assert [c.met for c in guarded.criteria] == [c.met for c in bare.criteria]
             assert [c.results for c in guarded.criteria] == [c.results for c in bare.criteria]
+
+
+# --- what timed out: said in the header, never a verdict ------------------------------
+
+
+def test_timed_out_criteria_land_on_the_report_and_in_one_header_line():
+    report = build(STORY, INPUTS, timed_out=[(2, 1)], timeout=120)
+    assert report.timed_out == [(2, 1)] and report.timeout == 120
+    assert (
+        "Timed out at 120s: 2.1 -- its command did not finish; "
+        "pass --timeout SECONDS to give it longer"
+    ) in header_lines(report)
+    several = build(STORY, INPUTS, timed_out=[(1, 1), (2, 1)], timeout=7.5)
+    assert (
+        "Timed out at 7.5s: 1.1, 2.1 -- their commands did not finish; "
+        "pass --timeout SECONDS to give them longer"
+    ) in header_lines(several)
+    assert "Timed out" not in render_text(build(STORY, INPUTS))
+
+
+def test_the_timed_out_line_names_no_verdict_and_changes_nothing_else():
+    for results in ([], STORY, EVERYTHING):
+        plain = build(results, INPUTS)
+        timed = build(results, INPUTS, timed_out=[(1, 1)], timeout=120)
+        assert plain.model_dump(exclude={"timed_out", "timeout"}) == timed.model_dump(
+            exclude={"timed_out", "timeout"}
+        )
+        [line] = [line for line in header_lines(timed) if line.startswith("Timed out")]
+        assert not re.search(r"\b(VERIFIED|UNVERIFIED|CONTRADICTED|met)\b", line, re.IGNORECASE)
+
+
+def test_json_carries_timed_out_and_an_older_document_without_it_still_loads():
+    data = json.loads(render_json(build(STORY, INPUTS, timed_out=[(2, 1)], timeout=120)))
+    assert data["schema_version"] == 8
+    assert data["timed_out"] == [[2, 1]] and data["timeout"] == 120
+    data["schema_version"] = 7
+    del data["timed_out"], data["timeout"]
+    loaded = Report.model_validate(data)
+    assert loaded.timed_out == [] and loaded.timeout is None

@@ -96,6 +96,8 @@ def build(
     changed: Sequence[str] = (),
     probes: Sequence[Probed] = (),
     sealed: Collection[tuple[int, int]] = (),
+    timed_out: Sequence[tuple[int, int]] = (),
+    timeout: float | None = None,
 ) -> Report:
     """Fold the verifier's results into a `Report` against the goal in `inputs`.
 
@@ -118,6 +120,11 @@ def build(
     reported as not run and is never met: a check withheld is not a check
     passed. With `run_enabled` the sealed test arrives as a claim like any
     other, in `results`, and this list changes nothing.
+
+    `timed_out` is the criteria whose command or sealed test was killed at
+    `timeout` seconds; the verifier already made those checks inconclusive,
+    so here they are copied onto the report for the header to name. Display,
+    never a verdict.
 
     `proposed` is one (phase, criterion) per claim the model sent, before the
     gate (`Proposed.proposed_for`). It is coverage: it fills each criterion's
@@ -209,6 +216,8 @@ def build(
         ],
         dropped=[(p, c) for p, c in unlooked if phases[p - 1].criteria[c - 1].proposed > 0],
         changed=list(changed),
+        timed_out=sorted(set(timed_out)),
+        timeout=timeout if timed_out else None,
         probes=list(probes),
         phases=phases,
     )
@@ -442,7 +451,21 @@ def header_lines(report: Report) -> list[str]:
     ]
     if unverifiable:
         lines.append(f"Not run (pass --run-tests): {', '.join(unverifiable)}")
+    if report.timed_out:
+        lines.append(timed_out_line(report.timed_out, report.timeout))
     return lines
+
+
+def timed_out_line(criteria: Sequence[tuple[int, int]], timeout: float | None) -> str:
+    """One line naming what was killed at the limit, the limit, and the flag
+    that raises it -- the cause of a run that reads stalled, said where a
+    reader looks first. No verdict word: the tool did not finish its look."""
+    limit = f" at {timeout:g}s" if timeout is not None else ""
+    if len(criteria) == 1:
+        tail = "its command did not finish; pass --timeout SECONDS to give it longer"
+    else:
+        tail = "their commands did not finish; pass --timeout SECONDS to give them longer"
+    return f"Timed out{limit}: {_numbers(list(criteria))} -- {tail}"
 
 
 def coverage_lines(report: Report) -> list[str]:

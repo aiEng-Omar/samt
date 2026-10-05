@@ -148,11 +148,13 @@ from pydantic import ValidationError
 
 from samt.models import (
     Claim,
+    ClaimResult,
     ContainsEvidence,
     Inputs,
     Probed,
     Report,
     SealedTestEvidence,
+    TestPassesEvidence,
     anchors_of,
     placeholder,
     same_tail,
@@ -546,6 +548,8 @@ def full_run(
                 if each.outcome == "not probed":
                     note(f"{each.phase}.{each.criterion}: {each.detail}")
             results = discount(results, probing.outcomes, inputs.state)
+    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
+    commands = runner.ran if runner is not None else ()
     report = build(
         results,
         inputs,
@@ -554,9 +558,9 @@ def full_run(
         changed=moved,
         probes=probing.outcomes,
         sealed=sealing.criteria,
+        timed_out=_timed_out(results, commands, sealed_ran),
+        timeout=timeout,
     )
-    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
-    commands = runner.ran if runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=proposed,
@@ -634,6 +638,11 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
     # `ReplayRunner` carries commands. A carried finding can under-report
     # until the next full run; it never over-reports.
     results = discount(results, run.probes, inputs.state)
+    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
+    commands = runner.ran if runner is not None else ()
+    # What this look answered with: what it ran, or what it replayed.
+    answered = commands if isinstance(runner, CommandRunner) else run.command_runs
+    sealed_answered = sealed_ran if rerun_commands else run.sealed_runs
     report = build(
         results,
         inputs,
@@ -642,9 +651,9 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         changed=moved,
         probes=run.probes,
         sealed=sealing.criteria,
+        timed_out=_timed_out(results, answered, sealed_answered),
+        timeout=_limit(answered, sealed_answered, timeout),
     )
-    sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
-    commands = runner.ran if runner is not None else ()
     return Run(
         inputs=inputs,
         proposed=run.proposed,
@@ -825,6 +834,50 @@ def _sealing(root: Path, inputs: Inputs, *, run_tests: bool) -> Sealing:
         claims=claims if run_tests else (),
         notes=tuple(notes),
     )
+
+
+def _killed(run: CommandRun) -> float | None:
+    """The limit the run (or its retry) was killed at, or None."""
+    if run.timed_out is not None:
+        return run.timed_out
+    return run.retry.timed_out if run.retry is not None else None
+
+
+def _timed_out(
+    results: Sequence[ClaimResult],
+    commands: Sequence[CommandRun],
+    sealed: Sequence[tuple[str, CommandRun]],
+) -> list[tuple[int, int]]:
+    """The criteria with an inconclusive command or sealed-test check whose
+    run was killed at the limit, for the report's header (`Report.timed_out`).
+    The verifier already made those checks inconclusive; this only names
+    them. A probe that timed out is `not probed` and is not here."""
+    argvs = {command.argv for command in commands if _killed(command) is not None}
+    ids = {identifier for identifier, run in sealed if _killed(run) is not None}
+    found: list[tuple[int, int]] = []
+    for result in results:
+        for check in result.checks:
+            evidence = check.evidence
+            if not check.inconclusive:
+                continue
+            if (isinstance(evidence, TestPassesEvidence) and tuple(evidence.argv) in argvs) or (
+                isinstance(evidence, SealedTestEvidence) and evidence.id in ids
+            ):
+                found.append((result.claim.phase, result.claim.criterion))
+    return sorted(set(found))
+
+
+def _limit(
+    commands: Sequence[CommandRun], sealed: Sequence[tuple[str, CommandRun]], timeout: float
+) -> float:
+    """The limit a replayed run was killed at, when a look carried it: a
+    re-check under another `--timeout` must not name the wrong one. Else
+    this look's own limit."""
+    for run in [*commands, *(run for _, run in sealed)]:
+        killed = _killed(run)
+        if killed is not None:
+            return killed
+    return timeout
 
 
 def _named(claims: Sequence[Claim]) -> list[str]:

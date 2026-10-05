@@ -2000,6 +2000,16 @@ cannot be contradicted by a failing command.
   a timed-out, an unrunnable and a hollow check say nothing; an outright
   failure beside a timed-out sibling is still a regression. `CLAUDE.md`
   (History notices, Regression).
+- 2026-10-05: the header says what timed out, the limit, and how to raise
+  it. `src/samt/verifier.py` -- `Run.timed_out`, the limit a run was killed
+  at. `src/samt/models.py` -- `Report.timed_out`, `Report.timeout`, schema
+  version 8. `src/samt/report.py` -- `build` takes both, `timed_out_line`,
+  one header line beside `Not run`. `src/samt/cli.py` -- `_timed_out`,
+  `_killed`, `_limit`; `full_run` and `recheck` hand them to `build`.
+  `tests/test_report.py`, `tests/test_cli.py`, `tests/test_watch.py`, and
+  the schema pins in `tests/test_env.py`; every
+  `tests/golden/expected/*.json` for the schema version. `CLAUDE.md`
+  (Command execution), the ideas list (the remembered timeout).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2139,15 +2149,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1427 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1433 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 29 files; 1 subdirectory: samt (649 top-level symbols)
-- `src/samt/` — 29 files (649 top-level symbols)
-- `tests/` — 182 files, 1427 test functions; 2 subdirectories: fixtures, golden; 30 files here (1716 top-level symbols)
+- `src/` — 29 files; 1 subdirectory: samt (653 top-level symbols)
+- `src/samt/` — 29 files (653 top-level symbols)
+- `tests/` — 182 files, 1433 test functions; 2 subdirectories: fixtures, golden; 30 files here (1722 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 138 files, 71 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (111 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
