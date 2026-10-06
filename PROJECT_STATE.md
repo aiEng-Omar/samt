@@ -2151,6 +2151,11 @@ cannot be contradicted by a failing command.
   a path the disk calls a link, a linked directory, a path that climbs
   out, a session refused before any price or call. `CLAUDE.md` (The
   sealed boundary).
+- 2026-10-06: the investigator's one recorded live transcript.
+  `tests/fixtures/deep/quoted.json` -- two completions from
+  openai/gpt-4.1-mini on a copy of the `quoted` golden, written by
+  `test_record_deep_transcript`; the four `live_transcript` tests in
+  `tests/golden/test_investigated.py` now replay it instead of skipping.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2290,16 +2295,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 245 files in 62 directories; 1668 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 135 .py, 47 .md, 34 .json, 20 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 246 files in 63 directories; 1668 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 135 .py, 47 .md, 35 .json, 20 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
 - `src/` — 31 files; 1 subdirectory: samt (712 top-level symbols)
 - `src/samt/` — 31 files (712 top-level symbols)
-- `tests/` — 202 files, 1668 test functions; 2 subdirectories: fixtures, golden; 33 files here (2028 top-level symbols)
-- `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 203 files, 1668 test functions; 2 subdirectories: fixtures, golden; 33 files here (2028 top-level symbols)
+- `tests/fixtures/` — 15 files; 3 subdirectories: deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 155 files, 85 test functions; 20 subdirectories; 4 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py (155 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
