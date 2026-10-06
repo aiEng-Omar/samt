@@ -38,7 +38,9 @@ that runs a command, which `cli.py` builds from `verifier.run_command`.
 
 import ast
 import copy
+import os
 import re
+import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -545,11 +547,38 @@ class Target:
         return (*self.runner, vault.filename(vault.sealed_id(self.criterion)))
 
 
+def plain_file(root: Path, path: str) -> bool:
+    """Whether `path` is one regular file inside `root`, reached through no
+    link: not a symlink, not a pipe or a device, no symlinked directory or
+    junction on the way, and not a path that climbs out and names a file
+    elsewhere.
+
+    The signatures of a subject file are the one project text a sealing
+    session sends to a model, and the criterion that names the file is read
+    from the goal -- a file in the repository. Found on 2026-10-06, with the
+    outline's own case of it (`snapshot.LINK`): a subject that was a link
+    was read through, so a criterion could put the signatures of a file
+    outside the project on the wire. Never raises: a path that cannot be
+    examined is not a plain file."""
+    base = Path(root)
+    location = base / path
+    try:
+        if location.is_symlink() or not stat.S_ISREG(os.lstat(location).st_mode):
+            return False
+        inside = base.resolve()
+        resolved = location.resolve(strict=True)
+    except (OSError, ValueError):
+        return False
+    # Equal to the path as written under the root: so no component was a
+    # link, and no `..` took it anywhere the words do not say.
+    return inside in resolved.parents and resolved == inside / path
+
+
 def target(root: Path, criterion: str) -> Target:
     """Everything about one criterion a sealing session needs, or `SealError`
     saying why there is nothing to seal against: it names no file that exists
-    yet, the file is not Python, or the project's test command cannot be
-    pointed at one file."""
+    yet, the file is a link or lies outside the project (`plain_file`), it is
+    not Python, or the project's test command cannot be pointed at one file."""
     base = Path(root)
     subjects = vault.subjects_of(criterion, base)
     if not subjects:
@@ -561,6 +590,12 @@ def target(root: Path, criterion: str) -> Target:
     imports: list[str] = []
     packages: set[str] = set()
     for path in subjects:
+        # Before a byte of it is read: what is shown here goes to a model.
+        if not plain_file(base, path):
+            raise SealError(
+                f"{path} is a link, or is not a regular file inside the project; "
+                "a sealed test is written from the project's own file, and nothing is read through a link"
+            )
         try:
             text = (base / path).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):

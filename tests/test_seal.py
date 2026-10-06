@@ -722,3 +722,105 @@ def test_only_the_cli_imports_the_seal_module_and_it_names_no_sdk():
     assert importers == ["cli.py"]
     source = (package / "seal.py").read_text(encoding="utf-8")
     assert "import openai" not in source and "from openai" not in source
+
+
+# --- the subject is the project's own file, or nothing is read ------------------------
+#
+# Found on 2026-10-06, beside the outline's case of the same thing. A sealing
+# session sends the signatures of the file a criterion names to a model, and
+# the criterion comes from the goal file -- a file in the repository. A
+# subject that was a link was read through, so a goal line could put the
+# signatures of a file outside the project on the wire.
+
+OUTSIDE = "def master_key(tenant, secret_salt):\n    return 'OUTSIDE_BODY_MARKER'\n"
+
+
+def _symlink(link: Path, to: Path, *, directory: bool = False) -> None:
+    try:
+        link.symlink_to(to, target_is_directory=directory)
+    except (OSError, NotImplementedError):
+        if sys.platform != "win32":
+            raise  # on POSIX an unprivileged symlink always works; this is a failure
+        pytest.skip("Windows: creating symlinks needs a privilege this account lacks")
+
+
+def _refused(shop: Path, criterion: str = CRITERION) -> str:
+    with pytest.raises(SealError) as caught:
+        target(shop, criterion)
+    message = str(caught.value)
+    assert "master_key" not in message and "secret_salt" not in message
+    return message
+
+
+def test_a_subject_that_is_a_symlink_is_not_read(shop: Path):
+    outside = shop.parent / "elsewhere" / "keys.py"
+    outside.parent.mkdir()
+    outside.write_bytes(OUTSIDE.encode("utf-8"))
+    (shop / "shop" / "pricing.py").unlink()
+    _symlink(shop / "shop" / "pricing.py", outside)
+    assert _refused(shop).startswith("shop/pricing.py is a link, or is not a regular file inside the project")
+
+
+def test_a_subject_the_disk_calls_a_link_is_never_opened(shop: Path, monkeypatch):
+    # The same rule without the privilege a real symlink needs on Windows.
+    plain_is_symlink, plain_read_text = Path.is_symlink, Path.read_text
+
+    def is_symlink(self: Path) -> bool:
+        return self.name == "pricing.py" or plain_is_symlink(self)
+
+    def read_text(self: Path, *args, **kwargs) -> str:
+        assert self.name != "pricing.py", "the subject was read through a link"
+        return plain_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert "is a link" in _refused(shop)
+
+
+def test_a_subject_under_a_linked_directory_is_not_read(shop: Path):
+    elsewhere = shop.parent / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "__init__.py").write_bytes(b"")
+    (elsewhere / "pricing.py").write_bytes(OUTSIDE.encode("utf-8"))
+    for name in ("pricing.py", "__init__.py"):
+        (shop / "shop" / name).unlink()
+    (shop / "shop").rmdir()
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(elsewhere), str(shop / "shop"))
+    else:
+        _symlink(shop / "shop", elsewhere, directory=True)
+    assert (shop / "shop" / "pricing.py").is_file()  # the path opens; it is not the project's file
+    assert "shop/pricing.py is a link" in _refused(shop)
+
+
+def test_a_subject_that_climbs_out_of_the_project_is_not_read(shop: Path):
+    (shop.parent / "keys.py").write_bytes(OUTSIDE.encode("utf-8"))
+    criterion = "`shop/../../keys.py` defines `def master_key`: every tenant has a key"
+    if not vault.subjects_of(criterion, shop):
+        pytest.skip("this platform does not open a path that climbs through a directory that way")
+    assert "is not a regular file inside the project" in _refused(shop, criterion)
+
+
+def test_a_subject_that_is_not_a_regular_file_is_not_read(shop: Path):
+    assert seal.plain_file(shop, "shop/pricing.py")
+    assert not seal.plain_file(shop, "shop")  # a directory
+    assert not seal.plain_file(shop, "shop/missing.py")
+    assert not seal.plain_file(shop, "shop/pri\x00cing.py")  # a path that cannot be examined at all
+
+
+def test_a_session_refuses_a_linked_subject_before_any_price_or_call(shop: Path, monkeypatch):
+    plain_is_symlink = Path.is_symlink
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "pricing.py" or plain_is_symlink(self))
+    client = ScriptedClient(drafted())
+    session = Session("y", "y")
+    with pytest.raises(SealError, match="is a link"):
+        session_run(shop, client, session)
+    assert client.calls == [] and session.events == [] and session.ran == []
+    assert vault.read(shop)[0].tests == ()
+
+
+def test_the_real_subject_is_still_read_as_before(shop: Path):
+    wanted = target(shop, CRITERION)
+    assert wanted.subjects == ("shop/pricing.py",) and "def total" in wanted.shown["shop/pricing.py"]
