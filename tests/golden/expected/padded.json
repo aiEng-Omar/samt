@@ -1,0 +1,99 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 1 -- done",
+  "verified": 2,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Greeting",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The greeter says hello by name",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/greet.py defines def greet",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/greet.py",
+                    "text": "def greet"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/greet.py",
+                    "text": "def greet"
+                  },
+                  "ok": true,
+                  "detail": "app/greet.py contains 'def greet'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/greet.py` defines `def farewell`: it says goodbye too",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/greet.py defines def farewell",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/greet.py",
+                    "text": "def farewell"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/greet.py",
+                    "text": "def farewell"
+                  },
+                  "ok": true,
+                  "detail": "app/greet.py contains 'def farewell'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

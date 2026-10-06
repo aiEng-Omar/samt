@@ -1972,3 +1972,114 @@ def test_a_missing_entry_is_noted_against_the_criteria_asked_about_only(tmp_path
     assert parse_proposal(
         proposal(models_claim("x", contains("src/app/models.py", "class Claim"))), inputs, text, only=[(1, 1)]
     ).notes == []
+
+
+# --- what the gate matched is what the verifier searches for -----------------------------
+#
+# Found on 2026-10-06. The gate grounds a `contains` on its text stripped (an
+# outline head) or with its whitespace collapsed (a head the criterion
+# quotes), under its path normalised; the verifier searched for the string as
+# the model wrote it, under the path as written. So ` def check ` was admitted
+# as the head `def check` and then not found in a file that declares it -- a
+# failed check, and under a Done line naming the file, a false CONTRADICTED.
+# The evidence that goes on is now the text and the path the gate compared.
+
+
+@pytest.mark.parametrize(
+    ("written", "matched"),
+    [
+        (" def check ", "def check"),
+        ("def check\n", "def check"),
+        ("\tclass Claim", "class Claim"),
+        ("  check  ", "check"),  # a bare name is still the outline's, and stays bare
+        ("def check", "def check"),
+    ],
+)
+def test_a_padded_outline_head_goes_on_as_the_head_it_matched(tmp_path: Path, written: str, matched: str):
+    root, inputs, text = sample_project(tmp_path)
+    proposed = parse_proposal(proposal(models_claim("the model", contains("src/app/models.py", written))), inputs, text)
+    [claim_] = proposed.claims
+    assert claim_.evidence[0].text == matched
+    assert claim_.statement == "the model"  # nothing was pruned: the sentence stands
+    assert proposed.pruned == [] and proposed.rewritten == [] and proposed.quoted == []
+    [result] = verify(proposed.claims, inputs.state, root)
+    assert result.verdict is Verdict.VERIFIED and result.contradicted_item is None
+
+
+def test_a_padded_head_no_longer_contradicts_a_done_line_on_a_sound_file(tmp_path: Path):
+    # The state file says `src/app/models.py -- Claim with check()`, and it is
+    # true. Before the rewrite this claim failed and that line was accused.
+    root, inputs, text = sample_project(tmp_path)
+    assert any("src/app/models.py" in item for item in inputs.state.done)
+    wire = {"statement": "the model", "evidence": [contains("src/app/models.py", " def check ")]}
+    as_written = Claim(**wire, phase=1, criterion=1)
+    assert verify([as_written], inputs.state, root)[0].verdict is Verdict.CONTRADICTED  # what the verifier does with the raw string
+    admitted = admit_claim(wire, (1, 1), inputs, text)
+    assert verify(admitted.claims, inputs.state, root)[0].verdict is Verdict.VERIFIED
+
+
+def test_a_path_spelled_another_way_goes_on_as_the_listing_spells_it(tmp_path: Path):
+    # A backslash is a separator on Windows and a letter of a file name
+    # everywhere else: the gate looked the path up normalised, so that is the
+    # path the verifier is handed.
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("a", contains("src\\app\\models.py", "class Claim")),
+        models_claim("b", contains("./src/app/models.py", "def check")),
+        models_claim("c", exists(".\\src\\app\\models.py")),
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    assert [e.path for claim_ in proposed.claims for e in claim_.evidence] == ["src/app/models.py"] * 3
+    assert [claim_.statement for claim_ in proposed.claims] == ["a", "b", "c"]
+
+
+def test_a_head_the_criterion_quotes_goes_on_as_the_criterion_writes_it(tmp_path: Path):
+    write(tmp_path, "FINAL_RESULT.md", "# g\n\n## Phase 1 -- x\n- `src/app/models.py` defines `def check`: it answers\n")
+    write(tmp_path, "PROJECT_STATE.md", PROJECT_STATE)
+    write(tmp_path, "src/app/models.py", "class Claim:\n    def check(self):\n        return True\n")
+    inputs, text = load(tmp_path), render(take(tmp_path))
+    # The criterion grounds by its own rule: whitespace collapsed, the path a
+    # trailing slice of the one it names.
+    for path, written in (("src\\app\\models.py", "def  check\n"), ("models.py", " def\tcheck "), ("./src/app/models.py", "check ")):
+        wire = {"statement": "it answers", "evidence": [contains(path, written)]}
+        proposed = parse_proposal({"1.1": [wire]}, inputs, text)
+        [claim_] = proposed.claims
+        assert claim_.evidence[0].text in ("def check", "check")
+        # A slice names the file by the criterion's rule; the verifier opens a
+        # path, so it is handed the one listed file the slice names.
+        assert claim_.evidence[0].path == "src/app/models.py"
+        [result] = verify(proposed.claims, inputs.state, tmp_path)
+        assert result.verdict is Verdict.VERIFIED, (path, written)
+
+
+def test_a_slice_that_names_no_listed_file_or_several_is_left_as_written(tmp_path: Path):
+    write(tmp_path, "FINAL_RESULT.md", "# g\n\n## Phase 1 -- x\n- `models.py` defines `def check`: it answers\n")
+    write(tmp_path, "PROJECT_STATE.md", PROJECT_STATE)
+    write(tmp_path, "src/app/models.py", "def check():\n    return True\n")
+    write(tmp_path, "src/web/models.py", "def other():\n    return True\n")
+    inputs, text = load(tmp_path), render(take(tmp_path))
+    wire = {"statement": "it answers", "evidence": [contains("models.py", " def check ")]}
+    [several] = parse_proposal({"1.1": [wire]}, inputs, text).claims
+    assert (several.evidence[0].path, several.evidence[0].text) == ("models.py", "def check")
+    gone = {"statement": "it answers", "evidence": [contains("lost/models.py", "def check")]}
+    [missing] = parse_proposal({"1.1": [gone]}, inputs, text).claims
+    assert missing.evidence[0].path == "lost/models.py"
+
+
+def test_two_spellings_of_one_head_are_one_check(tmp_path: Path):
+    # Rewritten before the merge, so the padded copy is the repeat it is.
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("a", contains("src/app/models.py", "def check")),
+        models_claim("b", contains("src\\app\\models.py", " def check ")),
+    )
+    proposed = parse_proposal(payload, inputs, text)
+    assert len(proposed.claims) == 1 and proposed.merged_away == 1
+
+
+def test_a_string_that_only_resembles_a_head_is_still_a_guess(tmp_path: Path):
+    # The rewrite follows the match; it does not widen it.
+    _, inputs, text = sample_project(tmp_path)
+    for guess in ("def  check", "def check(self)", "Def Check", "defcheck"):
+        proposed = parse_proposal(proposal(models_claim("x", contains("src/app/models.py", guess))), inputs, text)
+        assert proposed.claims == [], guess

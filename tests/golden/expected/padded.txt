@@ -1,0 +1,9 @@
+Goal reached: all 1 phase complete   (PROJECT_STATE.md says: "Phase 1 -- done")
+Criteria: 2 of 2 met
+Verified 2   Unverified 0
+
+Phase 1 -- Greeting  [complete]
+  1.1 [met] The greeter says hello by name
+        VERIFIED      app/greet.py defines def greet
+  1.2 [met] `app/greet.py` defines `def farewell`: it says goodbye too
+        VERIFIED      app/greet.py defines def farewell

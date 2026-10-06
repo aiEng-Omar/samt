@@ -497,7 +497,7 @@ exists; neither says the code is right. A coding agent can write a line worth
 quoting, so for a criterion that matters, quote its symbol in the goal, pair
 it with a test, or seal one -- those are checks the agent cannot satisfy with
 a sentence. And it is *experimental*: every test of it replays a scripted
-model, on all eighteen sample projects, and the one thing that cannot show is
+model, on all nineteen sample projects, and the one thing that cannot show is
 whether a live model reads well and proposes well. Until a recorded live run
 passes the same tests, the flag stays typed-only: no setup answer, no hook,
 not in `samt watch`, not over MCP.
@@ -977,7 +977,7 @@ uv run samt history    # what the runs before this one found
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds
-eighteen sample projects with pinned reports, six of which plant a false claim that
+nineteen sample projects with pinned reports, six of which plant a false claim that
 must come out `CONTRADICTED`. `tests/golden/test_investigated.py` runs `--deep` on
 every one of them with a scripted model: the same lines accused, nothing new. `tests/test_server.py` drives the MCP server
 in-process through the SDK's in-memory client, offline like everything else.

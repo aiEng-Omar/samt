@@ -1260,6 +1260,20 @@ def _prune(
     every command is pruned: nothing the user did not opt into gets as far as
     the verifier.
 
+    **What the gate matched is what goes on.** The comparisons above are
+    forgiving -- an outline head is matched with the text stripped, a quoted
+    head with its whitespace collapsed (`models.anchors_of`), the path with
+    backslashes turned and a leading `./` dropped -- and the verifier is not:
+    it searches for the string as written, under the path as written. So
+    grounded evidence is rewritten to the text that matched and the path as
+    the snapshot spells it before it leaves this function. Found on
+    2026-10-06: ` def login ` was admitted as the head `def login`, was not
+    found in a file that declares it, and contradicted a Done line naming a
+    file that was fine. A `file_exists` path is turned the same way: on a
+    system where a backslash is a letter, `src\\auth.py` named no file while
+    the join still read it as `src/auth.py`. The match itself is not widened:
+    a string that is not a head stripped or collapsed is the guess it was.
+
     A third source exists for an investigation alone (`quotes`, None for
     every other caller): a *quote* -- a whole line one of its read tools
     returned for that exact path this run, so still file content the model
@@ -1286,18 +1300,38 @@ def _prune(
             path = _normalise(evidence.path)
             shown = outline.get(path, frozenset())
             text = evidence.text.strip()
-            grounded = text in quotable(shown) or quotes_symbol(criterion, evidence)
-            if not grounded and quotes is not None and text in quotes.get(path, ()):
-                if (evidence.path, evidence.text) != (path, text):
-                    evidence = ContainsEvidence(type="contains", path=path, text=text)
-                    changed = True
-                quoted.append(evidence)
-                grounded = True
-            if not grounded:
+            # The text each source compared, which is the text that goes on:
+            # the outline's stripped, the criterion's with whitespace
+            # collapsed (`anchors_of`), a quote's stripped.
+            matched: str | None = None
+            if text in quotable(shown):
+                matched = text
+            elif quotes_symbol(criterion, evidence):
+                matched = " ".join(evidence.text.split())
+                # The criterion's rule for the file is the join's: a trailing
+                # slice names it. The verifier opens a path, so it is handed
+                # the one listed file the slice names, when there is one.
+                path = _listed(path, outline)
+            elif quotes is not None and text in quotes.get(path, ()):
+                matched = text
+            if matched is None:
                 dropped.append(
                     Pruned(index=index, path=evidence.path, text=evidence.text, reason=GUESSED)
                 )
                 continue
+            is_quote = matched == text and text not in quotable(shown) and not quotes_symbol(criterion, evidence)
+            if (evidence.path, evidence.text) != (path, matched):
+                evidence = ContainsEvidence(type="contains", path=path, text=matched)
+                changed = True
+            if is_quote:
+                quoted.append(evidence)
+        elif isinstance(evidence, FileExistsEvidence):
+            # Never pruned, and never compared -- but named by the join with
+            # its slashes turned, so it is checked under that spelling too.
+            path = _normalise(evidence.path)
+            if path and path != evidence.path:
+                evidence = FileExistsEvidence(type="file_exists", path=path)
+                changed = True
         elif isinstance(evidence, TestPassesEvidence):
             command = " ".join(evidence.argv)
             reason = None if run_tests else RUN_OFF
@@ -1344,6 +1378,18 @@ import the proposer."""
 def _normalise(path: str) -> str:
     """Evidence paths as the snapshot writes them: forward slashes, no `./`."""
     return path.replace("\\", "/").removeprefix("./")
+
+
+def _listed(path: str, outline: Mapping[str, object]) -> str:
+    """The listed file a normalised path names: itself when the listing has
+    it; else the one listed file it is a trailing slice of (`models.py` for
+    `src/app/models.py`, whole components only); else itself, unchanged --
+    a path that names no listed file, or several, is left to fail or pass on
+    its own, as it always did."""
+    if path in outline:
+        return path
+    longer = [name for name in outline if name.endswith("/" + path)]
+    return longer[0] if len(longer) == 1 else path
 
 
 def problems(exc: ValidationError) -> str:

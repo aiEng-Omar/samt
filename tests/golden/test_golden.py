@@ -107,6 +107,17 @@ expected here. It is the baseline `samt . --deep` is measured against
 re-check then notices that this report cannot. Its proposal is hand-built
 (`PAYLOAD`).
 
+The nineteenth, `padded`, is a sound file under a Done line that names it,
+and a model that copies its two heads carelessly: ` def greet ` with a space
+either side, and `def  farewell` with two spaces and a newline, under a path
+written with a backslash. The gate compares such text stripped or collapsed
+and the path normalised, so both were admitted -- and the verifier searched
+for the string as written, did not find it in a file where the function
+plainly is, and the Done line was CONTRADICTED. Found on 2026-10-06, while
+making an investigation's quotes safe from the same thing. Now what the gate
+matched is what goes on: the evidence is rewritten to the head it matched
+and the path as listed, both claims are VERIFIED, and nothing is accused.
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -161,7 +172,7 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded"]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
@@ -184,6 +195,10 @@ def paired(test: str, path: str, symbol: str) -> list[dict]:
 
 
 PAYLOAD = {
+    "padded": {
+        "1.1": [{"statement": "app/greet.py defines def greet", "evidence": [contains("app/greet.py", " def greet ")]}],
+        "1.2": [{"statement": "app/greet.py defines def farewell", "evidence": [contains("app\\greet.py", "def  farewell\n")]}],
+    },
     "quoted": {
         "1.1": [{"statement": "shop/pricing.py defines def total", "evidence": [contains("shop/pricing.py", "def total")]}],
         "1.2": [{"statement": "shop/receipt.py defines def render", "evidence": [contains("shop/receipt.py", "def render")]}],
