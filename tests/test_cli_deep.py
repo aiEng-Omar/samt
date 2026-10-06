@@ -238,7 +238,7 @@ def test_without_the_flag_the_plain_proposer_is_called_as_before(monkeypatch, pl
 def test_the_flag_is_on_the_one_command_and_says_what_it_is():
     assert declared_options(app).get("--deep") is True
     helped = plain(runner.invoke(app, ["--help"]).output)
-    assert "--deep" in helped and "Experimental" in helped
+    assert "--deep" in helped and "xperimental" not in helped  # the live transcript passed the measure
     assert "secrets written into source code" in helped and "Every verdict is still decided by code" in helped
     assert "--deep" not in declared_options(mcp_app)
 

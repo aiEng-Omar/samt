@@ -30,7 +30,7 @@ offers to run `samt setup` right there -- Enter keeps each default. Then
 uvx samt init         # see what Samt would scaffold, writing nothing
 uvx samt              # one report in the terminal; ../other to point it somewhere
 uvx samt --json       # the same report as data
-uvx samt --deep       # experimental: let one agent read files before it proposes (see "Looking before proposing")
+uvx samt --deep       # let one agent read files before it proposes (see "Looking before proposing")
 uvx samt setup --show # the answers as they stand
 ```
 
@@ -406,7 +406,7 @@ no exit code; it tells you the test is no longer one the agent has not seen,
 and sealing the criterion again replaces it. It finds copied text only. A
 test sealed before markers existed has none (`samt seal --list` says which).
 
-### Looking before proposing (`--deep`, experimental)
+### Looking before proposing (`--deep`)
 
 A criterion written as prose -- "the total takes the discount off before the
 tax" -- quotes no file, no symbol and no command, so code cannot build its
@@ -496,11 +496,11 @@ longer there; run again` -- and can make a criterion `[NOT met]`, never
 exists; neither says the code is right. A coding agent can write a line worth
 quoting, so for a criterion that matters, quote its symbol in the goal, pair
 it with a test, or seal one -- those are checks the agent cannot satisfy with
-a sentence. And it is *experimental*: every test of it replays a scripted
-model, on all nineteen sample projects, and the one thing that cannot show is
-whether a live model reads well and proposes well. Until a recorded live run
-passes the same tests, the flag stays typed-only: no setup answer, no hook,
-not in `samt watch`, not over MCP.
+a sentence. Every test of it replays a scripted model, on all nineteen sample
+projects, and one recorded live run (`tests/fixtures/deep/quoted.json`: two
+model calls, three files read) is replayed under the same tests and passes
+them. One run of one model is a measure, not a guarantee, and the flag stays
+typed-only: no setup answer, no hook, not in `samt watch`, not over MCP.
 
 ## Samt and an agent determined to cheat
 

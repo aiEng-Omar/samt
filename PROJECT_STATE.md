@@ -2161,6 +2161,12 @@ cannot be contradicted by a failing command.
   calls `env.apply` on the repository root, so a key kept in `.env` is
   used when the shell has none; each name it sets is set through
   `monkeypatch`, so it is unset again when the test ends.
+- 2026-10-06: `--deep` is no longer called experimental.
+  `src/samt/cli.py` -- `DeepOption`'s help drops "Experimental, not yet
+  measured on a live model". `tests/test_cli_deep.py` -- the help test
+  pins the word's absence. `README.md` -- the quick-start comment, the
+  "Looking before proposing" heading, and the paragraph now naming the
+  recorded live run the tests replay; the flag stays typed-only.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

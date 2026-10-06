@@ -258,13 +258,12 @@ DeepOption = Annotated[
     typer.Option(
         "--deep",
         help=(
-            "Experimental, not yet measured on a live model. For the criteria "
-            "samt cannot check from the goal's own words, let one agent read "
-            "the project before it proposes: up to 5 model calls and 20 file "
-            "reads instead of 1 call. File text leaves this machine for the "
-            "model's provider, and can include secrets written into source "
-            "code -- only .env and key-shaped files are withheld. Every "
-            "verdict is still decided by code."
+            "For the criteria samt cannot check from the goal's own words, "
+            "let one agent read the project before it proposes: up to 5 model "
+            "calls and 20 file reads instead of 1 call. File text leaves this "
+            "machine for the model's provider, and can include secrets written "
+            "into source code -- only .env and key-shaped files are withheld. "
+            "Every verdict is still decided by code."
         ),
     ),
 ]
