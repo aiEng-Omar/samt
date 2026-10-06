@@ -161,6 +161,11 @@ def judged(root: Path, claims: list[Claim] = CLAIMS) -> Run:
     return Run(inputs=inputs, proposed=proposed, report=build(results, inputs), warnings=())
 
 
+def paid(run: Run) -> Run:
+    """`run` as a full run that called the model: the proposal names one."""
+    return replace(run, proposed=run.proposed.model_copy(update={"model": "vendor/some-model"}))
+
+
 def never(*args, **kwargs):
     raise AssertionError("the model must not be called here")
 
@@ -610,7 +615,7 @@ def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price():
     s.watching = "not watching (x); c re-checks by hand"
     s.on_started(Tier.RUN)
     line = status(s)[0]
-    assert "running (model call)" in line and "not watching" in line and "--run-tests" in line
+    assert "running (1 model call)" in line and "not watching" in line and "--run-tests" in line
 
 
 # --- the app, headless -------------------------------------------------------------
@@ -1071,10 +1076,10 @@ def test_the_status_line_says_the_probes_cost_while_the_run_is_in_flight(planted
     # before the wait and gone when the run is.
     s = session(root=planted)
     s.on_started(Tier.RUN)
-    assert "running (model call)..." in status(s)[0]
+    assert "running (1 model call)..." in status(s)[0]
     s.telling = "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, each up to 120s"
     assert status(s)[0].startswith("probing 2 symbols on a copy of the project")
-    assert "running (model call)" not in status(s)[0]
+    assert "running (" not in status(s)[0]
     s.after(Tier.RUN)
     assert s.telling is None
 
@@ -2338,8 +2343,8 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused --")
     s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0))
     s.auto_pending = True
-    s.on_run_done(judged(planted))
-    assert "1 full run this session (one model call each, 1 automatic)" in header(s)
+    s.on_run_done(paid(judged(planted)))
+    assert "1 full run this session (1 model call, 1 automatic) -- shift+r: 1 model call" in header(s)
     assert any(line.startswith("mode automatic") for line in header(s))
     for word in ("VERIFIED", "CONTRADICTED"):
         assert word not in mode_line(automatic)
@@ -2504,3 +2509,77 @@ def test_what_timed_out_is_said_in_the_window_s_summary(planted: Path):
     assert (
         "Timed out at 120s: 1.1 -- its command did not finish; pass --timeout SECONDS to give it longer"
     ) in summary(s)
+
+
+# --- what shift+r costs: the rule full_run follows -------------------------------------
+#
+# Found live on 2026-10-05, on this repo: the goal is checked by code end to
+# end, so a full run calls no model -- and the status line said so -- while the
+# header and the hint line still priced shift+r at one model call. Every place
+# the window prices shift+r asks `cli.needs_a_model`, the rule `full_run`
+# follows; the ask field keeps its own price, since a question always calls.
+
+ANCHORED_GOAL = "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `class Claim`: a claim has a shape\n"
+
+
+def priced(s: Session) -> list[str]:
+    """Every line of the window that prices shift+r."""
+    return [line for line in [*header(s), hints(s), *status(s)] if "shift+r" in line or "running (" in line]
+
+
+def test_shift_r_is_priced_by_the_rule_full_run_follows(planted: Path):
+    write(planted, "README.md", "# app\n")
+    model_free = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert model_free.model_needed is True  # the sample goal has prose only a model can claim
+    write(planted, "FINAL_RESULT.md", ANCHORED_GOAL)
+    anchored = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert anchored.model_needed is False
+
+
+def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_r_says_no_model_call():
+    s = session()
+    s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=False))
+    assert "no full run yet -- shift+r runs one (no model call)" in header(s)
+    assert "shift+r run (no model call)" in hints(s)
+    s.on_started(Tier.RUN)
+    assert status(s)[0].startswith("running (no model call)...")
+    assert not any("1 model call" in line for line in priced(s))
+    # The ask field's price does not move: a question always calls the model.
+    assert ask_title("some/model").startswith("ask · some/model · 1 model call")
+
+
+def test_on_a_goal_left_open_to_a_model_every_price_of_shift_r_says_one_call():
+    s = session()
+    s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=True))
+    assert "no full run yet -- shift+r runs one (1 model call)" in header(s)
+    assert "shift+r run (1 model call)" in hints(s)
+    assert not any("no model call" in line for line in priced(s))
+
+
+def test_until_the_rule_has_an_answer_the_window_states_the_call():
+    # Never a lower price than the run may pay.
+    s = session()
+    assert s.model_needed is None
+    assert "shift+r run (1 model call)" in hints(s) and hints(s).endswith(HINTS)
+
+
+def test_after_a_run_the_header_counts_the_calls_it_made_and_prices_the_next(planted: Path):
+    s = session(root=planted)
+    s.on_run_done(judged(planted))  # a run that called no model
+    assert "1 full run this session (0 model calls) -- shift+r: no model call" in header(s)
+    assert "shift+r run (no model call)" in hints(s)
+    s.on_run_done(paid(judged(planted)))
+    assert "2 full runs this session (1 model call) -- shift+r: 1 model call" in header(s)
+    assert "shift+r run (1 model call)" in hints(s)
+
+
+def test_the_screens_before_a_run_carry_the_same_price(planted: Path):
+    from samt.tree import build as build_tree
+    from samt.views import contradictions, distance, no_run, state
+
+    inputs = load(planted)
+    price = "no model call"
+    assert distance(None, inputs, 80, price)[0][0][0] == no_run(price)
+    assert state(None, None, inputs, price=price)[0][0][0][0] == no_run(price)
+    assert contradictions(None, inputs, price)[0][0][0][0] == no_run(price)
+    assert build_tree(take(planted), None, price).legend[0].endswith("shift+r runs one (no model call)")

@@ -306,9 +306,10 @@ def _place(result: ClaimResult, placed: dict[str, list[Mark]]) -> set[str]:
     return set(order)
 
 
-def build(snapshot: Snapshot | None, report: Report | None) -> Built:
+def build(snapshot: Snapshot | None, report: Report | None, price: str = "1 model call") -> Built:
     """The tree: the snapshot's files and directories, the report's marks on
-    them, and every marked path the walk did not find."""
+    them, and every marked path the walk did not find. `price` is what
+    `shift+r` costs, said on the legend before any run."""
     marks, unplaced = marks_by_path(report) if report is not None else ({}, 0)
     on_disk_files = {normalise(entry.path) for entry in snapshot.files} if snapshot else set()
     on_disk_dirs = {normalise(d).rstrip("/") for d in snapshot.directories} if snapshot else set()
@@ -357,7 +358,7 @@ def build(snapshot: Snapshot | None, report: Report | None) -> Built:
 
     root_name = snapshot.root if snapshot is not None else "."
     root = make("", root_name)
-    return Built(root=root, legend=_legend(snapshot, report, unplaced), command_claims=unplaced)
+    return Built(root=root, legend=_legend(snapshot, report, unplaced, price), command_claims=unplaced)
 
 
 def _tally(files: tuple[File, ...], dirs: tuple[Dir, ...]) -> Tally:
@@ -387,12 +388,10 @@ def _sorted(nodes):
     return tuple(sorted(nodes, key=lambda node: (_rank(node.worst), node.name.lower(), node.name)))
 
 
-def _legend(snapshot: Snapshot | None, report: Report | None, unplaced: int) -> tuple[str, ...]:
+def _legend(snapshot: Snapshot | None, report: Report | None, unplaced: int, price: str) -> tuple[str, ...]:
     lines: list[str] = []
     if report is None:
-        lines.append(
-            f"no full run yet -- every file is {UNEXAMINED}; shift+r runs one (1 model call)"
-        )
+        lines.append(f"no full run yet -- every file is {UNEXAMINED}; shift+r runs one ({price})")
     else:
         lines.append(
             "a file's marks are the report's verdicts on the claims naming it; "

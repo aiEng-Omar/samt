@@ -491,11 +491,10 @@ def full_run(
     # merge into: when that leaves nothing for a model, none is called. The
     # run is free, and the same tree reads the same every time (CLAUDE.md,
     # "Grounding").
-    alone = _anchoring(root, inputs, [], listed=listed, truncated=snapshot.truncated, run_tests=run_tests)
     if reason:
         note(reason)
         proposed = propose(snapshot_text, inputs, run_tests=run_tests)
-    elif not alone.open:
+    elif not needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated):
         tell(_no_model_line(inputs, run_tests))
         proposed = Proposed(claims=[])
     else:
@@ -817,6 +816,20 @@ def _anchoring(
             if _left_for_a_model(text, anchors, True, len(notes) > said):
                 left.append((p, c))
     return Anchoring(claims=tuple(claims), notes=tuple(notes), open=tuple(left))
+
+
+def needs_a_model(
+    root: Path, inputs: Inputs, *, run_tests: bool, listed: Sequence[str], truncated: bool = False
+) -> bool:
+    """Would a full run call the model? The one rule `full_run` follows, and
+    the one `samt watch` asks before it states what `shift+r` costs. No when
+    the goal leaves the proposer nothing to ask (`nothing_to_check`: a goal of
+    placeholders, or of commands without `--run-tests`), and no when code
+    builds every check the goal asks for (`Anchoring.open` is empty). Reads
+    the goal and checks paths; calls nothing."""
+    if nothing_to_check(inputs, run_tests):
+        return False
+    return bool(_anchoring(root, inputs, [], listed=listed, truncated=truncated, run_tests=run_tests).open)
 
 
 def _left_for_a_model(criterion: str, anchors: Sequence[tuple[Path, str]], run_tests: bool, noted: bool) -> bool:

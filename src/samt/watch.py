@@ -18,9 +18,12 @@ Three tiers, each with its price stated:
   failing claim names turns it CONTRADICTED. It can only say less than a fresh
   proposal would — it cannot claim anything the model never saw — and the
   header says which it is showing.
-- **run** — one model call. Only on `shift+r`, or once at launch with `--run`.
-  Nothing else calls the model: not a save, not a commit, not a timer. The
-  header counts the runs so the cost is visible.
+- **run** — one model call, or none on a goal code checks end to end
+  (`cli.needs_a_model`, the rule `full_run` follows; every place the window
+  prices `shift+r` asks it). Only on `shift+r`, or once at launch with
+  `--run`. Nothing else calls the model: not a save, not a commit, not a
+  timer. The header counts the runs and the model calls they made, so the
+  cost is visible.
 - **chat** — at least one model call, at most `chat.MAX_CALLS`, and only on
   Enter in the field `/` focuses. A model narrates the verdicts already on
   screen over `chat.py`'s five tools (the MCP server's, served from the
@@ -145,6 +148,7 @@ from samt.cli import (
     GoalChanged,
     Run,
     full_run,
+    needs_a_model,
     recheck,
     record,
     spend_commands,
@@ -178,6 +182,8 @@ from samt.trust import DEFAULT, Consent
 from samt.trust import load as load_trust
 from samt.tree import build as build_tree
 from samt.views import (
+    MODEL_CALL,
+    NO_MODEL_CALL,
     STATUS_WIDTH,
     Entry,
     Fold,
@@ -189,6 +195,7 @@ from samt.views import (
     Row,
     contradictions,
     distance,
+    no_run,
     outline,
     overview,
     rows_text,
@@ -254,6 +261,10 @@ class Checked:
     (`cli.staleness`), as the header's line; None when there is nothing to
     say. Display: no tier and no verdict reads it."""
 
+    model_needed: bool | None = None
+    """Whether a full run on the inputs and walk this check read would call
+    the model (`cli.needs_a_model`); None when they could not be read."""
+
 
 @dataclass
 class Session:
@@ -283,6 +294,15 @@ class Session:
     """The queued check is `shift+c`, which may re-run commands where a save may not."""
 
     runs: int = 0
+    run_calls: int = 0
+    """Full runs this session that called the model; a run on a goal code
+    checks end to end calls none."""
+
+    model_needed: bool | None = None
+    """Whether the next full run would call the model, by `full_run`'s own
+    rule, as of the last check or run; None until known -- and then the
+    window states the call, never a lower price than it may pay."""
+
     run: Run | None = None
     run_at: datetime | None = None
     rechecked_at: datetime | None = None
@@ -410,7 +430,7 @@ class Session:
         return Tier.CHECK
 
     def on_run_requested(self) -> Tier | None:
-        """`shift+r`: one model call — unless one is already in flight, then nothing.
+        """`shift+r`: a full run (`run_price` says what it costs) — unless one is already in flight, then nothing.
         Never a second concurrent run, and never a queued one."""
         if self.busy is not None:
             self.note = f"busy ({self.busy.value}); press shift+r again when it is done"
@@ -454,6 +474,7 @@ class Session:
             self.inputs = checked.inputs
         if checked.snapshot is not None:
             self.snapshot = checked.snapshot
+        self.model_needed = checked.model_needed
         self.goal_changed = checked.goal_changed
         if checked.run is not None:
             self.run = checked.run
@@ -462,6 +483,11 @@ class Session:
 
     def on_run_done(self, run: Run, at: datetime | None = None) -> None:
         self.runs += 1
+        # The run just made on these inputs is the rule's own answer for the
+        # next one: it called the model exactly when `full_run` decided to.
+        called = run.proposed.model is not None
+        self.run_calls += called
+        self.model_needed = called
         if self.auto_pending:
             self.auto_runs += 1
             self.auto_pending = False
@@ -553,6 +579,13 @@ def check(
         snapshot = take(root)
     except SnapshotError as exc:
         return Checked(at, inputs, str(exc), None, behind, None, False, moved)
+    model_needed = needs_a_model(
+        root,
+        inputs,
+        run_tests=run_tests,
+        listed=[entry.path for entry in snapshot.files],
+        truncated=snapshot.truncated,
+    )
 
     run = None
     goal_changed = False
@@ -566,7 +599,7 @@ def check(
                 )
             except GoalChanged:
                 goal_changed = True
-    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved)
+    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed)
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -885,11 +918,15 @@ def header(session: Session) -> list[str]:
     else:
         lines.append(f"{PROJECT_STATE} in step with the disk")
     if session.run is None:
-        lines.append("no full run yet -- shift+r runs one (1 model call)")
+        lines.append(no_run(run_price(session)))
     else:
         plural = "" if session.runs == 1 else "s"
+        calls = "" if session.run_calls == 1 else "s"
         auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
-        lines.append(f"{session.runs} full run{plural} this session (one model call each{auto})")
+        lines.append(
+            f"{session.runs} full run{plural} this session ({session.run_calls} model call{calls}{auto})"
+            f" -- shift+r: {run_price(session)}"
+        )
     if session.moved:
         # History's word, relayed: how far the tree is from the last full run
         # on record. Not a verdict and not on a verdict's line.
@@ -904,6 +941,15 @@ def header(session: Session) -> list[str]:
     if session.note:
         lines.append(session.note)
     return lines
+
+
+def run_price(session: Session) -> str:
+    """What `shift+r` costs, as every place in the window says it: no model
+    call when the goal is checked by code end to end, by the rule `full_run`
+    follows (`cli.needs_a_model`); one otherwise, and one while that is not
+    known yet. The ask field's price is its own: a question always calls the
+    model."""
+    return NO_MODEL_CALL if session.model_needed is False else MODEL_CALL
 
 
 def mode_line(session: Session) -> str:
@@ -979,7 +1025,7 @@ def body(session: Session) -> list[str]:
 def status(session: Session) -> list[str]:
     parts = []
     if session.busy is Tier.RUN:
-        parts.append(f"{session.telling}..." if session.telling else "running (model call)...")
+        parts.append(f"{session.telling}..." if session.telling else f"running ({run_price(session)})...")
     elif session.busy is Tier.CHECK:
         parts.append("checking...")
     elif session.busy is Tier.CHAT:
@@ -1021,13 +1067,18 @@ def transcript_text(session: Session) -> Text:
     return Text("\n").join(lines)
 
 
-HINTS = (
-    "shift+r run (1 model call)  shift+c check  shift+t tree  shift+d distance  "
-    "shift+s state  shift+! contradictions  / ask  shift+q quit"
-)
-"""The keys that work on every screen, the field focused or not: each a
-capital, written as the chord that types it so a first-time user knows Shift
-is involved. A lowercase letter is never a key."""
+def keys(price: str = MODEL_CALL) -> str:
+    """The keys that work on every screen, the field focused or not: each a
+    capital, written as the chord that types it so a first-time user knows
+    Shift is involved, and `shift+r` with what it costs. A lowercase letter is
+    never a key."""
+    return (
+        f"shift+r run ({price})  shift+c check  shift+t tree  shift+d distance  "
+        "shift+s state  shift+! contradictions  / ask  shift+q quit"
+    )
+
+
+HINTS = keys()
 
 _SCREEN_HINTS = {
     "report": "↑↓ move  enter fold/unfold",
@@ -1040,7 +1091,7 @@ _SCREEN_HINTS = {
 
 def hints(session: Session) -> str:
     """What the keys do here, then the keys that work everywhere."""
-    return f"{_SCREEN_HINTS[session.screen]}   {HINTS}"
+    return f"{_SCREEN_HINTS[session.screen]}   {keys(run_price(session))}"
 
 
 ASK_PLACEHOLDER = "ask about the project or this screen"
@@ -1430,7 +1481,7 @@ class WatchApp(App[None]):
     # priority — inside the field it has to type — and Escape leaves the
     # field first (`action_back`).
     BINDINGS = [
-        Binding("R", "run", "Run (one model call)", priority=True),
+        Binding("R", "run", "Run", priority=True),
         Binding("C", "check", "Check", priority=True),
         Binding("T", "tree", "Tree", priority=True),
         Binding("D", "distance", "Distance", priority=True),
@@ -1926,7 +1977,7 @@ class WatchApp(App[None]):
         derived = self.query_one("#derived")
         if screen == "distance":
             derived.set_class(False, "-rows")
-            lines = distance(session.report, session.inputs, width)
+            lines = distance(session.report, session.inputs, width, run_price(session))
             self.query_one("#view", Static).update(_lines_text(lines))
             return
         derived.set_class(True, "-rows")
@@ -1942,9 +1993,14 @@ class WatchApp(App[None]):
         judged = None if session.run is None else session.run.inputs
         if session.screen == "state":
             return state(
-                session.report, judged, session.inputs, fold=True, opened=frozenset(self._opened)
+                session.report,
+                judged,
+                session.inputs,
+                fold=True,
+                opened=frozenset(self._opened),
+                price=run_price(session),
             )
-        return contradictions(session.report, judged or session.inputs)
+        return contradictions(session.report, judged or session.inputs, run_price(session))
 
     def _render_rows(self, rows: list[Item], width: int) -> None:
         """The items as list items — a two-sided row, a fold, a heading, an
@@ -1987,7 +2043,7 @@ class WatchApp(App[None]):
             lines = list(self._built.legend) if self._built is not None else []
             lines += _visible(self.query_one("#tree", Outline))
         elif screen == "distance":
-            lines = plain_lines(distance(session.report, session.inputs, self.size.width - 2))
+            lines = plain_lines(distance(session.report, session.inputs, self.size.width - 2, run_price(session)))
         else:
             head, rows = self._list_screen()
             lines = rows_text(head, rows)
@@ -2030,7 +2086,7 @@ class WatchApp(App[None]):
     # or closed by hand carried over, so a refresh keeps their place.
 
     def _render_tree(self) -> None:
-        built = build_tree(self.session.snapshot, self.session.report)
+        built = build_tree(self.session.snapshot, self.session.report, run_price(self.session))
         if built == self._built:
             return
         widget = self.query_one("#tree", Outline)

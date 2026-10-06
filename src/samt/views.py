@@ -159,7 +159,19 @@ STRIP_GLYPH = {"complete": "✓", "current": "▸", "later": "·"}
 `report.phase_label`'s word: the report's label picks the glyph, nothing else
 does."""
 
-NO_RUN = "no full run yet -- shift+r runs one (1 model call)"
+MODEL_CALL = "1 model call"
+NO_MODEL_CALL = "no model call"
+"""What `shift+r` costs, as the window says it: a full run calls the model
+once, or -- on a goal code checks end to end (`cli.needs_a_model`) -- not at
+all."""
+
+
+def no_run(price: str = MODEL_CALL) -> str:
+    """The line every screen shows before the first full run, with its price."""
+    return f"no full run yet -- shift+r runs one ({price})"
+
+
+NO_RUN = no_run()
 NO_PROJECT = "the project has not been read yet"
 
 
@@ -334,11 +346,11 @@ def cells_for(width: int) -> int:
 # --- the distance view --------------------------------------------------------------
 
 
-def distance(report: Report | None, inputs: Inputs | None, width: int) -> list[Line]:
+def distance(report: Report | None, inputs: Inputs | None, width: int, price: str = MODEL_CALL) -> list[Line]:
     """The phases as a timeline — label, counts, and the bar on the current
     one — or, before any run, the goal as written with no count at all."""
     if report is None:
-        return _goal_only(inputs)
+        return _goal_only(inputs, price)
     cells = cells_for(width)
     lines: list[Line] = [
         (
@@ -417,10 +429,10 @@ def _counts_line(counts: Counts, guards: Guards) -> Line:
     return words
 
 
-def _goal_only(inputs: Inputs | None) -> list[Line]:
+def _goal_only(inputs: Inputs | None, price: str = MODEL_CALL) -> list[Line]:
     if inputs is None:
         return [((NO_PROJECT, "note"),)]
-    lines: list[Line] = [((NO_RUN, "note"),)]
+    lines: list[Line] = [((no_run(price), "note"),)]
     for number, phase in enumerate(inputs.phases, start=1):
         count = len(phase.criteria)
         noun = "criterion" if count == 1 else "criteria"
@@ -971,6 +983,7 @@ def state(
     now: Inputs | None = None,
     fold: bool = False,
     opened: frozenset[OpenKey] = frozenset(),
+    price: str = MODEL_CALL,
 ) -> tuple[list[Line], list[Item]]:
     """The Done section beside what the report found. `judged` is the inputs
     the verdicts were made against (`Run.inputs`); `now` is the file as last
@@ -987,7 +1000,7 @@ def state(
     done = inputs.state.done
     header: list[Line] = []
     if report is None:
-        header.append(((NO_RUN, "note"),))
+        header.append(((no_run(price), "note"),))
         count = len(done)
         noun = "line" if count == 1 else "lines"
         header.append(
@@ -1156,12 +1169,12 @@ def highlight(text: str, gaps: tuple[str, ...]) -> Line:
 
 
 def contradictions(
-    report: Report | None, inputs: Inputs | None
+    report: Report | None, inputs: Inputs | None, price: str = MODEL_CALL
 ) -> tuple[list[Line], list[Row]]:
     """Every CONTRADICTED result as a row, in the report's order; with none, a
     line saying so and how many Done lines the join could have reached."""
     if report is None:
-        return [((NO_RUN, "note"),)], []
+        return [((no_run(price), "note"),)], []
     found = [
         Contradiction(result, gaps_of(result.contradicted_item or "", result))
         for result in report.contradictions
