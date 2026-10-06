@@ -494,7 +494,7 @@ def build_request(
     criterion this run can check); the prompt says whether commands may run.
     """
     user_text = "\n\n".join(
-        [_goal_text(inputs), _done_text(inputs), "# files on disk\n" + snapshot_text]
+        [_goal_text(inputs), done_text(inputs), "# files on disk\n" + snapshot_text]
     )
     return {
         "model": model,
@@ -527,7 +527,7 @@ def _goal_text(inputs: Inputs) -> str:
     return "\n".join(lines)
 
 
-def _done_text(inputs: Inputs) -> str:
+def done_text(inputs: Inputs) -> str:
     """The state file's Done items — shown so the model proposes claims about
     them, which is how a false one gets caught downstream."""
     lines = ["# what PROJECT_STATE.md says is done (not yet checked)"]

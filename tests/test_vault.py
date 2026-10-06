@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from samt import chat, draft, proposer, trust, vault
+from samt import chat, deep, draft, proposer, trust, vault
 from samt.models import (
     Claim,
     Inputs,
@@ -117,6 +117,8 @@ def test_no_schema_handed_to_a_model_admits_a_sealed_test():
         "the chat's tools": chat.tool_definitions(),
         "check_claim's claim": WireClaim.model_json_schema(),
         "the goal assistant's": draft.tool_schema(runner=True, questions_left=True),
+        "the investigator's, looking": deep.tool_schema(goal, [(1, 1)], run_tests=True),
+        "the investigator's, closing": deep.tool_schema(goal, [(1, 1)], run_tests=True, looking=False),
     }
     for name, schema in schemas.items():
         text = json.dumps(schema)

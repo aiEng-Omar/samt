@@ -141,10 +141,10 @@ def test_an_empty_file_is_read_as_empty(project: Path):
 
 def test_the_room_left_cuts_at_a_whole_line(project: Path):
     whole = reads.read_file(shelf(project), "src/pricing.py")
-    result = reads.read_file(shelf(project), "src/pricing.py", room=60)
-    assert result.refused is None
+    result = reads.read_file(shelf(project), "src/pricing.py", room=130)
+    assert result.refused is None and result.size <= 130
     shown = result.text.splitlines()
-    assert shown[0] == "# src/pricing.py lines 1-3 of 11" and shown[-1] == "# more: read_file from line 4"
+    assert shown[0] == "# src/pricing.py lines 1-4 of 11" and shown[-1] == "# more: read_file from line 5"
     assert all(line in whole.text.splitlines() for line in shown[1:-1])
     # What was not shown is not a quote.
     assert "def total(amount, discount):" not in result.shown.get("src/pricing.py", frozenset())
@@ -159,7 +159,62 @@ def test_one_call_never_returns_more_than_its_cap(project: Path):
     write(project, "big.txt", "".join(f"line number {n} of a long file\n" for n in range(5000)))
     result = reads.read_file(shelf(project), "big.txt", room=10**9)
     assert len(result.text.splitlines()) <= reads.READ_LINES + 2
-    assert sum(len(line.encode()) + 1 for line in result.text.splitlines()[1:-1]) <= reads.READ_BYTES
+    assert result.size <= reads.READ_BYTES
+
+
+@pytest.mark.parametrize("room", [reads.MIN_ROOM, 300, 517, 1000, reads.READ_BYTES, 10**6])
+def test_no_result_is_ever_larger_than_the_room_it_was_given(project: Path, room: int):
+    # Headers and trailers included: this is what makes an investigation's
+    # limit on text a ceiling. Every tool, a refusal of each kind, a long
+    # file, a long directory, a search with many hits.
+    write(project, "big.txt", "".join(f"line number {n} of a long file about a discount\n" for n in range(5000)))
+    for n in range(300):
+        write(project, f"many/file_with_a_long_name_number_{n}.txt", "a discount\n")
+    write(project, ".env", "TOKEN=1\n")
+    deep = "a/" * 40 + "deep.txt"
+    write(project, deep, "a discount in a deep place\n")
+    built = shelf(project)
+    results = [
+        reads.read_file(built, "big.txt", room=room),
+        reads.read_file(built, "big.txt", 4990, room=room),
+        reads.read_file(built, "src/pricing.py", room=room),
+        reads.read_file(built, deep, room=room),
+        reads.read_file(built, "../x", room=room),
+        reads.read_file(built, ".env", room=room),
+        reads.read_file(built, "nowhere.py", room=room),
+        reads.read_file(built, "FINAL_RESULT.md", room=room),
+        reads.search(built, "discount", room=room),
+        reads.search(built, "discount", "many", room=room),
+        reads.search(built, "discount", "a/" * 40, room=room),
+        reads.search(built, "no such text anywhere", room=room),
+        reads.search(built, "x", room=room),
+        reads.list_dir(built, ".", room=room),
+        reads.list_dir(built, "many", room=room),
+        reads.list_dir(built, "a/" * 40, room=room),
+        reads.list_dir(built, "..", room=room),
+    ]
+    for result in results:
+        assert result.size <= room, (result.tool, result.target, result.size)
+        assert result.size <= reads.READ_BYTES
+
+
+def test_every_refusal_fits_the_least_room_a_call_is_made_in():
+    for why in (
+        reads.OUTSIDE,
+        reads.UNLISTED,
+        reads.A_DIRECTORY,
+        reads.CREDENTIALS,
+        reads.AN_INPUT,
+        reads.SAMT_OWN,
+        reads.LINKED,
+        reads.NOT_TEXT,
+        reads.TOO_LARGE,
+        reads.UNREADABLE,
+        reads.BAD_PATTERN,
+        reads.NO_ROOM,
+        "a file: read it instead",
+    ):
+        assert len(f"# refused: {why}\n".encode()) <= reads.MIN_ROOM, why
 
 
 def test_a_long_line_is_cut_and_is_never_a_quote(project: Path):
@@ -502,9 +557,24 @@ def test_a_search_stops_at_its_cap_and_says_so(project: Path, monkeypatch):
 
 
 def test_a_search_stops_at_the_room_left(project: Path):
-    result = reads.search(shelf(project), "discount", room=50)
+    result = reads.search(shelf(project), "discount", room=160)
     lines = result.text.splitlines()
+    assert result.size <= 160
     assert lines[0] == "# search: 1 line in 1 file" and lines[-1].startswith("# stopped: the limit on text returned")
+
+
+def test_the_room_a_search_sets_aside_covers_whatever_it_stops_for(project: Path, monkeypatch):
+    stops = []
+    for patch in ({"SEARCH_HITS": 1}, {"SCAN_BYTES": 1}, {}):
+        for name, value in patch.items():
+            monkeypatch.setattr(reads, name, value)
+        for kwargs in ({}, {"expired": lambda: True}, {"room": 160}):
+            last = reads.search(shelf(project), "discount", **kwargs).text.splitlines()[-1]
+            if last.startswith("# stopped: "):
+                stops.append(last[len("# stopped: ") : -len("; narrow the search for the rest")])
+        monkeypatch.undo()
+    assert len(set(stops)) >= 3
+    assert max(map(len, stops)) <= len(reads._LONGEST_STOP)
 
 
 def test_a_search_stops_when_it_has_read_enough_and_when_time_is_up(project: Path, monkeypatch):
@@ -563,6 +633,12 @@ def test_a_long_directory_is_cut_and_says_so(project: Path, monkeypatch):
     monkeypatch.setattr(reads, "LIST_ENTRIES", 2)
     lines = reads.list_dir(shelf(project), ".").text.splitlines()
     assert lines[1:] == ["src/", "FINAL_RESULT.md", "# 2 more not shown"]
+
+
+def test_a_directory_is_cut_at_the_room_left_too(project: Path):
+    result = reads.list_dir(shelf(project), ".", room=70)
+    assert result.size <= 70
+    assert result.text.splitlines() == ["# list .: 1 directory, 3 files", "src/", "# 3 more not shown"]
 
 
 # --- what a quote is -----------------------------------------------------------------------

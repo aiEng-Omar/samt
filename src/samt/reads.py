@@ -56,6 +56,12 @@ READ_LINES = 200
 READ_BYTES = 8_000
 """Bytes of text one tool call returns at most, whatever the budget has left."""
 
+MIN_ROOM = 256
+"""The least room a tool call is worth making in: enough for any refusal and
+any header. A caller with less left has reached its limit; with this much or
+more, no result is ever larger than the room it was given -- headers and
+trailers included -- so a budget of bytes is a ceiling and not an estimate."""
+
 LINE_CHARS = 400
 """A longer line is shown cut, and a cut line is never a quote."""
 
@@ -229,9 +235,10 @@ def quotable(path: str, line: str) -> str | None:
 # --- the three tools ---------------------------------------------------------------
 
 
-def list_dir(shelf: Shelf, path: str) -> Result:
+def list_dir(shelf: Shelf, path: str, *, room: int = READ_BYTES) -> Result:
     """The names directly under `path`, from the listing alone: directories
-    first, each with a trailing slash. No disk is touched."""
+    first, each with a trailing slash, in at most `room` bytes. No disk is
+    touched."""
     target = neutral(path)
     where, why = _lexical(path)
     if why:
@@ -245,11 +252,19 @@ def list_dir(shelf: Shelf, path: str) -> Result:
     )
     files = sorted(f[len(prefix) :] for f in shelf.files if f.startswith(prefix) and "/" not in f[len(prefix) :])
     names = [f"{name}/" for name in directories if name] + files
-    lines = [f"# list {where or '.'}: {_count(len(directories), 'directory', 'directories')}, {_count(len(files), 'file')}"]
-    lines.extend(names[:LIST_ENTRIES])
-    if len(names) > LIST_ENTRIES:
-        lines.append(f"# {len(names) - LIST_ENTRIES} more not shown")
-    return Result(tool="list_dir", target=where or ".", text="\n".join(lines) + "\n")
+    header = f"# list {where or '.'}: {_count(len(directories), 'directory', 'directories')}, {_count(len(files), 'file')}"
+    limit = min(room, READ_BYTES) - _size(header) - _size(f"# {len(names)} more not shown")
+    if limit < 0:
+        return _refusal("list_dir", where or ".", NO_ROOM)
+    shown: list[str] = []
+    used = 0
+    for name in names[:LIST_ENTRIES]:
+        if used + _size(name) > limit:
+            break
+        shown.append(name)
+        used += _size(name)
+    trailer = [f"# {len(names) - len(shown)} more not shown"] if len(shown) < len(names) else []
+    return Result(tool="list_dir", target=where or ".", text="\n".join([header, *shown, *trailer]) + "\n")
 
 
 def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES) -> Result:
@@ -274,7 +289,12 @@ def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES
             target=where,
             text=f"# {where} has {_count(len(lines), 'line')}; nothing at line {first}\n",
         )
-    limit = max(0, min(room, READ_BYTES))
+    # The header and the trailer are part of what is returned, so their
+    # room is set aside first, at their longest.
+    reserve = _size(f"# {where} lines {first}-{len(lines)} of {len(lines)}") + _size(
+        f"# more: read_file from line {len(lines) + 1}"
+    )
+    limit = min(room, READ_BYTES) - reserve
     body: list[str] = []
     quotes: set[str] = set()
     used = 0
@@ -282,7 +302,7 @@ def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES
     for number in range(first, min(len(lines), first + READ_LINES - 1) + 1):
         line = lines[number - 1]
         rendered = _gutter(str(number), line)
-        cost = len(rendered.encode("utf-8")) + 1
+        cost = _size(rendered)
         if used + cost > limit:
             break
         body.append(rendered)
@@ -327,7 +347,13 @@ def search(
     if why:
         return _refusal("search", f"{target} under {neutral(under)}", why)
     prefix = f"{where}/" if where else ""
-    limit = max(0, min(room, READ_BYTES))
+    scope = f" under {where}" if where else ""
+    reserve = _size(f"# search{scope}: {SEARCH_HITS} lines in {SEARCH_HITS} files") + _size(
+        f"# stopped: {_LONGEST_STOP}; narrow the search for the rest"
+    )
+    limit = min(room, READ_BYTES) - reserve
+    if limit < 0:
+        return _refusal("search", f"{target} under {where}" if where else target, NO_ROOM)
     hits: list[str] = []
     shown: dict[str, set[str]] = {}
     matched: set[str] = set()
@@ -350,7 +376,7 @@ def search(
             if text not in line:
                 continue
             rendered = _gutter(f"{path}:{number}", line)
-            cost = len(rendered.encode("utf-8")) + 1
+            cost = _size(rendered)
             if len(hits) >= SEARCH_HITS or used + cost > limit:
                 stopped = f"{SEARCH_HITS} lines are shown" if len(hits) >= SEARCH_HITS else "the limit on text returned"
                 break
@@ -362,7 +388,6 @@ def search(
                 shown.setdefault(path, set()).add(quote)
         if stopped:
             break
-    scope = f" under {where}" if where else ""
     header = f"# search{scope}: {_count(len(hits), 'line')} in {_count(len(matched), 'file')}"
     trailer = [f"# stopped: {stopped}; narrow the search for the rest"] if stopped else []
     return Result(
@@ -475,6 +500,15 @@ def _gutter(label: str, line: str) -> str:
     if len(line) > LINE_CHARS:
         line = f"{line[:LINE_CHARS]} ...[{len(line) - LINE_CHARS} more characters]"
     return f"{label:>6}| {line}"
+
+
+_LONGEST_STOP = "the investigation's time is up"
+"""The longest thing a search says it stopped for; a test pins that it is."""
+
+
+def _size(line: str) -> int:
+    """What one line costs in a result: its bytes and its newline."""
+    return len(line.encode("utf-8")) + 1
 
 
 def _count(number: int, singular: str, plural: str | None = None) -> str:
