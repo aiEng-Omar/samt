@@ -2080,6 +2080,15 @@ cannot be contradicted by a failing command.
   a path is looked up in the walk's listing and every open is vetted.
   `tests/test_reads.py` -- each refusal, the windows and caps, what a quote
   is, every quote found by the verifier, the imports and the source.
+- 2026-10-06: a quote grounds a `contains`, and can never accuse.
+  `src/samt/proposer.py` -- `Proposed.quoted`, `NOT_ASKED`; `only=` on
+  `expected_keys`, `tool_schema` and `parse_proposal`; `quotes=` on
+  `parse_proposal`, `_admit` and `_prune`, which rewrites a quote to the
+  stored line and the listed path. `src/samt/verifier.py` -- `lapse`,
+  `LAPSED`. `tests/test_proposer.py` -- the third source, its precedence,
+  the rewrite, the criteria asked about; `tests/test_verifier.py` -- a
+  quote that is gone, a file that is gone, the property against
+  `file_exists`. `CLAUDE.md` (The investigation boundary).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2219,15 +2228,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 225 files in 58 directories; 1535 test functions by name (`test_*`, Go `Test*`)
+- 225 files in 58 directories; 1559 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 125 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 30 files; 1 subdirectory: samt (679 top-level symbols)
-- `src/samt/` — 30 files (679 top-level symbols)
-- `tests/` — 183 files, 1535 test functions; 2 subdirectories: fixtures, golden; 31 files here (1839 top-level symbols)
+- `src/` — 30 files; 1 subdirectory: samt (681 top-level symbols)
+- `src/samt/` — 30 files (681 top-level symbols)
+- `tests/` — 183 files, 1559 test functions; 2 subdirectories: fixtures, golden; 31 files here (1865 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (113 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

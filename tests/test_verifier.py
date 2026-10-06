@@ -22,9 +22,11 @@ from pydantic import ValidationError
 from samt.models import Claim, ClaimResult, EvidenceCheck, Probed, ProjectState, TestPassesEvidence, Verdict
 from samt.verifier import (
     FAILED_NAMED,
+    LAPSED,
     CommandRunner,
     discount,
     failed_tests,
+    lapse,
     run_command,
     settle,
     verify,
@@ -1186,3 +1188,158 @@ def test_importing_the_verifier_pulls_in_no_llm_sdk():
 
     assert "openai" not in sys.modules
     assert "samt.proposer" not in sys.modules
+
+
+# --- the quote that is gone: a stale reading, never a lie -------------------------------
+#
+# Under `samt . --deep` a `contains` may be a *quote*: a whole line a read
+# tool returned for a file. It was there when it was read. Failing later it
+# says the file changed since, so `lapse` makes the check inconclusive and the
+# claim is judged again -- with one case left alone, the file that is not
+# there, which is the failure `file_exists` on that path would be. So a quote
+# accuses exactly when the weakest claim the gate always admitted would.
+
+QUOTE = "return []"
+HEAD_LINE = "def verify(claims, state, root):"
+
+
+def _lapsed(claim: Claim, state: ProjectState, root: Path, quoted) -> ClaimResult:
+    [result] = lapse([verify_claim(claim, state, root)], quoted, state, root)
+    return result
+
+
+def _quoted(claim: Claim) -> list[tuple[int, int, str, str]]:
+    return [(claim.phase, claim.criterion, e.path, e.text) for e in claim.evidence if e.type == "contains"]
+
+
+def test_a_quote_that_is_still_there_is_verified_like_any_contains(project: Path):
+    claim = contains("src/samt/verifier.py", QUOTE)
+    result = _lapsed(claim, EMPTY, project, _quoted(claim))
+    assert result.verdict is Verdict.VERIFIED
+    assert result == verify_claim(claim, EMPTY, project)
+
+
+def test_a_quote_that_is_gone_from_a_file_that_is_there_never_accuses(project: Path):
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    claim = contains("src/samt/verifier.py", "return sorted(results)")
+    # Without the record this is a failed check on a file a Done line names.
+    assert verify_claim(claim, state, project).verdict is Verdict.CONTRADICTED
+    result = _lapsed(claim, state, project, _quoted(claim))
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+    [check] = result.checks
+    assert (check.ok, check.inconclusive) == (False, True)
+    assert check.detail == LAPSED.format(path="src/samt/verifier.py")
+    assert "run again" in check.detail
+
+
+def test_a_quote_on_a_file_that_is_gone_fails_as_file_exists_would(project: Path):
+    # The one case left alone. Deleting the file is not a stale reading.
+    state = make_state(["src/samt/gone.py holds the report"])
+    claim = contains("src/samt/gone.py", "def render(report):")
+    result = _lapsed(claim, state, project, _quoted(claim))
+    plain = verify_claim(file_exists("src/samt/gone.py"), state, project)
+    assert result.verdict is plain.verdict is Verdict.CONTRADICTED
+    assert result.contradicted_item == plain.contradicted_item
+    assert result.checks[0].detail == "src/samt/gone.py does not exist"
+
+
+def test_a_quote_whose_path_left_the_project_fails_as_file_exists_would(project: Path):
+    state = make_state(["../elsewhere.py is done"])
+    claim = contains("../elsewhere.py", "a line that was quoted")
+    result = _lapsed(claim, state, project, _quoted(claim))
+    assert result == verify_claim(claim, state, project)
+    assert not result.checks[0].inconclusive
+
+
+@pytest.mark.parametrize("done", [[], ["src/samt/verifier.py verifies claims"], ["src/samt/gone.py is written"]])
+@pytest.mark.parametrize("path", ["src/samt/verifier.py", "src/samt/gone.py", "src/samt", "../out.py"])
+@pytest.mark.parametrize("text", [QUOTE, HEAD_LINE, "a line that is not there"])
+def test_a_quote_accuses_exactly_when_file_exists_on_its_path_would(project: Path, done, path, text):
+    # The whole rule as one property, over a file that is there, one that is
+    # gone, a directory and a path outside: nothing a quote adds can be the
+    # reason a Done line is contradicted.
+    state = make_state(done)
+    claim = contains(path, text)
+    quote = _lapsed(claim, state, project, _quoted(claim))
+    plain = verify_claim(file_exists(path), state, project)
+    assert (quote.verdict is Verdict.CONTRADICTED) == (plain.verdict is Verdict.CONTRADICTED)
+    assert quote.contradicted_item == plain.contradicted_item
+
+
+def test_a_failure_beside_a_lapsed_quote_still_accuses_on_its_own_path(project: Path):
+    # Failure dominates an inconclusive sibling, as everywhere in `_judge`.
+    state = make_state(["src/samt/report.py renders the report"])
+    claim = Claim(
+        statement="two things",
+        evidence=[
+            {"type": "contains", "path": "src/samt/verifier.py", "text": "return sorted(results)"},
+            {"type": "file_exists", "path": "src/samt/report.py"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = _lapsed(claim, state, project, _quoted(claim))
+    assert result.verdict is Verdict.CONTRADICTED
+    assert result.contradicted_item == "src/samt/report.py renders the report"
+    assert [c.inconclusive for c in result.checks] == [True, False]
+
+
+def test_a_lapsed_quote_beside_a_done_line_about_its_own_file_is_unverified(project: Path):
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    claim = Claim(
+        statement="two things",
+        evidence=[
+            {"type": "contains", "path": "src/samt/verifier.py", "text": "return sorted(results)"},
+            {"type": "file_exists", "path": "src/samt/verifier.py"},
+        ],
+        phase=1,
+        criterion=1,
+    )
+    result = _lapsed(claim, state, project, _quoted(claim))
+    assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
+
+
+def test_only_what_was_recorded_as_a_quote_lapses(project: Path):
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    head = contains("src/samt/verifier.py", "def missing_head")
+    results = [verify_claim(head, state, project)]
+    # Another criterion's record, another file's, another text's: not this check.
+    for quoted in (
+        [(2, 1, "src/samt/verifier.py", "def missing_head")],
+        [(1, 2, "src/samt/verifier.py", "def missing_head")],
+        [(1, 1, "src/samt/other.py", "def missing_head")],
+        [(1, 1, "src/samt/verifier.py", "def missing")],
+        [],
+    ):
+        assert lapse(results, quoted, state, project) == results
+    assert results[0].verdict is Verdict.CONTRADICTED
+
+
+def test_a_quote_is_matched_whichever_way_its_path_is_spelled(project: Path):
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    claim = contains("src\\samt\\verifier.py", "return sorted(results)")
+    quoted = [(1, 1, "src/samt/verifier.py", "return sorted(results)")]
+    [result] = lapse([verify_claim(claim, state, project)], quoted, state, project)
+    assert result.verdict is Verdict.UNVERIFIED
+
+
+def test_a_check_that_already_could_not_look_is_left_as_it_was(project: Path):
+    (project / "src" / "samt" / "legacy.py").write_bytes("name = 'caf\xe9'\n".encode("cp1252"))
+    claim = contains("src/samt/legacy.py", "a line that was quoted")
+    before = verify_claim(claim, EMPTY, project)
+    assert before.checks[0].inconclusive
+    assert _lapsed(claim, EMPTY, project, _quoted(claim)) == before
+
+
+def test_lapse_returns_everything_else_untouched_and_in_order(project: Path):
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    claims = [
+        file_exists("src/samt/verifier.py"),
+        contains("src/samt/verifier.py", "return sorted(results)"),
+        file_exists("src/samt/gone.py"),
+    ]
+    results = verify(claims, state, project)
+    lapsed = lapse(results, _quoted(claims[1]), state, project)
+    assert [r.claim for r in lapsed] == claims
+    assert lapsed[0] is results[0] and lapsed[2] is results[2]
+    assert [r.verdict for r in lapsed] == [Verdict.VERIFIED, Verdict.UNVERIFIED, Verdict.UNVERIFIED]

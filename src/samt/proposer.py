@@ -35,7 +35,11 @@ under that exact path. The model never sees file contents, so any other
 string is a guess — and a wrong guess about a file a Done line names becomes
 a false CONTRADICTED, the worst thing this tool can do. Guessed evidence is
 pruned from the claim before the verifier sees it; `file_exists` is left
-alone, since naming a path that should exist is a check, not a guess.
+alone, since naming a path that should exist is a check, not a guess. One
+caller may hand the gate more that the model was shown: an investigation
+(`samt . --deep`) passes the whole lines its read tools returned, and such a
+line grounds a `contains` as a *quote* where nothing else does (`_prune`).
+The gate is told what was shown; it still reads no disk and judges nothing.
 
 `test_passes` evidence is gated the same way, against a different source: the
 command must appear verbatim, token-bounded, in the acceptance criterion the
@@ -61,6 +65,7 @@ only through `probe`, so this stays the one module that imports the SDK.
 import json
 import os
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -242,6 +247,14 @@ class Proposed(BaseModel):
     price. Recorded in the ledger and counted against a daily limit, never
     acted on by anything that judges."""
 
+    quoted: list[tuple[int, int, str, str]] = []
+    """(phase, criterion, path, text) of every `contains` admitted on the
+    third grounding source alone: a *quote*, a line an investigation's read
+    tool returned for that file (`samt . --deep`). Empty for every other
+    caller. The verifier is handed this list so that a quote which later
+    fails on a file that is still there is inconclusive and never accuses
+    (`verifier.lapse`); it is kept on the proposal so every re-check has it."""
+
 
 # --- the prompt ---------------------------------------------------------------
 #
@@ -400,9 +413,12 @@ def nothing_to_check(inputs: Inputs, run_tests: bool) -> str | None:
 # --- building the request (pure) ---------------------------------------------
 
 
-def tool_schema(inputs: Inputs, run_tests: bool = False) -> dict[str, Any]:
+def tool_schema(
+    inputs: Inputs, run_tests: bool = False, *, only: Collection[tuple[int, int]] | None = None
+) -> dict[str, Any]:
     """The tool's parameter schema for this goal and this run: one required
-    entry per askable criterion, each a non-empty list of claims.
+    entry per askable criterion, each a non-empty list of claims. `only`
+    narrows the entries to those criteria (`expected_keys`).
 
     Coverage is enforced here, by the same mechanism that makes a claim
     without evidence unconstructible, and not by the prompt: under strict
@@ -417,7 +433,7 @@ def tool_schema(inputs: Inputs, run_tests: bool = False) -> dict[str, Any]:
     claim = strict_schema(_WireClaim.model_json_schema())
     definitions = claim.pop("$defs", {})
     definitions["Claim"] = claim
-    keys = expected_keys(inputs, run_tests)
+    keys = expected_keys(inputs, run_tests, only=only)
     return {
         "type": "object",
         "properties": {
@@ -435,13 +451,20 @@ def tool_schema(inputs: Inputs, run_tests: bool = False) -> dict[str, Any]:
     }
 
 
-def expected_keys(inputs: Inputs, run_tests: bool = False) -> list[str]:
-    """Every criterion the model is asked about this run, as its key, in goal order."""
+def expected_keys(
+    inputs: Inputs, run_tests: bool = False, *, only: Collection[tuple[int, int]] | None = None
+) -> list[str]:
+    """Every criterion the model is asked about this run, as its key, in goal order.
+
+    `only` narrows the question to those (phase, criterion) pairs: an
+    investigation is asked about the criteria code could not check from the
+    goal's own words, and no others (`cli.Anchoring.open`). It can only
+    narrow -- a pair that is not askable is not asked whoever lists it."""
     return [
         _key(p, c)
         for p, phase in enumerate(inputs.phases, start=1)
         for c, criterion in enumerate(phase.criteria, start=1)
-        if askable(criterion, run_tests)
+        if askable(criterion, run_tests) and (only is None or (p, c) in only)
     ]
 
 
@@ -890,7 +913,13 @@ _VERDICT_WORDS = re.compile(
 
 
 def parse_proposal(
-    payload: Any, inputs: Inputs, snapshot_text: str, *, run_tests: bool = False
+    payload: Any,
+    inputs: Inputs,
+    snapshot_text: str,
+    *,
+    run_tests: bool = False,
+    only: Collection[tuple[int, int]] | None = None,
+    quotes: Mapping[str, Collection[str]] | None = None,
 ) -> Proposed:
     """Turn the function arguments into claims, dropping what does not fit.
 
@@ -922,6 +951,15 @@ def parse_proposal(
 
     Coverage (`proposed_for`) is read off the raw items before any of that:
     a claim the gate drops still counts as the model having looked there.
+
+    `only` is the criteria this proposal was asked about when that is not
+    every askable one (an investigation's open criteria): the required
+    entries are those, and a claim under any other key is rejected here, in
+    code -- the wire's schema already left the key out, and a provider that
+    did not enforce it must not get a claim through that way. `quotes` is
+    the third grounding source, for an investigation only: per listed path,
+    the whole lines its read tools returned this run (`_prune`). Every other
+    caller leaves both None, and for them neither exists.
     """
     if not isinstance(payload, dict):
         raise ProposerError(
@@ -940,8 +978,9 @@ def parse_proposal(
                 f"The model's proposal does not fit the claim schema: {key}: expected a list of claims"
             )
 
-    expected = expected_keys(inputs, run_tests)
+    expected = expected_keys(inputs, run_tests, only=only)
     outline = symbols_by_path(snapshot_text)
+    quoted: list[tuple[int, int, str, str]] = []
     claims: list[Claim] = []
     rejected: list[Rejected] = []
     pruned: list[Pruned] = []
@@ -956,13 +995,16 @@ def parse_proposal(
     for key in sorted(payload, key=_unkey):
         pair = _unkey(key)
         assert pair is not None  # every key passed the check above
-        inside = _outside_the_goal(pair, inputs) is None
+        asked = only is None or pair in only
+        inside = asked and _outside_the_goal(pair, inputs) is None
         seen: set[str] = set()
         position = 0
         for item in payload[key]:
             if inside:
                 proposed_for.append(pair)
-            if position >= MAX_PER_CRITERION:
+            if not asked and _outside_the_goal(pair, inputs) is None:
+                rejected.append(_rejection(index, item, NOT_ASKED.format(key=key)))
+            elif position >= MAX_PER_CRITERION:
                 rejected.append(
                     _rejection(
                         index,
@@ -972,7 +1014,7 @@ def parse_proposal(
                     )
                 )
             else:
-                admitted = _admit(index, item, pair, inputs, outline, run_tests)
+                admitted = _admit(index, item, pair, inputs, outline, run_tests, quotes)
                 if admitted.withheld:
                     withheld.append(pair)
                 elif admitted.claim is None:
@@ -989,6 +1031,11 @@ def parse_proposal(
                         continue
                     claims.append(kept)
                     pruned.extend(admitted.pruned)
+                    for each in admitted.quoted:
+                        # Only what the kept claim still carries: a quote
+                        # merged away as a repeat is the earlier claim's.
+                        if each in kept.evidence and (*pair, each.path, each.text) not in quoted:
+                            quoted.append((*pair, each.path, each.text))
                     if said is not None:
                         rewritten.append(said)
             position += 1
@@ -1011,8 +1058,11 @@ def parse_proposal(
         notes=notes,
         merged=merged,
         merged_away=merged_away,
+        quoted=quoted,
     )
 
+
+NOT_ASKED = "names criterion {key}, which this run did not ask about: code checks it from the goal's own words"
 
 REPEATED = "repeated a check another claim for the same criterion already makes"
 
@@ -1108,6 +1158,8 @@ class _Admission:
     pruned: list[Pruned] = field(default_factory=list)
     rewritten: Rewritten | None = None
     withheld: bool = False
+    quoted: list[ContainsEvidence] = field(default_factory=list)
+    """The evidence in `claim` admitted as a quote and on no other ground."""
 
 
 def _admit(
@@ -1117,6 +1169,7 @@ def _admit(
     inputs: Inputs,
     outline: dict[str, frozenset[str]],
     run_tests: bool,
+    quotes: Mapping[str, Collection[str]] | None = None,
 ) -> _Admission:
     """The per-claim gate."""
     try:
@@ -1132,7 +1185,7 @@ def _admit(
         statement=wire.statement, evidence=wire.evidence, phase=pair[0], criterion=pair[1]
     )
     criterion = inputs.phases[claim.phase - 1].criteria[claim.criterion - 1]
-    kept, dropped = _prune(index, claim, outline, criterion, run_tests)
+    kept, dropped, quoted = _prune(index, claim, outline, criterion, run_tests, quotes)
     if kept is None:
         # One warning for one dropped claim: the rejection names what was
         # dropped, and nothing goes in `pruned`.
@@ -1154,7 +1207,7 @@ def _admit(
     if reason is not None:
         rewritten = Rewritten(index=index, statement=claim.statement, reason=reason)
         kept = kept.model_copy(update={"statement": statement_of(kept.evidence)})
-    return _Admission(claim=kept, pruned=dropped, rewritten=rewritten)
+    return _Admission(claim=kept, pruned=dropped, rewritten=rewritten, quoted=quoted)
 
 
 def statement_of(evidence: list[Evidence]) -> str:
@@ -1185,7 +1238,8 @@ def _prune(
     outline: dict[str, frozenset[str]],
     criterion: str,
     run_tests: bool,
-) -> tuple[Claim | None, list[Pruned]]:
+    quotes: Mapping[str, Collection[str]] | None = None,
+) -> tuple[Claim | None, list[Pruned], list[ContainsEvidence]]:
     """Remove evidence the model had no grounds for.
 
     The rule for `contains`: its text must be a symbol the outline lists under
@@ -1206,19 +1260,39 @@ def _prune(
     every command is pruned: nothing the user did not opt into gets as far as
     the verifier.
 
+    A third source exists for an investigation alone (`quotes`, None for
+    every other caller): a *quote* -- a whole line one of its read tools
+    returned for that exact path this run, so still file content the model
+    was shown and nothing it guessed (CLAUDE.md, "The investigation
+    boundary"). The first two keep precedence: a string either of them
+    grounds is not a quote. A quote is rewritten to the line as stored and
+    the path as listed, so the verifier searches for the very bytes the gate
+    compared -- padding or a path spelled another way must not turn a line
+    that is there into a failed check -- and it is returned in the third
+    list, for the verifier to treat as what it is (`verifier.lapse`).
+
     Returns the claim with pruned evidence removed — None if nothing is
-    left — plus one `Pruned` per removal. `file_exists` is never pruned: the
-    prompt tells the model to name paths that should exist, and a missing one
-    is how a false Done line gets caught.
+    left — plus one `Pruned` per removal, plus the evidence admitted as
+    quotes. `file_exists` is never pruned: the prompt tells the model to name
+    paths that should exist, and a missing one is how a false Done line gets
+    caught.
     """
     kept: list[Evidence] = []
     dropped: list[Pruned] = []
+    quoted: list[ContainsEvidence] = []
+    changed = False
     for evidence in claim.evidence:
         if isinstance(evidence, ContainsEvidence):
-            shown = outline.get(_normalise(evidence.path), frozenset())
-            grounded = evidence.text.strip() in quotable(shown) or quotes_symbol(
-                criterion, evidence
-            )
+            path = _normalise(evidence.path)
+            shown = outline.get(path, frozenset())
+            text = evidence.text.strip()
+            grounded = text in quotable(shown) or quotes_symbol(criterion, evidence)
+            if not grounded and quotes is not None and text in quotes.get(path, ()):
+                if (evidence.path, evidence.text) != (path, text):
+                    evidence = ContainsEvidence(type="contains", path=path, text=text)
+                    changed = True
+                quoted.append(evidence)
+                grounded = True
             if not grounded:
                 dropped.append(
                     Pruned(index=index, path=evidence.path, text=evidence.text, reason=GUESSED)
@@ -1234,10 +1308,10 @@ def _prune(
                 continue
         kept.append(evidence)
     if not kept:
-        return None, dropped
-    if dropped:
+        return None, dropped, []
+    if dropped or changed:
         claim = claim.model_copy(update={"evidence": kept})
-    return claim, dropped
+    return claim, dropped, quoted
 
 
 def _dropped_line(pruned: Pruned) -> str:

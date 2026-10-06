@@ -295,6 +295,79 @@ def _discount_check(check: EvidenceCheck, hollow: list[Probed]) -> EvidenceCheck
     )
 
 
+# --- the quote that is gone ---------------------------------------------------
+
+LAPSED = "the line quoted from {path} when it was read is no longer there; run again"
+"""The detail of a quote settled inconclusive because its file has changed."""
+
+
+def lapse(
+    results: list[ClaimResult],
+    quoted: Collection[tuple[int, int, str, str]],
+    state: ProjectState,
+    root: Path = Path("."),
+) -> list[ClaimResult]:
+    """Re-issue the verdict of every claim whose failing `contains` check is a
+    *quote* on a file that is still there.
+
+    A quote is a whole line an investigation's read tool returned for a file
+    (`samt . --deep`): the third thing a `contains` string may be, admitted
+    by the proposer's gate and recorded there as (phase, criterion, path,
+    text) -- `quoted`, plain data, like `settle`'s paths and `discount`'s
+    outcomes. It was in the file when it was read. Failing later, it says
+    the file has changed since: a stale reading, not a lie, the moving
+    tree's rule across runs. So the check becomes *inconclusive* and the
+    claim is judged again by `_judge`'s precedence -- UNVERIFIED unless a
+    sibling failed outright, never CONTRADICTED on the quote's account.
+
+    One case is left alone: the file is not there (or is no longer inside
+    the project). That is the plain failure it always was, and exactly the
+    one `file_exists` on the same path would be -- so a quote accuses when,
+    and only when, the weakest claim the gate has always admitted about that
+    file would. Nothing a quote adds can be the reason a Done line is
+    contradicted.
+
+    Called with the model's claims only; a check code built from the goal's
+    own words is never a quote, whatever line it happens to equal. Nothing
+    quoted: every result is returned as it was. This module still reads no
+    proposal and imports nothing that makes one.
+    """
+    if not quoted:
+        return list(results)
+    known = {(phase, criterion, _posix(path), text) for phase, criterion, path, text in quoted}
+    lapsed: list[ClaimResult] = []
+    for result in results:
+        claim = result.claim
+        checks = [
+            _lapse_check(check, root)
+            if isinstance(check.evidence, ContainsEvidence)
+            and (claim.phase, claim.criterion, _posix(check.evidence.path), check.evidence.text) in known
+            else check
+            for check in result.checks
+        ]
+        if checks == list(result.checks):
+            lapsed.append(result)
+        else:
+            lapsed.append(_judge(claim, checks, state))
+    return lapsed
+
+
+def _lapse_check(check: EvidenceCheck, root: Path) -> EvidenceCheck:
+    if check.ok or check.inconclusive:
+        return check
+    # `file_exists`' own question, asked the same way: only a file that is
+    # there can have changed under a quote.
+    resolved = _resolve(check.evidence.path, root)  # type: ignore[union-attr]
+    if resolved is None or not resolved.exists():
+        return check
+    return EvidenceCheck(
+        evidence=check.evidence,
+        ok=False,
+        inconclusive=True,
+        detail=LAPSED.format(path=check.evidence.path),  # type: ignore[union-attr]
+    )
+
+
 # --- checking one piece of evidence -------------------------------------------
 
 

@@ -1794,3 +1794,181 @@ def test_a_claim_merged_away_still_counts_in_every_warning_s_total(tmp_path: Pat
     )
     lines = warning_lines(parse_proposal(payload, inputs, text))
     assert any(line.startswith("dropped claim 3 of 3:") for line in lines), lines
+
+
+# --- the third grounding source: a quote (an investigation only) -------------------------
+#
+# `samt . --deep` lets an agent read files before it proposes. A line a read
+# tool returned for a file is still "file content the model was shown", so it
+# may ground a `contains` -- for that caller alone, where neither older source
+# does, and recorded so the verifier can treat it as a reading taken at a
+# moment (`verifier.lapse`). Nothing here reads a disk: the map of shown
+# lines is handed in, as the outline is.
+
+QUOTES = {"src/app/models.py": frozenset({"return True  # checked", "class Claim:", "def check(self):"})}
+
+
+def test_a_line_the_investigation_was_shown_grounds_a_contains(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(models_claim("the check answers", contains("src/app/models.py", "return True  # checked")))
+    proposed = parse_proposal(payload, inputs, text, quotes=QUOTES)
+    assert [c.evidence[0].text for c in proposed.claims] == ["return True  # checked"]
+    assert proposed.pruned == [] and proposed.rejected == []
+    assert proposed.quoted == [(1, 1, "src/app/models.py", "return True  # checked")]
+
+
+def test_without_the_map_the_same_claim_is_the_guess_it_always_was(tmp_path: Path):
+    # The plain proposer, `check_claim` and the chat are never handed one.
+    _, inputs, text = sample_project(tmp_path)
+    wire = {"statement": "the check answers", "evidence": [contains("src/app/models.py", "return True  # checked")]}
+    proposed = parse_proposal({"1.1": [wire]}, inputs, text)
+    assert proposed.claims == [] and proposed.quoted == []
+    assert GUESSED in only_rejection(proposed)
+    with pytest.raises(ProposerError, match="not in the outline"):
+        admit_claim(wire, (1, 1), inputs, text)
+
+
+def test_a_line_shown_for_another_file_is_still_a_guess_about_this_one(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(models_claim("x", contains("README.md", "return True  # checked")))
+    proposed = parse_proposal(payload, inputs, text, quotes=QUOTES)
+    assert proposed.claims == [] and proposed.quoted == []
+
+
+def test_a_string_that_is_not_a_whole_shown_line_is_still_a_guess(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    for guess in ("return True", "True  # checked", "return  True  # checked", "RETURN TRUE  # CHECKED"):
+        proposed = parse_proposal(
+            proposal(models_claim("x", contains("src/app/models.py", guess))), inputs, text, quotes=QUOTES
+        )
+        assert proposed.claims == [], guess
+
+
+def test_the_outline_and_the_criterion_keep_precedence_over_a_quote(tmp_path: Path):
+    # `class Claim` is an outline head, and the shown line `def check(self):`
+    # is not one -- but `def check` is. Only what neither older source grounds
+    # is recorded as a quote, so a head never becomes a check that cannot fail.
+    _, inputs, text = sample_project(tmp_path)
+    quotes = {"src/app/models.py": frozenset({"class Claim", "def check", "def check(self):"})}
+    payload = proposal(
+        models_claim("a", contains("src/app/models.py", "class Claim")),
+        models_claim("b", contains("src/app/models.py", "def check")),
+        models_claim("c", contains("src/app/models.py", "def check(self):")),
+    )
+    proposed = parse_proposal(payload, inputs, text, quotes=quotes)
+    assert len(proposed.claims) == 3
+    assert proposed.quoted == [(1, 1, "src/app/models.py", "def check(self):")]
+
+
+def test_a_head_the_criterion_quotes_is_not_a_quote_either(tmp_path: Path):
+    write(tmp_path, "FINAL_RESULT.md", "# g\n\n## Phase 1 — x\n- `src/app/models.py` defines `def missing_head`: it answers\n")
+    write(tmp_path, "PROJECT_STATE.md", PROJECT_STATE)
+    write(tmp_path, "src/app/models.py", "class Claim:\n    pass\n")
+    inputs, text = load(tmp_path), render(take(tmp_path))
+    quotes = {"src/app/models.py": frozenset({"def missing_head"})}
+    payload = {"1.1": [{"statement": "x", "evidence": [contains("src/app/models.py", "def missing_head")]}]}
+    proposed = parse_proposal(payload, inputs, text, quotes=quotes)
+    assert len(proposed.claims) == 1 and proposed.quoted == []
+
+
+def test_a_quote_is_rewritten_to_the_stored_line_and_the_listed_path(tmp_path: Path):
+    # The gate compares stripped text and a normalised path; the verifier
+    # searches for the raw string under the raw path. Padding or a backslash
+    # must not turn a line that is there into a failed check -- so what goes
+    # on is exactly what was compared.
+    root, inputs, text = sample_project(tmp_path)
+    write(root, "src/app/models.py", "class Claim:\n    def check(self):\n        return True  # checked\n")
+    padded = {"type": "contains", "path": ".\\src\\app\\models.py", "text": "\treturn True  # checked  "}
+    proposed = parse_proposal(
+        {"1.1": [{"statement": "the check answers", "evidence": [padded]}]}, inputs, text, quotes=QUOTES
+    )
+    [claim] = proposed.claims
+    assert (claim.evidence[0].path, claim.evidence[0].text) == ("src/app/models.py", "return True  # checked")
+    assert proposed.quoted == [(1, 1, "src/app/models.py", "return True  # checked")]
+    assert claim.statement == "the check answers"  # nothing was pruned, so the sentence stands
+    [result] = verify(proposed.claims, inputs.state, root)
+    assert result.verdict is Verdict.VERIFIED
+
+
+def test_a_quote_beside_a_guess_keeps_the_quote_and_loses_the_guess(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim(
+            "two things",
+            contains("src/app/models.py", "return True  # checked"),
+            contains("src/app/models.py", "a line nobody showed"),
+        )
+    )
+    proposed = parse_proposal(payload, inputs, text, quotes=QUOTES)
+    [claim] = proposed.claims
+    assert [e.text for e in claim.evidence] == ["return True  # checked"]
+    assert [p.text for p in proposed.pruned] == ["a line nobody showed"]
+    assert claim.statement == statement_of(claim.evidence)
+    assert proposed.quoted == [(1, 1, "src/app/models.py", "return True  # checked")]
+
+
+def test_a_repeated_quote_is_one_check_and_one_record(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("a", contains("src/app/models.py", "return True  # checked")),
+        models_claim("b", contains("src/app/models.py", " return True  # checked ")),
+    )
+    proposed = parse_proposal(payload, inputs, text, quotes=QUOTES)
+    assert len(proposed.claims) == 1 and proposed.merged_away == 1
+    assert proposed.quoted == [(1, 1, "src/app/models.py", "return True  # checked")]
+
+
+def test_a_quote_never_exempts_a_statement_from_the_verdict_rule(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("the check is VERIFIED", contains("src/app/models.py", "return True  # checked"))
+    )
+    proposed = parse_proposal(payload, inputs, text, quotes=QUOTES)
+    [claim] = proposed.claims
+    assert not _VERDICT_WORDS.search(claim.statement) and len(proposed.rewritten) == 1
+
+
+# --- asked about some criteria only (an investigation's open ones) -----------------------
+
+
+def test_the_schema_and_the_expected_keys_narrow_to_the_criteria_asked_about():
+    inputs = sample_inputs()
+    everything = expected_keys(inputs)
+    assert len(everything) > 1
+    assert expected_keys(inputs, only=[(1, 1)]) == ["1.1"]
+    schema = tool_schema(inputs, only=[(1, 1)])
+    assert list(schema["properties"]) == ["1.1"] and schema["required"] == ["1.1"]
+    assert schema["additionalProperties"] is False
+    # It can only narrow: a pair the goal does not hold is not asked whoever
+    # lists it, and no list at all is every askable criterion, as before.
+    assert expected_keys(inputs, only=[(9, 9)]) == []
+    assert expected_keys(inputs, only=None) == everything
+    assert expected_keys(inputs, only=[]) == []
+
+
+def test_a_claim_under_a_key_that_was_not_asked_about_is_rejected_in_code(tmp_path: Path):
+    # Strict mode leaves the key out of the wire; a provider that does not
+    # enforce it must not get a claim through that way.
+    _, inputs, text = sample_project(tmp_path)
+    payload = proposal(
+        models_claim("asked", contains("src/app/models.py", "class Claim")),
+        claim(statement="not asked", phase=2, criterion=1, evidence=[exists("src/app/report.py")]),
+    )
+    proposed = parse_proposal(payload, inputs, text, only=[(1, 1)])
+    assert [(c.phase, c.criterion) for c in proposed.claims] == [(1, 1)]
+    [rejected] = proposed.rejected
+    assert rejected.reason == (
+        "names criterion 2.1, which this run did not ask about: code checks it from the goal's own words"
+    )
+    # Not coverage either: nobody was asked to look there.
+    assert proposed.proposed_for == [(1, 1)]
+    assert proposed.notes == []
+
+
+def test_a_missing_entry_is_noted_against_the_criteria_asked_about_only(tmp_path: Path):
+    _, inputs, text = sample_project(tmp_path)
+    proposed = parse_proposal({}, inputs, text, only=[(1, 1), (2, 2)])
+    assert proposed.notes == ["the provider returned 0 of 2 required entries; nothing was proposed for 1.1, 2.2"]
+    assert parse_proposal(
+        proposal(models_claim("x", contains("src/app/models.py", "class Claim"))), inputs, text, only=[(1, 1)]
+    ).notes == []
