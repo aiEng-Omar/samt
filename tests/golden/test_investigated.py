@@ -68,8 +68,11 @@ RECORD_DEEP = 'SAMT_RECORD=1 uv run pytest tests/golden -k "record and deep" -s'
 
 
 @pytest.fixture(autouse=True)
-def _offline(monkeypatch):
-    monkeypatch.delenv(KEY_ENV, raising=False)
+def _offline(monkeypatch, request):
+    """No test here may hold credentials -- but the one that records: a
+    missed seam fails, it does not dial out."""
+    if request.node.name != "test_record_deep_transcript":
+        monkeypatch.delenv(KEY_ENV, raising=False)
 
 
 def copy(tmp_path: Path, name: str, tag_: str = "") -> Path:
