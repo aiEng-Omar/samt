@@ -98,6 +98,15 @@ starts with a keyword of some other language, none declares anything in
 Python, so nothing is built and nothing is accused. Its proposal is hand-built
 (`PAYLOAD`).
 
+The eighteenth, `quoted`, is a goal of prose alone -- no backtick, no path,
+no command -- over a project that does what the goal says. Every criterion is
+left for a model, and all the plain proposer can say is that a head is
+declared and a file is there: three criteria met on that, which is the report
+expected here. It is the baseline `samt . --deep` is measured against
+(`test_investigated.py`): what a deep run adds on this project, and what a
+re-check then notices that this report cannot. Its proposal is hand-built
+(`PAYLOAD`).
+
 Two ways to drive a project, and the difference matters. `run` replays what the
 model actually said, which is what an expected report has to be built from.
 `replay` puts a hand-built proposal in the model's mouth, which is what a *rule*
@@ -152,7 +161,7 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted"]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
@@ -175,6 +184,11 @@ def paired(test: str, path: str, symbol: str) -> list[dict]:
 
 
 PAYLOAD = {
+    "quoted": {
+        "1.1": [{"statement": "shop/pricing.py defines def total", "evidence": [contains("shop/pricing.py", "def total")]}],
+        "1.2": [{"statement": "shop/receipt.py defines def render", "evidence": [contains("shop/receipt.py", "def render")]}],
+        "2.1": [{"statement": "README.md exists", "evidence": [exists("README.md")]}],
+    },
     "hollow": {
         "1.1": paired("test_login", "auth/login.py", "def login"),
         "1.2": paired("test_tokens", "auth/tokens.py", "def issue"),
@@ -248,7 +262,11 @@ PAYLOAD = {
     },
 }
 """Projects replayed with a hand-built proposal (see `replay`): the rule
-under test is one a recording would exercise only by luck. `unreadable` is
+under test is one a recording would exercise only by luck. `quoted` is a
+goal of prose alone -- no backtick, no path, no command -- over a project
+that does what it says: this is all the plain proposer can say about it, a
+head declared and a file there, and it is the baseline `samt . --deep` is
+measured against (`test_investigated.py`). `unreadable` is
 `planted`'s shape with two source files saved in cp1252 -- bytes UTF-8 cannot
 decode -- and every symbol quoted in the goal so the `contains` survives the
 gate. 2.1 is unreadable alone: the verifier could not look, so the Done line

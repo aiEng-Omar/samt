@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Pricing  [complete]
+  1.1 [met] The total takes the discount off before the tax is added
+        VERIFIED      shop/pricing.py defines def total
+  1.2 [met] A receipt shows the total rounded to cents
+        VERIFIED      shop/receipt.py defines def render
+
+Phase 2 -- Docs  [complete]
+  2.1 [met] The README says how to print a receipt
+        VERIFIED      README.md exists

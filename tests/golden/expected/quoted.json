@@ -1,0 +1,141 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Pricing",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The total takes the discount off before the tax is added",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "shop/pricing.py defines def total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/pricing.py",
+                    "text": "def total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/pricing.py",
+                    "text": "def total"
+                  },
+                  "ok": true,
+                  "detail": "shop/pricing.py contains 'def total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "A receipt shows the total rounded to cents",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "shop/receipt.py defines def render",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "shop/receipt.py",
+                    "text": "def render"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "shop/receipt.py",
+                    "text": "def render"
+                  },
+                  "ok": true,
+                  "detail": "shop/receipt.py contains 'def render'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Docs",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The README says how to print a receipt",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "README.md exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  },
+                  "ok": true,
+                  "detail": "README.md exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
