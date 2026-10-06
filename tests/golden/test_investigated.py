@@ -49,7 +49,7 @@ from test_proposer import FakeClient, tool_call
 from typer.testing import CliRunner
 
 import samt.cli
-from samt import deep, reads
+from samt import deep, env, reads
 from samt.cli import _open, app, full_run, investigator, recheck
 from samt.loader import load
 from samt.models import ContainsEvidence, FileExistsEvidence, Report, Verdict
@@ -560,13 +560,17 @@ def test_the_live_transcript_s_quotes_are_said_for_what_they_are(monkeypatch, tm
     not os.environ.get("SAMT_RECORD"),
     reason=f"opt-in: hits the network and spends money (up to 5 model calls). Run: {RECORD_DEEP}",
 )
-def test_record_deep_transcript(tmp_path: Path):
+def test_record_deep_transcript(monkeypatch, tmp_path: Path):
     """Not a test of behaviour: the one sanctioned live investigation.
 
     Runs the investigator on a copy of `quoted` against the live provider,
     writes every completion as it returned -- before anything is parsed --
-    and prints what it read and what it proposed, for review.
+    and prints what it read and what it proposed, for review. The key is
+    found the way `samt .` finds it: the shell, else this repository's
+    `.env` through `env.apply` -- set for this test alone.
     """
+    for name in env.apply(GOLDEN.parent.parent)[0]:
+        monkeypatch.setenv(name, os.environ.pop(name))  # popped first, so the teardown unsets it
     root = copy(tmp_path, "quoted")
     model = os.environ.get(MODEL_ENV) or MODEL
     real = make_client()

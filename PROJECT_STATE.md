@@ -2156,6 +2156,11 @@ cannot be contradicted by a failing command.
   openai/gpt-4.1-mini on a copy of the `quoted` golden, written by
   `test_record_deep_transcript`; the four `live_transcript` tests in
   `tests/golden/test_investigated.py` now replay it instead of skipping.
+- 2026-10-06: the recording test finds its key the way samt does.
+  `tests/golden/test_investigated.py` -- `test_record_deep_transcript`
+  calls `env.apply` on the repository root, so a key kept in `.env` is
+  used when the shell has none; each name it sets is set through
+  `monkeypatch`, so it is unset again when the test ends.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
