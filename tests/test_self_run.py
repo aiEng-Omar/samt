@@ -140,3 +140,16 @@ def test_this_repos_own_goal_leaves_nothing_for_a_model():
     for run_tests in (True, False):
         anchoring = _anchoring(root, inputs, [], listed=[], run_tests=run_tests)
         assert anchoring.open == () and anchoring.notes == ()
+
+
+def test_this_repos_own_goal_gives_an_investigation_nothing_to_do():
+    # `samt . --deep` asks the question `full_run` asks (`cli._open`): with
+    # nothing open, the investigator is never called, here as anywhere. So
+    # the flag typed in this repo spends nothing and sends no file anywhere.
+    from samt.cli import _open
+    from samt.loader import load
+
+    root = Path(__file__).parent.parent
+    inputs = load(root)
+    for run_tests in (True, False):
+        assert _open(root, inputs, run_tests=run_tests, listed=[]) == ()

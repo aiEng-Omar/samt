@@ -250,8 +250,10 @@ of two things, copied exactly: a symbol the listing shows under that file \
 look showed you for that file -- the line's own text, without the number in \
 front of it, at least twelve characters, and not a line that is only a \
 comment. Any other string is discarded before checking, so never guess at \
-what a file contains and never join two lines. Prefer the line that does the \
-thing over the line that names it.
+what a file contains and never join two lines. Where the listing shows the \
+symbol a criterion is about, claim that symbol; and where you read the file, \
+add the line that does the thing, as a second piece of evidence or a second \
+claim. The symbol says the thing is declared; the line says what it does.
 
 Propose for every criterion you were given, including one you found no place \
 for: name the path where the file would have to be, and the check fails on \

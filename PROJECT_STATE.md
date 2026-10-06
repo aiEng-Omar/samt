@@ -2104,6 +2104,17 @@ cannot be contradicted by a failing command.
   `tests/test_deep.py` -- the loop, the schema, each limit, each failure
   after a paid call, file text as data, the imports; `tests/test_reads.py`
   -- the room; `tests/test_vault.py` -- the investigator's two schemas.
+- 2026-10-06: `samt . --deep`.
+  `src/samt/cli.py` -- `DeepOption`, `investigator`, `hold_reason`,
+  `Investigate`, `_open`, `_lapsed`, `Run.investigated`; `full_run` takes
+  `investigate` and calls it in place of `propose` for the open criteria;
+  `recheck` lapses quotes from the carried proposal; `spend` writes no
+  second line for an investigation; `announce_price` takes `up_to`.
+  `src/samt/deep.py` -- the prompt asks for the declared symbol beside the
+  quoted line. `tests/test_cli_deep.py` -- the report, the lines before
+  the first call, the ledger, the gate before every call, a failure after
+  a paid call, a quote on a re-check; `tests/test_self_run.py` -- this
+  repo's goal gives an investigation nothing to do.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2243,15 +2254,15 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 227 files in 58 directories; 1612 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 127 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 228 files in 58 directories; 1641 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 128 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
-- `src/` — 31 files; 1 subdirectory: samt (706 top-level symbols)
-- `src/samt/` — 31 files (706 top-level symbols)
-- `tests/` — 184 files, 1612 test functions; 2 subdirectories: fixtures, golden; 32 files here (1936 top-level symbols)
+- `src/` — 31 files; 1 subdirectory: samt (710 top-level symbols)
+- `src/samt/` — 31 files (710 top-level symbols)
+- `tests/` — 185 files, 1641 test functions; 2 subdirectories: fixtures, golden; 33 files here (1970 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (113 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

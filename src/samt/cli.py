@@ -13,6 +13,14 @@ a hook can act on:
 Stdout carries the report and nothing else, so a `--json` consumer either gets
 a whole document or nothing. Every message goes to stderr, prefixed `samt:`.
 
+`samt [ROOT] --deep` is the same run with one difference: for the criteria
+code cannot check from the goal's own words, the one proposing call is
+replaced by an investigation (`deep.py`) -- an agent that may read the
+project's files, within a stated budget, before it proposes. Typed only: no
+setup answer, environment variable or file in the project turns it on. The
+verdicts are the verifier's, as always (CLAUDE.md, "The investigation
+boundary").
+
 `samt mcp [ROOT] [--run-tests] [--timeout N]` serves the same pipeline to an
 MCP client over stdio (see `server.py`). It is dispatched here by name before
 Typer sees the arguments, because `samt [ROOT]` and `samt mcp` cannot share
@@ -120,6 +128,7 @@ from typing import Annotated, Literal, TextIO
 import typer
 
 from samt import bearing
+from samt import deep as deep_module
 from samt import vault
 from samt import doctor
 from samt import history
@@ -154,6 +163,7 @@ from samt.models import (
     Probed,
     Report,
     SealedTestEvidence,
+    Snapshot,
     TestPassesEvidence,
     anchors_of,
     command_shaped,
@@ -186,6 +196,7 @@ from samt.verifier import (
     CommandRunner,
     discount,
     evidence_paths,
+    lapse,
     run_command,
     run_with_retry,
     settle,
@@ -242,6 +253,23 @@ TimeoutOption = Annotated[
 ]
 
 
+DeepOption = Annotated[
+    bool,
+    typer.Option(
+        "--deep",
+        help=(
+            "Experimental, not yet measured on a live model. For the criteria "
+            "samt cannot check from the goal's own words, let one agent read "
+            "the project before it proposes: up to 5 model calls and 20 file "
+            "reads instead of 1 call. File text leaves this machine for the "
+            "model's provider, and can include secrets written into source "
+            "code -- only .env and key-shaped files are withheld. Every "
+            "verdict is still decided by code."
+        ),
+    ),
+]
+
+
 @app.command()
 def run(
     root: RootArgument = Path("."),
@@ -251,6 +279,7 @@ def run(
     ] = False,
     run_tests: RunTestsOption = False,
     timeout: TimeoutOption = COMMAND_TIMEOUT,
+    deep: DeepOption = False,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -288,7 +317,13 @@ def run(
 
     try:
         completed = full_run(
-            root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell
+            root,
+            run_tests=run_tests,
+            timeout=timeout,
+            warn=_warn,
+            announce=announce,
+            tell=_tell,
+            investigate=investigator(root, consent, run_tests=run_tests) if deep else None,
         )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -363,6 +398,11 @@ class Run:
     walk_truncated: bool = False
     """The walk was cut short, so `walked` is not every file."""
 
+    investigated: bool = False
+    """The proposal came from an investigation (`samt . --deep`), whose model
+    calls were put in the ledger one by one as they returned -- so `spend`
+    writes no line for the proposal a second time."""
+
 
 class GoalChanged(ValueError):
     """FINAL_RESULT.md is no longer the goal the proposal was made against."""
@@ -397,7 +437,7 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     return consent, run_tests_flag or consent.run_tests
 
 
-def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1) -> None:
+def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, up_to: bool = False) -> None:
     """The price before the call (the agent layer, rule 5): the model, the
     count, and what today has cost already -- against the limit if one -- on
     stderr, flushed, before anything is sent. A typed action is never
@@ -405,11 +445,114 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1) 
     so the user knows why the window is quiet. `samt .` and the goal
     assistant's every call say it here; the pre-commit has its own prefix."""
     day = ledger.today(root)
-    print(f"samt: {ledger.price_line(model, day, consent, calls=calls)}", file=sys.stderr, flush=True)
+    line = ledger.price_line(model, day, consent, calls=calls, up_to=up_to)
+    print(f"samt: {line}", file=sys.stderr, flush=True)
     if consent.mode == "automatic":
         ok, why = ledger.allowed(consent, day)
         if not ok:
             print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
+
+
+Investigate = Callable[[Snapshot, Inputs, tuple[tuple[int, int], ...]], Proposed]
+"""What `full_run` calls in place of `propose` on a deep run: the snapshot it
+took, the inputs, and the criteria left for a model."""
+
+
+def investigator(
+    root: Path,
+    consent: Consent,
+    *,
+    run_tests: bool,
+    source: ledger.Source = "cli",
+    tell: Callable[[str], None] | None = None,
+    warn: Callable[[str], None] | None = None,
+) -> Investigate:
+    """The investigation `samt . --deep` hands `full_run`, with everything
+    the consent boundary asks of a paid call wired around it.
+
+    Before the first call: the gate (`permit_call`, so a process with no
+    terminal is refused in Manual and Balanced with nothing spent), then the
+    price -- the model, "up to" how many calls, today's spend -- and the two
+    lines that are new with this run: how much file text may leave the
+    machine, and that it can include secrets written into source code.
+    Before every later call the gate is asked again with the trust file read
+    afresh, and a pause is honoured even at a terminal: the first call was
+    typed, the rest are the agent's. Each model call is a ledger line the
+    moment it returns, each tool call a `read` line; a ledger that cannot be
+    written is a warning and never stops the run.
+    """
+    say = tell or _tell
+    note = warn or _warn
+
+    def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
+        model = resolve_model()
+        permit_call(root, consent)
+        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
+        for line in deep_module.price_lines(model):
+            say(line)
+
+        def written(problem: str | None) -> None:
+            if problem:
+                note(problem)
+
+        def permit(number: int) -> str | None:
+            return None if number == 1 else hold_reason(root)
+
+        def paid(usage: dict[str, int] | None, cost: float | None) -> None:
+            written(
+                ledger.append(
+                    root, ledger.call(root, "investigate", source=source, model=model, tokens=usage, cost=cost)
+                )
+            )
+
+        def looked(result: deep_module.reads.Result) -> None:
+            written(
+                ledger.append(
+                    root,
+                    ledger.call(
+                        root,
+                        "read",
+                        source=source,
+                        tool=result.tool,
+                        target=result.target,
+                        size=result.size,
+                        refused=result.refused,
+                    ),
+                )
+            )
+
+        found = deep_module.investigate(
+            root,
+            snapshot,
+            inputs,
+            opened,
+            run_tests=run_tests,
+            model=model,
+            permit=permit,
+            paid=paid,
+            looked=looked,
+            tell=say,
+        )
+        say(deep_module.summary_line(found))
+        return found.proposed
+
+    return investigate
+
+
+PAUSED = "paused -- `samt resume` to continue"
+
+
+def hold_reason(root: Path) -> str | None:
+    """Why an investigation's next call may not be made, or None: the trust
+    file read afresh, so a `samt pause` or a limit reached since the run
+    began lands on the next call (protection 7). Off a terminal it is
+    `ledger.permit`'s question, as for any paid call; at one, a pause still
+    stops it -- only the first call of a run was typed."""
+    consent, _ = load_trust(root)
+    if consent.paused:
+        return PAUSED
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
+    return None if ok else why
 
 
 class ReplayRunner:
@@ -448,6 +591,7 @@ def full_run(
     warn: Callable[[str], None],
     announce: Callable[[str], None] = lambda model: None,
     tell: Callable[[str], None] = lambda line: None,
+    investigate: Investigate | None = None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -462,6 +606,12 @@ def full_run(
     paid (the agent layer, rule 5). `tell` is the same idea for time instead
     of money: it receives one line right before the load-bearing probes run
     the user's tests again, saying how many more runs may follow.
+
+    `investigate` is `samt . --deep` (`investigator`): given, and with at
+    least one criterion left for a model, it is called in place of `propose`
+    and asked about those criteria alone. It states its own price before its
+    first call, so `announce` is not called. With nothing left for a model
+    it is never called: a goal code checks end to end stays free.
     """
     warnings: list[str] = []
 
@@ -491,12 +641,19 @@ def full_run(
     # merge into: when that leaves nothing for a model, none is called. The
     # run is free, and the same tree reads the same every time (CLAUDE.md,
     # "Grounding").
+    investigated = False
+    opened = () if reason else _open(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
     if reason:
         note(reason)
         proposed = propose(snapshot_text, inputs, run_tests=run_tests)
-    elif not needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated):
+    elif not opened:
         tell(_no_model_line(inputs, run_tests))
         proposed = Proposed(claims=[])
+    elif investigate is not None:
+        # One agent reads before it proposes, for the open criteria alone;
+        # the others get the checks code builds below, and nothing else.
+        proposed = investigate(snapshot, inputs, opened)
+        investigated = True
     else:
         announce(resolve_model())
         proposed = propose(snapshot_text, inputs, run_tests=run_tests)
@@ -541,6 +698,7 @@ def full_run(
                 note(line)
     moved = _moved(root, before, claims, truncated=snapshot.truncated)
     results = settle(results, moved, inputs.state)
+    results = _lapsed(results, proposed, inputs, root)
     # Only where commands may run, only for a command that passed on a line
     # that pairs it with a symbol: does the test depend on that symbol? The
     # probes run on a copy and decide nothing; the verifier discounts a
@@ -590,7 +748,21 @@ def full_run(
         anchored=anchoring.claims,
         walked=tuple(entry.path for entry in snapshot.files),
         walk_truncated=snapshot.truncated,
+        investigated=investigated,
     )
+
+
+def _lapsed(results: list[ClaimResult], proposed: Proposed, inputs: Inputs, root: Path) -> list[ClaimResult]:
+    """`verifier.lapse` over the model's own claims and no others: a quote
+    that fails on a file that is still there is a stale reading, never an
+    accusation. The model's claims come first in every claim list this
+    module builds, so they are the first `len(proposed.claims)` results; a
+    check code built from the goal, and a sealed one, are never handed in.
+    Nothing quoted -- every run but a deep one -- and nothing is touched."""
+    if not proposed.quoted:
+        return results
+    own = len(proposed.claims)
+    return [*lapse(results[:own], proposed.quoted, inputs.state, root), *results[own:]]
 
 
 def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_commands: bool = True) -> Run:
@@ -649,6 +821,9 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
             sealed_runner.close()
     moved = _moved(root, before, claims, truncated=False)
     results = settle(results, moved, inputs.state)
+    # Read from the proposal, which every look carries unchanged, so the
+    # second re-check after a quoted line is gone still knows it was a quote.
+    results = _lapsed(results, run.proposed, inputs, root)
     # No probe runs here: the last full run's outcomes are carried, as
     # `ReplayRunner` carries commands. A carried finding can under-report
     # until the next full run; it never over-reports.
@@ -684,6 +859,7 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         sealed_runs=sealed_ran if (rerun_commands or not sealing.claims) else run.sealed_runs,
         sealed_ran=sealed_ran,
         anchored=run.anchored,
+        investigated=run.investigated,
     )
 
 
@@ -829,7 +1005,16 @@ def needs_a_model(
     the goal and checks paths; calls nothing."""
     if nothing_to_check(inputs, run_tests):
         return False
-    return bool(_anchoring(root, inputs, [], listed=listed, truncated=truncated, run_tests=run_tests).open)
+    return bool(_open(root, inputs, run_tests=run_tests, listed=listed, truncated=truncated))
+
+
+def _open(
+    root: Path, inputs: Inputs, *, run_tests: bool, listed: Sequence[str], truncated: bool = False
+) -> tuple[tuple[int, int], ...]:
+    """The criteria left for a model, asked with no model's claims to merge
+    into (`Anchoring.open`): the ones a plain run sends the whole goal to a
+    model for, and the only ones an investigation is asked about."""
+    return _anchoring(root, inputs, [], listed=listed, truncated=truncated, run_tests=run_tests).open
 
 
 def _left_for_a_model(criterion: str, anchors: Sequence[tuple[Path, str]], run_tests: bool, noted: bool) -> bool:
@@ -1176,7 +1361,9 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
     and never changes an outcome.
     """
     notes: list[str] = []
-    if run.proposed.model is not None:
+    # An investigation's calls are already there, one line each, written as
+    # they returned (`investigator`): a second line would count them twice.
+    if run.proposed.model is not None and not run.investigated:
         note = ledger.append(
             root,
             ledger.call(

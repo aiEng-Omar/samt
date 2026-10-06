@@ -1,0 +1,464 @@
+"""`samt . --deep` from the command line: the flag, the price, the ledger, the gate.
+
+`tests/test_deep.py` pins the investigator on its own. These tests pin what
+the CLI wraps around it -- everything the consent boundary asks of a paid
+call, asked of a run that makes up to five: the price and what leaves the
+machine said before the first call, the gate before every call, a ledger line
+as each call returns and one per read, and a report whatever happens after
+the first call is paid for.
+
+Offline, with a scripted client where the provider would be. The project is
+the one `tests/test_proposer.py` records against: three criteria written as
+prose, so all three are open, and a Done line naming a file that is not there.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import openai
+import pytest
+from typer.testing import CliRunner
+
+import samt.cli
+from samt import deep, ledger, reads, trust
+from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, full_run, investigator, mcp_app, recheck
+from samt.models import Report, Verdict
+from samt.proposer import KEY_ENV, MODEL
+from samt.trust import Consent, save
+from test_chat import ScriptedClient
+from test_cli import NO_MODEL, _Untouchable, anchored_project, declared_options, plain, use_client
+from test_deep import claim, contains, exists, find, look, ls, propose, read
+from test_proposer import PLANTED, sample_project, write
+
+runner = CliRunner()
+
+QUOTE = "def check(self):"
+"""A whole line of `src/app/models.py` that the outline does not show: the
+head there is `def check`."""
+
+PROPOSAL = {
+    "1.1": [
+        claim("the model is declared", contains("src/app/models.py", "class Claim")),
+        claim("it has a check", contains("src/app/models.py", QUOTE)),
+    ],
+    "2.1": [claim("the report module is there", exists(PLANTED))],
+    "2.2": [claim("the README is there", exists("README.md"))],
+}
+SCRIPT = (look(read("src/app/models.py"), ls("src/app")), propose(PROPOSAL))
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+@pytest.fixture
+def planted(tmp_path: Path) -> Path:
+    root, _, _ = sample_project(tmp_path)
+    return root
+
+
+def kinds(root: Path) -> list[str]:
+    return [entry.kind for entry in ledger.read(root)[0]]
+
+
+# --- the run -----------------------------------------------------------------------------
+
+
+def test_a_deep_run_prints_the_same_report_and_catches_the_planted_lie(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "CONTRADICTED" in result.stdout and PLANTED in result.stdout
+    assert "1.1 [met]" in result.stdout and "2.1 [NOT met]" in result.stdout and "2.2 [met]" in result.stdout
+    assert "VERIFIED      it has a check" in result.stdout
+    assert "Not proposed" not in result.stdout
+
+
+def test_the_json_report_is_the_same_contract(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep", "--json"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    report = Report.model_validate(json.loads(result.stdout))
+    assert report.schema_version == 8 and report.contradicted == 1
+    assert "deep" not in result.stdout and "quoted" not in result.stdout
+
+
+def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(monkeypatch, planted: Path):
+    import sys
+
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            # What is on the stream at the moment a request goes out.
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    use_client(monkeypatch, Listening(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    lines = result.stderr.splitlines()
+    assert f"samt: calling {MODEL}: up to 5 model calls; today $0.00 so far" in lines
+    assert (
+        f"samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text "
+        f"is sent to {MODEL}'s provider"
+    ) in lines
+    assert (
+        "samt: deep: that text can include secrets written into source code: only .env and "
+        "key-shaped files are withheld, by name"
+    ) in lines
+    # Before the call, never only after: all three were on the stream when
+    # the first request went out.
+    before_first = said[0]
+    for needle in ("up to 5 model calls", "at most 120.0 kB of file text", "secrets written into source code"):
+        assert needle in before_first, needle
+    assert "deep 1/5" not in before_first
+
+
+def test_each_round_and_the_summary_are_said(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    lines = [line for line in result.stderr.splitlines() if line.startswith("samt: deep")]
+    assert lines[2].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in lines[2]
+    assert lines[3].startswith("samt: deep: 2 model calls of 5, 2 of 20 requests, ")
+    assert lines[3].endswith("of text from 1 file sent")
+    # Stdout is the report and nothing else.
+    assert "deep" not in result.stdout
+
+
+def test_every_call_and_every_read_is_a_ledger_line_and_the_proposal_is_not_counted_twice(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    runner.invoke(app, [str(planted), "--deep"])
+    entries, skipped = ledger.read(planted)
+    assert skipped == 0 and [entry.kind for entry in entries] == ["investigate", "read", "read", "investigate"]
+    first, model_read, listing, last = entries
+    assert first.model == last.model == MODEL and first.cost == last.cost == 0.001
+    assert (model_read.tool, model_read.target, model_read.refused) == ("read_file", "src/app/models.py", None)
+    assert (listing.tool, listing.target) == ("list_dir", "src/app") and listing.size > 0
+    day = ledger.today(planted)
+    assert (day.calls, day.reads, day.unknown) == (2, 2, 0) and day.spent == pytest.approx(0.002)
+
+
+def test_a_refused_read_is_recorded_with_its_reason_and_no_text(monkeypatch, planted: Path):
+    write(planted, ".env", "API_TOKEN=HIDDEN_ENV_VALUE\n")
+    script = (look(read(".env"), read("../../etc/pass\x1bwd"), find("HIDDEN_")), propose(PROPOSAL))
+    use_client(monkeypatch, ScriptedClient(*script))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    looked = [entry for entry in ledger.read(planted)[0] if entry.kind == "read"]
+    assert [(e.tool, e.target, e.refused) for e in looked] == [
+        ("read_file", ".env", reads.CREDENTIALS),
+        ("read_file", "../../etc/pass?wd", reads.OUTSIDE),
+        ("search", "HIDDEN_", None),
+    ]
+    text = ledger.file(planted).read_text(encoding="utf-8")
+    assert "HIDDEN_ENV_VALUE" not in text and "\x1b" not in text
+    assert "HIDDEN_ENV_VALUE" not in result.stderr and "HIDDEN_ENV_VALUE" not in result.stdout
+    assert "refused read .env (withheld: a file that holds credentials is never read)" in result.stderr
+
+
+def test_the_run_is_recorded_in_history_with_the_model_and_the_summed_cost(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    runner.invoke(app, [str(planted), "--deep"])
+    (entry,) = (planted / ".samt" / "history").glob("*.json")
+    recorded = json.loads(entry.read_text(encoding="utf-8"))
+    assert recorded["model"] == MODEL and recorded["source"] == "cli"
+    assert recorded["tokens"] == {"in": 200, "out": 20} and recorded["cost"] == pytest.approx(0.002)
+    assert "def check(self):" in json.dumps(recorded)  # a quote is shown like any contains text
+
+
+# --- where it does not apply ------------------------------------------------------------------
+
+
+def test_a_goal_code_checks_end_to_end_never_invokes_it(monkeypatch, tmp_path: Path):
+    root = anchored_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    plain_run = runner.invoke(app, [str(root), "--run-tests"])
+    deep_run = runner.invoke(app, [str(root), "--run-tests", "--deep"])
+    assert deep_run.exit_code == plain_run.exit_code == EXIT_OK, deep_run.stderr
+    assert deep_run.stdout == plain_run.stdout
+    assert deep_run.stderr.count(f"{NO_MODEL} (2)") == 1
+    assert "deep" not in deep_run.stderr and "calling" not in deep_run.stderr
+    assert set(kinds(root)) == {"command"}
+
+
+def test_a_goal_with_nothing_to_ask_never_invokes_it(monkeypatch, planted: Path):
+    write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- TODO write the goal\n")
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "deep" not in result.stderr and "calling" not in result.stderr and kinds(planted) == []
+
+
+def test_it_is_asked_about_the_open_criteria_alone(monkeypatch, planted: Path):
+    write(
+        planted,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `class Claim`: a claim has a shape\n"
+        "- The claim can check itself\n",
+    )
+    client = ScriptedClient(
+        look(read("src/app/models.py")),
+        propose({"1.2": [claim("it has a check", contains("src/app/models.py", QUOTE))]}),
+    )
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "1.1 [met]" in result.stdout and "1.2 [met]" in result.stdout
+    assert "Not proposed" not in result.stdout and "[not proposed]" not in result.stdout
+    opening = client.calls[0]["messages"][1]["content"]
+    assert "1.2 The claim can check itself" in opening and "a claim has a shape" not in opening
+    [tool] = client.calls[0]["tools"]
+    claims = tool["function"]["parameters"]["$defs"]["Propose"]["properties"]["claims"]
+    assert list(claims["properties"]) == ["1.2"]
+    # 1.1 was checked by code from its own words, and by nothing else.
+    assert "VERIFIED      it has a check" in result.stdout
+    assert result.stdout.count("src/app/models.py contains class Claim") == 1
+
+
+def test_without_the_flag_the_plain_proposer_is_called_as_before(monkeypatch, planted: Path):
+    from test_proposer import FakeClient, proposal, tool_call
+    from test_cli import PROPOSAL as PLAIN
+
+    client = FakeClient(tool_call(PLAIN))
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "deep" not in result.stderr and "calling" in result.stderr and "up to" not in result.stderr
+    assert kinds(planted) == ["propose"]
+    [body] = client.calls
+    assert body["tools"][0]["function"]["name"] == "propose_claims" and "timeout" not in body
+
+
+# --- typed, and only typed --------------------------------------------------------------------
+
+
+def test_the_flag_is_on_the_one_command_and_says_what_it_is():
+    assert declared_options(app).get("--deep") is True
+    helped = plain(runner.invoke(app, ["--help"]).output)
+    assert "--deep" in helped and "Experimental" in helped
+    assert "secrets written into source code" in helped and "Every verdict is still decided by code" in helped
+    assert "--deep" not in declared_options(mcp_app)
+
+
+def test_nothing_but_the_typed_flag_turns_it_on(monkeypatch, planted: Path):
+    # No environment variable, no setup answer and no file in the project:
+    # a repo must not opt itself in.
+    from test_proposer import FakeClient, tool_call
+    from test_cli import PROPOSAL as PLAIN
+
+    for name in ("SAMT_DEEP", "SAMT_INVESTIGATE", "SAMT_MODE"):
+        monkeypatch.setenv(name, "1")
+    write(planted, ".env", "SAMT_DEEP=1\nSAMT_INVESTIGATE=true\n")
+    write(planted, ".samt/config.json", '{"deep": true}')
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True))
+    use_client(monkeypatch, FakeClient(tool_call(PLAIN)))
+    result = runner.invoke(app, [str(planted)])
+    assert "deep" not in result.stderr.replace("SAMT_DEEP", "") and "propose" in kinds(planted)
+    assert "investigate" not in kinds(planted) and "read" not in kinds(planted)
+
+
+def test_no_other_entry_point_knows_the_word():
+    src = Path(samt.cli.__file__).resolve().parent
+    for name in ("server.py", "watch.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py"):
+        source = (src / name).read_text(encoding="utf-8")
+        assert "investigator(" not in source and "deep_module" not in source and "--deep" not in source, name
+
+
+# --- the gate, before every call ----------------------------------------------------------------
+
+
+def test_off_a_terminal_it_is_refused_in_manual_and_balanced_with_nothing_spent(monkeypatch, planted: Path, no_terminal):
+    use_client(monkeypatch, _Untouchable())
+    for consent in (Consent(), Consent(mode="balanced")):
+        save(planted, consent)
+        result = runner.invoke(app, [str(planted), "--deep"])
+        assert result.exit_code == EXIT_NO_REPORT
+        assert f"samt: no model call: {ledger.NO_TERMINAL}, and {consent.mode} mode" in result.stderr
+        assert "calling" not in result.stderr and "deep" not in result.stderr and result.stdout == ""
+    assert ledger.read(planted) == ([], 0) and not (planted / ".samt").exists()
+
+
+def test_off_a_terminal_in_automatic_mode_it_goes_under_the_limit(monkeypatch, planted: Path, no_terminal):
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "up to 5 model calls; today $0.00 so far of $5.00" in result.stderr
+    assert kinds(planted) == ["investigate", "read", "read", "investigate"]
+
+
+def test_a_limit_reached_mid_run_stops_the_looking_and_the_report_is_still_printed(monkeypatch, planted: Path, no_terminal):
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.015))
+    client = ScriptedClient(
+        look(read("src/app/models.py"), cost=0.01),
+        look(ls("src/app"), cost=0.01),
+        propose(PROPOSAL, cost=0.01),
+    )
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(planted), "--deep"])
+    # Two calls were paid for; the third was never sent.
+    assert len(client.calls) == 2 and kinds(planted) == ["investigate", "read", "investigate", "read"]
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "1.1 [not proposed]" in result.stdout and "2.1 [not proposed]" in result.stdout
+    assert "Not proposed: 3 of 3 criteria got no claim from the model -- 1.1, 2.1, 2.2" in result.stdout
+    assert (
+        "samt: warning: the investigation stopped after 2 model calls without a proposal: "
+        f"{ledger.NO_TERMINAL}, and today's $0.02 reached the $0.01 daily limit"
+    ) in result.stderr
+    assert "nothing was proposed for 1.1, 2.1, 2.2" in result.stderr
+    assert "no model call:" not in result.stderr  # that line is for a run that spent nothing
+
+
+def test_one_unpriced_call_stops_an_automatic_run_at_the_next_call(monkeypatch, planted: Path, no_terminal):
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    client = ScriptedClient(look(read("src/app/models.py"), cost=None), propose(PROPOSAL))
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert len(client.calls) == 1 and result.exit_code == EXIT_OK, result.stderr
+    assert "the provider sent no price for 1 model call today" in result.stderr
+    assert "1.1 [not proposed]" in result.stdout
+
+
+def test_a_pause_typed_elsewhere_stops_the_next_call_even_at_a_terminal(monkeypatch, planted: Path):
+    save(planted, Consent(mode="balanced"))
+
+    class Pausing(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            if not self.calls:
+                trust.pause(planted)  # `samt pause`, from another terminal, mid-call
+            return super().create(**kwargs)
+
+    client = Pausing(*SCRIPT)
+    use_client(monkeypatch, client)
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert len(client.calls) == 1 and kinds(planted) == ["investigate", "read", "read"]
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        "samt: warning: the investigation stopped after 1 model call without a proposal: "
+        "paused -- `samt resume` to continue; nothing was proposed for 1.1, 2.1, 2.2"
+    ) in result.stderr
+    assert "1.1 [not proposed]" in result.stdout
+
+
+def test_at_a_terminal_a_limit_never_blocks_a_typed_run(monkeypatch, planted: Path):
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert kinds(planted).count("investigate") == 2
+
+
+# --- failures: before anything is paid, an error; after, a report -------------------------------
+
+
+def test_no_key_is_an_error_before_anything_is_sent(planted: Path):
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_NO_REPORT and result.stdout == ""
+    assert "No OpenRouter credentials found" in result.stderr and kinds(planted) == []
+
+
+def test_a_provider_failure_on_the_first_call_is_an_error_with_nothing_recorded(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(openai.APIConnectionError(request=None)))  # type: ignore[arg-type]
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_NO_REPORT and result.stdout == ""
+    assert "samt: Could not reach OpenRouter" in result.stderr and kinds(planted) == []
+
+
+def test_a_provider_failure_after_a_paid_call_still_prints_the_report(monkeypatch, planted: Path):
+    use_client(
+        monkeypatch,
+        ScriptedClient(look(read("src/app/models.py")), openai.APIConnectionError(request=None)),  # type: ignore[arg-type]
+    )
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Not proposed: 3 of 3 criteria" in result.stdout
+    assert "the investigation stopped after 1 model call without a proposal: Could not reach OpenRouter" in result.stderr
+    assert kinds(planted) == ["investigate", "read"]
+    # The run is still a run: recorded, with what it cost.
+    (entry,) = (planted / ".samt" / "history").glob("*.json")
+    assert json.loads(entry.read_text(encoding="utf-8"))["cost"] == pytest.approx(0.001)
+
+
+def test_a_ledger_that_cannot_be_written_is_a_warning_and_the_run_goes_on(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    monkeypatch.setattr(ledger, "append", lambda *args, **kwargs: "ledger not written: disk full")
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert result.stderr.count("samt: warning: ledger not written: disk full") == 4
+
+
+# --- a quote on a re-check: stale, never an accusation --------------------------------------------
+
+
+def deep_run(monkeypatch, root: Path, *script: Any):
+    use_client(monkeypatch, ScriptedClient(*script))
+    consent = Consent()
+    return full_run(
+        root,
+        run_tests=False,
+        timeout=5,
+        warn=lambda line: None,
+        investigate=investigator(root, consent, run_tests=False, tell=lambda line: None, warn=lambda line: None),
+    )
+
+
+def result_for(run, text: str):
+    [found] = [
+        result
+        for phase in run.report.phases
+        for criterion in phase.criteria
+        for result in criterion.results
+        if any(getattr(check.evidence, "text", None) == text for check in result.checks)
+    ]
+    return found
+
+
+def test_a_quoted_line_that_is_edited_away_is_unverified_on_every_later_look(monkeypatch, planted: Path):
+    # The Done line names src/app/models.py. A failed `contains` there is an
+    # accusation -- unless it is a quote, which is a reading taken at a moment.
+    first = deep_run(monkeypatch, planted, *SCRIPT)
+    assert first.investigated and first.proposed.quoted == [(1, 1, "src/app/models.py", QUOTE)]
+    assert result_for(first, QUOTE).verdict is Verdict.VERIFIED
+    write(planted, "src/app/models.py", "class Claim:\n    def check(self, strict=False):\n        return True\n")
+    again = recheck(first, planted, run_tests=False, timeout=5)
+    later = recheck(again, planted, run_tests=False, timeout=5)  # the second look still knows it was a quote
+    for run in (again, later):
+        stale = result_for(run, QUOTE)
+        assert stale.verdict is Verdict.UNVERIFIED and stale.contradicted_item is None
+        assert stale.checks[0].detail == (
+            "the line quoted from src/app/models.py when it was read is no longer there; run again"
+        )
+        assert run.report.contradicted == first.report.contradicted == 1  # the planted lie, and nothing new
+        assert run.report.phases[0].criteria[0].met is False
+        assert run.investigated and run.proposed.quoted == first.proposed.quoted
+
+
+def test_the_file_a_quote_came_from_being_deleted_is_the_failure_it_always_was(monkeypatch, planted: Path):
+    first = deep_run(monkeypatch, planted, *SCRIPT)
+    (planted / "src" / "app" / "models.py").unlink()
+    again = recheck(first, planted, run_tests=False, timeout=5)
+    gone = result_for(again, QUOTE)
+    assert gone.verdict is Verdict.CONTRADICTED
+    assert gone.contradicted_item is not None and "src/app/models.py" in gone.contradicted_item
+    assert gone.checks[0].detail == "src/app/models.py does not exist"
+
+
+def test_a_plain_run_s_head_still_accuses_when_it_is_gone(monkeypatch, planted: Path):
+    # The other half of the rule: nothing changed for a claim that is not a
+    # quote. `def check` is an outline head; removed, it contradicts.
+    script = (look(read("src/app/models.py")), propose({**PROPOSAL, "1.1": [claim("x", contains("src/app/models.py", "def check"))]}))
+    first = deep_run(monkeypatch, planted, *script)
+    assert first.proposed.quoted == []
+    write(planted, "src/app/models.py", "class Claim:\n    pass\n")
+    again = recheck(first, planted, run_tests=False, timeout=5)
+    assert result_for(again, "def check").verdict is Verdict.CONTRADICTED
+
+
+def test_a_deep_run_s_spend_is_not_written_a_second_time(monkeypatch, planted: Path):
+    run = deep_run(monkeypatch, planted, *SCRIPT)
+    before = kinds(planted)
+    assert samt.cli.spend(planted, run, source="cli") == ()
+    assert kinds(planted) == before and "propose" not in before
