@@ -1,0 +1,481 @@
+"""The three read-only tools an investigation may use, and nothing else.
+
+`samt . --deep` lets one agent read the project before it proposes claims
+(`deep.py`). What it may read is decided here, by code, and not by a sentence
+in a prompt: agents handed tools under evaluation have left the task and gone
+for the answer key, so the tools are built so that there is no key to reach.
+
+- `list_dir` -- the names directly under a directory;
+- `read_file` -- a window of a file's lines;
+- `search` -- the lines holding a literal string.
+
+Confinement is by construction. The universe is the walk's own listing
+(`Snapshot.files`, held by a `Shelf`): a path the model writes is *looked up*
+there, and what gets opened is the listed entry -- never the model's string
+joined onto the root. So there is nothing to escape with: `..`, an absolute
+path, a drive, a stream, a device name are simply not in the listing, and
+neither is anything under `snapshot.SKIP_DIRS` -- `.git`, and `.samt`, where
+past verdicts live. On top of the lookup, every open is vetted (`_vet`): a
+regular file by `lstat` with one name, the handle opened is that same file,
+the resolved path is the listed one (no link anywhere on the way) and is not
+under `trust.config_dir()` -- the sealed directory, the trust file and the
+ledger stay unreadable even when the root contains them. A closed list of
+names that hold credentials is withheld (`WITHHELD`), and so are the two input
+files: the goal is already on the wire, and the state file is testimony.
+
+Every refusal has a fixed reason and serves no file text. A search goes
+through the same vetting file by file, and a file it may not read is neither
+shown nor counted -- a count would be a probe.
+
+What a tool returns is text for the model plus two things for code: its size
+in bytes, for the budget, and `shown` -- the whole lines it showed, per file,
+that may ground a `contains` claim as a *quote* (CLAUDE.md, "The investigation
+boundary"). Every file line goes back behind a gutter code writes, so a file
+cannot forge a header.
+
+This module spawns nothing, opens no socket and writes nothing; it imports no
+LLM, not the proposer, the verifier, the ledger, the vault or the history. A
+test pins both.
+"""
+
+import os
+import stat
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+from samt import trust
+from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.models import Snapshot
+from samt.snapshot import skipped
+
+READ_LINES = 200
+"""Lines one `read_file` returns at most."""
+
+READ_BYTES = 8_000
+"""Bytes of text one tool call returns at most, whatever the budget has left."""
+
+LINE_CHARS = 400
+"""A longer line is shown cut, and a cut line is never a quote."""
+
+SEARCH_HITS = 30
+"""Lines one `search` returns at most."""
+
+LIST_ENTRIES = 200
+"""Names one `list_dir` returns at most."""
+
+MAX_FILE_BYTES = 1_000_000
+"""A larger file is not read: generated or vendored, and not worth the wire."""
+
+SCAN_BYTES = 16_000_000
+"""What one `search` reads at most before it stops and says so."""
+
+MIN_QUOTE = 12
+"""A shown line shorter than this, stripped, is not a quote: `pass`, `}` and
+`return x` are in every file."""
+
+MIN_PATTERN, MAX_PATTERN = 3, 200
+"""The length a search's literal must have."""
+
+TARGET_CHARS = 120
+"""How much of a model-written string is kept for the ledger."""
+
+WITHHELD = (
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.jks",
+    "*.keystore",
+    "id_rsa*",
+    "id_dsa*",
+    "id_ecdsa*",
+    "id_ed25519*",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    ".htpasswd",
+    "*.tfstate",
+    "*.tfstate.*",
+    "credentials",
+    "credentials.json",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "secrets.toml",
+)
+"""File names, matched whole and without regard to case, that are never read:
+where credentials are kept by convention. A closed list, extended on purpose.
+It is names, not contents -- a secret written into source code is read like
+any line, and the line before the first call says so."""
+
+COMMENTS: dict[str, tuple[str, ...]] = {
+    ".py": ("#",),
+    ".js": ("//", "/*", "* ", "*/"),
+    ".jsx": ("//", "/*", "* ", "*/"),
+    ".mjs": ("//", "/*", "* ", "*/"),
+    ".cjs": ("//", "/*", "* ", "*/"),
+    ".ts": ("//", "/*", "* ", "*/"),
+    ".tsx": ("//", "/*", "* ", "*/"),
+    ".mts": ("//", "/*", "* ", "*/"),
+    ".cts": ("//", "/*", "* ", "*/"),
+    ".go": ("//", "/*", "* ", "*/"),
+    ".rs": ("//", "/*", "* ", "*/"),
+}
+"""How a comment-only line starts, by extension, for every language the
+outline covers. Such a line is shown and is not a quote: a comment is the
+cheapest line to plant for an investigator to find. A test pins the keys
+against `languages`. In a file no outline covers (markdown, a config) every
+line is the file's own content."""
+
+OUTSIDE = "outside the project: a path is relative to the project root, with no `..`"
+UNLISTED = "not in the listing of the project's files"
+A_DIRECTORY = "a directory: list it, or read a file inside it"
+CREDENTIALS = "withheld: a file that holds credentials is never read"
+AN_INPUT = "withheld: the goal and the state file are already in front of you"
+SAMT_OWN = "withheld: Samt's own files are never read"
+LINKED = "not read: it is a link, or not a regular file"
+NOT_TEXT = "not read: it is not UTF-8 text"
+TOO_LARGE = f"not read: it is over {MAX_FILE_BYTES} bytes"
+UNREADABLE = "could not be read"
+BAD_PATTERN = f"a search needs {MIN_PATTERN} to {MAX_PATTERN} characters on one line"
+NO_ROOM = "not run: the investigation's limit on text returned is reached"
+
+
+@dataclass(frozen=True)
+class Shelf:
+    """What an investigation may reach: the project root and the walk's
+    listing of it. Built once per run by `shelf`, from the snapshot the run
+    already took -- the tools walk nothing themselves."""
+
+    root: Path
+    files: tuple[str, ...]
+    """Every listed file, in the walk's order, forward slashes."""
+
+    directories: frozenset[str]
+    """Every directory the listing implies or names."""
+
+    _known: frozenset[str] = field(default=frozenset(), repr=False)
+
+    def has(self, path: str) -> bool:
+        return path in self._known
+
+
+def shelf(root: Path, snapshot: Snapshot) -> Shelf:
+    """The universe of one investigation: the files the snapshot listed.
+
+    A listed path with a skipped directory anywhere in it is left out -- the
+    walk never produces one, and this is the second lock on that door."""
+    files = tuple(
+        path
+        for path in (entry.path.replace("\\", "/") for entry in snapshot.files)
+        if not any(skipped(part) for part in path.split("/")[:-1])
+    )
+    directories = {directory.replace("\\", "/") for directory in snapshot.directories}
+    for path in files:
+        parts = path.split("/")
+        for index in range(1, len(parts)):
+            directories.add("/".join(parts[:index]))
+    return Shelf(root=Path(root), files=files, directories=frozenset(directories), _known=frozenset(files))
+
+
+@dataclass(frozen=True)
+class Result:
+    """What one tool call came to.
+
+    `text` goes back to the model. `size` is its length in bytes, counted
+    against the budget. `refused` is the fixed reason nothing was served, or
+    None. `target` is what the call was about, for the ledger and the line
+    the user sees: the listed path, or the model's own string made safe to
+    store. `shown` is the whole lines this result showed, per file, that may
+    be quoted as `contains` evidence."""
+
+    tool: str
+    target: str
+    text: str
+    refused: str | None = None
+    shown: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    @property
+    def size(self) -> int:
+        return len(self.text.encode("utf-8"))
+
+
+def neutral(text: object) -> str:
+    """A model-written string made safe to store and print: printable ASCII,
+    one line, capped. The ledger sits outside the project and is rendered to
+    a terminal; nothing a model wrote goes there raw."""
+    plain = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(text))
+    return plain if len(plain) <= TARGET_CHARS else plain[: TARGET_CHARS - 3] + "..."
+
+
+def quotable(path: str, line: str) -> str | None:
+    """The line as a quote -- stripped -- or None when it may not be one:
+    too short to mean anything, cut for length, or nothing but a comment in a
+    language the outline covers."""
+    text = line.strip()
+    if len(text) < MIN_QUOTE or len(line) > LINE_CHARS:
+        return None
+    name = path.rsplit("/", 1)[-1]
+    extension = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if text.startswith(COMMENTS.get(extension, ())):
+        return None
+    return text
+
+
+# --- the three tools ---------------------------------------------------------------
+
+
+def list_dir(shelf: Shelf, path: str) -> Result:
+    """The names directly under `path`, from the listing alone: directories
+    first, each with a trailing slash. No disk is touched."""
+    target = neutral(path)
+    where, why = _lexical(path)
+    if why:
+        return _refusal("list_dir", target, why)
+    if where and where not in shelf.directories:
+        why = "a file: read it instead" if shelf.has(where) else UNLISTED
+        return _refusal("list_dir", target, why)
+    prefix = f"{where}/" if where else ""
+    directories = sorted(
+        d[len(prefix) :] for d in shelf.directories if d.startswith(prefix) and "/" not in d[len(prefix) :]
+    )
+    files = sorted(f[len(prefix) :] for f in shelf.files if f.startswith(prefix) and "/" not in f[len(prefix) :])
+    names = [f"{name}/" for name in directories if name] + files
+    lines = [f"# list {where or '.'}: {_count(len(directories), 'directory', 'directories')}, {_count(len(files), 'file')}"]
+    lines.extend(names[:LIST_ENTRIES])
+    if len(names) > LIST_ENTRIES:
+        lines.append(f"# {len(names) - LIST_ENTRIES} more not shown")
+    return Result(tool="list_dir", target=where or ".", text="\n".join(lines) + "\n")
+
+
+def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES) -> Result:
+    """Up to `READ_LINES` lines of `path` from line `start`, each behind a
+    numbered gutter, in at most `room` bytes."""
+    target = neutral(path)
+    where, why = _lexical(path)
+    if not why and not where:
+        why = A_DIRECTORY
+    if not why and not shelf.has(where):
+        why = A_DIRECTORY if where in shelf.directories else UNLISTED
+    if why:
+        return _refusal("read_file", target, why)
+    text, why = _text(shelf, where)
+    if text is None:
+        return _refusal("read_file", where, why or UNREADABLE)
+    lines = text.splitlines()
+    first = max(1, start if isinstance(start, int) and not isinstance(start, bool) else 1)
+    if first > len(lines):
+        return Result(
+            tool="read_file",
+            target=where,
+            text=f"# {where} has {_count(len(lines), 'line')}; nothing at line {first}\n",
+        )
+    limit = max(0, min(room, READ_BYTES))
+    body: list[str] = []
+    quotes: set[str] = set()
+    used = 0
+    last = first - 1
+    for number in range(first, min(len(lines), first + READ_LINES - 1) + 1):
+        line = lines[number - 1]
+        rendered = _gutter(str(number), line)
+        cost = len(rendered.encode("utf-8")) + 1
+        if used + cost > limit:
+            break
+        body.append(rendered)
+        used += cost
+        last = number
+        quote = quotable(where, line)
+        if quote is not None:
+            quotes.add(quote)
+    if not body:
+        return _refusal("read_file", where, NO_ROOM)
+    header = f"# {where} lines {first}-{last} of {len(lines)}"
+    trailer = [f"# more: read_file from line {last + 1}"] if last < len(lines) else []
+    return Result(
+        tool="read_file",
+        target=where,
+        text="\n".join([header, *body, *trailer]) + "\n",
+        shown={where: frozenset(quotes)} if quotes else {},
+    )
+
+
+def search(
+    shelf: Shelf,
+    text: str,
+    under: str = "",
+    *,
+    room: int = READ_BYTES,
+    expired: Callable[[], bool] = lambda: False,
+) -> Result:
+    """The lines that hold `text` -- a literal, case and all -- in the listed
+    files under `under` (a directory or one file; empty for the project).
+
+    Not a regular expression: a model-written pattern is code with unbounded
+    running time. Stops at `SEARCH_HITS` lines, at `SCAN_BYTES` read, at
+    `room` bytes returned, or when `expired` says the time is up, and says
+    which. A file that may not be read is neither shown nor counted."""
+    target = neutral(text)
+    if not isinstance(text, str) or not MIN_PATTERN <= len(text.strip()) <= MAX_PATTERN or "\n" in text or "\r" in text:
+        return _refusal("search", target, BAD_PATTERN)
+    where, why = _lexical(under)
+    if not why and where and where not in shelf.directories and not shelf.has(where):
+        why = UNLISTED
+    if why:
+        return _refusal("search", f"{target} under {neutral(under)}", why)
+    prefix = f"{where}/" if where else ""
+    limit = max(0, min(room, READ_BYTES))
+    hits: list[str] = []
+    shown: dict[str, set[str]] = {}
+    matched: set[str] = set()
+    used = scanned = 0
+    stopped = None
+    for path in shelf.files:
+        if not (path == where or path.startswith(prefix)):
+            continue
+        if expired():
+            stopped = "the investigation's time is up"
+            break
+        if scanned >= SCAN_BYTES:
+            stopped = f"{SCAN_BYTES // 1_000_000} MB were read"
+            break
+        content, _ = _text(shelf, path)
+        if content is None:
+            continue
+        scanned += len(content)
+        for number, line in enumerate(content.splitlines(), start=1):
+            if text not in line:
+                continue
+            rendered = _gutter(f"{path}:{number}", line)
+            cost = len(rendered.encode("utf-8")) + 1
+            if len(hits) >= SEARCH_HITS or used + cost > limit:
+                stopped = f"{SEARCH_HITS} lines are shown" if len(hits) >= SEARCH_HITS else "the limit on text returned"
+                break
+            hits.append(rendered)
+            used += cost
+            matched.add(path)
+            quote = quotable(path, line)
+            if quote is not None:
+                shown.setdefault(path, set()).add(quote)
+        if stopped:
+            break
+    scope = f" under {where}" if where else ""
+    header = f"# search{scope}: {_count(len(hits), 'line')} in {_count(len(matched), 'file')}"
+    trailer = [f"# stopped: {stopped}; narrow the search for the rest"] if stopped else []
+    return Result(
+        tool="search",
+        target=f"{target} under {where}" if where else target,
+        text="\n".join([header, *hits, *trailer]) + "\n",
+        shown={path: frozenset(lines) for path, lines in shown.items()},
+    )
+
+
+# --- looking a path up, and opening what was found ---------------------------------
+
+
+def _lexical(path: object) -> tuple[str, str | None]:
+    """The model's string as a listing key -- forward slashes, no `./`, no
+    trailing slash, `.` and empty for the root -- or why it cannot be one.
+    Only words are judged here; whether the key names anything is the
+    listing's to say."""
+    if not isinstance(path, str) or any(ord(ch) < 32 for ch in path):
+        return "", OUTSIDE
+    text = path.strip().replace("\\", "/")
+    if text.startswith("/") or (len(text) > 1 and text[1] == ":"):
+        return "", OUTSIDE
+    parts = [part for part in text.split("/") if part not in ("", ".")]
+    if ".." in parts:
+        return "", OUTSIDE
+    return "/".join(parts), None
+
+
+def _withheld(path: str) -> str | None:
+    """Why a listed file is never read, by its name alone, or None."""
+    if path.lower() in (FINAL_RESULT.lower(), PROJECT_STATE.lower()):
+        return AN_INPUT
+    name = path.rsplit("/", 1)[-1].lower()
+    if any(fnmatchcase(name, pattern) for pattern in WITHHELD):
+        return CREDENTIALS
+    return None
+
+
+def _text(shelf: Shelf, listed: str) -> tuple[str | None, str | None]:
+    """A listed file's text as the verifier would read it (`utf-8-sig`), or
+    None and the fixed reason. Never raises."""
+    why = _withheld(listed)
+    if why:
+        return None, why
+    data, why = _vet(shelf, listed)
+    if data is None:
+        return None, why
+    if b"\x00" in data:
+        return None, NOT_TEXT
+    try:
+        return data.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        return None, NOT_TEXT
+
+
+def _vet(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
+    """The bytes of one listed file, or None and why not.
+
+    The checks a lookup cannot make, because the disk may have changed since
+    the walk: it is one regular file with one name (`lstat`: not a link, not
+    a pipe, not hard-linked from elsewhere); its resolved path is the listed
+    one, so no directory on the way is a link either; it is not under Samt's
+    own config directory; and the handle that gets read is the file that was
+    checked, read to a cap -- so nothing swapped in between is served."""
+    location = shelf.root / listed
+    try:
+        before = os.lstat(location)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink > 1:
+            return None, LINKED
+        base = shelf.root.resolve()
+        resolved = location.resolve(strict=True)
+        if resolved != base / listed:
+            return None, LINKED
+        config = trust.config_dir().resolve()
+        if resolved == config or config in resolved.parents:
+            return None, SAMT_OWN
+        if before.st_size > MAX_FILE_BYTES:
+            return None, TOO_LARGE
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        descriptor = os.open(location, flags)
+        try:
+            after = os.fstat(descriptor)
+            if not stat.S_ISREG(after.st_mode) or not os.path.samestat(before, after):
+                return None, LINKED
+            chunks: list[bytes] = []
+            held = 0
+            while held <= MAX_FILE_BYTES:
+                chunk = os.read(descriptor, min(65_536, MAX_FILE_BYTES + 1 - held))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                held += len(chunk)
+        finally:
+            os.close(descriptor)
+    except (OSError, ValueError):
+        return None, UNREADABLE
+    if held > MAX_FILE_BYTES:
+        return None, TOO_LARGE
+    return b"".join(chunks), None
+
+
+def _refusal(tool: str, target: str, why: str) -> Result:
+    return Result(tool=tool, target=target, text=f"# refused: {why}\n", refused=why)
+
+
+def _gutter(label: str, line: str) -> str:
+    """One file line as it is shown: behind a gutter code writes, cut at
+    `LINE_CHARS` with the cut said."""
+    if len(line) > LINE_CHARS:
+        line = f"{line[:LINE_CHARS]} ...[{len(line) - LINE_CHARS} more characters]"
+    return f"{label:>6}| {line}"
+
+
+def _count(number: int, singular: str, plural: str | None = None) -> str:
+    return f"{number} {singular if number == 1 else plural or singular + 's'}"
