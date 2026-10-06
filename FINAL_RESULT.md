@@ -238,3 +238,27 @@
   ever restores an edited entry; and a missing or damaged fingerprint file only lowers.
 - `src/samt/vault.py` exists and contains `def leaks` and `def new_canary`, and
   `src/samt/trust.py` contains `def fingerprint`.
+
+## Phase 21 — One investigator: an agent that may read before it proposes, and still decides nothing
+- `uv run pytest tests/test_reads.py tests/test_deep.py tests/test_cli_deep.py tests/test_proposer.py tests/test_verifier.py tests/test_ledger.py tests/test_snapshot.py tests/golden`
+  passes: under a typed deep flag, and only for the criteria code cannot check from the goal's
+  own words, one agent may list a directory, read a file and search for a literal before it
+  proposes, and a goal code checks end to end never invokes it; a path is looked up in the
+  walk's listing and never joined onto the root, so a path outside the project, a link, a
+  skipped directory, a file that holds credentials, the two input files and Samt's own files
+  are each refused at the tool with a fixed reason and no file text; the looking has a ceiling
+  of model calls, requests, bytes returned and seconds, said before the first call with the
+  warning that file text leaves the machine and can include secrets written into source code,
+  and when any limit is reached the tool accepts only a proposal; the gate is asked before
+  every call and a pause stops the next one; every call is a ledger line as it returns and
+  every read a line that is not a model call; a failure after a paid call still prints the
+  report with the open criteria not proposed; a whole line a read returned may ground a
+  contains where neither the outline nor the criterion does, and such a quote accuses exactly
+  when a file-exists check on its path would and never otherwise, on a full run and on every
+  re-check after it; the outline reads through no link; and on every golden a deep run
+  accuses the same Done lines as a plain one, an investigator that quotes everything accuses
+  nothing new, and on a goal of prose alone the criteria a re-checked deep run still reads
+  met are a subset of the plain run's under every mutation and strictly fewer on at least one.
+- `src/samt/reads.py` exists and contains `def read_file`, `def search` and `def list_dir`,
+  `src/samt/deep.py` contains `def investigate`, `src/samt/verifier.py` contains `def lapse`,
+  and `src/samt/cli.py` contains `def investigator`.

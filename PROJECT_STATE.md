@@ -2126,6 +2126,14 @@ cannot be contradicted by a failing command.
   `file_exists`, `STRENGTH`, `stronger`, the replay of a live transcript
   and `test_record_deep_transcript`. `CLAUDE.md` (The investigation
   boundary).
+- 2026-10-06: the investigator documented, and Phase 21 in the goal.
+  `README.md` -- "Looking before proposing", a line in Install and run, a
+  paragraph in Cost, one in "Samt and an agent determined to cheat", the
+  sample-project sentence in Development. `FINAL_RESULT.md` -- Phase 21,
+  a command line and a line of quoted heads. `CLAUDE.md` and
+  the ideas list -- the re-check of a deep run has no user yet.
+  `tests/test_loader.py` and `tests/test_doctor.py` -- this repo's goal
+  as it now stands.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

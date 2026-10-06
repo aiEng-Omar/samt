@@ -30,6 +30,7 @@ offers to run `samt setup` right there -- Enter keeps each default. Then
 uvx samt init         # see what Samt would scaffold, writing nothing
 uvx samt              # one report in the terminal; ../other to point it somewhere
 uvx samt --json       # the same report as data
+uvx samt --deep       # experimental: let one agent read files before it proposes (see "Looking before proposing")
 uvx samt setup --show # the answers as they stand
 ```
 
@@ -220,13 +221,22 @@ propose, so none is called: no key, no price, and the same tree reads the same
 every time. stderr says so:
 
 ```
-samt: no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes (41)
+samt: no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes (43)
 ```
 
 One line with something only a model would claim -- prose with nothing quoted,
 a bare `` `README.md` exists ``, a command written outside backticks -- and the
 whole goal goes to the model as before. This repository's own goal is fully
 quoted, so a run here costs nothing but the time its test commands take.
+
+**Or up to five, when you type `--deep`.** For the lines only a model would
+claim, `samt . --deep` replaces the one call with an investigation: up to 5
+model calls, each larger than the one before it, because what the agent read
+goes back with every call. The line before the first call says the ceiling,
+not an estimate, and the ledger gets one line per call as it returns
+(`samt history --spend`). A goal code checks end to end is still free: with
+nothing left for a model, the flag does nothing. See "Looking before
+proposing".
 
 ## Evidence
 
@@ -396,6 +406,102 @@ no exit code; it tells you the test is no longer one the agent has not seen,
 and sealing the criterion again replaces it. It finds copied text only. A
 test sealed before markers existed has none (`samt seal --list` says which).
 
+### Looking before proposing (`--deep`, experimental)
+
+A criterion written as prose -- "the total takes the discount off before the
+tax" -- quotes no file, no symbol and no command, so code cannot build its
+check and a model is asked. That model is shown file names and the heads of
+definitions, never a body. All it can offer is "`shop/pricing.py` exists" and
+"it declares `def total`": true of a function that does the right thing, and
+just as true of one that returns zero.
+
+```sh
+samt . --deep
+```
+
+With the flag, one agent may read the project before it proposes: list a
+directory, read a file, search for a literal string. Then it proposes claims
+through the same gate as always, and the verifier decides, as always. What
+it can now cite is a line it actually read:
+
+```
+1.1 [met] The total takes the discount off before the tax is added
+      VERIFIED      shop/pricing.py defines def total
+      VERIFIED      the discount comes off first
+```
+
+The second claim is `contains` evidence for the line `discounted = amount *
+(1 - discount)`. Samt calls that a **quote**. The plain report and the deep
+one both say `[met]` here; the difference is what the evidence would notice.
+Gut the function and keep its name: the first claim still holds, the second
+does not, and the criterion drops to `[NOT met]`.
+
+That second look is not something you can reach yet, and it is better said
+than implied. Nothing keeps a deep proposal around to check again: `samt
+watch` re-checks only its own runs and has no deep key, and a second `samt .
+--deep` investigates from scratch -- on a gutted function it finds no line to
+quote and may fall back on the name. So in this version a deep run *shows*
+you the line each prose criterion rests on, and the tests measure what a
+re-check of it would catch. Keeping it, in the window, comes after a live
+measurement.
+
+**What it applies to.** Only the criteria code cannot check from the goal's
+own words, and it is asked about those alone. The quoted lines of your goal
+are checked by code exactly as before. If nothing is left for a model, no
+model is called and the flag changes nothing.
+
+**What you see.** Before the first call, on stderr:
+
+```
+samt: calling openai/gpt-4.1-mini: up to 5 model calls; today $0.00 so far
+samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text is sent to openai/gpt-4.1-mini's provider
+samt: deep: that text can include secrets written into source code: only .env and key-shaped files are withheld, by name
+```
+
+Then one line per round naming each file read and each request refused, one
+line of totals, and the report in its usual shape on stdout.
+
+**What leaves your machine.** Without the flag, file names and definition
+heads. With it, the text of the files the agent chooses to read, up to
+120 kB a run. Samt withholds a short list of names where credentials live by
+convention (`.env` and `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.npmrc`,
+`.netrc`, `*.tfstate` and the like) and it withholds nothing by content: **a
+token pasted into `settings.py` is read like any other line and sent.** If
+that could be your project, do not use the flag there.
+
+**What the agent can never read**, refused by the tool whatever it asks:
+anything outside the project (a `..`, an absolute path, a link that leads
+out), anything in a directory Samt skips (`.git`, `node_modules`, `.samt` --
+so no past verdict), Samt's own files (sealed tests, your consent, the spend
+ledger), and your two input files, which it already has. Every request is in
+the ledger with what it was aimed at and how many bytes came back -- never
+the text.
+
+**The budget is a ceiling.** 5 model calls, 20 requests, 120 kB of text, 120
+seconds of looking. When any is reached the agent can only propose from what
+it has seen. Off a terminal the flag follows the same rule as any paid call
+(refused in Manual and Balanced; in Automatic, under your limit), asked again
+before every call, and `samt pause` from another terminal stops it at the
+next one. Once a call has been paid for you always get a report: if the
+investigation breaks off, its criteria read `[not proposed]` and a warning
+says how many calls were spent.
+
+**A quote never accuses.** A line that was there when it was read and is gone
+later means the file changed, not that someone lied: the check becomes
+inconclusive -- `the line quoted from shop/pricing.py when it was read is no
+longer there; run again` -- and can make a criterion `[NOT met]`, never
+`CONTRADICTED`. A deleted file is still what it always was.
+
+**What it is not.** A quote says a line exists, as a head says a declaration
+exists; neither says the code is right. A coding agent can write a line worth
+quoting, so for a criterion that matters, quote its symbol in the goal, pair
+it with a test, or seal one -- those are checks the agent cannot satisfy with
+a sentence. And it is *experimental*: every test of it replays a scripted
+model, on all eighteen sample projects, and the one thing that cannot show is
+whether a live model reads well and proposes well. Until a recorded live run
+passes the same tests, the flag stays typed-only: no setup answer, no hook,
+not in `samt watch`, not over MCP.
+
 ## Samt and an agent determined to cheat
 
 Most false "done" lines are an agent being wrong, not an agent cheating. But
@@ -436,6 +542,18 @@ them. What Samt does there is notice, not prevent:
 
 The hooks' `permissions.deny` rule and the terminal checks are in the same
 family: they stop an agent that behaves, and say so.
+
+**What `--deep` adds to this picture.** It is the one place Samt runs an
+agent of its own with tools, so its tools are built to have nothing to
+escape to: a path is looked up in the listing of your project and never
+opened as written, Samt's own files are refused even if your project
+directory contains them, and the agent is never told a verdict, so there is
+no score for it to chase. What it does open up is the other direction: the
+files it reads were written by the agent being checked. A line planted to be
+quoted can make a prose criterion read `[met]` -- as a planted function name
+already could -- and it can never make anything read `CONTRADICTED`. The
+defence is the same as before: a criterion that quotes its symbol, a paired
+test, a sealed test.
 
 **The real fix is isolation.** If you run an agent you do not trust to stay
 inside the project, do not run it as you. Give it its own OS user, or a
@@ -859,8 +977,9 @@ uv run samt history    # what the runs before this one found
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds
-eight sample projects with pinned reports, three of which plant a false claim that
-must come out `CONTRADICTED`. `tests/test_server.py` drives the MCP server
+eighteen sample projects with pinned reports, six of which plant a false claim that
+must come out `CONTRADICTED`. `tests/golden/test_investigated.py` runs `--deep` on
+every one of them with a scripted model: the same lines accused, nothing new. `tests/test_server.py` drives the MCP server
 in-process through the SDK's in-memory client, offline like everything else.
 
 See `CLAUDE.md` for the rules this project is built to.
