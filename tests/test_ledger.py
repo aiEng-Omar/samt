@@ -237,6 +237,103 @@ def test_render_days_is_one_row_per_day_with_a_total_and_says_where_the_ledger_i
     assert "1 unreadable line skipped" in text and str(ledger.file(root)) in text
 
 
+# --- an investigation's lines: a call as it returns, a read per tool call -----------------------
+#
+# `samt . --deep` makes up to five model calls and twenty file reads. Each call
+# is a line like any other model call. A read is a line too -- the tool, what
+# it was aimed at, the bytes returned, the refusal -- and it is free: it must
+# never count as a model call, or its missing price would read as an unpriced
+# one and stop automatic paid work for the day.
+
+
+def looked(root: Path, **fields) -> Call:
+    return call(root, "read", source="cli", now=NOW, **fields)
+
+
+def test_an_investigation_s_model_call_is_a_model_call(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.002, kind="investigate"))
+    append(root, priced(root, None, minutes=1, kind="investigate"))
+    [day_] = by_day(read(root)[0])
+    assert (day_.calls, day_.spent, day_.unknown, day_.reads) == (2, 0.002, 1, 0)
+    ok, why = allowed(Consent(mode="automatic", daily_limit_usd=5.0), day_)
+    assert not ok and "no price for 1 model call" in why
+
+
+def test_a_read_is_recorded_and_is_never_a_model_call(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.002, kind="investigate"))
+    append(root, looked(root, tool="read_file", target="src/pricing.py", size=412))
+    append(root, looked(root, tool="search", target="discount under src", size=96))
+    append(root, looked(root, tool="read_file", target="../../etc/passwd", size=74, refused="outside the project"))
+    entries, skipped = read(root)
+    assert skipped == 0 and [entry.kind for entry in entries] == ["investigate", "read", "read", "read"]
+    assert (entries[1].tool, entries[1].target, entries[1].size, entries[1].refused) == (
+        "read_file",
+        "src/pricing.py",
+        412,
+        None,
+    )
+    assert entries[3].refused == "outside the project" and entries[3].cost is None
+    [day_] = by_day(entries)
+    # One priced call, no unknown: three reads without a price changed nothing
+    # the gate counts.
+    assert (day_.calls, day_.commands, day_.reads, day_.unknown, day_.spent) == (1, 0, 3, 0, 0.002)
+    assert allowed(Consent(mode="automatic", daily_limit_usd=5.0), day_) == (True, None)
+    assert today(root, NOW) == day_
+
+
+def test_a_day_of_reads_alone_holds_no_model_call(tmp_path):
+    root = tmp_path
+    append(root, looked(root, tool="list_dir", target=".", size=40))
+    [day_] = by_day(read(root)[0])
+    assert (day_.calls, day_.unknown, day_.reads, day_.tokens_in) == (0, 0, 1, 0)
+
+
+def test_a_read_line_carries_no_file_text_and_no_verdict(tmp_path):
+    root = tmp_path
+    append(root, looked(root, tool="read_file", target="src/pricing.py", size=412))
+    [line] = ledger.file(root).read_text(encoding="utf-8").splitlines()
+    data = json.loads(line)
+    assert set(data) == set(Call.model_fields)
+    assert not {"text", "content", "lines", "verdict", "met"} & set(data)
+    with pytest.raises(Exception):
+        Call(**{**data, "text": "def total(amount, discount):"})
+
+
+def test_a_line_written_before_the_read_fields_still_parses(tmp_path):
+    root = tmp_path
+    old = priced(root, 0.001).model_dump(mode="json")
+    for name in ("tool", "target", "size", "refused"):
+        del old[name]
+    ledger.file(root).parent.mkdir(parents=True, exist_ok=True)
+    ledger.file(root).write_text(json.dumps(old) + "\n", encoding="utf-8")
+    [entry], skipped = read(root)
+    assert skipped == 0 and (entry.tool, entry.target, entry.size, entry.refused) == (None, None, None, None)
+
+
+def test_the_price_line_can_say_a_count_is_a_ceiling():
+    line = price_line("a/b", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0), calls=5, up_to=True)
+    assert line == "calling a/b: up to 5 model calls; today $0.25 so far of $2.00"
+    assert price_line("a/b", day(), Consent(), calls=1, up_to=True) == (
+        "calling a/b: up to 1 model call; today $0.00 so far"
+    )
+
+
+def test_render_days_says_reads_apart_and_only_when_there_are_some(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.001, kind="investigate"))
+    without = render_days(root, by_day(read(root)[0]))
+    assert "file reads" not in without
+    append(root, looked(root, tool="read_file", target="a.py", size=10))
+    append(root, looked(root, tool="search", target="x", size=10))
+    text = render_days(root, by_day(read(root)[0]))
+    rows = text.splitlines()
+    # The table is unchanged: one call, no command.
+    assert rows[1].split()[1:3] == ["1", "0"] and rows[2].split()[1:3] == ["1", "0"]
+    assert "(file reads by an investigation, not model calls: " in text and text.count(" 2)") == 1
+
+
 # --- the guardrail ------------------------------------------------------------------------------
 
 

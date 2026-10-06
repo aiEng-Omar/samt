@@ -4,7 +4,10 @@ Protection 6 of the consent boundary (CLAUDE.md): whatever spends money or
 runs code leaves one line here — a proposal, a chat turn, the doctor's probe,
 a test command — with what the provider counted and what it said the call
 cost. `samt history --spend` reads it back, and the daily limit of Automatic
-mode is counted in it. Three rules:
+mode is counted in it. An investigation (`samt . --deep`) leaves one line per
+model call, as it returns, and one per file tool call (`read`): the tool, what
+it was aimed at, how many bytes came back, and the refusal if there was one --
+never the text. A `read` costs nothing and is not a model call. Three rules:
 
 **Beside the trust file, never in `.samt/`.** If the ledger lived inside the
 project, anything working there — a coding agent included — could reset the
@@ -45,7 +48,12 @@ SUFFIX = ".jsonl"
 KEEP_DAYS = 90
 """Lines older than this are dropped on the next append."""
 
-Kind = Literal["propose", "chat", "probe", "draft", "seal", "command"]
+Kind = Literal["propose", "chat", "probe", "draft", "seal", "investigate", "command", "read"]
+
+FREE = ("command", "read")
+"""The kinds that are not model calls: a command Samt ran, a file tool call
+an investigation made. Neither has a price, so neither may ever read as an
+unpriced model call -- one of those stops automatic paid work for the day."""
 Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
 
 _AT = "%Y-%m-%dT%H:%M:%SZ"
@@ -89,6 +97,22 @@ class Call(BaseModel):
     """Set on a run of a sealed test on a copy of the project: the test's
     id, which says nothing about the test. Still `kind="command"`."""
 
+    tool: str | None = None
+    """On a `read` line: which of an investigation's tools ran --
+    `read_file`, `search`, `list_dir`."""
+
+    target: str | None = None
+    """On a `read` line: what the tool was aimed at -- the listed path, or
+    the model's own string made printable and capped (`reads.neutral`).
+    Never file text."""
+
+    size: int | None = None
+    """On a `read` line: the bytes of text the tool returned to the model."""
+
+    refused: str | None = None
+    """On a `read` line: the fixed reason nothing was served, when the tool
+    refused."""
+
 
 @dataclass(frozen=True)
 class Day:
@@ -104,6 +128,10 @@ class Day:
 
     unknown: int
     """Model calls that came back unpriced; while one exists the day's total is a floor."""
+
+    reads: int = 0
+    """File tool calls an investigation made. Counted apart: not model calls,
+    not commands."""
 
 
 # --- where ----------------------------------------------------------------------
@@ -135,6 +163,10 @@ def call(
     retry: bool = False,
     probe: str | None = None,
     sealed: str | None = None,
+    tool: str | None = None,
+    target: str | None = None,
+    size: int | None = None,
+    refused: str | None = None,
     now: datetime | None = None,
 ) -> Call:
     """A line, stamped now (UTC) and keyed to `root`."""
@@ -153,6 +185,10 @@ def call(
         retry=retry,
         probe=probe,
         sealed=sealed,
+        tool=tool,
+        target=target,
+        size=size,
+        refused=refused,
     )
 
 
@@ -240,7 +276,7 @@ def by_day(entries: list[Call]) -> list[Day]:
 
 
 def _total(day: str, lines: list[Call]) -> Day:
-    model_calls = [line for line in lines if line.kind != "command"]
+    model_calls = [line for line in lines if line.kind not in FREE]
     return Day(
         day=day,
         calls=len(model_calls),
@@ -249,6 +285,7 @@ def _total(day: str, lines: list[Call]) -> Day:
         tokens_out=sum((line.tokens or {}).get("out", 0) for line in model_calls),
         spent=sum(line.cost for line in model_calls if line.cost is not None),
         unknown=sum(1 for line in model_calls if line.cost is None),
+        reads=sum(1 for line in lines if line.kind == "read"),
     )
 
 
@@ -322,11 +359,14 @@ def dollars(value: float) -> str:
     return text + "00" if text.endswith(".") else text
 
 
-def price_line(model: str, day: Day, consent: Consent, *, calls: int = 1) -> str:
+def price_line(model: str, day: Day, consent: Consent, *, calls: int = 1, up_to: bool = False) -> str:
     """What to say before a model call: the model, how many calls, and what
-    today has already cost -- against the limit when there is one."""
+    today has already cost -- against the limit when there is one. `up_to`
+    is for a run whose count is a ceiling and not a fact (an investigation):
+    the line must not promise more calls than may be made, or fewer."""
     plural = "" if calls == 1 else "s"
-    line = f"calling {model}: {calls} model call{plural}; today ${dollars(day.spent)} so far"
+    most = "up to " if up_to else ""
+    line = f"calling {model}: {most}{calls} model call{plural}; today ${dollars(day.spent)} so far"
     if consent.daily_limit_usd is not None:
         line += f" of ${consent.daily_limit_usd:.2f}"
     if day.unknown:
@@ -348,6 +388,12 @@ def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
         )
     total = sum(day.spent for day in days)
     rows.append(f"{'total':<10}  {sum(d.calls for d in days):>5}  {sum(d.commands for d in days):>8}  {'':>16}  {'$' + dollars(total):>10}")
+    looked = [day for day in days if day.reads]
+    if looked:
+        # Apart from the table: a read is neither a call nor a command, and
+        # most ledgers hold none.
+        each = ", ".join(f"{day.day} {day.reads}" for day in looked)
+        rows.append(f"(file reads by an investigation, not model calls: {each})")
     if skipped:
         rows.append(f"({skipped} unreadable line{'s' if skipped != 1 else ''} skipped)")
     rows.append(f"(ledger: {file(root)}; keeps {KEEP_DAYS} days)")
