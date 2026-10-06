@@ -101,6 +101,11 @@ _MINIFIED = ".min"
 _EGG_INFO = ".egg-info"
 
 
+LINK = "not outlined: a symlink, listed but not read"
+"""The note under a symlinked source file: it exists, and Samt did not look
+through it."""
+
+
 class SnapshotError(Exception):
     """The project root is missing, or is not a directory."""
 
@@ -269,9 +274,10 @@ def _walk(
 
         for entry in entries:
             path = f"{prefix}/{entry.name}" if prefix else entry.name
-            # A broken symlink is not a directory, so it is listed as a file and
-            # fails harmlessly at outline time. It does exist, and saying so is
-            # more use to the model than silence.
+            # A symlink to a file, or a broken one, is not a directory, so it is
+            # listed as a file; the outline never reads through it
+            # (`_symbols`). It does exist, and saying so is more use to the
+            # model than silence.
             if not entry.is_dir():
                 if len(files) >= limits.max_files:
                     notes.append(
@@ -288,6 +294,10 @@ def _walk(
                 # Not followed: a loop would never terminate, and a link out of
                 # the project would report on someone else's code.
                 notes.append(f"{path}: a symlink, listed but not followed")
+            elif entry.is_junction():
+                # Windows' other link: `is_symlink` is False for it, and until
+                # 2026-10-06 the walk went through one into whatever it named.
+                notes.append(f"{path}: a junction, listed but not followed")
             elif depth + 1 < limits.max_depth:
                 queue.append((entry, path, depth + 1))
             else:
@@ -379,8 +389,18 @@ def _symbols(
     """One file's symbols, plus the reason the list is short or empty.
 
     Never raises. A file Samt cannot parse is a file Samt says it cannot parse.
+
+    A link is listed and never read: its target may be anywhere, and the
+    outline goes to a model. Found on 2026-10-06 -- a symlinked file was
+    outlined through, so the heads of a file outside the project (a sealed
+    test included) could reach the proposer. Nor is anything that is not a
+    regular file: a pipe named `x.py` would block the walk on its read.
     """
     try:
+        if location.is_symlink():
+            return [], LINK
+        if not location.is_file():
+            return [], "not outlined: not a regular file"
         size = location.stat().st_size
     except OSError:
         return [], "not outlined: could not be read"

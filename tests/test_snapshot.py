@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from samt.models import FileEntry, Limits, Snapshot
-from samt.snapshot import SKIP_DIRS, SnapshotError, changed, fingerprint, render, symbols_by_path, take
+from samt.snapshot import LINK, SKIP_DIRS, SnapshotError, changed, fingerprint, render, symbols_by_path, take
 
 # A module with one of everything the outline has an opinion about: a plain
 # function, an async one, a class with a method, a function nested inside that
@@ -430,6 +430,84 @@ def test_a_directory_symlink_is_listed_but_not_followed(tmp_path: Path):
     assert "link" in snapshot.directories
     assert paths(snapshot) == ["real/inside.py"]
     assert "link: a symlink, listed but not followed" in snapshot.notes
+
+
+# --- a link is listed, never read ----------------------------------------------
+#
+# Found on 2026-10-06: a symlinked *file* was outlined through, so the heads of
+# a file outside the project -- a sealed test included -- could be shown to the
+# proposer; and a Windows junction, which `is_symlink` does not see, was walked
+# into. The outline goes to a model, so it reads nothing the walk did not find
+# inside the project.
+
+OUTSIDE = "def secret_outside():\n    return 'OUTSIDE_BODY_MARKER'\n"
+
+
+def test_a_file_symlink_is_listed_but_never_read(tmp_path: Path):
+    project = tmp_path / "project"
+    write(project, "real.py", "def real():\n    pass\n")
+    target = write(tmp_path / "elsewhere", "answers.py", OUTSIDE)
+    try:
+        (project / "link.py").symlink_to(target)
+    except (OSError, NotImplementedError):
+        if sys.platform != "win32":
+            raise  # on POSIX an unprivileged symlink always works; this is a failure
+        pytest.skip("Windows: creating symlinks needs a privilege this account lacks")
+    snapshot = take(project)
+    assert paths(snapshot) == ["link.py", "real.py"]
+    link = next(entry for entry in snapshot.files if entry.path == "link.py")
+    assert link.symbols == []
+    assert link.note == LINK
+    assert "secret_outside" not in render(snapshot)
+    assert "secret_outside" not in snapshot.model_dump_json()
+
+
+def test_a_file_the_walk_calls_a_link_is_never_opened(tmp_path: Path, monkeypatch):
+    # The same rule without the privilege a real symlink needs on Windows: a
+    # path that says it is a link is not read, whatever is behind it.
+    write(tmp_path, "real.py", "def real():\n    pass\n")
+    write(tmp_path, "link.py", OUTSIDE)
+    plain_is_symlink, plain_read_text = Path.is_symlink, Path.read_text
+
+    def is_symlink(self: Path) -> bool:
+        return self.name == "link.py" or plain_is_symlink(self)
+
+    def read_text(self: Path, *args, **kwargs) -> str:
+        assert self.name != "link.py", "the outline read through a link"
+        return plain_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_symlink", is_symlink)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    snapshot = take(tmp_path)
+    link = next(entry for entry in snapshot.files if entry.path == "link.py")
+    assert (link.symbols, link.note) == ([], LINK)
+    assert "secret_outside" not in render(snapshot)
+    # A note on a file makes the snapshot say it is not the whole picture.
+    assert snapshot.truncated
+
+
+def test_a_link_to_a_file_with_no_outline_changes_nothing(tmp_path: Path, monkeypatch):
+    # Nothing was ever read from a file no language covers, so nothing is said.
+    write(tmp_path, "notes.txt", "hello")
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "notes.txt")
+    snapshot = take(tmp_path)
+    assert snapshot.files == [FileEntry(path="notes.txt")]
+    assert not snapshot.truncated
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is a Windows link")
+def test_a_junction_is_listed_but_not_followed(tmp_path: Path):
+    import _winapi
+
+    project = tmp_path / "project"
+    write(project, "real.py", "")
+    write(tmp_path / "elsewhere", "answers.py", OUTSIDE)
+    _winapi.CreateJunction(str(tmp_path / "elsewhere"), str(project / "link"))
+    snapshot = take(project)
+    assert "link" in snapshot.directories
+    assert paths(snapshot) == ["real.py"]
+    assert "link: a junction, listed but not followed" in snapshot.notes
+    assert "secret_outside" not in render(snapshot)
 
 
 # --- the boundary -------------------------------------------------------------

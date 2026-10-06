@@ -2062,6 +2062,18 @@ cannot be contradicted by a failing command.
   `contradictions`; `src/samt/tree.py` -- `build` takes `price`.
   `tests/test_watch.py` -- both prices, the unknown case, the counts after
   a run, the screens before one. `CLAUDE.md` (The watch boundary).
+- 2026-10-06: the investigation boundary, written before its code.
+  `CLAUDE.md` -- "The investigation boundary", Grounding's third source,
+  the open lines under `--deep`, the module map, the consent table row,
+  protection 6, the Scope list, the runs Claude never types.
+  the ideas list -- widening the investigator, a regular expression for
+  the search, redacting secret-shaped lines, weak quotes, a label in
+  history.
+- 2026-10-06: the outline never reads through a link.
+  `src/samt/snapshot.py` -- `LINK`; `_symbols` skips a symlinked file and
+  anything that is not a regular file; `_walk` does not follow a junction.
+  `tests/test_snapshot.py` -- a file symlink, a path the walk calls a link,
+  a link with no outline, a junction. `CLAUDE.md` (Architecture).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2196,12 +2208,12 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-05 -->
+<!-- samt:derived begin 2026-10-06 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 223 files in 58 directories; 1481 test functions by name (`test_*`, Go `Test*`)
+- 223 files in 58 directories; 1485 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 123 .py, 42 .md, 32 .json, 17 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -2209,7 +2221,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/` — 1 file
 - `src/` — 29 files; 1 subdirectory: samt (664 top-level symbols)
 - `src/samt/` — 29 files (664 top-level symbols)
-- `tests/` — 182 files, 1481 test functions; 2 subdirectories: fixtures, golden; 30 files here (1780 top-level symbols)
+- `tests/` — 182 files, 1485 test functions; 2 subdirectories: fixtures, golden; 30 files here (1784 top-level symbols)
 - `tests/fixtures/` — 14 files; 2 subdirectories: draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 138 files, 72 test functions; 18 subdirectories; 3 files here: __init__.py, conftest.py, test_golden.py (113 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
