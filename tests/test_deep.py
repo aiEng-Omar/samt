@@ -13,6 +13,7 @@ because what it cannot import it cannot learn: a verdict.
 """
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -959,14 +960,57 @@ def test_nothing_in_a_file_changes_what_observing_offers_or_keeps(project: Path)
     assert found.proposed.notes == [f"observation on 1.1 dropped: {deep.VERDICT_IN_CONCERN}"]
 
 
-def test_the_price_lines_say_observations_are_on_and_where_they_go():
-    assert deep.price_lines("a/b", observe=True)[:2] == deep.price_lines("a/b")
-    assert deep.price_lines("a/b", observe=True)[2] == (
-        "deep: observations on -- up to 3, the investigator's opinions, "
-        "printed on stderr apart from the report and never in it"
-    )
+ON_LINE = (
+    "deep: observations on -- up to 3, the investigator's opinions, printed on stderr apart from the report and never in it"
+)
+
+
+def test_the_price_lines_carry_the_decision_and_why():
+    on = deep.observing("a/b", True)
+    assert deep.price_lines("a/b", observing=on)[:2] == deep.price_lines("a/b")
+    assert deep.price_lines("a/b", observing=on)[2] == on.line == ON_LINE
+    off = deep.observing("a/b", None)
+    assert deep.price_lines("a/b", observing=off)[2] == off.line
     assert len(deep.price_lines("a/b")) == 2
 
 
-def test_observing_is_off_by_default():
-    assert deep.OBSERVE_BY_DEFAULT is False
+def test_observing_is_the_typed_flag_else_the_models_standing(monkeypatch):
+    cleared = next(model for model, standing in deep.MEASURED.items() if standing == deep.CLEARED)
+    below = next(model for model, standing in deep.MEASURED.items() if standing == deep.BELOW)
+    unmeasured = "nobody/measured-this"
+    assert unmeasured not in deep.MEASURED
+    # A typed flag wins whatever the model.
+    for model in (cleared, below, unmeasured):
+        assert deep.observing(model, True) == deep.Observing(True, ON_LINE)
+        assert deep.observing(model, False) == deep.Observing(False, "deep: observations off -- --no-observe")
+    # Without one, the standing decides, and the line says which case it is.
+    assert deep.observing(cleared, None) == deep.Observing(
+        True, f"{ON_LINE}; on by default: {cleared} cleared the bar on every recorded run"
+    )
+    assert deep.observing(below, None) == deep.Observing(
+        False, f"deep: observations off -- {below} measured below the bar on its recorded runs; --observe turns them on"
+    )
+    assert deep.observing(unmeasured, None) == deep.Observing(
+        False, f"deep: observations off -- {unmeasured} is not measured; --observe turns them on"
+    )
+    monkeypatch.setattr(deep, "MEASURED", {"once/model": deep.ONCE})
+    assert deep.observing("once/model", None) == deep.Observing(
+        False,
+        "deep: observations off -- once/model is not measured enough: every recorded run cleared the bar, "
+        "but one run can be luck; --observe turns them on",
+    )
+    assert deep.observing(cleared, None).on is False  # the mapping is the only thing read
+    # No metric reaches the screen: no precision, no recall, and no fraction
+    # on any line once the model's own name (`gpt-4.1`) is taken out.
+    for model in (cleared, below, unmeasured, "once/model"):
+        for flag in (True, False, None):
+            line = deep.observing(model, flag).line
+            rest = line.replace(model, "")
+            assert "precision" not in rest and "recall" not in rest and not re.search(r"\d\.\d", rest), line
+
+
+def test_the_default_model_is_measured_and_its_standing_is_said():
+    # Today's default is measured and below the bar, so `samt . --deep` with
+    # no flag is off and says so; a default that moves must be measured too.
+    assert MODEL in deep.MEASURED
+    assert deep.observing(MODEL, None).on is (deep.MEASURED[MODEL] == deep.CLEARED)

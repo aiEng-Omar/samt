@@ -311,10 +311,11 @@ RUNS = 2
 """Complete recorded runs a model needs, every one clearing the bar, before
 it counts as cleared. One run can be luck (chosen 2026-10-07)."""
 
-CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
-"""A measured model's standing: every run cleared and there are at least
-`RUNS` of them; some run was below the bar; or every run cleared but there
-are fewer than `RUNS`."""
+CLEARED, BELOW, ONCE = deep.CLEARED, deep.BELOW, deep.ONCE
+"""A measured model's standing, `deep.py`'s words so that `deep.MEASURED`
+can be compared to what the runs derive: every run cleared and there are at
+least `RUNS` of them; some run was below the bar; or every run cleared but
+there are fewer than `RUNS`."""
 
 
 def slug(model: str) -> str:
@@ -388,10 +389,10 @@ def standing(runs: Sequence[Measured]) -> str:
 
 
 def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monkeypatch, tmp_path: Path, capsys):
-    """The one place the default is decided. With no transcript the default
-    is off. With transcripts, the metrics are printed per model and run for a
-    person to read, every run must be complete, and the default may be on
-    only for a model whose every run clears the bar, `RUNS` of them at least."""
+    """The one place the default is decided. The metrics are printed per
+    model and run for a person to read, every run must be complete, and
+    `deep.MEASURED` must equal what the runs derive: on by default only for a
+    model whose every run clears the bar, `RUNS` of them at least."""
     open_ = open_goldens(tmp_path)
     by_model: dict[str, list[Measured]] = {}
     for recorded in transcripts():
@@ -408,11 +409,11 @@ def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monke
     for model, runs in by_model.items():
         for run in runs:
             assert run.complete, (model, run.recorded.run, run.missing)
+    # Both ways in one assertion: a model `deep.MEASURED` lists that the runs
+    # do not bear out fails here, and so does a model the runs clear that
+    # the mapping is missing or marks otherwise. No fixtures, empty mapping.
     standings = {model: standing(runs) for model, runs in by_model.items()}
-    if deep.OBSERVE_BY_DEFAULT:
-        assert CLEARED in standings.values(), standings
-    if not by_model:
-        assert deep.OBSERVE_BY_DEFAULT is False
+    assert dict(deep.MEASURED) == standings, (dict(deep.MEASURED), standings)
 
 
 def test_the_standing_is_derived_as_stated():

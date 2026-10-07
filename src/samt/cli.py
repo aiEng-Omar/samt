@@ -268,20 +268,23 @@ DeepOption = Annotated[
 ]
 
 ObserveOption = Annotated[
-    bool,
+    bool | None,
     typer.Option(
-        "--observe",
+        "--observe/--no-observe",
         help=(
             "With --deep: let the investigator also hand you up to 3 observations "
             "-- its opinions on where the project looks like it is drifting from "
             "what the goal says, each citing a line it read. Printed on stderr "
             "apart from the report and never in it: no verdict, tag, count or "
-            "exit code depends on one, and --json is unchanged. Off by default."
+            "exit code depends on one, and --json is unchanged. Without either "
+            "flag, on by default only for a model whose recorded runs clear the "
+            "measured bar; the price lines before the first call say which case "
+            "this run is."
         ),
     ),
 ]
 
-OBSERVE_NEEDS_DEEP = "--observe needs --deep: observations come from the investigator's reads"
+OBSERVE_NEEDS_DEEP = "--observe and --no-observe need --deep: observations come from the investigator's reads"
 
 
 @app.command()
@@ -294,7 +297,7 @@ def run(
     run_tests: RunTestsOption = False,
     timeout: TimeoutOption = COMMAND_TIMEOUT,
     deep: DeepOption = False,
-    observe: ObserveOption = False,
+    observe: ObserveOption = None,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -317,8 +320,8 @@ def run(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    if observe and not deep:
-        # Before anything is read or spent: the flag has no meaning alone.
+    if observe is not None and not deep:
+        # Before anything is read or spent: neither flag has a meaning alone.
         print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # Before anything reads a credential, and outside the try: a `.env` that is
@@ -484,15 +487,18 @@ def investigator(
     consent: Consent,
     *,
     run_tests: bool,
-    observe: bool = False,
+    observe: bool | None = None,
     source: ledger.Source = "cli",
     tell: Callable[[str], None] | None = None,
     warn: Callable[[str], None] | None = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
-    the consent boundary asks of a paid call wired around it. With `observe`
-    (`--observe`, typed) the investigator may also hand back observations,
-    priced in one more line before the first call and printed by
+    the consent boundary asks of a paid call wired around it. `observe` is
+    the typed flag (`--observe` True, `--no-observe` False) or None, and
+    `deep.observing` decides from it and the resolved model -- so the model
+    `SAMT_MODEL` or `ROOT/.env` picks also picks the default -- whether the
+    investigator may hand back observations; the decision and why are one
+    more line before the first call, and the kept ones are printed by
     `observation_lines` after the run; nothing else here changes.
 
     Before the first call: the gate (`permit_call`, so a process with no
@@ -511,9 +517,10 @@ def investigator(
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model()
+        observing = deep_module.observing(model, observe)
         permit_call(root, consent)
         announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
-        for line in deep_module.price_lines(model, observe=observe):
+        for line in deep_module.price_lines(model, observing=observing):
             say(line)
 
         def written(problem: str | None) -> None:
@@ -552,7 +559,7 @@ def investigator(
             inputs,
             opened,
             run_tests=run_tests,
-            observe=observe,
+            observe=observing.on,
             model=model,
             permit=permit,
             paid=paid,

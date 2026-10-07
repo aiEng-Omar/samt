@@ -2310,6 +2310,36 @@ cannot be contradicted by a failing command.
   `Measured`, `measure`, `standing`; the bar test replays every run and
   prints its metrics, requires every run complete; a test for the standing;
   the recording test writes the next `run<N>` under the model's slug.
+- 2026-10-07: observations on by default for a model whose recorded runs
+  clear the bar. `src/samt/deep.py` -- `OBSERVE_BY_DEFAULT` removed;
+  `CLEARED`, `BELOW`, `ONCE`, `MEASURED` (gpt-4.1 cleared, gpt-4.1-mini
+  below), `ON`, `Observing`, `observing(model, flag)` (the typed flag, else
+  the standing, with the one line that says which case), `price_lines`
+  taking the decision. `src/samt/cli.py` -- `--observe/--no-observe`, a
+  tri-state option, either one exit 2 without `--deep`
+  (`OBSERVE_NEEDS_DEEP` reworded); `investigator` decides through
+  `deep.observing` after `resolve_model`, says the line among the price
+  lines and hands `observing.on` to the investigation. `tests/test_deep.py`
+  -- the decision on a cleared, a below, an unmeasured and a once model,
+  the typed flag winning, no metric on any line, the default model
+  measured. `tests/test_cli_deep.py` -- either flag refused without
+  `--deep`; the default model's off line said before the first call; a
+  cleared model (through `SAMT_MODEL`) on by default with the reason said
+  before the first call and `--no-observe` turning it off, the same JSON
+  and exit either way; an unmeasured model off with its line; both flags
+  on the one command only; the model the one lever besides the flags; the
+  round-line indices moved by the third price line.
+  `tests/golden/test_observed.py` -- the standings imported from `deep`;
+  the bar test asserts `deep.MEASURED` equal to the derived standings, both
+  ways in one assertion. `docs/boundaries/observation.md` -- the default
+  rule rewritten per model (the mapping, the equality, the five lines,
+  `--no-observe`, the `SAMT_MODEL` consequence, the decision as recording),
+  the measure paragraph (layout, completeness, `RUNS`, the two models'
+  numbers and date) and the overreach drop. `CLAUDE.md` -- the Phase 22
+  scope sentence and the `deep.py` tree line. `README.md` -- "On by default
+  for a measured model, and who sees them". the ideas list -- the "on by
+  default" entry rewritten as done, and "Observations citing a head
+  instead of a line".
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2449,16 +2479,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 351 files in 79 directories; 1712 test functions by name (`test_*`, Go `Test*`)
+- 351 files in 79 directories; 1715 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 149 .py, 93 .json, 76 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 18 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
-- `src/` — 31 files; 1 subdirectory: samt (716 top-level symbols)
-- `src/samt/` — 31 files (716 top-level symbols)
-- `tests/` — 291 files, 1712 test functions; 2 subdirectories: fixtures, golden; 34 files here (2110 top-level symbols)
+- `src/` — 31 files; 1 subdirectory: samt (718 top-level symbols)
+- `src/samt/` — 31 files (718 top-level symbols)
+- `tests/` — 291 files, 1715 test functions; 2 subdirectories: fixtures, golden; 34 files here (2113 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

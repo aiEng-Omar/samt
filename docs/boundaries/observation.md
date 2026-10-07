@@ -74,19 +74,41 @@ extra model call, no new ledger kind. Nine rules:
   The honest limit: code cannot tell an opinion from a relayed instruction
   inside one sentence; the guards are that the sentence is labelled an
   opinion, capped, cited, and reaches only a person reading a terminal.
-- **Off by default; `--observe` on top of `--deep`, typed.** Without `--deep`
-  the flag is exit 2 before anything is spent. When off the capability is
-  not offered: the `observations` property is cut from the `Propose` schema
-  as the `look` branch is cut on the last call, and a model that sends one
-  anyway is withheld, silently — the user's flag is not the model's mistake.
-  No setup answer, no environment variable, no file in the repo, no MCP
-  parameter, no watch key, no hook. `deep.OBSERVE_BY_DEFAULT` is False and a
-  test pins that it may be True only when the recorded live transcripts
-  clear the bar below.
-- **Priced before, like everything else.** `deep.price_lines` gains one line
-  when observing — `deep: observations on -- up to 3, the investigator's
-  opinions, printed on stderr apart from the report and never in it`. Every
-  dropped observation is one warning line through `warning_lines`
+- **On by default only for a measured model; `--observe` and `--no-observe`
+  on top of `--deep`, typed.** Without `--deep` either flag is exit 2 before
+  anything is spent. `--observe` turns them on and `--no-observe` off,
+  whatever the model; without a flag `deep.observing` decides from the
+  resolved model's standing in `deep.MEASURED` — model id to `CLEARED`,
+  `BELOW` or `ONCE` — and only `CLEARED` is on. The mapping is the fixtures'
+  shadow: the runtime cannot read `tests/`, so it is written in `deep.py`
+  and the bar test asserts it *equal* to what the recorded runs derive, both
+  ways in one assertion (a model listed that the runs do not bear out fails;
+  a model the runs clear that is missing or marked otherwise fails; no
+  fixtures, an empty mapping). It is never typed alone, and the decision is
+  a person's one step earlier: recording a run and committing it under its
+  model (decided 2026-10-07). When off the capability is not offered: the
+  `observations` property is cut from the `Propose` schema as the `look`
+  branch is cut on the last call, and a model that sends one anyway is
+  withheld, silently — the user's flag is not the model's mistake. No setup
+  answer, no file in the repo, no MCP parameter, no watch key, no hook. The
+  one lever besides the flags is the model itself: `SAMT_MODEL`, from the
+  shell or from `ROOT/.env`, picks the model and so picks the default.
+  `env.ALLOWED` did not move; the lever a cloned repository already had now
+  also reaches one labelled section on a person's stderr, which moves no
+  verdict, tag, count, exit code, byte of `--json`, history entry or MCP
+  result, and `--no-observe` is the person's override.
+- **Priced before, like everything else.** `deep.price_lines` carries the
+  decision as one line, every run under `--deep` — on: `deep: observations
+  on -- up to 3, the investigator's opinions, printed on stderr apart from
+  the report and never in it`, with `; on by default: <model> cleared the
+  bar on every recorded run` when no flag was typed; off: `deep:
+  observations off -- ` then `--no-observe`, or `<model> measured below the
+  bar on its recorded runs; --observe turns them on`, or `<model> is not
+  measured enough: every recorded run cleared the bar, but one run can be
+  luck; --observe turns them on`, or `<model> is not measured; --observe
+  turns them on`. No metric on any of them: a test pins that no line
+  carries `precision`, `recall` or a fraction beyond the model's own name.
+  Every dropped observation is one warning line through `warning_lines`
   (`observation dropped: ...`), as a pruned claim is.
 
 **The measure, and the bar for "on by default".** Four golden projects carry
@@ -110,12 +132,34 @@ at least half the planted concerns found. The offline test pins the
 arithmetic on a scripted mixture; the display-only sweep runs every open
 golden with a scripted observation. The live measure is the one sanctioned
 recording (`SAMT_RECORD=1`, one `--deep --observe` run per golden with an
-open criterion, into `tests/fixtures/observe/<golden>.json`, the
-`deep/quoted.json` shape), and `OBSERVE_BY_DEFAULT` may flip only when every
-such golden has a transcript and the bar is cleared. Not measured until
-then, and said here as for `--deep`: other projects, other models. No number
-is put beside an observation (agent rule 2): precision is a property of a
-transcript, computed by a test, never shown beside a line.
+open criterion, the `deep/quoted.json` shape), kept **per model and per
+run** under `tests/fixtures/observe/<slug>/<run>/<golden>.json` — the slug
+is the model id with `/` written `--` and `:` written `-`, for the eye; the
+file's own `model` field is the truth and the walk pins that they agree —
+and every recorded run is kept, the failing ones too, because "below the
+bar" is a fact the test must be able to re-derive. A run counts only if it
+is complete (every open golden recorded; the test asserts it rather than
+scoring a partial run). A model's standing is derived from its runs: `BELOW`
+if any run is under the bar; else `CLEARED` only with at least `RUNS` (2)
+of them, since one run can be luck (chosen 2026-10-07); else `ONCE`, not
+measured enough. Recorded 2026-10-07: `openai/gpt-4.1` run 1 precision 1.00
+and recall 1.00, run 2 precision 1.00 and recall 0.75 — `CLEARED`;
+`openai/gpt-4.1-mini` run 1 precision 0.33 and recall 0.25, with noise on a
+clean golden — `BELOW`. A measured fact about those runs on these goldens,
+not a promise, and said here as for `--deep`: other projects, other models.
+No number is put beside an observation (agent rule 2): precision is a
+property of a transcript, computed by a test, never shown beside a line or
+on the price line.
+
+One drop is worth recording because it must *not* move the gate. In gpt-4.1
+run 2 both `overreach` observations cited `app/counter.py` by the heads
+`class Counter` and `def increment`; the file's lines are `class Counter:`
+and `def increment(self):`, so both were dropped as citing a line no read
+returned, and that run's recall is 0.75 rather than 1.00. A head is what the
+outline already showed the model before it read anything; the whole line
+is the proof the line was read. Admitting heads would let an observation
+cite a file the investigator never opened. The gate stays; the case is
+the ideas list.
 
 `models.Observation` is the one new model, carried on `Proposed.observations`
 from `deep.investigate` through `cli.investigator` to `Run`; `recheck`

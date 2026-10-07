@@ -49,6 +49,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, Union
 
 
@@ -117,10 +118,61 @@ that passed `observed`'s gate, in its order. A drop never costs a slot."""
 CONCERN_CHARS = 240
 """The longest concern kept: one line, one sentence's worth."""
 
-OBSERVE_BY_DEFAULT = False
-"""Whether `--deep` observes without `--observe`. False, and a test pins
-that it may be True only when the recorded live transcripts clear the bar
-(`tests/golden/test_observed.py`)."""
+CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
+"""A measured model's standing on its recorded `--deep --observe` runs
+(`tests/golden/test_observed.py`): every complete run cleared the bar and
+there are at least `RUNS` of them; some run was below it; or every run
+cleared but there are too few to tell luck from skill."""
+
+MEASURED: Mapping[str, str] = MappingProxyType(
+    {
+        "openai/gpt-4.1": CLEARED,
+        "openai/gpt-4.1-mini": BELOW,
+    }
+)
+"""Model id -> standing, for every model with runs recorded under
+`tests/fixtures/observe/<slug>/<run>/`. The fixtures' shadow: the runtime
+cannot read them, so the mapping is written here and the bar test asserts
+it *equal* to what they derive -- a model listed that the runs do not bear
+out fails, a model the runs clear that is missing here fails. It is never
+typed alone, and `observing` reads nothing else. Recorded 2026-10-07:
+gpt-4.1 cleared on two complete runs; gpt-4.1-mini was below on one."""
+
+ON = (
+    f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
+    "printed on stderr apart from the report and never in it"
+)
+"""The price line when observing, whichever way it was decided."""
+
+
+@dataclass(frozen=True)
+class Observing:
+    on: bool
+    line: str
+    """Why, said before the first call among the price lines: the flag, or
+    the model's standing. No metric on it -- precision is a property of a
+    transcript, computed by a test, never shown on the screen."""
+
+
+def observing(model: str, flag: bool | None) -> Observing:
+    """Whether this run observes: the typed flag if there is one (`--observe`
+    on, `--no-observe` off), else the model's standing -- on for a model that
+    `CLEARED`, off for every other with one line saying which case it is and
+    that `--observe` turns them on."""
+    if flag is True:
+        return Observing(True, ON)
+    if flag is False:
+        return Observing(False, "deep: observations off -- --no-observe")
+    standing = MEASURED.get(model)
+    if standing == CLEARED:
+        return Observing(True, f"{ON}; on by default: {model} cleared the bar on every recorded run")
+    if standing == BELOW:
+        why = f"{model} measured below the bar on its recorded runs"
+    elif standing == ONCE:
+        why = f"{model} is not measured enough: every recorded run cleared the bar, but one run can be luck"
+    else:
+        why = f"{model} is not measured"
+    return Observing(False, f"deep: observations off -- {why}; --observe turns them on")
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -778,19 +830,17 @@ def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     return line
 
 
-def price_lines(model: str, budget: Budget = DEFAULT, *, observe: bool = False) -> tuple[str, ...]:
+def price_lines(model: str, budget: Budget = DEFAULT, *, observing: Observing | None = None) -> tuple[str, ...]:
     """What is new about this run, said before its first call: project text
     leaves the machine, how much at most, and what is not held back; and,
-    when observing, that the model's opinions will be printed and where."""
+    given the decision, whether the model's opinions will be printed and
+    why -- on, and where they go, or off, and what turns them on."""
     lines = (
         f"deep: up to {budget.tools} reads of this project within {budget.seconds:g}s -- at most "
         f"{size_text(budget.bytes)} of file text is sent to {model}'s provider",
         "deep: that text can include secrets written into source code: only .env and "
         "key-shaped files are withheld, by name",
     )
-    if observe:
-        lines += (
-            f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
-            "printed on stderr apart from the report and never in it",
-        )
+    if observing is not None:
+        lines += (observing.line,)
     return lines

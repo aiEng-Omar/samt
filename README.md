@@ -533,22 +533,33 @@ empty list is the usual answer. Because `.env` and `.env.*` are withheld
 from the investigator, an observation about environment variables cites the
 code that reads them, or the README, never a `.env` file.
 
-**Off by default, and who sees them.** `--observe` is typed, on top of a
-typed `--deep`; no setup answer, no hook, no environment variable and no
-file in the project turns it on, and the price lines before the first call
-say it is on. Observations reach you, at a terminal, and not the coding
-agent: not over MCP, not through a hook. An opinion a model wrote from text
-the agent being checked wrote is exactly the kind of message that agent
-should not be handed, and an unmeasured opinion steering an agent is a
-workflow Samt does not impose. The default stays off until recorded live
-runs clear a written bar -- precision 0.9 and recall 0.5 over four sample
-projects with a planted concern each (a setup that grew past its goal, a
-counter that also syncs and mails, a total that returns a constant, a limit
-behind a flag that is never off) beside the clean ones
-(`tests/golden/test_observed.py`). The honest limit: code cannot tell an
-opinion from an instruction a file planted inside one sentence; the guards
-are that the sentence is labelled an opinion, capped, cited, and reaches
-only a person reading a terminal.
+**On by default for a measured model, and who sees them.** The default
+depends on the model, because the measure did. Recorded live runs are
+scored against a written bar -- precision 0.9 and recall 0.5 over four
+sample projects with a planted concern each (a setup that grew past its
+goal, a counter that also syncs and mails, a total that returns a constant,
+a limit behind a flag that is never off) beside the clean ones
+(`tests/golden/test_observed.py`) -- and a model is on by default only when
+at least two complete recorded runs every one clear it, since one run can be
+luck. Measured 2026-10-07: `openai/gpt-4.1` cleared on two runs (precision
+1.00 both times, recall 1.00 and 0.75) and is on by default;
+`openai/gpt-4.1-mini`, the default model, scored 0.33 and 0.25 on one run
+and is off. A fact about those runs on those projects, not a promise about
+yours. Every other model is off, and under `--deep` one line before the
+first call says which case this run is -- on by default, measured below the
+bar, not measured enough, or not measured -- and that `--observe` turns
+them on; `--no-observe` turns them off whatever the model. Both flags need
+`--deep`. No setup answer, no hook and no file in the project turns them
+on; the one lever besides the flags is the model itself, so `SAMT_MODEL`
+(from the shell, or from the project's `.env`) picks the default with the
+model. Observations reach you, at a terminal, and not the coding agent: not
+over MCP, not through a hook. An opinion a model wrote from text the agent
+being checked wrote is exactly the kind of message that agent should not
+be handed, and an unmeasured opinion steering an agent is a workflow Samt
+does not impose. The honest limit: code cannot tell an opinion from an
+instruction a file planted inside one sentence; the guards are that the
+sentence is labelled an opinion, capped, cited, and reaches only a person
+reading a terminal.
 
 ## Samt and an agent determined to cheat
 

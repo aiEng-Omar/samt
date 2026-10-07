@@ -24,7 +24,7 @@ import samt.cli
 from samt import deep, ledger, reads, trust
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, full_run, investigator, mcp_app, recheck
 from samt.models import Report, Verdict
-from samt.proposer import KEY_ENV, MODEL
+from samt.proposer import KEY_ENV, MODEL, MODEL_ENV
 from samt.trust import Consent, save
 from test_chat import ScriptedClient
 from test_cli import NO_MODEL, _Untouchable, anchored_project, declared_options, plain, use_client
@@ -121,9 +121,11 @@ def test_each_round_and_the_summary_are_said(monkeypatch, planted: Path):
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
     lines = [line for line in result.stderr.splitlines() if line.startswith("samt: deep")]
-    assert lines[2].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in lines[2]
-    assert lines[3].startswith("samt: deep: 2 model calls of 5, 2 of 20 requests, ")
-    assert lines[3].endswith("of text from 1 file sent")
+    # Three price lines first (the reads, the secrets, the observing decision), then the rounds.
+    assert lines[2].startswith("samt: deep: observations ")
+    assert lines[3].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in lines[3]
+    assert lines[4].startswith("samt: deep: 2 model calls of 5, 2 of 20 requests, ")
+    assert lines[4].endswith("of text from 1 file sent")
     # Stdout is the report and nothing else.
     assert "deep" not in result.stdout
 
@@ -484,12 +486,13 @@ def observation_lines_of(stderr: str) -> list[str]:
     return [line for line in stderr.splitlines() if "observation" in line]
 
 
-def test_observe_needs_deep_and_is_refused_before_anything_is_spent(monkeypatch, planted: Path):
+@pytest.mark.parametrize("flag", ["--observe", "--no-observe"])
+def test_either_observe_flag_needs_deep_and_is_refused_before_anything_is_spent(monkeypatch, planted: Path, flag: str):
     use_client(monkeypatch, _Untouchable())
-    result = runner.invoke(app, [str(planted), "--observe"])
+    result = runner.invoke(app, [str(planted), flag])
     assert result.exit_code == EXIT_NO_REPORT
     assert result.stderr.splitlines() == [
-        "samt: --observe needs --deep: observations come from the investigator's reads"
+        "samt: --observe and --no-observe need --deep: observations come from the investigator's reads"
     ]
     assert result.stdout == "" and kinds(planted) == []
     assert not (planted / ".samt").exists()
@@ -517,7 +520,8 @@ def test_with_and_without_the_flag_the_report_the_json_and_the_exit_are_the_same
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     observed_text = runner.invoke(app, [str(planted), "--deep", "--observe"])
     assert observed_text.stdout == plain_text.stdout and observed_text.exit_code == plain_text.exit_code
-    assert HEADER in observed_text.stderr and "observation" not in plain_text.stderr
+    assert HEADER in observed_text.stderr and HEADER not in plain_text.stderr
+    assert not [line for line in plain_text.stderr.splitlines() if line.startswith("samt: observation")]
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     plain_json = runner.invoke(app, [str(planted), "--deep", "--json"])
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
@@ -574,16 +578,70 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
         "printed on stderr apart from the report and never in it"
     )
     assert line in result.stderr.splitlines() and line in said[0]
-    # Without the flag the line is not said: a capability that is off is not offered.
+    # Without the flag the default model decides: it is measured below the
+    # bar, so the line says off and why, and the capability is not offered.
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    assert deep.MEASURED[MODEL] == deep.BELOW
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
-    assert line not in runner.invoke(app, [str(planted), "--deep"]).stderr
+    lines = runner.invoke(app, [str(planted), "--deep"]).stderr.splitlines()
+    assert line not in lines
+    assert f"samt: {deep.observing(MODEL, None).line}" in lines
+    assert f"samt: deep: observations off -- {MODEL} measured below the bar on its recorded runs; --observe turns them on" in lines
 
 
-def test_the_observe_flag_is_on_the_one_command_and_nowhere_else():
-    assert declared_options(app).get("--observe") is True
+def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_it_off(monkeypatch, planted: Path):
+    import sys
+
+    cleared = next(model for model, standing in deep.MEASURED.items() if standing == deep.CLEARED)
+    monkeypatch.setenv(MODEL_ENV, cleared)
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    # No flag: on, said before the first call with the reason, and the section printed.
+    use_client(monkeypatch, Listening(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    line = f"samt: {deep.ON}; on by default: {cleared} cleared the bar on every recorded run"
+    assert line in result.stderr.splitlines() and line in said[0]
+    assert HEADER in result.stderr.splitlines()
+    assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
+    # `--no-observe`: off, said, and a sent observation is withheld in silence.
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--no-observe"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "samt: deep: observations off -- --no-observe" in result.stderr.splitlines()
+    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    # The same report either way: the decision moves nothing but stderr.
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    on = runner.invoke(app, [str(planted), "--deep", "--json"])
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    off = runner.invoke(app, [str(planted), "--deep", "--no-observe", "--json"])
+    assert on.stdout == off.stdout and on.exit_code == off.exit_code and "observ" not in on.stdout
+
+
+def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted: Path):
+    monkeypatch.setenv(MODEL_ENV, "nobody/measured-this")
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "samt: deep: observations off -- nobody/measured-this is not measured; --observe turns them on" in result.stderr.splitlines()
+    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    # `--observe` still turns them on.
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    assert HEADER in result.stderr.splitlines()
+
+
+def test_the_observe_flags_are_on_the_one_command_and_nowhere_else():
+    assert declared_options(app).get("--observe") is True and declared_options(app).get("--no-observe") is True
     helped = plain(runner.invoke(app, ["--help"]).output)
-    assert "--observe" in helped and "opinion" in helped and "stderr" in helped and "Off by default" in helped
-    assert "--observe" not in declared_options(mcp_app)
+    assert "--observe" in helped and "opinion" in helped and "stderr" in helped and "on by default only for a model" in helped
+    assert "--observe" not in declared_options(mcp_app) and "--no-observe" not in declared_options(mcp_app)
     src = Path(samt.cli.__file__).resolve().parent
     for name in (
         "server.py", "watch.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py",
@@ -594,7 +652,10 @@ def test_the_observe_flag_is_on_the_one_command_and_nowhere_else():
         assert "import Observation" not in source and "Observation(" not in source and ".observations" not in source, name
 
 
-def test_nothing_but_the_typed_flag_turns_observing_on(monkeypatch, planted: Path):
+def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(monkeypatch, planted: Path):
+    # The model is the one lever besides the flag (`SAMT_MODEL`, shell or
+    # `.env`); no switch of its own exists anywhere.
+    monkeypatch.delenv(MODEL_ENV, raising=False)
     for name in ("SAMT_OBSERVE", "SAMT_OBSERVATIONS", "SAMT_DEEP"):
         monkeypatch.setenv(name, "1")
     write(planted, ".env", "SAMT_OBSERVE=1\n")
@@ -603,7 +664,9 @@ def test_nothing_but_the_typed_flag_turns_observing_on(monkeypatch, planted: Pat
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert observation_lines_of(result.stderr) == []  # sent anyway: withheld, in silence
+    lines = observation_lines_of(result.stderr)
+    assert lines == [f"samt: {deep.observing(MODEL, None).line}"]  # off, said why; the sent one withheld in silence
+    assert not deep.observing(MODEL, None).on
 
 
 def test_the_run_carries_them_and_a_recheck_keeps_them_unread(monkeypatch, planted: Path):
