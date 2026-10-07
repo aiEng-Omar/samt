@@ -117,11 +117,19 @@ def test_a_binary_env_file_warns_rather_than_raising(tmp_path: Path):
 
 
 def test_the_allowed_names_are_exactly_what_samt_reads():
-    # Spelled out in env.py to keep the SDK off the startup path; if the
-    # proposer ever renames one, this fails rather than silently ignoring it.
-    from samt import proposer
+    # Spelled out in env.py to keep every other module off the startup path;
+    # if the providers table ever gains or renames a key, this fails rather
+    # than a `.env` silently ignoring it -- or silently setting it.
+    from samt import providers, proposer
 
-    assert set(ALLOWED) == {proposer.KEY_ENV, proposer.MODEL_ENV}
+    assert set(ALLOWED) == {
+        *providers.KEY_NAMES,
+        providers.MODEL_ENV,
+        providers.PROVIDER_ENV,
+        providers.BASE_URL_ENV,
+    }
+    assert proposer.KEY_ENV in ALLOWED and proposer.MODEL_ENV in ALLOWED
+    assert len(set(ALLOWED)) == len(ALLOWED)
 
 
 @pytest.mark.parametrize(
@@ -133,7 +141,7 @@ def test_the_allowed_names_are_exactly_what_samt_reads():
         "SAMT_RECORD",  # a test switch: a project must not set it either
         "SAMT_GOLDEN_UPDATE",
         "SAMT_RUN_TESTS",  # does not exist, and a .env must never invent it
-        "OPENAI_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",  # a key, but not a provider's
         "DATABASE_URL",
     ],
 )
@@ -303,10 +311,15 @@ def test_dot_env_is_gitignored():
 
 
 def test_the_example_names_every_allowed_variable_and_no_others():
+    # Every allowed name is shown as a line a person can uncomment; only the
+    # OpenRouter pair is live, because a copied example that set every
+    # provider's key would make `providers.select` see eight keys exported.
     example = (REPO / ".env.example").read_text(encoding="utf-8")
-    assert set(parse(example)) == set(ALLOWED)
+    assert set(parse(example)) == {KEY, MODEL}
     for name in ALLOWED:
         assert f"{name}=" in example
+    shown = {line.lstrip("# ").partition("=")[0] for line in example.splitlines() if "=" in line}
+    assert shown == set(ALLOWED)
 
 
 def test_the_example_holds_placeholders_not_a_real_looking_key():

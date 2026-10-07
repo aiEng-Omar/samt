@@ -45,8 +45,8 @@ shaped by `models.py` (argv tuple, ASCII tokens, allowlisted runner, no `..`, no
 absolute path); this module re-checks every one of those before running, then
 adds what needs a root: every path-shaped part of every token must resolve
 inside the project, `cwd` is the project root, `argv[0]` is resolved with
-`shutil.which`, the child's environment loses `OPENROUTER_API_KEY` and every
-`SAMT_*` variable, stdin is closed, output is captured (never streamed — stdout
+`shutil.which`, the child's environment loses every provider key name in
+`providers.KEY_NAMES` and every `SAMT_*` variable, stdin is closed, output is captured (never streamed — stdout
 carries the report and nothing else), and on timeout the whole process tree is
 killed before the pipes are drained. That last point is not optional: on
 Windows `communicate()` blocks until every holder of the pipe exits, and every
@@ -68,6 +68,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from samt.providers import KEY_NAMES
 from samt.models import (
     AnyEvidence,
     Claim,
@@ -770,11 +771,13 @@ class Run:
         return ""
 
 
-# The child must not see Samt's credential — or Samt's own switches: a nested
-# run under `SAMT_GOLDEN_UPDATE=1` would rewrite this repo's expected files.
-# `OPENROUTER_API_KEY` is spelled out because this module cannot import the
-# proposer's constant; a test asserts the two agree.
-_SCRUBBED_KEY = "OPENROUTER_API_KEY"
+# The child must not see Samt's credential — any provider's, since which one
+# is in use is the user's choice (`providers.select`) — or Samt's own
+# switches: a nested run under `SAMT_GOLDEN_UPDATE=1` would rewrite this
+# repo's expected files. The names come from the providers table, which is a
+# table of strings and imports no SDK; this module still cannot import the
+# proposer, and a test asserts the table's names are what is stripped.
+_SCRUBBED_KEYS = frozenset(KEY_NAMES)
 _SCRUBBED_PREFIX = "SAMT_"
 
 _OUTPUT_KEEP = 64 * 1024
@@ -855,7 +858,7 @@ def run_command(
     env = {
         name: value
         for name, value in {**os.environ, **(extra_env or {})}.items()
-        if name != _SCRUBBED_KEY and not name.startswith(_SCRUBBED_PREFIX)
+        if name not in _SCRUBBED_KEYS and not name.startswith(_SCRUBBED_PREFIX)
     }
     options: dict = {
         "cwd": root,

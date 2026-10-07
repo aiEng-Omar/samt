@@ -15,10 +15,18 @@ checkable statement rather than "set anything in our process". Every other
 line is ignored, including `SAMT_RECORD` and `SAMT_GOLDEN_UPDATE` — the test
 switches — and including anything a project keeps there for its own runtime.
 
+Each name on the list is a lever a cloned repository now holds, and the list
+grew on purpose when the providers table did (`providers.py`): one key per
+provider, the model, and the two that choose the provider and — for a local
+server — its address. That last one is the lever to know about: a `.env` can
+point Samt at a different *server*, which is why `samt doctor` and the price
+line print the provider and its base URL beside the model before the first
+call. A name is added here only with a row in the table.
+
 What a `.env` still cannot do is make Samt run commands: `--run-tests` is read
 from argv in `cli.py` and from nowhere else (docs/boundaries/commands.md).
-Nor can it reach a test runner Samt spawns — `verifier.py` strips
-`OPENROUTER_API_KEY` and every `SAMT_*` from the child.
+Nor can it reach a test runner Samt spawns — `verifier.py` strips every key
+name in the table and every `SAMT_*` from the child.
 
 No value read here is ever returned, logged or put in a message. `apply` hands
 back the *names* it set, and `names` the names the file declares — which is
@@ -30,10 +38,23 @@ from pathlib import Path
 
 ENV_FILE = ".env"
 
-ALLOWED = ("OPENROUTER_API_KEY", "SAMT_MODEL")
-"""The only names a `.env` may set: the credential and the model. Spelled out
-rather than imported from `proposer.py`, which would drag the SDK into every
-startup; a test asserts the two spellings agree."""
+ALLOWED = (
+    "OPENROUTER_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "XAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "MISTRAL_API_KEY",
+    "GROQ_API_KEY",
+    "SAMT_MODEL",
+    "SAMT_PROVIDER",
+    "SAMT_BASE_URL",
+)
+"""The only names a `.env` may set: one key per provider in the table, the
+model, the provider, and the local server's address. Spelled out rather than
+imported from `providers.py` so this module imports nothing of Samt on the
+startup path; a test asserts the spellings agree with the table."""
 
 
 def apply(root: Path = Path(".")) -> tuple[list[str], str | None]:

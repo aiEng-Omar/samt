@@ -893,11 +893,41 @@ def test_a_done_line_about_the_file_that_moved_is_not_accused(project: Path):
     assert result.verdict is Verdict.UNVERIFIED and result.contradicted_item is None
 
 
-def test_the_scrubbed_key_is_the_proposers_key_env():
-    # The verifier cannot import the proposer, so the name is spelled twice.
-    from samt import proposer, verifier
+def test_the_scrubbed_keys_are_every_key_name_in_the_providers_table():
+    # The verifier cannot import the proposer; the names come from the table
+    # of strings in `providers.py`, which imports no SDK. Every provider's
+    # key is stripped, not only the default provider's.
+    from samt import providers, proposer, verifier
 
-    assert verifier._SCRUBBED_KEY == proposer.KEY_ENV
+    assert verifier._SCRUBBED_KEYS == frozenset(providers.KEY_NAMES)
+    assert proposer.KEY_ENV in verifier._SCRUBBED_KEYS
+    assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY"} <= verifier._SCRUBBED_KEYS
+
+
+def test_a_child_sees_no_providers_key_whichever_provider_is_in_use(tmp_path: Path, monkeypatch):
+    # Every key in the table, not only the default provider's: the user's
+    # choice of provider must not decide which secret a test run can read.
+    from samt import providers
+
+    for name in providers.KEY_NAMES:
+        monkeypatch.setenv(name, "secret-" + name)
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:1")
+    monkeypatch.setenv("UNRELATED", "kept")
+    write_tests(
+        tmp_path,
+        """\
+import os, unittest
+
+class Env(unittest.TestCase):
+    def test_env(self):
+        self.assertEqual([k for k in os.environ if k.endswith("_API_KEY")], [])
+        self.assertEqual([k for k in os.environ if k.startswith("SAMT_")], [])
+        self.assertEqual(os.environ.get("UNRELATED"), "kept")
+""",
+    )
+    result = verify_claim(command(*UNITTEST), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert result.verdict is Verdict.VERIFIED, result.checks[0].detail
 
 
 # --- the moving tree: a file that changed during the run cannot convict ----------

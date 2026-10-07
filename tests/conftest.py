@@ -101,6 +101,29 @@ def _typed_at_a_terminal(monkeypatch):
     monkeypatch.setattr(setup, "terminal", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def _one_provider_at_most(monkeypatch):
+    """No test sees the developer's other providers.
+
+    `providers.select` infers the provider from which key is exported, so a
+    shell holding `OPENAI_API_KEY` beside the OpenRouter key the tests manage
+    would flip every credentials test to a different message on this machine
+    and not the next. Every provider key but OpenRouter's, and the two
+    selection variables, are removed for every test; a test that wants one
+    sets it. Under `SAMT_RECORD` nothing is removed: a recording is typed by
+    the user at a terminal, against the provider they chose.
+    """
+    if os.environ.get("SAMT_RECORD"):
+        return
+    from samt import providers
+
+    for name in providers.KEY_NAMES:
+        if name != "OPENROUTER_API_KEY":
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(providers.PROVIDER_ENV, raising=False)
+    monkeypatch.delenv(providers.BASE_URL_ENV, raising=False)
+
+
 @pytest.fixture
 def no_terminal(monkeypatch):
     """A process with no terminal: a script, a pipe, a coding agent's shell."""

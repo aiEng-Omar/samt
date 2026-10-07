@@ -2348,6 +2348,22 @@ cannot be contradicted by a failing command.
   decisions recorded on approval: the MIT license for piece 8, and one
   piece per session and branch, merged before the next.
 
+- 2026-10-07: the providers table (piece 1 of the general-user plan,
+  step 1). `src/samt/providers.py` -- `Provider`, the closed `PROVIDERS`
+  table (openrouter, openai, anthropic, gemini, xai, deepseek, mistral,
+  groq, local), `KEY_NAMES`, `RECORDED`, `Selection`, `select` (the one
+  rule: `SAMT_PROVIDER`, else the single exported key, else OpenRouter;
+  `local` needs `SAMT_BASE_URL`), `strict_words`. `src/samt/env.py` --
+  `ALLOWED` grown to the table's keys plus `SAMT_MODEL`, `SAMT_PROVIDER`,
+  `SAMT_BASE_URL`, the docstring saying each is a lever on purpose.
+  `src/samt/verifier.py` -- `_SCRUBBED_KEYS` from the table, every key
+  name stripped from a child. `.env.example` -- every allowed name shown,
+  the OpenRouter pair live. `tests/test_providers.py` -- the table, the
+  key names, the selection rule, the module's imports, `RECORDED` pinned
+  to the fixtures. `tests/conftest.py` -- `_one_provider_at_most`.
+  `tests/test_env.py`, `tests/test_verifier.py` -- the pins moved to the
+  table.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -2486,16 +2502,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 352 files in 79 directories; 1715 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 149 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 354 files in 79 directories; 1743 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 151 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 19 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
-- `src/` — 31 files; 1 subdirectory: samt (718 top-level symbols)
-- `src/samt/` — 31 files (718 top-level symbols)
-- `tests/` — 291 files, 1715 test functions; 2 subdirectories: fixtures, golden; 34 files here (2113 top-level symbols)
+- `src/` — 32 files; 1 subdirectory: samt (722 top-level symbols)
+- `src/samt/` — 32 files (722 top-level symbols)
+- `tests/` — 292 files, 1743 test functions; 2 subdirectories: fixtures, golden; 35 files here (2142 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

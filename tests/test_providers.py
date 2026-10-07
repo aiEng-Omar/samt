@@ -1,0 +1,266 @@
+"""The providers table and the one selection rule (`providers.py`).
+
+The table is a closed list, like `RUNNERS`: every row is pinned here by name,
+by key variable and by what the environment may set. The selection rule --
+`SAMT_PROVIDER`, else the single exported key, else OpenRouter -- is tested on
+a dictionary, never on the process environment, so no test here reads a real
+key. The module must stay a table: no SDK, nothing of Samt.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from samt import env, providers
+from samt.providers import (
+    BASE_URL_ENV,
+    DEFAULT,
+    KEY_NAMES,
+    MODEL_ENV,
+    PROVIDER_ENV,
+    PROVIDERS,
+    RECORDED,
+    Provider,
+    Selection,
+    select,
+    strict_words,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+FIXTURES = REPO / "tests" / "fixtures" / "probe"
+
+
+# --- the table ------------------------------------------------------------------------------
+
+
+def test_the_table_holds_exactly_the_launch_entries_with_openrouter_first():
+    assert list(PROVIDERS) == [
+        "openrouter",
+        "openai",
+        "anthropic",
+        "gemini",
+        "xai",
+        "deepseek",
+        "mistral",
+        "groq",
+        "local",
+    ]
+    assert DEFAULT == "openrouter"
+
+
+def test_every_entry_is_keyed_by_its_own_name_and_constructs_whole():
+    for name, provider in PROVIDERS.items():
+        assert isinstance(provider, Provider)
+        assert provider.name == name
+        assert provider.label and provider.note
+        assert provider.forcing in ("documented", "not documented", "unknown")
+        assert provider.strict in ("enforced", "ignored", "forwarded", "unknown")
+        assert isinstance(provider.priced, bool)
+
+
+def test_every_remote_entry_has_a_base_url_a_key_variable_and_a_default_model():
+    for name, provider in PROVIDERS.items():
+        if name == "local":
+            continue
+        assert provider.base_url and provider.base_url.startswith("https://"), name
+        assert provider.key_env and provider.key_env.endswith("_API_KEY"), name
+        assert provider.default_model, name
+
+
+def test_local_needs_no_key_has_no_endpoint_of_its_own_and_no_default_model():
+    local = PROVIDERS["local"]
+    assert local.base_url is None and local.key_env is None and local.default_model is None
+    assert local.priced is False
+    assert "Ollama" in local.note and "LM Studio" in local.note and "prose" in local.note
+
+
+def test_only_openrouter_is_priced():
+    assert [name for name, provider in PROVIDERS.items() if provider.priced] == ["openrouter"]
+
+
+def test_openrouters_two_request_keys_are_openrouters_alone():
+    assert dict(PROVIDERS["openrouter"].extra_body) == {
+        "provider": {"require_parameters": True},
+        "usage": {"include": True},
+    }
+    for name, provider in PROVIDERS.items():
+        if name != "openrouter":
+            assert dict(provider.extra_body) == {}, name
+
+
+def test_the_table_cannot_be_edited_in_place():
+    with pytest.raises(TypeError):
+        PROVIDERS["x"] = PROVIDERS["openai"]  # type: ignore[index]
+    with pytest.raises(TypeError):
+        PROVIDERS["openrouter"].extra_body["usage"] = {}  # type: ignore[index]
+    with pytest.raises(AttributeError):
+        PROVIDERS["openai"].priced = True  # type: ignore[misc]
+
+
+def test_the_strict_column_follows_each_providers_documentation():
+    assert PROVIDERS["openai"].strict == "enforced"
+    assert PROVIDERS["deepseek"].strict == "enforced" and PROVIDERS["deepseek"].base_url.endswith("/beta")
+    assert PROVIDERS["anthropic"].strict == "ignored"
+    assert PROVIDERS["mistral"].strict == "ignored"
+    assert PROVIDERS["groq"].strict == "ignored"
+    assert PROVIDERS["openrouter"].strict == "forwarded"
+    assert PROVIDERS["gemini"].forcing == "not documented" and "prose" in PROVIDERS["gemini"].note
+
+
+def test_strict_words_say_what_the_doctor_prints_per_standing():
+    assert strict_words(PROVIDERS["openai"]) == "strict enforced (documented)"
+    assert strict_words(PROVIDERS["groq"]) == "strict ignored by groq (documented)"
+    assert strict_words(PROVIDERS["openrouter"]) == (
+        "strict forwarded by openrouter, enforced only if the upstream does"
+    )
+    assert strict_words(PROVIDERS["xai"]) == "strict unknown on xai"
+
+
+# --- the key names and what a .env may set --------------------------------------------------
+
+
+def test_key_names_are_every_key_variable_in_table_order_and_nothing_twice():
+    assert KEY_NAMES == (
+        "OPENROUTER_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "XAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY",
+        "GROQ_API_KEY",
+    )
+    assert len(set(KEY_NAMES)) == len(KEY_NAMES)
+
+
+def test_what_a_dot_env_may_set_is_the_tables_names_and_the_three_selection_variables():
+    # The lever list grows only with a table row; `env.py` spells it out to
+    # keep its imports empty, so the two are pinned equal from both sides.
+    assert set(env.ALLOWED) == {*KEY_NAMES, MODEL_ENV, PROVIDER_ENV, BASE_URL_ENV}
+    assert (PROVIDER_ENV, BASE_URL_ENV, MODEL_ENV) == ("SAMT_PROVIDER", "SAMT_BASE_URL", "SAMT_MODEL")
+
+
+# --- the selection rule ---------------------------------------------------------------------
+
+
+def test_no_key_and_no_name_is_openrouter_by_default():
+    chosen = select({})
+    assert chosen.provider is PROVIDERS["openrouter"]
+    assert chosen.base_url == "https://openrouter.ai/api/v1"
+    assert chosen.source == "default; no key exported"
+    assert chosen.problem is None and chosen.note is None
+
+
+@pytest.mark.parametrize("name", [name for name in PROVIDERS if name != "local"])
+def test_one_key_exported_picks_its_provider(name: str):
+    key = PROVIDERS[name].key_env
+    chosen = select({key: "x"})
+    assert chosen.provider is PROVIDERS[name]
+    assert chosen.source == f"the one key exported, {key}"
+    assert chosen.base_url == PROVIDERS[name].base_url
+
+
+def test_an_exported_empty_key_still_picks_its_provider():
+    # Presence decides, as in `env.apply`; the doctor's key line says it is empty.
+    chosen = select({"OPENAI_API_KEY": ""})
+    assert chosen.provider.name == "openai"
+
+
+def test_several_keys_exported_is_openrouter_and_the_words_name_them():
+    chosen = select({"OPENAI_API_KEY": "a", "GROQ_API_KEY": "b"})
+    assert chosen.provider.name == "openrouter"
+    assert chosen.source == (
+        "default; 2 keys exported (OPENAI_API_KEY, GROQ_API_KEY) and SAMT_PROVIDER unset"
+    )
+
+
+def test_samt_provider_names_the_row_whatever_keys_are_exported():
+    chosen = select({PROVIDER_ENV: "groq", "OPENAI_API_KEY": "a", "OPENROUTER_API_KEY": "b"})
+    assert chosen.provider.name == "groq" and chosen.source == PROVIDER_ENV
+    assert select({PROVIDER_ENV: " OpenAI "}).provider.name == "openai"  # case and space forgiven
+
+
+def test_a_name_outside_the_table_is_a_problem_not_a_fallback():
+    chosen = select({PROVIDER_ENV: "opnai", "OPENAI_API_KEY": "a"})
+    assert chosen.problem == (
+        "SAMT_PROVIDER=opnai names no provider Samt knows; one of "
+        "openrouter, openai, anthropic, gemini, xai, deepseek, mistral, groq, local"
+    )
+    assert chosen.source == "SAMT_PROVIDER=opnai"
+
+
+def test_an_empty_samt_provider_is_unset():
+    assert select({PROVIDER_ENV: "", "OPENAI_API_KEY": "a"}).provider.name == "openai"
+
+
+def test_local_is_never_inferred_and_needs_a_base_url():
+    assert select({}).provider.name != "local"
+    chosen = select({PROVIDER_ENV: "local"})
+    assert chosen.provider.name == "local" and chosen.base_url is None
+    assert chosen.problem == (
+        "SAMT_PROVIDER=local needs SAMT_BASE_URL to name the server "
+        "(Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1)"
+    )
+
+
+def test_local_takes_its_endpoint_from_samt_base_url():
+    chosen = select({PROVIDER_ENV: "local", BASE_URL_ENV: "http://localhost:11434/v1"})
+    assert chosen.problem is None
+    assert chosen.base_url == "http://localhost:11434/v1"
+    assert chosen.label == "the local server at http://localhost:11434/v1"
+    assert chosen.wire == "local at http://localhost:11434/v1"
+
+
+@pytest.mark.parametrize("url", ["localhost:11434/v1", "ftp://x", "file:///etc/passwd", "   "])
+def test_a_base_url_that_is_not_http_is_a_problem(url: str):
+    chosen = select({PROVIDER_ENV: "local", BASE_URL_ENV: url})
+    assert chosen.base_url is None
+    assert chosen.problem in (
+        "SAMT_BASE_URL must start with http:// or https://",
+        "SAMT_PROVIDER=local needs SAMT_BASE_URL to name the server "
+        "(Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1)",
+    )
+
+
+def test_a_base_url_beside_a_remote_provider_is_ignored_and_said():
+    chosen = select({"OPENAI_API_KEY": "a", BASE_URL_ENV: "http://localhost:1"})
+    assert chosen.base_url == "https://api.openai.com/v1"
+    assert chosen.note == "SAMT_BASE_URL is ignored: openai has its own base URL; SAMT_PROVIDER=local uses it"
+    assert chosen.problem is None
+
+
+def test_the_label_and_the_wire_name_the_provider_and_its_endpoint():
+    chosen = select({})
+    assert chosen.label == "OpenRouter"
+    assert chosen.wire == "openrouter at https://openrouter.ai/api/v1"
+    assert select({"XAI_API_KEY": "k"}).wire == "xai at https://api.x.ai/v1"
+
+
+def test_select_reads_the_process_environment_when_given_none(monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    assert select().provider.name == "mistral"
+
+
+def test_a_selection_never_carries_a_value():
+    chosen = select({"OPENAI_API_KEY": "sk-secret-value", PROVIDER_ENV: "openai"})
+    assert "sk-secret-value" not in repr(chosen)
+    assert isinstance(chosen, Selection)
+
+
+# --- the module stays a table ---------------------------------------------------------------
+
+
+def test_the_module_imports_no_sdk_and_nothing_of_samt():
+    source = (REPO / "src" / "samt" / "providers.py").read_text(encoding="utf-8")
+    assert "import openai" not in source and "from openai" not in source
+    assert "from samt" not in source and "import samt" not in source
+    assert "import httpx" not in source and "import socket" not in source
+
+
+def test_recorded_is_exactly_the_probe_fixtures_on_disk():
+    # A provider is said `unrecorded` on the doctor's line until a probe on
+    # it has been recorded (`SAMT_RECORD=1`, tests/test_doctor.py) -- and the
+    # tuple is never typed alone: it equals the fixture files, both ways.
+    on_disk = {path.stem for path in FIXTURES.glob("*.json")} if FIXTURES.is_dir() else set()
+    assert RECORDED == frozenset(on_disk)
+    assert RECORDED <= set(PROVIDERS)
