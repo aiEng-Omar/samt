@@ -2298,6 +2298,18 @@ cannot be contradicted by a failing command.
   that point at what stayed in CLAUDE.md (protection 6 in `ledger.py`, the
   evidence table and Architecture in `models.py`, Later in `init.py`, the
   grammar in `loader.py`) are unchanged.
+- 2026-10-07: the observe transcripts, kept per model and run.
+  the plan -- the plan, approved with the two-run
+  rule. `tests/fixtures/observe/openai--gpt-4.1/run1/`, `run2/` and
+  `openai--gpt-4.1-mini/run1/` -- three recorded `--deep --observe` sets,
+  eighteen transcripts each, one per open golden, the failing mini set kept
+  beside the two gpt-4.1 ones; the untracked run-2 files moved under their
+  slug. `tests/golden/test_observed.py` -- `slug`, `RUNS` (2), the three
+  standings (`CLEARED`, `BELOW`, `ONCE`), `Recorded`, `transcripts` walking
+  `<slug>/<run>/*.json` and pinning each file's model to its directory,
+  `Measured`, `measure`, `standing`; the bar test replays every run and
+  prints its metrics, requires every run complete; a test for the standing;
+  the recording test writes the next `run<N>` under the model's slug.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2437,17 +2449,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 296 files in 73 directories; 1711 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 149 .py, 75 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 351 files in 79 directories; 1712 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 149 .py, 93 .json, 76 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 17 files; 2 subdirectories: boundaries
+- `docs/` — 18 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
 - `src/` — 31 files; 1 subdirectory: samt (716 top-level symbols)
 - `src/samt/` — 31 files (716 top-level symbols)
-- `tests/` — 237 files, 1711 test functions; 2 subdirectories: fixtures, golden; 34 files here (2104 top-level symbols)
-- `tests/fixtures/` — 15 files; 3 subdirectories: deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 188 files, 92 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (185 top-level symbols)
+- `tests/` — 291 files, 1712 test functions; 2 subdirectories: fixtures, golden; 34 files here (2110 top-level symbols)
+- `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

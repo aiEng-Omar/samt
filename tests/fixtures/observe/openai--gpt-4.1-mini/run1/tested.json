@@ -1,0 +1,139 @@
+{
+  "model": "openai/gpt-4.1-mini",
+  "completions": [
+    {
+      "id": "gen-1791366156-a6Sg1h46KK3YJFzMTWow",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_kcrqHefOuboKF7ov5gMNXwo1",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"calc/core.py\",\"start\":1}]} }",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366156,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 28,
+        "prompt_tokens": 1702,
+        "total_tokens": 1730,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0007256,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0007256,
+          "upstream_inference_prompt_cost": 0.0006808,
+          "upstream_inference_completions_cost": 4.48e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366158-citfNqHHvgERe8FDKPSw",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_12MEM1dvMv77dMZ4aqi6Bsay",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"calc/core.py defines def add\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"calc/core.py\"},{\"type\":\"contains\",\"path\":\"calc/core.py\",\"text\":\"def add\"}]}] },\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366158,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 63,
+        "prompt_tokens": 1812,
+        "total_tokens": 1875,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0008256,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0008256,
+          "upstream_inference_prompt_cost": 0.0007248,
+          "upstream_inference_completions_cost": 0.0001008
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

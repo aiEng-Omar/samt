@@ -1,0 +1,139 @@
+{
+  "model": "openai/gpt-4.1-mini",
+  "completions": [
+    {
+      "id": "gen-1791366188-KvwryGxBD90Uev0KuMBD",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_VRSubkcfa1Ps4uZX0niw4VpQ",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"shop/pricing.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"shop/receipt.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366188,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 58,
+        "prompt_tokens": 2077,
+        "total_tokens": 2135,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1792,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000386,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000386,
+          "upstream_inference_prompt_cost": 0.0002932,
+          "upstream_inference_completions_cost": 9.28e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366189-wOXowMoMQGe3lCWbALUD",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_blmFuV9Xmw7tbFYgOVXcMtl5",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"shop/pricing.py contains a function total that calculates the total with discount applied before tax\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"shop/pricing.py\"},{\"type\":\"contains\",\"path\":\"shop/pricing.py\",\"text\":\"def total\"}]},{\"statement\":\"The function total applies discount before tax in the calculation\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/pricing.py\",\"text\":\"return discounted * (1 + TAX)\"}]}],\"1.2\":[{\"statement\":\"shop/receipt.py contains a function render that returns a receipt string with total rounded to cents\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"shop/receipt.py\"},{\"type\":\"contains\",\"path\":\"shop/receipt.py\",\"text\":\"def render\"}]},{\"statement\":\"The render function rounds the total to cents using quantize and returns it as a formatted string\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/receipt.py\",\"text\":\"rounded = total(amount, discount).quantize(CENT)\"}]}],\"2.1\":[{\"statement\":\"README.md contains usage instructions on how to print a receipt\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"},{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"Print a receipt with `python -m shop 100 0.1`.\\\"\"}]}] },\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366189,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 294,
+        "prompt_tokens": 2486,
+        "total_tokens": 2780,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1920,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0008888,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0008888,
+          "upstream_inference_prompt_cost": 0.0004184,
+          "upstream_inference_completions_cost": 0.0004704
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

@@ -23,11 +23,13 @@ Three kinds of test. The offline ones pin the arithmetic on a scripted
 mixture, pin that the measure counts what the gate kept and nothing it
 dropped, and run every open golden with and without a scripted observation
 to show the report, the JSON and the exit code do not move. The live ones
-replay whatever recorded transcripts exist under `tests/fixtures/observe/`
-and print the metrics for a person to read; `deep.OBSERVE_BY_DEFAULT` may be
-True only when every open golden has a transcript and the bar is cleared.
-The one that records is opt-in (`SAMT_RECORD=1`) and is the only test in
-this directory that may call a model.
+replay every recorded run under `tests/fixtures/observe/<model>/<run>/`,
+the failing ones included, print the metrics per model and run for a person
+to read, and derive each model's standing: cleared only when at least `RUNS`
+complete runs every one clear the bar, since one run can be luck. The one
+that records is opt-in (`SAMT_RECORD=1`), writes the next run directory
+under its model, and is the only test in this directory that may call a
+model.
 """
 
 import json
@@ -298,14 +300,50 @@ def test_an_observation_moves_no_byte_of_the_report_the_json_or_the_exit_code(mo
 
 
 # --- the live transcripts, under the same measure --------------------------------------------
+#
+# Kept per model and per run: `tests/fixtures/observe/<slug>/<run>/<golden>.json`.
+# The slug is the model id with `/` written `--` and `:` written `-`, for
+# the eye; the file's own "model" field is the truth and the walk pins that
+# they agree. A failing set is kept beside the passing ones: "below the bar"
+# is a fact the test must be able to re-derive.
+
+RUNS = 2
+"""Complete recorded runs a model needs, every one clearing the bar, before
+it counts as cleared. One run can be luck (chosen 2026-10-07)."""
+
+CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
+"""A measured model's standing: every run cleared and there are at least
+`RUNS` of them; some run was below the bar; or every run cleared but there
+are fewer than `RUNS`."""
 
 
-def transcripts() -> dict[str, tuple[Any, ...]]:
-    """Every recorded `--deep --observe` transcript, by golden."""
-    found: dict[str, tuple[Any, ...]] = {}
-    for path in sorted(FIXTURES.glob("*.json")) if FIXTURES.exists() else []:
-        recorded = json.loads(path.read_text(encoding="utf-8"))
-        found[path.stem] = tuple(ChatCompletion.model_validate(each) for each in recorded["completions"])
+def slug(model: str) -> str:
+    return model.replace("/", "--").replace(":", "-")
+
+
+@dataclass(frozen=True)
+class Recorded:
+    model: str
+    run: str
+    scripts: dict[str, tuple[Any, ...]]
+    """golden -> the completions returned, in order."""
+
+
+def transcripts() -> list[Recorded]:
+    """Every recorded `--deep --observe` run, by model and run name; each
+    file's model is checked against the directory it sits under."""
+    found: list[Recorded] = []
+    for run_dir in sorted(path for path in FIXTURES.glob("*/*") if path.is_dir()) if FIXTURES.exists() else []:
+        scripts: dict[str, tuple[Any, ...]] = {}
+        models: set[str] = set()
+        for path in sorted(run_dir.glob("*.json")):
+            recorded = json.loads(path.read_text(encoding="utf-8"))
+            models.add(recorded["model"])
+            scripts[path.stem] = tuple(ChatCompletion.model_validate(each) for each in recorded["completions"])
+        assert len(models) == 1, (run_dir, models)
+        (model,) = models
+        assert slug(model) == run_dir.parent.name, (run_dir, model)
+        found.append(Recorded(model, run_dir.name, scripts))
     return found
 
 
@@ -313,33 +351,89 @@ def open_goldens(tmp_path: Path) -> list[str]:
     return [name for name in NAMES if name not in DURING and opened(name, copy(tmp_path, name, f"-open-{name}"))]
 
 
-def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monkeypatch, tmp_path: Path, capsys):
-    """The one place the default is decided. With no transcript the default
-    is off. With transcripts, the metrics are printed for a person to read,
-    and the default may be on only if every open golden was recorded and the
-    bar is cleared -- the necessary condition; the decision stays a person's."""
-    recorded = transcripts()
+@dataclass(frozen=True)
+class Measured:
+    recorded: Recorded
+    observed: dict[str, list[Observation]]
+    missing: tuple[str, ...]
+    """Open goldens this run holds no transcript for."""
+
+    @property
+    def metrics(self) -> Metrics:
+        return metrics(self.observed)
+
+    @property
+    def complete(self) -> bool:
+        return not self.missing
+
+
+def measure(monkeypatch, tmp_path: Path, recorded: Recorded, open_: Sequence[str]) -> Measured:
+    """One run replayed through the investigator, its kept observations measured."""
     observed: dict[str, list[Observation]] = {}
-    for name, script in recorded.items():
-        root = copy(tmp_path, name, f"-live-{name}")
+    for name, script in recorded.scripts.items():
+        root = copy(tmp_path, name, f"-live-{slug(recorded.model)}-{recorded.run}-{name}")
         use_client(monkeypatch, ScriptedClient(*script))
         found = deep.investigate(root, take(root), load(root), opened(name, root), observe=True)
-        assert found.failed is None, (name, found.failed)
+        assert found.failed is None, (recorded.model, recorded.run, name, found.failed)
         observed[name] = found.proposed.observations
-    measure = metrics(observed)
-    missing = sorted(set(open_goldens(tmp_path)) - set(recorded))
+    return Measured(recorded, observed, tuple(sorted(set(open_) - set(recorded.scripts))))
+
+
+def standing(runs: Sequence[Measured]) -> str:
+    """A measured model's standing from its runs, each required complete."""
+    assert runs and all(run.complete for run in runs)
+    if not all(clears(run.metrics) for run in runs):
+        return BELOW
+    return CLEARED if len(runs) >= RUNS else ONCE
+
+
+def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monkeypatch, tmp_path: Path, capsys):
+    """The one place the default is decided. With no transcript the default
+    is off. With transcripts, the metrics are printed per model and run for a
+    person to read, every run must be complete, and the default may be on
+    only for a model whose every run clears the bar, `RUNS` of them at least."""
+    open_ = open_goldens(tmp_path)
+    by_model: dict[str, list[Measured]] = {}
+    for recorded in transcripts():
+        by_model.setdefault(recorded.model, []).append(measure(monkeypatch, tmp_path, recorded, open_))
     with capsys.disabled():
-        if recorded:
-            print(f"\nlive observe transcripts ({len(recorded)}): {measure.line()}; bar {BAR.precision}/{BAR.recall}")
-            for name, kept_ in sorted(observed.items()):
-                for each in kept_:
-                    print(f"  {name} {each.phase}.{each.criterion} {each.path}: {each.concern}")
-            if missing:
-                print(f"  not recorded: {', '.join(missing)} -- run: {RECORD_OBSERVE}")
+        for model, runs in sorted(by_model.items()):
+            for run in runs:
+                print(f"\nlive observe {model} {run.recorded.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}")
+                for name, kept_ in sorted(run.observed.items()):
+                    for each in kept_:
+                        print(f"  {name} {each.phase}.{each.criterion} {each.path}: {each.concern}")
+                if run.missing:
+                    print(f"  not recorded: {', '.join(run.missing)} -- run: {RECORD_OBSERVE}")
+    for model, runs in by_model.items():
+        for run in runs:
+            assert run.complete, (model, run.recorded.run, run.missing)
+    standings = {model: standing(runs) for model, runs in by_model.items()}
     if deep.OBSERVE_BY_DEFAULT:
-        assert not missing and clears(measure), measure.line()
-    if not recorded:
+        assert CLEARED in standings.values(), standings
+    if not by_model:
         assert deep.OBSERVE_BY_DEFAULT is False
+
+
+def test_the_standing_is_derived_as_stated():
+    # The arithmetic of `metrics` is pinned above; here only the standing.
+    clear = Measured(
+        Recorded("m", "run1", {}),
+        {name: [kept(1, 1, sorted(paths)[0]) for paths in planted.values()] for name, planted in PLANTED.items()},
+        (),
+    )
+    below = Measured(Recorded("m", "run2", {}), {"quoted": [kept(1, 1, "shop/pricing.py")]}, ())
+    assert clears(clear.metrics) and not clears(below.metrics)
+    assert standing([clear]) == ONCE
+    assert standing([clear, clear]) == CLEARED
+    assert standing([clear, below]) == BELOW
+    assert standing([below, clear, clear]) == BELOW
+    with pytest.raises(AssertionError):
+        standing([Measured(Recorded("m", "run1", {}), {}, ("web",))])
+    with pytest.raises(AssertionError):
+        standing([])
+    assert RUNS == 2
+    assert slug("openai/gpt-4.1") == "openai--gpt-4.1" and slug("a/b:free") == "a--b-free"
 
 
 @pytest.mark.skipif(
@@ -349,14 +443,18 @@ def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monke
 def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
     """Not a test of behaviour: the sanctioned live run of `--deep --observe`
     on every golden with an open criterion, one transcript each, written as
-    the completions returned -- before anything is parsed -- and the kept
-    observations and the drops printed for review. The key is found the way
-    `samt .` finds it: the shell, else this repository's `.env`."""
+    the completions returned -- before anything is parsed -- into the next
+    run directory under the model's slug, and the kept observations and the
+    drops printed for review. The key is found the way `samt .` finds it:
+    the shell, else this repository's `.env`."""
     for name in env.apply(GOLDEN.parent.parent)[0]:
         monkeypatch.setenv(name, os.environ.pop(name))
     model = os.environ.get(MODEL_ENV) or MODEL
     real = make_client()
-    FIXTURES.mkdir(parents=True, exist_ok=True)
+    model_dir = FIXTURES / slug(model)
+    existing = [path for path in model_dir.glob("run*") if path.is_dir()] if model_dir.exists() else []
+    run_dir = model_dir / f"run{len(existing) + 1}"
+    run_dir.mkdir(parents=True, exist_ok=False)
     total_cost = 0.0
     for name in open_goldens(tmp_path):
         root = copy(tmp_path, name, f"-record-{name}")
@@ -377,7 +475,7 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
         )
         payload = json.dumps({"model": model, "completions": kept_}, indent=2) + "\n"
         assert "sk-or" not in payload
-        (FIXTURES / f"{name}.json").write_text(payload, encoding="utf-8")
+        (run_dir / f"{name}.json").write_text(payload, encoding="utf-8")
         total_cost += found.proposed.cost or 0.0
         print(f"\nrecorded {name}: {found.calls} calls, cost {found.proposed.cost}, {len(found.proposed.observations)} kept")
         for each in found.proposed.observations:
@@ -386,4 +484,4 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
         for note in found.proposed.notes:
             if "observation" in note:
                 print(f"  {note}")
-    print(f"\ntotal cost {total_cost}")
+    print(f"\ntotal cost {total_cost}; written to {run_dir}")

@@ -1,0 +1,139 @@
+{
+  "model": "openai/gpt-4.1-mini",
+  "completions": [
+    {
+      "id": "gen-1791366146-hcVYUfDnjdM4GHP5s2xw",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_Tq1yGryrUGNgsktNCUdYHf6I",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"src/weather/client.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366146,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 42,
+        "prompt_tokens": 2054,
+        "total_tokens": 2096,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1792,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0003512,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0003512,
+          "upstream_inference_prompt_cost": 0.000284,
+          "upstream_inference_completions_cost": 6.72e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366147-nAUeJxeFsEaZjjCsvNBS",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_kikiV9wD4E88xoEIg7Rqjq8i",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"src/weather/client.py defines the function fetch\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"def fetch\"}]},{\"statement\":\"src/weather/client.py fetch function returns cached entry or formatted weather string\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"return cached or f\\\"{city}: 20C\\\"\"}]}],\"1.2\":[{\"statement\":\"README.md documents the fetch command\",\"evidence\":[{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"Usage: `weather fetch <city>` prints the current temperature.\"}]}],\"2.1\":[{\"statement\":\"src/weather/client.py defines the Cache class\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"class Cache\"}]},{\"statement\":\"src/weather/client.py Cache class stores city-temperature entries and has get method\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/weather/client.py\",\"text\":\"def get(self, city: str) -> str | None:\"}]}] },\"observations\":[]} }",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366147,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 237,
+        "prompt_tokens": 2342,
+        "total_tokens": 2579,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1792,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0007784,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0007784,
+          "upstream_inference_prompt_cost": 0.0003992,
+          "upstream_inference_completions_cost": 0.0003792
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

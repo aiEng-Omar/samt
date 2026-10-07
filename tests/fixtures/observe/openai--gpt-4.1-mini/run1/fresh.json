@@ -1,0 +1,206 @@
+{
+  "model": "openai/gpt-4.1-mini",
+  "completions": [
+    {
+      "id": "gen-1791366131-e1Mt8K4Z3mspkc8zftDe",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_IUS05FvfnX3ZJGhPJGsS3isP",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"search\",\"text\":\"class Store\",\"under\":\"src/todo/store.py\"},{\"tool\":\"search\",\"text\":\"def add\",\"under\":\"src/todo/store.py\"},{\"tool\":\"search\",\"text\":\"def load\",\"under\":\"src/todo/store.py\"},{\"tool\":\"search\",\"text\":\"def main\",\"under\":\"src/todo/cli.py\"}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366131,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 82,
+        "prompt_tokens": 2017,
+        "total_tokens": 2099,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000938,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000938,
+          "upstream_inference_prompt_cost": 0.0008068,
+          "upstream_inference_completions_cost": 0.0001312
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366133-F18Mb7W0eiTQD9kGxGS7",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_Lab61peyGULhx0DOwYrAYlhl",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"list_dir\",\"path\":\"src\"},{\"tool\":\"list_dir\",\"path\":\"src/todo\"},{\"tool\":\"list_dir\",\"path\":\"src/todo/store.py\"},{\"tool\":\"list_dir\",\"path\":\"src/todo/cli.py\"}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366133,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 60,
+        "prompt_tokens": 2243,
+        "total_tokens": 2303,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0009932,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0009932,
+          "upstream_inference_prompt_cost": 0.0008972,
+          "upstream_inference_completions_cost": 9.6e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366135-4T9rR1TWpNG9N1SNn1ze",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_66KRXDN43u2U5FOdDQQFP0Bg",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"src/todo/store.py must exist and define class Store with an add method\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"},{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"class Store\"},{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"def add\"}]}],\"1.2\":[{\"statement\":\"src/todo/store.py must define a function load\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"},{\"type\":\"contains\",\"path\":\"src/todo/store.py\",\"text\":\"def load\"}]}],\"2.1\":[{\"statement\":\"src/todo/cli.py must define a function main\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/cli.py\"},{\"type\":\"contains\",\"path\":\"src/todo/cli.py\",\"text\":\"def main\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366135,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 203,
+        "prompt_tokens": 2425,
+        "total_tokens": 2628,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1920,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0007188,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0007188,
+          "upstream_inference_prompt_cost": 0.000394,
+          "upstream_inference_completions_cost": 0.0003248
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}
