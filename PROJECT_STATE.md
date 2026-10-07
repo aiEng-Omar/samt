@@ -2262,6 +2262,25 @@ cannot be contradicted by a failing command.
   the trade-off), the bar and the planted goldens, the honest limit; a
   sentence in "Samt and an agent determined to cheat"; the development
   paragraph counts twenty-three goldens and names `test_observed.py`.
+- 2026-10-07: CLAUDE.md split into rules plus boundary files, word for word.
+  the plan -- the plan, approved. `CLAUDE.md` -- cut
+  from 151,850 to 34,549 characters: keeps the identity, the non-negotiable
+  rules, the agent layer, the stack, Architecture, the evidence table, a new
+  "Boundaries" index (one row per file: its heading and the modules to read
+  it before touching), the consent boundary's nine protections under a
+  heading of their own, scope, contracts, testing, acceptance, the developer
+  rules and the protected list. `docs/boundaries/` -- fifteen files, each
+  one section moved unchanged with its heading two levels up: grounding,
+  commands, mcp, sync, hooks, init, draft, watch, history (with its
+  notices), doctor, consent (the modes, table, spend and non-interactive
+  use, with one pointer line to the protections), probe, sealed,
+  investigation, observation. `tests/fixtures/claude_md/before_split.md` --
+  the old CLAUDE.md's bytes. `tests/test_claude_md.py` -- the block unit;
+  four permanent checks (under 40,000 characters, the index names every
+  boundary file and only those, each file opens with a heading the index
+  quotes, no rule block in two files) and three split-proof checks against
+  the fixture (nothing lost or duplicated, nothing added or rewritten,
+  order kept), the latter to be removed with the fixture next commit.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2401,16 +2420,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 279 files in 71 directories; 1707 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 148 .py, 59 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 297 files in 74 directories; 1714 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 149 .py, 76 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 1 file
+- `docs/` — 17 files; 2 subdirectories: boundaries
+- `docs/boundaries/` — 15 files
 - `src/` — 31 files; 1 subdirectory: samt (716 top-level symbols)
 - `src/samt/` — 31 files (716 top-level symbols)
-- `tests/` — 236 files, 1707 test functions; 2 subdirectories: fixtures, golden; 33 files here (2094 top-level symbols)
-- `tests/fixtures/` — 15 files; 3 subdirectories: deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 238 files, 1714 test functions; 2 subdirectories: fixtures, golden; 34 files here (2110 top-level symbols)
+- `tests/fixtures/` — 16 files; 4 subdirectories: claude_md, deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 92 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (185 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

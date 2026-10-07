@@ -1,0 +1,45 @@
+# The sync boundary (`samt sync`, `sync.py`)
+
+The one command that writes the state file, and it writes that one file:
+`samt sync` maintains one fenced block in PROJECT_STATE.md, replaced where it
+stands or appended once; every byte outside the fences is copied through as
+it was, and **Done is never written, in any mode**. Without
+`--write` nothing is written: the diff is printed and the exit code says
+whether there is one. (`samt hooks --install/--uninstall` writes its two hook
+artifacts, see "The hooks boundary", and nothing it installs writes the state
+file; `.samt/` is Samt's own, see "The history boundary"; outside the repo,
+the trust file with its fingerprints, the ledger and the sealed directory are
+Samt's own too, see
+"The consent boundary" and "The sealed boundary"; a probe or a sealed run
+works in a throwaway copy under the system's temp directory and removes it,
+see "The probe boundary".
+Those are the only files Samt ever touches.) The rules that keep CONTRADICTED reachable on a file
+Samt half-wrote:
+
+- **The derived block: observations, never assertions.** Files, directories,
+  counts — it names no phase, no criterion and no Done line; it has never
+  read FINAL_RESULT.md. "Done" is still typed by a human, and only a human's
+  Done line can be contradicted.
+- **The loader strips the block before the grammar runs**
+  (`loader.strip_derived`), so nothing between the fences can become a Done
+  item wherever the block sits. The verifier joins against the same Done list
+  it always did. A second block once existed — the *report block*, a phase
+  pointer written by `samt sync --report --write`, retired in Step 0.5 of the
+  agent layer because its only purpose was a paid action behind a typed flag.
+  Its fences (`loader.REPORT_BEGIN`/`REPORT_END`) stay in the loader's list
+  forever, so a state file written before the retirement never turns pointer
+  bullets into Done items, and the next `samt sync --write` removes the block
+  and says so.
+- **No verdict is ever written back.** A past report's verdicts in the state
+  file would be the model's proposals returning as the next run's claims.
+  Verdicts are reported fresh by `samt .`, and never stored anywhere the
+  pipeline can read them. (`.samt/history/` stores them where it cannot: the
+  loader reads the two input files, the snapshot skips the directory, and
+  nothing opens it but `samt history` and the notices — which read it only
+  after the report is built and print beside it, never into it; see "History
+  notices".)
+
+`samt .` re-derives the derived block in memory and warns on stderr when the
+file's copy is behind — a note, not a verdict. The MCP server has no sync
+tool. `samt sync` calls no model, reads no key and takes no flag but
+`--write`; `sync.py` imports no LLM, not the proposer and not the report.

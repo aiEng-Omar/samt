@@ -1,0 +1,197 @@
+# The watch boundary (`samt watch`, `watch.py`)
+
+The report on a full screen, open beside the agent's terminal, kept current as
+files change. The same pipeline, the same verdicts, one new question: what does
+a refresh cost? Three tiers, and the rules that keep the window from becoming a
+second judge or a quiet spender:
+
+- **Verdicts are displayed, never recomputed.** Every line of report content
+  on screen is a `report.py` line (`header_lines`, `contradiction_lines`,
+  `phase_lines`, `goal_lines`), coloured by pattern with the text untouched.
+  The window computes no met, no tag, no verdict; a test pins that its body is
+  exactly `report.py`'s output.
+- **The model runs on a keypress, never on an event.** A file change refreshes
+  the free tier (inputs, disk, stale check) and asks the verifier to *look
+  again* at the last proposal (`cli.recheck`: same claims, current disk, no
+  model). Only `shift+r` — or `--run`, once, at launch — makes a new proposal, and
+  the header counts them. Every place the window prices `shift+r` (the
+  header, the hints, the status line while it runs, the line every screen
+  shows before the first run) says what that run will cost by the rule
+  `full_run` follows (`cli.needs_a_model`): `no model call` on a goal code
+  checks end to end, `1 model call` otherwise and while it is not known
+  yet — never a lower price than it may pay. The header counts the model
+  calls the session's runs actually made. Found live on 2026-10-05: on this
+  repo the status line said "no model called" under a header pricing the
+  run at one call. The ask field keeps its own price: a question always
+  calls the model. Nothing makes that automatic but **Automatic mode**,
+  chosen by `samt setup` with a daily spend limit — the number — never on by
+  default, never from a file in the project (see "The consent boundary"): then
+  a check that followed a change may be followed by one proposal, at most once
+  per `watch.AUTO_INTERVAL`, only while the ledger allows, and the header
+  counts it like any other. In Manual mode a file change does nothing at all;
+  in Balanced it refreshes the free tier and re-runs no command.
+- **The second look is the verifier's word, labelled as such.** It cannot
+  over-report (evidence must be on disk); it can under-report (no claim exists
+  for what the model never saw), and the header says "verifier looked again".
+  It is refused when the goal file changed (claims point at criteria by
+  number; `GoalChanged` inside `recheck`, not only in the window) and skipped
+  when nothing observable changed, so a `--run-tests` re-check whose tests
+  wrote an artifact converges instead of cycling.
+- **Nothing writes but the history entry a full run leaves and the ledger
+  line a paid call leaves.** The window reads the disk; it keeps no cache and
+  writes no file of its own. A completed `shift+r` is recorded through
+  `cli.record` on the worker thread (see "The history boundary"); a free check
+  and a run that failed record nothing, a chat turn records only its ledger
+  lines — the call's, and one per command a `check_claim` ran (`Turn.commands`,
+  the runner's own record, written by the window like a second look's) — and
+  no verdict on screen ever comes from there. `--run-tests` is a
+  launch flag captured once — typed, or the project's `samt setup` answer read
+  at that moment — as in `server.py`.
+- **The chat narrates; the window still never judges.** The field `/` focuses
+  runs one `chat.py` turn per Enter: the same five tools as `samt mcp`, served
+  from the session's own data — its `report` tool is the report already on
+  screen, never a new pipeline run — and `check_claim` is the admission gate
+  plus the verifier on the live disk. A turn is at least one model call and at
+  most `chat.MAX_CALLS`, priced in the field's placeholder before, the status
+  line during, and the header's count after. Nothing typed can enable
+  `--run-tests` (the launch flag is captured in the frozen `ChatView`;
+  `check_claim`'s schema is `models.Claim`'s, so a smuggled key fails the
+  schema), no tool writes, and no chat path reaches `propose` — a fresh
+  proposal is still only `shift+r`. History re-enters each turn as question-answer
+  text, never as past tool payloads; a dim divider in the transcript marks
+  where the report changed beneath the conversation. A queued question is
+  answered after the pending check, against the fresh verdicts.
+- **The tree screen places verdicts; it issues none.** `shift+t` swaps the body for
+  the project's files (`tree.py`, pure: it imports `models` and nothing else
+  of Samt, no widget library) built from the two objects the session already
+  holds — `Session.snapshot` and `Session.report` — joined on the evidence
+  path. A file's line carries the verdicts of the claims whose evidence names
+  it, the report's own words counted worst first; expanding it shows each
+  claim and the verifier's `detail` for every check on that file that did not
+  pass. No per-file "fine" is derived from `check.ok`. A file no claim named
+  is `[unexamined]` — a tag in the report's grammar, never blank, never green:
+  a verdict is a property of a claim and there is no claim here. A directory
+  carries counts of its files by mark, the unexamined count always among
+  them, and never a verdict word of its own. A path a claim names that the
+  walk did not find still appears, flagged not on disk, with the report's
+  detail; a command claim is placed on no file (an argv token is not evidence
+  about a file) and counted on the legend. Directories fold by default unless
+  a claim named something below; the snapshot's cap is the tree's cap and is
+  said on the legend. A property test pins that the (path, verdict) pairs on
+  screen equal the ones derived from the report and that a verdict word
+  appears on no unexamined file. The report body it hides is not edited, and
+  nothing on the screen writes.
+- **The distance view counts the report's words; it computes nothing else.**
+  `shift+d` swaps the body for the phases as a timeline (`views.py`, pure: it
+  imports `models`, `report` for its tags and labels, `tree` for `Part`, and
+  no widget library), built from `Session.report` and `Session.inputs`. A
+  phase's label is `report.phase_label`'s word; its criteria are counted by
+  `report.tag` into three buckets and never two — *met* is `[met]`, *not met*
+  is `[NOT met]`, *unexamined* is every other tag, listed by tag beneath so
+  the bucket cannot hide why. The current phase gets one bar with three
+  segments and no percentage: a single number would hide how much is unknown.
+  Every non-zero count keeps at least one cell, and the counts stand beside
+  the bar in words, so a window too narrow for the bar (`views.MIN_CELLS`)
+  loses the picture and keeps the numbers — the width is the only thing the
+  window adds. Before a run the goal is shown as written with no count and no
+  label. A `guard:` line is in none of the three buckets and in no bar: the
+  guards are counted apart (`views.Guards`: hold, BROKEN, unexamined) on a
+  line of their own under the goal bar and under a phase that has one, and a
+  phase with a broken guard opens. A test over every golden `--json` pins
+  that each count equals a count of the report's tags and that no verdict
+  word appears on the screen; the report body and the tree are untouched,
+  and nothing on the screen writes.
+- **The state and contradiction views place claims by the verifier's join;
+  they issue nothing.** `shift+s` lays every Done line of PROJECT_STATE.md beside
+  the claims tied to it, `!` lays each CONTRADICTED as the Done line on one
+  side, the failed checks on the other, and the path both name as the gap.
+  The report ties a Done line to a claim in one place (`contradicted_item`),
+  so anything else beside a line has to come from the verifier's own rule,
+  made public for that purpose and nothing else: `verifier.joins` (the
+  accusation: the line's path tokens against the paths a result's checks
+  *failed outright* on, `failed_paths`), `verifier.names` (placement: the
+  same tokens against every path the claim's evidence names), `path_tokens`,
+  `paths_of`, `evidence_paths`, `same_tail` — the same trailing-slice match
+  `_contradicted_item` applies, which stays private and stays the only
+  place the join becomes a verdict. A test over every golden `--json` pins
+  the agreement: the first Done line `joins` ties a contradicted result to
+  is the line the report accused; non-contradicted claims are laid beside
+  every line that `names` one of their files, and the gap a contradiction
+  row highlights is a failed path. The
+  words placed are the tree's (`Mark`, `Tally`, the verifier's `detail`); a
+  CONTRADICTED lands only on the line the report named; the view never says
+  "confirmed" — a claim naming the same file is not a claim about the line.
+  A line whose files no claim named is `[unexamined]`; a line with no
+  path-shaped token is `[names no file]`, said out loud because the verifier
+  can never contradict it (the count-drift limit in the ideas list, shown
+  where the line is written). Neither is a verdict, and a verdict word
+  appears in no legend, so a screen before any run carries none. After a
+  run the state screen sorts the lines by the worst word beside each,
+  worst first, in sections (`views.SECTIONS`, `section_of`): CONTRADICTED,
+  UNVERIFIED, VERIFIED, UNEXAMINED, NAMES NO FILE — five and never four,
+  because a line whose worst claim is UNVERIFIED belongs to neither
+  neighbour (rule 3); a section with no line is left out of the body and
+  its zero stays on the summary line at the top, which carries every count
+  and the one clause "a claim beside a line is not a claim about the line".
+  Each section has a heading with its count, rows sorted by the first path
+  the line names, and a fold after `views.SECTION_SHOW` rows. A row
+  (`views.Entry`) is a fixed-width status cell — the worst verdict and how
+  many claims carry it, `unexamined`, `no file` — a fold glyph, and the
+  line as written, trimmed to the row; Enter opens it to the paths it names
+  and one short line per claim (verdict, criterion, symbol or path — never
+  the sentence). A property test over every golden `--json` pins that every
+  count is a count of `section_of`, that every (line, verdict) pair an open
+  row shows is one `done_lines` gave, and that no verdict word sits on an
+  unexamined or no-file row. Before a run the view stays as it was: rows
+  with no claim beside them. Empty Done, no contradiction, no run and no
+  project each get one sentence, never a blank. Every derived view follows
+  one rule: its own key beside `shift+t`, the same key or Escape back to the
+  report, nothing started, nothing written.
+- **The look is three tones and one block; it decides nothing.** The window
+  emits `watch.PALETTE` and nothing else — the text, a secondary tone for
+  hints and for every tag that means nobody looked (`[unexamined]`, `[not
+  proposed]`, `[not run: ...]`, `[names no file]`, so "no verdict" can never
+  read as approval), a bright tone for headings and VERIFIED — over the
+  terminal's own background, with no red anywhere. CONTRADICTED is reverse
+  video, dark text on a light block, by one constant (`_ALARM`) in the
+  banner, the claim column, the tree and both two-sided views. The mark, the
+  phase-of-N and the strip and bar above the banner (`views.overview`) are
+  display over the report's own words — the strip's glyph is `phase_label`'s
+  word, the bar's counts are `views.overall`'s, a count of tags. A test walks
+  every style table and a full render of every screen and finds no colour
+  outside the palette. The layout is three regions under two rules on every
+  screen — header, body, footer — and it hides lines but never rewrites one:
+  the body is the report's lines as an outline (`views.outline`, nested by
+  `report.py`'s own indentation constants) with the current phase open and
+  the rest folded to a heading, and `views.flat` of it is the flat body; a
+  line that does not fit its row ends in an ellipsis and shows in full in
+  the peek while highlighted (the widget's geometry, never the text's, so
+  `paint(line).plain == line` still holds); before a run the state screen's
+  rows fold a long run of same-tag Done lines behind one line
+  (`views.fold_rows`) and a line with a claim beside it is never folded.
+  Every command is one key scheme: Shift + letter (`shift+r` run, `shift+c` check, `shift+t`
+  tree, `shift+d` distance, `shift+s` state, `!` contradictions, `shift+q` quit) and `/` to
+  focus the ask field, Escape to leave it — a capital means the same thing
+  whether the field has focus or not (`watch.COMMAND_KEYS`, declined by
+  `AskField.check_consume_key` so Textual does not hand it to the field), a
+  lowercase letter types in the field and does nothing outside it, and the
+  hints write each command as the chord that types it (`shift+r run`),
+  never a bare capital. The ask field is framed on every screen, its frame
+  naming the model and the price before they are paid and carrying the
+  status line, and its cursor blinks — the bright tone, bold and
+  underlined, never the block, which is CONTRADICTED's — from the first
+  frame, focused or not (`AskField` draws it without focus and keeps the
+  blink running through blur), so the field reads as live without being
+  discovered; focus itself stays on the body at launch, since an Input with
+  focus takes Enter and lets ↑↓ reach no outline. Nothing else on the
+  screen blinks. A chat turn is handed the screen the
+  question was typed on and what it shows (`ChatView.screen`,
+  `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a
+  question about "this file" is about a line in front of the user. The
+  distance screen folds a complete phase to its heading and opens the
+  current phase and any with a not-met or unexamined count, under the goal's
+  own bar; a reached goal is said once.
+- **Textual and watchdog live in `watch.py` only**, loaded lazily by `cli.py`,
+  so `samt .` never pays for either. A watcher that cannot start is a footer
+  note; `shift+c` and `shift+r` still work. The pipeline stays synchronous: one thread
+  worker at a time, gated by `Session.busy`, never cancelled mid-call.

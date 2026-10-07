@@ -1,0 +1,143 @@
+# Command execution (`test_passes`)
+
+Running a command whose text came out of a file, shaped by a model, is the most
+dangerous thing Samt does. Five layers, each for its own threat; never weaken one
+because another seems to cover it:
+
+1. **Opt-in by the user, never by the repo.** Nothing runs without
+   `--run-tests` typed on the command line or a standing yes recorded by
+   `samt setup` in the user's config directory, outside the repo (see "The
+   consent boundary"). No environment variable and no file inside the repo can
+   turn it on: a repo must not be able to opt itself in. The typed flag does
+   exactly what it always did; the recorded answer can add a yes and never a
+   no. Without either the model is not
+   told the type exists, the schema does not ask about command criteria
+   (`proposer.askable`), a command the model volunteers anyway is *withheld*
+   — not a rejection, not a warning; the user's flag is not the model's
+   mistake — and the verifier has no runner. A goal of command criteria alone
+   is answered without a model: every criterion `[not run: pass
+   --run-tests]`, one stderr line saying what to type, exit 0. The plain
+   command must never be an error on a goal written as test commands.
+2. **argv, never a shell.** `argv` is a tuple of tokens matching an ASCII
+   character class with no spaces, quotes or shell metacharacters; `shell=False`
+   always. Enforced by a Pydantic validator: an out-of-shape command cannot be
+   constructed.
+3. **Closed runner allowlist** (`models.RUNNERS`): test runners only, optionally
+   behind a literal `uv run`. No `npx`, no `npm run <x>`, no `python -c`, no
+   `uv` subcommand but `run`. Extend the list on purpose, never by pattern.
+4. **Grounding.** The joined argv must appear verbatim in the acceptance
+   criterion the claim is attached to. The model transcribes commands from
+   FINAL_RESULT.md; it never invents one. The check code builds for a quoted
+   command (see "Grounding") is grounded by construction: its argv is a
+   backticked span of that criterion, read by code.
+5. **Confinement.** `cwd` is the project root; no `..` component, no absolute
+   path in any token; `argv[0]` is resolved with `shutil.which`; the child's
+   environment has `OPENROUTER_API_KEY` and every `SAMT_*` variable removed;
+   stdin is closed; output is captured, never streamed; on timeout the whole
+   process tree is killed.
+
+Honest limit: running a project's tests *is* running the project's code
+(`conftest.py`, `pretest` scripts, `build.rs`, `uv run` installing deps).
+Layers 2–5 bound what the *model* can make Samt do; only layer 1 protects
+against a malicious repo. `--run-tests` means "I trust this repo as much as if
+I typed `pytest` myself."
+
+A command that could not be run — no runner, binary not found, timed out, or
+an environment failure such as `No module named` — is an *inconclusive* check:
+UNVERIFIED, never CONTRADICTED. Not knowing is not proof of a lie. The same
+rule for a `contains` on a file the verifier cannot read as text — a
+directory, or bytes that are not UTF-8 (`verifier._why_unreadable`):
+unreadable is "could not look", not "not there", so the check is inconclusive
+and its detail says which (`is not UTF-8 text; could not look for 'def
+render'`). A *missing* file is the plain failure it always was: `does not
+exist`, and a Done line naming it is contradicted.
+
+**What timed out is said once, in the header.** A timeout is the most
+common inconclusive check on a real project — a suite slower than the limit
+— and its cause sat under each criterion while the header read like a stalled
+project (found live on 2026-10-05: "Current phase: 10 of 20" at the default
+120s, every phase complete at 300s). So `verifier.Run.timed_out` marks the
+run the verifier killed, `cli` lists the criteria with an inconclusive
+command or sealed check whose run (or its retry) timed out, and the report
+carries them with the limit (`Report.timed_out`, `Report.timeout`, schema 8)
+for one header line beside `Not run`: `Timed out at 120s: 10.1, 15.1 --
+their commands did not finish; pass --timeout SECONDS to give them longer`.
+No verdict word, display only: no verdict, tag, count or exit code moves. A
+re-check that replays the runs carries the flag; a probe that times out is
+`not probed` and is not listed. The window shows the line because it shows
+`report.header_lines`.
+
+**Inside one claim, a failure dominates an inconclusive sibling**
+(`verifier._judge`, the one place a verdict is decided): every check passed
+is VERIFIED; any check that failed outright is proof, so the claim is
+CONTRADICTED on a joining Done line or UNVERIFIED without one, and the
+inconclusive sibling keeps its detail beside the failure; only when nothing
+failed outright and something could not be looked at is the claim
+UNVERIFIED whatever a Done line says. A known failure is proof; an unreadable,
+unrunnable or moved check is the absence of proof, and the unknown never
+erases the known. (Until 2026-10-01 any inconclusive check made the whole
+claim UNVERIFIED — the rule written for commands on 2026-08-28 — so a
+missing file beside a command that could not run escaped CONTRADICTED.)
+`settle` re-judges through the same function.
+
+**The accusation rests on the failure alone.** A Done line is contradicted
+only by a check that failed outright on a path the line names
+(`_contradicted_item` over `failed_paths`) — never by a path that passed,
+could not be looked at, or merely sits in the same claim. A claim spanning
+`models.py` (there) and `nope.py` (missing) contradicts a line about
+`nope.py` and never one about `models.py`; with the failure on a file no
+line names, nothing is accused. Until 2026-10-01 the join took every path the
+claim named, and failure-dominates would have turned that into a new false
+accusation (an unreadable check on the file a line names, the failure on a
+file nobody claimed). `verifier.joins` is this rule asked of one pair, so the
+state and contradiction views stay in step (see "The watch boundary"). The
+`unreadable` golden pins all three: a cp1252 source file alone under its Done
+line — UNVERIFIED; a cp1252 file beside a missing template the Done line
+names — CONTRADICTED, both details in the banner; a cp1252 file under its
+Done line beside a missing template nobody claimed — UNVERIFIED, nothing
+accused; exit 1 for the second alone.
+
+A command that ran and failed names the failing tests in its detail
+(`verifier.failed_tests`: the runner's own line per test from a closed table,
+`FAILED_LINES`; names only, never the message; at most `FAILED_NAMED`, then a
+count), so an accusation can be diagnosed from the report. Found necessary
+live: a false CONTRADICTED on this repo read "1 failed, 281 passed" and the
+failing test could not be found afterwards.
+
+**A single failed run is never an accusation.** A command that started and
+did not exit 0 is run once more before any verdict (`verifier.run_with_retry`;
+the second attempt rides on `Run.retry`, so the runner still holds one entry
+per argv and a Balanced-mode replay carries the pair unchanged). Passed on the
+second run: a flaky test, an *inconclusive* check — UNVERIFIED, never
+CONTRADICTED — whose detail says `flaky: passed on retry` and names the tests
+that failed the first time. Failed twice: a real failure, verdicts as before,
+the detail says `exited 1 twice`. A command that passed, was not on PATH,
+could not start or timed out is not run again — the retry costs time only
+when something failed. Both runs land in the ledger, the second flagged
+`retry`. Every real project has a flaky test, and Samt cannot fix theirs; the
+same live incident above was one — the same command passed a minute later.
+
+**A run over a moving tree never accuses.** The model sees the walk; the
+verifier reads the files minutes later, after the call and after any
+commands, and an agent editing beside the run is the normal case. So the run
+stamps the walked files (`snapshot.fingerprint`: size and mtime, stat only,
+never a read) right after the walk and again after the verifier's last read,
+plus every file the claims name (`cli._moved`; a path the walk did not list
+may have appeared since, unless the walk was truncated — then it is unknown,
+not new). A file whose stamp differs *moved* (`snapshot.changed`). A failing
+`file_exists` or `contains` check on a moved file is a read from a moving
+tree, not knowledge: `verifier.settle` makes it *inconclusive* — UNVERIFIED,
+never CONTRADICTED, detail `changed during the run; run again` — by the same
+rule any inconclusive check already follows, in the verifier and nowhere
+else. A passing check stays VERIFIED: the evidence was there when read. A
+command check is never settled — its subject is the whole tree, and a test
+that writes an artifact must not erase a real failure (the ideas list). The
+report carries the list (`Report.changed`, schema 4) and one header line
+under the counts, `Changed during the run: N files -- ...; a failing check on
+one is inconclusive -- run again`, with no verdict word on it; `recheck`
+stamps the claims' files the same way. No new verdict, no new tag, no
+count or exit-code rule moved: a property test pins that `changed` is
+display, and the `moving` golden pins a Done line naming a file the run
+saw at one moment and not the next — UNVERIFIED, exit 0.
+
+The verifier may import `subprocess` for this. It still imports no LLM.
