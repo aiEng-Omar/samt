@@ -33,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_load_returns_this_repo_twenty_phases():
-    assert len(load(REPO_ROOT).phases) == 21
+    assert len(load(REPO_ROOT).phases) == 22
 
 
 def test_load_returns_the_phase_titles_verbatim():
@@ -60,6 +60,7 @@ def test_load_returns_the_phase_titles_verbatim():
         "Phase 19 — Sealed tests: a check the agent never sees, kept outside the repo, that can contradict a Done line",
         "Phase 20 — An agent that goes looking: a copied sealed test is said, and a trust entry edited by hand is Manual",
         "Phase 21 — One investigator: an agent that may read before it proposes, and still decides nothing",
+        "Phase 22 — Observations: the investigator's opinions, cited, capped, apart from every verdict",
     ]
 
 
@@ -247,7 +248,7 @@ def test_a_byte_order_mark_does_not_hide_the_first_heading(tmp_path):
 
 
 def test_load_accepts_a_string_path():
-    assert len(load(str(REPO_ROOT)).phases) == 21
+    assert len(load(str(REPO_ROOT)).phases) == 22
 
 
 # --- the derived block --------------------------------------------------------

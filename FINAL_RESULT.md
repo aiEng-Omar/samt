@@ -262,3 +262,22 @@
 - `src/samt/reads.py` exists and contains `def read_file`, `def search` and `def list_dir`,
   `src/samt/deep.py` contains `def investigate`, `src/samt/verifier.py` contains `def lapse`,
   and `src/samt/cli.py` contains `def investigator`.
+
+## Phase 22 — Observations: the investigator's opinions, cited, capped, apart from every verdict
+- `uv run pytest tests/test_deep.py tests/test_cli_deep.py tests/test_proposer.py tests/test_models.py tests/golden`
+  passes: under a typed observe flag on top of the deep flag, and refused with nothing spent
+  without it, the investigator's closing proposal may carry at most three observations, each
+  keyed to a criterion it was asked about and citing one whole line it read from a listed file
+  during this run, by the quote's own rule; one that cites a line it did not read, a key it
+  was not asked about, or a sentence with a verdict word in it is dropped with its reason said
+  as a warning, duplicates are merged, and the first three in the model's order are kept; when
+  the flag is off the schema does not offer them and one sent anyway is withheld in silence;
+  the kept ones are printed on stderr under a header of their own with the cited line behind a
+  gutter, and with or without them the report's text, its JSON, the history entry and the exit
+  code are the same bytes; no field for them exists on the report, so no MCP result and no
+  history entry can carry one; the price lines name them before the first call; and four
+  golden projects with a planted concern of a different kind each, beside the clean ones,
+  give a test precision and recall over a transcript with the bar written down, the default
+  pinned off until recorded live transcripts clear it.
+- `src/samt/deep.py` contains `def observed`, `src/samt/models.py` contains `class Observation`,
+  and `src/samt/cli.py` contains `def observation_lines`.

@@ -2182,6 +2182,23 @@ cannot be contradicted by a failing command.
   -- the offline measure does not show that every live model writes a good
   proposal; one live transcript on the `quoted` golden is measured, and
   other projects, other models and larger runs are not.
+- 2026-10-07: the observation boundary is written before its code.
+  `CLAUDE.md` (The observation boundary) -- nine rules for `samt . --deep
+  --observe`: stderr only, never on `Report`, `--json`, MCP or history;
+  only the person, not the agent, with the trade-off; cited by the quote's
+  rule from the run's own `shown` map; keyed to an open criterion; capped
+  at three in the model's order; no verdict word, dropped not rewritten;
+  project text is data, with the honest limit; off by default behind a
+  typed flag on top of `--deep`; priced before. The measure: precision and
+  recall over four planted goldens (`drifting`, `overreach`, `stub`,
+  `workaround`) and the clean ones, bar 0.9 / 0.5, the default pinned off
+  until recorded live transcripts clear it. `CLAUDE.md` (Planned rules,
+  the architecture tree, Scope) -- the rule left the planned list; the
+  `deep.py` line and the "Done beyond Core" entry name Phase 22.
+  the ideas list -- four entries: observations over MCP or a hook, on by
+  default, `.env.example` as a readable template, observations in watch
+  or history. `FINAL_RESULT.md` -- Phase 22, one command line and one head
+  line, anchored end to end.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
