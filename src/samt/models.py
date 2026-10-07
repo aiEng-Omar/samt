@@ -890,6 +890,30 @@ class Probed(BaseModel):
     detail: str = Field(min_length=1)
 
 
+class Observation(BaseModel):
+    """One observation: the investigator's opinion that what it read looks
+    like it pulls away from what a criterion says, with the line it read.
+
+    Not evidence, not a claim, not a verdict and not on the `Report`: it is
+    carried on the proposal (`proposer.Proposed.observations`) and printed on
+    stderr apart from every verdict, so nothing built on the `--json`
+    contract -- an MCP result, a history entry -- can carry one. `concern` is
+    the model's sentence, kept only when it carries no verdict word; `path`
+    and `line` are the whole line a read tool returned for that listed file
+    during this run, which is the one thing code confirms about it
+    (`deep.observed`): that it was read, never that the opinion is right.
+    Two numbers name the criterion and nothing else here is a number.
+    """
+
+    model_config = _STRICT
+
+    phase: int = Field(ge=1)
+    criterion: int = Field(ge=1)
+    concern: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    line: str = Field(min_length=1)
+
+
 class Report(BaseModel):
     """The answer to Samt's one question, as data.
 

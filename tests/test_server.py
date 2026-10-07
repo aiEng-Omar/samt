@@ -850,3 +850,11 @@ def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch,
     assert "no model call" in text and "manual mode" in text and why in text
     assert ledger.read(root) == ([], 0)
     assert [r.getMessage() for r in caplog.records if r.name == "samt" and r.levelno == logging.WARNING] == [why]
+
+
+def test_no_mcp_result_has_a_field_an_observation_could_ride_in_on():
+    # The observation boundary, stated structurally: `ReportResult` is the
+    # `--json` document plus `ADDED`, and neither has a field for a model's
+    # opinion. A chat model over MCP is only ever shown verdicts.
+    assert set(samt.server.ReportResult.model_fields) == set(Report.model_fields) | ADDED
+    assert not any("observ" in name for name in samt.server.ReportResult.model_fields)

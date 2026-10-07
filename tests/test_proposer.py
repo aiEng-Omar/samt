@@ -2083,3 +2083,18 @@ def test_a_string_that_only_resembles_a_head_is_still_a_guess(tmp_path: Path):
     for guess in ("def  check", "def check(self)", "Def Check", "defcheck"):
         proposed = parse_proposal(proposal(models_claim("x", contains("src/app/models.py", guess))), inputs, text)
         assert proposed.claims == [], guess
+
+
+# --- observations ride on the proposal and are set by nobody here --------------------
+
+
+def test_a_proposal_carries_no_observations_unless_code_puts_them_there(tmp_path: Path):
+    # `Proposed.observations` is the carrier from `deep.investigate` to the
+    # CLI; the gate never fills it, whatever a payload says.
+    _, inputs, text = sample_project(tmp_path)
+    assert Proposed(claims=[]).observations == []
+    proposed = parse_proposal(proposal(models_claim("x", contains("src/app/models.py", "def check"))), inputs, text)
+    assert proposed.claims and proposed.observations == []
+    wire = {"statement": "x", "evidence": [contains("src/app/models.py", "def check")]}
+    one = admit_claim(wire, (1, 1), inputs, text)
+    assert one.observations == []

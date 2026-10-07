@@ -24,9 +24,11 @@ from samt.models import (
     definition_head,
     file_shaped,
     guard,
+    Observation,
     path_tokens,
     placeholder,
     quotes_symbol,
+    Report,
     runner_of,
     symbol_anchors,
 )
@@ -610,3 +612,54 @@ def test_bare_name_is_the_last_word_of_a_head():
     assert bare_name("def check") == "check"
     assert bare_name("func (s *Server) Start") == "Start"
     assert bare_name("constructor(") == "constructor"
+
+
+# --- observations: a model's opinion, never a verdict ---------------------------------
+#
+# The observation boundary: an `Observation` is five strings and two numbers
+# naming a criterion, carried on the proposal and printed on stderr. It is
+# not evidence, not a claim and not on the `Report`, so nothing built on the
+# `--json` contract (an MCP result, a history entry) can carry one.
+
+OBSERVATION = {
+    "phase": 1,
+    "criterion": 2,
+    "concern": "the goal says one value in the environment; this module reads fourteen",
+    "path": "app/config.py",
+    "line": 'DATABASE_URL = os.environ["DATABASE_URL"]',
+}
+
+
+def test_an_observation_is_a_criterion_a_concern_and_a_cited_line():
+    observation = Observation.model_validate(OBSERVATION)
+    assert (observation.phase, observation.criterion) == (1, 2)
+    assert observation.path == "app/config.py" and observation.line.startswith("DATABASE_URL")
+
+
+@pytest.mark.parametrize("field", ["concern", "path", "line"])
+def test_an_observation_with_an_empty_string_is_rejected(field: str):
+    with pytest.raises(ValidationError) as exc_info:
+        Observation.model_validate({**OBSERVATION, field: ""})
+    assert exc_info.value.errors()[0]["type"] == "string_too_short"
+
+
+def test_an_observation_admits_no_confidence_score_or_verdict_field():
+    for extra in ("confidence", "score", "probability", "verdict", "met"):
+        with pytest.raises(ValidationError) as exc_info:
+            Observation.model_validate({**OBSERVATION, extra: 1})
+        assert exc_info.value.errors()[0]["type"] == "extra_forbidden", extra
+
+
+def test_an_observation_names_a_criterion_by_two_positive_numbers():
+    for field in ("phase", "criterion"):
+        with pytest.raises(ValidationError) as exc_info:
+            Observation.model_validate({**OBSERVATION, field: 0})
+        assert exc_info.value.errors()[0]["type"] == "greater_than_equal"
+
+
+def test_the_report_has_no_field_for_observations():
+    # By construction: `server.ReportResult(Report)` and `history.Entry.report`
+    # are built on this schema, so no MCP result and no history entry can
+    # carry an observation, and `--json` is the same bytes with or without.
+    assert "observations" not in Report.model_fields
+    assert not any("observ" in name for name in Report.model_fields)

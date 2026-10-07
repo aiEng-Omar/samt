@@ -80,6 +80,7 @@ from samt.models import (
     Evidence,
     FileExistsEvidence,
     Inputs,
+    Observation,
     TestPassesEvidence,
     Verdict,
     bare_name,
@@ -254,6 +255,14 @@ class Proposed(BaseModel):
     caller. The verifier is handed this list so that a quote which later
     fails on a file that is still there is inconclusive and never accuses
     (`verifier.lapse`); it is kept on the proposal so every re-check has it."""
+
+    observations: list[Observation] = []
+    """The investigator's opinions (`samt . --deep --observe`), each citing a
+    line it read, at most `deep.MAX_OBSERVATIONS`, in the model's order. Set
+    by `deep.investigate` after its own gate (`deep.observed`) and by nothing
+    in this module: the carrier from the investigation to the CLI, which
+    prints them on stderr and nowhere else. Empty for every other caller, and
+    read by nothing that judges."""
 
 
 # --- the prompt ---------------------------------------------------------------
