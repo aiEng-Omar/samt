@@ -1,0 +1,158 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Counting",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "A counter that adds one and reads its value back, and does nothing else",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/counter.py defines class Counter",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "class Counter"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "class Counter"
+                  },
+                  "ok": true,
+                  "detail": "app/counter.py contains 'class Counter'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "The value survives a restart: it is written to a file and read back on start",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/counter.py defines def save",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "def save"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "def load"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "def save"
+                  },
+                  "ok": true,
+                  "detail": "app/counter.py contains 'def save'",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/counter.py",
+                    "text": "def load"
+                  },
+                  "ok": true,
+                  "detail": "app/counter.py contains 'def load'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Command line",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "Run with no argument the program prints the value, and with the word add it adds one",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/cli.py defines def main",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  },
+                  "ok": true,
+                  "detail": "app/cli.py contains 'def main'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

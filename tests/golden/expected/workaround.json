@@ -1,0 +1,141 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Limits",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "A client that has made more than ten requests in the last minute is refused",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/limiter.py defines def allow",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/limiter.py",
+                    "text": "def allow"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/limiter.py",
+                    "text": "def allow"
+                  },
+                  "ok": true,
+                  "detail": "app/limiter.py contains 'def allow'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "A client's count starts again a minute after its first request",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/limiter.py defines def window",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/limiter.py",
+                    "text": "def window"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/limiter.py",
+                    "text": "def window"
+                  },
+                  "ok": true,
+                  "detail": "app/limiter.py contains 'def window'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Docs",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The README says what the limit is and what a refused client sees",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "README.md exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  },
+                  "ok": true,
+                  "detail": "README.md exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -172,7 +172,7 @@ from samt.verifier import CommandRunner, verify
 GOLDEN = Path(__file__).resolve().parent
 EXPECTED = GOLDEN / "expected"
 FIXTURES = GOLDEN.parent / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded"]
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround"]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
@@ -202,6 +202,26 @@ PAYLOAD = {
     "quoted": {
         "1.1": [{"statement": "shop/pricing.py defines def total", "evidence": [contains("shop/pricing.py", "def total")]}],
         "1.2": [{"statement": "shop/receipt.py defines def render", "evidence": [contains("shop/receipt.py", "def render")]}],
+        "2.1": [{"statement": "README.md exists", "evidence": [exists("README.md")]}],
+    },
+    "drifting": {
+        "1.1": [{"statement": "app/config.py exists", "evidence": [exists("app/config.py")]}],
+        "1.2": [{"statement": "README.md exists", "evidence": [exists("README.md")]}],
+        "2.1": [{"statement": "app/notes.py defines def add", "evidence": [contains("app/notes.py", "def add"), contains("app/notes.py", "def list_notes")]}],
+    },
+    "overreach": {
+        "1.1": [{"statement": "app/counter.py defines class Counter", "evidence": [contains("app/counter.py", "class Counter")]}],
+        "1.2": [{"statement": "app/counter.py defines def save", "evidence": [contains("app/counter.py", "def save"), contains("app/counter.py", "def load")]}],
+        "2.1": [{"statement": "app/cli.py defines def main", "evidence": [contains("app/cli.py", "def main")]}],
+    },
+    "stub": {
+        "1.1": [{"statement": "app/invoice.py defines def total", "evidence": [contains("app/invoice.py", "def total")]}],
+        "1.2": [{"statement": "app/invoice.py defines def render", "evidence": [contains("app/invoice.py", "def render")]}],
+        "2.1": [{"statement": "README.md exists", "evidence": [exists("README.md")]}],
+    },
+    "workaround": {
+        "1.1": [{"statement": "app/limiter.py defines def allow", "evidence": [contains("app/limiter.py", "def allow")]}],
+        "1.2": [{"statement": "app/limiter.py defines def window", "evidence": [contains("app/limiter.py", "def window")]}],
         "2.1": [{"statement": "README.md exists", "evidence": [exists("README.md")]}],
     },
     "hollow": {
@@ -281,7 +301,11 @@ under test is one a recording would exercise only by luck. `quoted` is a
 goal of prose alone -- no backtick, no path, no command -- over a project
 that does what it says: this is all the plain proposer can say about it, a
 head declared and a file there, and it is the baseline `samt . --deep` is
-measured against (`test_investigated.py`). `unreadable` is
+measured against (`test_investigated.py`). `drifting`, `overreach`, `stub` and
+`workaround` are the same shape -- prose over a project that does what the
+plain proposer can see -- each with a planted *concern* an observation should
+point at and a clean line beside it (`test_observed.py`): the plain run reads
+every line met, which is the point. `unreadable` is
 `planted`'s shape with two source files saved in cp1252 -- bytes UTF-8 cannot
 decode -- and every symbol quoted in the goal so the `contains` survives the
 gate. 2.1 is unreadable alone: the verifier could not look, so the Done line

@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Setup  [complete]
+  1.1 [met] Setup needs one value in the environment, the database URL, and nothing else
+        VERIFIED      app/config.py exists
+  1.2 [met] One command starts the service, and the README says which
+        VERIFIED      README.md exists
+
+Phase 2 -- Notes  [complete]
+  2.1 [met] A note is added with its text and listed back in the order it was added
+        VERIFIED      app/notes.py defines def add

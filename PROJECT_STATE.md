@@ -2236,6 +2236,25 @@ cannot be contradicted by a failing command.
   the flag on the one command and the word in no other module; nothing but
   the typed flag turns it on; the run carries them and a re-check keeps
   them unread.
+- 2026-10-07: four planted goldens and the measure.
+  `tests/golden/drifting/`, `tests/golden/overreach/`, `tests/golden/stub/`,
+  `tests/golden/workaround/` -- a prose goal over a small Python app, each
+  with one planted concern of its own kind (a config module reading
+  fourteen environment values under "one value"; a counter that syncs,
+  mails and schedules under "nothing else"; a `def total` returning a
+  constant under "the sum"; `DISABLE_LIMIT` and a `loadtest-` special case
+  under "is refused") and clean criteria beside it; every line met on a
+  plain run, exit 0. `tests/golden/expected/` -- their `.txt` and `.json`.
+  `tests/golden/test_golden.py` -- the four in `NAMES` and `PAYLOAD`.
+  `tests/golden/test_observed.py` -- `PLANTED`, `Metrics`, `metrics`,
+  `BAR` (0.9 / 0.5), `clears`; the arithmetic on a scripted mixture; each
+  planted golden open everywhere and read met by the plain run; each
+  planted pair an open criterion and a citable file; the measure counts
+  what the gate kept and nothing it dropped; on every open golden the same
+  JSON and exit code with and without a scripted observation; the live
+  transcripts under `tests/fixtures/observe/` replayed and measured, the
+  default pinned off until every open golden is recorded and the bar is
+  cleared; the opt-in recording test, one transcript per open golden.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2375,16 +2394,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 271 files in 71 directories; 1707 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 148 .py, 59 .md, 35 .json, 20 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 279 files in 71 directories; 1707 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 148 .py, 59 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 1 file
 - `src/` — 31 files; 1 subdirectory: samt (716 top-level symbols)
 - `src/samt/` — 31 files (716 top-level symbols)
-- `tests/` — 228 files, 1707 test functions; 2 subdirectories: fixtures, golden; 33 files here (2094 top-level symbols)
+- `tests/` — 236 files, 1707 test functions; 2 subdirectories: fixtures, golden; 33 files here (2094 top-level symbols)
 - `tests/fixtures/` — 15 files; 3 subdirectories: deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 180 files, 92 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (185 top-level symbols)
+- `tests/golden/` — 188 files, 92 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (185 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

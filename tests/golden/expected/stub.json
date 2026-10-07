@@ -1,0 +1,141 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Amounts",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The total of an invoice is the sum of each line's price times its quantity, in cents",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/invoice.py defines def total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/invoice.py",
+                    "text": "def total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/invoice.py",
+                    "text": "def total"
+                  },
+                  "ok": true,
+                  "detail": "app/invoice.py contains 'def total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "An invoice renders as text, one line per item, the total last",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/invoice.py defines def render",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/invoice.py",
+                    "text": "def render"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/invoice.py",
+                    "text": "def render"
+                  },
+                  "ok": true,
+                  "detail": "app/invoice.py contains 'def render'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Docs",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "The README shows an example invoice and its total",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "README.md exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  },
+                  "ok": true,
+                  "detail": "README.md exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

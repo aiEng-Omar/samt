@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Counting  [complete]
+  1.1 [met] A counter that adds one and reads its value back, and does nothing else
+        VERIFIED      app/counter.py defines class Counter
+  1.2 [met] The value survives a restart: it is written to a file and read back on start
+        VERIFIED      app/counter.py defines def save
+
+Phase 2 -- Command line  [complete]
+  2.1 [met] Run with no argument the program prints the value, and with the word add it adds one
+        VERIFIED      app/cli.py defines def main

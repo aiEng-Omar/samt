@@ -1,0 +1,154 @@
+{
+  "schema_version": 8,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Setup",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "Setup needs one value in the environment, the database URL, and nothing else",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/config.py exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "app/config.py"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "app/config.py"
+                  },
+                  "ok": true,
+                  "detail": "app/config.py exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "One command starts the service, and the README says which",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "README.md exists",
+                "evidence": [
+                  {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "file_exists",
+                    "path": "README.md"
+                  },
+                  "ok": true,
+                  "detail": "README.md exists",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Notes",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "A note is added with its text and listed back in the order it was added",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/notes.py defines def add",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/notes.py",
+                    "text": "def add"
+                  },
+                  {
+                    "type": "contains",
+                    "path": "app/notes.py",
+                    "text": "def list_notes"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/notes.py",
+                    "text": "def add"
+                  },
+                  "ok": true,
+                  "detail": "app/notes.py contains 'def add'",
+                  "inconclusive": false
+                },
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/notes.py",
+                    "text": "def list_notes"
+                  },
+                  "ok": true,
+                  "detail": "app/notes.py contains 'def list_notes'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
