@@ -2167,6 +2167,13 @@ cannot be contradicted by a failing command.
   pins the word's absence. `README.md` -- the quick-start comment, the
   "Looking before proposing" heading, and the paragraph now naming the
   recorded live run the tests replay; the flag stays typed-only.
+- 2026-10-07: CLAUDE.md says what the live transcript measured.
+  `CLAUDE.md` (The investigation boundary) -- the typed-only rule says the
+  experimental condition was met by `tests/fixtures/deep/quoted.json`
+  (commit b5f78ed); the measure names the one live transcript on the
+  `quoted` golden, two calls, both admitted quotes logic lines, and what
+  is still not measured: other projects, other models, runs larger than
+  one golden.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
