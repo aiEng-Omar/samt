@@ -55,6 +55,8 @@ from samt.proposer import (
     propose,
     tool_schema,
 )
+from samt import providers
+from samt.proposer import UNNAMED, complete, has_key, resolve_model
 from samt.snapshot import render, take
 from samt.verifier import verify
 
@@ -1406,6 +1408,183 @@ def test_importing_the_proposer_pulls_in_no_verifier():
     import samt.proposer  # noqa: F401
 
     assert "samt.verifier" not in sys.modules
+
+
+# --- the wire per provider ----------------------------------------------------
+#
+# The body is the OpenAI chat-completions shape for every row of the table;
+# what differs is the request keys only that provider accepts, the endpoint
+# the client is built for, and the words a failure is said in. The gate is
+# the same whatever the wire enforced.
+
+
+def _request(project):
+    _, inputs, text = project
+    return build_request(text, inputs, "some/model")
+
+
+def test_every_provider_gets_a_strict_forced_tool_call(project):
+    for name, provider in providers.PROVIDERS.items():
+        body = chat_completion_body(_request(project), provider)
+        (tool,) = body["tools"]
+        assert tool["function"]["strict"] is True, name
+        assert body["tool_choice"] == {"type": "function", "function": {"name": TOOL_NAME}}, name
+        assert body["model"] == "some/model"
+
+
+def test_only_openrouters_body_carries_its_two_keys(project):
+    body = chat_completion_body(_request(project), providers.PROVIDERS["openrouter"])
+    assert body["extra_body"] == {"provider": {"require_parameters": True}, "usage": {"include": True}}
+    for name, provider in providers.PROVIDERS.items():
+        if name != "openrouter":
+            assert "extra_body" not in chat_completion_body(_request(project), provider), name
+
+
+def test_the_body_follows_the_selected_provider_when_none_is_given(project, monkeypatch):
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    assert "extra_body" not in chat_completion_body(_request(project))
+    monkeypatch.setenv("SAMT_PROVIDER", "openrouter")
+    assert "extra_body" in chat_completion_body(_request(project))
+
+
+def test_the_extra_body_is_a_fresh_plain_dict_each_time(project):
+    body = chat_completion_body(_request(project), providers.PROVIDERS["openrouter"])
+    body["extra_body"]["usage"]["include"] = False
+    again = chat_completion_body(_request(project), providers.PROVIDERS["openrouter"])
+    assert again["extra_body"]["usage"] == {"include": True}
+    assert dict(providers.PROVIDERS["openrouter"].extra_body)["usage"] == {"include": True}
+
+
+def test_the_client_is_built_for_the_selected_providers_endpoint_and_key(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    client = make_client()
+    assert str(client.base_url).startswith("https://api.groq.com/openai/v1")
+    assert client.api_key == "gsk-test"
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
+    local = make_client()
+    assert str(local.base_url).startswith("http://localhost:11434/v1")
+    assert local.api_key == "none"  # no key is read for a local server
+
+
+def test_a_selection_with_a_problem_is_refused_before_any_client_exists(monkeypatch):
+    monkeypatch.setenv("SAMT_PROVIDER", "opnai")
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    with pytest.raises(ProposerError, match="SAMT_PROVIDER=opnai names no provider"):
+        make_client()
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    with pytest.raises(ProposerError, match="needs SAMT_BASE_URL"):
+        make_client()
+
+
+def test_a_missing_key_names_the_selected_providers_variable_and_never_a_value(monkeypatch):
+    monkeypatch.setenv("SAMT_PROVIDER", "mistral")
+    with pytest.raises(ProposerError) as exc_info:
+        make_client()
+    message = str(exc_info.value)
+    assert message.startswith("No Mistral credentials found. Set the MISTRAL_API_KEY environment variable.")
+    assert "OPENROUTER" not in message  # a named provider is told about its own key only
+
+
+def test_the_default_providers_missing_key_names_the_other_ways_in(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    with pytest.raises(ProposerError) as exc_info:
+        make_client()
+    message = str(exc_info.value)
+    assert message.startswith(f"No OpenRouter credentials found. Set the {KEY_ENV} environment variable.")
+    assert "OPENAI_API_KEY" in message and "SAMT_PROVIDER=local" in message
+
+
+def test_resolve_model_falls_back_to_the_selected_providers_default(monkeypatch):
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    assert resolve_model() == MODEL
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
+    assert resolve_model() == "deepseek-chat"
+    monkeypatch.setenv(MODEL_ENV, "deepseek-reasoner")
+    assert resolve_model() == "deepseek-reasoner"
+    assert resolve_model("x/y") == "x/y"
+
+
+def test_a_local_server_has_no_default_model_and_the_call_is_refused_until_one_is_named(monkeypatch):
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
+    assert resolve_model() == UNNAMED
+    body = {"model": UNNAMED, "messages": []}
+    with pytest.raises(ProposerError, match="SAMT_MODEL must name one") as exc_info:
+        complete(body, client=FakeClient(tool_call({})))
+    assert "localhost:11434" in str(exc_info.value)
+
+
+def test_has_key_follows_the_selected_provider(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    assert not has_key()
+    monkeypatch.setenv("XAI_API_KEY", "k")
+    assert has_key()
+    monkeypatch.setenv("XAI_API_KEY", "")
+    assert not has_key()
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    assert not has_key()  # no address yet
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:1234/v1")
+    assert has_key()  # nothing to read: a local server needs no key
+
+
+@pytest.mark.parametrize("name", [name for name in providers.PROVIDERS if name != "local"])
+def test_each_remote_providers_failures_name_it_and_never_its_key(project, name, monkeypatch):
+    provider = providers.PROVIDERS[name]
+    monkeypatch.setenv("SAMT_PROVIDER", name)
+    monkeypatch.setenv(provider.key_env, SECRET)
+    _, inputs, text = project
+    request = httpx2.Request("POST", provider.base_url + "/chat/completions", headers={"Authorization": f"Bearer {SECRET}"})
+    for error, expected in (
+        (status_error(401), f"{provider.label} rejected the credentials. Check {provider.key_env}."),
+        (status_error(429), f"{provider.label} rate limit reached."),
+        (openai.APIConnectionError(request=request), f"Could not reach {provider.label}. Check the network connection."),
+        (status_error(500, "boom"), f"{provider.label} error 500"),
+        (status_error(404, "nope"), f"{provider.label} has no endpoint for {MODEL}"),
+    ):
+        with pytest.raises(ProposerError) as exc_info:
+            propose(text, inputs, client=FakeClient(error=error), model=MODEL)
+        message = str(exc_info.value)
+        assert message.startswith(expected), (name, message)
+        assert SECRET not in message
+        assert exc_info.value.__cause__ is None
+
+
+def test_openrouters_routing_hints_are_openrouters_alone(project, monkeypatch):
+    _, inputs, text = project
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    with pytest.raises(ProposerError) as exc_info:
+        propose(text, inputs, client=FakeClient(error=status_error(503, "overloaded")))
+    assert str(exc_info.value) == "OpenAI error 503: overloaded"
+    with pytest.raises(ProposerError, match="OpenAI refused the request for lack of credit"):
+        propose(text, inputs, client=FakeClient(error=status_error(402, "quota")))
+
+
+def test_a_local_servers_failures_name_its_address(project, monkeypatch):
+    _, inputs, text = project
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
+    request = httpx2.Request("POST", "http://localhost:11434/v1/chat/completions")
+    with pytest.raises(ProposerError) as exc_info:
+        propose(text, inputs, client=FakeClient(error=openai.APIConnectionError(request=request)), model="llama3")
+    assert str(exc_info.value) == "Could not reach the local server at http://localhost:11434/v1. Is it running?"
+    with pytest.raises(ProposerError) as exc_info:
+        propose(text, inputs, client=FakeClient(error=status_error(401)), model="llama3")
+    assert str(exc_info.value) == "the local server at http://localhost:11434/v1 rejected the credentials."
+
+
+def test_the_proposal_is_gated_the_same_whatever_provider_answered(project, monkeypatch):
+    # The gate does not know what is on the wire: a claim with a guessed
+    # `contains` is pruned on every provider alike.
+    _, inputs, text = project
+    guessed = claim(evidence=[{"type": "contains", "path": "src/app/models.py", "text": "def nothing"}])
+    for name in ("openrouter", "openai", "groq"):
+        monkeypatch.setenv("SAMT_PROVIDER", name)
+        monkeypatch.setenv(providers.PROVIDERS[name].key_env, SECRET)
+        proposed = propose(text, inputs, client=FakeClient(tool_call(proposal(guessed))))
+        assert proposed.claims == [] and (proposed.pruned or proposed.rejected), name
 
 
 # --- recording ----------------------------------------------------------------

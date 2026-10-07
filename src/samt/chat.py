@@ -43,6 +43,8 @@ from typing import Any
 
 from samt.cli import Run, warning_lines
 from samt.models import Inputs, Snapshot, WireClaim
+from samt import providers
+from samt.providers import Provider
 from samt.proposer import (
     cost_of,
     usage_of,
@@ -50,6 +52,7 @@ from samt.proposer import (
     admit_claim,
     complete,
     embedded_error,
+    extra_body,
     resolve_model,
     strict_schema,
 )
@@ -431,21 +434,32 @@ def system_prompt(view: ChatView) -> str:
 
 
 def chat_body(
-    model: str, system: str, messages: list[dict[str, Any]], *, final: bool = False
+    model: str,
+    system: str,
+    messages: list[dict[str, Any]],
+    *,
+    final: bool = False,
+    provider: Provider | None = None,
 ) -> dict[str, Any]:
     """The turn's next call in chat-completions shape. A sibling of the
     proposer's `chat_completion_body`, not a reuse: that one forces a single
     tool, this one offers five and, on the last allowed call, none — so the
-    cap always ends in prose. `require_parameters` for the proposer's reason:
-    a provider that ignores `tools` would silently strip the lookups."""
-    return {
+    cap always ends in prose. The provider's own request keys ride along
+    the same way (OpenRouter's `require_parameters`, for the proposer's
+    reason: an upstream that ignores `tools` would silently strip the
+    lookups; nothing for any other row, which would reject them)."""
+    if provider is None:
+        provider = providers.select().provider
+    body = {
         "model": model,
         "max_tokens": MAX_TOKENS,
         "messages": [{"role": "system", "content": system}, *messages],
         "tools": tool_definitions(),
         "tool_choice": "none" if final else "auto",
-        "extra_body": {"provider": {"require_parameters": True}, "usage": {"include": True}},
     }
+    if provider.extra_body:
+        body["extra_body"] = extra_body(provider)
+    return body
 
 
 def exchanges(transcript: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:

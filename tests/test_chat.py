@@ -288,6 +288,17 @@ def test_chat_body_offers_tools_then_forbids_them_on_the_last_call():
     assert chat_body(MODEL, "s", [], final=True)["tool_choice"] == "none"
 
 
+def test_chat_body_carries_openrouters_keys_for_openrouter_alone(monkeypatch):
+    from samt import providers
+
+    for name, provider in providers.PROVIDERS.items():
+        body = chat_body(MODEL, "s", [], provider=provider)
+        assert ("extra_body" in body) == (name == "openrouter"), name
+        assert body["tool_choice"] == "auto" and len(body["tools"]) == 5
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    assert "extra_body" not in chat_body(MODEL, "s", [])  # the selected provider when none is given
+
+
 # --- the turn loop ----------------------------------------------------------------
 
 

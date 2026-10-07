@@ -2,10 +2,12 @@
 
 The model is shown the rendered snapshot and the phases of FINAL_RESULT.md and
 must answer by calling a single function whose parameter schema is generated
-from `models.Claim`. The call goes through OpenRouter's OpenAI-compatible
-endpoint with strict function calling, so the provider enforces the schema
-while the model writes, and Pydantic enforces it again on receipt. Neither gate
-has a field for a verdict, so the model cannot issue one — rule 1 held by
+from `models.Claim`. The call goes to the provider `providers.select` chose
+(OpenRouter by default, or any row of the providers table) over the OpenAI
+chat-completions shape with strict function calling, so a provider that
+enforces `strict` enforces the schema while the model writes, and Pydantic
+enforces it again on receipt whatever the provider did. Neither gate has a
+field for a verdict, so the model cannot issue one — rule 1 held by
 structure, not by a sentence in a prompt.
 
 Boundaries this module keeps, each asserted by a test:
@@ -16,9 +18,9 @@ Boundaries this module keeps, each asserted by a test:
   forwards what it saw. A claim about a file that does not exist passes through
   untouched and fails downstream, in the verifier, where failing is a verdict
   rather than a guess;
-- the API key is read from `OPENROUTER_API_KEY` in exactly one place
-  (`make_client`), handed to the SDK, and never logged, chained into an
-  exception, or written anywhere.
+- the API key — whichever provider's, `providers.select` says which — is read
+  in exactly one place (`make_client`), handed to the SDK, and never logged,
+  chained into an exception, or written anywhere.
 
 Statements are gated for verdict words. A statement is display-only, but a
 model that writes "x is VERIFIED" has tried to decide, and the report would
@@ -55,11 +57,14 @@ user the whole report, and a wholly bad proposal must not pass as empty.
 
 The provider-specific code is `make_client`, `chat_completion_body` and
 `complete` (`_send` is the proposing call through them, `probe` is `samt
-doctor`'s fixed call through the same); a second provider is a replacement for
-those (the ideas list). The neutral requests from `build_request` and
-`probe_request` and the gate in `parse_proposal` do not know what is on the
-wire. `chat.py` speaks to the provider only through `complete` and `doctor.py`
-only through `probe`, so this stays the one module that imports the SDK.
+doctor`'s fixed call through the same), and what differs between providers
+is a row of `providers.PROVIDERS`: the endpoint, the key variable, the
+request keys only that provider accepts (OpenRouter's two stay OpenRouter's),
+and the words a failure is said in. The neutral requests from `build_request`
+and `probe_request` and the gate in `parse_proposal` do not know what is on
+the wire. `chat.py` speaks to the provider only through `complete` and
+`doctor.py` only through `probe`, so this stays the one module that imports
+the SDK.
 """
 
 import json
@@ -88,13 +93,24 @@ from samt.models import (
     quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
+from samt import providers
+from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Provider, Selection
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
-KEY_ENV = "OPENROUTER_API_KEY"
-MODEL_ENV = "SAMT_MODEL"
-MODEL = "openai/gpt-4.1-mini"
-"""Default model. Cheap, non-reasoning, and `strict` on a function is OpenAI's
-own parameter, so on OpenAI models the schema is enforced rather than hinted."""
+_OPENROUTER = providers.PROVIDERS[providers.DEFAULT]
+OPENROUTER_URL = _OPENROUTER.base_url
+KEY_ENV = _OPENROUTER.key_env
+MODEL_ENV = providers.MODEL_ENV
+MODEL = _OPENROUTER.default_model
+"""The default provider's key variable and default model, kept under their
+old names: OpenRouter is still where a call goes when nothing says otherwise.
+`openai/gpt-4.1-mini` is cheap, non-reasoning, and the model the plain-layer
+goldens were recorded on; `strict` on a function is OpenAI's own parameter,
+so on OpenAI models the schema is enforced rather than hinted."""
+
+UNNAMED = "(no model: set SAMT_MODEL)"
+"""What `resolve_model` returns for a provider with no default model -- a
+local server -- when `SAMT_MODEL` is unset. A string, so every line that
+prints the model prints the fix; `complete` refuses to send it."""
 
 TOOL_NAME = "propose_claims"
 MAX_TOKENS = 16_000
@@ -354,8 +370,9 @@ def propose(
     """Ask the model for claims about the project described by `snapshot_text`.
 
     `client` exists so tests can stand a fake where the SDK would be; left as
-    None, `make_client` builds one from `OPENROUTER_API_KEY`. `model` falls
-    back to `SAMT_MODEL`, then to `MODEL`, and the name that won is recorded on
+    None, `make_client` builds one for the selected provider from its key
+    variable. `model` falls back to `SAMT_MODEL`, then to that provider's
+    default, and the name that won is recorded on
     the result so a run can be attributed later. `run_tests` is the CLI's
     `--run-tests`: only then is the model told about `test_passes`, and only
     then does one survive the gate. Returns the claims that passed the gate
@@ -578,18 +595,24 @@ def strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-# --- the wire (OpenRouter, OpenAI-compatible) --------------------------------
+# --- the wire (OpenAI chat-completions shape, to the provider selected) -------
 
 
-def chat_completion_body(request: dict[str, Any]) -> dict[str, Any]:
+def chat_completion_body(request: dict[str, Any], provider: Provider | None = None) -> dict[str, Any]:
     """The neutral request in chat-completions shape: one strict function,
-    forced by `tool_choice`, routed only to providers that honour both.
+    forced by `tool_choice`, plus the request keys only this provider takes.
 
-    `provider.require_parameters` is OpenRouter's own switch: without it a
-    provider that does not support `tools` would receive the request anyway
-    and silently ignore them.
+    `provider` is the row the call goes to, `providers.select()`'s when not
+    given. OpenRouter's row carries two keys of its own: `usage.include`
+    puts the call's cost (USD) on `usage`, where the ledger reads it and the
+    daily limit is counted; `provider.require_parameters` is best-effort
+    routing to upstreams that take `tools`. No other row carries either —
+    OpenAI rejects an unknown top-level key with a 400 — so the body is
+    exactly what that provider accepts.
     """
-    return {
+    if provider is None:
+        provider = providers.select().provider
+    body = {
         "model": request["model"],
         "max_tokens": request["max_tokens"],
         "messages": [{"role": "system", "content": request["system"]}, *request["messages"]],
@@ -606,73 +629,126 @@ def chat_completion_body(request: dict[str, Any]) -> dict[str, Any]:
             for tool in request["tools"]
         ],
         "tool_choice": {"type": "function", "function": {"name": request["tool_choice"]["name"]}},
-        # `usage.include` asks OpenRouter to put the call's cost (USD) on
-        # `usage`; the ledger records it and the daily limit is counted in it.
-        "extra_body": {"provider": {"require_parameters": True}, "usage": {"include": True}},
     }
+    if provider.extra_body:
+        body["extra_body"] = extra_body(provider)
+    return body
+
+
+def extra_body(provider: Provider) -> dict[str, Any]:
+    """The provider's own request keys as a plain, fresh dict: the table's
+    mapping is read-only, and the SDK wants something it may hold."""
+    return json.loads(json.dumps(dict(provider.extra_body)))
 
 
 def resolve_model(model: str | None = None) -> str:
-    """The model a call goes to: the argument, else `SAMT_MODEL`, else `MODEL`.
+    """The model a call goes to: the argument, else `SAMT_MODEL`, else the
+    selected provider's default — or `UNNAMED` for a provider with none.
 
     The one place the precedence is written. `propose`, the chat and `samt
     doctor` all resolve through here, so a `.env` that sets the model cannot
     apply to one command and silently not to another.
     """
-    return model or os.environ.get(MODEL_ENV) or MODEL
+    return model or os.environ.get(MODEL_ENV) or providers.select().provider.default_model or UNNAMED
 
 
 def has_key() -> bool:
-    """Whether `make_client` would succeed: the key is set and not empty.
+    """Whether `make_client` would find what it needs: the selected provider's
+    key is set and not empty — or, for a local server, its address is.
 
     Presence only; the value never leaves `os.environ`. `samt doctor` asks
     this before deciding whether a probe can be made at all.
     """
-    return bool(os.environ.get(KEY_ENV))
+    selection = providers.select()
+    if selection.problem:
+        return False
+    if selection.provider.key_env is None:
+        return True
+    return bool(os.environ.get(selection.provider.key_env))
 
 
-def make_client() -> openai.OpenAI:
-    """The SDK client for OpenRouter, keyed from `OPENROUTER_API_KEY`.
+def make_client(selection: Selection | None = None) -> openai.OpenAI:
+    """The SDK client for the selected provider, keyed from its variable.
 
-    The only line in Samt that reads the key. A missing key is refused here,
-    before any client exists, so nothing can reach the network without one.
+    The only line in Samt that reads a key. A missing key is refused here,
+    before any client exists, so nothing can reach the network without one;
+    a selection with a problem (a provider name Samt does not know, a local
+    server with no address) is refused the same way. A local server reads no
+    key; the SDK insists on a string, so it is handed a word that is not one.
     """
-    key = os.environ.get(KEY_ENV)
+    if selection is None:
+        selection = providers.select()
+    if selection.problem:
+        raise ProposerError(selection.problem)
+    provider = selection.provider
+    if provider.key_env is None:
+        return openai.OpenAI(base_url=selection.base_url, api_key="none")
+    key = os.environ.get(provider.key_env)
     if not key:
-        raise ProposerError(
-            f"No OpenRouter credentials found. Set the {KEY_ENV} environment variable."
+        raise ProposerError(no_credentials(selection))
+    return openai.OpenAI(base_url=selection.base_url, api_key=key)
+
+
+def no_credentials(selection: Selection) -> str:
+    """The message for a missing key: the provider's name and its variable,
+    and — when nothing chose the provider but the default — the other ways
+    in, so a user holding a different vendor's key is not told only about
+    OpenRouter's."""
+    provider = selection.provider
+    message = f"No {provider.label} credentials found. Set the {provider.key_env} environment variable."
+    if selection.source == "default; no key exported":
+        others = ", ".join(name for name in providers.KEY_NAMES if name != provider.key_env)
+        message += (
+            f" Or export another provider's key ({others}) and it is used, "
+            f"or {PROVIDER_ENV}=local with {BASE_URL_ENV} for a local server."
         )
-    return openai.OpenAI(base_url=OPENROUTER_URL, api_key=key)
+    return message
 
 
-def complete(body: dict[str, Any], client: openai.OpenAI | None = None) -> ChatCompletion:
+def complete(
+    body: dict[str, Any], client: openai.OpenAI | None = None, selection: Selection | None = None
+) -> ChatCompletion:
     """One chat-completions body to the provider, the completion back.
 
     The single function in Samt that talks to a model provider — the proposer's
     one call and every chat turn's calls go through here. Everything the SDK
-    raises becomes a `ProposerError` with a message for the user — and is not
-    chained, because the SDK's exceptions hold the request, `Authorization`
-    header included. OpenRouter can also report a failure inside a 200: the
+    raises becomes a `ProposerError` with a message for the user, naming the
+    provider the call went to — and is not chained, because the SDK's
+    exceptions hold the request, `Authorization` header included. A provider
+    can also report a failure inside a 200 (OpenRouter does): the
     response-level `error` and an empty `choices` are refused here; what a
     caller reads out of a choice is its own business.
     """
+    if selection is None:
+        selection = providers.select()
+    if body.get("model") == UNNAMED:
+        raise ProposerError(
+            f"No model named: {selection.label} has no default, so {MODEL_ENV} must name one."
+        )
     if client is None:
+        # Built with no argument so a test may stand a zero-argument fake
+        # where the SDK would be; `select` is deterministic, so the client
+        # is built for the same row this call's words name.
         client = make_client()
+    who = selection.label
+    key_env = selection.provider.key_env
     try:
         completion = client.chat.completions.create(**body)
     except openai.AuthenticationError:
-        raise ProposerError(f"OpenRouter rejected the credentials. Check {KEY_ENV}.") from None
+        check = f" Check {key_env}." if key_env else ""
+        raise ProposerError(f"{who} rejected the credentials.{check}") from None
     except openai.RateLimitError:
-        raise ProposerError("OpenRouter rate limit reached. Wait, then retry.") from None
+        raise ProposerError(f"{who} rate limit reached. Wait, then retry.") from None
     except openai.APIStatusError as exc:
-        raise ProposerError(_status_message(exc.status_code, exc.message, body["model"])) from None
+        raise ProposerError(_status_message(exc.status_code, exc.message, body["model"], selection)) from None
     except openai.APIConnectionError:
-        raise ProposerError("Could not reach OpenRouter. Check the network connection.") from None
+        hint = "Is it running?" if key_env is None else "Check the network connection."
+        raise ProposerError(f"Could not reach {who}. {hint}") from None
     error = embedded_error(completion)
     if error:
-        raise ProposerError(f"OpenRouter reported an error: {error}")
+        raise ProposerError(f"{who} reported an error: {error}")
     if not completion.choices:
-        raise ProposerError("OpenRouter returned no choices.")
+        raise ProposerError(f"{who} returned no choices.")
     return completion
 
 
@@ -695,8 +771,11 @@ def usage_of(completion: ChatCompletion) -> dict[str, int] | None:
 
 
 def cost_of(completion: ChatCompletion) -> float | None:
-    """The USD figure OpenRouter attaches to `usage` when asked
-    (`usage.include`); None when there is none, or it is not a number."""
+    """The USD figure a provider attaches to `usage` — OpenRouter does, when
+    asked with `usage.include`; no other row of the table does — and None
+    when there is none, or it is not a number. The ledger records None as
+    *unknown*, and an unpriced provider is refused automatic work before the
+    call (`providers.py`, `ledger.allowed`)."""
     if completion.usage is None:
         return None
     cost = (completion.usage.model_extra or {}).get("cost")
@@ -711,10 +790,10 @@ _usage = usage_of  # the older private name, kept for the tests that use it
 # --- the probe (`samt doctor`) ------------------------------------------------
 #
 # One fixed call that carries every wire flag a real run carries and nothing
-# from the project: it establishes that the key works and that OpenRouter will
-# route this model a forced strict tool call, before a real run pays to find
-# out. Nothing that comes back could be mistaken for a claim, because nothing
-# about the project was asked.
+# from the project: it establishes that the key works and that the provider
+# will answer this model's forced strict tool call with a tool call, before a
+# real run pays to find out. Nothing that comes back could be mistaken for a
+# claim, because nothing about the project was asked.
 
 PROBE_TOOL = "confirm_channel"
 PROBE_DESCRIPTION = "Confirm that a forced, strict tool call reaches the caller."
@@ -812,39 +891,55 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
     )
 
 
-def _status_message(status: int, message: str, model: str) -> str:
-    """OpenRouter's status codes, in the user's terms."""
-    if status == 402:
-        return "OpenRouter account has insufficient credits."
-    if status == 400 and "not a valid model" in message.lower():
-        # A model id nobody serves at all comes back 400, seen live; the raw
-        # body it wraps is a dict with an account id in it, so say it plainly.
-        return f"OpenRouter has no model named {model}. Check the model id in {MODEL_ENV}."
-    if status == 404:
-        # Two things come back 404: a model id nobody serves, and a model
-        # nobody serves *with tools* ("No endpoints found that support tool
-        # use"). The second is the one a working key hits with the wrong
-        # model, so it names the fix.
-        if "tool" in message.lower():
+def _status_message(status: int, message: str, model: str, selection: Selection) -> str:
+    """The provider's status codes, in the user's terms.
+
+    OpenRouter's codes carry its routing meanings (a 404 for a model nobody
+    serves *with tools*, a 503 for no upstream offering `tool_choice`), seen
+    live and said with their fix; every other provider gets the plain reading
+    of the same code, and its own name.
+    """
+    who = selection.label
+    if selection.provider.name == providers.DEFAULT:
+        if status == 402:
+            return "OpenRouter account has insufficient credits."
+        if status == 400 and "not a valid model" in message.lower():
+            # A model id nobody serves at all comes back 400, seen live; the
+            # raw body it wraps is a dict with an account id in it, so say it
+            # plainly.
+            return f"OpenRouter has no model named {model}. Check the model id in {MODEL_ENV}."
+        if status == 404:
+            # Two things come back 404: a model id nobody serves, and a model
+            # nobody serves *with tools* ("No endpoints found that support
+            # tool use"). The second is the one a working key hits with the
+            # wrong model, so it names the fix.
+            if "tool" in message.lower():
+                return (
+                    f"No OpenRouter endpoint supports tools for {model}. "
+                    f"Set {MODEL_ENV} to a model that does."
+                )
             return (
-                f"No OpenRouter endpoint supports tools for {model}. "
-                f"Set {MODEL_ENV} to a model that does."
+                f"OpenRouter has no endpoint for {model} ({message}). "
+                f"Check the model id in {MODEL_ENV}."
             )
-        return (
-            f"OpenRouter has no endpoint for {model} ({message}). "
-            f"Check the model id in {MODEL_ENV}."
-        )
-    if status == 503:
-        return (
-            f"No OpenRouter provider offers tools and tool_choice for {model}. "
-            f"Set {MODEL_ENV} to another model."
-        )
-    if status == 502:
-        return (
-            f"The model behind {model} is down or answered badly. "
-            f"Retry, or set {MODEL_ENV} to another model."
-        )
-    return f"OpenRouter error {status}: {message}"
+        if status == 503:
+            return (
+                f"No OpenRouter provider offers tools and tool_choice for {model}. "
+                f"Set {MODEL_ENV} to another model."
+            )
+        if status == 502:
+            return (
+                f"The model behind {model} is down or answered badly. "
+                f"Retry, or set {MODEL_ENV} to another model."
+            )
+        return f"OpenRouter error {status}: {message}"
+    if status == 402:
+        return f"{who} refused the request for lack of credit (402): {message}"
+    if status == 404:
+        return f"{who} has no endpoint for {model} ({message}). Check the model id in {MODEL_ENV}."
+    if status == 400 and "model" in message.lower():
+        return f"{who} rejected the request (400): {message}. Check the model id in {MODEL_ENV}."
+    return f"{who} error {status}: {message}"
 
 
 def tool_arguments(completion: ChatCompletion, name: str, *, out_of_room: str) -> Any:
