@@ -2281,6 +2281,12 @@ cannot be contradicted by a failing command.
   quotes, no rule block in two files) and three split-proof checks against
   the fixture (nothing lost or duplicated, nothing added or rewritten,
   order kept), the latter to be removed with the fixture next commit.
+- 2026-10-07: the split-proof checks retired, the permanent ones kept.
+  `tests/test_claude_md.py` -- the three checks against the frozen old
+  CLAUDE.md removed (they proved the split at e2e5bd3, and the first later
+  edit to a rule would have failed them), with `index_span`, `allowed_new`
+  and the fixture import; the docstring says so; the four permanent checks
+  stay. `tests/fixtures/claude_md/before_split.md` -- deleted.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2420,8 +2426,8 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 297 files in 74 directories; 1714 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 149 .py, 76 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 296 files in 73 directories; 1711 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 149 .py, 75 .md, 39 .json, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
@@ -2429,8 +2435,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 15 files
 - `src/` — 31 files; 1 subdirectory: samt (716 top-level symbols)
 - `src/samt/` — 31 files (716 top-level symbols)
-- `tests/` — 238 files, 1714 test functions; 2 subdirectories: fixtures, golden; 34 files here (2110 top-level symbols)
-- `tests/fixtures/` — 16 files; 4 subdirectories: claude_md, deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 237 files, 1711 test functions; 2 subdirectories: fixtures, golden; 34 files here (2104 top-level symbols)
+- `tests/fixtures/` — 15 files; 3 subdirectories: deep, draft, golden; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 92 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (185 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
