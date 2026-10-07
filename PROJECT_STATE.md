@@ -2341,6 +2341,13 @@ cannot be contradicted by a failing command.
   default" entry rewritten as done, and "Observations citing a head
   instead of a line".
 
+- 2026-10-07: the general-user audit and its fix plan.
+  the plan -- ten audit items with their
+  verdicts and the scratch runs behind them, ten pieces in build order
+  with the tests and the CLAUDE.md sections each touches, and the two
+  decisions recorded on approval: the MIT license for piece 8, and one
+  piece per session and branch, merged before the next.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -2479,12 +2486,12 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 351 files in 79 directories; 1715 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 149 .py, 93 .json, 76 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 352 files in 79 directories; 1715 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 149 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 18 files; 2 subdirectories: boundaries
+- `docs/` — 19 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
 - `src/` — 31 files; 1 subdirectory: samt (718 top-level symbols)
 - `src/samt/` — 31 files (718 top-level symbols)
