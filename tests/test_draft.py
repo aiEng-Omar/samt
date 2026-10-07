@@ -1070,7 +1070,7 @@ def scaffolded(root: Path) -> Path:
 
 
 def price_lines(stderr: str) -> list[str]:
-    return [line for line in stderr.splitlines() if line.startswith(f"samt: calling {MODEL}:")]
+    return [line for line in stderr.splitlines() if line.startswith(f"samt: calling {MODEL} via ")]
 
 
 def test_draft_without_write_refuses_before_anything_is_written(tmp_path: Path, tty, keyed):
@@ -1120,7 +1120,9 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1
-    assert price_lines(result.stderr) == [f"samt: calling {MODEL}: 1 model call; today $0.00 so far"]
+    assert price_lines(result.stderr) == [
+        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far"
+    ]
     text = (root / FINAL_RESULT).read_text(encoding="utf-8")
     assert "Drafted by `samt init --draft`" in text and SCAFFOLD_MARK not in text
     assert parse_final_result(text)[0].criteria == [

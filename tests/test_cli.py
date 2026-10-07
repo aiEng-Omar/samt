@@ -892,7 +892,8 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     first = runner.invoke(app, [str(planted)])
     assert first.exit_code == EXIT_CONTRADICTED
     model = resolve_model()
-    assert f"samt: calling {model}: 1 model call; today $0.00 so far" in first.stderr
+    via = "openrouter at https://openrouter.ai/api/v1"
+    assert f"samt: calling {model} via {via}: 1 model call; today $0.00 so far" in first.stderr
     entries, skipped = ledger.read(planted)
     assert skipped == 0 and len(entries) == 1
     (entry,) = entries
@@ -901,7 +902,7 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     assert not str(ledger.file(planted)).startswith(str(planted))  # outside the project
 
     second = runner.invoke(app, [str(planted)])
-    assert f"samt: calling {model}: 1 model call; today $0.000906 so far" in second.stderr
+    assert f"samt: calling {model} via {via}: 1 model call; today $0.000906 so far" in second.stderr
     assert len(ledger.read(planted)[0]) == 2
 
 
@@ -1108,6 +1109,45 @@ def test_off_a_terminal_a_run_in_automatic_mode_goes_under_the_limit_and_is_held
     paused = runner.invoke(app, [str(planted)])
     assert paused.exit_code == EXIT_NO_REPORT and "paused" in paused.stderr
     assert len(ledger.read(planted)[0]) == 1
+
+
+@needs_fixture
+def test_off_a_terminal_a_provider_that_sends_no_price_is_refused_before_the_call(planted: Path, no_terminal, monkeypatch):
+    # Automatic mode, under its limit, not paused -- and still no: the call
+    # would be the day's first unpriced one, made under a limit it could not
+    # count toward. Refused with the reason, nothing sent, nothing recorded.
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    use_client(monkeypatch, _Untouchable())
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT
+    assert "samt: no model call:" in held.stderr
+    assert "the provider (openai) sends no price with its responses" in held.stderr
+    assert "typed price (planned, not built)" in held.stderr
+    assert "calling" not in held.stderr and held.stdout == ""
+    assert ledger.read(planted) == ([], 0)
+
+
+@needs_fixture
+def test_at_a_terminal_a_provider_that_sends_no_price_still_goes_with_a_note(planted: Path, monkeypatch):
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    use_client(monkeypatch, FakeClient(recorded()))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    went = runner.invoke(app, [str(planted)])
+    assert went.exit_code == EXIT_CONTRADICTED, went.stderr
+    assert "via openai at https://api.openai.com/v1:" in went.stderr
+    assert "samt: note: the provider (openai) sends no price" in went.stderr
+    assert "(a typed run still goes)" in went.stderr
+    (entry,) = ledger.read(planted)[0]
+    assert entry.kind == "propose"
 
 
 def test_off_a_terminal_a_goal_that_needs_no_model_still_reports(tmp_path: Path, no_terminal, monkeypatch):

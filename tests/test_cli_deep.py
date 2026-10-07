@@ -100,7 +100,10 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
     use_client(monkeypatch, Listening(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
     lines = result.stderr.splitlines()
-    assert f"samt: calling {MODEL}: up to 5 model calls; today $0.00 so far" in lines
+    assert (
+        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: "
+        "up to 5 model calls; today $0.00 so far"
+    ) in lines
     assert (
         f"samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text "
         f"is sent to {MODEL}'s provider"

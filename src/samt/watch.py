@@ -154,6 +154,7 @@ from samt.cli import (
     spend_commands,
     spend_sealed,
     staleness,
+    unpriced,
 )
 from samt.loader import PROJECT_STATE, LoaderError, load
 from samt.models import Inputs, Snapshot, Verdict
@@ -1670,7 +1671,7 @@ class WatchApp(App[None]):
         if not self.session.auto_run_due():
             return
         self.session.today = ledger.today(self.session.root)
-        ok, why = ledger.allowed(self.session.consent, self.session.today)
+        ok, why = ledger.allowed(self.session.consent, self.session.today, unpriced=unpriced())
         if ok:
             self.session.run_pending = True
             self.session.auto_pending = True

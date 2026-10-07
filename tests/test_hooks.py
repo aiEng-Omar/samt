@@ -631,6 +631,21 @@ def _fixture_missing() -> bool:
 
 
 @pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
+def test_the_pre_commit_makes_no_call_on_a_provider_that_sends_no_price(automatic_project, monkeypatch):
+    from samt import ledger
+
+    root, client = automatic_project
+    monkeypatch.setenv("SAMT_PROVIDER", "mistral")
+    monkeypatch.setenv("MISTRAL_API_KEY", "test")
+    result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert result.exit_code == 0, result.stderr
+    assert client.calls == []
+    assert "samt: pre-commit: no model call: " in result.stderr
+    assert "the provider (mistral) sends no price" in result.stderr
+    assert ledger.read(root) == ([], 0)
+
+
+@pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
 def test_the_pre_commit_runs_the_model_for_an_automatic_project_under_its_limit(automatic_project):
     from samt import ledger
 

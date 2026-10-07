@@ -829,6 +829,26 @@ def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_p
     assert [entry.kind for entry in ledger.read(root)[0]] == ["propose", "propose"]
 
 
+def test_the_report_tool_is_refused_on_a_provider_that_sends_no_price(monkeypatch, tmp_path):
+    """Automatic under its limit is the one case a no-terminal call goes --
+    unless the provider's row sends no price: then the call could never be
+    counted against the limit, and it is refused before anything is sent."""
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    root = tmp_path / "planted"
+    shutil.copytree(GOLDEN / "planted", root)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    recording(monkeypatch, "planted")
+    monkeypatch.setenv("SAMT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    held = call(build(root), "report")
+    assert held.is_error
+    assert "no model call: " in held.content[0].text
+    assert "the provider (groq) sends no price" in held.content[0].text
+    assert ledger.read(root) == ([], 0)
+
+
 def test_the_report_tool_says_why_an_entry_edited_by_hand_is_manual(monkeypatch, tmp_path, caplog):
     """Protection 9: the refusal a chat model relays carries the reason the
     entry reads as Manual, so the person learns what to run -- and the

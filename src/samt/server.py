@@ -60,7 +60,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from samt import ledger, trust
-from samt.cli import full_run, spend, spend_commands, warning_lines
+from samt.cli import full_run, spend, spend_commands, unpriced, warning_lines
 from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
 from samt.models import ClaimResult, Evidence, Inputs, ProjectState, Report, Snapshot, Verdict
@@ -190,7 +190,7 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
         consent, trust_note = trust.load(root)
         if trust_note:
             log.warning(trust_note)
-        ok, why = ledger.permit(consent, ledger.today(root), terminal=False)
+        ok, why = ledger.permit(consent, ledger.today(root), terminal=False, unpriced=unpriced())
         if not ok:
             raise ToolError(f"no model call: {why}" + (f" ({trust_note})" if trust_note else ""))
         try:

@@ -132,6 +132,7 @@ from samt import vault
 from samt import doctor
 from samt import history
 from samt import ledger
+from samt import providers
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
@@ -305,8 +306,15 @@ def run(
     state) from ROOT, checks the project's files against them, and prints a
     report. Every verdict comes from the files on disk, never from the model.
 
-    Credentials: OPENROUTER_API_KEY from the environment, or from ROOT/.env
-    when the environment does not set it. SAMT_MODEL picks the model.
+    Credentials: the provider's key from the environment, or from ROOT/.env
+    when the environment does not set it -- OPENROUTER_API_KEY by default,
+    or the single other provider key exported (OPENAI_API_KEY,
+    ANTHROPIC_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPSEEK_API_KEY,
+    MISTRAL_API_KEY, GROQ_API_KEY), or the one SAMT_PROVIDER names;
+    SAMT_PROVIDER=local with SAMT_BASE_URL for an OpenAI-compatible server.
+    SAMT_MODEL picks the model. Only OpenRouter prices its responses, so
+    Automatic mode runs on its own only there; `samt doctor` says which
+    provider won.
 
     Exit codes: 0 no contradiction. 1 at least one claim CONTRADICTED by the
     disk. 2 no report could be produced.
@@ -438,11 +446,20 @@ class Held(Exception):
     a pause says no (protection 8). The message says why and how to allow it."""
 
 
+def unpriced() -> str | None:
+    """The selected provider's name when its row of the table sends no price
+    with its responses, else None: what `ledger.allowed` refuses automatic
+    paid work on before the call, since the call could never be counted
+    against the limit. Read fresh each time, like the trust file."""
+    selection = providers.select()
+    return None if selection.provider.priced else selection.provider.name
+
+
 def permit_call(root: Path, consent: Consent) -> None:
     """Every paid call the CLI makes asks this first. Typed at a terminal
     (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
     decides and a no is raised as `Held` with the reason, nothing spent."""
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced())
     if not ok:
         raise Held(why)
 
@@ -469,10 +486,10 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
     so the user knows why the window is quiet. `samt .` and the goal
     assistant's every call say it here; the pre-commit has its own prefix."""
     day = ledger.today(root)
-    line = ledger.price_line(model, day, consent, calls=calls, up_to=up_to)
+    line = ledger.price_line(model, day, consent, calls=calls, up_to=up_to, via=providers.select().wire)
     print(f"samt: {line}", file=sys.stderr, flush=True)
     if consent.mode == "automatic":
-        ok, why = ledger.allowed(consent, day)
+        ok, why = ledger.allowed(consent, day, unpriced=unpriced())
         if not ok:
             print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
@@ -607,7 +624,7 @@ def hold_reason(root: Path) -> str | None:
     consent, _ = load_trust(root)
     if consent.paused:
         return PAUSED
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced())
     return None if ok else why
 
 
@@ -1633,8 +1650,9 @@ def mcp(
     argument, chat message, environment variable or file in the project can
     turn command execution on. To change it, relaunch.
 
-    Credentials as for `samt`: OPENROUTER_API_KEY from the environment or
-    ROOT/.env. The key is used by the server process and never leaves it.
+    Credentials as for `samt`: the selected provider's key from the
+    environment or ROOT/.env. The key is used by the server process and
+    never leaves it.
     """
     _utf8(sys.stderr)  # stdout is the protocol's; the SDK owns it
     if not root.is_dir():
@@ -1843,7 +1861,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
     if consent.mode != "automatic":
         return None
     # A hook has no terminal: the same question every paid call asks.
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=False)
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=False, unpriced=unpriced())
     if not ok:
         print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
         return None
@@ -1854,7 +1872,8 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
             print(f"samt: warning: {env_problem}", file=sys.stderr)
 
         def announce(model: str) -> None:
-            print(f"samt: pre-commit: {ledger.price_line(model, ledger.today(root), consent)}", file=sys.stderr)
+            line = ledger.price_line(model, ledger.today(root), consent, via=providers.select().wire)
+            print(f"samt: pre-commit: {line}", file=sys.stderr)
 
         completed = full_run(
             root, run_tests=run_tests, timeout=COMMAND_TIMEOUT, warn=_warn, announce=announce, tell=_tell
@@ -2830,7 +2849,9 @@ def doctor_command(
             say(check)
         model = resolve_model()
         consent, _ = consent_for(root, False)
-        permitted, held = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal())
+        permitted, held = ledger.permit(
+            consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced()
+        )
         if offline:
             say(doctor.skipped("--offline"))
         elif not has_key():

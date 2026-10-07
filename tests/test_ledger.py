@@ -171,6 +171,33 @@ def test_an_unpriced_call_stops_automatic_paid_work_for_the_day():
     assert not ok and "no price for 1 model call" in why
 
 
+def test_a_provider_that_sends_no_price_is_refused_automatic_work_before_the_call():
+    # Not after the first unpriced call of the day: before it. A call under a
+    # limit it can never count toward is the window piece 2 closes with a
+    # typed price; until then the call is refused and the reason says so.
+    from samt.ledger import unpriced_reason
+
+    consent = Consent(mode="automatic", daily_limit_usd=5.0)
+    ok, why = allowed(consent, day(0.0), unpriced="openai")
+    assert not ok
+    assert why == unpriced_reason("openai")
+    assert "the provider (openai) sends no price" in why
+    assert "refused until Samt can take a typed price (planned, not built)" in why
+    assert "typed at a terminal still goes" in why
+    assert allowed(consent, day(0.0), unpriced=None) == (True, None)
+    # Pause and mode are said first; the limit's absence too.
+    assert "paused" in allowed(Consent(mode="automatic", daily_limit_usd=5.0, paused=True), day(), unpriced="openai")[1]
+    assert "manual mode" in allowed(Consent(), day(), unpriced="openai")[1]
+
+
+def test_permit_passes_the_unpriced_provider_through_and_a_terminal_still_goes():
+    consent = Consent(mode="automatic", daily_limit_usd=5.0)
+    assert permit(consent, day(), terminal=True, unpriced="groq") == (True, None)
+    ok, why = permit(consent, day(), terminal=False, unpriced="groq")
+    assert not ok and "the provider (groq) sends no price" in why and HOW_TO_ALLOW in why
+    assert permit(consent, day(), terminal=False, unpriced=None) == (True, None)
+
+
 def test_pause_wins_and_other_modes_never_run_paid_work_on_their_own():
     paused = Consent(mode="automatic", daily_limit_usd=5.0, paused=True)
     assert allowed(paused, day())[0] is False and "samt resume" in allowed(paused, day())[1]
@@ -221,6 +248,9 @@ def test_the_price_line_names_the_model_the_count_and_today_against_the_limit():
     line = price_line("a/b", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0))
     assert line == "calling a/b: 1 model call; today $0.25 so far of $2.00"
     assert price_line("a/b", day(), Consent()) == "calling a/b: 1 model call; today $0.00 so far"
+    assert price_line("a/b", day(), Consent(), via="openai at https://api.openai.com/v1") == (
+        "calling a/b via openai at https://api.openai.com/v1: 1 model call; today $0.00 so far"
+    )
     assert "(1 unpriced)" in price_line("a/b", day(0.0, unknown=1), Consent(), calls=4)
     assert "4 model calls" in price_line("a/b", day(), Consent(), calls=4)
 

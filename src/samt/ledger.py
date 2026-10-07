@@ -15,14 +15,20 @@ day's spend by deleting a directory, and protection 4 would be defeatable from
 inside the repo. One file per project under `<config>/samt/spend/`, named by a
 hash of the project's key, appended line by line.
 
-**The provider's price, never a table.** `cost` is what OpenRouter attached to
-the call (`usage.include`); a call that came back unpriced is recorded with
-`cost: null` and counted as *unknown*. `allowed` refuses automatic paid work
-for the rest of the local day when any call is unknown: a total that might be
-short is not a total. Typed work is never gated in `allowed`; `permit` is the
-one question every paid call asks first — typed at a terminal, it goes; from a
-process with no terminal it is an automatic action and `allowed` decides
-(protection 8).
+**The provider's price, never a table.** `cost` is what the provider attached
+to the call (OpenRouter's `usage.cost`, asked for with `usage.include`; no
+other row of the providers table sends one); a call that came back unpriced
+is recorded with `cost: null` and counted as *unknown*. `allowed` refuses
+automatic paid work for the rest of the local day when any call is unknown:
+a total that might be short is not a total. And it refuses *before* the
+call on a provider whose table row says it sends no price (`unpriced`, the
+row's name, passed by every caller): the first unpriced call of a day would
+otherwise be made under a limit it could never count toward. A price the
+user types is planned (the plan, piece 2); until it
+lands, Automatic mode is OpenRouter's, and the refusal says so. Typed work
+is never gated in `allowed`; `permit` is the one question every paid call
+asks first — typed at a terminal, it goes; from a process with no terminal
+it is an automatic action and `allowed` decides (protection 8).
 
 **No verdict.** A line names a model, a command, counts and money; nothing a
 verdict could ride in on. The pipeline never reads it, and nothing here reads
@@ -300,12 +306,26 @@ def today(root: Path, now: datetime | None = None) -> Day:
 # --- the gate ---------------------------------------------------------------------
 
 
-def allowed(consent: Consent, day: Day) -> tuple[bool, str | None]:
+def unpriced_reason(provider: str) -> str:
+    """Why automatic paid work is refused on a provider that sends no price:
+    said before the call, with what still goes and what is planned."""
+    return (
+        f"the provider ({provider}) sends no price with its responses, so a call there "
+        "could not be counted against the daily limit; automatic paid work on it is "
+        "refused until Samt can take a typed price (planned, not built) -- a run typed "
+        "at a terminal still goes"
+    )
+
+
+def allowed(consent: Consent, day: Day, *, unpriced: str | None = None) -> tuple[bool, str | None]:
     """May *automatic* paid work happen now? (yes/no, and why not.)
 
     Typed work is never asked here. No for anything but Automatic mode, for a
-    pause, for a limit reached, and for a day with an unpriced call — a total
-    that might be short cannot be held against a limit, so the day is over.
+    pause, for a limit reached, for a provider that sends no price
+    (`unpriced` names it: the call would be the day's first unknown, made
+    under a limit it cannot count toward), and for a day with an unpriced
+    call — a total that might be short cannot be held against a limit, so
+    the day is over.
     """
     if consent.paused:
         return False, "paused -- `samt resume` to continue"
@@ -314,6 +334,8 @@ def allowed(consent: Consent, day: Day) -> tuple[bool, str | None]:
     limit = consent.daily_limit_usd
     if limit is None:
         return False, NO_LIMIT
+    if unpriced:
+        return False, unpriced_reason(unpriced)
     if day.unknown:
         calls = "call" if day.unknown == 1 else "calls"
         return False, (
@@ -332,7 +354,9 @@ NO_TERMINAL = "no terminal, so this model call is an automatic action"
 HOW_TO_ALLOW = "run it at a terminal, or choose Automatic mode with a daily limit there (samt setup)"
 
 
-def permit(consent: Consent, day: Day, *, terminal: bool) -> tuple[bool, str | None]:
+def permit(
+    consent: Consent, day: Day, *, terminal: bool, unpriced: str | None = None
+) -> tuple[bool, str | None]:
     """May *this* paid call happen now? The one question every model call
     asks first (protection 8).
 
@@ -340,11 +364,12 @@ def permit(consent: Consent, day: Day, *, terminal: bool) -> tuple[bool, str | N
     with no terminal -- a script, a coding agent's shell, an MCP client --
     Samt cannot tell a person from an agent, so the call is an automatic
     action and `allowed` decides; a no carries the reason and how to allow
-    it, so the refusal is never a mystery.
+    it, so the refusal is never a mystery. `unpriced` is the provider's name
+    when its row sends no price, and `allowed`'s refusal then.
     """
     if terminal:
         return True, None
-    ok, why = allowed(consent, day)
+    ok, why = allowed(consent, day, unpriced=unpriced)
     if ok:
         return True, None
     return False, f"{NO_TERMINAL}, and {why}; {HOW_TO_ALLOW}"
@@ -359,14 +384,19 @@ def dollars(value: float) -> str:
     return text + "00" if text.endswith(".") else text
 
 
-def price_line(model: str, day: Day, consent: Consent, *, calls: int = 1, up_to: bool = False) -> str:
-    """What to say before a model call: the model, how many calls, and what
-    today has already cost -- against the limit when there is one. `up_to`
-    is for a run whose count is a ceiling and not a fact (an investigation):
-    the line must not promise more calls than may be made, or fewer."""
+def price_line(
+    model: str, day: Day, consent: Consent, *, calls: int = 1, up_to: bool = False, via: str | None = None
+) -> str:
+    """What to say before a model call: the model, where it goes (`via`: the
+    provider and its base URL, `providers.Selection.wire`), how many calls,
+    and what today has already cost -- against the limit when there is one.
+    `up_to` is for a run whose count is a ceiling and not a fact (an
+    investigation): the line must not promise more calls than may be made,
+    or fewer."""
     plural = "" if calls == 1 else "s"
     most = "up to " if up_to else ""
-    line = f"calling {model}: {most}{calls} model call{plural}; today ${dollars(day.spent)} so far"
+    where = f" via {via}" if via else ""
+    line = f"calling {model}{where}: {most}{calls} model call{plural}; today ${dollars(day.spent)} so far"
     if consent.daily_limit_usd is not None:
         line += f" of ${consent.daily_limit_usd:.2f}"
     if day.unknown:
