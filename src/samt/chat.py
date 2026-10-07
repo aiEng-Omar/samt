@@ -12,7 +12,8 @@ verifier on the live disk, and still calls no model. Nothing in this module
 can reach `propose` — a fresh proposal costs one model call and only the
 user's `r` key makes one.
 
-The boundaries, each the watch boundary's (CLAUDE.md), each with a test:
+The boundaries, each the watch boundary's (docs/boundaries/watch.md), each
+with a test:
 
 - the model narrates verdicts and never issues them: every verdict in every
   tool result is a `Verdict` the verifier produced, copied;

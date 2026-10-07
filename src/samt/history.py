@@ -59,7 +59,8 @@ one, and how far HEAD has moved since the last full run. They are display:
 `notices` takes an `Entry` that already holds its finished `Report` and returns
 lines, and the caller prints them on stderr beside the report, never in it.
 Nothing here can reach a claim, a check, a verdict, a tag, a count or an exit
-code -- the rule above did not move (CLAUDE.md, "History notices").
+code -- the rule above did not move (docs/boundaries/history.md, "History
+notices").
 
 To compare a test file across runs an entry carries `files`: for every path a
 command the goal quotes names, the sha256 of its bytes and its count of test

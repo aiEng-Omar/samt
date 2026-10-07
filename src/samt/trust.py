@@ -3,7 +3,7 @@
 Every "may Samt spend money, run code or act on its own" answer used to be a
 typed flag on one command. `samt setup` records the answers once per project
 and every command reads them here. Three rules, in code rather than in a
-prompt (CLAUDE.md, "The consent boundary"):
+prompt (docs/boundaries/consent.md):
 
 **Outside the repo, keyed by the project's path.** The file lives in the
 user's config directory — `%LOCALAPPDATA%\\samt\\trust.json` on Windows,

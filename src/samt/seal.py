@@ -1,7 +1,7 @@
 """`samt seal`: the assistant that drafts a sealed test, and the checks it must pass.
 
 A sealed test is a check the coding agent working in the repo never sees and
-cannot edit (`vault.py` keeps it; CLAUDE.md, "The sealed boundary", is the
+cannot edit (`vault.py` keeps it; docs/boundaries/sealed.md is the
 contract). Somebody has to write it, and many users do not read code. So a
 model drafts it from the criterion, code screens what the model wrote, the
 person reads what it checks in plain sentences, the test is run once on a copy

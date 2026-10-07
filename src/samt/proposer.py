@@ -1286,8 +1286,8 @@ def _prune(
     A third source exists for an investigation alone (`quotes`, None for
     every other caller): a *quote* -- a whole line one of its read tools
     returned for that exact path this run, so still file content the model
-    was shown and nothing it guessed (CLAUDE.md, "The investigation
-    boundary"). The first two keep precedence: a string either of them
+    was shown and nothing it guessed (docs/boundaries/investigation.md).
+    The first two keep precedence: a string either of them
     grounds is not a quote. A quote is rewritten to the line as stored and
     the path as listed, so the verifier searches for the very bytes the gate
     compared -- padding or a path spelled another way must not turn a line

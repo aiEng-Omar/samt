@@ -1,7 +1,7 @@
 """Measured before it is widened: `samt . --deep` on every golden project.
 
 Three questions, each asked offline with a scripted client where the provider
-would be (CLAUDE.md, "The investigation boundary"):
+would be (docs/boundaries/investigation.md):
 
 1. **Do the planted lies still come out CONTRADICTED?** On every golden, a
    deep run that replays that golden's own claims for its open criteria

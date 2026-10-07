@@ -34,7 +34,8 @@ Three rules, in code rather than in a prompt:
    report's verdicts written into the state would be the model's proposals
    returning as this run's "human" claims. A second block once lived here —
    the *report block* of `samt sync --report --write`, a phase pointer with a
-   date — and was retired with the consent boundary (CLAUDE.md): its only
+   date — and was retired with the consent boundary
+   (docs/boundaries/consent.md): its only
    purpose was a paid action behind a typed flag. Its fences are still known
    to the loader, which strips them forever, and to this module, which
    removes a leftover block on the next `--write` and says so in the diff.

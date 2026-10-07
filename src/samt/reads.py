@@ -29,9 +29,9 @@ shown nor counted -- a count would be a probe.
 
 What a tool returns is text for the model plus two things for code: its size
 in bytes, for the budget, and `shown` -- the whole lines it showed, per file,
-that may ground a `contains` claim as a *quote* (CLAUDE.md, "The investigation
-boundary"). Every file line goes back behind a gutter code writes, so a file
-cannot forge a header.
+that may ground a `contains` claim as a *quote*
+(docs/boundaries/investigation.md). Every file line goes back behind a gutter
+code writes, so a file cannot forge a header.
 
 This module spawns nothing, opens no socket and writes nothing; it imports no
 LLM, not the proposer, the verifier, the ledger, the vault or the history. A

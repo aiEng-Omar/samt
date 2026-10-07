@@ -19,7 +19,7 @@ Three rules, in code rather than in a prompt:
    part — bare `samt sync`'s answer, keyless — and runs the full pipeline only
    when `cli.py` hands it a `run`, which it does when the project's
    `samt setup` answer is Automatic, the ledger allows and nothing is paused
-   (CLAUDE.md, "The consent boundary"). This module never reads the mode and
+   (docs/boundaries/consent.md). This module never reads the mode and
    never names `samt .`; a cloned repo's hook cannot spend. The Stop hook
    never calls a model — Stop fires at the end of every agent turn, and a
    per-turn bill is a flag nobody typed.

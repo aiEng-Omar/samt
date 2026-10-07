@@ -16,7 +16,7 @@ line is ignored, including `SAMT_RECORD` and `SAMT_GOLDEN_UPDATE` — the test
 switches — and including anything a project keeps there for its own runtime.
 
 What a `.env` still cannot do is make Samt run commands: `--run-tests` is read
-from argv in `cli.py` and from nowhere else (CLAUDE.md, "Command execution").
+from argv in `cli.py` and from nowhere else (docs/boundaries/commands.md).
 Nor can it reach a test runner Samt spawns — `verifier.py` strips
 `OPENROUTER_API_KEY` and every `SAMT_*` from the child.
 

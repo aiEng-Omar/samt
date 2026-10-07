@@ -3,7 +3,7 @@
 Two things Samt does need a tree it can write to. A load-bearing probe makes a
 symbol fail and runs the tests again; a sealed test drops a file the project
 never had beside its code and runs it. Neither may touch the project -- Samt
-reads the disk and writes almost nothing to it (CLAUDE.md, "The sync boundary")
+reads the disk and writes almost nothing to it (docs/boundaries/sync.md)
 -- so both work here: a copy under the system's temp directory, made for one
 run and removed in a `finally`.
 

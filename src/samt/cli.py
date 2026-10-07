@@ -18,8 +18,7 @@ code cannot check from the goal's own words, the one proposing call is
 replaced by an investigation (`deep.py`) -- an agent that may read the
 project's files, within a stated budget, before it proposes. Typed only: no
 setup answer, environment variable or file in the project turns it on. The
-verdicts are the verifier's, as always (CLAUDE.md, "The investigation
-boundary").
+verdicts are the verifier's, as always (docs/boundaries/investigation.md).
 
 `samt mcp [ROOT] [--run-tests] [--timeout N]` serves the same pipeline to an
 MCP client over stdio (see `server.py`). It is dispatched here by name before
@@ -42,8 +41,8 @@ boundary, and `--write` removes a block it left behind.)
 [--limit USD] [--show]` records, once per project and outside it, how much
 Samt may do on its own: the mode (manual, balanced, automatic), a standing
 yes to `--run-tests`, whether the hooks are installed, and the daily spend
-limit Automatic needs (see `setup.py`, `trust.py` and CLAUDE.md, "The consent
-boundary"). At a terminal it asks; without one nothing is asked and a flag
+limit Automatic needs (see docs/boundaries/consent.md, `setup.py` and
+`trust.py`). At a terminal it asks; without one nothing is asked and a flag
 may only lower an answer -- raising anything needs a terminal, so an agent
 cannot grant itself a budget from its shell. `samt pause [ROOT|--all]` stops
 everything automatic until `samt resume`, which needs a terminal for the
@@ -86,8 +85,8 @@ pre-commit script and a Claude Code Stop entry in `.claude/settings.local.json`
 — and only when one of those flags is typed (or `samt setup` is told to). Bare,
 it prints what is installed and writes nothing. What it installs warns or
 blocks and never writes the state file, and never calls a model unless the
-project is in Automatic mode (see hooks.py and CLAUDE.md, "The hooks
-boundary"). `--stop-hook` is the installed Claude Code command itself, and
+project is in Automatic mode (see hooks.py and docs/boundaries/hooks.md).
+`--stop-hook` is the installed Claude Code command itself, and
 `--pre-commit` the installed pre-commit's.
 
 `samt watch [ROOT] [--run-tests] [--timeout N] [--run]` keeps the same report
@@ -110,7 +109,7 @@ never from a tool argument, an environment variable or a file in the project.
 It reaches three stages as three plain arguments: the proposer is told
 commands may run (and prunes them otherwise), the verifier is handed a
 `CommandRunner` (and has none otherwise), the report is told how to label
-command criteria. See CLAUDE.md, "Command execution". That includes
+command criteria. See docs/boundaries/commands.md. That includes
 `ROOT/.env`, which is read before anything needs a credential: it may set the
 two names in `env.ALLOWED` and nothing else, so it can spare the user an
 `export` without gaining a say in what Samt runs.
@@ -450,7 +449,7 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     commands may run: the typed flag, or the standing yes the answers hold.
 
     The flag does exactly what it always did; the answer can add a yes and
-    never a no (CLAUDE.md, "Command execution", layer 1). A trust file that
+    never a no (docs/boundaries/commands.md, layer 1). A trust file that
     cannot be read is said once on stderr and everything is Manual.
     """
     consent, note = load_trust(root)
@@ -689,8 +688,8 @@ def full_run(
     listed = [entry.path for entry in snapshot.files]
     # What code builds from the goal's own words with no model's claims to
     # merge into: when that leaves nothing for a model, none is called. The
-    # run is free, and the same tree reads the same every time (CLAUDE.md,
-    # "Grounding").
+    # run is free, and the same tree reads the same every time
+    # (docs/boundaries/grounding.md).
     investigated = False
     opened = () if reason else _open(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
     if reason:
@@ -711,14 +710,14 @@ def full_run(
         note(line)
     # The sealed tests the user keeps for this goal join the model's claims
     # here, built by code from the vault: the model never proposes one and
-    # never sees one (CLAUDE.md, "The sealed boundary").
+    # never sees one (docs/boundaries/sealed.md).
     sealing = _sealing(root, inputs, run_tests=run_tests)
     for line in sealing.notes:
         note(line)
     # A definition head the goal quotes for a file is checked whether or not
     # the model remembered to claim it, and so is a command it quotes, where
-    # commands may run: code knows both from the line itself (CLAUDE.md,
-    # "Grounding").
+    # commands may run: code knows both from the line itself
+    # (docs/boundaries/grounding.md).
     anchoring = _anchoring(
         root,
         inputs,
@@ -752,7 +751,7 @@ def full_run(
     # Only where commands may run, only for a command that passed on a line
     # that pairs it with a symbol: does the test depend on that symbol? The
     # probes run on a copy and decide nothing; the verifier discounts a
-    # hollow test (CLAUDE.md, "The probe boundary").
+    # hollow test (docs/boundaries/probe.md).
     probing = bearing.Probing()
     if runner is not None:
         paired = bearing.pairs(results, inputs)
@@ -1324,9 +1323,9 @@ def _notices(
 
     Called after the report is built, with the report frozen, and returns
     lines for stderr or the window's footer -- never stdout, never the
-    `Report`. Display only (CLAUDE.md, "History notices"): no verdict, tag,
-    count or exit code can depend on what was read here, and a past that
-    cannot be read is no notice at all, never a failed run.
+    `Report`. Display only (docs/boundaries/history.md, "History notices"):
+    no verdict, tag, count or exit code can depend on what was read here, and
+    a past that cannot be read is no notice at all, never a failed run.
     """
     try:
         earlier, _ = history.read(root, last=history.LOOKBACK)
@@ -1350,13 +1349,13 @@ def _canaries(root: Path, run: Run) -> list[str]:
     """A sealed test's canary found in the project's files: the test was read
     and its text copied (`vault.leaks`, over the files this run walked).
 
-    A notice like the ones above it, by the same rules (CLAUDE.md, "The
-    sealed boundary"): lines for stderr or the window's footer, never stdout
-    and never the `Report`; no verdict, tag, count or exit code can depend on
-    it; and a search that cannot be made is no notice, never a failed run.
-    The line names the criterion and the files -- never the canary, and
-    never the sealed file. It finds copied text only: a test that was read
-    and rewritten carries no mark.
+    A notice like the ones above it, by the same rules
+    (docs/boundaries/sealed.md): lines for stderr or the window's footer,
+    never stdout and never the `Report`; no verdict, tag, count or exit code
+    can depend on it; and a search that cannot be made is no notice, never a
+    failed run. The line names the criterion and the files -- never the
+    canary, and never the sealed file. It finds copied text only: a test that
+    was read and rewritten carries no mark.
     """
     try:
         index, _ = vault.read(root)
@@ -1919,7 +1918,7 @@ def init(
     A file that already exists is left byte for byte; there is no --force. No
     model is called and no key is needed -- unless you say yes to the draft:
     at a terminal with a key, once the files exist, init offers to draft the
-    goal from your own description (see "The draft boundary" in CLAUDE.md), and
+    goal from your own description (see docs/boundaries/draft.md), and
     --draft asks for that without the offer. The draft replaces the goal file
     only while it is still the scaffold, only on your yes, and each model call
     is priced on stderr before it is made and recorded in the ledger.

@@ -4,7 +4,7 @@ One rule lives here: no test ever reads or writes the developer's real trust
 file or ledger. Two fixtures enforce it from two sides.
 
 `_trust_in_a_temporary_directory` redirects `trust.config_dir` -- the one
-seam (CLAUDE.md, "The consent boundary") -- to a fresh temporary directory for
+seam (docs/boundaries/consent.md) -- to a fresh temporary directory for
 every test, so a command a test runs finds an unknown folder (Manual) unless
 the test sets something up itself.
 

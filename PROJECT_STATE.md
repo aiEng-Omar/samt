@@ -2287,6 +2287,17 @@ cannot be contradicted by a failing command.
   edit to a rule would have failed them), with `index_span`, `allowed_new`
   and the fixture import; the docstring says so; the four permanent checks
   stay. `tests/fixtures/claude_md/before_split.md` -- deleted.
+- 2026-10-07: the docstring pointers name the boundary files.
+  Thirty-one pointers of the form `CLAUDE.md, "The X boundary"` rewritten
+  to `docs/boundaries/x.md`, the paragraph rewrapped where the new length
+  asked for it: `src/samt/bearing.py`, `chat.py`, `cli.py` (twelve),
+  `deep.py`, `env.py`, `history.py`, `hooks.py`, `models.py`,
+  `proposer.py`, `reads.py`, `replica.py`, `seal.py`, `setup.py`,
+  `sync.py`, `trust.py`, `vault.py`, `verifier.py` (two),
+  `tests/conftest.py`, `tests/golden/test_investigated.py`. The mentions
+  that point at what stayed in CLAUDE.md (protection 6 in `ledger.py`, the
+  evidence table and Architecture in `models.py`, Later in `init.py`, the
+  grammar in `loader.py`) are unchanged.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

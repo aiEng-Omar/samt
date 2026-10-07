@@ -10,8 +10,8 @@ proposes claims through the gate every model's claims pass
 nothing comes back here from it.
 
 It is the first agent Samt hands tools, and agents handed tools under
-evaluation have left the task and gone for the answer key. So (CLAUDE.md,
-"The investigation boundary"):
+evaluation have left the task and gone for the answer key. So
+(docs/boundaries/investigation.md):
 
 - **One forced strict tool, `look` or `propose`.** A call is either a batch
   of read requests or the proposal. On the last allowed call, and once any

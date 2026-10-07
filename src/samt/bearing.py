@@ -6,8 +6,8 @@ pass. A probe asks the question on a throwaway copy of the project (`replica.py`
 make the symbol fail whenever it runs, run the command again, see whether the
 test notices. This module makes the probes and decides nothing -- it returns
 outcomes, and `verifier.discount` is where a hollow one reaches a verdict
-(UNVERIFIED, never CONTRADICTED). CLAUDE.md, "The probe boundary", is the
-contract; the four decisions it records live here as code.
+(UNVERIFIED, never CONTRADICTED). docs/boundaries/probe.md is the contract;
+the four decisions it records live here as code.
 
 **The subject is the one the line states** (`pairs`). A command is paired with
 a symbol only when the criterion's own line quotes both: `` `pytest

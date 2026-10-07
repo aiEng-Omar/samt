@@ -62,7 +62,7 @@ class ContainsEvidence(BaseModel):
 # --- test_passes: the only evidence that runs anything ------------------------
 #
 # The command reaches this module from a file, shaped by a model. Two of the
-# five layers in CLAUDE.md's "Command execution" are enforced right here, as
+# five layers in docs/boundaries/commands.md are enforced right here, as
 # validators, so an out-of-shape command is not discouraged — it cannot exist:
 #
 # - argv, never a shell: every token must match `ARGV_TOKEN`, an ASCII class with

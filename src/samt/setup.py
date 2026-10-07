@@ -2,7 +2,7 @@
 
 Four answers — the mode, whether to run the project's tests, whether to install
 the hooks, and a daily spend limit — recorded by `trust.save` and read by every
-other command. Three rules (CLAUDE.md, "The consent boundary"):
+other command. Three rules (docs/boundaries/consent.md):
 
 **A terminal asks; anything else may only lower.** `interactive()` is true
 only with a tty on both stdin and stdout. Without one nothing is asked and a

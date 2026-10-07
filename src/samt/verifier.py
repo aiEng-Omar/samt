@@ -53,7 +53,7 @@ Windows `communicate()` blocks until every holder of the pipe exits, and every
 allowlisted runner spawns a grandchild.
 
 Running the tests is running the project's code. Nothing here pretends
-otherwise — see CLAUDE.md, "Command execution".
+otherwise — see docs/boundaries/commands.md.
 """
 
 import os
@@ -572,7 +572,7 @@ def _check_command(
 # --- sealed_test ---------------------------------------------------------------
 #
 # A sealed test is a check the user approved at a terminal and keeps outside
-# the repo (CLAUDE.md, "The sealed boundary"). The verifier never sees the
+# the repo (docs/boundaries/sealed.md). The verifier never sees the
 # file: it asks a `SealedRunner` -- which only a caller that may run commands
 # constructs -- to run it on a copy of the project, and reads what happened
 # exactly as it reads a command, with one difference: the detail says the

@@ -3,8 +3,8 @@
 A sealed test is a check the coding agent working in the repo never sees and
 cannot edit: drafted by a model from the criterion, approved by the user at a
 terminal (`seal.py`), stored here, and run on a throwaway copy of the project.
-This module is the storage and the runner. CLAUDE.md, "The sealed boundary",
-is the contract; five of its rules live here.
+This module is the storage and the runner. docs/boundaries/sealed.md is the
+contract; five of its rules live here.
 
 **Outside the repo, keyed by the project's path.** `<config>/samt/sealed/<digest>/`,
 the ledger's digest of `trust.key`: an index and one file per test. No path
