@@ -496,11 +496,59 @@ longer there; run again` -- and can make a criterion `[NOT met]`, never
 exists; neither says the code is right. A coding agent can write a line worth
 quoting, so for a criterion that matters, quote its symbol in the goal, pair
 it with a test, or seal one -- those are checks the agent cannot satisfy with
-a sentence. Every test of it replays a scripted model, on all nineteen sample
-projects, and one recorded live run (`tests/fixtures/deep/quoted.json`: two
-model calls, three files read) is replayed under the same tests and passes
+a sentence. Every test of it replays a scripted model, on all twenty-three
+sample projects, and one recorded live run (`tests/fixtures/deep/quoted.json`:
+two model calls, three files read) is replayed under the same tests and passes
 them. One run of one model is a measure, not a guarantee, and the flag stays
 typed-only: no setup answer, no hook, not in `samt watch`, not over MCP.
+
+### Observations (`--deep --observe`)
+
+A goal that says "easy setup" has nothing a verdict can move. A project can
+drift from three environment values to fourteen while that line reads `[met]`
+on the file's existence, because no check can be written for "easy". An
+*observation* is the one place Samt lets a model say so: with `--observe` on
+top of `--deep`, the investigator -- which has already read the files -- may
+hand you up to three opinions on where what it read seems to pull away from
+what a criterion says. They are printed on stderr after the report, under a
+header that says what they are:
+
+```
+samt: observations (1, the investigator's opinions; nothing above depends on them):
+samt: observation: 1.1 the criterion says one value in the environment; this module reads fourteen
+samt:     -- app/config.py: |SECRET_KEY = os.environ["NOTES_SECRET_KEY"]
+```
+
+**What one is, and what it is not.** An observation is an opinion. It is not
+evidence, not a claim and not a verdict: no verdict, tag, count or exit code
+depends on one, the report and `samt . --json` are the same bytes with or
+without the flag, and nothing stores one -- not the history, not an MCP
+result. Each cites one whole line the investigator read in this run, by path
+and as shown, and that citation is the one thing code confirms (an
+observation citing a line it did not read is dropped, as a quote would be);
+whether the opinion is right is yours to judge. A sentence that carries a
+verdict word is dropped, not reworded. Three a run at most, in the order the
+model gave them -- it is asked for the most relevant first, and told that an
+empty list is the usual answer. Because `.env` and `.env.*` are withheld
+from the investigator, an observation about environment variables cites the
+code that reads them, or the README, never a `.env` file.
+
+**Off by default, and who sees them.** `--observe` is typed, on top of a
+typed `--deep`; no setup answer, no hook, no environment variable and no
+file in the project turns it on, and the price lines before the first call
+say it is on. Observations reach you, at a terminal, and not the coding
+agent: not over MCP, not through a hook. An opinion a model wrote from text
+the agent being checked wrote is exactly the kind of message that agent
+should not be handed, and an unmeasured opinion steering an agent is a
+workflow Samt does not impose. The default stays off until recorded live
+runs clear a written bar -- precision 0.9 and recall 0.5 over four sample
+projects with a planted concern each (a setup that grew past its goal, a
+counter that also syncs and mails, a total that returns a constant, a limit
+behind a flag that is never off) beside the clean ones
+(`tests/golden/test_observed.py`). The honest limit: code cannot tell an
+opinion from an instruction a file planted inside one sentence; the guards
+are that the sentence is labelled an opinion, capped, cited, and reaches
+only a person reading a terminal.
 
 ## Samt and an agent determined to cheat
 
@@ -553,7 +601,11 @@ files it reads were written by the agent being checked. A line planted to be
 quoted can make a prose criterion read `[met]` -- as a planted function name
 already could -- and it can never make anything read `CONTRADICTED`. The
 defence is the same as before: a criterion that quotes its symbol, a paired
-test, a sealed test.
+test, a sealed test. An observation (`--observe`) is the agent's one chance
+to address a person directly through Samt -- a planted line can be cited,
+and a planted sentence can be echoed as a concern -- which is why it is
+labelled an opinion, printed only to a terminal, handed to no agent, and
+decides nothing.
 
 **The real fix is isolation.** If you run an agent you do not trust to stay
 inside the project, do not run it as you. Give it its own OS user, or a
@@ -977,9 +1029,13 @@ uv run samt history    # what the runs before this one found
 ```
 
 Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds
-nineteen sample projects with pinned reports, six of which plant a false claim that
-must come out `CONTRADICTED`. `tests/golden/test_investigated.py` runs `--deep` on
-every one of them with a scripted model: the same lines accused, nothing new. `tests/test_server.py` drives the MCP server
+twenty-three sample projects with pinned reports, six of which plant a false claim that
+must come out `CONTRADICTED` and four of which plant a concern no verdict can reach
+(`drifting`, `overreach`, `stub`, `workaround`). `tests/golden/test_investigated.py` runs `--deep` on
+every one of them with a scripted model: the same lines accused, nothing new.
+`tests/golden/test_observed.py` measures `--observe` -- precision and recall over the
+planted concerns and the clean projects, from recorded transcripts under
+`tests/fixtures/observe/` when there are any. `tests/test_server.py` drives the MCP server
 in-process through the SDK's in-memory client, offline like everything else.
 
 See `CLAUDE.md` for the rules this project is built to.

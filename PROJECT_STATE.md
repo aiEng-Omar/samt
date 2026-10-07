@@ -2255,6 +2255,13 @@ cannot be contradicted by a failing command.
   transcripts under `tests/fixtures/observe/` replayed and measured, the
   default pinned off until every open golden is recorded and the bar is
   cleared; the opt-in recording test, one transcript per open golden.
+- 2026-10-07: the README says what an observation is.
+  `README.md` -- a section "Observations (`--deep --observe`)" under the
+  deep one: the case, the stderr shape, what one is and is not, the `.env`
+  limit, off by default and who sees them (a person, never the agent, with
+  the trade-off), the bar and the planted goldens, the honest limit; a
+  sentence in "Samt and an agent determined to cheat"; the development
+  paragraph counts twenty-three goldens and names `test_observed.py`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
