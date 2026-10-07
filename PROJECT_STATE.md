@@ -2174,6 +2174,14 @@ cannot be contradicted by a failing command.
   `quoted` golden, two calls, both admitted quotes logic lines, and what
   is still not measured: other projects, other models, runs larger than
   one golden.
+- 2026-10-07: CLAUDE.md says one thing about the live measure everywhere.
+  `CLAUDE.md` (Scope) -- the investigator's entry says it was experimental
+  until a recorded live transcript passed, that one did
+  (`tests/fixtures/deep/quoted.json`, commit b5f78ed), and that the flag
+  stays typed-only. `CLAUDE.md` (The investigation boundary, the limits)
+  -- the offline measure does not show that every live model writes a good
+  proposal; one live transcript on the `quoted` golden is measured, and
+  other projects, other models and larger runs are not.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
