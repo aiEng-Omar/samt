@@ -462,3 +462,164 @@ def test_a_deep_run_s_spend_is_not_written_a_second_time(monkeypatch, planted: P
     before = kinds(planted)
     assert samt.cli.spend(planted, run, source="cli") == ()
     assert kinds(planted) == before and "propose" not in before
+
+
+# --- observations: `--observe`, on top of `--deep` ---------------------------------------------
+#
+# The observation boundary, as the CLI keeps it: a typed flag that needs the
+# other typed flag, a price line before the first call, the kept ones on
+# stderr under a header of their own, and -- the one that matters -- the same
+# report, the same JSON, the same history entry and the same exit code with
+# them and without them.
+
+from test_deep import observation, observe  # noqa: E402
+
+OPINION = "the criterion speaks of a check, and this line is the only thing the class does"
+OBSERVED = observation("1.1", OPINION, path="src/app/models.py", line=QUOTE)
+OBSERVING = (look(read("src/app/models.py"), ls("src/app")), observe(PROPOSAL, [OBSERVED]))
+HEADER = "samt: observations (1, the investigator's opinions; nothing above depends on them):"
+
+
+def observation_lines_of(stderr: str) -> list[str]:
+    return [line for line in stderr.splitlines() if "observation" in line]
+
+
+def test_observe_needs_deep_and_is_refused_before_anything_is_spent(monkeypatch, planted: Path):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(planted), "--observe"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert result.stderr.splitlines() == [
+        "samt: --observe needs --deep: observations come from the investigator's reads"
+    ]
+    assert result.stdout == "" and kinds(planted) == []
+    assert not (planted / ".samt").exists()
+
+
+def test_the_kept_observations_are_printed_on_stderr_under_their_own_header(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    lines = result.stderr.splitlines()
+    at = lines.index(HEADER)
+    assert lines[at + 1] == f"samt: observation: 1.1 {OPINION}"
+    assert lines[at + 2] == f"samt:     -- src/app/models.py: |{QUOTE}"
+    # Last on stderr: after the record's lines, apart from everything else.
+    assert at + 3 == len(lines)
+    # Nothing on stdout, and no verdict word on any observation line.
+    assert "observ" not in result.stdout
+    for line in lines[at:]:
+        assert not any(verdict.value in line for verdict in Verdict) and " met" not in line, line
+
+
+def test_with_and_without_the_flag_the_report_the_json_and_the_exit_are_the_same_bytes(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    plain_text = runner.invoke(app, [str(planted), "--deep"])
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    observed_text = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    assert observed_text.stdout == plain_text.stdout and observed_text.exit_code == plain_text.exit_code
+    assert HEADER in observed_text.stderr and "observation" not in plain_text.stderr
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    plain_json = runner.invoke(app, [str(planted), "--deep", "--json"])
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    observed_json = runner.invoke(app, [str(planted), "--deep", "--observe", "--json"])
+    assert observed_json.stdout == plain_json.stdout and "observ" not in observed_json.stdout
+    assert HEADER in observed_json.stderr  # stderr, so `--json` stays one document
+
+
+def test_a_history_entry_is_the_same_with_and_without_the_flag(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    runner.invoke(app, [str(planted), "--deep"])
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    runner.invoke(app, [str(planted), "--deep", "--observe"])
+    entries = sorted((planted / ".samt" / "history").glob("*.json"))
+    assert len(entries) == 2
+    first, second = (json.loads(entry.read_text(encoding="utf-8")) for entry in entries)
+    first.pop("at"), second.pop("at")
+    assert first == second
+    assert "observ" not in json.dumps(second) and OPINION not in json.dumps(second)
+
+
+def test_a_dropped_observation_is_a_warning_and_a_kept_one_is_not(monkeypatch, planted: Path):
+    unread = observation("1.1", "cites a line nobody read", path="README.md", line="a line that was never shown")
+    use_client(monkeypatch, ScriptedClient(OBSERVING[0], observe(PROPOSAL, [unread, OBSERVED])))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    lines = result.stderr.splitlines()
+    assert f"samt: warning: observation on 1.1 dropped: {deep.NOT_SHOWN}" in lines
+    assert lines.index(HEADER) > lines.index(f"samt: warning: observation on 1.1 dropped: {deep.NOT_SHOWN}")
+    assert sum(1 for line in lines if OPINION in line) == 1  # printed once, as an observation, not as a warning
+
+
+def test_a_run_with_nothing_observed_prints_no_section(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(OBSERVING[0], observe(PROPOSAL, [])))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    assert result.exit_code == EXIT_CONTRADICTED
+    assert [line for line in observation_lines_of(result.stderr) if "deep: observations on" not in line] == []
+
+
+def test_the_price_line_names_observations_before_the_first_call(monkeypatch, planted: Path):
+    import sys
+
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    use_client(monkeypatch, Listening(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    line = (
+        "samt: deep: observations on -- up to 3, the investigator's opinions, "
+        "printed on stderr apart from the report and never in it"
+    )
+    assert line in result.stderr.splitlines() and line in said[0]
+    # Without the flag the line is not said: a capability that is off is not offered.
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    assert line not in runner.invoke(app, [str(planted), "--deep"]).stderr
+
+
+def test_the_observe_flag_is_on_the_one_command_and_nowhere_else():
+    assert declared_options(app).get("--observe") is True
+    helped = plain(runner.invoke(app, ["--help"]).output)
+    assert "--observe" in helped and "opinion" in helped and "stderr" in helped and "Off by default" in helped
+    assert "--observe" not in declared_options(mcp_app)
+    src = Path(samt.cli.__file__).resolve().parent
+    for name in (
+        "server.py", "watch.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py",
+        "history.py", "report.py", "verifier.py", "sync.py", "init.py", "draft.py", "seal.py",
+    ):
+        source = (src / name).read_text(encoding="utf-8")
+        assert "--observe" not in source and "observation_lines" not in source, name
+        assert "import Observation" not in source and "Observation(" not in source and ".observations" not in source, name
+
+
+def test_nothing_but_the_typed_flag_turns_observing_on(monkeypatch, planted: Path):
+    for name in ("SAMT_OBSERVE", "SAMT_OBSERVATIONS", "SAMT_DEEP"):
+        monkeypatch.setenv(name, "1")
+    write(planted, ".env", "SAMT_OBSERVE=1\n")
+    write(planted, ".samt/config.json", '{"observe": true}')
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True))
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert observation_lines_of(result.stderr) == []  # sent anyway: withheld, in silence
+
+
+def test_the_run_carries_them_and_a_recheck_keeps_them_unread(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    consent = Consent()
+    warned: list[str] = []
+    run = full_run(
+        planted,
+        run_tests=False,
+        timeout=5,
+        warn=warned.append,
+        investigate=investigator(planted, consent, run_tests=False, observe=True, tell=lambda line: None, warn=warned.append),
+    )
+    [kept] = run.proposed.observations
+    assert (kept.phase, kept.criterion, kept.concern, kept.path, kept.line) == (1, 1, OPINION, "src/app/models.py", QUOTE)
+    assert not any(OPINION in line for line in (*run.warnings, *warned))
+    again = recheck(run, planted, run_tests=False, timeout=5)
+    assert again.proposed.observations == run.proposed.observations
+    assert again.report == run.report

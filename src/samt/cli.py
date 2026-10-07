@@ -268,6 +268,22 @@ DeepOption = Annotated[
     ),
 ]
 
+ObserveOption = Annotated[
+    bool,
+    typer.Option(
+        "--observe",
+        help=(
+            "With --deep: let the investigator also hand you up to 3 observations "
+            "-- its opinions on where the project looks like it is drifting from "
+            "what the goal says, each citing a line it read. Printed on stderr "
+            "apart from the report and never in it: no verdict, tag, count or "
+            "exit code depends on one, and --json is unchanged. Off by default."
+        ),
+    ),
+]
+
+OBSERVE_NEEDS_DEEP = "--observe needs --deep: observations come from the investigator's reads"
+
 
 @app.command()
 def run(
@@ -279,6 +295,7 @@ def run(
     run_tests: RunTestsOption = False,
     timeout: TimeoutOption = COMMAND_TIMEOUT,
     deep: DeepOption = False,
+    observe: ObserveOption = False,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -301,6 +318,10 @@ def run(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    if observe and not deep:
+        # Before anything is read or spent: the flag has no meaning alone.
+        print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     # Before anything reads a credential, and outside the try: a `.env` that is
     # missing, unreadable or full of variables Samt does not know is never a
     # reason to fail a run.
@@ -322,7 +343,7 @@ def run(
             warn=_warn,
             announce=announce,
             tell=_tell,
-            investigate=investigator(root, consent, run_tests=run_tests) if deep else None,
+            investigate=investigator(root, consent, run_tests=run_tests, observe=observe) if deep else None,
         )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -339,6 +360,8 @@ def run(
 
     report = completed.report
     for line in record(root, completed, source="cli", run_tests=run_tests):
+        print(f"samt: {line}", file=sys.stderr)
+    for line in observation_lines(completed):
         print(f"samt: {line}", file=sys.stderr)
     print(render_json(report) if json_output else render_text(report), end="")
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
@@ -462,12 +485,16 @@ def investigator(
     consent: Consent,
     *,
     run_tests: bool,
+    observe: bool = False,
     source: ledger.Source = "cli",
     tell: Callable[[str], None] | None = None,
     warn: Callable[[str], None] | None = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
-    the consent boundary asks of a paid call wired around it.
+    the consent boundary asks of a paid call wired around it. With `observe`
+    (`--observe`, typed) the investigator may also hand back observations,
+    priced in one more line before the first call and printed by
+    `observation_lines` after the run; nothing else here changes.
 
     Before the first call: the gate (`permit_call`, so a process with no
     terminal is refused in Manual and Balanced with nothing spent), then the
@@ -487,7 +514,7 @@ def investigator(
         model = resolve_model()
         permit_call(root, consent)
         announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
-        for line in deep_module.price_lines(model):
+        for line in deep_module.price_lines(model, observe=observe):
             say(line)
 
         def written(problem: str | None) -> None:
@@ -526,6 +553,7 @@ def investigator(
             inputs,
             opened,
             run_tests=run_tests,
+            observe=observe,
             model=model,
             permit=permit,
             paid=paid,
@@ -536,6 +564,29 @@ def investigator(
         return found.proposed
 
     return investigate
+
+
+def observation_lines(run: Run) -> tuple[str, ...]:
+    """The observations a deep run kept, as lines for stderr and nowhere
+    else: one header, then each as the criterion, the concern, and the cited
+    line behind a gutter code writes.
+
+    The observation boundary's placement rule, the notices' and the
+    canary's: never stdout, never the `Report`, never `--json`, never a
+    history entry or an MCP result -- there is no field for one -- and no
+    verdict, tag, count or exit code can depend on one. The header says so
+    in words, and no line here carries a verdict word of Samt's: the concern
+    is the model's, kept only without one (`deep.observed`), and the cited
+    line is the file's own text, which is why it sits behind `|`.
+    """
+    found = run.proposed.observations
+    if not found:
+        return ()
+    lines = [f"observations ({len(found)}, the investigator's opinions; nothing above depends on them):"]
+    for each in found:
+        lines.append(f"observation: {each.phase}.{each.criterion} {each.concern}")
+        lines.append(f"    -- {each.path}: |{each.line}")
+    return tuple(lines)
 
 
 PAUSED = "paused -- `samt resume` to continue"
