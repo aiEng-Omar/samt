@@ -17,22 +17,33 @@ from samt import ledger, trust
 from samt.ledger import (
     HOW_TO_ALLOW,
     NO_TERMINAL,
+    SET_A_PRICE,
     Call,
     Day,
+    Unpriced,
     allowed,
     append,
     by_day,
     call,
     dollars,
+    estimate,
     permit,
     price_line,
+    price_words,
+    priced_of,
     read,
     render_days,
     today,
+    typed,
+    unpriced_reason,
 )
-from samt.trust import Consent
+from samt.trust import Consent, Price
 
 NOW = datetime(2026, 9, 25, 12, 0, 0, tzinfo=timezone.utc)
+
+OPENAI = Unpriced("openai", "gpt-4.1-mini")
+TYPED = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+FREE = Price(provider="local", model="llama3", input_per_million=0, output_per_million=0)
 
 
 def priced(root: Path, cost: float | None, *, minutes: int = 0, kind: str = "propose") -> Call:
@@ -173,29 +184,153 @@ def test_an_unpriced_call_stops_automatic_paid_work_for_the_day():
 
 def test_a_provider_that_sends_no_price_is_refused_automatic_work_before_the_call():
     # Not after the first unpriced call of the day: before it. A call under a
-    # limit it can never count toward is the window piece 2 closes with a
-    # typed price; until then the call is refused and the reason says so.
-    from samt.ledger import unpriced_reason
-
+    # limit it can never count toward is refused, and the reason says what
+    # lifts it: a price typed at a terminal.
     consent = Consent(mode="automatic", daily_limit_usd=5.0)
-    ok, why = allowed(consent, day(0.0), unpriced="openai")
+    ok, why = allowed(consent, day(0.0), unpriced=OPENAI)
     assert not ok
-    assert why == unpriced_reason("openai")
+    assert why == unpriced_reason(OPENAI, None)
     assert "the provider (openai) sends no price" in why
-    assert "refused until Samt can take a typed price (planned, not built)" in why
+    assert f"refused until you type one: `{SET_A_PRICE}` at a terminal" in why
     assert "typed at a terminal still goes" in why
     assert allowed(consent, day(0.0), unpriced=None) == (True, None)
     # Pause and mode are said first; the limit's absence too.
-    assert "paused" in allowed(Consent(mode="automatic", daily_limit_usd=5.0, paused=True), day(), unpriced="openai")[1]
-    assert "manual mode" in allowed(Consent(), day(), unpriced="openai")[1]
+    assert "paused" in allowed(Consent(mode="automatic", daily_limit_usd=5.0, paused=True), day(), unpriced=OPENAI)[1]
+    assert "manual mode" in allowed(Consent(), day(), unpriced=OPENAI)[1]
+
+
+def test_a_typed_price_lifts_the_refusal_for_the_row_and_model_it_covers_and_no_other():
+    priced = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
+    assert allowed(priced, day(0.0), unpriced=OPENAI) == (True, None)
+    assert allowed(priced, day(4.99), unpriced=OPENAI) == (True, None)
+    assert not allowed(priced, day(5.0), unpriced=OPENAI)[0]  # the limit still holds, counted in the estimate
+    # A dearer model under the same numbers would count short: not covered.
+    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("openai", "gpt-5"))
+    assert not ok
+    assert why == unpriced_reason(Unpriced("openai", "gpt-5"), TYPED)
+    assert "the typed price is for openai gpt-4.1-mini, not openai gpt-5" in why and SET_A_PRICE in why
+    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("groq", "gpt-4.1-mini"))
+    assert not ok and "the provider (groq) sends no price" in why and "not groq gpt-4.1-mini" in why
+    # `typed` is the one rule: the covering price, or None.
+    assert typed(priced, "openai", "gpt-4.1-mini") == TYPED
+    assert typed(priced, "OpenAI", "gpt-4.1-mini") == TYPED
+    assert typed(priced, "openai", "gpt-5") is None
+    assert typed(Consent(), "openai", "gpt-4.1-mini") is None
 
 
 def test_permit_passes_the_unpriced_provider_through_and_a_terminal_still_goes():
     consent = Consent(mode="automatic", daily_limit_usd=5.0)
-    assert permit(consent, day(), terminal=True, unpriced="groq") == (True, None)
-    ok, why = permit(consent, day(), terminal=False, unpriced="groq")
+    groq = Unpriced("groq", "llama-3.3-70b-versatile")
+    assert permit(consent, day(), terminal=True, unpriced=groq) == (True, None)
+    ok, why = permit(consent, day(), terminal=False, unpriced=groq)
     assert not ok and "the provider (groq) sends no price" in why and HOW_TO_ALLOW in why
     assert permit(consent, day(), terminal=False, unpriced=None) == (True, None)
+    priced = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
+    assert permit(priced, day(), terminal=False, unpriced=OPENAI) == (True, None)
+
+
+# --- the second source of a price: the user's numbers ----------------------------------
+#
+# Three sources, in order, each said on the line: the provider's figure when
+# the response carries one; the user's, tokens times the price typed at
+# `samt setup`; none. A line marked `user` is an estimate, and the spend view
+# shows those apart, so the user knows which numbers are the provider's.
+
+
+def test_the_estimate_is_tokens_times_the_typed_numbers_and_needs_both_counts():
+    assert estimate({"in": 1_000_000, "out": 500_000}, TYPED) == pytest.approx(0.4 + 0.8)
+    assert estimate({"in": 2_000, "out": 100}, TYPED) == pytest.approx(0.0008 + 0.00016)
+    assert estimate({"in": 1_000_000, "out": 1_000_000}, FREE) == 0.0
+    assert estimate(None, TYPED) is None  # no usage: the call cannot be counted
+    assert estimate({"in": 10}, TYPED) is None  # half a count is no count
+    assert estimate({"out": 10}, TYPED) is None
+
+
+def test_a_call_says_where_its_cost_came_from(tmp_path):
+    root = tmp_path
+    sent = call(root, "propose", source="cli", model="a/b", tokens={"in": 100, "out": 10}, cost=0.002, price=TYPED, now=NOW)
+    assert (sent.cost, sent.priced) == (0.002, "provider")  # the provider's figure wins when there is one
+    counted = call(root, "propose", source="cli", model="a/b", tokens={"in": 1_000_000, "out": 500_000}, price=TYPED, now=NOW)
+    assert counted.priced == "user" and counted.cost == pytest.approx(1.2)
+    blind = call(root, "propose", source="cli", model="a/b", tokens=None, price=TYPED, now=NOW)
+    assert (blind.cost, blind.priced) == (None, "none")  # a response with no usage cannot be counted
+    bare = call(root, "chat", source="watch", model="a/b", tokens={"in": 1, "out": 1}, now=NOW)
+    assert (bare.cost, bare.priced) == (None, "none")
+    for free in (
+        call(root, "command", source="cli", argv=("pytest",), exit_code=0, seconds=1.0, now=NOW),
+        call(root, "read", source="cli", tool="read_file", target="x", size=1, now=NOW),
+    ):
+        assert free.priced is None and priced_of(free) == "none"
+    # In the file as a field, so `samt history --spend` can read it back.
+    append(root, counted)
+    line = json.loads(ledger.file(root).read_bytes().splitlines()[0])
+    assert line["priced"] == "user" and line["cost"] == pytest.approx(1.2)
+
+
+def test_a_line_written_before_the_priced_field_is_read_by_its_cost(tmp_path):
+    root = tmp_path
+    old = call(root, "propose", source="cli", model="a/b", tokens={"in": 1, "out": 1}, cost=0.001, now=NOW).model_dump()
+    del old["priced"]
+    unpriced_line = {**old, "cost": None}
+    ledger.file(root).parent.mkdir(parents=True, exist_ok=True)
+    ledger.file(root).write_bytes(b"".join(json.dumps(each).encode("utf-8") + b"\n" for each in (old, unpriced_line)))
+    entries, skipped = read(root)
+    assert skipped == 0 and [entry.priced for entry in entries] == [None, None]
+    assert [priced_of(entry) for entry in entries] == ["provider", "none"]
+
+
+def test_totals_count_the_estimates_toward_the_limit_and_show_them_apart(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.001))
+    append(root, call(root, "propose", source="cli", model="a/b", tokens={"in": 1_000_000, "out": 0}, price=TYPED, now=NOW))
+    append(root, call(root, "chat", source="watch", model="a/b", tokens={"in": 500_000, "out": 0}, price=TYPED, now=NOW))
+    append(root, priced(root, None, minutes=1, kind="chat"))
+    [day_] = by_day(read(root)[0])
+    assert day_.calls == 4 and day_.unknown == 1
+    assert day_.spent == pytest.approx(0.001 + 0.4 + 0.2)
+    assert (day_.typed, day_.typed_calls) == (pytest.approx(0.6), 2)
+    # The limit is counted in the whole, estimates included; the unpriced call still ends the day.
+    ok, why = allowed(Consent(mode="automatic", daily_limit_usd=0.5, price=TYPED), day_, unpriced=OPENAI)
+    assert not ok and "no price for 1 model call" in why and SET_A_PRICE in why
+    assert not allowed(Consent(mode="automatic", daily_limit_usd=0.5, price=TYPED), Day("d", 2, 0, 0, 0, 0.6, 0, typed=0.6, typed_calls=2), unpriced=OPENAI)[0]
+
+
+def test_a_free_price_counts_nothing_and_never_ends_the_day(tmp_path):
+    root = tmp_path
+    local = Unpriced("local", "llama3")
+    consent = Consent(mode="automatic", daily_limit_usd=1.0, price=FREE)
+    for _ in range(3):
+        append(root, call(root, "propose", source="cli", model="llama3", tokens={"in": 9_000_000, "out": 9_000_000}, price=FREE, now=NOW))
+    day_ = today(root, NOW)
+    assert (day_.calls, day_.spent, day_.unknown, day_.typed_calls) == (3, 0.0, 0, 3)
+    assert allowed(consent, day_, unpriced=local) == (True, None)
+
+
+def test_the_price_words_say_which_source_counts():
+    assert price_words(None, None) == "priced by the provider"
+    assert price_words(None, TYPED) == "priced by the provider"
+    assert price_words(OPENAI, TYPED) == "priced by you: $0.4 in / $1.6 out per million tokens"
+    assert price_words(Unpriced("local", "llama3"), FREE) == "priced by you as free: the limit counts nothing here"
+    assert price_words(OPENAI, None) == "unpriced: openai sends no price and none is typed for gpt-4.1-mini"
+    assert price_words(Unpriced("openai", "gpt-5"), TYPED) == "unpriced: openai sends no price and none is typed for gpt-5"
+    line = price_line("gpt-4.1-mini", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0, price=TYPED), priced=price_words(OPENAI, TYPED))
+    assert line == "calling gpt-4.1-mini: 1 model call; today $0.25 so far of $2.00; priced by you: $0.4 in / $1.6 out per million tokens"
+
+
+def test_render_days_shows_the_typed_estimates_in_their_own_column(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.001))
+    append(root, call(root, "propose", source="cli", model="a/b", tokens={"in": 1_000_000, "out": 0}, price=TYPED, now=NOW))
+    append(root, priced(root, 0.5, minutes=60 * 24 * 3))
+    text = render_days(root, by_day(read(root)[0]))
+    rows = text.splitlines()
+    assert rows[0].split() == ["day", "calls", "commands", "tokens", "in/out", "cost", "typed", "unpriced"]
+    assert "$0.401" in rows[1] and rows[1].split()[-1] == "$0.4"  # the day's whole, and the estimate's share
+    assert "$0.5" in rows[2] and "$0.4" not in rows[2]
+    assert rows[3].startswith("total") and "$0.901" in rows[3] and rows[3].split()[-1] == "$0.4"
+    assert "(typed: counted at the price you typed" in text and "not the provider's figure" in text
+    plain = render_days(root, by_day([priced(root, 0.001)]))
+    assert "typed:" not in plain  # the legend only when there is something to explain
 
 
 def test_pause_wins_and_other_modes_never_run_paid_work_on_their_own():

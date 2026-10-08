@@ -1127,7 +1127,7 @@ def test_off_a_terminal_a_provider_that_sends_no_price_is_refused_before_the_cal
     assert held.exit_code == EXIT_NO_REPORT
     assert "samt: no model call:" in held.stderr
     assert "the provider (openai) sends no price with its responses" in held.stderr
-    assert "typed price (planned, not built)" in held.stderr
+    assert "refused until you type one: `samt setup --price-in USD --price-out USD` at a terminal" in held.stderr
     assert "calling" not in held.stderr and held.stdout == ""
     assert ledger.read(planted) == ([], 0)
 

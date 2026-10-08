@@ -446,13 +446,16 @@ class Held(Exception):
     a pause says no (protection 8). The message says why and how to allow it."""
 
 
-def unpriced() -> str | None:
-    """The selected provider's name when its row of the table sends no price
-    with its responses, else None: what `ledger.allowed` refuses automatic
-    paid work on before the call, since the call could never be counted
-    against the limit. Read fresh each time, like the trust file."""
+def unpriced() -> ledger.Unpriced | None:
+    """The selected row and the model when the row sends no price with its
+    responses, else None: what `ledger.allowed` refuses automatic paid work
+    on before the call -- unless the typed price covers that row and model
+    -- since the call could otherwise never be counted against the limit.
+    Read fresh each time, like the trust file."""
     selection = providers.select()
-    return None if selection.provider.priced else selection.provider.name
+    if selection.provider.priced:
+        return None
+    return ledger.Unpriced(selection.provider.name, resolve_model())
 
 
 def permit_call(root: Path, consent: Consent) -> None:

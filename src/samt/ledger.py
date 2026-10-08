@@ -15,20 +15,27 @@ day's spend by deleting a directory, and protection 4 would be defeatable from
 inside the repo. One file per project under `<config>/samt/spend/`, named by a
 hash of the project's key, appended line by line.
 
-**The provider's price, never a table.** `cost` is what the provider attached
-to the call (OpenRouter's `usage.cost`, asked for with `usage.include`; no
-other row of the providers table sends one); a call that came back unpriced
-is recorded with `cost: null` and counted as *unknown*. `allowed` refuses
-automatic paid work for the rest of the local day when any call is unknown:
-a total that might be short is not a total. And it refuses *before* the
-call on a provider whose table row says it sends no price (`unpriced`, the
-row's name, passed by every caller): the first unpriced call of a day would
-otherwise be made under a limit it could never count toward. A price the
-user types is planned (the plan, piece 2); until it
-lands, Automatic mode is OpenRouter's, and the refusal says so. Typed work
-is never gated in `allowed`; `permit` is the one question every paid call
-asks first — typed at a terminal, it goes; from a process with no terminal
-it is an automatic action and `allowed` decides (protection 8).
+**The provider's figure, else the user's, never a table Samt ships.** Three
+sources of a price, in order, and every model-call line says which
+(`priced`): `provider` -- what the provider attached to the call
+(OpenRouter's `usage.cost`, asked for with `usage.include`; no other row of
+the providers table sends one); `user` -- the counts the provider sent times
+the price the user typed at `samt setup` for that provider and model
+(`estimate`), an estimate and shown apart as one; `none` -- no figure and no
+price that covers the call, recorded with `cost: null` and counted as
+*unknown*. A table Samt ships would drift, and a wrong number under a hard
+limit is worse than none; a number the user chose is theirs. `allowed`
+refuses automatic paid work for the rest of the local day when any call is
+unknown: a total that might be short is not a total. And it refuses
+*before* the call on a provider whose table row says it sends no price
+(`Unpriced`, the row and the model, passed by every caller) unless the
+consent's typed price covers that row and model (`typed`): the first
+unpriced call of a day would otherwise be made under a limit it could
+never count toward. A response with no usage cannot be counted even under
+a typed price, and the day ends as it always did. Typed work is never
+gated in `allowed`; `permit` is the one question every paid call asks
+first — typed at a terminal, it goes; from a process with no terminal it
+is an automatic action and `allowed` decides (protection 8).
 
 **No verdict.** A line names a model, a command, counts and money; nothing a
 verdict could ride in on. The pipeline never reads it, and nothing here reads
@@ -47,7 +54,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import trust
-from samt.trust import NO_LIMIT, Consent
+from samt.trust import NO_LIMIT, Consent, Price
 
 DIRECTORY = "spend"
 SUFFIX = ".jsonl"
@@ -61,6 +68,10 @@ FREE = ("command", "read")
 an investigation made. Neither has a price, so neither may ever read as an
 unpriced model call -- one of those stops automatic paid work for the day."""
 Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
+
+Priced = Literal["provider", "user", "none"]
+"""Where a model call's `cost` came from: the figure on the response, the
+user's typed price times the counts, or nowhere."""
 
 _AT = "%Y-%m-%dT%H:%M:%SZ"
 _AT_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"
@@ -82,7 +93,14 @@ class Call(BaseModel):
     model: str | None = None
     tokens: dict[str, int] | None = None
     cost: float | None = None
-    """USD, as the provider reported it; None when it did not."""
+    """USD: the provider's figure, or tokens times the typed price (`priced`
+    says which); None when neither could be had."""
+
+    priced: Priced | None = None
+    """Which source `cost` is, on a model call: `provider`, `user` (an
+    estimate), `none`. None on a command or a read, which have no price,
+    and on any model-call line written before the field -- `priced_of`
+    reads those by their cost."""
 
     argv: tuple[str, ...] | None = None
     exit_code: int | None = None
@@ -139,6 +157,14 @@ class Day:
     """File tool calls an investigation made. Counted apart: not model calls,
     not commands."""
 
+    typed: float = 0.0
+    """The part of `spent` that is an estimate: tokens times the price the
+    user typed. Inside `spent`, so the limit counts it; shown apart, so the
+    user knows which numbers are the provider's."""
+
+    typed_calls: int = 0
+    """How many model calls `typed` is made of."""
+
 
 # --- where ----------------------------------------------------------------------
 
@@ -173,10 +199,25 @@ def call(
     target: str | None = None,
     size: int | None = None,
     refused: str | None = None,
+    price: Price | None = None,
     now: datetime | None = None,
 ) -> Call:
-    """A line, stamped now (UTC) and keyed to `root`."""
+    """A line, stamped now (UTC) and keyed to `root`.
+
+    `cost` is the provider's figure, or None. `price` is the typed price
+    that covers this call (`typed`), or None. On a model call the line then
+    says where its cost came from: the provider's figure when there is one;
+    else the counts times the price, marked `user`; else `none`.
+    """
     at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    priced: Priced | None = None
+    if kind not in FREE:
+        if cost is not None:
+            priced = "provider"
+        elif price is not None and (estimated := estimate(tokens, price)) is not None:
+            cost, priced = estimated, "user"
+        else:
+            priced = "none"
     return Call(
         at=at.strftime(_AT),
         project=trust.key(root),
@@ -185,6 +226,7 @@ def call(
         model=model,
         tokens=tokens,
         cost=cost,
+        priced=priced,
         argv=argv,
         exit_code=exit_code,
         seconds=None if seconds is None else round(seconds, 3),
@@ -196,6 +238,34 @@ def call(
         size=size,
         refused=refused,
     )
+
+
+def estimate(tokens: dict[str, int] | None, price: Price) -> float | None:
+    """Tokens times the typed price, in USD: the second source of a cost.
+    None without both counts -- a response with no usage cannot be counted,
+    whatever was typed, and the line is then `none` and the day ends as it
+    always did."""
+    if tokens is None or "in" not in tokens or "out" not in tokens:
+        return None
+    return tokens["in"] / 1_000_000 * price.input_per_million + tokens["out"] / 1_000_000 * price.output_per_million
+
+
+def priced_of(line: Call) -> Priced:
+    """Where a line's cost came from, for a line written before the field
+    too: a number was the provider's then, and None was none."""
+    if line.priced is not None:
+        return line.priced
+    return "provider" if line.cost is not None else "none"
+
+
+def typed(consent: Consent, provider: str, model: str) -> Price | None:
+    """The consent's typed price if it covers a call to `model` on
+    `provider`, else None. The one rule: the gate asks it before the call,
+    and `call` is handed what it returns after."""
+    price = consent.price
+    if price is not None and price.covers(provider, model):
+        return price
+    return None
 
 
 def append(root: Path, entry: Call, *, keep_days: int = KEEP_DAYS, now: datetime | None = None) -> str | None:
@@ -292,6 +362,8 @@ def _total(day: str, lines: list[Call]) -> Day:
         spent=sum(line.cost for line in model_calls if line.cost is not None),
         unknown=sum(1 for line in model_calls if line.cost is None),
         reads=sum(1 for line in lines if line.kind == "read"),
+        typed=sum(line.cost for line in model_calls if line.cost is not None and priced_of(line) == "user"),
+        typed_calls=sum(1 for line in model_calls if line.cost is not None and priced_of(line) == "user"),
     )
 
 
@@ -306,26 +378,50 @@ def today(root: Path, now: datetime | None = None) -> Day:
 # --- the gate ---------------------------------------------------------------------
 
 
-def unpriced_reason(provider: str) -> str:
+@dataclass(frozen=True)
+class Unpriced:
+    """A call about to be made on a row of the providers table that sends no
+    price: the row's name and the model, so the gate can ask whether the
+    typed price covers them. Built by `cli.unpriced`, fresh each time."""
+
+    provider: str
+    model: str
+
+
+SET_A_PRICE = "samt setup --price-in USD --price-out USD"
+"""How a price is typed: per million tokens, at a terminal, for the
+provider and model selected then."""
+
+
+def unpriced_reason(unpriced: Unpriced, price: Price | None) -> str:
     """Why automatic paid work is refused on a provider that sends no price:
-    said before the call, with what still goes and what is planned."""
+    said before the call, with what lifts it and what still goes. `price` is
+    the consent's typed price, which did not cover this call -- for another
+    row or model -- or None."""
+    head = f"the provider ({unpriced.provider}) sends no price with its responses"
+    if price is None:
+        return (
+            f"{head}, so a call there could not be counted against the daily limit; "
+            f"automatic paid work on it is refused until you type one: `{SET_A_PRICE}` "
+            "at a terminal (per million tokens) -- a run typed at a terminal still goes"
+        )
     return (
-        f"the provider ({provider}) sends no price with its responses, so a call there "
-        "could not be counted against the daily limit; automatic paid work on it is "
-        "refused until Samt can take a typed price (planned, not built) -- a run typed "
-        "at a terminal still goes"
+        f"{head}, and the typed price is for {price.provider} {price.model}, not "
+        f"{unpriced.provider} {unpriced.model}; automatic paid work on it is refused until "
+        f"you type one for it: `{SET_A_PRICE}` at a terminal -- a run typed at a terminal still goes"
     )
 
 
-def allowed(consent: Consent, day: Day, *, unpriced: str | None = None) -> tuple[bool, str | None]:
+def allowed(consent: Consent, day: Day, *, unpriced: Unpriced | None = None) -> tuple[bool, str | None]:
     """May *automatic* paid work happen now? (yes/no, and why not.)
 
     Typed work is never asked here. No for anything but Automatic mode, for a
     pause, for a limit reached, for a provider that sends no price
-    (`unpriced` names it: the call would be the day's first unknown, made
-    under a limit it cannot count toward), and for a day with an unpriced
-    call — a total that might be short cannot be held against a limit, so
-    the day is over.
+    (`unpriced` names the row and the model: the call would be the day's
+    first unknown, made under a limit it cannot count toward) unless the
+    consent's typed price covers that row and model, and for a day with an
+    unpriced call — a total that might be short cannot be held against a
+    limit, so the day is over.
     """
     if consent.paused:
         return False, "paused -- `samt resume` to continue"
@@ -334,13 +430,14 @@ def allowed(consent: Consent, day: Day, *, unpriced: str | None = None) -> tuple
     limit = consent.daily_limit_usd
     if limit is None:
         return False, NO_LIMIT
-    if unpriced:
-        return False, unpriced_reason(unpriced)
+    if unpriced is not None and typed(consent, unpriced.provider, unpriced.model) is None:
+        return False, unpriced_reason(unpriced, consent.price)
     if day.unknown:
         calls = "call" if day.unknown == 1 else "calls"
         return False, (
             f"the provider sent no price for {day.unknown} model {calls} today; "
-            "automatic paid work resumes tomorrow"
+            f"automatic paid work resumes tomorrow (a typed price, `{SET_A_PRICE}`, "
+            "counts a call the provider leaves unpriced, when it sends the token counts)"
         )
     if day.spent >= limit:
         return False, (
@@ -355,7 +452,7 @@ HOW_TO_ALLOW = "run it at a terminal, or choose Automatic mode with a daily limi
 
 
 def permit(
-    consent: Consent, day: Day, *, terminal: bool, unpriced: str | None = None
+    consent: Consent, day: Day, *, terminal: bool, unpriced: Unpriced | None = None
 ) -> tuple[bool, str | None]:
     """May *this* paid call happen now? The one question every model call
     asks first (protection 8).
@@ -364,8 +461,9 @@ def permit(
     with no terminal -- a script, a coding agent's shell, an MCP client --
     Samt cannot tell a person from an agent, so the call is an automatic
     action and `allowed` decides; a no carries the reason and how to allow
-    it, so the refusal is never a mystery. `unpriced` is the provider's name
-    when its row sends no price, and `allowed`'s refusal then.
+    it, so the refusal is never a mystery. `unpriced` is the row and the
+    model when the row sends no price, and `allowed`'s refusal then unless
+    a typed price covers them.
     """
     if terminal:
         return True, None
@@ -384,15 +482,39 @@ def dollars(value: float) -> str:
     return text + "00" if text.endswith(".") else text
 
 
+def price_words(unpriced: Unpriced | None, price: Price | None) -> str:
+    """Which source will price the call about to be made, for the price
+    line: the provider's figure on a row that sends one; the typed price
+    when it covers the row and model; else that it is unpriced and what
+    would price it."""
+    if unpriced is None:
+        return "priced by the provider"
+    if price is not None and price.covers(unpriced.provider, unpriced.model):
+        if price.free:
+            return "priced by you as free: the limit counts nothing here"
+        return (
+            f"priced by you: ${dollars(price.input_per_million)} in / "
+            f"${dollars(price.output_per_million)} out per million tokens"
+        )
+    return f"unpriced: {unpriced.provider} sends no price and none is typed for {unpriced.model}"
+
+
 def price_line(
-    model: str, day: Day, consent: Consent, *, calls: int = 1, up_to: bool = False, via: str | None = None
+    model: str,
+    day: Day,
+    consent: Consent,
+    *,
+    calls: int = 1,
+    up_to: bool = False,
+    via: str | None = None,
+    priced: str | None = None,
 ) -> str:
     """What to say before a model call: the model, where it goes (`via`: the
     provider and its base URL, `providers.Selection.wire`), how many calls,
-    and what today has already cost -- against the limit when there is one.
-    `up_to` is for a run whose count is a ceiling and not a fact (an
-    investigation): the line must not promise more calls than may be made,
-    or fewer."""
+    what today has already cost -- against the limit when there is one --
+    and which source will price it (`priced`: `price_words`). `up_to` is for
+    a run whose count is a ceiling and not a fact (an investigation): the
+    line must not promise more calls than may be made, or fewer."""
     plural = "" if calls == 1 else "s"
     most = "up to " if up_to else ""
     where = f" via {via}" if via else ""
@@ -401,6 +523,8 @@ def price_line(
         line += f" of ${consent.daily_limit_usd:.2f}"
     if day.unknown:
         line += f" ({day.unknown} unpriced)"
+    if priced:
+        line += f"; {priced}"
     return line
 
 
@@ -408,16 +532,26 @@ def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
     """`samt history --spend`: one row per local day, oldest first."""
     if not days:
         return f"no model calls or commands recorded for {Path(root).resolve()}\n(ledger: {file(root)})\n"
-    header = f"{'day':<10}  {'calls':>5}  {'commands':>8}  {'tokens in/out':>16}  {'cost':>10}  unpriced"
+    header = f"{'day':<10}  {'calls':>5}  {'commands':>8}  {'tokens in/out':>16}  {'cost':>10}  {'typed':>10}  unpriced"
     rows = [header]
     for day in days:
         rows.append(
             f"{day.day:<10}  {day.calls:>5}  {day.commands:>8}  "
             f"{f'{day.tokens_in}/{day.tokens_out}':>16}  {'$' + dollars(day.spent):>10}  "
+            f"{'$' + dollars(day.typed) if day.typed_calls else '':>10}  "
             f"{day.unknown if day.unknown else ''}"
         )
     total = sum(day.spent for day in days)
-    rows.append(f"{'total':<10}  {sum(d.calls for d in days):>5}  {sum(d.commands for d in days):>8}  {'':>16}  {'$' + dollars(total):>10}")
+    estimated = sum(day.typed for day in days)
+    rows.append(
+        f"{'total':<10}  {sum(d.calls for d in days):>5}  {sum(d.commands for d in days):>8}  {'':>16}  "
+        f"{'$' + dollars(total):>10}  {'$' + dollars(estimated) if any(d.typed_calls for d in days) else '':>10}"
+    )
+    if any(day.typed_calls for day in days):
+        rows.append(
+            "(typed: counted at the price you typed, tokens times USD per million -- "
+            "an estimate inside cost, not the provider's figure)"
+        )
     looked = [day for day in days if day.reads]
     if looked:
         # Apart from the table: a read is neither a call nor a command, and
