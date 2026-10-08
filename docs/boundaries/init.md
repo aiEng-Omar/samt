@@ -60,9 +60,12 @@ Seven rules:
   pins both. With `--write` at a terminal, after the draft's offer and
   before setup's, init asks once per rules file that exists (Enter is yes:
   one appended section, free) or, when none of the three is here, *which
-  coding agent reads this project* — a numbered list of the three, several
-  allowed, Enter for none — and then whether to create the files chosen (a
-  typed yes only: Samt never creates a file the user did not choose). Found
+  coding agent reads this project* — a numbered list of the three, a fourth
+  for *another agent* (Cline, Windsurf, Kiro and others keep their own rules
+  file: the note is printed to paste, `notes.paste_lines`, and no file Samt
+  does not know is written), several allowed, Enter for none — and then
+  whether to create the files chosen (a typed yes only: Samt never creates a
+  file the user did not choose). Found
   by a trial run on 2026-10-08: offered AGENTS.md alone, a Claude Code user
   said yes, CLAUDE.md was never written, and the agent never read the note —
   the silent failure the note exists to end. The first-match trap, found the

@@ -118,9 +118,11 @@ def test_the_choice_lists_every_agent_with_the_file_it_reads():
 
     lines = choices_lines()
     assert lines[0].startswith("No CLAUDE.md, AGENTS.md or GEMINI.md here. Which coding agent")
-    assert [line.split("->")[-1].strip() for line in lines[1:]] == list(NAMES)
+    assert [line.split("->")[-1].strip() for line in lines[1:4]] == list(NAMES)
     assert "Claude Code" in lines[1] and "Gemini CLI" in lines[3]
-    assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3"]
+    assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3", "4"]
+    assert lines[4].strip().startswith("4  another agent (Cline, Windsurf, Kiro and others keep their own rules file)")
+    assert lines[4].endswith("-> the note printed, nothing written")
 
 
 def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme():
@@ -157,8 +159,8 @@ def test_choose_says_and_asks_again_on_anything_that_is_not_a_listed_number():
     from samt.notes import choose
 
     said: list[str] = []
-    assert choose(scripted("claude", "0", "4", "1"), said.append) == ("CLAUDE.md",)
-    assert said.count("  numbers 1 to 3, or Enter for none") == 3
+    assert choose(scripted("claude", "0", "5", "1"), said.append) == ("CLAUDE.md",)
+    assert said.count("  numbers 1 to 4, or Enter for none") == 3
 
 
 def test_end_of_input_at_the_choice_is_none():
@@ -356,6 +358,30 @@ def test_importing_notes_pulls_in_no_llm_sdk_and_not_the_proposer():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
     importlib.import_module("samt.notes")
+
+
+# --- the fourth choice: another agent, with its own rules file ----------------------------------------
+# Cline, Windsurf, Kiro and others keep a rules file Samt does not know. The
+# note is printed to paste; no file is written.
+
+
+def test_another_agent_is_the_fourth_choice_and_creates_nothing():
+    from samt.notes import CHOICES, OTHER, choose
+
+    assert CHOICES == (*NAMES, OTHER) and OTHER == "another agent"
+    assert choose(scripted("4"), lambda line: None) == (OTHER,)
+    assert choose(scripted("4 1"), lambda line: None) == ("CLAUDE.md", OTHER)  # files first, in NAMES order
+    assert OTHER not in NAMES  # `install` refuses it: a file Samt does not know is never written
+
+
+def test_paste_lines_are_the_note_without_markers_and_say_where_it_goes():
+    from samt.notes import paste_lines
+
+    lines = paste_lines()
+    assert lines[0].startswith("The note, to paste into that agent's own rules file (Cline, Windsurf, Kiro")
+    assert lines[0].endswith("nothing is written:")
+    assert lines[2 : 2 + len(NOTE)] == list(NOTE)
+    assert not any(BEGIN in line or END in line for line in lines)  # markers are for files Samt reads back
 
 
 # --- the first-match trap: AGENTS.md without the note beside a CLAUDE.md that holds it -------------

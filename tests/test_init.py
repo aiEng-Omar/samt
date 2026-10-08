@@ -715,6 +715,34 @@ def test_off_a_terminal_the_first_match_trap_is_one_line_naming_the_file(tmp_pat
     assert read(root, "AGENTS.md") == before
 
 
+def test_another_agent_prints_the_note_to_paste_and_writes_no_file(tty, tmp_path):
+    # Cline, Windsurf, Kiro and others keep their own rules file: Samt prints
+    # the note and says where it goes, and writes nothing it does not know.
+    from samt.notes import BEGIN, NAMES, NOTE
+
+    root = bare(tmp_path)
+    before = listing(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="4\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "The note, to paste into that agent's own rules file" in result.stdout
+    assert "\n".join(NOTE) in result.stdout and BEGIN not in result.stdout
+    assert "Create " not in result.stdout  # nothing to confirm: no file was chosen
+    assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE}
+    assert not any((root / name).exists() for name in NAMES)
+
+
+def test_another_agent_beside_a_file_prints_the_note_and_still_creates_the_file(tty, tmp_path):
+    from samt.notes import NOTE, inspect
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="1 4\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "\n".join(NOTE) in result.stdout
+    assert "Create CLAUDE.md with the note" in result.stdout
+    assert inspect(root, "CLAUDE.md").status == "current"
+    assert not (root / "AGENTS.md").exists() and not (root / "GEMINI.md").exists()
+
+
 def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_path):
     from samt.notes import CHOOSE, NAMES, choices_lines
 
@@ -771,7 +799,7 @@ def test_a_wrong_answer_at_the_choice_is_said_and_asked_again(tty, tmp_path):
     root = bare(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="claude\n7\n1\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert result.stdout.count("numbers 1 to 3, or Enter for none") == 2
+    assert result.stdout.count("numbers 1 to 4, or Enter for none") == 2
     assert (root / "CLAUDE.md").exists()
 
 

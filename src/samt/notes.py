@@ -257,17 +257,27 @@ def choices_lines() -> list[str]:
     lines = [f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Which coding agent reads this project?"]
     for number, (name, readers) in enumerate(FILES, start=1):
         lines.append(f"  {number}  {readers:<52} -> {name}")
+    lines.append(f"  {len(FILES) + 1}  {OTHER} ({OTHER_READERS}) -> the note printed, nothing written")
     return lines
 
+
+OTHER = "another agent"
+"""The fourth choice: an agent that keeps its own rules file. Samt writes no
+file it does not know; the note is printed to paste."""
+
+OTHER_READERS = "Cline, Windsurf, Kiro and others keep their own rules file"
+
+CHOICES: tuple[str, ...] = (*NAMES, OTHER)
 
 CHOOSE = "Numbers, several allowed (1 3); Enter for none: "
 
 
 def choose(ask: Callable[[str], str], say: Callable[[str], None]) -> tuple[str, ...]:
     """Which files to create, from the numbers typed: `1 3` is CLAUDE.md and
-    GEMINI.md, in `NAMES` order and never twice. Enter and end of input are
-    none; anything that is not a number from the list is said and asked
-    again. Choosing is not yet creating: `offer_create` asks that."""
+    GEMINI.md, in `NAMES` order and never twice; the last number is `OTHER`,
+    which creates nothing (`paste_lines` is said instead). Enter and end of
+    input are none; anything that is not a number from the list is said and
+    asked again. Choosing is not yet creating: `offer_create` asks that."""
     for line in choices_lines():
         say(line)
     while True:
@@ -278,10 +288,21 @@ def choose(ask: Callable[[str], str], say: Callable[[str], None]) -> tuple[str, 
         if not answer:
             return ()
         tokens = answer.replace(",", " ").split()
-        if all(token.isdigit() and 1 <= int(token) <= len(NAMES) for token in tokens):
+        if all(token.isdigit() and 1 <= int(token) <= len(CHOICES) for token in tokens):
             picked = {int(token) - 1 for token in tokens}
-            return tuple(name for index, name in enumerate(NAMES) if index in picked)
-        say(f"  numbers 1 to {len(NAMES)}, or Enter for none")
+            return tuple(name for index, name in enumerate(CHOICES) if index in picked)
+        say(f"  numbers 1 to {len(CHOICES)}, or Enter for none")
+
+
+def paste_lines() -> list[str]:
+    """What is said for `OTHER`: the note itself, without Samt's markers (a
+    file Samt will never read needs none), and where it goes."""
+    return [
+        f"The note, to paste into that agent's own rules file ({OTHER_READERS}); nothing is written:",
+        "",
+        *NOTE,
+        "",
+    ]
 
 
 def create_line(names: Sequence[str]) -> str:

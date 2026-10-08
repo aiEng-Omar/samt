@@ -762,7 +762,9 @@ in its header. The fix is one paragraph in the file your agent already reads
 its rules from, so there is nothing new to maintain. `samt init --write` at a
 terminal offers to add it to each of these it finds; when none is there, it
 asks which coding agent reads the project and offers to create that agent's
-file:
+file. A fourth choice, *another agent*, is for the tools that keep their own
+rules file (Cline, Windsurf, Kiro and others): the note is printed to paste
+there, and nothing is written.
 
 | file | read by |
 |---|---|

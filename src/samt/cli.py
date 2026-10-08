@@ -2221,8 +2221,14 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             # Which agent, then whether to create: a Claude Code user offered
             # AGENTS.md alone said yes and was never read (trial, 2026-10-08).
             chosen = notes_module.choose(input, print)
-            if chosen and notes_module.offer_create(input, chosen):
-                for name in chosen:
+            if notes_module.OTHER in chosen:
+                # An agent with its own rules file: the note to paste, and
+                # no file Samt does not know written.
+                for line in notes_module.paste_lines():
+                    print(line)
+            files = [name for name in chosen if name != notes_module.OTHER]
+            if files and notes_module.offer_create(input, files):
+                for name in files:
                     _install_note(root, name)
         else:
             names = notes_module.NAMES
