@@ -404,7 +404,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 8
+    assert data["schema_version"] == 9
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -619,7 +619,7 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
 
 def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 8
+    assert data["schema_version"] == 9
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -750,7 +750,7 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 8 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 9 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
@@ -803,7 +803,7 @@ def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
 
 def test_json_carries_probes_and_an_older_document_without_them_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
-    assert data["schema_version"] == 8
+    assert data["schema_version"] == 9
     assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
     data["schema_version"] = 4
     del data["probes"]
@@ -1184,7 +1184,7 @@ def test_the_timed_out_line_names_no_verdict_and_changes_nothing_else():
 
 def test_json_carries_timed_out_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, timed_out=[(2, 1)], timeout=120)))
-    assert data["schema_version"] == 8
+    assert data["schema_version"] == 9
     assert data["timed_out"] == [[2, 1]] and data["timeout"] == 120
     data["schema_version"] = 7
     del data["timed_out"], data["timeout"]
@@ -1233,5 +1233,60 @@ def test_more_claims_on_the_same_criteria_move_the_claim_counts_and_not_the_crit
 
 def test_the_criteria_line_is_display_and_the_json_does_not_carry_it():
     report = build(STORY, INPUTS)
-    assert "Criteria" not in render_json(report) and report.schema_version == 8
+    assert "Criteria" not in render_json(report) and report.schema_version == 9
     assert not hasattr(report, "criteria")
+
+
+# --- the Done line the header needs ------------------------------------------------------------
+# CONTRADICTED is a Done line the disk disproves. A state file with none can
+# never produce one, and a report that said nothing about it read as a project
+# with nothing wrong. The header says so, once, and nothing else moves.
+
+
+def empty_state(phases: list[Phase] = PHASES) -> Inputs:
+    return Inputs(
+        phases=phases,
+        state=ProjectState(current_phase="", done=[], structure_notes="", next_step="", protected_rules=""),
+    )
+
+
+def test_a_state_file_with_no_done_lines_says_contradicted_cannot_fire_and_why():
+    from samt.report import NO_DONE, render_text
+
+    results = [verified(1, 1), unverified(2, 2)]
+    report = build(results, empty_state())
+    assert report.done_lines == 0
+    lines = header_lines(report)
+    assert lines[3].startswith("Verified ") and lines[4] == NO_DONE  # right under the claim counts
+    assert lines[4] == (
+        "Done lines: none in PROJECT_STATE.md -- CONTRADICTED cannot fire yet: "
+        "it needs a Done line the disk disproves"
+    )
+    assert NO_DONE in render_text(report)
+
+
+def test_the_done_line_is_display_only_and_absent_when_the_state_claims_something():
+    results = [verified(1, 1), unverified(2, 2)]
+    without, with_done = build(results, empty_state()), build(results, INPUTS)
+    assert with_done.done_lines == 1
+    assert not any(line.startswith("Done lines") for line in header_lines(with_done))
+    # Not a verdict, not a tag, not a count, not the phase: everything else is the same.
+    assert (without.verified, without.unverified, without.contradicted) == (
+        with_done.verified,
+        with_done.unverified,
+        with_done.contradicted,
+    )
+    assert without.current_phase == with_done.current_phase
+    assert without.next_criterion == with_done.next_criterion
+    assert [c.met for p in without.phases for c in p.criteria] == [c.met for p in with_done.phases for c in p.criteria]
+    assert without.model_dump(exclude={"done_lines", "state_says_current_phase"}) == with_done.model_dump(
+        exclude={"done_lines", "state_says_current_phase"}
+    )
+
+
+def test_done_lines_is_in_the_json_and_an_older_document_reads_as_zero():
+    data = json.loads(render_json(build([verified(1, 1)], empty_state())))
+    assert data["done_lines"] == 0 and data["schema_version"] == 9
+    older = {key: value for key, value in data.items() if key != "done_lines"}
+    assert Report.model_validate(older).done_lines == 0
+    assert json.loads(render_json(build(STORY, INPUTS)))["done_lines"] == 1

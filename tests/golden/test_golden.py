@@ -508,7 +508,12 @@ def test_fresh_has_nothing_met(monkeypatch):
     assert "Next: 1.1 " in result.stdout
     assert "Verified 0" in result.stdout
     assert "[met]" not in result.stdout
-    assert "CONTRADICTED" not in result.stdout  # an empty Done has nothing to lie about
+    # An empty Done has nothing to lie about: no CONTRADICTED count, no
+    # CONTRADICTED claim -- and the header says so, once, instead of staying
+    # silent about a check that could not have fired.
+    assert "   CONTRADICTED " not in result.stdout and "        CONTRADICTED" not in result.stdout
+    assert "Done lines: none in PROJECT_STATE.md -- CONTRADICTED cannot fire yet" in result.stdout
+    assert json.loads(run(monkeypatch, "fresh", "--json").stdout)["done_lines"] == 0
 
 
 def test_complete_reaches_the_goal(monkeypatch):

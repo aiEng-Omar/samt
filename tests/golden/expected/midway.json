@@ -1,11 +1,12 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "current_phase": 2,
   "next_criterion": [
     2,
     2
   ],
   "state_says_current_phase": "Phase 2",
+  "done_lines": 2,
   "verified": 2,
   "unverified": 2,
   "contradicted": 0,

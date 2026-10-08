@@ -791,7 +791,8 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^(Criteria:)"), f"bold {BRIGHT}"),
     (re.compile(r"^(Guards:)"), f"bold {BRIGHT}"),
     # What this run did not look at: a tool failure, said in the tool's voice.
-    (re.compile(r"^(Not proposed|Dropped):"), f"bold {SECONDARY}"),
+    # And what it could not have found: a state file with no Done line.
+    (re.compile(r"^(Not proposed|Dropped|Done lines):"), f"bold {SECONDARY}"),
     # A phase's label, at the end of its heading.
     (re.compile(r"^Phase \d+ -- .*(\[complete\])$"), BRIGHT),
     (re.compile(r"^Phase \d+ -- .*(\[current\])$"), f"bold {BRIGHT}"),

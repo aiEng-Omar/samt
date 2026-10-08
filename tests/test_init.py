@@ -482,7 +482,9 @@ def test_the_first_samt_run_after_init_needs_no_key_and_points_at_the_todo(tmp_p
     assert f"1.1 [placeholder] {CRITERION}" in result.stdout
     assert "Not proposed" not in result.stdout  # nobody was asked about a TODO line
     assert "Verified 0   Unverified 0" in result.stdout
-    assert "CONTRADICTED" not in result.stdout and "Goal reached" not in result.stdout
+    assert "   CONTRADICTED " not in result.stdout and "Goal reached" not in result.stdout
+    # The scaffold's Done is empty, and the header says what that means.
+    assert "Done lines: none in PROJECT_STATE.md -- CONTRADICTED cannot fire yet" in result.stdout
 
 
 

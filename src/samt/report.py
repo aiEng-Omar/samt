@@ -207,6 +207,7 @@ def build(
         current_phase=None if current is None else current.number,
         next_criterion=next_criterion,
         state_says_current_phase=inputs.state.current_phase,
+        done_lines=len(inputs.state.done),
         verified=_count(results, Verdict.VERIFIED),
         unverified=_count(results, Verdict.UNVERIFIED),
         contradicted=_count(results, Verdict.CONTRADICTED),
@@ -427,6 +428,10 @@ def header_lines(report: Report) -> list[str]:
     if report.contradicted:
         summary += f"   CONTRADICTED {report.contradicted}"
     lines.append(summary)
+    if report.done_lines == 0:
+        # Right under the counts: with no Done line there is nothing the disk
+        # can contradict, and a zero there must not read as a clean project.
+        lines.append(no_done_line())
     if report.changed:
         # Right under the counts, so a reader learns before any verdict that
         # some of them were read from a moving tree. Not a verdict word on it.
@@ -455,6 +460,22 @@ def header_lines(report: Report) -> list[str]:
     if report.timed_out:
         lines.append(timed_out_line(report.timed_out, report.timeout))
     return lines
+
+
+NO_DONE = (
+    "Done lines: none in PROJECT_STATE.md -- CONTRADICTED cannot fire yet: "
+    "it needs a Done line the disk disproves"
+)
+"""The header's one line when the state file claims nothing. CONTRADICTED is
+a Done line the disk disproves; with no Done line every failure can only be
+UNVERIFIED, and a report that said nothing about it read as a project with
+nothing wrong. Found on 2026-10-07: a new user's agent is never told to write
+one, so the check was dead for everyone but this repo's developer. The line
+names the verdict that cannot fire; it issues none."""
+
+
+def no_done_line() -> str:
+    return NO_DONE
 
 
 def timed_out_line(criteria: Sequence[tuple[int, int]], timeout: float | None) -> str:

@@ -926,7 +926,7 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 8
+    schema_version: int = 9
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
@@ -937,7 +937,9 @@ class Report(BaseModel):
     7: `probes[].unloaded` — a hollow test that passes even with its subject
     file withheld, which until then was `not probed`.
     8: `timed_out`, `timeout` — the criteria whose command or sealed test was
-    killed at the limit, and the limit, for one header line."""
+    killed at the limit, and the limit, for one header line.
+    9: `done_lines` — how many Done lines PROJECT_STATE.md carries, for the
+    header line that says CONTRADICTED cannot fire while there are none."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -949,6 +951,13 @@ class Report(BaseModel):
     state_says_current_phase: str
     """PROJECT_STATE.md's own 'Current phase' text, verbatim. Shown beside the
     derived answer as a claim to compare against — never used to compute it."""
+
+    done_lines: int = Field(ge=0, default=0)
+    """How many Done lines PROJECT_STATE.md carries: the number of claims the
+    disk could contradict. Zero means CONTRADICTED cannot fire this run, and
+    the header says so — silence there read as a project with nothing wrong.
+    A count of the state file's lines, never of verdicts; nothing is computed
+    from it."""
 
     verified: int = Field(ge=0)
     unverified: int = Field(ge=0)
