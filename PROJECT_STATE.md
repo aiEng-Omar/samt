@@ -2657,6 +2657,11 @@ cannot be contradicted by a failing command.
   `tests/test_doctor.py` -- the test. `docs/boundaries/doctor.md` --
   the sentence.
 
+- 2026-10-08: Gemini's forced call, planned. the plan
+  -- Piece 11 (the native API's `tool_choice` modes and `allowed_tools`
+  from the docs, the OpenAI layer's silence on it, the fix later) and
+  its row in the order table. Nothing measured live.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
