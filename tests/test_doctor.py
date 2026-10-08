@@ -1111,6 +1111,23 @@ def test_a_state_file_with_no_done_line_is_a_warn_saying_nothing_can_be_checked(
         assert word not in state.hint
 
 
+def test_with_the_note_installed_the_empty_done_hint_names_the_file_not_init(project: Path):
+    # The trial of 2026-10-08: the state line sent the user to `samt init` for
+    # a note the agent line, two lines below, said was installed.
+    from samt.notes import block
+
+    no_done(project)
+    (project / "CLAUDE.md").write_text("\n".join(block()) + "\n", encoding="utf-8")
+    checks = doctor.inputs(project)
+    state, agent = one(checks, "state"), one(checks, "agent")
+    assert agent.status is Status.OK
+    assert state.status is Status.WARN and state.hint is not None
+    assert "the note in CLAUDE.md asks your coding agent to write one per change" in state.hint
+    assert "samt init" not in state.hint
+    for word in VERDICT_WORDS:
+        assert word not in state.hint
+
+
 def test_the_agent_line_is_a_skip_when_no_rules_file_is_here_and_the_summary_ignores_it(monkeypatch, project: Path):
     monkeypatch.setenv(KEY_ENV, SECRET)  # so the summary is not a FAIL about the key
     agent = one(doctor.inputs(project), "agent")

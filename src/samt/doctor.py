@@ -330,7 +330,9 @@ def inputs(root: Path) -> list[Check]:
     """The `goal`, `state` and `agent` lines, each file read and parsed on its
     own, so a missing goal file does not hide a broken state file."""
     root = Path(root)
-    return [_goal_check(root), _state_check(root), _agent_check(root)]
+    found = notes.plan(root)
+    holding = [note.name for note in found if note.status == "current"]
+    return [_goal_check(root), _state_check(root, holding), _agent_check(found)]
 
 
 def _goal_check(root: Path) -> Check:
@@ -386,7 +388,10 @@ def _goal_check(root: Path) -> Check:
     return _check("goal", Status.OK, detail)
 
 
-def _state_check(root: Path) -> Check:
+def _state_check(root: Path, holding: Sequence[str] = ()) -> Check:
+    """`holding` names the rules files that carry the note as it is now, so
+    the hint on an empty Done does not send the user to `samt init` for a
+    note the `agent` line says is installed (trial, 2026-10-08)."""
     try:
         state = parse_project_state(read_input(root / PROJECT_STATE))
     except LoaderError as exc:
@@ -395,26 +400,28 @@ def _state_check(root: Path) -> Check:
     if not state.done:
         # Nothing claimed means nothing the disk can be held against. Said in
         # the file's terms, not the report's: no verdict word rides here.
+        if holding:
+            how = f"the note in {', '.join(holding)} asks your coding agent to write one per change"
+        else:
+            how = (
+                "a coding agent writes one per change once it has the note (`samt init --write` "
+                "at a terminal offers it)"
+            )
         return _check(
             "state",
             Status.WARN,
             detail,
-            hint=(
-                "no Done line yet, so nothing in it can be checked against the disk; "
-                "a coding agent writes one per change once it has the note (`samt init --write` "
-                "at a terminal offers it)"
-            ),
+            hint=f"no Done line yet, so nothing in it can be checked against the disk; {how}",
         )
     return _check("state", Status.OK, detail)
 
 
-def _agent_check(root: Path) -> Check:
+def _agent_check(found: Sequence[notes.Note]) -> Check:
     """Does the user's coding agent know the two files exist? The note
     (`notes.py`) in CLAUDE.md, AGENTS.md or GEMINI.md: `ok` where a file
     holds it, `warn` where a rules file is here without it or holds an older
     or hand-edited block, `skip` when none of the three files is here -- there
     is nothing to check, which is neither a pass nor a nag."""
-    found = notes.plan(root)
     present = [note for note in found if note.exists]
     names = notes.NAMES
     if not present:

@@ -63,7 +63,10 @@ to run, never the project's progress, and four rules keep that structural:
 Two lines added 2026-10-08 say when Samt's core check cannot fire here, in
 doctor's words. The `state` line `warn`s when the file has no Done item:
 nothing in it can be checked against the disk until one is written, and the
-note for the coding agent is what gets one written. The `agent` line says
+note for the coding agent is what gets one written — so the hint names the
+rules file that holds the note where one does, and sends the user to `samt
+init --write` only where none does (a trial on 2026-10-08 read the two lines
+contradicting each other). The `agent` line says
 whether that note (`notes.py`, "The init boundary") is in CLAUDE.md,
 AGENTS.md or GEMINI.md: `ok` where a file holds it, `warn` naming each file
 without it or holding an older or hand-edited block (the hint names `samt
