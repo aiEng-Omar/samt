@@ -401,6 +401,28 @@ def test_a_price_written_by_hand_does_not_lift_the_limit(tmp_path):
     assert consent == DEFAULT and note is not None and "is not a trust file" in note
 
 
+def test_an_entry_written_before_the_price_field_still_matches_its_fingerprint(tmp_path):
+    # Found 2026-10-08 on this machine's own entry: adding `price` to the
+    # model changed the dump of every entry without one, so every project
+    # set up before the field read as Manual on upgrade. The fingerprint
+    # leaves a None price out, so the digest an older Samt wrote still
+    # matches; a price that is set is in.
+    before = json.dumps(
+        {"project": key(tmp_path), "entry": {**AUTOMATIC.model_dump(exclude={"price"}), "set_at": "2026-09-25T12:00:00Z"}},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    import hashlib
+
+    expected = hashlib.sha256(before.encode("utf-8")).hexdigest()
+    save(tmp_path, AUTOMATIC, now=NOW)
+    seals = json.loads(seal_path().read_text(encoding="utf-8"))
+    assert seals["entries"][key(tmp_path)] == expected
+    assert load(tmp_path) == (load(tmp_path)[0], None) and load(tmp_path)[0].mode == "automatic"
+    priced = AUTOMATIC.model_copy(update={"price": Price(**PRICE)})
+    assert fingerprint(key(tmp_path), priced) != fingerprint(key(tmp_path), AUTOMATIC)
+
+
 def test_setup_at_a_terminal_restores_a_price_edited_by_hand(tmp_path):
     save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE)), now=NOW)
     edit(lambda document: document["projects"][key(tmp_path)]["price"].__setitem__("output_per_million", 0))

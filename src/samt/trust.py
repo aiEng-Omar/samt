@@ -268,8 +268,16 @@ def paused_all() -> bool:
 def fingerprint(project: str, consent: Consent) -> str:
     """What Samt records beside an entry it wrote: a sha256 over the project's
     key and the entry's every field. Over the key too, so an entry copied to
-    another project is not that project's."""
-    payload = json.dumps({"project": project, "entry": consent.model_dump()}, sort_keys=True, separators=(",", ":"))
+    another project is not that project's.
+
+    A field added after fingerprints existed (`price`, 2026-10-08) is left
+    out while it is None: otherwise every entry written before the field
+    would stop matching on upgrade, and every project would read as Manual
+    until its user ran `samt setup` again. A price that is set is in."""
+    entry = consent.model_dump()
+    if entry.get("price") is None:
+        entry.pop("price", None)
+    payload = json.dumps({"project": project, "entry": entry}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
