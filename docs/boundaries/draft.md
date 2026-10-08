@@ -5,7 +5,11 @@ The first agent: the goal assistant. A new user gets a goal file that says
 using Samt; a vague goal ("easy to set up") makes Samt check something weaker
 than what was meant. Once the files exist, `samt init --write` at a terminal
 with a key offers to draft the goal from the user's own words (default No — it
-is paid; setup's offer stays Enter-is-yes because it is free); `--draft` asks
+is paid; setup's offer stays Enter-is-yes because it is free). The offer names
+the model, the provider and endpoint it goes to and why that row was chosen —
+`Selection.wire` and `Selection.source`, the doctor's words — because a key
+exported for one provider decides where the project's text goes, and until a
+trial of 2026-10-08 the line said only the model. `--draft` asks
 for that without the offer. The model may ask a few questions shaped by the
 outline, then proposes phases and criteria; the user approves, gives feedback,
 or discards. It draws the agent layer's rules into code:

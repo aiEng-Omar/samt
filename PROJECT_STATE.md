@@ -2633,6 +2633,12 @@ cannot be contradicted by a failing command.
   `tests/test_trust.py`, `tests/test_cli.py`, `tests/test_watch.py` --
   the tests. `docs/boundaries/consent.md` -- the paragraph.
 
+- 2026-10-08: the draft offer names the provider and why.
+  `src/samt/draft.py` -- `offer_line` and `offer` take the selection's
+  wire and source. `src/samt/cli.py` -- `_draft_goal` passes
+  `providers.select()`'s. `tests/test_draft.py` -- the offer test and
+  the calls. `docs/boundaries/draft.md` -- the sentence.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the

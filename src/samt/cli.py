@@ -2161,7 +2161,10 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     # confirm, and setup, a question later, is about to replace it.
     consent, _ = load_trust(root)
     model = resolve_model()
-    if not wanted and not draft_module.offer(input, model, f"${ledger.dollars(ledger.today(root).spent)}"):
+    selection = providers.select()
+    if not wanted and not draft_module.offer(
+        input, model, f"${ledger.dollars(ledger.today(root).spent)}", selection.wire, selection.source
+    ):
         return False
 
     def announce(model: str) -> None:
