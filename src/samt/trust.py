@@ -26,6 +26,15 @@ the rule. `paused` on a project, or `paused_all` on the file, is folded into
 what `load` returns, and it is read fresh before every automatic action, so
 `samt pause` typed in another terminal lands on the next event.
 
+**A typed price is a limit's input, so it lives on the entry.** Only
+OpenRouter sends a price with its responses; on any other row the user may
+type one at a terminal (`samt setup --price-in --price-out`, USD per million
+tokens), for the one provider and model it was typed for, and the ledger
+then counts tokens times those numbers toward the limit. `Price` is two
+numbers that are never below zero and never changed in place; it sits under
+the fingerprint with the mode and the limit, so a price of 0 written into the
+file by hand lifts nothing -- the entry reads as Manual, like any other edit.
+
 **An entry counts only while it carries Samt's fingerprint.** The file is
 plain JSON, and a process running as the user can edit it and hand itself
 Automatic and a limit. So every write here also writes `trust.seal` beside it
@@ -77,6 +86,38 @@ class TrustError(Exception):
     """The trust file cannot be written, or would clobber one that cannot be read."""
 
 
+class Price(BaseModel):
+    """What the user said a model costs, for one provider and one model: USD per
+    million prompt tokens and per million completion tokens. Typed at a
+    terminal and nowhere else; counted by `ledger.estimate` on a response the
+    provider did not price itself. Frozen, nothing extra, never below zero."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provider: str
+    """The row of the providers table it was typed for (`samt setup` records
+    the one selected then)."""
+
+    model: str
+    """The model it was typed for: a price is a model's, and a dearer model
+    under the same numbers would make the limit count short."""
+
+    input_per_million: float = Field(ge=0)
+    output_per_million: float = Field(ge=0)
+
+    def covers(self, provider: str, model: str) -> bool:
+        """Does this price apply to a call to `model` on `provider`? Both must
+        match: the row by name (case-folded, as `SAMT_PROVIDER` is), the model
+        exactly."""
+        return self.provider.lower() == provider.lower() and self.model == model
+
+    @property
+    def free(self) -> bool:
+        """Both numbers zero: the limit counts nothing on this pair. The local
+        row's default; anywhere else, typed only with a confirmation."""
+        return self.input_per_million == 0 and self.output_per_million == 0
+
+
 class Consent(BaseModel):
     """One project's answers. Frozen: a change is a new `Consent` saved over the old."""
 
@@ -94,6 +135,11 @@ class Consent(BaseModel):
 
     paused: bool = False
     """`samt pause`: nothing automatic until `samt resume`."""
+
+    price: Price | None = None
+    """The typed price, if one was: what the limit is counted in on a provider
+    that sends none. None is "unpriced" there, and automatic paid work is
+    refused before the call (`ledger.allowed`)."""
 
     set_at: str | None = None
     """UTC instant of the `samt setup` that wrote this; None for a folder never set up."""

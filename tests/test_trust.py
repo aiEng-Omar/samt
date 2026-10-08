@@ -23,6 +23,7 @@ from samt.trust import (
     MODES,
     SEAL,
     Consent,
+    Price,
     Trust,
     TrustError,
     fingerprint,
@@ -247,9 +248,19 @@ def test_what_setup_wrote_reads_back_with_no_note(tmp_path):
     assert "automatic" not in text and fingerprint(key(tmp_path), consent) in text
 
 
+PRICE = {"provider": "openai", "model": "gpt-4.1-mini", "input_per_million": 0.4, "output_per_million": 1.6}
+
+
 @pytest.mark.parametrize(
     "field, value",
-    [("mode", "balanced"), ("daily_limit_usd", 500), ("run_tests", True), ("hooks", True), ("paused", True)],
+    [
+        ("mode", "balanced"),
+        ("daily_limit_usd", 500),
+        ("run_tests", True),
+        ("hooks", True),
+        ("paused", True),
+        ("price", PRICE),
+    ],
 )
 def test_an_entry_edited_by_hand_is_manual_with_one_line_that_says_why(tmp_path, field, value):
     save(tmp_path, Consent(mode="automatic", daily_limit_usd=5), now=NOW)
@@ -321,6 +332,81 @@ def test_an_entry_written_before_fingerprints_is_manual_until_setup(tmp_path):
     assert consent == DEFAULT and note is not None and "older samt" in note
     save(tmp_path, Consent(mode="balanced", run_tests=True), now=NOW)
     assert load(tmp_path) == (load(tmp_path)[0], None) and load(tmp_path)[0].run_tests
+
+
+# --- the typed price: a limit's input, guarded like the rest of the entry ----------------
+#
+# Only OpenRouter sends a price with its responses. On every other row the
+# user may type one -- two numbers per million tokens, for one provider and
+# one model -- and the daily limit is then counted in tokens times those
+# numbers. A price is what makes the limit mean something, so it lives on the
+# entry, under the fingerprint: an agent that writes a price of 0 into the
+# file by hand does not lift the limit, it loses the whole entry to Manual.
+
+
+def test_a_price_is_two_numbers_per_million_for_one_provider_and_model():
+    price = Price(**PRICE)
+    assert (price.provider, price.model) == ("openai", "gpt-4.1-mini")
+    assert price.input_per_million == 0.4 and price.output_per_million == 1.6
+    assert not price.free
+    assert Price(provider="local", model="llama3", input_per_million=0, output_per_million=0).free
+    # Never below zero, nothing missing, nothing extra, never changed in place.
+    with pytest.raises(ValidationError):
+        Price(**{**PRICE, "input_per_million": -0.1})
+    with pytest.raises(ValidationError):
+        Price(**{**PRICE, "output_per_million": -1})
+    with pytest.raises(ValidationError):
+        Price(provider="openai", model="gpt-4.1-mini", input_per_million=1)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        Price(**PRICE, confidence=0.9)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        price.input_per_million = 0  # type: ignore[misc]
+
+
+def test_a_price_covers_the_provider_and_model_it_was_typed_for_and_nothing_else():
+    price = Price(**PRICE)
+    assert price.covers("openai", "gpt-4.1-mini")
+    assert not price.covers("openai", "gpt-5")  # a dearer model is not this price
+    assert not price.covers("groq", "gpt-4.1-mini")
+    assert price.covers("OpenAI", "gpt-4.1-mini")  # the row's name, however typed
+
+
+def test_a_consent_carries_a_price_or_none_and_round_trips_it(tmp_path):
+    assert DEFAULT.price is None
+    consent = Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE))
+    save(tmp_path, consent, now=NOW)
+    loaded, note = load(tmp_path)
+    assert note is None and loaded.price == Price(**PRICE) and loaded.mode == "automatic"
+    # On disk as plain fields, beside the mode.
+    document = json.loads(path().read_text(encoding="utf-8"))
+    assert document["projects"][key(tmp_path)]["price"] == PRICE
+
+
+def test_a_price_written_by_hand_does_not_lift_the_limit(tmp_path):
+    # The fingerprint covers the two numbers. An agent that edits the price
+    # to 0 -- so every call would count for nothing -- gets Manual, not a free
+    # Automatic; the same for a price added where there was none.
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE)), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)]["price"].update({"input_per_million": 0, "output_per_million": 0}))
+    consent, note = load(tmp_path)
+    assert consent == DEFAULT and consent.price is None
+    assert note is not None and "does not carry samt's fingerprint" in note
+
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {**PRICE, "input_per_million": 0}))
+    assert load(tmp_path)[0] == DEFAULT
+    # A price in the file that is not a price at all is the whole file unreadable: Manual everywhere, said.
+    edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {"provider": "openai"}))
+    consent, note = load(tmp_path)
+    assert consent == DEFAULT and note is not None and "is not a trust file" in note
+
+
+def test_setup_at_a_terminal_restores_a_price_edited_by_hand(tmp_path):
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE)), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)]["price"].__setitem__("output_per_million", 0))
+    assert load(tmp_path)[0] == DEFAULT
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE)), now=NOW)
+    assert load(tmp_path) == (load(tmp_path)[0], None) and load(tmp_path)[0].price == Price(**PRICE)
 
 
 def test_saving_one_project_never_blesses_another_s_edited_entry(tmp_path):
