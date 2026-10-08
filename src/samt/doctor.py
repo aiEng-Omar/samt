@@ -1,16 +1,19 @@
 """`samt doctor`: can Samt run here? Asked once, before a real run pays to find out.
 
-A bad key, a model OpenRouter will not route with tools, or an empty credit
+A bad key, a model the provider will not serve with tools, or an empty credit
 balance shows up today as a failed `samt .`: exit 2 and a provider message to
 interpret, after a whole snapshot and prompt were built and paid for. Doctor
 asks the same questions first, plainly, in three groups:
 
     connection
       .env      where the credential and the model may come from, never a value
+      endpoint  which provider won and from what (`providers.select`), its
+                base URL, and what its row says a run there may hit
       key       present, and from where (the shell or `.env`); missing; empty
       model     the name that would be sent, and where it came from
-      provider  one fixed probe: does the key work, does this model accept a
-                forced strict tool call, what did that cost
+      provider  one fixed probe: does the key work, was the forced tool call
+                honoured, what the table says of `strict` there, what it cost,
+                and whether a probe on this provider is recorded in Samt's tests
     project
       goal      FINAL_RESULT.md parses; phases, criteria, how many need
                 --run-tests, how many are still TODO
@@ -73,10 +76,13 @@ from samt.loader import (
     read_input,
 )
 from samt.models import FileEntry, anchored, command_shaped, placeholder
+from samt import providers
+from samt.providers import Selection
 from samt.proposer import (
     KEY_ENV,
     MODEL,
     MODEL_ENV,
+    UNNAMED,
     ProposerError,
     has_key,
     probe,
@@ -99,7 +105,7 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "key", "model", "provider", "goal", "state", "outline"]
+Name = Literal[".env", "endpoint", "key", "model", "provider", "goal", "state", "outline"]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -144,7 +150,7 @@ class Check(BaseModel):
 
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
-        "connection" if name in (".env", "key", "model", "provider")
+        "connection" if name in (".env", "endpoint", "key", "model", "provider")
         else "project" if name in ("goal", "state")
         else "outline"
     )
@@ -155,19 +161,37 @@ def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
 
 
 def credentials(root: Path, *, env_applied: Sequence[str], env_problem: str | None) -> list[Check]:
-    """The `.env`, `key` and `model` lines.
+    """The `.env`, `endpoint`, `key` and `model` lines.
 
     `env_applied` and `env_problem` are what `env.apply` returned when the CLI
     read `ROOT/.env` at startup — the names it set, never a value. Nothing
-    here reads a value either: presence is asked, names are printed.
+    here reads a value either: presence is asked, names are printed. The
+    provider is `providers.select()`'s answer, read here once so the four
+    lines describe one selection.
     """
     root = Path(root)
     declared = env_names(root)
+    selection = providers.select()
     return [
         _env_check(root, env_applied, env_problem, declared),
-        _key_check(env_applied, declared),
-        _model_check(env_applied),
+        _endpoint_check(selection),
+        _key_check(selection, env_applied, declared),
+        _model_check(selection, env_applied),
     ]
+
+
+def _endpoint_check(selection: Selection) -> Check:
+    """Which provider won and from what, with its base URL — the lever a
+    `.env` holds, printed before the first call — and, as advice, what the
+    table says a run there may hit (a forced tool call not documented, a
+    local server that answers in prose) or that `SAMT_BASE_URL` is ignored."""
+    if selection.problem:
+        return _check("endpoint", Status.FAIL, selection.problem)
+    provider = selection.provider
+    hint = selection.note
+    if hint is None and provider.forcing != "documented":
+        hint = provider.note
+    return _check("endpoint", Status.OK, f"{selection.wire} ({selection.source})", hint=hint)
 
 
 def _env_check(
@@ -187,21 +211,33 @@ def _env_check(
     return _check(".env", Status.OK, f"read; set nothing ({why})")
 
 
-def _key_check(env_applied: Sequence[str], declared: Sequence[str]) -> Check:
-    if KEY_ENV in env_applied:
-        if has_key():
-            return _check("key", Status.OK, f"{KEY_ENV} from {ENV_FILE}")
-        return _check("key", Status.FAIL, f"{KEY_ENV} in {ENV_FILE} is empty")
-    if has_key():
-        also = f" ({ENV_FILE} also names it; the shell wins)" if KEY_ENV in declared else ""
-        return _check("key", Status.OK, f"{KEY_ENV} from the environment{also}")
-    if KEY_ENV in os.environ:
-        return _check("key", Status.FAIL, f"{KEY_ENV} is exported but empty")
-    return _check("key", Status.FAIL, f"missing: set {KEY_ENV} in the shell or ROOT/{ENV_FILE}")
+def _key_check(selection: Selection, env_applied: Sequence[str], declared: Sequence[str]) -> Check:
+    """The selected provider's key variable: present and from where, or not.
+    A local server reads none, and the line says so rather than failing."""
+    key_env = selection.provider.key_env
+    if key_env is None:
+        return _check("key", Status.OK, f"none needed ({selection.provider.label} reads no key)")
+    present = bool(os.environ.get(key_env))
+    if key_env in env_applied:
+        if present:
+            return _check("key", Status.OK, f"{key_env} from {ENV_FILE}")
+        return _check("key", Status.FAIL, f"{key_env} in {ENV_FILE} is empty")
+    if present:
+        also = f" ({ENV_FILE} also names it; the shell wins)" if key_env in declared else ""
+        return _check("key", Status.OK, f"{key_env} from the environment{also}")
+    if key_env in os.environ:
+        return _check("key", Status.FAIL, f"{key_env} is exported but empty")
+    return _check("key", Status.FAIL, f"missing: set {key_env} in the shell or ROOT/{ENV_FILE}")
 
 
-def _model_check(env_applied: Sequence[str]) -> Check:
+def _model_check(selection: Selection, env_applied: Sequence[str]) -> Check:
     model = resolve_model()
+    if model == UNNAMED:
+        return _check(
+            "model",
+            Status.FAIL,
+            f"none: {selection.provider.label} has no default model; set {MODEL_ENV} in the shell or ROOT/{ENV_FILE}",
+        )
     if MODEL_ENV in env_applied and os.environ.get(MODEL_ENV):
         source = f"{MODEL_ENV} from {ENV_FILE}"
     elif os.environ.get(MODEL_ENV):
@@ -226,37 +262,55 @@ CALLING = "calling it once: a fixed probe, no project content is sent"
 which already names what is called, and short enough never to wrap."""
 
 
-def calling_line(model: str) -> str:
-    """The pre-call notice with the model named — the stderr line under
-    `--json`, where no `model` line stands above it. Printed and flushed before
-    the probe either way, so the price is on screen first."""
-    return f"calling {model} once: a fixed probe, no project content is sent"
+def calling_line(model: str, wire: str) -> str:
+    """The pre-call notice with the model and where it goes named — the
+    stderr line under `--json`, where no `model` or `endpoint` line stands
+    above it. Printed and flushed before the probe either way, so the price
+    and the endpoint are on screen first."""
+    return f"calling {model} via {wire} once: a fixed probe, no project content is sent"
 
 
-def live(model: str, client: Any = None) -> Check:
-    """`proposer.probe` as one line.
+UNRECORDED = "unrecorded: no probe on {name} is recorded in Samt's tests yet"
+"""Said on the provider line until a probe fixture exists for that row
+(`providers.RECORDED`): the shape the tests replay is then a real one."""
+
+
+def live(model: str, client: Any = None, selection: Selection | None = None) -> Check:
+    """`proposer.probe` as one line: what the wire showed and what the table
+    says.
 
     Every failure is the message a real run would print for the same cause —
-    the credentials, the credit, a model nobody routes with tools — so what
-    doctor says is what `samt .` would have said, minus the wait. `client`
-    exists so tests can stand a fake where the SDK would be.
+    the credentials, the credit, a model nobody serves with tools — so what
+    doctor says is what `samt .` would have said, minus the wait. A call
+    that came back as a tool call says the forced call was *honoured*; what
+    `strict` meant on that wire is the table's word for the provider
+    (`providers.strict_words`), since a one-field probe cannot prove
+    enforcement — arguments outside the schema are the one case that shows
+    it absent, and that is a FAIL from the probe. `client` exists so tests
+    can stand a fake where the SDK would be; `selection` likewise.
     """
+    if selection is None:
+        selection = providers.select()
     try:
         result = probe(model, client)
     except ProposerError as exc:
         return _check("provider", Status.FAIL, str(exc))
-    detail = "forced strict tool call accepted"
+    provider = selection.provider
+    parts = ["forced tool call honoured", providers.strict_words(provider)]
     if result.provider:
-        detail += f" via {result.provider}"
+        parts.append(f"via {result.provider}")
     if result.answered_by and result.answered_by != model:
-        detail += f" (answered as {result.answered_by})"
+        parts.append(f"answered as {result.answered_by}")
     if result.usage:
-        detail += f"; {result.usage['in']} tokens in, {result.usage['out']} out"
+        counted = f"{result.usage['in']} tokens in, {result.usage['out']} out"
     else:
-        detail += "; no token count returned"
+        counted = "no token count returned"
     if result.cost is not None:
-        detail += f" (${_dollars(result.cost)})"
-    return _check("provider", Status.OK, detail, tokens=result.usage, cost=result.cost)
+        counted += f" (${_dollars(result.cost)})"
+    parts.append(counted)
+    if provider.name not in providers.RECORDED:
+        parts.append(UNRECORDED.format(name=provider.name))
+    return _check("provider", Status.OK, "; ".join(parts), tokens=result.usage, cost=result.cost)
 
 
 def _dollars(cost: float) -> str:

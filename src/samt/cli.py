@@ -2852,8 +2852,11 @@ def doctor_command(
         permitted, held = ledger.permit(
             consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced()
         )
+        selection = providers.select()
         if offline:
             say(doctor.skipped("--offline"))
+        elif selection.problem:
+            say(doctor.skipped("endpoint failed"))
         elif not has_key():
             say(doctor.skipped("no key"))
         elif not permitted:
@@ -2862,7 +2865,7 @@ def doctor_command(
             say(doctor.skipped(held or ledger.NO_TERMINAL))
         else:
             if json_output:
-                print(f"samt: {doctor.calling_line(model)}", file=sys.stderr, flush=True)
+                print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
             else:
                 for line in doctor.render_hint(doctor.CALLING):
                     print(line, flush=True)

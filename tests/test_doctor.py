@@ -34,6 +34,8 @@ from test_proposer import (
 )
 from test_sync import listing
 
+from datetime import datetime, timezone
+
 import samt.doctor
 from samt import doctor, languages
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, doctor_app, main
@@ -249,15 +251,41 @@ def test_a_reasoning_model_has_room_to_think_before_the_call():
     assert PROBE_MAX_TOKENS >= 200
 
 
-def test_a_good_answer_is_an_ok_line_saying_accepted_with_the_cost():
+def test_a_good_answer_is_an_ok_line_saying_honoured_with_the_tables_word_and_the_cost():
     check = doctor.live(MODEL, client=FakeClient(probe_answer(provider="OpenAI", cost=0.0001)))
     assert check.status is Status.OK
-    assert "accepted" in check.detail
-    assert "enforced" not in check.detail  # a one-field probe cannot prove that
+    assert check.detail.startswith("forced tool call honoured; ")
+    # A one-field probe cannot prove enforcement: the strict word is the
+    # table's, and for OpenRouter that is "forwarded".
+    assert "strict forwarded by openrouter, enforced only if the upstream does" in check.detail
+    assert "strict enforced" not in check.detail
     assert "via OpenAI" in check.detail
-    assert "58 tokens in, 5 out" in check.detail
-    assert "($0.0001)" in check.detail
+    assert "58 tokens in, 5 out ($0.0001)" in check.detail
     assert check.tokens == {"in": 58, "out": 5}
+
+
+def test_the_strict_word_on_the_provider_line_is_the_tables_per_row():
+    from samt import providers
+
+    for name, expected in (
+        ("openai", "strict enforced (documented)"),
+        ("groq", "strict ignored by groq (documented)"),
+        ("xai", "strict unknown on xai"),
+    ):
+        selection = providers.select({providers.PROVIDERS[name].key_env: "k"})
+        check = doctor.live("m", client=FakeClient(probe_answer(model="m")), selection=selection)
+        assert check.status is Status.OK
+        assert f"forced tool call honoured; {expected}; " in check.detail, name
+        assert f"unrecorded: no probe on {name} is recorded in Samt's tests yet" in check.detail
+
+
+def test_a_recorded_provider_is_not_said_unrecorded(monkeypatch):
+    from samt import providers
+
+    monkeypatch.setattr(providers, "RECORDED", frozenset({"openrouter"}))
+    check = doctor.live(MODEL, client=FakeClient(probe_answer()))
+    assert "unrecorded" not in check.detail
+    assert check.detail.endswith("58 tokens in, 5 out")
 
 
 @pytest.mark.parametrize(("cost", "shown"), [(0.0001, "0.0001"), (0.000044, "0.000044"), (0.0, "0.00"), (1.5, "1.5")])
@@ -269,7 +297,7 @@ def test_a_tiny_cost_never_reads_as_free(cost, shown):
 
 def test_an_answer_from_a_different_model_name_is_said():
     check = doctor.live("a/b", client=FakeClient(probe_answer(model="a/b-2025")))
-    assert "(answered as a/b-2025)" in check.detail
+    assert "; answered as a/b-2025; " in check.detail
     same = doctor.live(MODEL, client=FakeClient(probe_answer()))
     assert "answered as" not in same.detail
 
@@ -397,7 +425,7 @@ def test_an_unreadable_dotenv_is_a_warn_and_the_other_lines_still_come(tmp_path:
     checks = credentials(tmp_path)
     env = one(checks, ".env")
     assert env.status is Status.WARN and "continuing without it" in env.detail
-    assert [check.name for check in checks] == [".env", "key", "model"]
+    assert [check.name for check in checks] == [".env", "endpoint", "key", "model"]
 
 
 def test_the_model_line_names_its_source(monkeypatch, tmp_path: Path):
@@ -591,9 +619,9 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     assert headings == list(GROUPS)
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
-    assert order[:4] == [".env", "key", "model", "provider"]
-    assert order[4:6] == ["goal", "state"]
-    assert order[6] == "files"
+    assert order[:5] == [".env", "endpoint", "key", "model", "provider"]
+    assert order[5:7] == ["goal", "state"]
+    assert order[7] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -673,20 +701,35 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     result = runner.invoke(doctor_app, [str(project), "--json"])
     assert result.exit_code == EXIT_OK, result.stderr
     document = json.loads(result.stdout)
-    assert result.stderr.strip() == f"samt: calling {MODEL} once: a fixed probe, no project content is sent"
+    assert result.stderr.strip() == (
+        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1 once: "
+        "a fixed probe, no project content is sent"
+    )
     assert document["doctor_version"] == 1
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:6] == [".env", "key", "model", "provider", "goal", "state"]
-    assert set(names[6:]) == {"outline"}
-    provider = document["checks"][3]
+    assert names[:7] == [".env", "endpoint", "key", "model", "provider", "goal", "state"]
+    assert set(names[7:]) == {"outline"}
+    endpoint = document["checks"][1]
+    assert endpoint == {
+        "name": "endpoint",
+        "group": "connection",
+        "label": "endpoint",
+        "status": "ok",
+        "detail": "openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)",
+    }
+    provider = document["checks"][4]
     assert provider == {
         "name": "provider",
         "group": "connection",
         "label": "provider",
         "status": "ok",
-        "detail": "forced strict tool call accepted via OpenAI; 58 tokens in, 5 out",
+        "detail": (
+            "forced tool call honoured; strict forwarded by openrouter, enforced only if the "
+            "upstream does; via OpenAI; 58 tokens in, 5 out; "
+            "unrecorded: no probe on openrouter is recorded in Samt's tests yet"
+        ),
         "tokens": {"in": 58, "out": 5},
     }
     keys = {"name", "group", "label", "status", "detail", "hint", "items", "tokens"}
@@ -860,6 +903,157 @@ def test_an_anchored_goal_carries_no_vague_suffix(project: Path):
 
 
 # --- protection 8: the probe is a model call like any other ---------------------------------
+
+
+def test_the_endpoint_line_says_which_provider_won_and_from_what(monkeypatch, tmp_path: Path):
+    from samt import providers
+
+    checks = doctor.credentials(tmp_path, env_applied=[], env_problem=None)
+    assert [check.name for check in checks] == [".env", "endpoint", "key", "model"]
+    endpoint = one(checks, "endpoint")
+    assert endpoint.status is Status.OK
+    assert endpoint.detail == "openrouter at https://openrouter.ai/api/v1 (default; no key exported)"
+    assert endpoint.hint is None
+
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.detail == "openai at https://api.openai.com/v1 (the one key exported, OPENAI_API_KEY)"
+
+    monkeypatch.setenv(KEY_ENV, "k")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.detail == (
+        "openrouter at https://openrouter.ai/api/v1 (default; 2 keys exported "
+        "(OPENROUTER_API_KEY, OPENAI_API_KEY) and SAMT_PROVIDER unset)"
+    )
+
+    monkeypatch.setenv("SAMT_PROVIDER", "gemini")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.detail.startswith("gemini at https://generativelanguage.googleapis.com/v1beta/openai/ (SAMT_PROVIDER)")
+    assert endpoint.hint == providers.PROVIDERS["gemini"].note  # a forced call is not documented there
+
+
+def test_a_bad_provider_name_or_a_local_server_without_an_address_fails_the_endpoint_line(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("SAMT_PROVIDER", "opnai")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.status is Status.FAIL and "names no provider Samt knows" in endpoint.detail
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.status is Status.FAIL and "needs SAMT_BASE_URL" in endpoint.detail
+
+
+def test_an_ignored_base_url_is_said_as_advice(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:1")
+    monkeypatch.setenv(KEY_ENV, "k")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.status is Status.OK
+    assert endpoint.hint == "SAMT_BASE_URL is ignored: openrouter has its own base URL; SAMT_PROVIDER=local uses it"
+
+
+def test_a_local_server_needs_no_key_and_must_name_its_model(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
+    checks = doctor.credentials(tmp_path, env_applied=[], env_problem=None)
+    assert one(checks, "endpoint").detail.startswith("local at http://localhost:11434/v1 (SAMT_PROVIDER)")
+    assert "Ollama" in one(checks, "endpoint").hint
+    key = one(checks, "key")
+    assert key.status is Status.OK and key.detail == "none needed (the local server reads no key)"
+    model = one(checks, "model")
+    assert model.status is Status.FAIL
+    assert model.detail == "none: the local server has no default model; set SAMT_MODEL in the shell or ROOT/.env"
+    monkeypatch.setenv(MODEL_ENV, "llama3")
+    model = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "model")
+    assert model.status is Status.OK and model.detail == "llama3 (SAMT_MODEL from the environment)"
+
+
+def test_the_key_line_follows_the_selected_providers_variable(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("SAMT_PROVIDER", "deepseek")
+    key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
+    assert key.status is Status.FAIL and key.detail == f"missing: set DEEPSEEK_API_KEY in the shell or ROOT/{ENV_FILE}"
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
+    key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
+    assert key.status is Status.OK and key.detail == "DEEPSEEK_API_KEY from the environment"
+    model = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "model")
+    assert model.detail == "deepseek-chat (default)"
+
+
+def test_a_failed_endpoint_skips_the_probe_with_its_own_reason(monkeypatch, project: Path):
+    monkeypatch.setenv("SAMT_PROVIDER", "opnai")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_CONTRADICTED
+    assert row("FAIL", "endpoint", "SAMT_PROVIDER=opnai names no provider") in result.stdout
+    assert row("skip", "provider", "endpoint failed") in result.stdout
+    assert "calling" not in result.stdout
+
+
+# --- recorded probes, one per provider -----------------------------------------------
+#
+# The doctor's tests above answer the probe with a shape written by hand. A
+# recorded probe is a real response from a real provider, typed by the user
+# at a terminal (`SAMT_RECORD=1`), kept under tests/fixtures/probe/<name>.json
+# and replayed here -- so the one call Samt makes to each provider has been
+# seen to come back in a shape `proposer.probe` reads. `providers.RECORDED`
+# is pinned equal to the files on disk (tests/test_providers.py).
+
+PROBE_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "probe"
+RECORD_PROBE_COMMAND = "SAMT_RECORD=1 uv run pytest tests/test_doctor.py -k record_a_probe -s"
+
+
+def _recorded_probes() -> list[Path]:
+    return sorted(PROBE_FIXTURES.glob("*.json")) if PROBE_FIXTURES.is_dir() else []
+
+
+@pytest.mark.parametrize("fixture", _recorded_probes(), ids=lambda path: path.stem)
+def test_a_recorded_probe_replays_as_an_ok_line(fixture: Path):
+    from samt import providers
+
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    assert data["provider"] == fixture.stem and fixture.stem in providers.PROVIDERS
+    provider = providers.PROVIDERS[fixture.stem]
+    environ = {"SAMT_PROVIDER": provider.name}
+    if provider.key_env is None:
+        environ["SAMT_BASE_URL"] = data["base_url"]
+    selection = providers.select(environ)
+    completion = ChatCompletion.model_validate(data["completion"])
+    check = doctor.live(data["model"], client=FakeClient(completion), selection=selection)
+    assert check.status is Status.OK, check.detail
+    assert "unrecorded" not in check.detail
+    for name in providers.KEY_NAMES:
+        assert name not in fixture.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("SAMT_RECORD"),
+    reason=f"opt-in: hits the network and spends money. Run: {RECORD_PROBE_COMMAND}",
+)
+def test_record_a_probe_for_the_selected_provider():
+    """Not a test of behaviour: one sanctioned live probe, to the provider
+    the environment selects, written as that provider's fixture. The user
+    then adds the name to `providers.RECORDED`; the pin in
+    tests/test_providers.py says so if they forget."""
+    from samt import providers
+    from samt.proposer import chat_completion_body, complete, probe_request
+
+    selection = providers.select()
+    assert selection.problem is None, selection.problem
+    model = resolve_model()
+    completion = complete(chat_completion_body(probe_request(model), selection.provider), selection=selection)
+    payload = {
+        "provider": selection.provider.name,
+        "base_url": selection.base_url,
+        "model": model,
+        "recorded": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "completion": completion.model_dump(mode="json"),
+    }
+    text = json.dumps(payload, indent=2) + "\n"
+    for name in providers.KEY_NAMES:
+        value = os.environ.get(name)
+        assert not value or value not in text  # no value of any key in the file
+    PROBE_FIXTURES.mkdir(parents=True, exist_ok=True)
+    target = PROBE_FIXTURES / f"{selection.provider.name}.json"
+    target.write_text(text, encoding="utf-8")
+    print(f"\nrecorded {target} from {completion.model}; add {selection.provider.name!r} to providers.RECORDED")
 
 
 def test_off_a_terminal_the_probe_is_skipped_with_the_reason_unless_automatic(monkeypatch, project: Path, no_terminal):
