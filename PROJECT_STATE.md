@@ -2514,6 +2514,15 @@ cannot be contradicted by a failing command.
   server asked like any other provider (no default, required for
   Automatic, 0 confirmed in words, the server in every line), the raise
   and `--show` naming the server.
+- 2026-10-08: the documents for the endpoint rule. `CLAUDE.md` -- the
+  `.env` lever paragraph (the price line protects a typed run; the
+  sealed endpoint on the price protects automatic work), protection 4
+  (the endpoint, the loopback rule), the `trust.py` tree line.
+  `docs/boundaries/consent.md` -- a price is for one endpoint and why,
+  the setup sentence's loopback rule. `README.md` -- the Configuration
+  paragraph, the `.env` bullet, the setup section, the ledger paragraph.
+  `src/samt/env.py`, `src/samt/providers.py` -- the docstrings' lever
+  paragraphs.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

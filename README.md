@@ -137,9 +137,12 @@ multiplies it by the token counts the provider sends and marks the result an
 estimate. Until you type one, automatic paid work there (the pre-commit's
 full run, the MCP `report` tool, the window's own proposals) is refused
 before the call, with the reason: it could never be counted against your
-daily limit. A run you type at a terminal always goes. A local server is
-priced free by default; a price of 0 anywhere else is typed with a
-confirmation, because it makes the limit count nothing.
+daily limit. A run you type at a terminal always goes. A server on this
+machine (`localhost`, `127.0.0.1`, `::1`) is priced free by default; a
+price of 0 anywhere else, a local server off this machine included, is
+typed with a confirmation, because it makes the limit count nothing. The
+price is for the endpoint you typed it at: a changed `SAMT_BASE_URL` is a
+different price, refused off a terminal with both named.
 
 Export them, or put them in a **`.env`** in the project root so a key is set once
 instead of in every shell:
@@ -155,7 +158,10 @@ cp .env.example .env    # then paste your key into .env
   cloned repository's `.env` do: point Samt at another server. The price line
   before every call and `samt doctor`'s `endpoint` line print the provider and
   its base URL beside the model, so a redirected call is on screen before it
-  is made.
+  is made. And automatic work -- a hook, the MCP `report` tool, the window's
+  own proposals -- goes only where you typed a price at a terminal: the
+  price records its endpoint, so a `.env` cannot send that work anywhere
+  you did not price.
 - A missing `.env` is the normal case, not an error.
 - `.env` is gitignored — never commit it. `.env.example` is the committed template.
 - No `.env` can make Samt run commands: that needs `--run-tests` typed, or the
@@ -840,7 +846,8 @@ it always did) and, outside Manual, whether to install the hooks below. On a
 provider that sends no price with its responses it asks one more thing: what
 the selected model costs per million input and output tokens (`--price-in`,
 `--price-out`), so the limit has something to count — required for
-Automatic there, free by default on a local server.
+Automatic there, free by default for a server on this machine. The price
+is recorded with the endpoint it was typed at, and covers only that one.
 
 The answers live outside the project, in your config directory
 (`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
@@ -889,8 +896,8 @@ $0.0042 so far; priced by the provider`, or `priced by you: $0.4 in / $1.6 out
 per million tokens`), and `samt history --spend` shows the ledger by day, the
 typed estimates in a column of their own. The daily limit is counted in the
 provider's own numbers, else yours, never a price table Samt ships; a call
-that comes back unpriced -- no figure, and no typed price for that provider
-and model -- stops automatic paid work for the rest of the day, and a
+that comes back unpriced -- no figure, and no typed price for that provider,
+model and endpoint -- stops automatic paid work for the rest of the day, and a
 response with no token counts cannot be priced by you either.
 
 ## Hooks

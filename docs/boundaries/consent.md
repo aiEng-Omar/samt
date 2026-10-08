@@ -15,10 +15,11 @@ the hooks (not asked in Manual — a hook is an automatic check), a daily
 spend limit (required for Automatic), and — on a provider whose row sends
 no price with its responses — the price: what the selected model costs per
 million input and output tokens (`--price-in`, `--price-out`), for the
-provider and model a call would go to as setup runs. It is required for
-Automatic there, free by default on a local server (said), and a price of 0
-anywhere else is typed with a confirmation that the limit will count
-nothing. `samt pause [ROOT|--all]` stops everything automatic until `samt
+provider, model and endpoint a call would go to as setup runs. It is
+required for Automatic there, free by default for a server on this machine
+(`setup.loopback`: `localhost`, a 127.x address, `::1`; said), and a price
+of 0 anywhere else — a local server off this machine included — is typed
+with a confirmation that the limit will count nothing. `samt pause [ROOT|--all]` stops everything automatic until `samt
 resume`. What each mode does:
 
 | action | Manual | Balanced | Automatic |
@@ -50,8 +51,15 @@ history --spend`; `none` — no figure and no price that covers the call,
 recorded with `cost: null`, and one such call stops automatic paid work for
 the rest of the local calendar day, with the reason on screen. A table of
 Samt's own would drift, and a wrong number under a hard limit is worse than
-none; a number the user chose is theirs, and it is theirs for one provider
-and one model — a dearer model under the same numbers would count short.
+none; a number the user chose is theirs, and it is theirs for one provider,
+one model and one endpoint — a dearer model under the same numbers would
+count short, and a price that ignored the host would let a project's
+`.env`, which an agent can write, send automatic work anywhere at no
+counted cost (found 2026-10-08: a free price for the local row covered any
+host `SAMT_BASE_URL` named). Where project text goes without a typed
+command is decided like the price — at a terminal, sealed beside
+trust.json — and a changed endpoint is refused off a terminal with both
+named.
 `ledger.allowed` asks before the call: on a row that sends no price — OpenAI,
 Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, a local server — automatic
 paid work is refused *before* the day's first call, not after it, unless the

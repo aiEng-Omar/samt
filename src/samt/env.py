@@ -21,7 +21,12 @@ provider, the model, and the two that choose the provider and — for a local
 server — its address. That last one is the lever to know about: a `.env` can
 point Samt at a different *server*, which is why `samt doctor` and the price
 line print the provider and its base URL beside the model before the first
-call. A name is added here only with a row in the table.
+call. For a typed run that line is the whole protection. For automatic work
+there is a second: the typed price (`trust.Price`) records the endpoint it
+was typed at, so a `.env` can send automatic work only where the user priced
+at a terminal — found 2026-10-08, when a free price for the local row
+covered any host this file named. A name is added here only with a row in
+the table.
 
 What a `.env` still cannot do is make Samt run commands: `--run-tests` is read
 from argv in `cli.py` and from nowhere else (docs/boundaries/commands.md).

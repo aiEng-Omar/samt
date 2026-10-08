@@ -32,9 +32,12 @@ Price: only OpenRouter puts a cost on its responses. On every other provider
 the ledger has no figure of the provider's, and a call that might not be
 counted cannot be held against a daily limit — so `ledger.allowed` refuses
 automatic paid work on an unpriced provider before the call is made, unless
-the user typed a price for that provider and model at `samt setup`
+the user typed a price for that provider, model and endpoint at `samt setup`
 (`trust.Price`, USD per million tokens; the ledger then counts the
-provider's token counts times it, marked as an estimate). A typed run at a
+provider's token counts times it, marked as an estimate). The endpoint is
+on the price because `SAMT_BASE_URL` may come from a project's `.env`,
+which an agent can write: a price that ignored the host would let that file
+send automatic work anywhere at no counted cost. A typed run at a
 terminal is never blocked. A price table of Samt's own is never shipped and
 never fetched: it would drift, and a wrong number under a hard limit is
 worse than none.
