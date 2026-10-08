@@ -276,3 +276,11 @@ def test_importing_notes_pulls_in_no_llm_sdk_and_not_the_proposer():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
     importlib.import_module("samt.notes")
+
+
+# --- the README shows the note as it is written ---------------------------------------------------
+
+
+def test_the_readme_carries_the_note_word_for_word():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "\n".join(NOTE) in readme  # universal newlines: a CRLF checkout reads the same

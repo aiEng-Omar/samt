@@ -4,7 +4,7 @@ The question before the first run: can Samt work here at all? A bad key, a
 model the provider will not serve with tools, an empty balance — each was a
 failed `samt .`, exit 2, after a snapshot and a prompt were built and paid
 for. `samt doctor [ROOT] [--offline] [--json]` answers once, one line per
-check (`.env`, endpoint, key, model, provider, goal, state, outline), each
+check (`.env`, endpoint, key, model, provider, goal, state, agent, outline), each
 `ok`, `warn`, `FAIL` or `skip`. The `endpoint` line is the providers table's
 answer (`providers.select`): which row won and from what — `SAMT_PROVIDER`,
 the one key exported, or the default naming the keys it saw — and its base
@@ -59,3 +59,19 @@ to run, never the project's progress, and four rules keep that structural:
   check FAILed, `2` it could not run — which is why doctor may exit 1 where
   `samt history` never does, and why a missing goal file is `1` here and `2`
   in `samt .`.
+
+Two lines added 2026-10-08 say when Samt's core check cannot fire here, in
+doctor's words. The `state` line `warn`s when the file has no Done item:
+nothing in it can be checked against the disk until one is written, and the
+note for the coding agent is what gets one written. The `agent` line says
+whether that note (`notes.py`, "The init boundary") is in CLAUDE.md,
+AGENTS.md or GEMINI.md: `ok` where a file holds it, `warn` naming each file
+without it or holding an older or hand-edited block (the hint names `samt
+init --write` at a terminal where a run would add or update it), `skip` when
+none of the three files is here — nothing to check, which is neither a pass
+nor a nag, and the summary's "provider not tested" counts the provider's
+skip alone. Both lines keep the first rule: the file's terms, never the
+report's. The report's own line for the same fact (`report.NO_DONE`) names
+the verdict that cannot fire; doctor's does not, and the no-verdict-word test
+runs over the fresh golden, whose Done is empty, to hold it there. Doctor
+reads the rules files and quotes nothing from them.

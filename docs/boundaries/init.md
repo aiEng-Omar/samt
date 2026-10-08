@@ -4,7 +4,7 @@ The first minute: a project that is half built and has neither input file.
 `samt init --write` creates whichever is missing so the first real run says
 something true. The Done rule that shaped `samt sync` decides everything here
 — a Done line is the assertion the verifier judges, so init never writes one.
-Six rules:
+Seven rules:
 
 - **The state half is `samt sync --write` on a missing file**, byte for byte:
   `sync.SKELETON` with every human line blank plus the derived block, planned
@@ -41,3 +41,48 @@ Six rules:
   the next line names the flags (the consent boundary's rule). A setup that
   refuses leaves the created files and exits 0; init writes no consent of
   its own.
+- **The note for the agent is offered, never imposed, and goes where the
+  agent already reads.** CONTRADICTED is a Done line the disk disproves, and
+  nothing in Samt writes one — so a new user's agent that was never told to
+  write one never does, and the check is dead for everyone but this repo's
+  developer, whose own CLAUDE.md carries the rule (found 2026-10-07,
+  the plan, item 6). Rule 6 puts a rule with the
+  rules and rule 7 forbids a new file to maintain, so the fix is a note
+  (`notes.NOTE`) in the file the agent reads its rules from: CLAUDE.md
+  (Claude Code), AGENTS.md (Codex, Cursor, Copilot and the others that read
+  it), GEMINI.md (Gemini CLI). The list is closed (`notes.NAMES`) and
+  `notes.install` refuses any other name, so Samt can never write a fourth
+  file. What the note says is the least that makes the check live — what
+  the two files are, what a Done line is, that every Done line names the
+  files it touched, that Samt checks every one against the disk — and
+  nothing that helps an agent pass a check without the work: no verdict
+  word, no word on how a check is made beyond "against the disk"; a test
+  pins both. With `--write` at a terminal, after the draft's offer and
+  before setup's, init asks once per rules file that exists (Enter is yes:
+  one appended section, free) or, when none of the three is here, whether
+  to create AGENTS.md (a typed yes only: Samt never creates a file the user
+  did not choose). Off a terminal, or without `--write`, nothing is asked
+  and no such file is touched; one stderr line per file says what a
+  terminal would offer. The user's file is theirs: the note is one marked
+  block (`<!-- samt:agent begin <digest> -->` … `<!-- samt:agent end -->`)
+  appended at the end, every other byte kept, line endings and a BOM
+  included, never reordered or rewritten. The first marker's digest is over
+  the block's own lines, so a second run tells three things apart with no
+  record anywhere else: Samt's block under an earlier wording (`older`,
+  replaced in place without a question — the user chose that file once,
+  and what changed is Samt's words), a block the user edited by hand
+  (`edited`, said and left: it is their rule now), and a marker without its
+  partner (`broken`, said and left). The step runs on the nothing-to-do path
+  too, so a project set up before the note existed gets the offer on its
+  next `samt init --write`, and it never moves the exit code. Two things in
+  the plan were not built, on purpose: an `--agent-notes` flag (the choice
+  is a typed answer at a terminal; off one there is nothing to choose with,
+  and a file an agent could pass as a flag is a file the agent chose) and
+  the two HTML comments in the state scaffold (a comment under
+  `## Protected rules` would become the protected rules' text — the loader
+  drops fences, not comments — and the parser does not grow for a hint the
+  note already carries). Doctor says the same two facts in its own words
+  ("The doctor boundary"), and the report's header says the first
+  (`report.NO_DONE`) under the claim counts whenever the state file has no
+  Done line: display, a count of a file's lines (`Report.done_lines`), never
+  a verdict.

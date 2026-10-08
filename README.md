@@ -16,14 +16,16 @@ are and where you are heading.
 ## Install and run
 
 ```sh
-uvx samt init --write # the two files below; then an offer to draft the goal, then four questions
+uvx samt init --write # the two files below; an offer to draft the goal; a note for your coding agent; then four questions
 uvx samt watch        # the report on a full screen, kept current as you work
 ```
 
 That is the whole first minute. `samt init --write` creates the goal and state
 files (existing ones are never touched), offers -- at a terminal, with a key --
-to draft the goal from your own description (see "Drafting the goal"), and
-offers to run `samt setup` right there -- Enter keeps each default. Then
+to draft the goal from your own description (see "Drafting the goal"), offers
+to add a short note for your coding agent to the file it reads its rules from
+(see "Working with a coding agent"), and offers to run `samt setup` right
+there -- Enter keeps each default. Then
 `samt watch` opens the report beside your editor. Everything else is optional:
 
 ```sh
@@ -190,6 +192,19 @@ cp .env.example .env    # then paste your key into .env
 
 `CONTRADICTED` is the point of the tool: it exposes false success. It is printed
 first, quoting the "Done" line it contradicts.
+
+It needs a Done line to contradict. When `PROJECT_STATE.md` has none, the
+header says so, right under the claim counts:
+
+```
+Done lines: none in PROJECT_STATE.md -- CONTRADICTED cannot fire yet: it needs a Done line the disk disproves
+```
+
+A report silent about that read as a project with nothing wrong. The line is
+display only -- a count of the file's lines (`done_lines` in `--json`), never
+a verdict -- and `samt doctor` says the same on its `state` line. See "Working
+with a coding agent" for how a Done line gets written when an agent does the
+work.
 
 ### What a criterion reads
 
@@ -737,6 +752,54 @@ by Samt is exactly as easy to contradict as one written by hand. `samt .` warns
 when the block is behind the disk. Write Done lines that name files and criteria,
 not counts; a count belongs to the block.
 
+## Working with a coding agent
+
+Most Done lines are written by whoever does the work, and today that is often
+a coding agent. An agent that was never told the two files exist never writes
+one -- and **without Done lines, `CONTRADICTED` never fires**: there is nothing
+the disk can disprove, every failure is `UNVERIFIED`, and the report says so
+in its header. The fix is one paragraph in the file your agent already reads
+its rules from, so there is nothing new to maintain. `samt init --write` at a
+terminal offers to add it to each of these it finds, and to create `AGENTS.md`
+when none is there:
+
+| file | read by |
+|---|---|
+| `CLAUDE.md` | Claude Code |
+| `AGENTS.md` | Codex, Cursor, Copilot and the others that read it |
+| `GEMINI.md` | Gemini CLI |
+
+The note, as Samt writes it:
+
+```markdown
+## Samt
+
+This project is measured by Samt against `FINAL_RESULT.md`, the goal: phases,
+each with the acceptance criteria that must be true when it is finished.
+Build toward the goal; never edit the goal to match the code.
+
+`PROJECT_STATE.md` is the state: where the project is now. After any task
+that creates or changes files, append one line to its `## Done` section
+naming the files you touched and what you did to them, in your own words.
+Samt checks every Done line against the disk, so a Done line is the one
+record of your work that can be checked; a change with no Done line is a
+change nobody can check. Write what you did, never counts: the fenced
+block at the end of `PROJECT_STATE.md` is written by `samt sync --write`,
+never by hand.
+```
+
+It says what the files are and that every Done line is checked against the
+disk, and nothing about *how* -- no verdict words, no evidence shapes --
+because a hint about how a check is made is a hint about passing it without
+the work. Your file stays yours: the note is one marked block
+(`<!-- samt:agent begin … -->` to `<!-- samt:agent end -->`) appended at the
+end; nothing else in the file is touched, reordered or rewritten. Running
+`samt init --write` again updates only that block when Samt's wording has
+changed; a block you edited by hand is reported and left as it is. Off a
+terminal nothing is asked and no such file is written. `samt doctor` reports
+whether the note is in place (its `agent` line) and warns when the state file
+has no Done line yet.
+
 ## MCP server
 
 Ask about your project in plain language inside Claude Code or Cursor instead of
@@ -1076,6 +1139,7 @@ project
                     samt can only check something weaker than it says; anchor
                     each to a path, a symbol or a command (4.2)
   ok    state       PROJECT_STATE.md: five sections present, 86 Done items
+  ok    agent       CLAUDE.md holds the note for your coding agent
 outline
   ok    files       117 files, 48 with symbols
   ok    Python      57 files, 46 with symbols, 11 nothing declared
