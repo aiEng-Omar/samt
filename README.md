@@ -109,7 +109,7 @@ Samt uses that provider; `SAMT_PROVIDER` names one when several are set.
 
 | Provider (`SAMT_PROVIDER`) | Key | Default model | Forced tool call | `strict` on the wire | Price in the response |
 |---|---|---|---|---|---|
-| `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | `openai/gpt-4.1-mini` | documented | forwarded; enforced only if the upstream does | **yes** — the only row Automatic mode can count |
+| `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | `openai/gpt-4.1-mini` | documented | forwarded; enforced only if the upstream does | **yes** — the only row that prices itself; every other row counts at the price you type |
 | `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` | documented | enforced | no |
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` | documented | ignored (documented; the compatibility layer) | no |
 | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` | not documented on the compatibility layer | unknown | no |
@@ -130,11 +130,16 @@ named tool call may answer in prose, and the run then ends `answered in
 prose`, exit 2 — an availability failure, never a wrong verdict: every claim
 that comes back is judged by the same gate whatever the wire enforced, and no
 wire shape can produce a verdict. And only OpenRouter puts a price on its
-responses, so on every other row automatic paid work (the pre-commit's full
-run, the MCP `report` tool, the window's own proposals) is refused before the
-call, with the reason: it could never be counted against your daily limit.
-A run you type at a terminal always goes. A price you type yourself is the
-next piece of work (the plan, piece 2).
+responses. On every other row the daily limit is counted at the price you
+type at `samt setup` — `--price-in USD --price-out USD`, per million input
+and output tokens, for the provider and model selected then; the ledger
+multiplies it by the token counts the provider sends and marks the result an
+estimate. Until you type one, automatic paid work there (the pre-commit's
+full run, the MCP `report` tool, the window's own proposals) is refused
+before the call, with the reason: it could never be counted against your
+daily limit. A run you type at a terminal always goes. A local server is
+priced free by default; a price of 0 anywhere else is typed with a
+confirmation, because it makes the limit count nothing.
 
 Export them, or put them in a **`.env`** in the project root so a key is set once
 instead of in every shell:
@@ -244,10 +249,13 @@ Output is at most three claims per criterion at roughly fifty tokens each, cappe
 at 16,000 — room for about a hundred criteria, beyond which the run fails with
 a message that names the count, rather than reporting half a goal. Every
 history entry records the tokens the provider counted (`samt history` shows
-them), so the cost of a run is a number you can read, not an estimate — and,
-on OpenRouter, the price it reported. Every other provider counts tokens and
-sends no price: the ledger records those calls as unpriced, and Automatic
-mode does not run on its own there (see "Configuration").
+them), so the cost of a run is a number you can read — and, on OpenRouter,
+the price it reported. Every other provider counts tokens and sends no
+price: the ledger then counts the call at the price you typed at `samt
+setup`, tokens times your numbers, marked as an estimate and shown in its
+own column by `samt history --spend`; with no price typed the call is
+recorded as unpriced, and Automatic mode does not run on its own there
+(see "Configuration").
 
 **Or no call at all.** samt builds the check itself for every command and
 every declaration a criterion quotes in backticks. When every criterion in the
@@ -828,7 +836,11 @@ protections are on. **Balanced**: free checks run on their own (on save, on
 commit); running your tests or spending money waits for you. **Automatic**:
 everything runs on its own, within a daily spend limit you set. Setup also asks whether to run the
 project's tests (a standing yes to `--run-tests`; the typed flag still works as
-it always did) and, outside Manual, whether to install the hooks below.
+it always did) and, outside Manual, whether to install the hooks below. On a
+provider that sends no price with its responses it asks one more thing: what
+the selected model costs per million input and output tokens (`--price-in`,
+`--price-out`), so the limit has something to count — required for
+Automatic there, free by default on a local server.
 
 The answers live outside the project, in your config directory
 (`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
@@ -839,11 +851,14 @@ until you run setup there. Without a terminal (CI, a pipe) nothing is asked,
 and setup can only *lower* what it already recorded: `--mode` to a lower mode,
 `--limit` to a lower number, `--no-run-tests`, `--no-hooks`; a flag left out
 keeps the current answer. Raising anything -- a higher mode, a higher limit,
-`--run-tests`, `--hooks`, `samt resume` -- needs a terminal, and the refusal
-names every raise at once with nothing written. So a coding agent cannot grant
-itself a budget from its shell, and a folder first set up off a terminal can
-only be Manual. Automatic cannot be saved without `--limit`. `samt pause`
-works from anywhere.
+`--run-tests`, `--hooks`, any price (a price is what the limit counts in, so
+even `--price-in 0 --price-out 0` is a raise), `samt resume` -- needs a
+terminal, and the refusal names every raise at once with nothing written. So
+a coding agent cannot grant itself a budget from its shell, nor price its
+provider free, and a folder first set up off a terminal can only be Manual.
+Automatic cannot be saved without `--limit`, nor, on a provider that sends
+no price, without a price for the selected model. `samt pause` works from
+anywhere.
 
 The file is plain JSON, so Samt keeps a fingerprint of each project's answers
 in a second file beside it (`trust.seal`), written whenever `samt setup`,
@@ -867,11 +882,16 @@ means CI spends nothing: it keeps `samt sync`, `samt doctor --offline` and the
 hooks' free half.
 
 Every model call and every test command Samt runs is written to a ledger beside
-that file (`<config>/samt/spend/`), with the price the provider reported. `samt .`
-says the price before it calls (`calling <model>: 1 model call; today $0.0042 so
-far`), and `samt history --spend` shows the ledger by day. The daily limit is
-counted in the provider's own numbers, never a price table; a call that comes
-back unpriced stops automatic paid work for the rest of the day.
+that file (`<config>/samt/spend/`), with the price the provider reported, or
+the one you typed times the tokens it counted, and which of the two it was.
+`samt .` says the price before it calls (`calling <model>: 1 model call; today
+$0.0042 so far; priced by the provider`, or `priced by you: $0.4 in / $1.6 out
+per million tokens`), and `samt history --spend` shows the ledger by day, the
+typed estimates in a column of their own. The daily limit is counted in the
+provider's own numbers, else yours, never a price table Samt ships; a call
+that comes back unpriced -- no figure, and no typed price for that provider
+and model -- stops automatic paid work for the rest of the day, and a
+response with no token counts cannot be priced by you either.
 
 ## Hooks
 

@@ -11,9 +11,15 @@ command reads it. Three modes, chosen once and changed by re-running setup:
 - **Automatic** — everything runs on its own, within a daily spend limit.
 
 Setup asks the mode, whether to run the project's tests, whether to install
-the hooks (not asked in Manual — a hook is an automatic check), and a daily
-spend limit (required for Automatic). `samt pause [ROOT|--all]` stops
-everything automatic until `samt resume`. What each mode does:
+the hooks (not asked in Manual — a hook is an automatic check), a daily
+spend limit (required for Automatic), and — on a provider whose row sends
+no price with its responses — the price: what the selected model costs per
+million input and output tokens (`--price-in`, `--price-out`), for the
+provider and model a call would go to as setup runs. It is required for
+Automatic there, free by default on a local server (said), and a price of 0
+anywhere else is typed with a confirmation that the limit will count
+nothing. `samt pause [ROOT|--all]` stops everything automatic until `samt
+resume`. What each mode does:
 
 | action | Manual | Balanced | Automatic |
 |---|---|---|---|
@@ -33,20 +39,34 @@ everything automatic until `samt resume`. What each mode does:
 
 The nine protections that hold in every mode are in CLAUDE.md, "The consent boundary's nine protections".
 
-Spend is **the provider's reported cost** (OpenRouter's `usage.cost`,
-requested with `usage.include`), never tokens times a price table: a table
-drifts, and a wrong table under a hard limit is worse than no limit. A call
-the provider did not price is recorded with `cost: null`, and one such call
-stops automatic paid work for the rest of the local calendar day, with the
-reason on screen. Only OpenRouter's row of the providers table sends a
-price, and `ledger.allowed` knows it before the call: on any other row —
-OpenAI, Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, a local server —
-automatic paid work is refused *before* the day's first call, not after it,
-since that call would be made under a limit it could never count toward.
-The refusal says so and that a typed price is planned (the plan's piece 2);
-a run typed at a terminal still goes, with a note. Every door asks the
-same question with the same argument: `samt .`, the pre-commit, the MCP
-`report` tool, the window's automatic proposal, the doctor's probe. `--run-tests` typed does exactly what it always did; the setup
+Spend is **the provider's reported cost, else the price the user typed,
+never a table Samt ships**. Three sources, in order, and every model-call
+line of the ledger says which (`priced`): `provider` — OpenRouter's
+`usage.cost`, requested with `usage.include`, the only row that sends one;
+`user` — the provider's token counts times the two numbers typed at `samt
+setup` for that provider and model (`trust.Price`, `ledger.estimate`), an
+estimate, counted toward the limit and shown in its own column by `samt
+history --spend`; `none` — no figure and no price that covers the call,
+recorded with `cost: null`, and one such call stops automatic paid work for
+the rest of the local calendar day, with the reason on screen. A table of
+Samt's own would drift, and a wrong number under a hard limit is worse than
+none; a number the user chose is theirs, and it is theirs for one provider
+and one model — a dearer model under the same numbers would count short.
+`ledger.allowed` asks before the call: on a row that sends no price — OpenAI,
+Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, a local server — automatic
+paid work is refused *before* the day's first call, not after it, unless the
+typed price covers the row and model about to be called (`ledger.typed`),
+since that call would otherwise be made under a limit it could never count
+toward. The refusal says what lifts it, `samt setup --price-in USD
+--price-out USD` at a terminal; a run typed at a terminal still goes, with a
+note. A response with no usage cannot be counted even under a typed price:
+the line is `none` and the day ends as it always did. The price line before
+every call ends with which source will price it (`ledger.price_words`):
+`priced by the provider`, `priced by you: $0.4 in / $1.6 out per million
+tokens`, or `unpriced: openai sends no price and none is typed for gpt-5`.
+Every door asks the same question with the same argument: `samt .`, the
+pre-commit, the MCP `report` tool, the window's automatic proposal, the
+doctor's probe. `--run-tests` typed does exactly what it always did; the setup
 answer can add a standing yes and never a no. Consent is read once at launch
 beside the flag (the MCP server and the window capture both then), and
 re-read only before an automatic action.
@@ -58,10 +78,13 @@ person typed the command (protection 8). Without the first, `samt setup`
 may only *lower* consent — a lower mode, a lower limit, run-tests off,
 hooks off — each as a flag, and a flag left out keeps the current answer;
 raising anything (a higher mode, a higher limit, a limit where there was
-none, run-tests on, hooks on, `samt resume`) needs a terminal, and the
-refusal names every raise at once with nothing written (`setup.raises`).
-So an agent cannot run `samt setup . --mode automatic --limit 100` and grant
-itself a budget, and a first entry off a terminal can only be Manual.
+none, run-tests on, hooks on, any price — lower, higher or zero, since a
+price is what the limit counts in — `samt resume`) needs a terminal, and
+the refusal names every raise at once with nothing written
+(`setup.raises`). So an agent cannot run `samt setup . --mode automatic
+--limit 100` and grant itself a budget, nor `--price-in 0 --price-out 0`
+and price its row free, and a first entry off a terminal can only be
+Manual.
 `samt init` prints the next step instead of offering setup; no other command
 ever asks anything. Without the second, a model call is an automatic action: refused
 in Manual and Balanced with the reason, held by the ledger in Automatic. A

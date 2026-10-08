@@ -2474,6 +2474,18 @@ cannot be contradicted by a failing command.
   usage counted as none even under a price, the next call refused.
   `tests/test_cli_deep.py`, `tests/test_draft.py` -- the price line's
   new tail.
+- 2026-10-08: the documents for the typed price (piece 2, step 5, the
+  piece complete). `CLAUDE.md` -- "Language & stack" (the user's price
+  as the second source, never a table of Samt's own), protection 4
+  ("and a price to count toward it", the three refusals that hold it),
+  protection 6 (the `priced` field and its three values), the
+  `trust.py`, `ledger.py` and `setup.py` tree lines.
+  `docs/boundaries/consent.md` -- the fifth question, the spend
+  paragraph rewritten around the three sources and the covering rule,
+  any price a raise. `README.md` -- the providers table's price cell,
+  the paragraph under it, the Cost section, the setup section's
+  question and raise list, the ledger paragraph. `src/samt/providers.py`
+  -- the docstring's price paragraph.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

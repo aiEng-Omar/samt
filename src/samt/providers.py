@@ -29,12 +29,15 @@ provider that cannot be made to call the tool fails a run as `answered in
 prose`, exit 2 — the user is told here, before paying for that run.
 
 Price: only OpenRouter puts a cost on its responses. On every other provider
-the ledger would record `cost: null`, and a call that might not be counted
-cannot be held against a daily limit — so `ledger.allowed` refuses automatic
-paid work on an unpriced provider before the call is made, and says so. A
-typed run at a terminal is never blocked. A price the user types is the
-planned next piece (the plan, piece 2); until it
-lands, Automatic mode is OpenRouter's.
+the ledger has no figure of the provider's, and a call that might not be
+counted cannot be held against a daily limit — so `ledger.allowed` refuses
+automatic paid work on an unpriced provider before the call is made, unless
+the user typed a price for that provider and model at `samt setup`
+(`trust.Price`, USD per million tokens; the ledger then counts the
+provider's token counts times it, marked as an estimate). A typed run at a
+terminal is never blocked. A price table of Samt's own is never shipped and
+never fetched: it would drift, and a wrong number under a hard limit is
+worse than none.
 """
 
 import os
