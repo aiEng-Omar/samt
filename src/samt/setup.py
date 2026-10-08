@@ -268,7 +268,10 @@ def resolve(
         run_tests = given.run_tests
     elif tty:
         run_tests = _ask_yes_no(
-            ask, say, "Run the project's tests when Samt checks (test_passes evidence)?", current.run_tests
+            ask,
+            say,
+            "Run the project's tests when Samt checks? (the test commands FINAL_RESULT.md quotes run on this machine)",
+            current.run_tests,
         )
     else:
         run_tests = current.run_tests

@@ -2277,3 +2277,22 @@ def test_a_proposal_carries_no_observations_unless_code_puts_them_there(tmp_path
     wire = {"statement": "x", "evidence": [contains("src/app/models.py", "def check")]}
     one = admit_claim(wire, (1, 1), inputs, text)
     assert one.observations == []
+
+
+def test_a_dropped_command_is_said_as_a_command_from_this_project_not_as_an_evidence_type():
+    # "test_passes evidence" is the schema's name for it, internal; the line
+    # says what it is: a test command from this project, run on this machine.
+    from samt.cli import warning_lines
+    from samt.proposer import Proposed, Pruned
+
+    proposed = Proposed(
+        claims=[],
+        pruned=[Pruned(index=0, path=None, text="pytest tests/", reason="not quoted from its criterion")],
+    )
+    [line] = warning_lines(proposed)
+    assert line.startswith("claim 1 of ")
+    assert line.endswith(
+        ": dropped the command `pytest tests/` (a test command from this project, "
+        "run on this machine) -- not quoted from its criterion"
+    )
+    assert "test_passes" not in line

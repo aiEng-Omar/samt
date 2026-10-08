@@ -233,6 +233,16 @@ def test_the_wizard_asks_the_four_questions_and_records_the_answers(tty, tmp_pat
     assert consent.daily_limit_usd == 3.0
 
 
+def test_the_run_tests_question_says_what_it_means_in_the_users_words(tty, tmp_path):
+    # "(test_passes evidence)" is an evidence type's name, internal; what the
+    # yes means is that commands from this project run on this machine.
+    root = project(tmp_path)
+    result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "(the test commands FINAL_RESULT.md quotes run on this machine)" in result.stdout
+    assert "test_passes" not in result.stdout
+
+
 def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, tmp_path):
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root)], input="manual\nn\n")

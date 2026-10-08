@@ -1609,7 +1609,7 @@ def warning_lines(proposed: Proposed) -> list[str]:
         what = (
             f"contains evidence {each.text!r} in {each.path}"
             if each.path is not None
-            else f"test_passes evidence `{each.text}`"
+            else f"the command `{each.text}` (a test command from this project, run on this machine)"
         )
         lines.append(
             (each.index, f"claim {each.index + 1} of {total}: dropped {what} -- {each.reason}")
