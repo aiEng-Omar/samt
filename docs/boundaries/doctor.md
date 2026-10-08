@@ -70,7 +70,10 @@ contradicting each other). The `agent` line says
 whether that note (`notes.py`, "The init boundary") is in CLAUDE.md,
 AGENTS.md or GEMINI.md: `ok` where a file holds it, `warn` naming each file
 without it or holding an older or hand-edited block (the hint names `samt
-init --write` at a terminal where a run would add or update it), `skip` when
+init --write` at a terminal where a run would add or update it; an AGENTS.md
+without the note beside a CLAUDE.md that holds it is the first-match trap,
+`notes.shadowed`, and the hint says that agents reading AGENTS.md first,
+OpenCode among them, never see the note in CLAUDE.md), `skip` when
 none of the three files is here — nothing to check, which is neither a pass
 nor a nag, and the summary's "provider not tested" counts the provider's
 skip alone. Both lines keep the first rule: the file's terms, never the

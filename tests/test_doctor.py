@@ -1168,6 +1168,27 @@ def test_two_rules_files_one_with_the_note_is_a_warn_that_names_both(project: Pa
     assert agent.hint is not None and agent.hint.startswith("GEMINI.md has no note")
 
 
+def test_agents_md_without_the_note_beside_claude_md_with_it_is_the_first_match_trap(project: Path):
+    # OpenCode and the others that read AGENTS.md first never see the note in
+    # CLAUDE.md: the warning names the trap and the file to add it to.
+    from samt.notes import block
+
+    (project / "CLAUDE.md").write_text("\n".join(block()) + "\n", encoding="utf-8")
+    (project / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.WARN
+    assert agent.detail == "CLAUDE.md holds the note for your coding agent"
+    assert agent.hint == (
+        "AGENTS.md has no note, and agents that read AGENTS.md first (OpenCode and others) never see "
+        "the note in CLAUDE.md -- `samt init --write` at a terminal offers to add or update it"
+    )
+    # The other way round is no trap: Claude Code reads CLAUDE.md whatever AGENTS.md says.
+    (project / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
+    (project / "AGENTS.md").write_text("\n".join(block()) + "\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.hint is not None and "OpenCode" not in agent.hint and agent.hint.startswith("CLAUDE.md has no note")
+
+
 def test_an_older_and_an_edited_block_are_each_said_in_their_own_words(project: Path):
     from samt.notes import BEGIN, END, block, digest
 

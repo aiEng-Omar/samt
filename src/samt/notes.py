@@ -217,13 +217,34 @@ def install(root: Path, name: str) -> str:
     return said
 
 
-def offer_line(note: Note) -> str:
+TRAP = "agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md"
+"""The first-match trap, in one clause: said by doctor's hint and init's
+question whenever `shadowed` finds it."""
+
+
+def shadowed(found: Sequence[Note]) -> Note | None:
+    """The first-match trap: AGENTS.md is here without a block while CLAUDE.md
+    holds the note. OpenCode reads AGENTS.md first and CLAUDE.md only when
+    there is none (opencode.ai/docs/rules), and others that prefer AGENTS.md
+    do the same, so for them the note in CLAUDE.md does not exist. Returns the
+    AGENTS.md note to add it to, or None."""
+    by_name = {note.name: note for note in found}
+    agents, claude = by_name.get("AGENTS.md"), by_name.get("CLAUDE.md")
+    if agents is not None and agents.exists and agents.status == "none":
+        if claude is not None and claude.status in ("current", "older"):
+            return agents
+    return None
+
+
+def offer_line(note: Note, trapped: bool = False) -> str:
     """The question for a file that exists and holds no block. Enter is yes:
     the block is one appended section, free, and the whole point of the first
-    minute -- unlike the draft's paid offer."""
+    minute -- unlike the draft's paid offer. `trapped` adds why this file in
+    particular: `shadowed` found the first-match trap on it."""
+    why = f"{TRAP[0].upper()}{TRAP[1:]}. " if trapped else ""
     return (
         f"Add the note for your coding agent to {note.name} ({note.readers})? "
-        "One marked block at the end; your text is untouched [Y/n] "
+        f"{why}One marked block at the end; your text is untouched [Y/n] "
     )
 
 
@@ -274,11 +295,11 @@ def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def offer(ask: Callable[[str], str], note: Note) -> bool:
+def offer(ask: Callable[[str], str], note: Note, trapped: bool = False) -> bool:
     """Ask `offer_line` at a terminal (the caller checks). Enter and y are yes;
     end of input is no, never a hang."""
     try:
-        answer = ask(offer_line(note)).strip().lower()
+        answer = ask(offer_line(note, trapped)).strip().lower()
     except EOFError:
         return False
     return answer in ("", "y", "yes")

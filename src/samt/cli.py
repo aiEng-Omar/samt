@@ -2232,8 +2232,22 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
                 file=sys.stderr,
             )
         return
+    trapped = notes_module.shadowed(notes)
     for note in present:
         if note.status == "current":
+            continue
+        if note is trapped:
+            # The first-match trap: AGENTS.md without the note beside a
+            # CLAUDE.md that holds it. Offered there, with the reason.
+            if asking:
+                if notes_module.offer(input, note, trapped=True):
+                    _install_note(root, note.name)
+            else:
+                print(
+                    f"samt: {note.name} has no note for your coding agent, and {notes_module.TRAP}; "
+                    "samt init --write at a terminal offers to add it there",
+                    file=sys.stderr,
+                )
             continue
         if note.status == "edited":
             print(f"samt: {note.name}: the note was edited by hand; left as yours", file=sys.stderr)

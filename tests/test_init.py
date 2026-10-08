@@ -684,6 +684,37 @@ def test_each_existing_file_is_its_own_question_and_a_no_leaves_that_file_alone(
     assert not (root / "AGENTS.md").exists()
 
 
+def test_the_first_match_trap_is_offered_on_agents_md_with_the_reason(tty, tmp_path):
+    # AGENTS.md without the note beside a CLAUDE.md that holds it: OpenCode
+    # and the others that read AGENTS.md first never see the note.
+    from samt.notes import TRAP, block, inspect
+
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md", "\n".join(block()) + "\n")
+    agent_file(root, "AGENTS.md", "# rules\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")  # Enter: yes to AGENTS.md
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Add the note for your coding agent to AGENTS.md (" in result.stdout
+    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md." in result.stdout
+    assert inspect(root, "AGENTS.md").status == "current"
+    assert TRAP not in result.stderr
+
+
+def test_off_a_terminal_the_first_match_trap_is_one_line_naming_the_file(tmp_path):
+    from samt.notes import block
+
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md", "\n".join(block()) + "\n")
+    before = agent_file(root, "AGENTS.md", "# rules\n").read_bytes()
+    result = runner.invoke(init_app, [str(root), "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        "samt: AGENTS.md has no note for your coding agent, and agents that read AGENTS.md first "
+        "(OpenCode and others) never see the note in CLAUDE.md; samt init --write at a terminal offers to add it there"
+    ) in result.stderr
+    assert read(root, "AGENTS.md") == before
+
+
 def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_path):
     from samt.notes import CHOOSE, NAMES, choices_lines
 

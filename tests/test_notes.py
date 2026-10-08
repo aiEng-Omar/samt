@@ -358,6 +358,64 @@ def test_importing_notes_pulls_in_no_llm_sdk_and_not_the_proposer():
     importlib.import_module("samt.notes")
 
 
+# --- the first-match trap: AGENTS.md without the note beside a CLAUDE.md that holds it -------------
+# OpenCode reads AGENTS.md first and CLAUDE.md only when there is none
+# (opencode.ai/docs/rules); others that prefer AGENTS.md do the same. For them
+# the note in CLAUDE.md does not exist.
+
+
+def test_shadowed_is_agents_md_without_the_note_beside_a_claude_md_that_holds_it(tmp_path):
+    from samt.notes import shadowed
+
+    put(tmp_path, "CLAUDE.md", ("\n".join(block()) + "\n").encode())
+    put(tmp_path, "AGENTS.md", b"# rules\n")
+    trap = shadowed(plan(tmp_path))
+    assert trap is not None and trap.name == "AGENTS.md" and trap.status == "none"
+
+
+def test_an_older_note_in_claude_md_still_shadows_and_a_note_in_agents_md_does_not(tmp_path):
+    from samt.notes import shadowed
+
+    older = ("## Samt", "older wording")
+    put(tmp_path, "CLAUDE.md", "\n".join([f"{BEGIN}{digest(older)} -->", *older, END, ""]).encode())
+    put(tmp_path, "AGENTS.md", b"# rules\n")
+    assert shadowed(plan(tmp_path)) is not None
+    install(tmp_path, "AGENTS.md")
+    assert shadowed(plan(tmp_path)) is None  # the note is where the first reader looks
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"AGENTS.md": b"# rules\n"},  # no CLAUDE.md: nothing to be shadowed by
+        {"CLAUDE.md": b"# rules\n", "AGENTS.md": b"# rules\n"},  # neither holds it: two plain offers
+        {"CLAUDE.md": None},  # the note in CLAUDE.md alone: no AGENTS.md to read first
+        {"CLAUDE.md": None, "GEMINI.md": b"# g\n"},  # Gemini CLI reads its own file
+    ],
+    ids=["no-claude", "neither", "claude-alone", "gemini"],
+)
+def test_shadowed_is_none_everywhere_else(tmp_path, files):
+    from samt.notes import shadowed
+
+    for name, data in files.items():
+        put(tmp_path, name, ("\n".join(block()) + "\n").encode() if data is None else data)
+    assert shadowed(plan(tmp_path)) is None
+
+
+def test_the_trapped_offer_says_why_this_file(tmp_path):
+    from samt.notes import TRAP, offer, offer_line
+
+    put(tmp_path, "AGENTS.md", b"# rules\n")
+    note = inspect(tmp_path, "AGENTS.md")
+    plain = offer_line(note)
+    trapped = offer_line(note, trapped=True)
+    assert TRAP not in plain and "never see" not in plain  # the readers list names OpenCode either way
+    assert trapped.startswith("Add the note for your coding agent to AGENTS.md (")
+    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md. " in trapped
+    assert trapped.endswith("One marked block at the end; your text is untouched [Y/n] ")
+    assert offer(lambda prompt: "", note, trapped=True) is True  # Enter is still yes
+
+
 # --- the README shows the note as it is written ---------------------------------------------------
 
 

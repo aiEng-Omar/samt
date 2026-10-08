@@ -65,7 +65,13 @@ Seven rules:
   typed yes only: Samt never creates a file the user did not choose). Found
   by a trial run on 2026-10-08: offered AGENTS.md alone, a Claude Code user
   said yes, CLAUDE.md was never written, and the agent never read the note —
-  the silent failure the note exists to end. Off a terminal, or without `--write`, nothing is asked
+  the silent failure the note exists to end. The first-match trap, found the
+  same day: OpenCode reads AGENTS.md first and CLAUDE.md only when there is
+  none (opencode.ai/docs/rules), so an AGENTS.md without the note beside a
+  CLAUDE.md that holds it hides the note from every agent that reads that
+  way. `notes.shadowed` finds exactly that pair; init's question on
+  AGENTS.md then says why (`notes.TRAP`), the off-terminal line names the
+  file to add it to, and doctor's `agent` line warns in the same words. Off a terminal, or without `--write`, nothing is asked
   and no such file is touched; one stderr line per file says what a
   terminal would offer. The user's file is theirs: the note is one marked
   block (`<!-- samt:agent begin <digest> -->` … `<!-- samt:agent end -->`)

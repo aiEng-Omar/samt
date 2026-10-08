@@ -443,7 +443,19 @@ def _agent_check(found: Sequence[notes.Note]) -> Check:
         "edited": "holds a note edited by hand (left as yours)",
         "broken": "holds a samt:agent marker without its partner",
     }
-    hint = "; ".join(f"{note.name} {said[note.status]}" for note in others if note.status in said)
+    # The first-match trap, named: AGENTS.md without the note beside a
+    # CLAUDE.md that holds it means OpenCode and the others that read
+    # AGENTS.md first never see it.
+    trapped = notes.shadowed(found)
+    parts = []
+    for note in others:
+        if note.status not in said:
+            continue
+        clause = f"{note.name} {said[note.status]}"
+        if note is trapped:
+            clause += f", and {notes.TRAP}"
+        parts.append(clause)
+    hint = "; ".join(parts)
     if any(note.status in ("none", "older") for note in others):
         hint += " -- `samt init --write` at a terminal offers to add or update it"
     return _check("agent", Status.WARN, detail, hint=hint)
