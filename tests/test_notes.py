@@ -123,6 +123,17 @@ def test_the_choice_lists_every_agent_with_the_file_it_reads():
     assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3"]
 
 
+def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme():
+    # OpenCode reads AGENTS.md first and CLAUDE.md only when there is none
+    # (opencode.ai/docs/rules): a user choosing for it must see it listed.
+    from samt.notes import READERS, choices_lines
+
+    assert "OpenCode" in READERS["AGENTS.md"]
+    assert "OpenCode" in choices_lines()[2] and "-> AGENTS.md" in choices_lines()[2]
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "| `AGENTS.md` | Codex, Cursor, Copilot, OpenCode and the others that read it" in readme
+
+
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [

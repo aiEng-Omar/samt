@@ -13,7 +13,7 @@ the developer whose own CLAUDE.md carries the rule. Found on 2026-10-07
 The fix is a note, not a file. Rule 6 of CLAUDE.md puts a rule with the
 rules, never in the state file, and rule 7 forbids a new file for the user to
 maintain — so the note goes where the agent already reads its rules: CLAUDE.md
-(Claude Code), AGENTS.md (Codex, Cursor, Copilot and the others that read
+(Claude Code), AGENTS.md (Codex, Cursor, Copilot, OpenCode and the others that read
 it), GEMINI.md (Gemini CLI). Nothing new to maintain: one paste, kept by
 nobody. What the note says is the minimum that makes the check live — what
 the two files are, what a Done line is, that every Done line names the files
@@ -49,7 +49,7 @@ from samt.loader import FINAL_RESULT, PROJECT_STATE
 
 FILES: tuple[tuple[str, str], ...] = (
     ("CLAUDE.md", "Claude Code"),
-    ("AGENTS.md", "Codex, Cursor, Copilot and the others that read it"),
+    ("AGENTS.md", "Codex, Cursor, Copilot, OpenCode and the others that read it"),
     ("GEMINI.md", "Gemini CLI"),
 )
 """Where a coding agent reads its rules, and which agents read each. Closed:

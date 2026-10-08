@@ -767,7 +767,7 @@ file:
 | file | read by |
 |---|---|
 | `CLAUDE.md` | Claude Code |
-| `AGENTS.md` | Codex, Cursor, Copilot and the others that read it |
+| `AGENTS.md` | Codex, Cursor, Copilot, OpenCode and the others that read it (OpenCode reads `AGENTS.md` first and `CLAUDE.md` only when there is none) |
 | `GEMINI.md` | Gemini CLI |
 
 The note, as Samt writes it:

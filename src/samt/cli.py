@@ -1989,7 +1989,7 @@ def init(
     terminal, --write also offers a short note for the agent -- what the
     files are, that every Done line names the files it touched, that Samt
     checks every one against the disk -- for each of CLAUDE.md (Claude Code),
-    AGENTS.md (Codex, Cursor, Copilot) and GEMINI.md (Gemini CLI) that
+    AGENTS.md (Codex, Cursor, Copilot, OpenCode) and GEMINI.md (Gemini CLI) that
     exists; when none does, it asks which coding agent reads this project and
     offers to create that agent's file. One marked block at
     the end of your file; your text is never reordered or rewritten; a later

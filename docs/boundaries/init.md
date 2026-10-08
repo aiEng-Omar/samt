@@ -49,7 +49,7 @@ Seven rules:
   the plan, item 6). Rule 6 puts a rule with the
   rules and rule 7 forbids a new file to maintain, so the fix is a note
   (`notes.NOTE`) in the file the agent reads its rules from: CLAUDE.md
-  (Claude Code), AGENTS.md (Codex, Cursor, Copilot and the others that read
+  (Claude Code), AGENTS.md (Codex, Cursor, Copilot, OpenCode and the others that read
   it), GEMINI.md (Gemini CLI). The list is closed (`notes.NAMES`) and
   `notes.install` refuses any other name, so Samt can never write a fourth
   file. What the note says is the least that makes the check live — what
