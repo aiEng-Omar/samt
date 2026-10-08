@@ -2547,6 +2547,19 @@ cannot be contradicted by a failing command.
   going), `tests/test_server.py`, `tests/test_hooks.py`,
   `tests/test_watch.py`, `tests/test_cli_deep.py`, `tests/test_doctor.py`
   -- every Automatic consent given its destination.
+- 2026-10-08: the documents for the destination. `CLAUDE.md` --
+  protection 4 (a limit, a destination and a price; the gate on the
+  wire; the model on every row and why), the `.env` lever paragraph,
+  the `trust.py` and `setup.py` tree lines. `docs/boundaries/consent.md`
+  -- the destination recorded at a terminal, the rule paragraph on where
+  project text goes, the no-terminal row of the mode table. `README.md`
+  -- the plain statement that OpenRouter forwards the request to the
+  vendor the model id names, with its privacy settings page for
+  excluding providers that may train on inputs; the destination in the
+  Configuration paragraph, the `.env` bullet, the setup section and the
+  ledger paragraph. `src/samt/providers.py` -- the docstring and the
+  OpenRouter row's note. `src/samt/env.py` -- the docstring's lever
+  paragraph.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

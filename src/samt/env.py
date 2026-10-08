@@ -22,11 +22,14 @@ server — its address. That last one is the lever to know about: a `.env` can
 point Samt at a different *server*, which is why `samt doctor` and the price
 line print the provider and its base URL beside the model before the first
 call. For a typed run that line is the whole protection. For automatic work
-there is a second: the typed price (`trust.Price`) records the endpoint it
-was typed at, so a `.env` can send automatic work only where the user priced
-at a terminal — found 2026-10-08, when a free price for the local row
-covered any host this file named. A name is added here only with a row in
-the table.
+there is a second: the destination (`trust.Destination`: one provider, one
+model, one endpoint) is confirmed at a terminal and sealed beside
+trust.json, so a `.env` naming another server or another model sends
+automatic work nowhere — refused before the call, both named. Found
+2026-10-08, when a free price for the local row covered any host this file
+named; the model too, because on OpenRouter the model id names the vendor
+the request is forwarded to. A name is added here only with a row in the
+table.
 
 What a `.env` still cannot do is make Samt run commands: `--run-tests` is read
 from argv in `cli.py` and from nowhere else (docs/boundaries/commands.md).

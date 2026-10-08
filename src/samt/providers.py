@@ -32,12 +32,14 @@ Price: only OpenRouter puts a cost on its responses. On every other provider
 the ledger has no figure of the provider's, and a call that might not be
 counted cannot be held against a daily limit — so `ledger.allowed` refuses
 automatic paid work on an unpriced provider before the call is made, unless
-the user typed a price for that provider, model and endpoint at `samt setup`
-(`trust.Price`, USD per million tokens; the ledger then counts the
-provider's token counts times it, marked as an estimate). The endpoint is
-on the price because `SAMT_BASE_URL` may come from a project's `.env`,
-which an agent can write: a price that ignored the host would let that file
-send automatic work anywhere at no counted cost. A typed run at a
+the user typed a price for the destination at `samt setup` (`trust.Price`,
+USD per million tokens; the ledger then counts the provider's token counts
+times it, marked as an estimate). The destination -- one provider, one
+model, one endpoint, `trust.Destination` -- is itself confirmed at a
+terminal, on every row, and automatic work goes nowhere else: `SAMT_MODEL`,
+`SAMT_PROVIDER` and `SAMT_BASE_URL` may come from a project's `.env`, which
+an agent can write, and each one moves the text -- on OpenRouter the model
+id names the vendor the request is forwarded to. A typed run at a
 terminal is never blocked. A price table of Samt's own is never shipped and
 never fetched: it would drift, and a wrong number under a hard limit is
 worse than none.
@@ -105,6 +107,7 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
                 {"provider": {"require_parameters": True}, "usage": {"include": True}}
             ),
             note=(
+                "the request is forwarded to the vendor the model id names, under that vendor's terms; "
                 "strict is forwarded to the upstream and enforced only if it enforces it; "
                 "provider.require_parameters is best-effort routing to upstreams that take "
                 "tools; usage.include puts the call's cost on the response"
