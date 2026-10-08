@@ -148,7 +148,7 @@ from samt.setup import Answers, SetupError
 from samt.setup import apply as apply_setup
 from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
-from samt.trust import MODES, Consent, TrustError
+from samt.trust import MODES, Consent, Price, TrustError
 from samt.trust import load as load_trust
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
@@ -459,6 +459,14 @@ def unpriced() -> ledger.Unpriced | None:
     return ledger.Unpriced(selection.provider.name, resolve_model())
 
 
+def typed_price(consent: Consent, model: str | None = None) -> Price | None:
+    """The typed price that covers a call to `model` (the resolved model when
+    None) on the selected row, else None: what every model-call ledger line
+    is handed, so a response the provider did not price is counted in the
+    user's numbers and marked as an estimate (`ledger.call`)."""
+    return ledger.typed(consent, providers.select().provider.name, model or resolve_model())
+
+
 def permit_call(root: Path, consent: Consent) -> None:
     """Every paid call the CLI makes asks this first. Typed at a terminal
     (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
@@ -490,7 +498,15 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
     so the user knows why the window is quiet. `samt .` and the goal
     assistant's every call say it here; the pre-commit has its own prefix."""
     day = ledger.today(root)
-    line = ledger.price_line(model, day, consent, calls=calls, up_to=up_to, via=providers.select().wire)
+    line = ledger.price_line(
+        model,
+        day,
+        consent,
+        calls=calls,
+        up_to=up_to,
+        via=providers.select().wire,
+        priced=ledger.price_words(unpriced(), consent.price),
+    )
     print(f"samt: {line}", file=sys.stderr, flush=True)
     if consent.mode == "automatic":
         ok, why = ledger.allowed(consent, day, unpriced=unpriced())
@@ -554,7 +570,16 @@ def investigator(
         def paid(usage: dict[str, int] | None, cost: float | None) -> None:
             written(
                 ledger.append(
-                    root, ledger.call(root, "investigate", source=source, model=model, tokens=usage, cost=cost)
+                    root,
+                    ledger.call(
+                        root,
+                        "investigate",
+                        source=source,
+                        model=model,
+                        tokens=usage,
+                        cost=cost,
+                        price=typed_price(consent, model),
+                    ),
                 )
             )
 
@@ -1441,6 +1466,8 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
     # An investigation's calls are already there, one line each, written as
     # they returned (`investigator`): a second line would count them twice.
     if run.proposed.model is not None and not run.investigated:
+        # The trust file read afresh for the price, as every door reads it.
+        consent, _ = load_trust(root)
         note = ledger.append(
             root,
             ledger.call(
@@ -1450,6 +1477,7 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
                 model=run.proposed.model,
                 tokens=run.proposed.usage,
                 cost=run.proposed.cost,
+                price=typed_price(consent, run.proposed.model),
             ),
         )
         if note:
@@ -1876,7 +1904,13 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
             print(f"samt: warning: {env_problem}", file=sys.stderr)
 
         def announce(model: str) -> None:
-            line = ledger.price_line(model, ledger.today(root), consent, via=providers.select().wire)
+            line = ledger.price_line(
+                model,
+                ledger.today(root),
+                consent,
+                via=providers.select().wire,
+                priced=ledger.price_words(unpriced(), consent.price),
+            )
             print(f"samt: pre-commit: {line}", file=sys.stderr)
 
         completed = full_run(
@@ -2099,7 +2133,9 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         announce_price(root, consent, model)
 
     def record(usage: dict[str, int] | None, cost: float | None) -> None:
-        entry = ledger.call(root, "draft", source="cli", model=model, tokens=usage, cost=cost)
+        entry = ledger.call(
+            root, "draft", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)
+        )
         note = ledger.append(root, entry)
         if note is not None:
             print(f"samt: warning: {note}", file=sys.stderr)
@@ -2765,7 +2801,12 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         announce_price(root, consent, model)
 
     def record(usage: dict[str, int] | None, cost: float | None) -> None:
-        note = ledger.append(root, ledger.call(root, "seal", source="cli", model=model, tokens=usage, cost=cost))
+        note = ledger.append(
+            root,
+            ledger.call(
+                root, "seal", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)
+            ),
+        )
         if note is not None:
             print(f"samt: warning: {note}", file=sys.stderr)
 
@@ -2913,7 +2954,15 @@ def doctor_command(
             # nothing in it and appends no history entry.
             note = ledger.append(
                 root,
-                ledger.call(root, "probe", source="doctor", model=model, tokens=probed.tokens, cost=probed.cost),
+                ledger.call(
+                    root,
+                    "probe",
+                    source="doctor",
+                    model=model,
+                    tokens=probed.tokens,
+                    cost=probed.cost,
+                    price=typed_price(consent, model),
+                ),
             )
             if note:
                 print(f"samt: warning: {note}", file=sys.stderr)

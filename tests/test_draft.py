@@ -1121,7 +1121,8 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1
     assert price_lines(result.stderr) == [
-        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far"
+        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far; "
+        "priced by the provider"
     ]
     text = (root / FINAL_RESULT).read_text(encoding="utf-8")
     assert "Drafted by `samt init --draft`" in text and SCAFFOLD_MARK not in text

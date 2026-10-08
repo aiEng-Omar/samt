@@ -154,6 +154,7 @@ from samt.cli import (
     spend_commands,
     spend_sealed,
     staleness,
+    typed_price,
     unpriced,
 )
 from samt.loader import PROJECT_STATE, LoaderError, load
@@ -1884,7 +1885,13 @@ class WatchApp(App[None]):
             note = ledger.append(
                 self.session.root,
                 ledger.call(
-                    self.session.root, "chat", source="watch", model=self.model, tokens=turn.tokens, cost=turn.cost
+                    self.session.root,
+                    "chat",
+                    source="watch",
+                    model=self.model,
+                    tokens=turn.tokens,
+                    cost=turn.cost,
+                    price=typed_price(self.session.consent, self.model),
                 ),
             )
             if note:

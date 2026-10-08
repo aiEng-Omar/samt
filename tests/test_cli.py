@@ -893,17 +893,64 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     assert first.exit_code == EXIT_CONTRADICTED
     model = resolve_model()
     via = "openrouter at https://openrouter.ai/api/v1"
-    assert f"samt: calling {model} via {via}: 1 model call; today $0.00 so far" in first.stderr
+    assert f"samt: calling {model} via {via}: 1 model call; today $0.00 so far; priced by the provider" in first.stderr
     entries, skipped = ledger.read(planted)
     assert skipped == 0 and len(entries) == 1
     (entry,) = entries
     assert entry.kind == "propose" and entry.source == "cli" and entry.model == model
-    assert entry.tokens == {"in": 1596, "out": 167} and entry.cost == 0.0009056
+    assert entry.tokens == {"in": 1596, "out": 167} and entry.cost == 0.0009056 and entry.priced == "provider"
     assert not str(ledger.file(planted)).startswith(str(planted))  # outside the project
 
     second = runner.invoke(app, [str(planted)])
     assert f"samt: calling {model} via {via}: 1 model call; today $0.000906 so far" in second.stderr
     assert len(ledger.read(planted)[0]) == 2
+
+
+def test_a_typed_price_counts_the_call_and_lifts_the_refusal_for_its_row_and_model(planted: Path, monkeypatch, no_terminal):
+    # OpenAI sends counts and no price. With a price typed for this row and
+    # model, the automatic run goes off a terminal, the price line says the
+    # numbers are the user's, and the ledger line is an estimate marked so.
+    from samt import ledger
+    from samt.trust import Consent, Price, save
+
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))  # counts, no cost
+    price = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code in (EXIT_OK, EXIT_CONTRADICTED), result.stderr
+    assert "priced by you: $0.4 in / $1.6 out per million tokens" in result.stderr
+    (entry,) = ledger.read(planted)[0]
+    assert entry.priced == "user" and entry.tokens is not None
+    assert entry.cost == pytest.approx(entry.tokens["in"] / 1e6 * 0.4 + entry.tokens["out"] / 1e6 * 1.6)
+    # Another model under the same numbers is not covered: refused before the call, the reason naming both.
+    monkeypatch.setenv("SAMT_MODEL", "gpt-5")
+    use_client(monkeypatch, _Untouchable())
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT
+    assert "the typed price is for openai gpt-4.1-mini, not openai gpt-5" in held.stderr
+    assert len(ledger.read(planted)[0]) == 1
+
+
+def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(planted: Path, monkeypatch, no_terminal):
+    from samt import ledger
+    from samt.trust import Consent, Price, save
+
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    blind = tool_call(proposal(GOOD_CLAIM)).model_copy(update={"usage": None})
+    use_client(monkeypatch, FakeClient(blind))
+    price = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
+    first = runner.invoke(app, [str(planted)])
+    assert first.exit_code in (EXIT_OK, EXIT_CONTRADICTED), first.stderr
+    (entry,) = ledger.read(planted)[0]
+    assert entry.cost is None and entry.priced == "none"
+    # The day has an unknown: the next automatic call is refused, as today.
+    use_client(monkeypatch, _Untouchable())
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT and "sent no price for 1 model call today" in held.stderr
 
 
 def test_a_run_that_calls_no_model_announces_no_price(tmp_path: Path):

@@ -2460,6 +2460,20 @@ cannot be contradicted by a failing command.
   -- the flags pin, the import guard admitting `providers`, and twelve
   tests for the question, the raise, the refusals, the confirmation, the
   local default and `--show`.
+- 2026-10-08: the typed price at every door (piece 2, step 4).
+  `src/samt/cli.py` -- `typed_price` (the covering price for the
+  selected row and a model), handed to every model-call ledger line:
+  `spend`'s propose line (the trust file read afresh there), the
+  investigation's `paid`, the draft's and the seal's `record`, the
+  doctor's probe; `announce_price` and the pre-commit's price line say
+  which source will price the call (`ledger.price_words`).
+  `src/samt/watch.py` -- the chat turn's line carries it too.
+  `tests/test_cli.py` -- a typed price counting an OpenAI run off a
+  terminal (the line marked `user`, the estimate, the price line's
+  words) and refusing a model it does not cover; a response with no
+  usage counted as none even under a price, the next call refused.
+  `tests/test_cli_deep.py`, `tests/test_draft.py` -- the price line's
+  new tail.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2599,16 +2613,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 354 files in 79 directories; 1801 test functions by name (`test_*`, Go `Test*`)
+- 354 files in 79 directories; 1803 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 151 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 19 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
-- `src/` — 32 files; 1 subdirectory: samt (739 top-level symbols)
-- `src/samt/` — 32 files (739 top-level symbols)
-- `tests/` — 292 files, 1801 test functions; 2 subdirectories: fixtures, golden; 35 files here (2204 top-level symbols)
+- `src/` — 32 files; 1 subdirectory: samt (740 top-level symbols)
+- `src/samt/` — 32 files (740 top-level symbols)
+- `tests/` — 292 files, 1803 test functions; 2 subdirectories: fixtures, golden; 35 files here (2206 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
