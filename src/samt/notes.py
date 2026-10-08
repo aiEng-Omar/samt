@@ -1,0 +1,222 @@
+"""The note for the user's coding agent: what `samt init` offers to put where the agent reads.
+
+Samt's core check is conditional on a convention. CONTRADICTED is a Done line
+in PROJECT_STATE.md that the disk disproves — and nothing in Samt writes a
+Done line, by rule (the sync boundary, the init boundary), so the lines come
+from the user or from the user's coding agent. An agent that was never told
+to write one never does, and a project whose state file has no Done lines can
+never have a claim contradicted: every failure is UNVERIFIED, the planted lie
+is never caught, and the product's differentiator is dead for everyone but
+the developer whose own CLAUDE.md carries the rule. Found on 2026-10-07
+(the plan, item 6).
+
+The fix is a note, not a file. Rule 6 of CLAUDE.md puts a rule with the
+rules, never in the state file, and rule 7 forbids a new file for the user to
+maintain — so the note goes where the agent already reads its rules: CLAUDE.md
+(Claude Code), AGENTS.md (Codex, Cursor, Copilot and the others that read
+it), GEMINI.md (Gemini CLI). Nothing new to maintain: one paste, kept by
+nobody. What the note says is the minimum that makes the check live — what
+the two files are, what a Done line is, that every Done line names the files
+it touched, and that Samt checks every one against the disk — and nothing
+that would help an agent pass a check without doing the work: no verdict
+word, no word about how a check is made beyond "against the disk". A test
+pins both.
+
+The user's file is theirs. The note is one marked block
+(`<!-- samt:agent begin <digest> -->` … `<!-- samt:agent end -->`) appended
+at the end; every line outside it is kept byte for byte, line endings and a
+BOM included, and no other file is touched. The digest in the first marker is
+over the block's own lines, so a second run can tell three things apart
+without a record anywhere else: a block that is still what Samt wrote
+(`current`), a block Samt wrote under an earlier wording (`older`, replaced
+in place), and a block the user edited by hand (`edited`, reported and never
+overwritten — what they wrote there is now their rule). A marker without its
+partner is `broken`, reported and left.
+
+The writes are the caller's to ask for: `install` creates a file only when
+the caller names one that does not exist, and `samt init` names one only on
+a typed answer at a terminal. No model, no key, no `.env`: this module
+imports nothing that reaches one, and a test pins it.
+"""
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from samt.loader import FINAL_RESULT, PROJECT_STATE
+
+FILES: tuple[tuple[str, str], ...] = (
+    ("CLAUDE.md", "Claude Code"),
+    ("AGENTS.md", "Codex, Cursor, Copilot and the others that read it"),
+    ("GEMINI.md", "Gemini CLI"),
+)
+"""Where a coding agent reads its rules, and which agents read each. Closed:
+`install` refuses any other name, so Samt can never write a fourth file."""
+
+NAMES: tuple[str, ...] = tuple(name for name, _ in FILES)
+READERS: dict[str, str] = dict(FILES)
+
+DEFAULT = "AGENTS.md"
+"""The one file `samt init` offers to create when none of the three exists:
+the cross-agent convention, read by the most tools."""
+
+BEGIN = "<!-- samt:agent begin "
+"""The first marker, completed by the digest and ` -->`."""
+
+END = "<!-- samt:agent end -->"
+
+NOTE: tuple[str, ...] = (
+    "## Samt",
+    "",
+    f"This project is measured by Samt against `{FINAL_RESULT}`, the goal: phases,",
+    "each with the acceptance criteria that must be true when it is finished.",
+    "Build toward the goal; never edit the goal to match the code.",
+    "",
+    f"`{PROJECT_STATE}` is the state: where the project is now. After any task",
+    "that creates or changes files, append one line to its `## Done` section",
+    "naming the files you touched and what you did to them, in your own words.",
+    "Samt checks every Done line against the disk, so a Done line is the one",
+    "record of your work that can be checked; a change with no Done line is a",
+    "change nobody can check. Write what you did, never counts: the fenced",
+    f"block at the end of `{PROJECT_STATE}` is written by `samt sync --write`,",
+    "never by hand.",
+)
+"""The note, as the lines of the block. Changing a word changes the digest,
+so every block written under the old wording reads `older` and is replaced on
+the next `samt init --write` at a terminal; a block the user touched is not."""
+
+Status = Literal["none", "current", "older", "edited", "broken"]
+"""What a file that exists holds: no block; Samt's block as it is now; Samt's
+block under an earlier wording; a block whose body no longer matches the
+digest its marker carries; a marker without its partner (or a file that is
+not text, or not a file)."""
+
+
+class NotesError(Exception):
+    """A note cannot be written where it was asked for."""
+
+
+@dataclass(frozen=True)
+class Note:
+    """One of the three files as it stands."""
+
+    name: str
+    readers: str
+    exists: bool
+    status: Status | None
+    """None when the file does not exist."""
+
+    span: tuple[int, int] | None
+    """Line indexes of the first and last marker, when a well-formed block is there."""
+
+
+def digest(lines: Sequence[str]) -> str:
+    """Twelve hex characters over the lines joined by `\\n`, each stripped of a
+    trailing `\\r`: the same block read back under CRLF digests the same."""
+    text = "\n".join(line.rstrip("\r") for line in lines)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def block() -> list[str]:
+    """The block as written: the digest marker, the note, the end marker."""
+    return [f"{BEGIN}{digest(NOTE)} -->", *NOTE, END]
+
+
+def inspect(root: Path, name: str) -> Note:
+    """What `root/name` holds, read and never written."""
+    path = Path(root) / name
+    readers = READERS.get(name, "")
+    if not path.exists():
+        return Note(name=name, readers=readers, exists=False, status=None, span=None)
+    if not path.is_file():
+        return Note(name=name, readers=readers, exists=True, status="broken", span=None)
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return Note(name=name, readers=readers, exists=True, status="broken", span=None)
+    status, span = _status(text.splitlines())
+    return Note(name=name, readers=readers, exists=True, status=status, span=span)
+
+
+def _status(lines: list[str]) -> tuple[Status, tuple[int, int] | None]:
+    begins = [i for i, line in enumerate(lines) if line.strip().startswith(BEGIN)]
+    ends = [i for i, line in enumerate(lines) if line.strip() == END]
+    if not begins and not ends:
+        return "none", None
+    if len(begins) != 1 or len(ends) != 1 or ends[0] <= begins[0]:
+        return "broken", None
+    first, last = begins[0], ends[0]
+    marker = lines[first].strip()
+    if not marker.endswith(" -->"):
+        return "broken", None
+    recorded = marker[len(BEGIN) : -len(" -->")].strip()
+    body = lines[first + 1 : last]
+    if list(body) == list(NOTE):
+        return "current", (first, last)
+    if recorded == digest(body):
+        return "older", (first, last)
+    return "edited", (first, last)
+
+
+def plan(root: Path) -> tuple[Note, ...]:
+    """The three files as they stand, in `NAMES` order."""
+    return tuple(inspect(root, name) for name in NAMES)
+
+
+def installed(root: Path) -> list[Note]:
+    """Every file that holds a block, whatever its state: what `samt doctor`
+    reports as the note being there."""
+    return [note for note in plan(root) if note.status in ("current", "older", "edited")]
+
+
+def install(root: Path, name: str) -> str:
+    """Put the block in `root/name`: appended to a file without one, replacing
+    an `older` block in place, or as the whole of a file that does not exist.
+    Returns the line to tell the user. Raises `NotesError` for a name outside
+    `NAMES`, a `current`, `edited` or `broken` block, or a write that fails.
+    Nothing else in `root` is read or written."""
+    if name not in NAMES:
+        raise NotesError(f"{name} is not a file a coding agent reads; one of {', '.join(NAMES)}")
+    note = inspect(root, name)
+    path = Path(root) / name
+    new = block()
+    if not note.exists:
+        try:
+            path.write_bytes(("\n".join(new) + "\n").encode("utf-8"))
+        except OSError as exc:
+            raise NotesError(f"{path} could not be written: {exc}") from None
+        return f"{name} created with the note for your coding agent"
+    if note.status == "current":
+        raise NotesError(f"{name} already holds the note; nothing to do")
+    if note.status == "edited":
+        raise NotesError(f"{name}: the note was edited by hand; left as yours")
+    if note.status == "broken":
+        raise NotesError(f"{name}: a samt:agent marker without its partner; left as it is")
+    raw = path.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    text = raw[len(bom) :].decode("utf-8")
+    newline = _dominant_newline(text)
+    lines = text.splitlines(keepends=True)
+    if note.status == "older" and note.span is not None:
+        first, last = note.span
+        lines[first : last + 1] = [line + newline for line in new]
+        said = f"{name}: Samt's note updated (the block only; your text is untouched)"
+    else:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += newline
+        if lines and lines[-1].strip():
+            lines.append(newline)
+        lines.extend(line + newline for line in new)
+        said = f"{name}: the note for your coding agent added at the end (one marked block; your text is untouched)"
+    try:
+        path.write_bytes(bom + "".join(lines).encode("utf-8"))
+    except OSError as exc:
+        raise NotesError(f"{path} could not be written: {exc}") from None
+    return said
+
+
+def _dominant_newline(text: str) -> str:
+    crlf = text.count("\r\n")
+    return "\r\n" if crlf and crlf >= text.count("\n") - crlf else "\n"
