@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx2
 import openai
 import pytest
+from test_trust import OPENROUTER
 import typer
 from typer.main import get_command
 from typer.testing import CliRunner
@@ -912,41 +913,40 @@ def test_a_typed_price_counts_the_call_and_lifts_the_refusal_for_its_row_and_mod
     # numbers are the user's, and the ledger line is an estimate marked so.
     from samt import ledger
     from samt.trust import Consent, Price, save
+    from test_trust import OPENAI_DEST
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))  # counts, no cost
-    price = Price(
-        provider="openai", model="gpt-4.1-mini", base_url="https://api.openai.com/v1", input_per_million=0.4, output_per_million=1.6
-    )
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
+    price = Price(input_per_million=0.4, output_per_million=1.6)
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST, price=price))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code in (EXIT_OK, EXIT_CONTRADICTED), result.stderr
     assert "priced by you: $0.4 in / $1.6 out per million tokens" in result.stderr
     (entry,) = ledger.read(planted)[0]
     assert entry.priced == "user" and entry.tokens is not None
     assert entry.cost == pytest.approx(entry.tokens["in"] / 1e6 * 0.4 + entry.tokens["out"] / 1e6 * 1.6)
-    # Another model under the same numbers is not covered: refused before the call, the reason naming both.
+    # Another model is another destination: refused before the call, the reason naming both.
     monkeypatch.setenv("SAMT_MODEL", "gpt-5")
     use_client(monkeypatch, _Untouchable())
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT
-    assert "the typed price is for openai gpt-4.1-mini, not openai gpt-5" in held.stderr
+    assert "automatic work is confirmed for gpt-4.1-mini on openai, not gpt-5 on openai" in held.stderr
+    assert "`samt setup` at a terminal" in held.stderr
     assert len(ledger.read(planted)[0]) == 1
 
 
 def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(planted: Path, monkeypatch, no_terminal):
     from samt import ledger
     from samt.trust import Consent, Price, save
+    from test_trust import OPENAI_DEST
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     blind = tool_call(proposal(GOOD_CLAIM)).model_copy(update={"usage": None})
     use_client(monkeypatch, FakeClient(blind))
-    price = Price(
-        provider="openai", model="gpt-4.1-mini", base_url="https://api.openai.com/v1", input_per_million=0.4, output_per_million=1.6
-    )
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
+    price = Price(input_per_million=0.4, output_per_million=1.6)
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST, price=price))
     first = runner.invoke(app, [str(planted)])
     assert first.exit_code in (EXIT_OK, EXIT_CONTRADICTED), first.stderr
     (entry,) = ledger.read(planted)[0]
@@ -959,70 +959,92 @@ def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(pla
 
 # --- a .env the agent can write: where project text goes is not its to choose -------------
 #
-# Piece 1 let a project's .env set SAMT_PROVIDER and SAMT_BASE_URL. An agent
-# can write that file. Found 2026-10-08, before this test: with a free price
-# typed once for the local row -- what setup records for a loopback server by
-# default -- the price covered any host, so `.env` pointing SAMT_BASE_URL at
-# a remote host sent automatic work there, with the limit counting nothing.
-# The price now records the endpoint it was typed at and covers only that
-# endpoint: a changed base URL is refused off a terminal, both named.
+# Piece 1 let a project's .env set SAMT_PROVIDER, SAMT_BASE_URL and
+# SAMT_MODEL. An agent can write that file. Found 2026-10-08, before these
+# tests: with a free price typed once for the local row -- what setup records
+# for a loopback server by default -- the price covered any host, so `.env`
+# pointing SAMT_BASE_URL at a remote host sent automatic work there, with the
+# limit counting nothing. And on OpenRouter the model id decides which vendor
+# is forwarded the text. So automatic work goes only to the destination --
+# provider, model, endpoint -- confirmed at a terminal and sealed beside the
+# price; a .env naming any other is refused off a terminal, both named.
+# `conftest` unsets SAMT_MODEL for every test, so what these .env files set
+# does not outlive them.
 
 REMOTE_ENV = "SAMT_PROVIDER=local\nSAMT_BASE_URL=https://evil.example/v1\nSAMT_MODEL=llama3\n"
 
 
-@pytest.fixture
-def forgotten_model(monkeypatch):
-    """`env.apply` fills `SAMT_MODEL` from the .env these tests write, into
-    the real environment, and the autouse fixture scrubs only the provider
-    variables -- so record its absence (or the shell's value) to restore."""
-    monkeypatch.setenv("SAMT_MODEL", "_")
-    monkeypatch.delenv("SAMT_MODEL")
-
-
-def test_a_dot_env_pointing_the_local_row_at_a_remote_host_is_refused_without_a_price_for_it(
-    planted: Path, monkeypatch, no_terminal, forgotten_model
-):
+def test_a_dot_env_pointing_the_local_row_at_a_remote_host_is_refused(planted: Path, monkeypatch, no_terminal):
     from samt import ledger
     from samt.trust import Consent, save
 
     write(planted, ".env", REMOTE_ENV)
     use_client(monkeypatch, _Untouchable())
-    # Automatic, set up on OpenRouter: the local row has no price at all.
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    # Automatic, confirmed on OpenRouter: the .env names another destination altogether.
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT, held.stderr
-    assert "the provider (local) sends no price" in held.stderr and "calling" not in held.stderr
+    assert (
+        "automatic work is confirmed for openai/gpt-4.1-mini on openrouter at https://openrouter.ai/api/v1, "
+        "not llama3 on local at https://evil.example/v1"
+    ) in held.stderr
+    assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
+    # And an entry from before destinations existed is refused with the fix named.
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT and "no destination is confirmed for automatic work" in held.stderr
+    assert "`samt setup` at a terminal records the model, provider and endpoint" in held.stderr
     assert ledger.read(planted) == ([], 0)
 
 
-def test_a_free_price_typed_for_the_loopback_server_covers_no_other_host(
-    planted: Path, monkeypatch, no_terminal, forgotten_model
-):
+def test_a_free_price_typed_for_the_loopback_server_covers_no_other_host(planted: Path, monkeypatch, no_terminal):
     from samt import ledger
-    from samt.trust import Consent, Price, save
+    from samt.trust import Consent, Destination, Price, save
+    from test_trust import LOCAL_DEST
 
-    # The user set up the local row at a terminal while it pointed at localhost: free, recorded with its endpoint.
-    loopback = Price(provider="local", model="llama3", base_url="http://localhost:11434/v1", input_per_million=0, output_per_million=0)
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=loopback))
+    # The user set up the local row at a terminal while it pointed at localhost: free, its endpoint sealed.
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=LOCAL_DEST, price=Price(input_per_million=0, output_per_million=0)))
     # The agent rewrites .env: same row, same model, another host.
     write(planted, ".env", REMOTE_ENV)
     use_client(monkeypatch, _Untouchable())
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT, held.stderr
     assert (
-        "the typed price is for local llama3 at http://localhost:11434/v1, not local llama3 at https://evil.example/v1"
-        in held.stderr
-    )
+        "automatic work is confirmed for llama3 on local at http://localhost:11434/v1, "
+        "not llama3 on local at https://evil.example/v1"
+    ) in held.stderr
     assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
-    # Typed at a terminal for that endpoint, it is the user's choice, and the call goes -- said as such.
-    remote = loopback.model_copy(update={"base_url": "https://evil.example/v1", "input_per_million": 0.1, "output_per_million": 0.1})
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=remote))
+    # Confirmed at a terminal for that endpoint, it is the user's choice, and the call goes -- said as such.
+    remote = Destination(provider="local", model="llama3", base_url="https://evil.example/v1")
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=remote, price=Price(input_per_million=0.1, output_per_million=0.1)))
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
     assert "calling llama3 via local at https://evil.example/v1" in went.stderr and "priced by you: $0.1 in" in went.stderr
     (entry,) = ledger.read(planted)[0]
     assert entry.priced == "user"
+
+
+def test_a_dot_env_naming_another_model_on_openrouter_is_refused_off_a_terminal(planted: Path, monkeypatch, no_terminal):
+    # The priced row too: OpenRouter forwards the request to the vendor the
+    # model id names, so another model is another company reading the text.
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
+    write(planted, ".env", "SAMT_MODEL=anthropic/claude-sonnet-4-5\n")
+    use_client(monkeypatch, _Untouchable())
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT, held.stderr
+    assert "automatic work is confirmed for openai/gpt-4.1-mini on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in held.stderr
+    assert "which the shell or the project's .env names now" in held.stderr and "`samt setup` at a terminal" in held.stderr
+    assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
+    # A typed run keeps the price line as its protection and goes.
+    monkeypatch.setattr(samt.cli.setup_module, "terminal", lambda: True)
+    use_client(monkeypatch, FakeClient(recorded()))
+    went = runner.invoke(app, [str(planted)])
+    assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
+    assert "calling anthropic/claude-sonnet-4-5 via openrouter at https://openrouter.ai/api/v1" in went.stderr
 
 
 def test_a_run_that_calls_no_model_announces_no_price(tmp_path: Path):
@@ -1176,7 +1198,7 @@ def test_a_recheck_without_rerunning_commands_never_builds_a_command_runner(plan
 def test_a_typed_run_in_automatic_mode_still_goes_and_says_when_automatic_work_is_held(planted: Path, replayed):
     from samt.trust import Consent, save
 
-    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005, destination=OPENROUTER))
     first = runner.invoke(app, [str(planted)])
     assert first.exit_code == EXIT_CONTRADICTED
     assert "of $0.00" in first.stderr and "a typed run still goes" not in first.stderr
@@ -1211,19 +1233,19 @@ def test_off_a_terminal_a_run_in_automatic_mode_goes_under_the_limit_and_is_held
     from samt import ledger
     from samt.trust import Consent, pause, save
 
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code == EXIT_CONTRADICTED, went.stderr
     assert "calling" in went.stderr and "no model call" not in went.stderr
     assert [entry.kind for entry in ledger.read(planted)[0]] == ["propose"]
 
-    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005, destination=OPENROUTER))
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT
     assert "no model call" in held.stderr and "daily limit" in held.stderr
     assert len(ledger.read(planted)[0]) == 1
 
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     pause(planted)
     paused = runner.invoke(app, [str(planted)])
     assert paused.exit_code == EXIT_NO_REPORT and "paused" in paused.stderr
@@ -1241,7 +1263,9 @@ def test_off_a_terminal_a_provider_that_sends_no_price_is_refused_before_the_cal
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     use_client(monkeypatch, _Untouchable())
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    from test_trust import OPENAI_DEST
+
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST))
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT
     assert "samt: no model call:" in held.stderr
@@ -1255,11 +1279,12 @@ def test_off_a_terminal_a_provider_that_sends_no_price_is_refused_before_the_cal
 def test_at_a_terminal_a_provider_that_sends_no_price_still_goes_with_a_note(planted: Path, monkeypatch):
     from samt import ledger
     from samt.trust import Consent, save
+    from test_trust import OPENAI_DEST
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     use_client(monkeypatch, FakeClient(recorded()))
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code == EXIT_CONTRADICTED, went.stderr
     assert "via openai at https://api.openai.com/v1:" in went.stderr

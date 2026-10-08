@@ -26,14 +26,18 @@ the rule. `paused` on a project, or `paused_all` on the file, is folded into
 what `load` returns, and it is read fresh before every automatic action, so
 `samt pause` typed in another terminal lands on the next event.
 
-**A typed price is a limit's input, so it lives on the entry.** Only
+**Where automatic work goes, and what it costs, live on the entry.** The
+`Destination` -- one provider, one model, one endpoint -- is confirmed at a
+terminal by `samt setup`, and a model call from a process with no terminal
+goes only there: a `.env` or a shell naming any other is refused before the
+call, both named. Beside it, the typed price, a limit's input: only
 OpenRouter sends a price with its responses; on any other row the user may
 type one at a terminal (`samt setup --price-in --price-out`, USD per million
-tokens), for the one provider and model it was typed for, and the ledger
-then counts tokens times those numbers toward the limit. `Price` is two
-numbers that are never below zero and never changed in place; it sits under
-the fingerprint with the mode and the limit, so a price of 0 written into the
-file by hand lifts nothing -- the entry reads as Manual, like any other edit.
+tokens) for that destination, and the ledger then counts tokens times those
+numbers toward the limit. `Price` is two numbers that are never below zero
+and never changed in place. Both sit under the fingerprint with the mode and
+the limit, so a destination or a price of 0 written into the file by hand
+lifts nothing -- the entry reads as Manual, like any other edit.
 
 **An entry counts only while it carries Samt's fingerprint.** The file is
 plain JSON, and a process running as the user can edit it and hand itself
@@ -86,41 +90,41 @@ class TrustError(Exception):
     """The trust file cannot be written, or would clobber one that cannot be read."""
 
 
-class Price(BaseModel):
-    """What the user said a model costs, for one provider and one model: USD per
-    million prompt tokens and per million completion tokens. Typed at a
-    terminal and nowhere else; counted by `ledger.estimate` on a response the
-    provider did not price itself. Frozen, nothing extra, never below zero."""
+class Destination(BaseModel):
+    """Where automatic work may send the project's text: one provider, one
+    model, one endpoint, confirmed at a terminal by `samt setup` and sealed
+    here. A model call from a process with no terminal goes only here; a
+    `.env` or a shell naming any other is refused before the call, both
+    named. A typed run keeps the price line as its protection and goes.
+
+    All three because each one moves the text. The row is the company; the
+    endpoint is the server, which on the local row a project's `.env` may
+    name (found 2026-10-08: a free price for the local row with no endpoint
+    on it covered any host `SAMT_BASE_URL` pointed at, so an agent that
+    writes that file could send automatic work -- outlines, quotes, the
+    file text an investigation reads -- to a remote host with the limit
+    counting nothing); and on OpenRouter the model id decides which vendor
+    the request is forwarded to, so a `.env` naming another model moves the
+    text as surely as another server would. Where project text goes without
+    a typed command is decided like the price: at a terminal, sealed beside
+    it, never by a file the agent can write."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     provider: str
-    """The row of the providers table it was typed for (`samt setup` records
-    the one selected then)."""
+    """The row of the providers table (`samt setup` records the one selected then)."""
 
     model: str
-    """The model it was typed for: a price is a model's, and a dearer model
-    under the same numbers would make the limit count short."""
-
     base_url: str
-    """The endpoint it was typed at: the table's for a fixed row, the server
-    `SAMT_BASE_URL` named for the local row. Required, and compared exactly:
-    found 2026-10-08, a free price for the local row with no endpoint on it
-    covered any host a project's `.env` pointed `SAMT_BASE_URL` at, so an
-    agent that writes that file could send automatic work -- outlines,
-    quotes, the file text an investigation reads -- to a remote host with
-    the limit counting nothing. Where project text goes is decided like the
-    price: at a terminal, sealed here, never by a file the agent can write."""
-
-    input_per_million: float = Field(ge=0)
-    output_per_million: float = Field(ge=0)
+    """The endpoint: the table's for a fixed row, the server `SAMT_BASE_URL`
+    named for the local row."""
 
     def covers(self, provider: str, model: str, base_url: str | None) -> bool:
-        """Does this price apply to a call to `model` on `provider` at
-        `base_url`? All three must match: the row by name (case-folded, as
-        `SAMT_PROVIDER` is), the model exactly, the endpoint exactly but for a
-        trailing slash. A selection with no endpoint (`None`: the local row
-        with `SAMT_BASE_URL` unset) is covered by nothing."""
+        """Is a call to `model` on `provider` at `base_url` this destination?
+        All three must match: the row by name (case-folded, as
+        `SAMT_PROVIDER` is), the model exactly, the endpoint exactly but for
+        a trailing slash. A selection with no endpoint (`None`: the local
+        row with `SAMT_BASE_URL` unset) is covered by nothing."""
         return (
             self.provider.lower() == provider.lower()
             and self.model == model
@@ -130,11 +134,25 @@ class Price(BaseModel):
 
     @property
     def where(self) -> str:
-        """`openai gpt-4.1-mini`, or `local llama3 at http://localhost:11434/v1`:
-        the endpoint is said where it was the user's to name."""
+        """`openai/gpt-4.1-mini on openrouter`, or `llama3 on local at
+        http://localhost:11434/v1`: the endpoint is said where it was the
+        user's to name."""
         if self.provider.lower() == "local":
-            return f"{self.provider} {self.model} at {self.base_url}"
-        return f"{self.provider} {self.model}"
+            return f"{self.model} on {self.provider} at {self.base_url}"
+        return f"{self.model} on {self.provider}"
+
+
+class Price(BaseModel):
+    """What the user said the destination's model costs: USD per million
+    prompt tokens and per million completion tokens. Typed at a terminal and
+    nowhere else, for the destination recorded beside it, on a row that sends
+    no price itself; counted by `ledger.estimate` on a response the provider
+    did not price. Frozen, nothing extra, never below zero."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    input_per_million: float = Field(ge=0)
+    output_per_million: float = Field(ge=0)
 
     @property
     def free(self) -> bool:
@@ -161,10 +179,15 @@ class Consent(BaseModel):
     paused: bool = False
     """`samt pause`: nothing automatic until `samt resume`."""
 
+    destination: Destination | None = None
+    """Where automatic work may go, confirmed at a terminal. None for an entry
+    never set up at a terminal since the field existed: automatic work is
+    refused before the call, with `samt setup` named (`ledger.allowed`)."""
+
     price: Price | None = None
-    """The typed price, if one was: what the limit is counted in on a provider
-    that sends none. None is "unpriced" there, and automatic paid work is
-    refused before the call (`ledger.allowed`)."""
+    """The typed price for `destination`, if one was: what the limit is
+    counted in on a provider that sends none. None is "unpriced" there, and
+    automatic paid work is refused before the call (`ledger.allowed`)."""
 
     set_at: str | None = None
     """UTC instant of the `samt setup` that wrote this; None for a folder never set up."""
@@ -295,13 +318,15 @@ def fingerprint(project: str, consent: Consent) -> str:
     key and the entry's every field. Over the key too, so an entry copied to
     another project is not that project's.
 
-    A field added after fingerprints existed (`price`, 2026-10-08) is left
-    out while it is None: otherwise every entry written before the field
-    would stop matching on upgrade, and every project would read as Manual
-    until its user ran `samt setup` again. A price that is set is in."""
+    A field added after fingerprints existed (`price` and `destination`,
+    2026-10-08) is left out while it is None: otherwise every entry written
+    before the field would stop matching on upgrade, and every project
+    would read as Manual until its user ran `samt setup` again. One that is
+    set is in."""
     entry = consent.model_dump()
-    if entry.get("price") is None:
-        entry.pop("price", None)
+    for added in ("price", "destination"):
+        if entry.get(added) is None:
+            entry.pop(added, None)
     payload = json.dumps({"project": project, "entry": entry}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

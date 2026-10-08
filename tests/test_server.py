@@ -28,6 +28,7 @@ from typing import Any
 
 import anyio
 import pytest
+from test_trust import OPENROUTER
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.server import MCPServer
@@ -119,7 +120,7 @@ def _automatic_unless_set_up(monkeypatch):
 
     def load(root):
         consent, note = real(root)
-        return (consent if consent.set_up else Consent(mode="automatic", daily_limit_usd=5.0)), note
+        return (consent if consent.set_up else Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER)), note
 
     monkeypatch.setattr(trust, "load", load)
 
@@ -810,7 +811,7 @@ def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_p
 
     root = tmp_path / "planted"
     shutil.copytree(GOLDEN / "planted", root)
-    save(root, Consent(mode="automatic", daily_limit_usd=0.01))
+    save(root, Consent(mode="automatic", daily_limit_usd=0.01, destination=OPENROUTER))
     ledger.append(root, ledger.call(root, "propose", source="cli", model="a/b", cost=0.5))
     recording(monkeypatch, "planted")
     held = call(build(root), "report")
@@ -824,7 +825,7 @@ def test_the_report_tool_is_an_automatic_action_in_every_mode(monkeypatch, tmp_p
         assert f"no model call: {NO_TERMINAL}, and {mode} mode" in refused.content[0].text
         assert "samt setup" in refused.content[0].text
         assert len(ledger.read(root)[0]) == 1
-    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     assert not call(build(root), "report").is_error
     assert [entry.kind for entry in ledger.read(root)[0]] == ["propose", "propose"]
 
@@ -836,9 +837,12 @@ def test_the_report_tool_is_refused_on_a_provider_that_sends_no_price(monkeypatc
     from samt import ledger
     from samt.trust import Consent, save
 
+    from samt.trust import Destination
+
     root = tmp_path / "planted"
     shutil.copytree(GOLDEN / "planted", root)
-    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    groq = Destination(provider="groq", model="llama-3.3-70b-versatile", base_url="https://api.groq.com/openai/v1")
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=groq))
     recording(monkeypatch, "planted")
     monkeypatch.setenv("SAMT_PROVIDER", "groq")
     monkeypatch.setenv("GROQ_API_KEY", "gsk-test")

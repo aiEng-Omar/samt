@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx2
 import openai
 import pytest
+from test_trust import OPENROUTER
 from openai.types.chat import ChatCompletion
 from test_cli import _Untouchable, declared_options, plain, runner, use_client
 from test_languages import grammars_reloaded  # noqa: F401
@@ -1070,7 +1071,7 @@ def test_off_a_terminal_the_probe_is_skipped_with_the_reason_unless_automatic(mo
     assert "calling" not in result.stdout
     assert result.stdout.splitlines()[-1].startswith("ok    samt is ready to run here; provider not tested (")
     # Automatic under its limit: the one case a no-terminal probe goes.
-    save(project, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(project, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     use_client(monkeypatch, FakeClient(probe_answer()))
     went = runner.invoke(doctor_app, [str(project)])
     assert went.exit_code == EXIT_OK, went.stderr

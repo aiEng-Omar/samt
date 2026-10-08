@@ -447,16 +447,15 @@ class Held(Exception):
     a pause says no (protection 8). The message says why and how to allow it."""
 
 
-def unpriced() -> ledger.Unpriced | None:
-    """The selected row and the model when the row sends no price with its
-    responses, else None: what `ledger.allowed` refuses automatic paid work
-    on before the call -- unless the typed price covers that row and model
-    -- since the call could otherwise never be counted against the limit.
-    Read fresh each time, like the trust file."""
+def wire() -> ledger.Wire:
+    """The call about to be made, as the environment names it now -- the
+    shell and the project's `.env`: the row, the model, the endpoint, and
+    whether the row prices its responses. What `ledger.allowed` holds
+    against the destination the user confirmed at a terminal, and against
+    the typed price on a row that sends none. Read fresh each time, like
+    the trust file, so a `.env` rewritten since launch is seen."""
     selection = providers.select()
-    if selection.provider.priced:
-        return None
-    return ledger.Unpriced(selection.provider.name, resolve_model(), selection.base_url)
+    return ledger.Wire(selection.provider.name, resolve_model(), selection.base_url, selection.provider.priced)
 
 
 def typed_price(consent: Consent, model: str | None = None) -> Price | None:
@@ -473,7 +472,7 @@ def permit_call(root: Path, consent: Consent) -> None:
     """Every paid call the CLI makes asks this first. Typed at a terminal
     (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
     decides and a no is raised as `Held` with the reason, nothing spent."""
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire())
     if not ok:
         raise Held(why)
 
@@ -507,11 +506,11 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
         calls=calls,
         up_to=up_to,
         via=providers.select().wire,
-        priced=ledger.price_words(unpriced(), consent.price),
+        priced=ledger.price_words(wire(), consent),
     )
     print(f"samt: {line}", file=sys.stderr, flush=True)
     if consent.mode == "automatic":
-        ok, why = ledger.allowed(consent, day, unpriced=unpriced())
+        ok, why = ledger.allowed(consent, day, wire=wire())
         if not ok:
             print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
@@ -655,7 +654,7 @@ def hold_reason(root: Path) -> str | None:
     consent, _ = load_trust(root)
     if consent.paused:
         return PAUSED
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire())
     return None if ok else why
 
 
@@ -1895,7 +1894,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
     if consent.mode != "automatic":
         return None
     # A hook has no terminal: the same question every paid call asks.
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=False, unpriced=unpriced())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire())
     if not ok:
         print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
         return None
@@ -1911,7 +1910,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
                 ledger.today(root),
                 consent,
                 via=providers.select().wire,
-                priced=ledger.price_words(unpriced(), consent.price),
+                priced=ledger.price_words(wire(), consent),
             )
             print(f"samt: pre-commit: {line}", file=sys.stderr)
 
@@ -2935,7 +2934,7 @@ def doctor_command(
         model = resolve_model()
         consent, _ = consent_for(root, False)
         permitted, held = ledger.permit(
-            consent, ledger.today(root), terminal=setup_module.terminal(), unpriced=unpriced()
+            consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire()
         )
         selection = providers.select()
         if offline:

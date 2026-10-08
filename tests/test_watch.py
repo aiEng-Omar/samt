@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from test_trust import OPENROUTER
 from rich.color import ColorType
 from rich.console import Console
 from rich.style import Style
@@ -2299,7 +2300,7 @@ def test_in_manual_mode_a_change_is_counted_and_starts_nothing_while_a_key_still
 
 
 def test_paused_stops_every_automatic_start_in_every_mode():
-    for consent in (Consent(mode="balanced", paused=True), Consent(mode="automatic", daily_limit_usd=1.0, paused=True)):
+    for consent in (Consent(mode="balanced", paused=True), Consent(mode="automatic", daily_limit_usd=1.0, paused=True, destination=OPENROUTER)):
         s = session(consent=consent, run_tests=True)
         assert s.on_change() is None and s.auto_run_due() is False and s.rerun_commands_on_save is False
 
@@ -2307,13 +2308,13 @@ def test_paused_stops_every_automatic_start_in_every_mode():
 def test_balanced_checks_on_save_but_re_runs_no_command_and_automatic_does():
     balanced = session(consent=Consent(mode="balanced"), run_tests=True)
     assert balanced.on_change() is Tier.CHECK and balanced.rerun_commands_on_save is False
-    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=1.0), run_tests=True)
+    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER), run_tests=True)
     assert automatic.on_change() is Tier.CHECK and automatic.rerun_commands_on_save is True
     assert session(consent=Consent(mode="balanced"), run_tests=False).rerun_commands_on_save is False
 
 
 def test_automatic_owes_a_proposal_at_launch_then_once_per_interval_after_a_change(planted: Path):
-    s = session(consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    s = session(consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     t0 = datetime(2026, 9, 26, 10, 0, 0)
     assert s.auto_run_due(t0)  # nothing proposed yet
     s.auto_pending = True
@@ -2338,10 +2339,10 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     assert mode_line(session(consent=Consent(mode="manual", set_at="2026-09-26T10:00:00Z"))).startswith("mode manual:")
     assert mode_line(session()) == "mode balanced: free checks on save; the model waits for a key"
     assert "commands and the model wait" in mode_line(session(run_tests=True))
-    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
+    automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
     assert mode_line(automatic) == "mode automatic: runs on its own, today $0.25 of $2.00, 1 unpriced"
     assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused --")
-    s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0))
+    s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER))
     s.auto_pending = True
     s.on_run_done(paid(judged(planted)))
     assert "1 full run this session (1 model call, 1 automatic) -- shift+r: 1 model call" in header(s)
@@ -2352,7 +2353,7 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
 
 @pytest.mark.anyio
 async def test_in_automatic_mode_the_launch_check_is_followed_by_one_proposal(planted: Path):
-    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         assert calls == [planted] and app.session.runs == 1 and app.session.auto_runs == 1
@@ -2369,7 +2370,7 @@ async def test_automatic_holds_its_proposal_when_the_ledger_says_no_and_says_why
     from samt import ledger
 
     ledger.append(planted, ledger.call(planted, "propose", source="cli", model="a/b", cost=0.5))
-    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=0.01))
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=0.01, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         assert calls == [] and app.session.runs == 0
@@ -2384,8 +2385,8 @@ async def test_automatic_holds_its_proposal_when_the_ledger_says_no_and_says_why
 async def test_a_pause_recorded_elsewhere_lands_on_the_next_change(planted: Path):
     from samt.trust import pause, save
 
-    save(planted, Consent(mode="automatic", daily_limit_usd=1.0))
-    app, calls, observer = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
+    app, calls, observer = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         assert calls == [planted]
@@ -2422,7 +2423,7 @@ async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(
 
     from samt.trust import key, load, path, save
 
-    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0))
+    app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot)
         ran = list(calls)

@@ -18,6 +18,7 @@ from typing import Any
 
 import openai
 import pytest
+from test_trust import OPENROUTER
 from typer.testing import CliRunner
 
 import samt.cli
@@ -258,7 +259,7 @@ def test_nothing_but_the_typed_flag_turns_it_on(monkeypatch, planted: Path):
         monkeypatch.setenv(name, "1")
     write(planted, ".env", "SAMT_DEEP=1\nSAMT_INVESTIGATE=true\n")
     write(planted, ".samt/config.json", '{"deep": true}')
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, destination=OPENROUTER))
     use_client(monkeypatch, FakeClient(tool_call(PLAIN)))
     result = runner.invoke(app, [str(planted)])
     assert "deep" not in result.stderr.replace("SAMT_DEEP", "") and "propose" in kinds(planted)
@@ -287,7 +288,7 @@ def test_off_a_terminal_it_is_refused_in_manual_and_balanced_with_nothing_spent(
 
 
 def test_off_a_terminal_in_automatic_mode_it_goes_under_the_limit(monkeypatch, planted: Path, no_terminal):
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
@@ -296,7 +297,7 @@ def test_off_a_terminal_in_automatic_mode_it_goes_under_the_limit(monkeypatch, p
 
 
 def test_a_limit_reached_mid_run_stops_the_looking_and_the_report_is_still_printed(monkeypatch, planted: Path, no_terminal):
-    save(planted, Consent(mode="automatic", daily_limit_usd=0.015))
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.015, destination=OPENROUTER))
     client = ScriptedClient(
         look(read("src/app/models.py"), cost=0.01),
         look(ls("src/app"), cost=0.01),
@@ -318,7 +319,7 @@ def test_a_limit_reached_mid_run_stops_the_looking_and_the_report_is_still_print
 
 
 def test_one_unpriced_call_stops_an_automatic_run_at_the_next_call(monkeypatch, planted: Path, no_terminal):
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     client = ScriptedClient(look(read("src/app/models.py"), cost=None), propose(PROPOSAL))
     use_client(monkeypatch, client)
     result = runner.invoke(app, [str(planted), "--deep"])
@@ -349,7 +350,7 @@ def test_a_pause_typed_elsewhere_stops_the_next_call_even_at_a_terminal(monkeypa
 
 
 def test_at_a_terminal_a_limit_never_blocks_a_typed_run(monkeypatch, planted: Path):
-    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005))
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.0005, destination=OPENROUTER))
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
@@ -663,7 +664,7 @@ def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(mon
         monkeypatch.setenv(name, "1")
     write(planted, ".env", "SAMT_OBSERVE=1\n")
     write(planted, ".samt/config.json", '{"observe": true}')
-    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True))
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, run_tests=True, destination=OPENROUTER))
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr

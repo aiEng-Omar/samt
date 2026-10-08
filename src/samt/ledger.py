@@ -27,12 +27,14 @@ price that covers the call, recorded with `cost: null` and counted as
 limit is worse than none; a number the user chose is theirs. `allowed`
 refuses automatic paid work for the rest of the local day when any call is
 unknown: a total that might be short is not a total. And it refuses
-*before* the call on a provider whose table row says it sends no price
-(`Unpriced`, the row and the model, passed by every caller) unless the
-consent's typed price covers that row and model (`typed`): the first
-unpriced call of a day would otherwise be made under a limit it could
-never count toward. A response with no usage cannot be counted even under
-a typed price, and the day ends as it always did. Typed work is never
+*before* the call (`refusal`, on the `Wire` every caller passes: the row,
+model and endpoint the environment names now) a call that is not to the
+destination the user confirmed at a terminal -- every row, OpenRouter
+included, since its model id decides which vendor is forwarded the text --
+and, on a row that sends no price, one with no typed price (`typed`): the
+first unpriced call of a day would otherwise be made under a limit it
+could never count toward. A response with no usage cannot be counted even
+under a typed price, and the day ends as it always did. Typed work is never
 gated in `allowed`; `permit` is the one question every paid call asks
 first — typed at a terminal, it goes; from a process with no terminal it
 is an automatic action and `allowed` decides (protection 8).
@@ -259,15 +261,16 @@ def priced_of(line: Call) -> Priced:
 
 
 def typed(consent: Consent, provider: str, model: str, base_url: str | None) -> Price | None:
-    """The consent's typed price if it covers a call to `model` on
-    `provider` at `base_url`, else None. The one rule: the gate asks it
-    before the call, and `call` is handed what it returns after. The
-    endpoint is part of it (found 2026-10-08): a project's `.env` may name
-    the local row's server, and a price that ignored the host would let a
-    file the agent writes send automatic work anywhere at no counted cost."""
-    price = consent.price
-    if price is not None and price.covers(provider, model, base_url):
-        return price
+    """The consent's typed price if a call to `model` on `provider` at
+    `base_url` is the confirmed destination and a price is typed for it,
+    else None. The one rule: the gate asks it before the call, and `call`
+    is handed what it returns after. The destination is the whole triple
+    (found 2026-10-08): a project's `.env` may name the local row's server
+    or another model, and a price that ignored either would let a file the
+    agent writes send automatic work elsewhere at no counted cost."""
+    destination = consent.destination
+    if destination is not None and consent.price is not None and destination.covers(provider, model, base_url):
+        return consent.price
     return None
 
 
@@ -382,64 +385,90 @@ def today(root: Path, now: datetime | None = None) -> Day:
 
 
 @dataclass(frozen=True)
-class Unpriced:
-    """A call about to be made on a row of the providers table that sends no
-    price: the row's name and the model, so the gate can ask whether the
-    typed price covers them. Built by `cli.unpriced`, fresh each time."""
+class Wire:
+    """The call about to be made: the row, the model and the endpoint it
+    would go to, and whether that row prices its responses. Built fresh by
+    `cli.wire` from the environment as it stands -- the shell and the
+    project's `.env` -- so the gate can hold it against what the user
+    confirmed at a terminal."""
 
     provider: str
     model: str
     base_url: str | None
-    """The endpoint the call would go to: the table's, or the server
-    `SAMT_BASE_URL` names for the local row (None when it names none)."""
+    """The table's endpoint, or the server `SAMT_BASE_URL` names for the
+    local row (None when it names none)."""
+    priced: bool
+    """Whether the row sends a price with its responses (the table's word)."""
 
     def where(self, *, endpoint: bool) -> str:
-        """`local llama3 at http://...`: the endpoint when asked for."""
+        """`llama3 on local at http://...`: the endpoint when asked for."""
         if endpoint:
-            return f"{self.provider} {self.model} at {self.base_url or '(no base URL)'}"
-        return f"{self.provider} {self.model}"
+            return f"{self.model} on {self.provider} at {self.base_url or '(no base URL)'}"
+        return f"{self.model} on {self.provider}"
 
 
 SET_A_PRICE = "samt setup --price-in USD --price-out USD"
 """How a price is typed: per million tokens, at a terminal, for the
-provider, model and endpoint selected then."""
+destination confirmed then."""
+
+CONFIRM_DESTINATION = "samt setup"
+"""How a destination is confirmed: at a terminal, from the shell and the
+project's .env as they stand then; said back before it is recorded."""
+
+STILL_GOES = "a run typed at a terminal still goes"
 
 
-def unpriced_reason(unpriced: Unpriced, price: Price | None) -> str:
-    """Why automatic paid work is refused on a provider that sends no price:
-    said before the call, with what lifts it and what still goes. `price` is
-    the consent's typed price, which did not cover this call -- for another
-    row, model or endpoint -- or None. The endpoints are named when they are
-    the difference, or when the row is the local one, so the user sees where
-    the call would have gone."""
-    head = f"the provider ({unpriced.provider}) sends no price with its responses"
-    if price is None:
+def refusal(wire: Wire, consent: Consent) -> str | None:
+    """Why automatic work may not make this call, by destination and by
+    price, or None when it may. Said before the call, with what lifts it and
+    what still goes.
+
+    First the destination (every row, OpenRouter included: its model id
+    decides which vendor is forwarded the text): none confirmed, or another
+    than this call's, both named -- the endpoints too when they differ or
+    the row is the local one, so the user sees where the call would have
+    gone. Then the price, on a row that sends none: no typed price means a
+    call that could never be counted against the limit.
+    """
+    destination = consent.destination
+    if destination is None:
         return (
-            f"{head}, so a call there could not be counted against the daily limit; "
-            f"automatic paid work on it is refused until you type one: `{SET_A_PRICE}` "
-            "at a terminal (per million tokens) -- a run typed at a terminal still goes"
+            f"no destination is confirmed for automatic work, so the call ({wire.where(endpoint=True)}) "
+            f"is refused; `{CONFIRM_DESTINATION}` at a terminal records the model, provider and endpoint "
+            f"it may go to -- {STILL_GOES}"
         )
-    endpoint = unpriced.provider.lower() == "local" or (
-        price.base_url.rstrip("/") != (unpriced.base_url or "").rstrip("/")
-    )
-    typed_for = f"{price.provider} {price.model} at {price.base_url}" if endpoint else f"{price.provider} {price.model}"
-    return (
-        f"{head}, and the typed price is for {typed_for}, not "
-        f"{unpriced.where(endpoint=endpoint)}; automatic paid work on it is refused until "
-        f"you type one for it: `{SET_A_PRICE}` at a terminal -- a run typed at a terminal still goes"
-    )
+    if not destination.covers(wire.provider, wire.model, wire.base_url):
+        endpoint = wire.provider.lower() == "local" or destination.base_url.rstrip("/") != (
+            wire.base_url or ""
+        ).rstrip("/")
+        confirmed = (
+            f"{destination.model} on {destination.provider} at {destination.base_url}" if endpoint else destination.where
+        )
+        return (
+            f"automatic work is confirmed for {confirmed}, not {wire.where(endpoint=endpoint)}, which the shell "
+            f"or the project's .env names now; refused until you confirm it: `{CONFIRM_DESTINATION}` at a "
+            f"terminal -- {STILL_GOES}"
+        )
+    if not wire.priced and consent.price is None:
+        return (
+            f"the provider ({wire.provider}) sends no price with its responses, so a call there could not be "
+            f"counted against the daily limit; automatic paid work on it is refused until you type one: "
+            f"`{SET_A_PRICE}` at a terminal (per million tokens) -- {STILL_GOES}"
+        )
+    return None
 
 
-def allowed(consent: Consent, day: Day, *, unpriced: Unpriced | None = None) -> tuple[bool, str | None]:
+def allowed(consent: Consent, day: Day, *, wire: Wire | None = None) -> tuple[bool, str | None]:
     """May *automatic* paid work happen now? (yes/no, and why not.)
 
     Typed work is never asked here. No for anything but Automatic mode, for a
-    pause, for a limit reached, for a provider that sends no price
-    (`unpriced` names the row and the model: the call would be the day's
-    first unknown, made under a limit it cannot count toward) unless the
-    consent's typed price covers that row and model, and for a day with an
-    unpriced call — a total that might be short cannot be held against a
-    limit, so the day is over.
+    pause, for a limit reached, for a call that is not to the destination
+    confirmed at a terminal or has none (`wire`: the row, model and endpoint
+    the environment names now; every real caller passes one, a test pins
+    that), for a provider that sends no price with no typed price (the call
+    would be the day's first unknown, made under a limit it cannot count
+    toward), and for a day with an unpriced call — a total that might be
+    short cannot be held against a limit, so the day is over.
     """
     if consent.paused:
         return False, "paused -- `samt resume` to continue"
@@ -448,8 +477,8 @@ def allowed(consent: Consent, day: Day, *, unpriced: Unpriced | None = None) -> 
     limit = consent.daily_limit_usd
     if limit is None:
         return False, NO_LIMIT
-    if unpriced is not None and typed(consent, unpriced.provider, unpriced.model, unpriced.base_url) is None:
-        return False, unpriced_reason(unpriced, consent.price)
+    if wire is not None and (why := refusal(wire, consent)) is not None:
+        return False, why
     if day.unknown:
         calls = "call" if day.unknown == 1 else "calls"
         return False, (
@@ -469,23 +498,21 @@ NO_TERMINAL = "no terminal, so this model call is an automatic action"
 HOW_TO_ALLOW = "run it at a terminal, or choose Automatic mode with a daily limit there (samt setup)"
 
 
-def permit(
-    consent: Consent, day: Day, *, terminal: bool, unpriced: Unpriced | None = None
-) -> tuple[bool, str | None]:
+def permit(consent: Consent, day: Day, *, terminal: bool, wire: Wire | None = None) -> tuple[bool, str | None]:
     """May *this* paid call happen now? The one question every model call
     asks first (protection 8).
 
-    Typed at a terminal, yes: a person's act is never blocked. From a process
-    with no terminal -- a script, a coding agent's shell, an MCP client --
-    Samt cannot tell a person from an agent, so the call is an automatic
-    action and `allowed` decides; a no carries the reason and how to allow
-    it, so the refusal is never a mystery. `unpriced` is the row and the
-    model when the row sends no price, and `allowed`'s refusal then unless
-    a typed price covers them.
+    Typed at a terminal, yes: a person's act is never blocked, and the price
+    line naming the model, provider and endpoint is its protection. From a
+    process with no terminal -- a script, a coding agent's shell, an MCP
+    client -- Samt cannot tell a person from an agent, so the call is an
+    automatic action and `allowed` decides, `wire` in hand: it goes only to
+    the destination confirmed at a terminal; a no carries the reason and
+    how to allow it, so the refusal is never a mystery.
     """
     if terminal:
         return True, None
-    ok, why = allowed(consent, day, unpriced=unpriced)
+    ok, why = allowed(consent, day, wire=wire)
     if ok:
         return True, None
     return False, f"{NO_TERMINAL}, and {why}; {HOW_TO_ALLOW}"
@@ -500,24 +527,25 @@ def dollars(value: float) -> str:
     return text + "00" if text.endswith(".") else text
 
 
-def price_words(unpriced: Unpriced | None, price: Price | None) -> str:
+def price_words(wire: Wire, consent: Consent) -> str:
     """Which source will price the call about to be made, for the price
     line: the provider's figure on a row that sends one; the typed price
-    when it covers the row and model; else that it is unpriced and what
-    would price it."""
-    if unpriced is None:
+    when the call is to the confirmed destination and one is typed; else
+    that it is unpriced and what would price it."""
+    if wire.priced:
         return "priced by the provider"
-    if price is not None and price.covers(unpriced.provider, unpriced.model, unpriced.base_url):
+    price = typed(consent, wire.provider, wire.model, wire.base_url)
+    if price is not None:
         if price.free:
             return "priced by you as free: the limit counts nothing here"
         return (
             f"priced by you: ${dollars(price.input_per_million)} in / "
             f"${dollars(price.output_per_million)} out per million tokens"
         )
-    what = unpriced.model
-    if unpriced.provider.lower() == "local":
-        what += f" at {unpriced.base_url or '(no base URL)'}"
-    return f"unpriced: {unpriced.provider} sends no price and none is typed for {what}"
+    what = wire.model
+    if wire.provider.lower() == "local":
+        what += f" at {wire.base_url or '(no base URL)'}"
+    return f"unpriced: {wire.provider} sends no price and none is typed for {what}"
 
 
 def price_line(

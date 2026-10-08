@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from test_trust import OPENROUTER
 from typer.testing import CliRunner
 
 from samt import hooks
@@ -620,7 +621,7 @@ def automatic_project(tmp_path, monkeypatch):
     write_sync(plan_sync(root, TODAY))
     client = FakeClient(recorded())
     use_client(monkeypatch, client)
-    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     return root, client
 
 
@@ -634,9 +635,13 @@ def _fixture_missing() -> bool:
 def test_the_pre_commit_makes_no_call_on_a_provider_that_sends_no_price(automatic_project, monkeypatch):
     from samt import ledger
 
+    from samt.trust import Consent, Destination, save
+
     root, client = automatic_project
     monkeypatch.setenv("SAMT_PROVIDER", "mistral")
     monkeypatch.setenv("MISTRAL_API_KEY", "test")
+    mistral = Destination(provider="mistral", model="mistral-small-latest", base_url="https://api.mistral.ai/v1")
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=mistral))  # confirmed there, no price typed
     result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
     assert result.exit_code == 0, result.stderr
     assert client.calls == []
@@ -669,13 +674,13 @@ def test_the_pre_commit_calls_no_model_in_balanced_mode_or_when_the_limit_is_rea
     assert runner.invoke(hooks_app, [str(root), "--pre-commit"]).exit_code == 0
     assert client.calls == [] and ledger.read(root) == ([], 0)
 
-    save(root, Consent(mode="automatic", daily_limit_usd=0.01))
+    save(root, Consent(mode="automatic", daily_limit_usd=0.01, destination=OPENROUTER))
     ledger.append(root, ledger.call(root, "propose", source="cli", model="a/b", cost=0.5))
     held = runner.invoke(hooks_app, [str(root), "--pre-commit"])
     assert held.exit_code == 0 and client.calls == []
     assert "no model call" in held.stderr and "daily limit" in held.stderr
 
-    save(root, Consent(mode="automatic", daily_limit_usd=5.0))
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     pause(root)
     paused = runner.invoke(hooks_app, [str(root), "--pre-commit"])
     assert paused.exit_code == 0 and client.calls == [] and "paused" in paused.stderr

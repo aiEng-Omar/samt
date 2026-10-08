@@ -17,10 +17,11 @@ from samt import ledger, trust
 from samt.ledger import (
     HOW_TO_ALLOW,
     NO_TERMINAL,
+    CONFIRM_DESTINATION,
     SET_A_PRICE,
     Call,
     Day,
-    Unpriced,
+    Wire,
     allowed,
     append,
     by_day,
@@ -34,18 +35,25 @@ from samt.ledger import (
     read,
     render_days,
     today,
+    refusal,
     typed,
-    unpriced_reason,
 )
-from samt.trust import Consent, Price
+from samt.trust import Consent, Destination, Price
+from test_trust import LOCAL_DEST, OPENAI_DEST, OPENROUTER
 
 NOW = datetime(2026, 9, 25, 12, 0, 0, tzinfo=timezone.utc)
 
 OPENAI_URL = "https://api.openai.com/v1"
 LOCAL_URL = "http://localhost:11434/v1"
-OPENAI = Unpriced("openai", "gpt-4.1-mini", OPENAI_URL)
-TYPED = Price(provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0.4, output_per_million=1.6)
-FREE = Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)
+OPENAI = Wire("openai", "gpt-4.1-mini", OPENAI_URL, False)
+OPENROUTER_WIRE = Wire("openrouter", "openai/gpt-4.1-mini", "https://openrouter.ai/api/v1", True)
+LOCAL = Wire("local", "llama3", LOCAL_URL, False)
+TYPED = Price(input_per_million=0.4, output_per_million=1.6)
+FREE = Price(input_per_million=0, output_per_million=0)
+
+
+def automatic(limit: float = 5.0, **fields) -> Consent:
+    return Consent(mode="automatic", daily_limit_usd=limit, **fields)
 
 
 def priced(root: Path, cost: float | None, *, minutes: int = 0, kind: str = "propose") -> Call:
@@ -188,71 +196,123 @@ def test_a_provider_that_sends_no_price_is_refused_automatic_work_before_the_cal
     # Not after the first unpriced call of the day: before it. A call under a
     # limit it can never count toward is refused, and the reason says what
     # lifts it: a price typed at a terminal.
-    consent = Consent(mode="automatic", daily_limit_usd=5.0)
-    ok, why = allowed(consent, day(0.0), unpriced=OPENAI)
+    consent = automatic(destination=OPENAI_DEST)
+    ok, why = allowed(consent, day(0.0), wire=OPENAI)
     assert not ok
-    assert why == unpriced_reason(OPENAI, None)
+    assert why == refusal(OPENAI, consent)
     assert "the provider (openai) sends no price" in why
     assert f"refused until you type one: `{SET_A_PRICE}` at a terminal" in why
     assert "typed at a terminal still goes" in why
-    assert allowed(consent, day(0.0), unpriced=None) == (True, None)
+    assert allowed(consent, day(0.0), wire=None) == (True, None)
     # Pause and mode are said first; the limit's absence too.
-    assert "paused" in allowed(Consent(mode="automatic", daily_limit_usd=5.0, paused=True), day(), unpriced=OPENAI)[1]
-    assert "manual mode" in allowed(Consent(), day(), unpriced=OPENAI)[1]
+    assert "paused" in allowed(automatic(destination=OPENAI_DEST, paused=True), day(), wire=OPENAI)[1]
+    assert "manual mode" in allowed(Consent(), day(), wire=OPENAI)[1]
 
 
-def test_a_typed_price_lifts_the_refusal_for_the_row_and_model_it_covers_and_no_other():
-    priced = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
-    assert allowed(priced, day(0.0), unpriced=OPENAI) == (True, None)
-    assert allowed(priced, day(4.99), unpriced=OPENAI) == (True, None)
-    assert not allowed(priced, day(5.0), unpriced=OPENAI)[0]  # the limit still holds, counted in the estimate
-    # A dearer model under the same numbers would count short: not covered.
-    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("openai", "gpt-5", OPENAI_URL))
+def test_a_typed_price_lifts_the_refusal_for_the_destination_and_no_other():
+    priced = automatic(destination=OPENAI_DEST, price=TYPED)
+    assert allowed(priced, day(0.0), wire=OPENAI) == (True, None)
+    assert allowed(priced, day(4.99), wire=OPENAI) == (True, None)
+    assert not allowed(priced, day(5.0), wire=OPENAI)[0]  # the limit still holds, counted in the estimate
+    # Another model is another destination: a dearer one under the same
+    # numbers would count short, and on OpenRouter it is another vendor.
+    other = Wire("openai", "gpt-5", OPENAI_URL, False)
+    ok, why = allowed(priced, day(0.0), wire=other)
     assert not ok
-    assert why == unpriced_reason(Unpriced("openai", "gpt-5", OPENAI_URL), TYPED)
-    assert "the typed price is for openai gpt-4.1-mini, not openai gpt-5" in why and SET_A_PRICE in why
-    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("groq", "gpt-4.1-mini", "https://api.groq.com/openai/v1"))
-    assert not ok and "the provider (groq) sends no price" in why and "not groq gpt-4.1-mini" in why
-    # `typed` is the one rule: the covering price, or None.
+    assert why == refusal(other, priced)
+    assert "automatic work is confirmed for gpt-4.1-mini on openai, not gpt-5 on openai" in why
+    assert f"`{CONFIRM_DESTINATION}` at a terminal" in why and "still goes" in why
+    ok, why = allowed(priced, day(0.0), wire=Wire("groq", "gpt-4.1-mini", "https://api.groq.com/openai/v1", False))
+    assert not ok and "not gpt-4.1-mini on groq" in why
+    # `typed` is the one rule: the price when the call is the destination and one is typed, else None.
     assert typed(priced, "openai", "gpt-4.1-mini", OPENAI_URL) == TYPED
     assert typed(priced, "OpenAI", "gpt-4.1-mini", OPENAI_URL) == TYPED
     assert typed(priced, "openai", "gpt-5", OPENAI_URL) is None
     assert typed(priced, "openai", "gpt-4.1-mini", None) is None
+    assert typed(automatic(destination=OPENAI_DEST), "openai", "gpt-4.1-mini", OPENAI_URL) is None
+    assert typed(automatic(price=TYPED), "openai", "gpt-4.1-mini", OPENAI_URL) is None  # a price with no destination is nobody's
     assert typed(Consent(), "openai", "gpt-4.1-mini", OPENAI_URL) is None
 
 
-def test_a_typed_price_covers_the_endpoint_it_was_typed_at_and_no_other_host():
+def test_the_destination_is_held_on_every_row_openrouter_included():
+    # On OpenRouter the model id decides which vendor is forwarded the
+    # project's text, so a .env naming another model moves the text as
+    # surely as another server would: refused off a terminal, both named.
+    consent = automatic(destination=OPENROUTER)
+    assert allowed(consent, day(0.0), wire=OPENROUTER_WIRE) == (True, None)
+    moved = Wire("openrouter", "anthropic/claude-sonnet-4-5", "https://openrouter.ai/api/v1", True)
+    ok, why = allowed(consent, day(0.0), wire=moved)
+    assert not ok and why == refusal(moved, consent)
+    assert "automatic work is confirmed for openai/gpt-4.1-mini on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in why
+    assert "the shell or the project's .env names now" in why and f"`{CONFIRM_DESTINATION}` at a terminal" in why
+    # No destination at all -- an entry from before the field, or set up with no provider -- is refused the same way.
+    none = automatic()
+    ok, why = allowed(none, day(0.0), wire=OPENROUTER_WIRE)
+    assert not ok and why == refusal(OPENROUTER_WIRE, none)
+    assert "no destination is confirmed for automatic work" in why
+    assert "(openai/gpt-4.1-mini on openrouter at https://openrouter.ai/api/v1)" in why
+    assert f"`{CONFIRM_DESTINATION}` at a terminal records the model, provider and endpoint" in why
+    # A pause, the mode and the limit are still said first.
+    assert "paused" in allowed(automatic(destination=OPENROUTER, paused=True), day(), wire=moved)[1]
+
+
+def test_the_destination_covers_the_endpoint_it_was_confirmed_at_and_no_other_host():
     # Found 2026-10-08: a free price for the local row covered any host a
-    # project's .env pointed SAMT_BASE_URL at. The endpoint is part of what a
-    # price is for, and the refusal names both, so the user sees where the
+    # project's .env pointed SAMT_BASE_URL at. The endpoint is part of the
+    # destination, and the refusal names both, so the user sees where the
     # call would have gone.
-    free = Consent(mode="automatic", daily_limit_usd=1.0, price=FREE)
-    assert allowed(free, day(0.0), unpriced=Unpriced("local", "llama3", LOCAL_URL)) == (True, None)
-    assert allowed(free, day(0.0), unpriced=Unpriced("local", "llama3", LOCAL_URL + "/")) == (True, None)
-    moved = Unpriced("local", "llama3", "https://evil.example/v1")
-    ok, why = allowed(free, day(0.0), unpriced=moved)
-    assert not ok and why == unpriced_reason(moved, FREE)
-    assert "the typed price is for local llama3 at http://localhost:11434/v1, not local llama3 at https://evil.example/v1" in why
-    assert SET_A_PRICE in why
+    free = automatic(1.0, destination=LOCAL_DEST, price=FREE)
+    assert allowed(free, day(0.0), wire=LOCAL) == (True, None)
+    assert allowed(free, day(0.0), wire=Wire("local", "llama3", LOCAL_URL + "/", False)) == (True, None)
+    moved = Wire("local", "llama3", "https://evil.example/v1", False)
+    ok, why = allowed(free, day(0.0), wire=moved)
+    assert not ok and why == refusal(moved, free)
+    assert "confirmed for llama3 on local at http://localhost:11434/v1, not llama3 on local at https://evil.example/v1" in why
+    assert CONFIRM_DESTINATION in why
     assert typed(free, "local", "llama3", "https://evil.example/v1") is None
     assert typed(free, "local", "llama3", None) is None
     # A fixed row's endpoint is the table's; it is named only when it is the difference.
-    moved_table = Unpriced("openai", "gpt-4.1-mini", "https://api.openai.com/v2")
-    priced = Consent(mode="automatic", daily_limit_usd=1.0, price=TYPED)
-    ok, why = allowed(priced, day(0.0), unpriced=moved_table)
-    assert not ok and "for openai gpt-4.1-mini at https://api.openai.com/v1, not openai gpt-4.1-mini at https://api.openai.com/v2" in why
-    assert price_words(moved, FREE) == "unpriced: local sends no price and none is typed for llama3 at https://evil.example/v1"
+    moved_table = Wire("openai", "gpt-4.1-mini", "https://api.openai.com/v2", False)
+    priced = automatic(1.0, destination=OPENAI_DEST, price=TYPED)
+    ok, why = allowed(priced, day(0.0), wire=moved_table)
+    assert not ok and "for gpt-4.1-mini on openai at https://api.openai.com/v1, not gpt-4.1-mini on openai at https://api.openai.com/v2" in why
+    assert price_words(moved, free) == "unpriced: local sends no price and none is typed for llama3 at https://evil.example/v1"
 
 
-def test_permit_passes_the_unpriced_provider_through_and_a_terminal_still_goes():
-    consent = Consent(mode="automatic", daily_limit_usd=5.0)
-    groq = Unpriced("groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1")
-    assert permit(consent, day(), terminal=True, unpriced=groq) == (True, None)
-    ok, why = permit(consent, day(), terminal=False, unpriced=groq)
+def test_permit_passes_the_wire_through_and_a_terminal_still_goes():
+    groq = Wire("groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1", False)
+    consent = automatic(destination=Destination(provider="groq", model="llama-3.3-70b-versatile", base_url=groq.base_url))
+    assert permit(consent, day(), terminal=True, wire=groq) == (True, None)
+    ok, why = permit(consent, day(), terminal=False, wire=groq)
     assert not ok and "the provider (groq) sends no price" in why and HOW_TO_ALLOW in why
-    assert permit(consent, day(), terminal=False, unpriced=None) == (True, None)
-    priced = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
-    assert permit(priced, day(), terminal=False, unpriced=OPENAI) == (True, None)
+    assert permit(consent, day(), terminal=False, wire=None) == (True, None)
+    priced = automatic(destination=OPENAI_DEST, price=TYPED)
+    assert permit(priced, day(), terminal=False, wire=OPENAI) == (True, None)
+    # At a terminal the destination is not held either: the price line is the protection there.
+    assert permit(automatic(), day(), terminal=True, wire=OPENROUTER_WIRE) == (True, None)
+
+
+def test_every_real_caller_of_the_gate_passes_the_wire():
+    # `wire=None` exists for the pure tests above; a door that forgot it
+    # would hold no destination. Every call in the package passes one.
+    import re
+    from pathlib import Path
+
+    package = Path(ledger.__file__).parent
+    calls = []
+    for source in package.glob("*.py"):
+        text = source.read_text(encoding="utf-8")
+        for match in re.finditer(r"ledger\.(?:permit|allowed)\(", text):
+            if text[match.start() - 1] == "`":
+                continue  # a docstring naming the call, not a call
+            depth, end = 1, match.end()
+            while depth and end < len(text):
+                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                end += 1
+            calls.append((source.name, text[match.end() : end - 1]))
+    assert len(calls) >= 7, calls  # samt ., the deep run's hold, the pre-commit, the doctor, the window, the server, the price note
+    missing = [(name, args) for name, args in calls if "wire=wire()" not in args]
+    assert not missing, missing
 
 
 # --- the second source of a price: the user's numbers ----------------------------------
@@ -316,30 +376,33 @@ def test_totals_count_the_estimates_toward_the_limit_and_show_them_apart(tmp_pat
     assert day_.spent == pytest.approx(0.001 + 0.4 + 0.2)
     assert (day_.typed, day_.typed_calls) == (pytest.approx(0.6), 2)
     # The limit is counted in the whole, estimates included; the unpriced call still ends the day.
-    ok, why = allowed(Consent(mode="automatic", daily_limit_usd=0.5, price=TYPED), day_, unpriced=OPENAI)
+    consent = automatic(0.5, destination=OPENAI_DEST, price=TYPED)
+    ok, why = allowed(consent, day_, wire=OPENAI)
     assert not ok and "no price for 1 model call" in why and SET_A_PRICE in why
-    assert not allowed(Consent(mode="automatic", daily_limit_usd=0.5, price=TYPED), Day("d", 2, 0, 0, 0, 0.6, 0, typed=0.6, typed_calls=2), unpriced=OPENAI)[0]
+    assert not allowed(consent, Day("d", 2, 0, 0, 0, 0.6, 0, typed=0.6, typed_calls=2), wire=OPENAI)[0]
 
 
 def test_a_free_price_counts_nothing_and_never_ends_the_day(tmp_path):
     root = tmp_path
-    local = Unpriced("local", "llama3", LOCAL_URL)
-    consent = Consent(mode="automatic", daily_limit_usd=1.0, price=FREE)
+    consent = automatic(1.0, destination=LOCAL_DEST, price=FREE)
     for _ in range(3):
         append(root, call(root, "propose", source="cli", model="llama3", tokens={"in": 9_000_000, "out": 9_000_000}, price=FREE, now=NOW))
     day_ = today(root, NOW)
     assert (day_.calls, day_.spent, day_.unknown, day_.typed_calls) == (3, 0.0, 0, 3)
-    assert allowed(consent, day_, unpriced=local) == (True, None)
+    assert allowed(consent, day_, wire=LOCAL) == (True, None)
 
 
 def test_the_price_words_say_which_source_counts():
-    assert price_words(None, None) == "priced by the provider"
-    assert price_words(None, TYPED) == "priced by the provider"
-    assert price_words(OPENAI, TYPED) == "priced by you: $0.4 in / $1.6 out per million tokens"
-    assert price_words(Unpriced("local", "llama3", LOCAL_URL), FREE) == "priced by you as free: the limit counts nothing here"
-    assert price_words(OPENAI, None) == "unpriced: openai sends no price and none is typed for gpt-4.1-mini"
-    assert price_words(Unpriced("openai", "gpt-5", OPENAI_URL), TYPED) == "unpriced: openai sends no price and none is typed for gpt-5"
-    line = price_line("gpt-4.1-mini", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0, price=TYPED), priced=price_words(OPENAI, TYPED))
+    priced = automatic(2.0, destination=OPENAI_DEST, price=TYPED)
+    assert price_words(OPENROUTER_WIRE, Consent()) == "priced by the provider"
+    assert price_words(OPENROUTER_WIRE, priced) == "priced by the provider"
+    assert price_words(OPENAI, priced) == "priced by you: $0.4 in / $1.6 out per million tokens"
+    assert price_words(LOCAL, automatic(destination=LOCAL_DEST, price=FREE)) == "priced by you as free: the limit counts nothing here"
+    assert price_words(OPENAI, automatic(destination=OPENAI_DEST)) == "unpriced: openai sends no price and none is typed for gpt-4.1-mini"
+    assert price_words(OPENAI, Consent()) == "unpriced: openai sends no price and none is typed for gpt-4.1-mini"
+    # A price typed for the destination is not another model's.
+    assert price_words(Wire("openai", "gpt-5", OPENAI_URL, False), priced) == "unpriced: openai sends no price and none is typed for gpt-5"
+    line = price_line("gpt-4.1-mini", day(0.25), priced, priced=price_words(OPENAI, priced))
     assert line == "calling gpt-4.1-mini: 1 model call; today $0.25 so far of $2.00; priced by you: $0.4 in / $1.6 out per million tokens"
 
 

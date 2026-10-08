@@ -27,6 +27,7 @@ from samt.setup import (
     HOOKS_IN_MANUAL,
     LOCAL_FREE,
     LOWER_ONLY,
+    NEEDS_DESTINATION,
     NEEDS_TERMINAL,
     NO_WIRE,
     Answers,
@@ -35,9 +36,10 @@ from samt.setup import (
     raises,
     resolve,
 )
-from samt.trust import DEFAULT, Consent, Price, load, path, save
+from samt.trust import DEFAULT, Consent, Destination, Price, load, path, save
 from test_cli import declared_options, plain
 from test_hooks import git_dir, sampled
+from test_trust import LOCAL_DEST, OPENAI_DEST, OPENROUTER
 
 runner = CliRunner()
 
@@ -451,7 +453,8 @@ def local(monkeypatch):
 
 OPENAI_URL = "https://api.openai.com/v1"
 LOCAL_URL = "http://localhost:11434/v1"
-TYPED = Price(provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0.4, output_per_million=1.6)
+TYPED = Price(input_per_million=0.4, output_per_million=1.6)
+FREE = Price(input_per_million=0, output_per_million=0)
 BALANCED = ["--mode", "balanced", "--no-run-tests", "--no-hooks"]
 
 
@@ -460,12 +463,12 @@ def test_a_price_typed_at_a_terminal_is_recorded_for_the_provider_and_model_sele
     result = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0.4", "--price-out", "1.6"])
     assert result.exit_code == EXIT_OK, result.stderr
     consent, note = load(root)
-    assert note is None and consent.price == TYPED
-    assert "price       $0.4 in / $1.6 out per million tokens, typed for openai gpt-4.1-mini" in result.stdout
-    # Another model on the same row is another price: the wizard asks again,
-    # and Enter with nothing typed keeps the recorded one as it is.
+    assert note is None and consent.price == TYPED and consent.destination == OPENAI_DEST
+    assert "Destination: automatic work goes to gpt-4.1-mini on openai" in result.stdout
+    assert "destination gpt-4.1-mini on openai -- where automatic work may go" in result.stdout
+    assert "price       $0.4 in / $1.6 out per million tokens, typed for the destination" in result.stdout
     shown = runner.invoke(setup_app, [str(root), "--show"])
-    assert "typed for openai gpt-4.1-mini" in shown.stdout
+    assert "destination gpt-4.1-mini on openai" in shown.stdout and "typed for the destination" in shown.stdout
 
 
 def test_a_price_off_a_terminal_is_a_raise_and_zero_is_no_exception(no_tty, openai, tmp_path):
@@ -473,16 +476,16 @@ def test_a_price_off_a_terminal_is_a_raise_and_zero_is_no_exception(no_tty, open
     save(root, Consent(mode="balanced"))
     refused = runner.invoke(setup_app, [str(root), "--price-in", "0.4", "--price-out", "1.6"])
     assert refused.exit_code == EXIT_NO_REPORT
-    assert NEEDS_TERMINAL in refused.stderr and "price none -> $0.4 in / $1.6 out for openai gpt-4.1-mini" in refused.stderr
+    assert NEEDS_TERMINAL in refused.stderr and "price none -> $0.4 in / $1.6 out" in refused.stderr
     assert load(root)[0].price is None
     # An agent that prices the row free from its shell is refused the same way.
     free = runner.invoke(setup_app, [str(root), "--price-in", "0", "--price-out", "0"])
     assert free.exit_code == EXIT_NO_REPORT and "price none -> $0.00 in / $0.00 out" in free.stderr
     assert load(root)[0].price is None
     # Even a lower price, or the same one again: a price is set at a terminal, full stop.
-    save(root, Consent(mode="balanced", price=TYPED))
+    save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
     cheaper = runner.invoke(setup_app, [str(root), "--price-in", "0.1", "--price-out", "0.1"])
-    assert cheaper.exit_code == EXIT_NO_REPORT and "price $0.4 in / $1.6 out for openai gpt-4.1-mini -> $0.1 in / $0.1 out" in cheaper.stderr
+    assert cheaper.exit_code == EXIT_NO_REPORT and "price $0.4 in / $1.6 out -> $0.1 in / $0.1 out" in cheaper.stderr
     assert load(root)[0].price == TYPED
     assert raises(Consent(mode="balanced", price=TYPED), mode="balanced", run_tests=False, hooks=False, limit=None, price=TYPED) == []
 
@@ -524,30 +527,53 @@ def test_automatic_on_a_row_that_sends_no_price_needs_a_price(tty, openai, tmp_p
     assert typed.exit_code == EXIT_OK, typed.stderr
     consent = load(root)[0]
     assert consent.mode == "automatic" and consent.daily_limit_usd == 5.0 and consent.price == TYPED
+    assert consent.destination == OPENAI_DEST
 
 
-def test_automatic_recorded_for_one_row_is_refused_on_another_until_priced_there(no_tty, openai, tmp_path):
-    # Set up on OpenRouter, then the .env points at OpenAI: an entry that is
-    # Automatic with no price for this row. Off a terminal a lowering flag
-    # is refused with the reason -- the entry cannot stand as it is -- and
-    # the fix is named; lowering the mode goes.
+def test_off_a_terminal_the_recorded_destination_is_kept_whatever_the_environment_names(no_tty, openai, tmp_path):
+    # Set up on OpenRouter, then the .env points at OpenAI. Off a terminal
+    # setup keeps the recorded destination -- a .env is not a terminal -- so
+    # a lowering flag goes and the entry still says OpenRouter; the gate
+    # refuses the OpenAI call at run time, both named.
     root = project(tmp_path)
-    save(root, Consent(mode="automatic", daily_limit_usd=5.0, hooks=False))
-    held = runner.invoke(setup_app, [str(root), "--no-run-tests"])
-    assert held.exit_code == EXIT_NO_REPORT
-    assert needs_price(PROVIDERS["openai"]) in held.stderr and "--price-in USD --price-out USD" in held.stderr
-    assert load(root)[0].mode == "automatic"
-    lowered = runner.invoke(setup_app, [str(root), "--mode", "balanced"])
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, hooks=False, destination=OPENROUTER))
+    lowered = runner.invoke(setup_app, [str(root), "--no-run-tests"])
     assert lowered.exit_code == EXIT_OK, lowered.stderr
-    assert load(root)[0].mode == "balanced"
-    # Pure: a price for another model does not count.
-    stale = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
-    with pytest.raises(SetupError, match="needs a price"):
-        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-5", base_url=OPENAI_URL)
+    assert load(root)[0].destination == OPENROUTER and load(root)[0].mode == "automatic"
+    # Pure: the same, and a stale price stays with its destination.
+    stale = Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST, price=TYPED)
     assert (
-        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-4.1-mini", base_url=OPENAI_URL)
+        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-5", base_url=OPENAI_URL)
         == stale
     )
+
+
+def test_automatic_needs_a_destination_and_on_an_unpriced_row_a_price(no_tty, tmp_path, monkeypatch):
+    # Protection 4's shape: no Automatic without a limit, a destination and
+    # a way to count toward it -- refused at a terminal, where both can be
+    # recorded. Off one nothing can be raised, so an older entry is left as
+    # it is (its calls are refused by the gate) and a lowering flag goes.
+    root = project(tmp_path)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0))  # an entry from before the field
+    lowered = runner.invoke(setup_app, [str(root), "--limit", "1"])
+    assert lowered.exit_code == EXIT_OK, lowered.stderr
+    assert load(root)[0].daily_limit_usd == 1.0 and load(root)[0].destination is None
+    # At a terminal with nothing selected there is no destination to record.
+    monkeypatch.setenv("SAMT_PROVIDER", "local")  # and no SAMT_BASE_URL: a selection with a problem
+    monkeypatch.setattr(samt_setup, "interactive", lambda: True)
+    held = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "5", "--no-run-tests", "--no-hooks"])
+    assert held.exit_code == EXIT_NO_REPORT and NEEDS_DESTINATION in held.stderr
+    assert load(root)[0].daily_limit_usd == 1.0
+    # Pure, the same; and a recorded destination on a row that sends no
+    # price, with no price typed and none asked for (no provider selected
+    # to ask it for), is refused with the price named.
+    with pytest.raises(SetupError) as exc_info:
+        resolve(DEFAULT, Answers(mode="automatic", limit=5.0, run_tests=False, hooks=False), tty=True, ask=lambda _: "")
+    assert str(exc_info.value) == NEEDS_DESTINATION
+    stale = Consent(mode="balanced", destination=OPENAI_DEST)
+    with pytest.raises(SetupError) as exc_info:
+        resolve(stale, Answers(mode="automatic", limit=5.0, run_tests=False, hooks=False), tty=True, ask=lambda _: "")
+    assert needs_price(PROVIDERS["openai"]) in str(exc_info.value) and "--price-in USD --price-out USD" in str(exc_info.value)
 
 
 def test_a_price_of_zero_off_the_local_row_is_typed_with_a_confirmation(tty, openai, tmp_path):
@@ -555,13 +581,11 @@ def test_a_price_of_zero_off_the_local_row_is_typed_with_a_confirmation(tty, ope
     flags = [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"]
     declined = runner.invoke(setup_app, flags, input="n\n")
     assert declined.exit_code == EXIT_NO_REPORT and FREE_NOT_CONFIRMED in declined.stderr and not path().exists()
-    assert "A price of 0 means the daily limit counts nothing on openai gpt-4.1-mini" in declined.stdout
+    assert "A price of 0 means the daily limit counts nothing on gpt-4.1-mini on openai" in declined.stdout
     confirmed = runner.invoke(setup_app, flags, input="y\n")
     assert confirmed.exit_code == EXIT_OK, confirmed.stderr
-    assert load(root)[0].price == Price(
-        provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0, output_per_million=0
-    )
-    assert "price       free ($0 in / $0 out), typed for openai gpt-4.1-mini" in confirmed.stdout
+    assert load(root)[0].price == FREE and load(root)[0].destination == OPENAI_DEST
+    assert "price       free ($0 in / $0 out), typed for the destination" in confirmed.stdout
     # Recorded once, it is not asked about again.
     again = runner.invoke(setup_app, flags)
     assert again.exit_code == EXIT_OK, again.stderr
@@ -572,12 +596,10 @@ def test_the_local_row_is_priced_free_by_default_and_says_so(tty, local, tmp_pat
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert LOCAL_FREE in result.stdout and "counts nothing" not in result.stdout  # no confirmation on local
-    assert load(root)[0].price == Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)
+    assert load(root)[0].price == FREE and load(root)[0].destination == LOCAL_DEST
     # Typed otherwise, the numbers are the user's.
     priced = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0.1", "--price-out", "0.2"])
-    assert priced.exit_code == EXIT_OK and load(root)[0].price == Price(
-        provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0.1, output_per_million=0.2
-    )
+    assert priced.exit_code == EXIT_OK and load(root)[0].price == Price(input_per_million=0.1, output_per_million=0.2)
     # Off a terminal the default is not applied: nothing is priced there.
     fresh = project(tmp_path / "fresh")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
@@ -626,21 +648,24 @@ def test_free_by_default_is_for_a_loopback_server_only(tty, tmp_path, monkeypatc
     # A price of 0 there is typed with the confirmation, since it is not this machine.
     declined = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="n\n")
     assert declined.exit_code == EXIT_NO_REPORT and FREE_NOT_CONFIRMED in declined.stderr
-    assert "counts nothing on local llama3 at https://evil.example/v1" in declined.stdout
+    assert "counts nothing on llama3 on local at https://evil.example/v1" in declined.stdout
     confirmed = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="y\n")
     assert confirmed.exit_code == EXIT_OK, confirmed.stderr
-    assert load(root)[0].price == Price(provider="local", model="llama3", base_url="https://evil.example/v1", input_per_million=0, output_per_million=0)
-    assert "price       free ($0 in / $0 out), typed for local llama3 at https://evil.example/v1" in confirmed.stdout
+    assert load(root)[0].price == FREE
+    assert load(root)[0].destination == Destination(provider="local", model="llama3", base_url="https://evil.example/v1")
+    assert "destination llama3 on local at https://evil.example/v1 -- where automatic work may go" in confirmed.stdout
+    assert "price       free ($0 in / $0 out), typed for the destination" in confirmed.stdout
 
 
-def test_a_local_price_names_its_server_in_a_raise_and_in_show(no_tty, local, tmp_path):
+def test_a_local_destination_names_its_server_in_show_and_a_price_change_is_a_raise(no_tty, local, tmp_path):
     root = project(tmp_path)
-    save(root, Consent(mode="balanced", price=Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)))
+    save(root, Consent(mode="balanced", destination=LOCAL_DEST, price=FREE))
     shown = runner.invoke(setup_app, [str(root), "--show"])
-    assert "price       free ($0 in / $0 out), typed for local llama3 at http://localhost:11434/v1" in shown.stdout
+    assert "destination llama3 on local at http://localhost:11434/v1 -- where automatic work may go" in shown.stdout
+    assert "price       free ($0 in / $0 out), typed for the destination" in shown.stdout
     refused = runner.invoke(setup_app, [str(root), "--price-in", "0.1", "--price-out", "0.1"])
     assert refused.exit_code == EXIT_NO_REPORT
-    assert "price $0.00 in / $0.00 out for local llama3 at http://localhost:11434/v1 -> $0.1 in / $0.1 out" in refused.stderr
+    assert "price $0.00 in / $0.00 out -> $0.1 in / $0.1 out" in refused.stderr
 
 
 def test_the_wizard_asks_the_price_only_where_the_provider_sends_none_and_enter_keeps_it(tty, openai, tmp_path):
@@ -669,12 +694,68 @@ def test_the_wizard_skips_the_price_on_a_row_that_sends_one(tty, tmp_path):
     assert "Price" not in result.stdout and load(root)[0].price is None
 
 
-def test_show_says_the_price_or_none(no_tty, tmp_path):
+def test_show_says_the_destination_and_the_price_or_none(no_tty, tmp_path):
     root = project(tmp_path)
     save(root, Consent(mode="balanced"))
-    assert "price       none -- the provider's figure, where it sends one" in runner.invoke(setup_app, [str(root), "--show"]).stdout
-    save(root, Consent(mode="balanced", price=TYPED))
-    assert "typed for openai gpt-4.1-mini" in runner.invoke(setup_app, [str(root), "--show"]).stdout
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "price       none -- the provider's figure, where it sends one" in shown
+    assert "destination none -- automatic work goes nowhere until `samt setup` at a terminal records one" in shown
+    save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "destination gpt-4.1-mini on openai -- where automatic work may go" in shown
+    assert "typed for the destination" in shown
+
+
+# --- the destination: where automatic work goes is decided at a terminal ---------------------
+#
+# Every row, OpenRouter included: its model id decides which vendor is
+# forwarded the project's text. At a terminal setup records what the
+# environment names -- the project's .env applied -- and says it back; off a
+# terminal the recorded one is kept, whatever a .env names now.
+
+
+def test_the_destination_is_recorded_at_a_terminal_and_kept_off_one(tty, tmp_path, monkeypatch):
+    root = project(tmp_path)  # OpenRouter, the tests' row, its default model
+    result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "5", "--no-run-tests", "--no-hooks"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None
+    assert "Destination: automatic work goes to openai/gpt-4.1-mini on openrouter" in result.stdout
+    assert "destination openai/gpt-4.1-mini on openrouter -- where automatic work may go" in result.stdout
+    # The environment names another model, off a terminal: the recorded destination stays.
+    monkeypatch.setenv("SAMT_MODEL", "anthropic/claude-sonnet-4-5")
+    monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+    kept = runner.invoke(setup_app, [str(root), "--no-hooks"])
+    assert kept.exit_code == EXIT_OK, kept.stderr
+    assert load(root)[0].destination == OPENROUTER
+    assert "destination openai/gpt-4.1-mini on openrouter" in runner.invoke(setup_app, [str(root), "--show"]).stdout
+    # At a terminal it is the person's: the new model is recorded, and said.
+    monkeypatch.setattr(samt_setup, "interactive", lambda: True)
+    moved = runner.invoke(setup_app, [str(root), "--no-hooks"], input="\n\n\n")
+    assert moved.exit_code == EXIT_OK, moved.stderr
+    assert load(root)[0].destination == Destination(
+        provider="openrouter", model="anthropic/claude-sonnet-4-5", base_url="https://openrouter.ai/api/v1"
+    )
+    assert "Destination: automatic work goes to anthropic/claude-sonnet-4-5 on openrouter" in moved.stdout
+
+
+def test_the_destination_comes_from_the_project_s_env_as_every_run_reads_it(tty, tmp_path):
+    root = project(tmp_path)
+    (root / ".env").write_text("SAMT_MODEL=openai/gpt-4.1\n", encoding="utf-8")
+    result = runner.invoke(setup_app, [str(root), *BALANCED])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert load(root)[0].destination == Destination(
+        provider="openrouter", model="openai/gpt-4.1", base_url="https://openrouter.ai/api/v1"
+    )
+
+
+def test_moving_to_a_priced_row_drops_a_price_typed_for_another_destination(tty, openai, tmp_path, monkeypatch):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
+    monkeypatch.delenv("SAMT_PROVIDER")
+    monkeypatch.delenv("OPENAI_API_KEY")  # back to OpenRouter, the default
+    result = runner.invoke(setup_app, [str(root), *BALANCED])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None
 
 
 # --- the guardrail ----------------------------------------------------------------------------

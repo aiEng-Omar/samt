@@ -28,18 +28,22 @@ is written.** A "yes" calls `hooks.plan_install` and a "no" on a project whose
 hooks are ours calls `hooks.plan_uninstall`; a refusal there stops the whole
 setup with the trust file untouched.
 
-**The price is a limit's input, so it is set like the limit: at a terminal,
-for what is selected then.** It is asked only where the provider's row sends
-no price (OpenRouter's does, and `--price-in` there is refused), and it is
-for the provider and model selected when setup ran -- a dearer model under
-the same numbers would make the limit count short. Off a terminal any price
-is a raise, a price of 0 included: an agent must not be able to price its
-row free from its shell. At a terminal a price of 0 is typed with a
-confirmation that says the limit will count nothing -- except on the local
-row, which is priced free by default and says so. Automatic on a row that
-sends no price is refused without a price that covers it (`needs_price`):
-protection 4's shape, "no Automatic without a limit", with "and a way to
-count toward it".
+**Where automatic work goes is decided at a terminal, and so is its
+price.** At a terminal setup records the destination -- the model, provider
+and endpoint a call would go to as it runs, the project's `.env` applied
+-- says it back, and seals it beside the answers; off a terminal the
+recorded one is kept, whatever the environment names now. Every row,
+OpenRouter included: its model id decides which vendor is forwarded the
+text. The price is asked only where the provider's row sends no price
+(OpenRouter's does, and `--price-in` there is refused), for that
+destination. Off a terminal any price is a raise, a price of 0 included: an
+agent must not be able to price its row free from its shell. At a terminal
+a price of 0 is typed with a confirmation that says the limit will count
+nothing -- except for a server on this machine (`loopback`), which is
+priced free by default and says so. Automatic is refused without a
+destination (`NEEDS_DESTINATION`) and, on a row that sends no price,
+without a price (`needs_price`): protection 4's shape, "no Automatic
+without a limit", with "and a way to count toward it".
 
 No LLM anywhere in this module: it asks, records, and hands the hooks half to
 `hooks.py`. `providers` is imported for the row's name and whether it sends a
@@ -54,8 +58,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from samt import hooks, trust
-from samt.providers import Provider
-from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Mode, Price
+from samt.providers import PROVIDERS, Provider
+from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Destination, Mode, Price
 
 FLAGS = {
     "mode": "--mode manual|balanced|automatic",
@@ -115,10 +119,15 @@ def needs_price(provider: Provider) -> str:
     )
 
 
+NEEDS_DESTINATION = (
+    "Automatic mode needs a destination -- the model, provider and endpoint automatic work may go to -- "
+    "and none is recorded; `samt setup` at a terminal, with the provider selected, records it"
+)
+
+
 def price_words(price: Price) -> str:
-    """`$0.4 in / $1.6 out for openai gpt-4.1-mini`, the server named on the
-    local row: a price in a raise or a note."""
-    return f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out for {price.where}"
+    """`$0.4 in / $1.6 out`: a price in a raise or a note."""
+    return f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out"
 
 
 def _usd(value: float) -> str:
@@ -164,10 +173,7 @@ def raises(
         raised.append("hooks off -> on")
     if price is not None and price != current.price:
         was = "none" if current.price is None else price_words(current.price)
-        now = f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out"
-        if current.price is None or current.price.where != price.where:
-            now += f" for {price.where}"
-        raised.append(f"price {was} -> {now}")
+        raised.append(f"price {was} -> {price_words(price)}")
     return raised
 
 
@@ -295,20 +301,24 @@ def resolve(
     elif not tty:
         limit = current.daily_limit_usd  # a flag left out keeps the answer
 
-    price = current.price
+    # The destination: at a terminal, what the environment names now, said
+    # back; off one, the recorded one, whatever the environment names --
+    # a .env is not a terminal.
+    destination = current.destination
+    if tty and provider is not None and model is not None and base_url is not None:
+        destination = Destination(provider=provider.name, model=model, base_url=base_url)
+        say(f"Destination: automatic work goes to {destination.where}; a .env or shell naming another is refused off a terminal.")
+    same = destination is not None and destination == current.destination
+    price = current.price if same else None
     typed: Price | None = None
     if price_given:
         assert provider is not None and model is not None and base_url is not None  # NO_WIRE above
-        typed = Price(
-            provider=provider.name,
-            model=model,
-            base_url=base_url,
-            input_per_million=given.price_in,  # type: ignore[arg-type]
-            output_per_million=given.price_out,  # type: ignore[arg-type]
-        )
+        typed = Price(input_per_million=given.price_in, output_per_million=given.price_out)  # type: ignore[arg-type]
         price = typed
-    elif tty and provider is not None and model is not None and base_url is not None and not provider.priced:
-        price = _ask_price(ask, say, provider, model, base_url, current.price, required=mode == "automatic")
+    elif tty and destination is not None and provider is not None and not provider.priced:
+        price = _ask_price(ask, say, provider, destination, price, required=mode == "automatic")
+    elif tty and provider is not None and provider.priced:
+        price = None  # the provider's figure counts here; a price typed for another destination is not this one's
 
     if not tty:
         # The one rule of a process with no terminal: it may lower and never
@@ -322,18 +332,24 @@ def resolve(
         price is not None
         and price != current.price
         and price.free
-        and not (price.provider == "local" and loopback(price.base_url))
+        and destination is not None
+        and not (destination.provider == "local" and loopback(destination.base_url))
     ):
         # Typed at a terminal, in words: a price of 0 is a limit that counts
         # nothing. Only a server on this machine is spared the question.
-        if not _ask_yes_no(ask, say, f"A price of 0 means the daily limit counts nothing on {price.where}. Keep it?", False):
+        question = f"A price of 0 means the daily limit counts nothing on {destination.where}. Keep it?"
+        if not _ask_yes_no(ask, say, question, False):
             raise SetupError(FREE_NOT_CONFIRMED)
 
-    if mode == "automatic" and provider is not None and model is not None and not provider.priced:
-        if price is None or not price.covers(provider.name, model, base_url):
-            raise SetupError(
-                f"{needs_price(provider)}; `samt setup {FLAGS['price']}` at a terminal, or choose balanced"
-            )
+    if mode == "automatic" and tty:
+        # At a terminal, where a destination and a price can be recorded:
+        # Automatic is refused without them. Off one nothing can be raised,
+        # so an older entry is left as it is and the gate refuses its calls.
+        if destination is None:
+            raise SetupError(NEEDS_DESTINATION)
+        row = PROVIDERS.get(destination.provider.lower())
+        if row is not None and not row.priced and price is None:
+            raise SetupError(f"{needs_price(row)}; `samt setup {FLAGS['price']}` at a terminal, or choose balanced")
     try:
         return Consent(
             mode=mode,
@@ -341,6 +357,7 @@ def resolve(
             hooks=installed_hooks,
             daily_limit_usd=limit,
             paused=current.paused,
+            destination=destination,
             price=price,
         )
     except ValueError as exc:
@@ -406,14 +423,18 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
     lines.append(f"  hooks       {'yes' if consent.hooks else 'no'}")
     limit = f"${consent.daily_limit_usd:.2f} per day" if consent.daily_limit_usd is not None else "none"
     lines.append(f"  spend limit {limit}")
+    if consent.destination is None:
+        lines.append("  destination none -- automatic work goes nowhere until `samt setup` at a terminal records one")
+    else:
+        lines.append(f"  destination {consent.destination.where} -- where automatic work may go")
     if consent.price is None:
         lines.append("  price       none -- the provider's figure, where it sends one")
     elif consent.price.free:
-        lines.append(f"  price       free ($0 in / $0 out), typed for {consent.price.where}")
+        lines.append("  price       free ($0 in / $0 out), typed for the destination")
     else:
         lines.append(
             f"  price       ${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
-            f"per million tokens, typed for {consent.price.where}"
+            "per million tokens, typed for the destination"
         )
     if consent.paused:
         lines.append("  paused      yes -- nothing automatic until `samt resume`")
@@ -466,18 +487,17 @@ def _ask_limit(ask, say, default: float | None) -> float:
 
 
 def _ask_price(
-    ask, say, provider: Provider, model: str, base_url: str, current: Price | None, *, required: bool
+    ask, say, provider: Provider, destination: Destination, current: Price | None, *, required: bool
 ) -> Price | None:
-    """The fifth question, on a row that sends no price: two numbers for
-    `model` on `provider` at `base_url`. The recorded price is the default
-    when it covers this endpoint; on the local row the default is free, and
-    said; with neither, Enter is no price -- unless `required` (Automatic),
-    when a number must be typed. One number typed makes the other required
-    too."""
-    covering = current if current is not None and current.covers(provider.name, model, base_url) else None
-    if covering is not None:
-        defaults: tuple[float | None, float | None] = (covering.input_per_million, covering.output_per_million)
-    elif provider.name == "local" and loopback(base_url):
+    """The fifth question, on a row that sends no price: two numbers for the
+    destination. `current` is the recorded price when the destination is the
+    recorded one (the caller drops it otherwise), and is the default; on a
+    server on this machine the default is free, and said; with neither,
+    Enter is no price -- unless `required` (Automatic), when a number must
+    be typed. One number typed makes the other required too."""
+    if current is not None:
+        defaults: tuple[float | None, float | None] = (current.input_per_million, current.output_per_million)
+    elif provider.name == "local" and loopback(destination.base_url):
         say(f"Price: {LOCAL_FREE}.")
         defaults = (0.0, 0.0)
     elif provider.name == "local":
@@ -485,17 +505,18 @@ def _ask_price(
         defaults = (None, None)
     else:
         defaults = (None, None)
-    where = f"{provider.label} at {base_url}" if provider.key_env is None else provider.label
+    where = f"{provider.label} at {destination.base_url}" if provider.key_env is None else provider.label
     need = ", required for Automatic" if required else ""
-    say(f"Price of {model} on {where}, in USD per million tokens ({provider.label} sends none with its responses{need}):")
+    say(
+        f"Price of {destination.model} on {where}, in USD per million tokens "
+        f"({provider.label} sends none with its responses{need}):"
+    )
     value_in = _ask_number(ask, say, "  input", defaults[0], required)
     if value_in is None:
         return current
     value_out = _ask_number(ask, say, "  output", defaults[1], True)
     assert value_out is not None
-    return Price(
-        provider=provider.name, model=model, base_url=base_url, input_per_million=value_in, output_per_million=value_out
-    )
+    return Price(input_per_million=value_in, output_per_million=value_out)
 
 
 def _ask_number(ask, say, label: str, default: float | None, required: bool) -> float | None:

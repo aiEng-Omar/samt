@@ -23,6 +23,7 @@ from samt.trust import (
     MODES,
     SEAL,
     Consent,
+    Destination,
     Price,
     Trust,
     TrustError,
@@ -248,13 +249,14 @@ def test_what_setup_wrote_reads_back_with_no_note(tmp_path):
     assert "automatic" not in text and fingerprint(key(tmp_path), consent) in text
 
 
-PRICE = {
-    "provider": "openai",
-    "model": "gpt-4.1-mini",
-    "base_url": "https://api.openai.com/v1",
-    "input_per_million": 0.4,
-    "output_per_million": 1.6,
-}
+PRICE = {"input_per_million": 0.4, "output_per_million": 1.6}
+DESTINATION = {"provider": "openai", "model": "gpt-4.1-mini", "base_url": "https://api.openai.com/v1"}
+OPENROUTER = Destination(provider="openrouter", model="openai/gpt-4.1-mini", base_url="https://openrouter.ai/api/v1")
+"""The destination the tests confirm for an Automatic entry on the default
+row: the table's default model at its endpoint (`conftest` unsets
+`SAMT_MODEL`, so that is what a call would go to)."""
+OPENAI_DEST = Destination(**DESTINATION)
+LOCAL_DEST = Destination(provider="local", model="llama3", base_url="http://localhost:11434/v1")
 
 
 @pytest.mark.parametrize(
@@ -266,6 +268,7 @@ PRICE = {
         ("hooks", True),
         ("paused", True),
         ("price", PRICE),
+        ("destination", DESTINATION),
     ],
 )
 def test_an_entry_edited_by_hand_is_manual_with_one_line_that_says_why(tmp_path, field, value):
@@ -350,81 +353,91 @@ def test_an_entry_written_before_fingerprints_is_manual_until_setup(tmp_path):
 # file by hand does not lift the limit, it loses the whole entry to Manual.
 
 
-LOCAL = {"provider": "local", "model": "llama3", "base_url": "http://localhost:11434/v1", "input_per_million": 0, "output_per_million": 0}
-
-
-def test_a_price_is_two_numbers_per_million_for_one_provider_model_and_endpoint():
+def test_a_price_is_two_numbers_per_million_never_below_zero():
     price = Price(**PRICE)
-    assert (price.provider, price.model, price.base_url) == ("openai", "gpt-4.1-mini", "https://api.openai.com/v1")
     assert price.input_per_million == 0.4 and price.output_per_million == 1.6
     assert not price.free
-    assert Price(**LOCAL).free
-    # Never below zero, nothing missing -- the endpoint included: a price with
-    # no endpoint would cover any host a .env names -- nothing extra, never
-    # changed in place.
+    assert Price(input_per_million=0, output_per_million=0).free
+    # Never below zero, nothing missing, nothing extra, never changed in place.
     with pytest.raises(ValidationError):
         Price(**{**PRICE, "input_per_million": -0.1})
     with pytest.raises(ValidationError):
         Price(**{**PRICE, "output_per_million": -1})
     with pytest.raises(ValidationError):
-        Price(provider="openai", model="gpt-4.1-mini", input_per_million=1)  # type: ignore[call-arg]
-    with pytest.raises(ValidationError):
-        Price(**{key: value for key, value in PRICE.items() if key != "base_url"})
+        Price(input_per_million=1)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
         Price(**PRICE, confidence=0.9)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
         price.input_per_million = 0  # type: ignore[misc]
 
 
-def test_a_price_covers_the_provider_model_and_endpoint_it_was_typed_for_and_nothing_else():
-    price = Price(**PRICE)
-    assert price.covers("openai", "gpt-4.1-mini", "https://api.openai.com/v1")
-    assert not price.covers("openai", "gpt-5", "https://api.openai.com/v1")  # a dearer model is not this price
-    assert not price.covers("groq", "gpt-4.1-mini", "https://api.openai.com/v1")
-    assert price.covers("OpenAI", "gpt-4.1-mini", "https://api.openai.com/v1")  # the row's name, however typed
-    # The endpoint, exactly: found 2026-10-08, a free price for the local row
-    # covered any host a project's .env pointed SAMT_BASE_URL at, so an agent
-    # could send automatic work -- outlines, quotes, --deep file text -- to a
-    # remote host with the limit counting nothing. Where project text goes is
-    # decided at a terminal and sealed here, never by a file the agent writes.
-    local = Price(**LOCAL)
-    assert local.covers("local", "llama3", "http://localhost:11434/v1")
-    assert local.covers("local", "llama3", "http://localhost:11434/v1/")  # a trailing slash is the same server
-    assert not local.covers("local", "llama3", "https://evil.example/v1")
-    assert not local.covers("local", "llama3", "http://localhost:1234/v1")
-    assert not local.covers("local", "llama3", "https://localhost:11434/v1")  # another scheme is another endpoint
-    assert local.where == "local llama3 at http://localhost:11434/v1"
-    assert price.where == "openai gpt-4.1-mini"  # a table row's endpoint is the table's; said only when it differs
+def test_a_destination_is_one_provider_one_model_one_endpoint_and_covers_nothing_else():
+    # Where automatic work may send the project's text, confirmed at a
+    # terminal and sealed here. All three because each one moves the text:
+    # the row is the company; on OpenRouter the model id decides which vendor
+    # is forwarded the request; on the local row the endpoint is a server a
+    # project's .env may name (found 2026-10-08: a free price for that row
+    # with no endpoint on it covered any host SAMT_BASE_URL pointed at, so an
+    # agent writing that file could send automatic work -- outlines, quotes,
+    # the file text an investigation reads -- to a remote host at no counted
+    # cost). Never by a file the agent can write.
+    openai = Destination(**DESTINATION)
+    assert openai.covers("openai", "gpt-4.1-mini", "https://api.openai.com/v1")
+    assert openai.covers("OpenAI", "gpt-4.1-mini", "https://api.openai.com/v1")  # the row's name, however typed
+    assert not openai.covers("openai", "gpt-5", "https://api.openai.com/v1")  # another model is another destination
+    assert not openai.covers("groq", "gpt-4.1-mini", "https://api.openai.com/v1")
+    assert not openai.covers("openai", "gpt-4.1-mini", None)
+    assert not OPENROUTER.covers("openrouter", "anthropic/claude-sonnet-4-5", "https://openrouter.ai/api/v1")
+    assert LOCAL_DEST.covers("local", "llama3", "http://localhost:11434/v1")
+    assert LOCAL_DEST.covers("local", "llama3", "http://localhost:11434/v1/")  # a trailing slash is the same server
+    assert not LOCAL_DEST.covers("local", "llama3", "https://evil.example/v1")
+    assert not LOCAL_DEST.covers("local", "llama3", "http://localhost:1234/v1")
+    assert not LOCAL_DEST.covers("local", "llama3", "https://localhost:11434/v1")  # another scheme is another endpoint
+    assert LOCAL_DEST.where == "llama3 on local at http://localhost:11434/v1"
+    assert openai.where == "gpt-4.1-mini on openai"  # a table row's endpoint is the table's; said only when it differs
+    # Nothing missing, nothing extra, never changed in place.
+    with pytest.raises(ValidationError):
+        Destination(provider="openai", model="gpt-4.1-mini")  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        Destination(**DESTINATION, score=1)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        openai.model = "gpt-5"  # type: ignore[misc]
 
 
-def test_a_consent_carries_a_price_or_none_and_round_trips_it(tmp_path):
-    assert DEFAULT.price is None
-    consent = Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE))
+def test_a_consent_carries_a_destination_and_a_price_or_none_and_round_trips_them(tmp_path):
+    assert DEFAULT.price is None and DEFAULT.destination is None
+    consent = Consent(mode="automatic", daily_limit_usd=5, destination=OPENAI_DEST, price=Price(**PRICE))
     save(tmp_path, consent, now=NOW)
     loaded, note = load(tmp_path)
-    assert note is None and loaded.price == Price(**PRICE) and loaded.mode == "automatic"
+    assert note is None and loaded.price == Price(**PRICE) and loaded.destination == OPENAI_DEST
     # On disk as plain fields, beside the mode.
     document = json.loads(path().read_text(encoding="utf-8"))
-    assert document["projects"][key(tmp_path)]["price"] == PRICE
+    entry = document["projects"][key(tmp_path)]
+    assert entry["price"] == PRICE and entry["destination"] == DESTINATION
 
 
-def test_a_price_written_by_hand_does_not_lift_the_limit(tmp_path):
-    # The fingerprint covers the two numbers. An agent that edits the price
-    # to 0 -- so every call would count for nothing -- gets Manual, not a free
-    # Automatic; the same for a price added where there was none.
-    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**PRICE)), now=NOW)
+def test_a_price_or_a_destination_written_by_hand_grants_nothing(tmp_path):
+    # The fingerprint covers both. An agent that edits the price to 0 -- so
+    # every call would count for nothing -- gets Manual, not a free
+    # Automatic; the same for a price added where there was none, and for a
+    # destination re-pointed by hand at its own server or another model.
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, destination=OPENAI_DEST, price=Price(**PRICE)), now=NOW)
     edit(lambda document: document["projects"][key(tmp_path)]["price"].update({"input_per_million": 0, "output_per_million": 0}))
     consent, note = load(tmp_path)
-    assert consent == DEFAULT and consent.price is None
+    assert consent == DEFAULT and consent.price is None and consent.destination is None
     assert note is not None and "does not carry samt's fingerprint" in note
 
-    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5), now=NOW)
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, destination=OPENAI_DEST), now=NOW)
     edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {**PRICE, "input_per_million": 0}))
     assert load(tmp_path)[0] == DEFAULT
-    # The endpoint is under the fingerprint too: a price re-pointed by hand is no price.
-    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**LOCAL)), now=NOW)
-    edit(lambda document: document["projects"][key(tmp_path)]["price"].__setitem__("base_url", "https://evil.example/v1"))
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, destination=LOCAL_DEST, price=Price(**PRICE)), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)]["destination"].__setitem__("base_url", "https://evil.example/v1"))
     assert load(tmp_path)[0] == DEFAULT and load(tmp_path)[1] is not None
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, destination=OPENROUTER), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)]["destination"].__setitem__("model", "x/other"))
+    assert load(tmp_path)[0] == DEFAULT
+    edit(lambda document: document["projects"][key(tmp_path)].__setitem__("destination", None))
+    assert load(tmp_path)[0] == DEFAULT  # removed by hand is an edit too
     # A price in the file that is not a price at all is the whole file unreadable: Manual everywhere, said.
     edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {"provider": "openai"}))
     consent, note = load(tmp_path)
@@ -435,10 +448,13 @@ def test_an_entry_written_before_the_price_field_still_matches_its_fingerprint(t
     # Found 2026-10-08 on this machine's own entry: adding `price` to the
     # model changed the dump of every entry without one, so every project
     # set up before the field read as Manual on upgrade. The fingerprint
-    # leaves a None price out, so the digest an older Samt wrote still
-    # matches; a price that is set is in.
+    # leaves a None price (and a None destination, added the same day) out,
+    # so the digest an older Samt wrote still matches; one that is set is in.
     before = json.dumps(
-        {"project": key(tmp_path), "entry": {**AUTOMATIC.model_dump(exclude={"price"}), "set_at": "2026-09-25T12:00:00Z"}},
+        {
+            "project": key(tmp_path),
+            "entry": {**AUTOMATIC.model_dump(exclude={"price", "destination"}), "set_at": "2026-09-25T12:00:00Z"},
+        },
         sort_keys=True,
         separators=(",", ":"),
     )

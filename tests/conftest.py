@@ -108,10 +108,14 @@ def _one_provider_at_most(monkeypatch):
     `providers.select` infers the provider from which key is exported, so a
     shell holding `OPENAI_API_KEY` beside the OpenRouter key the tests manage
     would flip every credentials test to a different message on this machine
-    and not the next. Every provider key but OpenRouter's, and the two
-    selection variables, are removed for every test; a test that wants one
-    sets it. Under `SAMT_RECORD` nothing is removed: a recording is typed by
-    the user at a terminal, against the provider they chose.
+    and not the next. Every provider key but OpenRouter's, the two selection
+    variables and the model are removed for every test; a test that wants
+    one sets it. The model too because the confirmed destination the tests
+    record (`test_trust.OPENROUTER`) names the table's default, and because
+    `env.apply` fills `SAMT_MODEL` from a `.env` a test writes into the real
+    environment, where it would outlive that test. Under `SAMT_RECORD`
+    nothing is removed: a recording is typed by the user at a terminal,
+    against the provider they chose.
     """
     if os.environ.get("SAMT_RECORD"):
         return
@@ -122,6 +126,7 @@ def _one_provider_at_most(monkeypatch):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv(providers.PROVIDER_ENV, raising=False)
     monkeypatch.delenv(providers.BASE_URL_ENV, raising=False)
+    monkeypatch.delenv(providers.MODEL_ENV, raising=False)
 
 
 @pytest.fixture
