@@ -258,12 +258,15 @@ def priced_of(line: Call) -> Priced:
     return "provider" if line.cost is not None else "none"
 
 
-def typed(consent: Consent, provider: str, model: str) -> Price | None:
+def typed(consent: Consent, provider: str, model: str, base_url: str | None) -> Price | None:
     """The consent's typed price if it covers a call to `model` on
-    `provider`, else None. The one rule: the gate asks it before the call,
-    and `call` is handed what it returns after."""
+    `provider` at `base_url`, else None. The one rule: the gate asks it
+    before the call, and `call` is handed what it returns after. The
+    endpoint is part of it (found 2026-10-08): a project's `.env` may name
+    the local row's server, and a price that ignored the host would let a
+    file the agent writes send automatic work anywhere at no counted cost."""
     price = consent.price
-    if price is not None and price.covers(provider, model):
+    if price is not None and price.covers(provider, model, base_url):
         return price
     return None
 
@@ -386,18 +389,29 @@ class Unpriced:
 
     provider: str
     model: str
+    base_url: str | None
+    """The endpoint the call would go to: the table's, or the server
+    `SAMT_BASE_URL` names for the local row (None when it names none)."""
+
+    def where(self, *, endpoint: bool) -> str:
+        """`local llama3 at http://...`: the endpoint when asked for."""
+        if endpoint:
+            return f"{self.provider} {self.model} at {self.base_url or '(no base URL)'}"
+        return f"{self.provider} {self.model}"
 
 
 SET_A_PRICE = "samt setup --price-in USD --price-out USD"
 """How a price is typed: per million tokens, at a terminal, for the
-provider and model selected then."""
+provider, model and endpoint selected then."""
 
 
 def unpriced_reason(unpriced: Unpriced, price: Price | None) -> str:
     """Why automatic paid work is refused on a provider that sends no price:
     said before the call, with what lifts it and what still goes. `price` is
     the consent's typed price, which did not cover this call -- for another
-    row or model -- or None."""
+    row, model or endpoint -- or None. The endpoints are named when they are
+    the difference, or when the row is the local one, so the user sees where
+    the call would have gone."""
     head = f"the provider ({unpriced.provider}) sends no price with its responses"
     if price is None:
         return (
@@ -405,9 +419,13 @@ def unpriced_reason(unpriced: Unpriced, price: Price | None) -> str:
             f"automatic paid work on it is refused until you type one: `{SET_A_PRICE}` "
             "at a terminal (per million tokens) -- a run typed at a terminal still goes"
         )
+    endpoint = unpriced.provider.lower() == "local" or (
+        price.base_url.rstrip("/") != (unpriced.base_url or "").rstrip("/")
+    )
+    typed_for = f"{price.provider} {price.model} at {price.base_url}" if endpoint else f"{price.provider} {price.model}"
     return (
-        f"{head}, and the typed price is for {price.provider} {price.model}, not "
-        f"{unpriced.provider} {unpriced.model}; automatic paid work on it is refused until "
+        f"{head}, and the typed price is for {typed_for}, not "
+        f"{unpriced.where(endpoint=endpoint)}; automatic paid work on it is refused until "
         f"you type one for it: `{SET_A_PRICE}` at a terminal -- a run typed at a terminal still goes"
     )
 
@@ -430,7 +448,7 @@ def allowed(consent: Consent, day: Day, *, unpriced: Unpriced | None = None) -> 
     limit = consent.daily_limit_usd
     if limit is None:
         return False, NO_LIMIT
-    if unpriced is not None and typed(consent, unpriced.provider, unpriced.model) is None:
+    if unpriced is not None and typed(consent, unpriced.provider, unpriced.model, unpriced.base_url) is None:
         return False, unpriced_reason(unpriced, consent.price)
     if day.unknown:
         calls = "call" if day.unknown == 1 else "calls"
@@ -489,14 +507,17 @@ def price_words(unpriced: Unpriced | None, price: Price | None) -> str:
     would price it."""
     if unpriced is None:
         return "priced by the provider"
-    if price is not None and price.covers(unpriced.provider, unpriced.model):
+    if price is not None and price.covers(unpriced.provider, unpriced.model, unpriced.base_url):
         if price.free:
             return "priced by you as free: the limit counts nothing here"
         return (
             f"priced by you: ${dollars(price.input_per_million)} in / "
             f"${dollars(price.output_per_million)} out per million tokens"
         )
-    return f"unpriced: {unpriced.provider} sends no price and none is typed for {unpriced.model}"
+    what = unpriced.model
+    if unpriced.provider.lower() == "local":
+        what += f" at {unpriced.base_url or '(no base URL)'}"
+    return f"unpriced: {unpriced.provider} sends no price and none is typed for {what}"
 
 
 def price_line(

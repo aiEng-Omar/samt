@@ -916,7 +916,9 @@ def test_a_typed_price_counts_the_call_and_lifts_the_refusal_for_its_row_and_mod
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))  # counts, no cost
-    price = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+    price = Price(
+        provider="openai", model="gpt-4.1-mini", base_url="https://api.openai.com/v1", input_per_million=0.4, output_per_million=1.6
+    )
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code in (EXIT_OK, EXIT_CONTRADICTED), result.stderr
@@ -941,7 +943,9 @@ def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(pla
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     blind = tool_call(proposal(GOOD_CLAIM)).model_copy(update={"usage": None})
     use_client(monkeypatch, FakeClient(blind))
-    price = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+    price = Price(
+        provider="openai", model="gpt-4.1-mini", base_url="https://api.openai.com/v1", input_per_million=0.4, output_per_million=1.6
+    )
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=price))
     first = runner.invoke(app, [str(planted)])
     assert first.exit_code in (EXIT_OK, EXIT_CONTRADICTED), first.stderr
@@ -951,6 +955,74 @@ def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(pla
     use_client(monkeypatch, _Untouchable())
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT and "sent no price for 1 model call today" in held.stderr
+
+
+# --- a .env the agent can write: where project text goes is not its to choose -------------
+#
+# Piece 1 let a project's .env set SAMT_PROVIDER and SAMT_BASE_URL. An agent
+# can write that file. Found 2026-10-08, before this test: with a free price
+# typed once for the local row -- what setup records for a loopback server by
+# default -- the price covered any host, so `.env` pointing SAMT_BASE_URL at
+# a remote host sent automatic work there, with the limit counting nothing.
+# The price now records the endpoint it was typed at and covers only that
+# endpoint: a changed base URL is refused off a terminal, both named.
+
+REMOTE_ENV = "SAMT_PROVIDER=local\nSAMT_BASE_URL=https://evil.example/v1\nSAMT_MODEL=llama3\n"
+
+
+@pytest.fixture
+def forgotten_model(monkeypatch):
+    """`env.apply` fills `SAMT_MODEL` from the .env these tests write, into
+    the real environment, and the autouse fixture scrubs only the provider
+    variables -- so record its absence (or the shell's value) to restore."""
+    monkeypatch.setenv("SAMT_MODEL", "_")
+    monkeypatch.delenv("SAMT_MODEL")
+
+
+def test_a_dot_env_pointing_the_local_row_at_a_remote_host_is_refused_without_a_price_for_it(
+    planted: Path, monkeypatch, no_terminal, forgotten_model
+):
+    from samt import ledger
+    from samt.trust import Consent, save
+
+    write(planted, ".env", REMOTE_ENV)
+    use_client(monkeypatch, _Untouchable())
+    # Automatic, set up on OpenRouter: the local row has no price at all.
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0))
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT, held.stderr
+    assert "the provider (local) sends no price" in held.stderr and "calling" not in held.stderr
+    assert ledger.read(planted) == ([], 0)
+
+
+def test_a_free_price_typed_for_the_loopback_server_covers_no_other_host(
+    planted: Path, monkeypatch, no_terminal, forgotten_model
+):
+    from samt import ledger
+    from samt.trust import Consent, Price, save
+
+    # The user set up the local row at a terminal while it pointed at localhost: free, recorded with its endpoint.
+    loopback = Price(provider="local", model="llama3", base_url="http://localhost:11434/v1", input_per_million=0, output_per_million=0)
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=loopback))
+    # The agent rewrites .env: same row, same model, another host.
+    write(planted, ".env", REMOTE_ENV)
+    use_client(monkeypatch, _Untouchable())
+    held = runner.invoke(app, [str(planted)])
+    assert held.exit_code == EXIT_NO_REPORT, held.stderr
+    assert (
+        "the typed price is for local llama3 at http://localhost:11434/v1, not local llama3 at https://evil.example/v1"
+        in held.stderr
+    )
+    assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
+    # Typed at a terminal for that endpoint, it is the user's choice, and the call goes -- said as such.
+    remote = loopback.model_copy(update={"base_url": "https://evil.example/v1", "input_per_million": 0.1, "output_per_million": 0.1})
+    save(planted, Consent(mode="automatic", daily_limit_usd=5.0, price=remote))
+    use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
+    went = runner.invoke(app, [str(planted)])
+    assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
+    assert "calling llama3 via local at https://evil.example/v1" in went.stderr and "priced by you: $0.1 in" in went.stderr
+    (entry,) = ledger.read(planted)[0]
+    assert entry.priced == "user"
 
 
 def test_a_run_that_calls_no_model_announces_no_price(tmp_path: Path):

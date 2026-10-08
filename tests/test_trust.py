@@ -248,7 +248,13 @@ def test_what_setup_wrote_reads_back_with_no_note(tmp_path):
     assert "automatic" not in text and fingerprint(key(tmp_path), consent) in text
 
 
-PRICE = {"provider": "openai", "model": "gpt-4.1-mini", "input_per_million": 0.4, "output_per_million": 1.6}
+PRICE = {
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "base_url": "https://api.openai.com/v1",
+    "input_per_million": 0.4,
+    "output_per_million": 1.6,
+}
 
 
 @pytest.mark.parametrize(
@@ -344,13 +350,18 @@ def test_an_entry_written_before_fingerprints_is_manual_until_setup(tmp_path):
 # file by hand does not lift the limit, it loses the whole entry to Manual.
 
 
-def test_a_price_is_two_numbers_per_million_for_one_provider_and_model():
+LOCAL = {"provider": "local", "model": "llama3", "base_url": "http://localhost:11434/v1", "input_per_million": 0, "output_per_million": 0}
+
+
+def test_a_price_is_two_numbers_per_million_for_one_provider_model_and_endpoint():
     price = Price(**PRICE)
-    assert (price.provider, price.model) == ("openai", "gpt-4.1-mini")
+    assert (price.provider, price.model, price.base_url) == ("openai", "gpt-4.1-mini", "https://api.openai.com/v1")
     assert price.input_per_million == 0.4 and price.output_per_million == 1.6
     assert not price.free
-    assert Price(provider="local", model="llama3", input_per_million=0, output_per_million=0).free
-    # Never below zero, nothing missing, nothing extra, never changed in place.
+    assert Price(**LOCAL).free
+    # Never below zero, nothing missing -- the endpoint included: a price with
+    # no endpoint would cover any host a .env names -- nothing extra, never
+    # changed in place.
     with pytest.raises(ValidationError):
         Price(**{**PRICE, "input_per_million": -0.1})
     with pytest.raises(ValidationError):
@@ -358,17 +369,32 @@ def test_a_price_is_two_numbers_per_million_for_one_provider_and_model():
     with pytest.raises(ValidationError):
         Price(provider="openai", model="gpt-4.1-mini", input_per_million=1)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
+        Price(**{key: value for key, value in PRICE.items() if key != "base_url"})
+    with pytest.raises(ValidationError):
         Price(**PRICE, confidence=0.9)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
         price.input_per_million = 0  # type: ignore[misc]
 
 
-def test_a_price_covers_the_provider_and_model_it_was_typed_for_and_nothing_else():
+def test_a_price_covers_the_provider_model_and_endpoint_it_was_typed_for_and_nothing_else():
     price = Price(**PRICE)
-    assert price.covers("openai", "gpt-4.1-mini")
-    assert not price.covers("openai", "gpt-5")  # a dearer model is not this price
-    assert not price.covers("groq", "gpt-4.1-mini")
-    assert price.covers("OpenAI", "gpt-4.1-mini")  # the row's name, however typed
+    assert price.covers("openai", "gpt-4.1-mini", "https://api.openai.com/v1")
+    assert not price.covers("openai", "gpt-5", "https://api.openai.com/v1")  # a dearer model is not this price
+    assert not price.covers("groq", "gpt-4.1-mini", "https://api.openai.com/v1")
+    assert price.covers("OpenAI", "gpt-4.1-mini", "https://api.openai.com/v1")  # the row's name, however typed
+    # The endpoint, exactly: found 2026-10-08, a free price for the local row
+    # covered any host a project's .env pointed SAMT_BASE_URL at, so an agent
+    # could send automatic work -- outlines, quotes, --deep file text -- to a
+    # remote host with the limit counting nothing. Where project text goes is
+    # decided at a terminal and sealed here, never by a file the agent writes.
+    local = Price(**LOCAL)
+    assert local.covers("local", "llama3", "http://localhost:11434/v1")
+    assert local.covers("local", "llama3", "http://localhost:11434/v1/")  # a trailing slash is the same server
+    assert not local.covers("local", "llama3", "https://evil.example/v1")
+    assert not local.covers("local", "llama3", "http://localhost:1234/v1")
+    assert not local.covers("local", "llama3", "https://localhost:11434/v1")  # another scheme is another endpoint
+    assert local.where == "local llama3 at http://localhost:11434/v1"
+    assert price.where == "openai gpt-4.1-mini"  # a table row's endpoint is the table's; said only when it differs
 
 
 def test_a_consent_carries_a_price_or_none_and_round_trips_it(tmp_path):
@@ -395,6 +421,10 @@ def test_a_price_written_by_hand_does_not_lift_the_limit(tmp_path):
     save(tmp_path, Consent(mode="automatic", daily_limit_usd=5), now=NOW)
     edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {**PRICE, "input_per_million": 0}))
     assert load(tmp_path)[0] == DEFAULT
+    # The endpoint is under the fingerprint too: a price re-pointed by hand is no price.
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, price=Price(**LOCAL)), now=NOW)
+    edit(lambda document: document["projects"][key(tmp_path)]["price"].__setitem__("base_url", "https://evil.example/v1"))
+    assert load(tmp_path)[0] == DEFAULT and load(tmp_path)[1] is not None
     # A price in the file that is not a price at all is the whole file unreadable: Manual everywhere, said.
     edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {"provider": "openai"}))
     consent, note = load(tmp_path)

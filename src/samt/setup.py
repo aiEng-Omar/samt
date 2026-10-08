@@ -195,6 +195,7 @@ def resolve(
     say: Callable[[str], None] = print,
     provider: Provider | None = None,
     model: str | None = None,
+    base_url: str | None = None,
 ) -> Consent:
     """Turn flags plus, at a terminal, questions into the `Consent` to save.
 
@@ -218,7 +219,7 @@ def resolve(
     price_given = given.price_in is not None and given.price_out is not None
     if price_given and (given.price_in < 0 or given.price_out < 0):  # type: ignore[operator]
         raise SetupError(PRICE_BELOW_ZERO)
-    if price_given and (provider is None or model is None):
+    if price_given and (provider is None or model is None or base_url is None):
         raise SetupError(NO_WIRE)
     if price_given and provider is not None and provider.priced:
         raise SetupError(priced_row(provider))
@@ -273,16 +274,17 @@ def resolve(
     price = current.price
     typed: Price | None = None
     if price_given:
-        assert provider is not None and model is not None  # NO_WIRE above
+        assert provider is not None and model is not None and base_url is not None  # NO_WIRE above
         typed = Price(
             provider=provider.name,
             model=model,
+            base_url=base_url,
             input_per_million=given.price_in,  # type: ignore[arg-type]
             output_per_million=given.price_out,  # type: ignore[arg-type]
         )
         price = typed
-    elif tty and provider is not None and model is not None and not provider.priced:
-        price = _ask_price(ask, say, provider, model, current.price, required=mode == "automatic")
+    elif tty and provider is not None and model is not None and base_url is not None and not provider.priced:
+        price = _ask_price(ask, say, provider, model, base_url, current.price, required=mode == "automatic")
 
     if not tty:
         # The one rule of a process with no terminal: it may lower and never
@@ -300,7 +302,7 @@ def resolve(
             raise SetupError(FREE_NOT_CONFIRMED)
 
     if mode == "automatic" and provider is not None and model is not None and not provider.priced:
-        if price is None or not price.covers(provider.name, model):
+        if price is None or not price.covers(provider.name, model, base_url):
             raise SetupError(
                 f"{needs_price(provider)}; `samt setup {FLAGS['price']}` at a terminal, or choose balanced"
             )
@@ -435,13 +437,16 @@ def _ask_limit(ask, say, default: float | None) -> float:
         say("  a number, in USD, above zero")
 
 
-def _ask_price(ask, say, provider: Provider, model: str, current: Price | None, *, required: bool) -> Price | None:
+def _ask_price(
+    ask, say, provider: Provider, model: str, base_url: str, current: Price | None, *, required: bool
+) -> Price | None:
     """The fifth question, on a row that sends no price: two numbers for
-    `model` on `provider`. The recorded price is the default when it covers
-    this pair; on the local row the default is free, and said; with neither,
-    Enter is no price -- unless `required` (Automatic), when a number must
-    be typed. One number typed makes the other required too."""
-    covering = current if current is not None and current.covers(provider.name, model) else None
+    `model` on `provider` at `base_url`. The recorded price is the default
+    when it covers this endpoint; on the local row the default is free, and
+    said; with neither, Enter is no price -- unless `required` (Automatic),
+    when a number must be typed. One number typed makes the other required
+    too."""
+    covering = current if current is not None and current.covers(provider.name, model, base_url) else None
     if covering is not None:
         defaults: tuple[float | None, float | None] = (covering.input_per_million, covering.output_per_million)
     elif provider.name == "local":
@@ -456,7 +461,9 @@ def _ask_price(ask, say, provider: Provider, model: str, current: Price | None, 
         return current
     value_out = _ask_number(ask, say, "  output", defaults[1], True)
     assert value_out is not None
-    return Price(provider=provider.name, model=model, input_per_million=value_in, output_per_million=value_out)
+    return Price(
+        provider=provider.name, model=model, base_url=base_url, input_per_million=value_in, output_per_million=value_out
+    )
 
 
 def _ask_number(ask, say, label: str, default: float | None, required: bool) -> float | None:

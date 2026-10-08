@@ -456,15 +456,17 @@ def unpriced() -> ledger.Unpriced | None:
     selection = providers.select()
     if selection.provider.priced:
         return None
-    return ledger.Unpriced(selection.provider.name, resolve_model())
+    return ledger.Unpriced(selection.provider.name, resolve_model(), selection.base_url)
 
 
 def typed_price(consent: Consent, model: str | None = None) -> Price | None:
     """The typed price that covers a call to `model` (the resolved model when
-    None) on the selected row, else None: what every model-call ledger line
-    is handed, so a response the provider did not price is counted in the
-    user's numbers and marked as an estimate (`ledger.call`)."""
-    return ledger.typed(consent, providers.select().provider.name, model or resolve_model())
+    None) on the selected row at its endpoint, else None: what every
+    model-call ledger line is handed, so a response the provider did not
+    price is counted in the user's numbers and marked as an estimate
+    (`ledger.call`)."""
+    selection = providers.select()
+    return ledger.typed(consent, selection.provider.name, model or resolve_model(), selection.base_url)
 
 
 def permit_call(root: Path, consent: Consent) -> None:
@@ -2274,7 +2276,12 @@ def setup(
     model_name = None if provider is None or resolved == UNNAMED else resolved
     try:
         consent = resolve_setup(
-            current, given, tty=setup_module.interactive(), provider=provider, model=model_name
+            current,
+            given,
+            tty=setup_module.interactive(),
+            provider=provider,
+            model=model_name,
+            base_url=None if provider is None else selection.base_url,
         )
         lines = apply_setup(root, consent)
     except SetupError as exc:

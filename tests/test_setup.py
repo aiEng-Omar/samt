@@ -449,7 +449,9 @@ def local(monkeypatch):
     monkeypatch.setenv("SAMT_MODEL", "llama3")
 
 
-TYPED = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
+OPENAI_URL = "https://api.openai.com/v1"
+LOCAL_URL = "http://localhost:11434/v1"
+TYPED = Price(provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0.4, output_per_million=1.6)
 BALANCED = ["--mode", "balanced", "--no-run-tests", "--no-hooks"]
 
 
@@ -541,8 +543,11 @@ def test_automatic_recorded_for_one_row_is_refused_on_another_until_priced_there
     # Pure: a price for another model does not count.
     stale = Consent(mode="automatic", daily_limit_usd=5.0, price=TYPED)
     with pytest.raises(SetupError, match="needs a price"):
-        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-5")
-    assert resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-4.1-mini") == stale
+        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-5", base_url=OPENAI_URL)
+    assert (
+        resolve(stale, Answers(hooks=False), tty=False, provider=PROVIDERS["openai"], model="gpt-4.1-mini", base_url=OPENAI_URL)
+        == stale
+    )
 
 
 def test_a_price_of_zero_off_the_local_row_is_typed_with_a_confirmation(tty, openai, tmp_path):
@@ -553,7 +558,9 @@ def test_a_price_of_zero_off_the_local_row_is_typed_with_a_confirmation(tty, ope
     assert "A price of 0 means the daily limit counts nothing on openai gpt-4.1-mini" in declined.stdout
     confirmed = runner.invoke(setup_app, flags, input="y\n")
     assert confirmed.exit_code == EXIT_OK, confirmed.stderr
-    assert load(root)[0].price == Price(provider="openai", model="gpt-4.1-mini", input_per_million=0, output_per_million=0)
+    assert load(root)[0].price == Price(
+        provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0, output_per_million=0
+    )
     assert "price       free ($0 in / $0 out), typed for openai gpt-4.1-mini" in confirmed.stdout
     # Recorded once, it is not asked about again.
     again = runner.invoke(setup_app, flags)
@@ -565,10 +572,12 @@ def test_the_local_row_is_priced_free_by_default_and_says_so(tty, local, tmp_pat
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert LOCAL_FREE in result.stdout and "counts nothing" not in result.stdout  # no confirmation on local
-    assert load(root)[0].price == Price(provider="local", model="llama3", input_per_million=0, output_per_million=0)
+    assert load(root)[0].price == Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)
     # Typed otherwise, the numbers are the user's.
     priced = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0.1", "--price-out", "0.2"])
-    assert priced.exit_code == EXIT_OK and load(root)[0].price == Price(provider="local", model="llama3", input_per_million=0.1, output_per_million=0.2)
+    assert priced.exit_code == EXIT_OK and load(root)[0].price == Price(
+        provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0.1, output_per_million=0.2
+    )
     # Off a terminal the default is not applied: nothing is priced there.
     fresh = project(tmp_path / "fresh")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)

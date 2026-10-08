@@ -41,9 +41,11 @@ from samt.trust import Consent, Price
 
 NOW = datetime(2026, 9, 25, 12, 0, 0, tzinfo=timezone.utc)
 
-OPENAI = Unpriced("openai", "gpt-4.1-mini")
-TYPED = Price(provider="openai", model="gpt-4.1-mini", input_per_million=0.4, output_per_million=1.6)
-FREE = Price(provider="local", model="llama3", input_per_million=0, output_per_million=0)
+OPENAI_URL = "https://api.openai.com/v1"
+LOCAL_URL = "http://localhost:11434/v1"
+OPENAI = Unpriced("openai", "gpt-4.1-mini", OPENAI_URL)
+TYPED = Price(provider="openai", model="gpt-4.1-mini", base_url=OPENAI_URL, input_per_million=0.4, output_per_million=1.6)
+FREE = Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)
 
 
 def priced(root: Path, cost: float | None, *, minutes: int = 0, kind: str = "propose") -> Call:
@@ -205,22 +207,46 @@ def test_a_typed_price_lifts_the_refusal_for_the_row_and_model_it_covers_and_no_
     assert allowed(priced, day(4.99), unpriced=OPENAI) == (True, None)
     assert not allowed(priced, day(5.0), unpriced=OPENAI)[0]  # the limit still holds, counted in the estimate
     # A dearer model under the same numbers would count short: not covered.
-    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("openai", "gpt-5"))
+    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("openai", "gpt-5", OPENAI_URL))
     assert not ok
-    assert why == unpriced_reason(Unpriced("openai", "gpt-5"), TYPED)
+    assert why == unpriced_reason(Unpriced("openai", "gpt-5", OPENAI_URL), TYPED)
     assert "the typed price is for openai gpt-4.1-mini, not openai gpt-5" in why and SET_A_PRICE in why
-    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("groq", "gpt-4.1-mini"))
+    ok, why = allowed(priced, day(0.0), unpriced=Unpriced("groq", "gpt-4.1-mini", "https://api.groq.com/openai/v1"))
     assert not ok and "the provider (groq) sends no price" in why and "not groq gpt-4.1-mini" in why
     # `typed` is the one rule: the covering price, or None.
-    assert typed(priced, "openai", "gpt-4.1-mini") == TYPED
-    assert typed(priced, "OpenAI", "gpt-4.1-mini") == TYPED
-    assert typed(priced, "openai", "gpt-5") is None
-    assert typed(Consent(), "openai", "gpt-4.1-mini") is None
+    assert typed(priced, "openai", "gpt-4.1-mini", OPENAI_URL) == TYPED
+    assert typed(priced, "OpenAI", "gpt-4.1-mini", OPENAI_URL) == TYPED
+    assert typed(priced, "openai", "gpt-5", OPENAI_URL) is None
+    assert typed(priced, "openai", "gpt-4.1-mini", None) is None
+    assert typed(Consent(), "openai", "gpt-4.1-mini", OPENAI_URL) is None
+
+
+def test_a_typed_price_covers_the_endpoint_it_was_typed_at_and_no_other_host():
+    # Found 2026-10-08: a free price for the local row covered any host a
+    # project's .env pointed SAMT_BASE_URL at. The endpoint is part of what a
+    # price is for, and the refusal names both, so the user sees where the
+    # call would have gone.
+    free = Consent(mode="automatic", daily_limit_usd=1.0, price=FREE)
+    assert allowed(free, day(0.0), unpriced=Unpriced("local", "llama3", LOCAL_URL)) == (True, None)
+    assert allowed(free, day(0.0), unpriced=Unpriced("local", "llama3", LOCAL_URL + "/")) == (True, None)
+    moved = Unpriced("local", "llama3", "https://evil.example/v1")
+    ok, why = allowed(free, day(0.0), unpriced=moved)
+    assert not ok and why == unpriced_reason(moved, FREE)
+    assert "the typed price is for local llama3 at http://localhost:11434/v1, not local llama3 at https://evil.example/v1" in why
+    assert SET_A_PRICE in why
+    assert typed(free, "local", "llama3", "https://evil.example/v1") is None
+    assert typed(free, "local", "llama3", None) is None
+    # A fixed row's endpoint is the table's; it is named only when it is the difference.
+    moved_table = Unpriced("openai", "gpt-4.1-mini", "https://api.openai.com/v2")
+    priced = Consent(mode="automatic", daily_limit_usd=1.0, price=TYPED)
+    ok, why = allowed(priced, day(0.0), unpriced=moved_table)
+    assert not ok and "for openai gpt-4.1-mini at https://api.openai.com/v1, not openai gpt-4.1-mini at https://api.openai.com/v2" in why
+    assert price_words(moved, FREE) == "unpriced: local sends no price and none is typed for llama3 at https://evil.example/v1"
 
 
 def test_permit_passes_the_unpriced_provider_through_and_a_terminal_still_goes():
     consent = Consent(mode="automatic", daily_limit_usd=5.0)
-    groq = Unpriced("groq", "llama-3.3-70b-versatile")
+    groq = Unpriced("groq", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1")
     assert permit(consent, day(), terminal=True, unpriced=groq) == (True, None)
     ok, why = permit(consent, day(), terminal=False, unpriced=groq)
     assert not ok and "the provider (groq) sends no price" in why and HOW_TO_ALLOW in why
@@ -297,7 +323,7 @@ def test_totals_count_the_estimates_toward_the_limit_and_show_them_apart(tmp_pat
 
 def test_a_free_price_counts_nothing_and_never_ends_the_day(tmp_path):
     root = tmp_path
-    local = Unpriced("local", "llama3")
+    local = Unpriced("local", "llama3", LOCAL_URL)
     consent = Consent(mode="automatic", daily_limit_usd=1.0, price=FREE)
     for _ in range(3):
         append(root, call(root, "propose", source="cli", model="llama3", tokens={"in": 9_000_000, "out": 9_000_000}, price=FREE, now=NOW))
@@ -310,9 +336,9 @@ def test_the_price_words_say_which_source_counts():
     assert price_words(None, None) == "priced by the provider"
     assert price_words(None, TYPED) == "priced by the provider"
     assert price_words(OPENAI, TYPED) == "priced by you: $0.4 in / $1.6 out per million tokens"
-    assert price_words(Unpriced("local", "llama3"), FREE) == "priced by you as free: the limit counts nothing here"
+    assert price_words(Unpriced("local", "llama3", LOCAL_URL), FREE) == "priced by you as free: the limit counts nothing here"
     assert price_words(OPENAI, None) == "unpriced: openai sends no price and none is typed for gpt-4.1-mini"
-    assert price_words(Unpriced("openai", "gpt-5"), TYPED) == "unpriced: openai sends no price and none is typed for gpt-5"
+    assert price_words(Unpriced("openai", "gpt-5", OPENAI_URL), TYPED) == "unpriced: openai sends no price and none is typed for gpt-5"
     line = price_line("gpt-4.1-mini", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0, price=TYPED), priced=price_words(OPENAI, TYPED))
     assert line == "calling gpt-4.1-mini: 1 model call; today $0.25 so far of $2.00; priced by you: $0.4 in / $1.6 out per million tokens"
 

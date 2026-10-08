@@ -102,14 +102,39 @@ class Price(BaseModel):
     """The model it was typed for: a price is a model's, and a dearer model
     under the same numbers would make the limit count short."""
 
+    base_url: str
+    """The endpoint it was typed at: the table's for a fixed row, the server
+    `SAMT_BASE_URL` named for the local row. Required, and compared exactly:
+    found 2026-10-08, a free price for the local row with no endpoint on it
+    covered any host a project's `.env` pointed `SAMT_BASE_URL` at, so an
+    agent that writes that file could send automatic work -- outlines,
+    quotes, the file text an investigation reads -- to a remote host with
+    the limit counting nothing. Where project text goes is decided like the
+    price: at a terminal, sealed here, never by a file the agent can write."""
+
     input_per_million: float = Field(ge=0)
     output_per_million: float = Field(ge=0)
 
-    def covers(self, provider: str, model: str) -> bool:
-        """Does this price apply to a call to `model` on `provider`? Both must
-        match: the row by name (case-folded, as `SAMT_PROVIDER` is), the model
-        exactly."""
-        return self.provider.lower() == provider.lower() and self.model == model
+    def covers(self, provider: str, model: str, base_url: str | None) -> bool:
+        """Does this price apply to a call to `model` on `provider` at
+        `base_url`? All three must match: the row by name (case-folded, as
+        `SAMT_PROVIDER` is), the model exactly, the endpoint exactly but for a
+        trailing slash. A selection with no endpoint (`None`: the local row
+        with `SAMT_BASE_URL` unset) is covered by nothing."""
+        return (
+            self.provider.lower() == provider.lower()
+            and self.model == model
+            and base_url is not None
+            and self.base_url.rstrip("/") == base_url.rstrip("/")
+        )
+
+    @property
+    def where(self) -> str:
+        """`openai gpt-4.1-mini`, or `local llama3 at http://localhost:11434/v1`:
+        the endpoint is said where it was the user's to name."""
+        if self.provider.lower() == "local":
+            return f"{self.provider} {self.model} at {self.base_url}"
+        return f"{self.provider} {self.model}"
 
     @property
     def free(self) -> bool:
