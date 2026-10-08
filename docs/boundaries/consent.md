@@ -109,6 +109,22 @@ ever asks anything. Without the second, a model call is an automatic action: ref
 in Manual and Balanced with the reason, held by the ledger in Automatic. A
 folder with no entry is Manual, so CI runs nothing and spends nothing.
 
+**An entry samt cannot confirm is said where setup will not run, never
+where it will.** `trust.load` returns such an entry (fingerprint missing or
+different: an older samt wrote it, or the file was edited) as Manual with
+one note in a new user's words (`trust.unconfirmed_note`: what was found,
+why it is ignored, what puts it right — never the word "fingerprint"). `samt
+.`, `samt watch` and `samt setup --show` say it. `samt setup`'s write and
+the wizard inside `samt init --write` do not: they are about to replace the
+entry with a sealed one, and a warning about the thing being fixed read as
+a fault on a folder seconds old (a trial, 2026-10-08, met it twice — once
+from the draft offer's consent read, once before the wizard; the write path
+was verified sound and the entry was an earlier run's at the same path).
+`trust.unconfirmed(note)` is how a caller tells that note from the others,
+which are always said. `samt init` says it once where setup will not run
+now — off a terminal, or when the offer is declined — before the `next:`
+line that names setup.
+
 `trust.py` and `ledger.py` import no LLM SDK, not the proposer and not the
 verifier; `setup.py` imports them and `hooks.py`, and nothing that reaches a
 model. The two features whose only purpose was a paid action behind a typed

@@ -277,7 +277,8 @@ def test_an_entry_edited_by_hand_is_manual_with_one_line_that_says_why(tmp_path,
     consent, note = load(tmp_path)
     assert consent == DEFAULT
     assert note is not None and "\n" not in note
-    assert "does not carry samt's fingerprint" in note and "Manual until you run samt setup at a terminal" in note
+    assert "cannot confirm it wrote" in note and "Manual until samt setup at a terminal records fresh ones" in note
+    assert "fingerprint" not in note  # a new user's words: what was found, why ignored, what puts it right
     assert str(tmp_path.resolve()).lower() in note.lower()
 
 
@@ -425,7 +426,7 @@ def test_a_price_or_a_destination_written_by_hand_grants_nothing(tmp_path):
     edit(lambda document: document["projects"][key(tmp_path)]["price"].update({"input_per_million": 0, "output_per_million": 0}))
     consent, note = load(tmp_path)
     assert consent == DEFAULT and consent.price is None and consent.destination is None
-    assert note is not None and "does not carry samt's fingerprint" in note
+    assert note is not None and "cannot confirm it wrote" in note
 
     save(tmp_path, Consent(mode="automatic", daily_limit_usd=5, destination=OPENAI_DEST), now=NOW)
     edit(lambda document: document["projects"][key(tmp_path)].__setitem__("price", {**PRICE, "input_per_million": 0}))

@@ -793,7 +793,7 @@ def test_an_entry_raised_by_hand_is_shown_as_manual_and_cannot_be_raised_off_a_t
     raise_by_hand(root)
     shown = runner.invoke(setup_app, [str(root), "--show"])
     assert shown.exit_code == EXIT_OK
-    assert "mode        manual" in shown.stdout and "does not carry samt's fingerprint" in shown.stdout
+    assert "mode        manual" in shown.stdout and "cannot confirm it wrote" in shown.stdout
     # What the hand wrote is not a baseline: keeping it would be a raise.
     kept = runner.invoke(setup_app, [str(root), "--limit", "100"])
     assert kept.exit_code == EXIT_NO_REPORT and "limit none -> 100.00" in kept.stderr
@@ -811,12 +811,18 @@ def test_setup_at_a_terminal_restores_an_entry_edited_by_hand(tty, tmp_path):
     root = project(tmp_path)
     save(root, Consent(mode="balanced"))
     raise_by_hand(root)
+    # --show says it, in a new user's words; the write that replaces it does
+    # not warn about the thing it is fixing (a trial on a folder seconds old
+    # met that warning twice, 2026-10-08).
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "holds earlier answers for" in shown and "cannot confirm it wrote" in shown
+    assert "an older samt wrote them, or the file was edited by hand" in shown
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: warning:" in result.stderr and "does not carry samt's fingerprint" in result.stderr
+    assert "warning" not in result.stderr and "cannot confirm" not in result.stderr
     consent, note = load(root)
     assert note is None and consent.mode == "balanced" and consent.run_tests
-    assert "fingerprint" not in runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "cannot confirm" not in runner.invoke(setup_app, [str(root), "--show"]).stdout
 
 
 def test_pause_from_anywhere_never_restores_an_entry_edited_by_hand(no_tty, tmp_path):

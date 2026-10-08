@@ -1327,7 +1327,7 @@ def test_off_a_terminal_an_entry_raised_by_hand_buys_no_run_and_no_command(plant
     path().write_text(json.dumps(document), encoding="utf-8")
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == EXIT_NO_REPORT
-    assert "samt: warning:" in result.stderr and "does not carry samt's fingerprint" in result.stderr
+    assert "samt: warning:" in result.stderr and "cannot confirm it wrote" in result.stderr
     assert f"samt: no model call: {NO_TERMINAL}, and manual mode" in result.stderr
     assert result.stdout == "" and ledger.read(planted) == ([], 0)
     # The standing yes to run-tests the hand wrote is worth nothing either.

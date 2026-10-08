@@ -2433,12 +2433,12 @@ async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(
         app._changed()
         await settle(app, pilot)
         assert app.session.consent.mode == "manual"
-        assert any("does not carry samt's fingerprint" in note for note in app.session.notes)
+        assert any("cannot confirm it wrote" in note for note in app.session.notes)
         assert calls == ran
         # Said once, however many changes follow.
         app._changed()
         await settle(app, pilot)
-        assert sum("fingerprint" in note for note in app.session.notes) == 1
+        assert sum("cannot confirm it wrote" in note for note in app.session.notes) == 1
     assert load(planted)[1] is not None
     save(planted, Consent(mode="balanced"))
 
@@ -2498,8 +2498,8 @@ def test_the_trust_note_is_handed_to_the_window_at_launch(monkeypatch, planted: 
     assert result.exit_code == 0, result.stderr
     (app,) = opened
     assert app.session.consent.mode == "manual"
-    said = [note for note in app.session.notes if "fingerprint" in note]
-    assert len(said) == 1 and "does not carry samt's fingerprint" in said[0]
+    said = [note for note in app.session.notes if "cannot confirm it wrote" in note]
+    assert len(said) == 1 and "holds earlier answers for" in said[0]
 
 
 def test_what_timed_out_is_said_in_the_window_s_summary(planted: Path):

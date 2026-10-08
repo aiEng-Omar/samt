@@ -291,10 +291,7 @@ def load(root: Path = Path(".")) -> tuple[Consent, str | None]:
         consent = entry
     else:
         consent = DEFAULT
-        note = note or (
-            f"{name}'s entry in {path()} does not carry samt's fingerprint (it was written by an "
-            "older samt, or changed outside samt setup); it is Manual until you run samt setup at a terminal"
-        )
+        note = note or unconfirmed_note(name)
     paused, forced = _everything_paused(trust, seals)
     if forced:
         note = note or (
@@ -311,6 +308,31 @@ def paused_all() -> bool:
 
 
 # --- the fingerprint ----------------------------------------------------------------
+
+_UNCONFIRMED = " that samt cannot confirm it wrote "
+
+
+def unconfirmed_note(project: str) -> str:
+    """The note for an entry whose fingerprint is missing or different, in a
+    new user's words: what was found, why it is not trusted, what happens to
+    it, and what puts it right. "Older samt" is one of the two honest causes
+    (a trial of 2026-10-08 met one on a folder seconds old: an entry left at
+    the same path by an earlier run); the other is a hand, or an agent,
+    editing the file."""
+    return (
+        f"{path()} holds earlier answers for {project}{_UNCONFIRMED}(an older samt wrote them, or the "
+        "file was edited by hand); they are ignored and this project is Manual until samt setup at a "
+        "terminal records fresh ones"
+    )
+
+
+def unconfirmed(note: str | None) -> bool:
+    """Is this `load` note the one about an entry samt cannot confirm? `samt
+    setup` and `samt init` replace such an entry when they write, so neither
+    warns about it first: a warning about the thing being fixed reads as a
+    fault on a folder seconds old. Every other note (a file that will not
+    parse, a pause flag changed outside samt) is still said."""
+    return note is not None and _UNCONFIRMED in note
 
 
 def fingerprint(project: str, consent: Consent) -> str:

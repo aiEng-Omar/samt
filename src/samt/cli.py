@@ -151,6 +151,7 @@ from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
 from samt.trust import MODES, Consent, Price, TrustError
 from samt.trust import load as load_trust
+from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
@@ -2101,17 +2102,25 @@ def init(
     # offer to ask it now (Enter is yes); anywhere else, say what to type.
     edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
     tests = f" (setup asks whether to run `{runner.command}`)" if runner is not None else ""
+    # An entry samt cannot confirm is said only where setup will not run now
+    # (the user has to go and run it); where the wizard runs, it replaces the
+    # entry, and a warning about the thing being fixed is noise on a folder
+    # seconds old. Every other note is said either way.
+    current, note = load_trust(root)
     if not setup_module.interactive():
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
         print(
             f"samt: next: {edit}samt setup (every answer a flag when not at a terminal), then samt watch{tests}",
             file=sys.stderr,
         )
         raise typer.Exit(code=EXIT_OK)
     if not setup_module.offer():
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
         print(f"samt: next: {edit}samt setup, then samt watch{tests}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
-    current, note = load_trust(root)
-    if note is not None:
+    if note is not None and not trust_unconfirmed(note):
         print(f"samt: warning: {note}", file=sys.stderr)
     try:
         consent = resolve_setup(current, Answers(), tty=True)
@@ -2148,7 +2157,9 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
                 file=sys.stderr,
             )
             return False
-    consent, _ = consent_for(root, False)
+    # Read, not `consent_for`: that one warns about an entry samt cannot
+    # confirm, and setup, a question later, is about to replace it.
+    consent, _ = load_trust(root)
     model = resolve_model()
     if not wanted and not draft_module.offer(input, model, f"${ledger.dollars(ledger.today(root).spent)}"):
         return False
@@ -2346,7 +2357,9 @@ def setup(
     if show:
         print(render_setup(root, current, note), end="")
         raise typer.Exit(code=EXIT_OK)
-    if note is not None:
+    if note is not None and not trust_unconfirmed(note):
+        # Setup is about to write a fresh entry and its fingerprint: the note
+        # about the one it replaces is not a warning, --show still says it.
         print(f"samt: warning: {note}", file=sys.stderr)
     given = Answers(  # type: ignore[arg-type]
         mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, price_in=price_in, price_out=price_out

@@ -885,3 +885,54 @@ def test_the_help_names_the_three_files_and_declares_no_new_flag(capsys, monkeyp
     out = plain(capsys.readouterr().out)
     assert "CLAUDE.md" in out and "AGENTS.md" in out and "GEMINI.md" in out
     assert declared_options(init_app) == {"--write": True, "--draft": True}
+
+
+# --- an entry samt cannot confirm: said where setup will not run, never where it will -----------
+# A trial on 2026-10-08 met the fingerprint warning twice on a folder seconds
+# old -- once from the draft offer's consent read, once before the wizard that
+# was about to replace the entry. The write path itself was verified sound;
+# the entry was left at that path by an earlier run.
+
+
+def stale_entry(root: Path) -> None:
+    """An entry for `root` written by hand, as an older samt or an edit leaves one."""
+    from samt.trust import key, path
+
+    path().parent.mkdir(parents=True, exist_ok=True)
+    path().write_text(
+        json.dumps({"trust_version": 1, "projects": {key(root): {"mode": "balanced", "run_tests": True}}}),
+        encoding="utf-8",
+    )
+
+
+def test_at_a_terminal_init_write_does_not_warn_about_the_entry_setup_replaces(tty, tmp_path):
+    from samt.trust import load
+
+    root = bare(tmp_path)
+    stale_entry(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "warning" not in result.stderr and "cannot confirm" not in result.stderr
+    consent, note = load(root)
+    assert note is None and consent.mode == "balanced"  # replaced, sealed
+
+
+def test_declining_setup_says_the_entry_once_in_a_new_users_words(tty, tmp_path):
+    root = bare(tmp_path)
+    stale_entry(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert result.stderr.count("cannot confirm it wrote") == 1
+    assert "holds earlier answers for" in result.stderr
+    assert "an older samt wrote them, or the file was edited by hand" in result.stderr
+    assert "Manual until samt setup at a terminal records fresh ones" in result.stderr
+    assert "fingerprint" not in result.stderr  # not a word a new user has met
+
+
+def test_off_a_terminal_init_write_says_the_entry_once_before_the_next_line(tmp_path):
+    root = bare(tmp_path)
+    stale_entry(root)
+    result = runner.invoke(init_app, [str(root), "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert result.stderr.count("cannot confirm it wrote") == 1
+    assert result.stderr.index("cannot confirm it wrote") < result.stderr.index("samt: next:")
