@@ -1,8 +1,11 @@
 """`samt setup`: the questions, asked once per project, and what the answers do.
 
 Four answers — the mode, whether to run the project's tests, whether to install
-the hooks, and a daily spend limit — recorded by `trust.save` and read by every
-other command. Three rules (docs/boundaries/consent.md):
+the hooks, and a daily spend limit — and, on a provider that sends no price
+with its responses, a fifth: the price, two numbers per million tokens for
+the provider and model selected when setup ran, which the limit is then
+counted in. Recorded by `trust.save` and read by every other command. Four
+rules (docs/boundaries/consent.md):
 
 **A terminal asks; anything else may only lower.** `interactive()` is true
 only with a tty on both stdin and stdout. Without one nothing is asked and a
@@ -25,8 +28,22 @@ is written.** A "yes" calls `hooks.plan_install` and a "no" on a project whose
 hooks are ours calls `hooks.plan_uninstall`; a refusal there stops the whole
 setup with the trust file untouched.
 
+**The price is a limit's input, so it is set like the limit: at a terminal,
+for what is selected then.** It is asked only where the provider's row sends
+no price (OpenRouter's does, and `--price-in` there is refused), and it is
+for the provider and model selected when setup ran -- a dearer model under
+the same numbers would make the limit count short. Off a terminal any price
+is a raise, a price of 0 included: an agent must not be able to price its
+row free from its shell. At a terminal a price of 0 is typed with a
+confirmation that says the limit will count nothing -- except on the local
+row, which is priced free by default and says so. Automatic on a row that
+sends no price is refused without a price that covers it (`needs_price`):
+protection 4's shape, "no Automatic without a limit", with "and a way to
+count toward it".
+
 No LLM anywhere in this module: it asks, records, and hands the hooks half to
-`hooks.py`.
+`hooks.py`. `providers` is imported for the row's name and whether it sends a
+price -- a table of strings, nothing of the wire.
 """
 
 import sys
@@ -35,17 +52,55 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from samt import hooks, trust
-from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Mode
+from samt.providers import Provider
+from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Mode, Price
 
 FLAGS = {
     "mode": "--mode manual|balanced|automatic",
     "run_tests": "--run-tests or --no-run-tests",
     "hooks": "--hooks or --no-hooks",
     "limit": "--limit USD",
+    "price": "--price-in USD --price-out USD (per million tokens)",
 }
 """How each answer is typed when there is no terminal to ask in."""
 
 HOOKS_IN_MANUAL = "Manual mode has no hooks: a hook is an automatic check. Drop --hooks, or choose balanced or automatic"
+
+BOTH_PRICES = "a price is two numbers: --price-in USD and --price-out USD, per million tokens"
+PRICE_BELOW_ZERO = "a price is a number in USD per million tokens, 0 or above"
+NO_WIRE = (
+    "a price is for a provider and a model, and none is selected here: set a key or SAMT_PROVIDER "
+    "(and SAMT_MODEL for a local server), then type the price again"
+)
+FREE_NOT_CONFIRMED = "a price of 0 was not confirmed; nothing recorded"
+LOCAL_FREE = "a local server is priced free; --price-in and --price-out to say otherwise"
+
+
+def priced_row(provider: Provider) -> str:
+    """Why `--price-in` is refused on a row that sends a price."""
+    return (
+        f"{provider.label} sends a price with every response, so the limit is counted in its figure; "
+        "--price-in and --price-out are for a provider that sends none"
+    )
+
+
+def needs_price(provider: Provider) -> str:
+    """Why Automatic cannot be recorded on a row that sends no price until one is typed."""
+    return (
+        f"Automatic mode on {provider.name} needs a price to count toward the limit: {provider.label} "
+        "sends none with its responses"
+    )
+
+
+def price_words(price: Price) -> str:
+    """`$0.4 in / $1.6 out for openai gpt-4.1-mini`: a price in a raise or a note."""
+    return f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out for {price.provider} {price.model}"
+
+
+def _usd(value: float) -> str:
+    """`0.4`, `1.6`, `0.00`: enough that a small price never reads as free."""
+    text = f"{value:.6f}".rstrip("0")
+    return text + "00" if text.endswith(".") else text
 
 LOWER_ONLY = (
     "not a terminal, so nothing is asked and a flag may only lower an answer -- "
@@ -56,14 +111,23 @@ NEEDS_TERMINAL = "raising consent needs a terminal (a redirected stdin or stdout
 
 
 def raises(
-    current: Consent, *, mode: Mode, run_tests: bool, hooks: bool, limit: float | None
+    current: Consent,
+    *,
+    mode: Mode,
+    run_tests: bool,
+    hooks: bool,
+    limit: float | None,
+    price: Price | None = None,
 ) -> list[str]:
     """Every way the answers would raise consent over `current`, named:
     a higher mode, a limit above the recorded one (or one where there was
-    none), run-tests off -> on, hooks off -> on. `limit` is the flag as
-    given -- None means not given, never a lowering. Off a terminal any
-    entry here is a refusal: a coding agent's shell has no terminal and must
-    not be able to grant itself a budget. Equal answers are not a raise."""
+    none), run-tests off -> on, hooks off -> on, and any price that is not
+    the recorded one -- lower, higher or zero: a price is what the limit
+    counts in, so every change to it is the limit's and needs a terminal.
+    `limit` and `price` are the flags as given -- None means not given,
+    never a lowering. Off a terminal any entry here is a refusal: a coding
+    agent's shell has no terminal and must not be able to grant itself a
+    budget, or price its row free. Equal answers are not a raise."""
     raised: list[str] = []
     if MODES.index(mode) > MODES.index(current.mode):
         raised.append(f"mode {current.mode} -> {mode}")
@@ -74,6 +138,12 @@ def raises(
         raised.append("run-tests off -> on")
     if hooks and not current.hooks:
         raised.append("hooks off -> on")
+    if price is not None and price != current.price:
+        was = "none" if current.price is None else price_words(current.price)
+        now = f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out"
+        if current.price is None or (current.price.provider, current.price.model) != (price.provider, price.model):
+            now += f" for {price.provider} {price.model}"
+        raised.append(f"price {was} -> {now}")
     return raised
 
 
@@ -105,10 +175,15 @@ class Answers:
     run_tests: bool | None = None
     hooks: bool | None = None
     limit: float | None = None
+    price_in: float | None = None
+    price_out: float | None = None
 
     @property
     def any(self) -> bool:
-        return any(value is not None for value in (self.mode, self.run_tests, self.hooks, self.limit))
+        return any(
+            value is not None
+            for value in (self.mode, self.run_tests, self.hooks, self.limit, self.price_in, self.price_out)
+        )
 
 
 def resolve(
@@ -118,6 +193,8 @@ def resolve(
     tty: bool,
     ask: Callable[[str], str] = input,
     say: Callable[[str], None] = print,
+    provider: Provider | None = None,
+    model: str | None = None,
 ) -> Consent:
     """Turn flags plus, at a terminal, questions into the `Consent` to save.
 
@@ -127,9 +204,24 @@ def resolve(
     saying what may be lowered, and any raise (`raises`) is a `SetupError`
     naming every raise at once. The hooks question is skipped in Manual and
     the limit outside Automatic.
+
+    `provider` and `model` are what a call would go to as setup runs (the
+    caller resolves them; None when nothing is selected). The price is asked
+    only on a row that sends none, for that provider and model, and in
+    Automatic it is required; Enter with no price to keep is none. Off a
+    terminal the recorded price is kept as it is, whatever the row.
     """
     if not tty and not given.any:
         raise SetupError(LOWER_ONLY)
+    if (given.price_in is None) != (given.price_out is None):
+        raise SetupError(BOTH_PRICES)
+    price_given = given.price_in is not None and given.price_out is not None
+    if price_given and (given.price_in < 0 or given.price_out < 0):  # type: ignore[operator]
+        raise SetupError(PRICE_BELOW_ZERO)
+    if price_given and (provider is None or model is None):
+        raise SetupError(NO_WIRE)
+    if price_given and provider is not None and provider.priced:
+        raise SetupError(priced_row(provider))
 
     if given.mode is not None:
         mode = given.mode
@@ -178,14 +270,40 @@ def resolve(
     elif not tty:
         limit = current.daily_limit_usd  # a flag left out keeps the answer
 
+    price = current.price
+    typed: Price | None = None
+    if price_given:
+        assert provider is not None and model is not None  # NO_WIRE above
+        typed = Price(
+            provider=provider.name,
+            model=model,
+            input_per_million=given.price_in,  # type: ignore[arg-type]
+            output_per_million=given.price_out,  # type: ignore[arg-type]
+        )
+        price = typed
+    elif tty and provider is not None and model is not None and not provider.priced:
+        price = _ask_price(ask, say, provider, model, current.price, required=mode == "automatic")
+
     if not tty:
         # The one rule of a process with no terminal: it may lower and never
         # raise, and it hears every raise at once, on the answers as given --
         # before `Consent` can turn "automatic without a limit" into a
         # different complaint.
-        raised = raises(current, mode=mode, run_tests=run_tests, hooks=installed_hooks, limit=given.limit)
+        raised = raises(current, mode=mode, run_tests=run_tests, hooks=installed_hooks, limit=given.limit, price=typed)
         if raised:
             raise SetupError(f"{NEEDS_TERMINAL}: {', '.join(raised)}; run `samt setup` at a terminal")
+    elif price is not None and price != current.price and price.free and price.provider != "local":
+        # Typed at a terminal, in words: a price of 0 is a limit that counts nothing.
+        if not _ask_yes_no(
+            ask, say, f"A price of 0 means the daily limit counts nothing on {price.provider} {price.model}. Keep it?", False
+        ):
+            raise SetupError(FREE_NOT_CONFIRMED)
+
+    if mode == "automatic" and provider is not None and model is not None and not provider.priced:
+        if price is None or not price.covers(provider.name, model):
+            raise SetupError(
+                f"{needs_price(provider)}; `samt setup {FLAGS['price']}` at a terminal, or choose balanced"
+            )
     try:
         return Consent(
             mode=mode,
@@ -193,6 +311,7 @@ def resolve(
             hooks=installed_hooks,
             daily_limit_usd=limit,
             paused=current.paused,
+            price=price,
         )
     except ValueError as exc:
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None
@@ -257,6 +376,15 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
     lines.append(f"  hooks       {'yes' if consent.hooks else 'no'}")
     limit = f"${consent.daily_limit_usd:.2f} per day" if consent.daily_limit_usd is not None else "none"
     lines.append(f"  spend limit {limit}")
+    if consent.price is None:
+        lines.append("  price       none -- the provider's figure, where it sends one")
+    elif consent.price.free:
+        lines.append(f"  price       free ($0 in / $0 out), typed for {consent.price.provider} {consent.price.model}")
+    else:
+        lines.append(
+            f"  price       ${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
+            f"per million tokens, typed for {consent.price.provider} {consent.price.model}"
+        )
     if consent.paused:
         lines.append("  paused      yes -- nothing automatic until `samt resume`")
     if note is not None:
@@ -305,6 +433,51 @@ def _ask_limit(ask, say, default: float | None) -> float:
         if value > 0:
             return value
         say("  a number, in USD, above zero")
+
+
+def _ask_price(ask, say, provider: Provider, model: str, current: Price | None, *, required: bool) -> Price | None:
+    """The fifth question, on a row that sends no price: two numbers for
+    `model` on `provider`. The recorded price is the default when it covers
+    this pair; on the local row the default is free, and said; with neither,
+    Enter is no price -- unless `required` (Automatic), when a number must
+    be typed. One number typed makes the other required too."""
+    covering = current if current is not None and current.covers(provider.name, model) else None
+    if covering is not None:
+        defaults: tuple[float | None, float | None] = (covering.input_per_million, covering.output_per_million)
+    elif provider.name == "local":
+        say(f"Price: {LOCAL_FREE}.")
+        defaults = (0.0, 0.0)
+    else:
+        defaults = (None, None)
+    need = ", required for Automatic" if required else ""
+    say(f"Price of {model} on {provider.label}, in USD per million tokens ({provider.label} sends none with its responses{need}):")
+    value_in = _ask_number(ask, say, "  input", defaults[0], required)
+    if value_in is None:
+        return current
+    value_out = _ask_number(ask, say, "  output", defaults[1], True)
+    assert value_out is not None
+    return Price(provider=provider.name, model=model, input_per_million=value_in, output_per_million=value_out)
+
+
+def _ask_number(ask, say, label: str, default: float | None, required: bool) -> float | None:
+    shown = f" ({default:.2f})" if default is not None else ""
+    while True:
+        answer = _read(ask, f"{label}{shown}: ").strip().lstrip("$")
+        if not answer:
+            if default is not None:
+                return default
+            if not required:
+                return None
+            say(f"  {PRICE_BELOW_ZERO}")
+            continue
+        try:
+            value = float(answer)
+        except ValueError:
+            say(f"  {PRICE_BELOW_ZERO}")
+            continue
+        if value >= 0:
+            return value
+        say(f"  {PRICE_BELOW_ZERO}")
 
 
 def _read(ask: Callable[[str], str], prompt: str) -> str:

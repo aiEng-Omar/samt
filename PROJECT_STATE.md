@@ -2443,6 +2443,23 @@ cannot be contradicted by a failing command.
   `unpriced` returns the row and the model. `tests/test_ledger.py`,
   `tests/test_cli.py` -- the gate per source, the estimate, the marks,
   the totals, a free price, the words, the view, the new refusal text.
+- 2026-10-08: the price typed at `samt setup` (piece 2, step 3).
+  `src/samt/setup.py` -- `Answers.price_in` / `price_out`, `resolve`
+  taking the selected provider and model (the fifth question, asked
+  only on a row that sends no price, required in Automatic, free by
+  default on `local` with `LOCAL_FREE` said, Enter keeping the covering
+  price), a price of 0 off the local row confirmed in words
+  (`FREE_NOT_CONFIRMED`), `raises` naming any price change (a price is
+  set at a terminal, 0 included), `needs_price` refusing Automatic on an
+  unpriced row without a covering price, `priced_row` refusing a price
+  where the provider sends one, `BOTH_PRICES`, `PRICE_BELOW_ZERO`,
+  `NO_WIRE`, the `price` line in `render`, `_ask_price` / `_ask_number`;
+  the docstring's fourth rule. `src/samt/cli.py` -- `--price-in` /
+  `--price-out` on `samt setup`, the project's `.env` applied and the
+  selection and model handed to `resolve`, the help. `tests/test_setup.py`
+  -- the flags pin, the import guard admitting `providers`, and twelve
+  tests for the question, the raise, the refusals, the confirmation, the
+  local default and `--show`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2582,16 +2599,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 354 files in 79 directories; 1789 test functions by name (`test_*`, Go `Test*`)
+- 354 files in 79 directories; 1801 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 151 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 19 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
-- `src/` — 32 files; 1 subdirectory: samt (733 top-level symbols)
-- `src/samt/` — 32 files (733 top-level symbols)
-- `tests/` — 292 files, 1789 test functions; 2 subdirectories: fixtures, golden; 35 files here (2190 top-level symbols)
+- `src/` — 32 files; 1 subdirectory: samt (739 top-level symbols)
+- `src/samt/` — 32 files (739 top-level symbols)
+- `tests/` — 292 files, 1801 test functions; 2 subdirectories: fixtures, golden; 35 files here (2204 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

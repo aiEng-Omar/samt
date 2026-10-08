@@ -176,6 +176,7 @@ from samt.models import (
 from samt.proposer import (
     KEY_ENV,
     RUN_OFF,
+    UNNAMED,
     Proposed,
     ProposerError,
     askable,
@@ -2169,6 +2170,21 @@ def setup(
             help="Daily spend limit for automatic work, in USD. Required for --mode automatic.",
         ),
     ] = None,
+    price_in: Annotated[
+        float | None,
+        typer.Option(
+            "--price-in",
+            metavar="USD",
+            help=(
+                "What the selected model costs per million input tokens, for a provider that sends "
+                "no price with its responses; the limit is then counted in it. With --price-out, at a terminal."
+            ),
+        ),
+    ] = None,
+    price_out: Annotated[
+        float | None,
+        typer.Option("--price-out", metavar="USD", help="Per million output tokens; with --price-in."),
+    ] = None,
     show: Annotated[
         bool, typer.Option("--show", help="Print the answers as they stand and exit; asks nothing.")
     ] = False,
@@ -2177,17 +2193,22 @@ def setup(
 
     Asks four questions at a terminal -- the mode, whether to run the
     project's tests, whether to install the hooks, and a daily spend limit
-    (required for automatic) -- and records the answers outside the project,
-    in your config directory, keyed by this folder's path. Re-run it to change
-    them. Without a terminal nothing is asked, and a flag may only lower an
-    answer -- a lower mode, a lower limit, --no-run-tests, --no-hooks; a flag
-    left out keeps the current answer. Raising anything needs a terminal.
+    (required for automatic) -- and a fifth on a provider that sends no price
+    with its responses: what the selected model costs, per million input and
+    output tokens (--price-in, --price-out), so the limit has something to
+    count; required for automatic there, free by default on a local server.
+    Records the answers outside the project, in your config directory, keyed
+    by this folder's path. Re-run it to change them. Without a terminal
+    nothing is asked, and a flag may only lower an answer -- a lower mode, a
+    lower limit, --no-run-tests, --no-hooks; a flag left out keeps the
+    current answer. Raising anything, a price included, needs a terminal.
     A folder never set up is manual.
 
     Exit codes: 0 recorded (or shown). 2 refused -- a raise with no terminal,
     no flag at all with no terminal, --hooks with manual, automatic without
-    --limit, a hooks plan that refused, a trust file that could not be
-    written -- and then nothing changed.
+    --limit, automatic on a provider that sends no price without a price,
+    a hooks plan that refused, a trust file that could not be written -- and
+    then nothing changed.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -2203,9 +2224,22 @@ def setup(
         raise typer.Exit(code=EXIT_OK)
     if note is not None:
         print(f"samt: warning: {note}", file=sys.stderr)
-    given = Answers(mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit)  # type: ignore[arg-type]
+    given = Answers(  # type: ignore[arg-type]
+        mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, price_in=price_in, price_out=price_out
+    )
+    # The price is for the provider and model a call would go to now: the
+    # project's .env read as every run reads it, then the one selection rule.
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    selection = providers.select()
+    provider = None if selection.problem else selection.provider
+    resolved = resolve_model()
+    model_name = None if provider is None or resolved == UNNAMED else resolved
     try:
-        consent = resolve_setup(current, given, tty=setup_module.interactive())
+        consent = resolve_setup(
+            current, given, tty=setup_module.interactive(), provider=provider, model=model_name
+        )
         lines = apply_setup(root, consent)
     except SetupError as exc:
         print(f"samt: {exc}", file=sys.stderr)
