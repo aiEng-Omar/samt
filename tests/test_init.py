@@ -550,7 +550,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     from samt.trust import load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() in result.stdout and "Mode --" in result.stdout
     consent, _ = load(root)
@@ -564,7 +564,7 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     from samt.trust import DEFAULT, load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Mode --" not in result.stdout
     assert load(root)[0] == DEFAULT
@@ -589,9 +589,9 @@ def test_the_offer_is_made_only_after_a_write_and_never_off_a_terminal(tty, tmp_
     dry = runner.invoke(init_app, [str(root)], input="y\nbalanced\ny\nn\n")
     assert dry.exit_code == EXIT_WOULD_CHANGE
     assert OFFER.strip() not in dry.stdout and load(root)[0] == DEFAULT
-    both = runner.invoke(init_app, [str(pytest_project(tmp_path / "other")), "--write"], input="y\n")
+    both = runner.invoke(init_app, [str(pytest_project(tmp_path / "other")), "--write"], input="\ny\n")
     assert both.exit_code == EXIT_OK
-    again = runner.invoke(init_app, [str(tmp_path / "other"), "--write"], input="y\n")
+    again = runner.invoke(init_app, [str(tmp_path / "other"), "--write"], input="n\n")
     assert "nothing to do" in again.stderr and OFFER.strip() not in again.stdout
 
 
@@ -637,3 +637,213 @@ def test_a_goal_without_the_mark_or_that_does_not_parse_is_not_a_scaffold():
     assert not is_scaffold("# goal\n\n## Phase 1 — TODO\n- TODO write it\n")
     assert not is_scaffold(SCAFFOLD_MARK + "2026-09-05. -->\n# goal\n\n## Phase 1 — empty\n")
     assert not is_scaffold("")
+
+
+# --- the note for the coding agent: offered at a terminal with --write ------------------------
+
+
+def agent_file(root: Path, name: str = "CLAUDE.md", text: str = "# My rules\n\n- be brief\n") -> Path:
+    path = root / name
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def test_at_a_terminal_init_write_offers_the_note_for_each_agent_file_that_exists(tty, tmp_path):
+    from samt.notes import BEGIN, END, NAMES, block, inspect, offer_line
+
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    before = read(root, "CLAUDE.md")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")  # Enter: yes to the note; no to setup
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert offer_line(inspect(root, "CLAUDE.md")).strip() in result.stdout
+    assert "Claude Code" in result.stdout
+    after = read(root, "CLAUDE.md")
+    assert after.startswith(before)
+    assert after == before + b"\n" + ("\n".join(block()) + "\n").encode()
+    assert after.count(BEGIN.encode()) == 1 and after.count(END.encode()) == 1
+    assert "samt: CLAUDE.md: the note for your coding agent added at the end" in result.stderr
+    assert not any((root / name).exists() for name in NAMES if name != "CLAUDE.md")
+
+
+def test_each_existing_file_is_its_own_question_and_a_no_leaves_that_file_alone(tty, tmp_path):
+    from samt.notes import inspect
+
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    gemini = agent_file(root, "GEMINI.md", "# gemini\n")
+    before = gemini.read_bytes()
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\nn\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert result.stdout.count("note for your coding agent to") == 2
+    assert "GEMINI.md (Gemini CLI)" in result.stdout
+    assert inspect(root, "CLAUDE.md").status == "current"
+    assert inspect(root, "GEMINI.md").status == "none" and gemini.read_bytes() == before
+    assert not (root / "AGENTS.md").exists()
+
+
+def test_with_no_agent_file_init_offers_to_create_agents_md_and_enter_is_no(tty, tmp_path):
+    from samt.notes import DEFAULT, NAMES, create_line
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert create_line().strip() in result.stdout
+    assert DEFAULT in create_line() and "[y/N]" in create_line()
+    assert not any((root / name).exists() for name in NAMES)
+
+
+def test_a_typed_yes_creates_agents_md_with_the_block_and_nothing_else(tty, tmp_path):
+    from samt.notes import DEFAULT, block, inspect
+
+    root = bare(tmp_path)
+    before = listing(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE, DEFAULT}
+    assert read(root, DEFAULT) == ("\n".join(block()) + "\n").encode()
+    assert inspect(root, DEFAULT).status == "current"
+    assert f"samt: {DEFAULT} created with the note for your coding agent" in result.stderr
+
+
+def test_off_a_terminal_nothing_is_asked_and_no_agent_file_is_touched(tmp_path):
+    from samt.notes import NAMES
+
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    before = read(root, "CLAUDE.md")
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\ny\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "note for your coding agent to" not in result.stdout
+    assert read(root, "CLAUDE.md") == before
+    assert "samt: CLAUDE.md has no note for your coding agent; samt init --write at a terminal offers one" in result.stderr
+    assert not any((root / name).exists() for name in NAMES if name != "CLAUDE.md")
+
+
+def test_off_a_terminal_with_no_agent_file_one_line_says_what_init_would_offer(tmp_path):
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        "samt: no CLAUDE.md, AGENTS.md or GEMINI.md here; samt init --write at a terminal "
+        "offers to create AGENTS.md with the note for your coding agent"
+    ) in result.stderr
+    assert not (root / "AGENTS.md").exists()
+
+
+def test_without_write_nothing_is_asked_even_at_a_terminal(tty, tmp_path):
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    before = listing(root)
+    result = runner.invoke(init_app, [str(root)], input="y\ny\n")
+    assert result.exit_code == EXIT_WOULD_CHANGE
+    assert "note for your coding agent to" not in result.stdout
+    assert listing(root) == before
+    assert "samt: CLAUDE.md has no note for your coding agent" in result.stderr
+
+
+OLDER = ("## Samt", "", "An earlier wording.")
+
+
+def older_file(root: Path, name: str = "CLAUDE.md") -> bytes:
+    from samt.notes import BEGIN, END, digest
+
+    text = "\n".join(["# rules", "", f"{BEGIN}{digest(OLDER)} -->", *OLDER, END, "", "## After", "- kept"]) + "\n"
+    agent_file(root, name, text)
+    return text.encode()
+
+
+def test_running_init_again_updates_only_an_older_block_and_asks_nothing_about_it(tty, tmp_path):
+    from samt.notes import block, inspect
+
+    root = bare(tmp_path)
+    older_file(root)
+    assert runner.invoke(init_app, [str(root), "--write"], input="n\n").exit_code == EXIT_OK
+    assert inspect(root, "CLAUDE.md").status == "current"
+    # Put the older wording back: the second run finds Samt's own block out of date.
+    older_file(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "note for your coding agent to" not in result.stdout  # no question: the block is Samt's
+    assert "samt: CLAUDE.md: Samt's note updated (the block only; your text is untouched)" in result.stderr
+    assert read(root, "CLAUDE.md") == ("\n".join(["# rules", "", *block(), "", "## After", "- kept"]) + "\n").encode()
+
+
+def test_an_older_block_off_a_terminal_is_said_and_left(tmp_path):
+    root = bare(tmp_path)
+    before = older_file(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt: CLAUDE.md holds an older Samt note; samt init --write at a terminal updates it" in result.stderr
+    assert read(root, "CLAUDE.md") == before
+
+
+def test_a_current_block_is_nothing_to_do_and_asks_nothing(tty, tmp_path):
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    assert runner.invoke(init_app, [str(root), "--write"], input="\nn\n").exit_code == EXIT_OK
+    before = listing(root)
+    result = runner.invoke(init_app, [str(root), "--write"], input="y\ny\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do" in result.stderr
+    assert "note for your coding agent" not in result.stdout
+    assert "CLAUDE.md" not in result.stderr
+    assert listing(root) == before
+
+
+def test_a_block_the_user_edited_is_reported_and_never_overwritten(tty, tmp_path):
+    from samt.notes import block
+
+    root = bare(tmp_path)
+    lines = block()
+    lines[3] += " -- and keep the changelog current"
+    text = "# rules\n\n" + "\n".join(lines) + "\n"
+    agent_file(root, "CLAUDE.md", text)
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # setup's offer alone
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "note for your coding agent to" not in result.stdout
+    assert "samt: CLAUDE.md: the note was edited by hand; left as yours" in result.stderr
+    assert read(root, "CLAUDE.md") == text.encode()
+
+
+def test_a_marker_without_its_partner_is_reported_and_left(tty, tmp_path):
+    from samt.notes import BEGIN
+
+    root = bare(tmp_path)
+    text = f"# rules\n\n{BEGIN}abc -->\nhalf a block\n"
+    agent_file(root, "AGENTS.md", text)
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # setup's offer alone
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt: AGENTS.md: a samt:agent marker without its partner; left as it is" in result.stderr
+    assert read(root, "AGENTS.md") == text.encode()
+
+
+def test_the_note_is_asked_before_setup_and_moves_no_exit_code(tty, tmp_path):
+    from samt.notes import inspect, offer_line
+    from samt.setup import OFFER
+
+    root = pytest_project(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    note = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
+    assert note < result.stdout.index(OFFER.strip())
+    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+
+
+def test_end_of_input_at_the_note_question_is_a_no_never_a_hang(tty, tmp_path):
+    root = bare(tmp_path)
+    agent_file(root, "CLAUDE.md")
+    before = read(root, "CLAUDE.md")
+    result = runner.invoke(init_app, [str(root), "--write"], input="")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert read(root, "CLAUDE.md") == before
+
+
+def test_the_help_names_the_three_files_and_declares_no_new_flag(capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["samt", "init", "--help"])
+    with pytest.raises(SystemExit):
+        main()
+    out = plain(capsys.readouterr().out)
+    assert "CLAUDE.md" in out and "AGENTS.md" in out and "GEMINI.md" in out
+    assert declared_options(init_app) == {"--write": True, "--draft": True}

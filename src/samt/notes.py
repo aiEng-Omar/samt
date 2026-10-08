@@ -40,7 +40,7 @@ imports nothing that reaches one, and a test pins it.
 """
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -215,6 +215,44 @@ def install(root: Path, name: str) -> str:
     except OSError as exc:
         raise NotesError(f"{path} could not be written: {exc}") from None
     return said
+
+
+def offer_line(note: Note) -> str:
+    """The question for a file that exists and holds no block. Enter is yes:
+    the block is one appended section, free, and the whole point of the first
+    minute -- unlike the draft's paid offer."""
+    return (
+        f"Add the note for your coding agent to {note.name} ({note.readers})? "
+        "One marked block at the end; your text is untouched [Y/n] "
+    )
+
+
+def create_line() -> str:
+    """The question when none of the three files exists. Only a typed yes
+    creates a file: Samt never creates one the user did not choose."""
+    return (
+        f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Create {DEFAULT} ({READERS[DEFAULT]}) "
+        "with the note for your coding agent? [y/N] "
+    )
+
+
+def offer(ask: Callable[[str], str], note: Note) -> bool:
+    """Ask `offer_line` at a terminal (the caller checks). Enter and y are yes;
+    end of input is no, never a hang."""
+    try:
+        answer = ask(offer_line(note)).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("", "y", "yes")
+
+
+def offer_create(ask: Callable[[str], str]) -> bool:
+    """Ask `create_line` at a terminal. Only y is yes; Enter and end of input are no."""
+    try:
+        answer = ask(create_line()).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("y", "yes")
 
 
 def _dominant_newline(text: str) -> str:

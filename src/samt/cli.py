@@ -140,6 +140,7 @@ from samt.hooks import status as hooks_status
 from samt import draft as draft_module
 from samt import seal as seal_module
 from samt.draft import DraftError
+from samt import notes as notes_module
 from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
 from samt.init import write as write_init
@@ -1980,8 +1981,20 @@ def init(
     (pyproject.toml, package.json, Cargo.toml, go.mod), the project's test
     command is added as one criterion you can keep or delete.
 
-    A file that already exists is left byte for byte; there is no --force. No
-    model is called and no key is needed -- unless you say yes to the draft:
+    A file that already exists is left byte for byte; there is no --force.
+
+    Your coding agent has to know the two files exist: without a Done line in
+    PROJECT_STATE.md there is nothing the disk can contradict. So at a
+    terminal, --write also offers a short note for the agent -- what the
+    files are, that every Done line names the files it touched, that Samt
+    checks every one against the disk -- for each of CLAUDE.md (Claude Code),
+    AGENTS.md (Codex, Cursor, Copilot) and GEMINI.md (Gemini CLI) that
+    exists, or offers to create AGENTS.md when none does. One marked block at
+    the end of your file; your text is never reordered or rewritten; a later
+    run updates Samt's block only, and a block you edited is reported, not
+    overwritten. Off a terminal nothing is asked and no such file is touched.
+
+    No model is called and no key is needed -- unless you say yes to the draft:
     at a terminal with a key, once the files exist, init offers to draft the
     goal from your own description (see docs/boundaries/draft.md), and
     --draft asks for that without the offer. The draft replaces the goal file
@@ -2034,8 +2047,11 @@ def init(
         print(f"samt: No OpenRouter credentials found. Set the {KEY_ENV} environment variable.", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
+    notes = notes_module.plan(root)
     if not planned.changed and not draft:
         print(f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do", file=sys.stderr)
+        # The two files are done; the note for the agent may not be.
+        _agent_notes(root, notes, write=write)
         raise typer.Exit(code=EXIT_OK)
     for line in planned.skips:
         if draft and line.startswith(FINAL_RESULT):
@@ -2045,6 +2061,7 @@ def init(
     if not write:
         print(planned.diff)
         print(f"samt: nothing written; pass --write to create {' and '.join(missing)}", file=sys.stderr)
+        _agent_notes(root, notes, write=False)
         raise typer.Exit(code=EXIT_WOULD_CHANGE)
 
     created: tuple[str, ...] = ()
@@ -2073,6 +2090,11 @@ def init(
         scaffold=scaffold,
         expected=planned.goal if FINAL_RESULT in created else existing,
     )
+
+    # The agent: the files exist now, and the one who will write to them has
+    # to be told. At a terminal, offer the note for each rules file that is
+    # here; anywhere else, one line says what a terminal would offer.
+    _agent_notes(root, notes, write=True)
 
     # The last question is how much Samt may do on its own. At a terminal,
     # offer to ask it now (Enter is yes); anywhere else, say what to type.
@@ -2163,6 +2185,66 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         file=sys.stderr,
     )
     return True
+
+
+def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool) -> None:
+    """The note for the user's coding agent, at the end of `samt init`.
+
+    Writes only with --write at a terminal, and only where the user said yes
+    (the init boundary): one question per rules file that exists and holds no
+    block, or one for creating AGENTS.md when none of the three exists. An
+    `older` block of Samt's own is updated without a question -- the user chose
+    that file once, and what changed is Samt's wording. A block the user
+    edited, or a marker without its partner, is said and left. Anywhere else
+    nothing is asked and no such file is touched: one line per file says what
+    a terminal would offer. Never moves the exit code.
+    """
+    present = [note for note in notes if note.exists]
+    asking = write and setup_module.interactive()
+    if not present:
+        if asking:
+            if notes_module.offer_create(input):
+                _install_note(root, notes_module.DEFAULT)
+        else:
+            names = notes_module.NAMES
+            print(
+                f"samt: no {', '.join(names[:-1])} or {names[-1]} here; samt init --write at a terminal "
+                f"offers to create {notes_module.DEFAULT} with the note for your coding agent",
+                file=sys.stderr,
+            )
+        return
+    for note in present:
+        if note.status == "current":
+            continue
+        if note.status == "edited":
+            print(f"samt: {note.name}: the note was edited by hand; left as yours", file=sys.stderr)
+        elif note.status == "broken":
+            print(f"samt: {note.name}: a samt:agent marker without its partner; left as it is", file=sys.stderr)
+        elif note.status == "older":
+            if asking:
+                _install_note(root, note.name)
+            else:
+                print(
+                    f"samt: {note.name} holds an older Samt note; samt init --write at a terminal updates it",
+                    file=sys.stderr,
+                )
+        elif asking:
+            if notes_module.offer(input, note):
+                _install_note(root, note.name)
+        else:
+            print(
+                f"samt: {note.name} has no note for your coding agent; samt init --write at a terminal offers one",
+                file=sys.stderr,
+            )
+
+
+def _install_note(root: Path, name: str) -> None:
+    try:
+        said = notes_module.install(root, name)
+    except notes_module.NotesError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        return
+    print(f"samt: {said}", file=sys.stderr)
 
 
 # --- samt setup / pause / resume ---------------------------------------------------

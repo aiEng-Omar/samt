@@ -1236,9 +1236,10 @@ def test_both_files_existing_is_still_nothing_to_do_without_the_flag(tmp_path: P
     root = scaffolded(project(tmp_path))
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    result = runner.invoke(init_app, [str(root), "--write"], input="y\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # no to the note for the agent
     assert result.exit_code == EXIT_OK
     assert "exist; nothing to do" in result.stderr and client.calls == []
+    assert not (root / "AGENTS.md").exists()
 
 
 def test_a_scaffold_that_changes_mid_session_is_not_replaced(tmp_path: Path, tty, keyed, monkeypatch):
