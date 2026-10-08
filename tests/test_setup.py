@@ -710,6 +710,12 @@ def test_show_says_the_destination_and_the_price_or_none(no_tty, tmp_path):
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
     assert "price       none -- the provider's figure, where it sends one" in shown
     assert "destination none -- automatic work goes nowhere until `samt setup` at a terminal records one" in shown
+    # In Manual nothing runs on its own, so no destination is needed and the
+    # line says so instead of pointing at setup (trial, 2026-10-08).
+    save(root, Consent(mode="manual"))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "destination none -- not needed in Manual: every run is one you type" in shown
+    assert "goes nowhere" not in shown and "until `samt setup`" not in shown
     save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
     assert "destination gpt-4.1-mini on openai -- where automatic work may go" in shown

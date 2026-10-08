@@ -2646,6 +2646,10 @@ cannot be contradicted by a failing command.
   project, run on this machine)". `tests/test_setup.py`,
   `tests/test_proposer.py` -- one test each.
 
+- 2026-10-08: the Manual summary says no destination is needed.
+  `src/samt/setup.py` -- `render`'s destination line in Manual.
+  `tests/test_setup.py` -- the --show test's Manual case.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the

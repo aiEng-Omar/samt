@@ -426,7 +426,11 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
     lines.append(f"  hooks       {'yes' if consent.hooks else 'no'}")
     limit = f"${consent.daily_limit_usd:.2f} per day" if consent.daily_limit_usd is not None else "none"
     lines.append(f"  spend limit {limit}")
-    if consent.destination is None:
+    if consent.destination is None and consent.mode == "manual":
+        # Nothing runs on its own in Manual, so there is nowhere for it to
+        # go: a typed run's price line names its destination each time.
+        lines.append("  destination none -- not needed in Manual: every run is one you type, and its price line says where it goes")
+    elif consent.destination is None:
         lines.append("  destination none -- automatic work goes nowhere until `samt setup` at a terminal records one")
     else:
         lines.append(f"  destination {consent.destination.where} -- where automatic work may go")
