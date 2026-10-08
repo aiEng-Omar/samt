@@ -684,28 +684,64 @@ def test_each_existing_file_is_its_own_question_and_a_no_leaves_that_file_alone(
     assert not (root / "AGENTS.md").exists()
 
 
-def test_with_no_agent_file_init_offers_to_create_agents_md_and_enter_is_no(tty, tmp_path):
-    from samt.notes import DEFAULT, NAMES, create_line
+def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_path):
+    from samt.notes import CHOOSE, NAMES, choices_lines
 
     root = bare(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert create_line().strip() in result.stdout
-    assert DEFAULT in create_line() and "[y/N]" in create_line()
+    for line in choices_lines():
+        assert line in result.stdout
+    assert "Claude Code" in result.stdout and "-> CLAUDE.md" in result.stdout
+    assert "Gemini CLI" in result.stdout and "-> GEMINI.md" in result.stdout
+    assert CHOOSE.strip() in result.stdout
+    assert "Create " not in result.stdout  # nothing chosen, nothing to confirm
     assert not any((root / name).exists() for name in NAMES)
 
 
-def test_a_typed_yes_creates_agents_md_with_the_block_and_nothing_else(tty, tmp_path):
-    from samt.notes import DEFAULT, block, inspect
+def test_a_claude_code_user_gets_claude_md_and_only_on_a_typed_yes(tty, tmp_path):
+    # The trial of 2026-10-08: offered AGENTS.md alone, a Claude Code user said
+    # yes and CLAUDE.md was never written, so the agent never read the note.
+    from samt.notes import block, create_line, inspect
 
     root = bare(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="y\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="1\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE, DEFAULT}
-    assert read(root, DEFAULT) == ("\n".join(block()) + "\n").encode()
-    assert inspect(root, DEFAULT).status == "current"
-    assert f"samt: {DEFAULT} created with the note for your coding agent" in result.stderr
+    assert create_line(["CLAUDE.md"]).strip() in result.stdout
+    assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE, "CLAUDE.md"}
+    assert read(root, "CLAUDE.md") == ("\n".join(block()) + "\n").encode()
+    assert inspect(root, "CLAUDE.md").status == "current"
+    assert "samt: CLAUDE.md created with the note for your coding agent" in result.stderr
+
+
+def test_several_agents_are_several_files_in_one_typed_yes(tty, tmp_path):
+    from samt.notes import create_line, inspect
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="3 1\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert create_line(["CLAUDE.md", "GEMINI.md"]).strip() in result.stdout  # NAMES order, whatever was typed
+    assert inspect(root, "CLAUDE.md").status == "current" and inspect(root, "GEMINI.md").status == "current"
+    assert not (root / "AGENTS.md").exists()
+
+
+def test_a_choice_without_the_typed_yes_creates_nothing(tty, tmp_path):
+    from samt.notes import NAMES
+
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="2\n\nn\n")  # Enter at Create is no
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Create AGENTS.md with the note" in result.stdout
+    assert not any((root / name).exists() for name in NAMES)
+
+
+def test_a_wrong_answer_at_the_choice_is_said_and_asked_again(tty, tmp_path):
+    root = bare(tmp_path)
+    result = runner.invoke(init_app, [str(root), "--write"], input="claude\n7\n1\ny\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert result.stdout.count("numbers 1 to 3, or Enter for none") == 2
+    assert (root / "CLAUDE.md").exists()
 
 
 def test_off_a_terminal_nothing_is_asked_and_no_agent_file_is_touched(tmp_path):
@@ -728,7 +764,7 @@ def test_off_a_terminal_with_no_agent_file_one_line_says_what_init_would_offer(t
     assert result.exit_code == EXIT_OK, result.stderr
     assert (
         "samt: no CLAUDE.md, AGENTS.md or GEMINI.md here; samt init --write at a terminal "
-        "offers to create AGENTS.md with the note for your coding agent"
+        "asks which coding agent reads this project and offers to create its file with the note"
     ) in result.stderr
     assert not (root / "AGENTS.md").exists()
 

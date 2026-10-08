@@ -98,6 +98,75 @@ def test_the_three_names_and_the_one_created_by_default():
     assert DEFAULT == "AGENTS.md"
 
 
+# --- which agent: the choice when none of the three files exists --------------------------------
+
+
+def scripted(*answers: str):
+    """An `ask` that returns the answers in turn, then ends the input."""
+    queue = list(answers)
+
+    def ask(prompt: str) -> str:
+        if not queue:
+            raise EOFError
+        return queue.pop(0)
+
+    return ask
+
+
+def test_the_choice_lists_every_agent_with_the_file_it_reads():
+    from samt.notes import choices_lines
+
+    lines = choices_lines()
+    assert lines[0].startswith("No CLAUDE.md, AGENTS.md or GEMINI.md here. Which coding agent")
+    assert [line.split("->")[-1].strip() for line in lines[1:]] == list(NAMES)
+    assert "Claude Code" in lines[1] and "Gemini CLI" in lines[3]
+    assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("1", ("CLAUDE.md",)),
+        ("3 1", ("CLAUDE.md", "GEMINI.md")),  # NAMES order, never the typed order
+        ("1,2,3", NAMES),
+        ("2 2", ("AGENTS.md",)),  # never twice
+        ("", ()),
+        ("   ", ()),
+    ],
+)
+def test_choose_reads_numbers_in_names_order_and_enter_is_none(typed, expected):
+    from samt.notes import choices_lines, choose
+
+    said: list[str] = []
+    assert choose(scripted(typed), said.append) == expected
+    assert said == choices_lines()  # the list is said once, before the question
+
+
+def test_choose_says_and_asks_again_on_anything_that_is_not_a_listed_number():
+    from samt.notes import choose
+
+    said: list[str] = []
+    assert choose(scripted("claude", "0", "4", "1"), said.append) == ("CLAUDE.md",)
+    assert said.count("  numbers 1 to 3, or Enter for none") == 3
+
+
+def test_end_of_input_at_the_choice_is_none():
+    from samt.notes import choose
+
+    assert choose(scripted(), lambda line: None) == ()
+
+
+def test_create_line_names_the_chosen_files_and_offer_create_needs_a_typed_yes():
+    from samt.notes import create_line, offer_create
+
+    assert create_line(["CLAUDE.md"]) == "Create CLAUDE.md with the note for your coding agent? [y/N] "
+    assert create_line(["CLAUDE.md", "GEMINI.md"]).startswith("Create CLAUDE.md and GEMINI.md with")
+    assert create_line(NAMES).startswith("Create CLAUDE.md, AGENTS.md and GEMINI.md with")
+    assert offer_create(scripted("y"), ["CLAUDE.md"]) is True
+    assert offer_create(scripted(""), ["CLAUDE.md"]) is False
+    assert offer_create(scripted(), ["CLAUDE.md"]) is False
+
+
 # --- detection ----------------------------------------------------------------------------------
 
 

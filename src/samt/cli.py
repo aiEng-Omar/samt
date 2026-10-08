@@ -1989,7 +1989,8 @@ def init(
     files are, that every Done line names the files it touched, that Samt
     checks every one against the disk -- for each of CLAUDE.md (Claude Code),
     AGENTS.md (Codex, Cursor, Copilot) and GEMINI.md (Gemini CLI) that
-    exists, or offers to create AGENTS.md when none does. One marked block at
+    exists; when none does, it asks which coding agent reads this project and
+    offers to create that agent's file. One marked block at
     the end of your file; your text is never reordered or rewritten; a later
     run updates Samt's block only, and a block you edited is reported, not
     overwritten. Off a terminal nothing is asked and no such file is touched.
@@ -2203,13 +2204,17 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
     asking = write and setup_module.interactive()
     if not present:
         if asking:
-            if notes_module.offer_create(input):
-                _install_note(root, notes_module.DEFAULT)
+            # Which agent, then whether to create: a Claude Code user offered
+            # AGENTS.md alone said yes and was never read (trial, 2026-10-08).
+            chosen = notes_module.choose(input, print)
+            if chosen and notes_module.offer_create(input, chosen):
+                for name in chosen:
+                    _install_note(root, name)
         else:
             names = notes_module.NAMES
             print(
                 f"samt: no {', '.join(names[:-1])} or {names[-1]} here; samt init --write at a terminal "
-                f"offers to create {notes_module.DEFAULT} with the note for your coding agent",
+                "asks which coding agent reads this project and offers to create its file with the note",
                 file=sys.stderr,
             )
         return

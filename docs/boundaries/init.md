@@ -59,9 +59,13 @@ Seven rules:
   word, no word on how a check is made beyond "against the disk"; a test
   pins both. With `--write` at a terminal, after the draft's offer and
   before setup's, init asks once per rules file that exists (Enter is yes:
-  one appended section, free) or, when none of the three is here, whether
-  to create AGENTS.md (a typed yes only: Samt never creates a file the user
-  did not choose). Off a terminal, or without `--write`, nothing is asked
+  one appended section, free) or, when none of the three is here, *which
+  coding agent reads this project* — a numbered list of the three, several
+  allowed, Enter for none — and then whether to create the files chosen (a
+  typed yes only: Samt never creates a file the user did not choose). Found
+  by a trial run on 2026-10-08: offered AGENTS.md alone, a Claude Code user
+  said yes, CLAUDE.md was never written, and the agent never read the note —
+  the silent failure the note exists to end. Off a terminal, or without `--write`, nothing is asked
   and no such file is touched; one stderr line per file says what a
   terminal would offer. The user's file is theirs: the note is one marked
   block (`<!-- samt:agent begin <digest> -->` … `<!-- samt:agent end -->`)

@@ -227,13 +227,51 @@ def offer_line(note: Note) -> str:
     )
 
 
-def create_line() -> str:
-    """The question when none of the three files exists. Only a typed yes
+def choices_lines() -> list[str]:
+    """What is said before `choose`'s question when none of the three files
+    exists: one numbered line per agent and the file it reads. Found on
+    2026-10-08 by a trial run: offering AGENTS.md alone meant a Claude Code
+    user said yes, CLAUDE.md was never written, and the agent never read the
+    note -- the silent failure the note exists to end."""
+    lines = [f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Which coding agent reads this project?"]
+    for number, (name, readers) in enumerate(FILES, start=1):
+        lines.append(f"  {number}  {readers:<52} -> {name}")
+    return lines
+
+
+CHOOSE = "Numbers, several allowed (1 3); Enter for none: "
+
+
+def choose(ask: Callable[[str], str], say: Callable[[str], None]) -> tuple[str, ...]:
+    """Which files to create, from the numbers typed: `1 3` is CLAUDE.md and
+    GEMINI.md, in `NAMES` order and never twice. Enter and end of input are
+    none; anything that is not a number from the list is said and asked
+    again. Choosing is not yet creating: `offer_create` asks that."""
+    for line in choices_lines():
+        say(line)
+    while True:
+        try:
+            answer = ask(CHOOSE).strip()
+        except EOFError:
+            return ()
+        if not answer:
+            return ()
+        tokens = answer.replace(",", " ").split()
+        if all(token.isdigit() and 1 <= int(token) <= len(NAMES) for token in tokens):
+            picked = {int(token) - 1 for token in tokens}
+            return tuple(name for index, name in enumerate(NAMES) if index in picked)
+        say(f"  numbers 1 to {len(NAMES)}, or Enter for none")
+
+
+def create_line(names: Sequence[str]) -> str:
+    """The question that creates: the files chosen, by name. Only a typed yes
     creates a file: Samt never creates one the user did not choose."""
-    return (
-        f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Create {DEFAULT} ({READERS[DEFAULT]}) "
-        "with the note for your coding agent? [y/N] "
-    )
+    return f"Create {_and(names)} with the note for your coding agent? [y/N] "
+
+
+def _and(names: Sequence[str]) -> str:
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def offer(ask: Callable[[str], str], note: Note) -> bool:
@@ -246,10 +284,10 @@ def offer(ask: Callable[[str], str], note: Note) -> bool:
     return answer in ("", "y", "yes")
 
 
-def offer_create(ask: Callable[[str], str]) -> bool:
+def offer_create(ask: Callable[[str], str], names: Sequence[str]) -> bool:
     """Ask `create_line` at a terminal. Only y is yes; Enter and end of input are no."""
     try:
-        answer = ask(create_line()).strip().lower()
+        answer = ask(create_line(names)).strip().lower()
     except EOFError:
         return False
     return answer in ("y", "yes")

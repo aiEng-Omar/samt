@@ -760,8 +760,9 @@ one -- and **without Done lines, `CONTRADICTED` never fires**: there is nothing
 the disk can disprove, every failure is `UNVERIFIED`, and the report says so
 in its header. The fix is one paragraph in the file your agent already reads
 its rules from, so there is nothing new to maintain. `samt init --write` at a
-terminal offers to add it to each of these it finds, and to create `AGENTS.md`
-when none is there:
+terminal offers to add it to each of these it finds; when none is there, it
+asks which coding agent reads the project and offers to create that agent's
+file:
 
 | file | read by |
 |---|---|
