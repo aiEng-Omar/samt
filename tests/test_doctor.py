@@ -445,7 +445,7 @@ def test_the_model_line_names_its_source(monkeypatch, tmp_path: Path):
 
 def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
     write(tmp_path, "PROJECT_STATE.md", "# state\n\n## Current phase\n1\n\n## Done\n")
-    goal, state = doctor.inputs(tmp_path)
+    goal, state, _agent = doctor.inputs(tmp_path)
     assert goal.status is Status.FAIL and "FINAL_RESULT.md not found" in goal.detail
     assert state.status is Status.FAIL and "missing the" in state.detail
 
@@ -621,8 +621,8 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
     assert order[:5] == [".env", "endpoint", "key", "model", "provider"]
-    assert order[5:7] == ["goal", "state"]
-    assert order[7] == "files"
+    assert order[5:8] == ["goal", "state", "agent"]
+    assert order[8] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -710,8 +710,8 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:7] == [".env", "endpoint", "key", "model", "provider", "goal", "state"]
-    assert set(names[7:]) == {"outline"}
+    assert names[:8] == [".env", "endpoint", "key", "model", "provider", "goal", "state", "agent"]
+    assert set(names[8:]) == {"outline"}
     endpoint = document["checks"][1]
     assert endpoint == {
         "name": "endpoint",
@@ -1082,3 +1082,111 @@ def test_off_a_terminal_no_key_still_wins_the_skip_reason(monkeypatch, project: 
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(doctor_app, [str(project)])
     assert row("skip", "provider", "no key") in result.stdout
+
+
+# --- the Done line and the note for the agent -----------------------------------------------------
+# Doctor says what the report says -- that with no Done line nothing can be
+# checked against the disk -- in the file's terms, never the report's: the
+# no-verdict-word test above runs over the fresh golden, whose Done is empty.
+
+
+def no_done(root: Path) -> Path:
+    state = root / "PROJECT_STATE.md"
+    text = state.read_text(encoding="utf-8")
+    head, _, tail = text.partition("## Done")
+    _, _, rest = tail.partition("## ")
+    state.write_text(head + "## Done\n\n## " + rest, encoding="utf-8")
+    return root
+
+
+def test_a_state_file_with_no_done_line_is_a_warn_saying_nothing_can_be_checked(project: Path):
+    no_done(project)
+    state = one(doctor.inputs(project), "state")
+    assert state.status is Status.WARN
+    assert state.detail == "PROJECT_STATE.md: five sections present, 0 Done items"
+    assert state.hint is not None
+    assert "no Done line yet, so nothing in it can be checked against the disk" in state.hint
+    assert "`samt init --write` at a terminal offers it" in state.hint
+    for word in VERDICT_WORDS:
+        assert word not in state.hint
+
+
+def test_the_agent_line_is_a_skip_when_no_rules_file_is_here_and_the_summary_ignores_it(monkeypatch, project: Path):
+    monkeypatch.setenv(KEY_ENV, SECRET)  # so the summary is not a FAIL about the key
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.SKIP and agent.group == "project"
+    assert agent.detail == "no CLAUDE.md, AGENTS.md or GEMINI.md here to hold the note for a coding agent"
+    result = runner.invoke(doctor_app, [str(project), "--offline"])
+    last = result.stdout.splitlines()[-1]
+    assert "provider not tested (--offline)" in last  # the provider's skip, as before
+    assert "agent" not in last and "to hold" not in last  # the agent's skip is not Samt's readiness
+
+
+def test_a_rules_file_holding_the_note_is_ok_and_named(project: Path):
+    from samt.notes import block
+
+    (project / "CLAUDE.md").write_text("# rules\n\n" + "\n".join(block()) + "\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.OK
+    assert agent.detail == "CLAUDE.md holds the note for your coding agent"
+    assert agent.hint is None
+
+
+def test_a_rules_file_without_the_note_is_a_warn_naming_the_file_and_the_command(project: Path):
+    (project / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.WARN
+    assert agent.detail == "no note for your coding agent in AGENTS.md"
+    assert agent.hint == "AGENTS.md has no note -- `samt init --write` at a terminal offers to add or update it"
+
+
+def test_two_rules_files_one_with_the_note_is_a_warn_that_names_both(project: Path):
+    from samt.notes import block
+
+    (project / "CLAUDE.md").write_text("\n".join(block()) + "\n", encoding="utf-8")
+    (project / "GEMINI.md").write_text("# gemini\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.WARN
+    assert agent.detail == "CLAUDE.md holds the note for your coding agent"
+    assert agent.hint is not None and agent.hint.startswith("GEMINI.md has no note")
+
+
+def test_an_older_and_an_edited_block_are_each_said_in_their_own_words(project: Path):
+    from samt.notes import BEGIN, END, block, digest
+
+    older = ("## Samt", "older wording")
+    (project / "CLAUDE.md").write_text("\n".join([f"{BEGIN}{digest(older)} -->", *older, END, ""]), encoding="utf-8")
+    edited = block()
+    edited[3] += " and more"
+    (project / "AGENTS.md").write_text("\n".join(edited) + "\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.WARN
+    assert agent.hint == (
+        "CLAUDE.md holds an older note; AGENTS.md holds a note edited by hand (left as yours) "
+        "-- `samt init --write` at a terminal offers to add or update it"
+    )
+
+
+def test_an_edited_block_alone_is_a_warn_with_no_command_to_run(project: Path):
+    from samt.notes import block
+
+    edited = block()
+    edited[3] += " and more"
+    (project / "CLAUDE.md").write_text("\n".join(edited) + "\n", encoding="utf-8")
+    agent = one(doctor.inputs(project), "agent")
+    assert agent.status is Status.WARN
+    assert agent.hint == "CLAUDE.md holds a note edited by hand (left as yours)"
+
+
+def test_the_agent_line_quotes_nothing_from_the_rules_file(project: Path):
+    (project / "CLAUDE.md").write_text("# rules\n\n- the planted claim reported as CONTRADICTED\n", encoding="utf-8")
+    result = runner.invoke(doctor_app, [str(project), "--offline"])
+    assert "planted claim" not in result.stdout
+    for word in VERDICT_WORDS:
+        assert word not in result.stdout
+
+
+def test_doctor_writes_no_rules_file(project: Path):
+    before = sorted(path.name for path in project.iterdir())
+    runner.invoke(doctor_app, [str(project), "--offline"])
+    assert sorted(path.name for path in project.iterdir()) == before

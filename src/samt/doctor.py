@@ -17,7 +17,11 @@ asks the same questions first, plainly, in three groups:
     project
       goal      FINAL_RESULT.md parses; phases, criteria, how many need
                 --run-tests, how many are still TODO
-      state     PROJECT_STATE.md parses; how many Done items it claims
+      state     PROJECT_STATE.md parses; how many Done items it claims — and a
+                warning when none: nothing in it can be checked against the
+                disk until one is written
+      agent     whether the note for the user's coding agent (`notes.py`) is
+                in CLAUDE.md, AGENTS.md or GEMINI.md; a skip when none is here
     outline
       files     how many of this project's files the symbol outline can read,
                 then one line per language, and the files it cannot read, by why
@@ -76,7 +80,7 @@ from samt.loader import (
     read_input,
 )
 from samt.models import FileEntry, anchored, command_shaped, placeholder
-from samt import providers
+from samt import notes, providers
 from samt.providers import Selection
 from samt.proposer import (
     KEY_ENV,
@@ -105,7 +109,7 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "endpoint", "key", "model", "provider", "goal", "state", "outline"]
+Name = Literal[".env", "endpoint", "key", "model", "provider", "goal", "state", "agent", "outline"]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -151,7 +155,7 @@ class Check(BaseModel):
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
         "connection" if name in (".env", "endpoint", "key", "model", "provider")
-        else "project" if name in ("goal", "state")
+        else "project" if name in ("goal", "state", "agent")
         else "outline"
     )
     return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
@@ -323,10 +327,10 @@ def _dollars(cost: float) -> str:
 
 
 def inputs(root: Path) -> list[Check]:
-    """The `goal` and `state` lines, each file read and parsed on its own, so
-    a missing goal file does not hide a broken state file."""
+    """The `goal`, `state` and `agent` lines, each file read and parsed on its
+    own, so a missing goal file does not hide a broken state file."""
     root = Path(root)
-    return [_goal_check(root), _state_check(root)]
+    return [_goal_check(root), _state_check(root), _agent_check(root)]
 
 
 def _goal_check(root: Path) -> Check:
@@ -387,11 +391,55 @@ def _state_check(root: Path) -> Check:
         state = parse_project_state(read_input(root / PROJECT_STATE))
     except LoaderError as exc:
         return _check("state", Status.FAIL, str(exc))
-    return _check(
-        "state",
-        Status.OK,
-        f"{PROJECT_STATE}: five sections present, {_n(len(state.done), 'Done item')}",
+    detail = f"{PROJECT_STATE}: five sections present, {_n(len(state.done), 'Done item')}"
+    if not state.done:
+        # Nothing claimed means nothing the disk can be held against. Said in
+        # the file's terms, not the report's: no verdict word rides here.
+        return _check(
+            "state",
+            Status.WARN,
+            detail,
+            hint=(
+                "no Done line yet, so nothing in it can be checked against the disk; "
+                "a coding agent writes one per change once it has the note (`samt init --write` "
+                "at a terminal offers it)"
+            ),
+        )
+    return _check("state", Status.OK, detail)
+
+
+def _agent_check(root: Path) -> Check:
+    """Does the user's coding agent know the two files exist? The note
+    (`notes.py`) in CLAUDE.md, AGENTS.md or GEMINI.md: `ok` where a file
+    holds it, `warn` where a rules file is here without it or holds an older
+    or hand-edited block, `skip` when none of the three files is here -- there
+    is nothing to check, which is neither a pass nor a nag."""
+    found = notes.plan(root)
+    present = [note for note in found if note.exists]
+    names = notes.NAMES
+    if not present:
+        return _check(
+            "agent",
+            Status.SKIP,
+            f"no {', '.join(names[:-1])} or {names[-1]} here to hold the note for a coding agent",
+        )
+    holding = [note for note in present if note.status == "current"]
+    others = [note for note in present if note.status != "current"]
+    detail = ", ".join(f"{note.name} holds the note for your coding agent" for note in holding) or (
+        f"no note for your coding agent in {', '.join(note.name for note in present)}"
     )
+    if not others:
+        return _check("agent", Status.OK, detail)
+    said = {
+        "none": "has no note",
+        "older": "holds an older note",
+        "edited": "holds a note edited by hand (left as yours)",
+        "broken": "holds a samt:agent marker without its partner",
+    }
+    hint = "; ".join(f"{note.name} {said[note.status]}" for note in others if note.status in said)
+    if any(note.status in ("none", "older") for note in others):
+        hint += " -- `samt init --write` at a terminal offers to add or update it"
+    return _check("agent", Status.WARN, detail, hint=hint)
 
 
 # --- the outline --------------------------------------------------------------
@@ -545,7 +593,10 @@ def summary_line(checks: Sequence[Check]) -> str:
     `exit_code`, with the failed and warned labels named."""
     failed = [check.label for check in checks if check.status is Status.FAIL]
     warned = [check.label for check in checks if check.status is Status.WARN]
-    skips = [check.detail for check in checks if check.status is Status.SKIP]
+    # The provider's skip alone: that is the one check whose not running
+    # leaves Samt's own readiness untested. The agent line's skip is a
+    # project with no rules file, which says nothing about Samt.
+    skips = [check.detail for check in checks if check.status is Status.SKIP and check.name == "provider"]
     if failed:
         return (
             f"{Status.FAIL.value:<{STATUS_WIDTH}}  samt is not ready to run here; "
