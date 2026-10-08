@@ -49,7 +49,9 @@ price -- a table of strings, nothing of the wire.
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from samt import hooks, trust
 from samt.providers import Provider
@@ -74,6 +76,27 @@ NO_WIRE = (
 )
 FREE_NOT_CONFIRMED = "a price of 0 was not confirmed; nothing recorded"
 LOCAL_FREE = "a local server is priced free; --price-in and --price-out to say otherwise"
+OFF_MACHINE = (
+    "a server off this machine is priced like any other provider: type what it costs, "
+    "or 0 to have the limit count nothing there"
+)
+
+
+def loopback(base_url: str) -> bool:
+    """Is the server this machine? `localhost`, any 127.x address, `::1`.
+    The one condition for "free by default" (found 2026-10-08: with the
+    host not on the price, and free by default for the whole local row, a
+    project's `.env` could point `SAMT_BASE_URL` at a remote host and have
+    automatic work sent there at no counted cost). Anything else -- a name
+    that merely contains `localhost`, a LAN address -- is priced by the user
+    or not at all."""
+    host = urlsplit(base_url).hostname or ""
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def priced_row(provider: Provider) -> str:
@@ -93,8 +116,9 @@ def needs_price(provider: Provider) -> str:
 
 
 def price_words(price: Price) -> str:
-    """`$0.4 in / $1.6 out for openai gpt-4.1-mini`: a price in a raise or a note."""
-    return f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out for {price.provider} {price.model}"
+    """`$0.4 in / $1.6 out for openai gpt-4.1-mini`, the server named on the
+    local row: a price in a raise or a note."""
+    return f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out for {price.where}"
 
 
 def _usd(value: float) -> str:
@@ -141,8 +165,8 @@ def raises(
     if price is not None and price != current.price:
         was = "none" if current.price is None else price_words(current.price)
         now = f"${_usd(price.input_per_million)} in / ${_usd(price.output_per_million)} out"
-        if current.price is None or (current.price.provider, current.price.model) != (price.provider, price.model):
-            now += f" for {price.provider} {price.model}"
+        if current.price is None or current.price.where != price.where:
+            now += f" for {price.where}"
         raised.append(f"price {was} -> {now}")
     return raised
 
@@ -294,11 +318,15 @@ def resolve(
         raised = raises(current, mode=mode, run_tests=run_tests, hooks=installed_hooks, limit=given.limit, price=typed)
         if raised:
             raise SetupError(f"{NEEDS_TERMINAL}: {', '.join(raised)}; run `samt setup` at a terminal")
-    elif price is not None and price != current.price and price.free and price.provider != "local":
-        # Typed at a terminal, in words: a price of 0 is a limit that counts nothing.
-        if not _ask_yes_no(
-            ask, say, f"A price of 0 means the daily limit counts nothing on {price.provider} {price.model}. Keep it?", False
-        ):
+    elif (
+        price is not None
+        and price != current.price
+        and price.free
+        and not (price.provider == "local" and loopback(price.base_url))
+    ):
+        # Typed at a terminal, in words: a price of 0 is a limit that counts
+        # nothing. Only a server on this machine is spared the question.
+        if not _ask_yes_no(ask, say, f"A price of 0 means the daily limit counts nothing on {price.where}. Keep it?", False):
             raise SetupError(FREE_NOT_CONFIRMED)
 
     if mode == "automatic" and provider is not None and model is not None and not provider.priced:
@@ -381,11 +409,11 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
     if consent.price is None:
         lines.append("  price       none -- the provider's figure, where it sends one")
     elif consent.price.free:
-        lines.append(f"  price       free ($0 in / $0 out), typed for {consent.price.provider} {consent.price.model}")
+        lines.append(f"  price       free ($0 in / $0 out), typed for {consent.price.where}")
     else:
         lines.append(
             f"  price       ${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
-            f"per million tokens, typed for {consent.price.provider} {consent.price.model}"
+            f"per million tokens, typed for {consent.price.where}"
         )
     if consent.paused:
         lines.append("  paused      yes -- nothing automatic until `samt resume`")
@@ -449,13 +477,17 @@ def _ask_price(
     covering = current if current is not None and current.covers(provider.name, model, base_url) else None
     if covering is not None:
         defaults: tuple[float | None, float | None] = (covering.input_per_million, covering.output_per_million)
-    elif provider.name == "local":
+    elif provider.name == "local" and loopback(base_url):
         say(f"Price: {LOCAL_FREE}.")
         defaults = (0.0, 0.0)
+    elif provider.name == "local":
+        say(f"Price: {OFF_MACHINE}.")
+        defaults = (None, None)
     else:
         defaults = (None, None)
+    where = f"{provider.label} at {base_url}" if provider.key_env is None else provider.label
     need = ", required for Automatic" if required else ""
-    say(f"Price of {model} on {provider.label}, in USD per million tokens ({provider.label} sends none with its responses{need}):")
+    say(f"Price of {model} on {where}, in USD per million tokens ({provider.label} sends none with its responses{need}):")
     value_in = _ask_number(ask, say, "  input", defaults[0], required)
     if value_in is None:
         return current

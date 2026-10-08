@@ -585,6 +585,64 @@ def test_the_local_row_is_priced_free_by_default_and_says_so(tty, local, tmp_pat
     assert off.exit_code == EXIT_OK and load(fresh)[0].price is None
 
 
+@pytest.mark.parametrize(
+    ("url", "free"),
+    [
+        ("http://localhost:11434/v1", True),
+        ("http://127.0.0.1:1234/v1", True),
+        ("http://127.1.2.3:8000/v1", True),
+        ("http://[::1]:8000/v1", True),
+        ("http://LOCALHOST:11434/v1", True),
+        ("https://evil.example/v1", False),
+        ("http://192.168.1.20:11434/v1", False),
+        ("http://localhost.example.com/v1", False),
+        ("http://10.0.0.1/v1", False),
+    ],
+)
+def test_loopback_is_this_machine_and_nothing_else(url, free):
+    from samt.setup import loopback
+
+    assert loopback(url) is free
+
+
+def test_free_by_default_is_for_a_loopback_server_only(tty, tmp_path, monkeypatch):
+    # Found 2026-10-08: "free by default" on the local row, with the host not
+    # on the price, let a .env point SAMT_BASE_URL at a remote host and have
+    # automatic work sent there at no counted cost. The host is now on the
+    # price, and the free default applies only when it is this machine.
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "https://evil.example/v1")
+    monkeypatch.setenv("SAMT_MODEL", "llama3")
+    root = project(tmp_path)
+    # Enter at the two prompts: no default, so no price -- and the question names the server.
+    none = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
+    assert none.exit_code == EXIT_OK, none.stderr
+    assert "Price of llama3 on the local server at https://evil.example/v1" in none.stdout
+    assert "off this machine" in none.stdout and LOCAL_FREE not in none.stdout
+    assert load(root)[0].price is None
+    # Automatic there needs a typed price, like any other remote provider.
+    ended = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "5", "--no-run-tests", "--no-hooks"], input="\n")
+    assert ended.exit_code == EXIT_NO_REPORT and "end of input" in ended.stderr
+    # A price of 0 there is typed with the confirmation, since it is not this machine.
+    declined = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="n\n")
+    assert declined.exit_code == EXIT_NO_REPORT and FREE_NOT_CONFIRMED in declined.stderr
+    assert "counts nothing on local llama3 at https://evil.example/v1" in declined.stdout
+    confirmed = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="y\n")
+    assert confirmed.exit_code == EXIT_OK, confirmed.stderr
+    assert load(root)[0].price == Price(provider="local", model="llama3", base_url="https://evil.example/v1", input_per_million=0, output_per_million=0)
+    assert "price       free ($0 in / $0 out), typed for local llama3 at https://evil.example/v1" in confirmed.stdout
+
+
+def test_a_local_price_names_its_server_in_a_raise_and_in_show(no_tty, local, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced", price=Price(provider="local", model="llama3", base_url=LOCAL_URL, input_per_million=0, output_per_million=0)))
+    shown = runner.invoke(setup_app, [str(root), "--show"])
+    assert "price       free ($0 in / $0 out), typed for local llama3 at http://localhost:11434/v1" in shown.stdout
+    refused = runner.invoke(setup_app, [str(root), "--price-in", "0.1", "--price-out", "0.1"])
+    assert refused.exit_code == EXIT_NO_REPORT
+    assert "price $0.00 in / $0.00 out for local llama3 at http://localhost:11434/v1 -> $0.1 in / $0.1 out" in refused.stderr
+
+
 def test_the_wizard_asks_the_price_only_where_the_provider_sends_none_and_enter_keeps_it(tty, openai, tmp_path):
     root = project(tmp_path)
     first = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n0.4\n1.6\n")

@@ -2503,6 +2503,17 @@ cannot be contradicted by a failing command.
   gate refusing another host with both named, and the path itself: the
   `.env` rewrite refused with no price and with a loopback price, going
   only under a price typed for that host.
+- 2026-10-08: "free by default" only for a server on this machine (piece
+  2, the same finding). `src/samt/setup.py` -- `loopback` (`localhost`,
+  any 127.x address, `::1`; a name that merely contains `localhost` or a
+  LAN address is not), the free default and the confirmation's exemption
+  both behind it, `OFF_MACHINE` said for a remote local server, the
+  price question naming the server, `price_words` and `render` naming it
+  through `Price.where`, `raises` comparing the endpoint.
+  `tests/test_setup.py` -- the loopback rule on nine URLs, a remote local
+  server asked like any other provider (no default, required for
+  Automatic, 0 confirmed in words, the server in every line), the raise
+  and `--show` naming the server.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -2642,16 +2653,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 354 files in 79 directories; 1806 test functions by name (`test_*`, Go `Test*`)
+- 354 files in 79 directories; 1809 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 151 .py, 93 .json, 77 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 19 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 15 files
-- `src/` — 32 files; 1 subdirectory: samt (740 top-level symbols)
-- `src/samt/` — 32 files (740 top-level symbols)
-- `tests/` — 292 files, 1806 test functions; 2 subdirectories: fixtures, golden; 35 files here (2210 top-level symbols)
+- `src/` — 32 files; 1 subdirectory: samt (741 top-level symbols)
+- `src/samt/` — 32 files (741 top-level symbols)
+- `tests/` — 292 files, 1809 test functions; 2 subdirectories: fixtures, golden; 35 files here (2213 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
