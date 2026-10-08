@@ -33,12 +33,20 @@ everything automatic until `samt resume`. What each mode does:
 
 The nine protections that hold in every mode are in CLAUDE.md, "The consent boundary's nine protections".
 
-Spend is **the provider's reported cost** (`usage.cost`, requested with
-`usage.include`), never tokens times a price table: a table drifts, and a
-wrong table under a hard limit is worse than no limit. A call the provider
-did not price is recorded with `cost: null`, and one such call stops
-automatic paid work for the rest of the local calendar day, with the reason
-on screen. `--run-tests` typed does exactly what it always did; the setup
+Spend is **the provider's reported cost** (OpenRouter's `usage.cost`,
+requested with `usage.include`), never tokens times a price table: a table
+drifts, and a wrong table under a hard limit is worse than no limit. A call
+the provider did not price is recorded with `cost: null`, and one such call
+stops automatic paid work for the rest of the local calendar day, with the
+reason on screen. Only OpenRouter's row of the providers table sends a
+price, and `ledger.allowed` knows it before the call: on any other row —
+OpenAI, Anthropic, Gemini, xAI, DeepSeek, Mistral, Groq, a local server —
+automatic paid work is refused *before* the day's first call, not after it,
+since that call would be made under a limit it could never count toward.
+The refusal says so and that a typed price is planned (the plan's piece 2);
+a run typed at a terminal still goes, with a note. Every door asks the
+same question with the same argument: `samt .`, the pre-commit, the MCP
+`report` tool, the window's automatic proposal, the doctor's probe. `--run-tests` typed does exactly what it always did; the setup
 answer can add a standing yes and never a no. Consent is read once at launch
 beside the flag (the MCP server and the window capture both then), and
 re-read only before an automatic action.

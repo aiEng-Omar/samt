@@ -1,12 +1,19 @@
 # The doctor boundary (`samt doctor`, `doctor.py`)
 
 The question before the first run: can Samt work here at all? A bad key, a
-model OpenRouter will not route with tools, an empty balance — each was a
+model the provider will not serve with tools, an empty balance — each was a
 failed `samt .`, exit 2, after a snapshot and a prompt were built and paid
 for. `samt doctor [ROOT] [--offline] [--json]` answers once, one line per
-check (`.env`, key, model, provider, goal, state, outline), each `ok`, `warn`,
-`FAIL` or `skip`. It diagnoses Samt's ability to run, never the project's
-progress, and four rules keep that structural:
+check (`.env`, endpoint, key, model, provider, goal, state, outline), each
+`ok`, `warn`, `FAIL` or `skip`. The `endpoint` line is the providers table's
+answer (`providers.select`): which row won and from what — `SAMT_PROVIDER`,
+the one key exported, or the default naming the keys it saw — and its base
+URL, the lever a `.env` holds, on screen before any call; a provider name
+Samt does not know, or a local server with no `SAMT_BASE_URL`, is a `FAIL`
+there and the probe is skipped as `endpoint failed`. The key line follows
+the selected row's variable (a local server reads none), the model line
+`FAIL`s when a local server has no model named. It diagnoses Samt's ability
+to run, never the project's progress, and four rules keep that structural:
 
 - **No verdict, no claim.** `doctor.py` imports neither `verifier.py`,
   `report.py` nor `history.py` (it takes its counting caps from
@@ -20,14 +27,20 @@ progress, and four rules keep that structural:
   `proposer.probe_request` takes no root — a fixed system line, a fixed user
   line, one tiny strict tool, `PROBE_MAX_TOKENS` of room so a reasoning model
   is not failed for thinking — and goes through `chat_completion_body`, so it
-  carries exactly the `strict`, forced `tool_choice` and
-  `provider.require_parameters` a real run carries. Its tool is not
-  `propose_claims`; the answer is checked for shape and dropped. Its result is
-  worded honestly: a call that fits says the wire *accepted* a forced strict
-  call — a one-field schema cannot prove enforcement, and arguments outside
-  it are the one case that says strict is *not* enforced. `doctor.py` reaches
-  the provider only through `proposer.probe`, so `proposer.py` stays the one
-  SDK module.
+  carries exactly the `strict`, forced `tool_choice` and, on OpenRouter's
+  row alone, the `provider.require_parameters` a real run carries. Its tool
+  is not `propose_claims`; the answer is checked for shape and dropped. Its
+  result is worded honestly, in two standings: `forced tool call honoured`
+  says what the wire showed — a tool call came back, not prose — and the
+  word for `strict` is the table's for that row (`providers.strict_words`:
+  enforced, ignored by this provider (documented), forwarded, unknown),
+  because a one-field schema cannot prove enforcement; arguments outside
+  it are the one case that shows it absent, a `FAIL` from the probe. The
+  line ends `unrecorded` until a probe on that provider has been recorded
+  into Samt's tests (`providers.RECORDED`, pinned equal to
+  `tests/fixtures/probe/`, written only by the user typing `SAMT_RECORD=1`).
+  `doctor.py` reaches the provider only through `proposer.probe`, so
+  `proposer.py` stays the one SDK module.
 - **The price is on screen before the call.** The call is doctor's purpose,
   so a present key at a terminal means it happens; `--offline` skips it, no
   key skips it, no terminal skips it unless the project is Automatic under

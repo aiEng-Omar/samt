@@ -32,7 +32,9 @@ because another seems to cover it:
    backticked span of that criterion, read by code.
 5. **Confinement.** `cwd` is the project root; no `..` component, no absolute
    path in any token; `argv[0]` is resolved with `shutil.which`; the child's
-   environment has `OPENROUTER_API_KEY` and every `SAMT_*` variable removed;
+   environment has every provider key name in the providers table
+   (`providers.KEY_NAMES`, not only the default row's) and every `SAMT_*`
+   variable removed;
    stdin is closed; output is captured, never streamed; on timeout the whole
    process tree is killed.
 

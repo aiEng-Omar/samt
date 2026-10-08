@@ -2406,6 +2406,21 @@ cannot be contradicted by a failing command.
   `tests/fixtures/probe/<provider>.json` and the replay over every
   fixture on disk; the JSON, order and wording pins moved.
 
+- 2026-10-08: the documents for the providers table (piece 1, step 5).
+  `CLAUDE.md` -- "Language & stack" (the table, the selection rule,
+  the `.env` list grown on purpose and the base-URL lever), the agent
+  layer's rule 5 (the price line names the provider and base URL), the
+  `env.py` and `providers.py` tree lines. `docs/boundaries/doctor.md` --
+  the `endpoint` line and the probe's two standings plus `unrecorded`.
+  `docs/boundaries/commands.md` -- layer 5 strips every key in the
+  table. `docs/boundaries/consent.md` -- an unpriced row refused before
+  the day's first call, at every door. `README.md` -- the providers
+  table under Configuration with what each row forces, enforces and
+  prices, the three variables, the doctor sample, the cost paragraph.
+  the ideas list -- the second-provider entry closed, the native
+  Anthropic client and the fetched listing left as ideas.
+  `src/samt/server.py` -- the docstring's key sentence.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the

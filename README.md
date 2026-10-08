@@ -103,10 +103,38 @@ project, so you type it once.
 
 ## Configuration
 
+One key, for whichever provider you use. With exactly one of these exported,
+Samt uses that provider; `SAMT_PROVIDER` names one when several are set.
+`samt doctor` says which won.
+
+| Provider (`SAMT_PROVIDER`) | Key | Default model | Forced tool call | `strict` on the wire | Price in the response |
+|---|---|---|---|---|---|
+| `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | `openai/gpt-4.1-mini` | documented | forwarded; enforced only if the upstream does | **yes** — the only row Automatic mode can count |
+| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` | documented | enforced | no |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` | documented | ignored (documented; the compatibility layer) | no |
+| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` | not documented on the compatibility layer | unknown | no |
+| `xai` | `XAI_API_KEY` | `grok-3-mini` | documented | unknown | no |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` | documented | enforced (the `/beta` URL) | no |
+| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | documented | ignored (no such field) | no |
+| `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | documented | ignored (documented) | no |
+| `local` | none; `SAMT_BASE_URL` names the server | none: set `SAMT_MODEL` | Ollama lists it unsupported, LM Studio takes only `none`/`auto`/`required`, vLLM honours it | unknown | no |
+
 | Variable | |
 |---|---|
-| `OPENROUTER_API_KEY` | **Required.** Your key from [openrouter.ai/keys](https://openrouter.ai/keys). |
-| `SAMT_MODEL` | Optional. Default `openai/gpt-4.1-mini`; any OpenRouter model with strict function calling. |
+| `SAMT_MODEL` | Optional. The model on that provider; unset is the row's default. |
+| `SAMT_PROVIDER` | Optional. One of the names above; unset, the single exported key decides, OpenRouter when none or several are. |
+| `SAMT_BASE_URL` | With `SAMT_PROVIDER=local`: the server, `http://localhost:11434/v1` for Ollama, `http://localhost:1234/v1` for LM Studio. Ignored beside any other provider, and the doctor says so. |
+
+Two things to know before choosing a row. A provider that does not force a
+named tool call may answer in prose, and the run then ends `answered in
+prose`, exit 2 — an availability failure, never a wrong verdict: every claim
+that comes back is judged by the same gate whatever the wire enforced, and no
+wire shape can produce a verdict. And only OpenRouter puts a price on its
+responses, so on every other row automatic paid work (the pre-commit's full
+run, the MCP `report` tool, the window's own proposals) is refused before the
+call, with the reason: it could never be counted against your daily limit.
+A run you type at a terminal always goes. A price you type yourself is the
+next piece of work (the plan, piece 2).
 
 Export them, or put them in a **`.env`** in the project root so a key is set once
 instead of in every shell:
@@ -116,8 +144,13 @@ cp .env.example .env    # then paste your key into .env
 ```
 
 - A variable already exported in your shell **always wins** over `.env`.
-- Samt reads **only the two names above** from `.env`. Every other line is ignored,
-  so a project's own `.env` can be left exactly as it is.
+- Samt reads **only the names above** from `.env` — the eight keys, `SAMT_MODEL`,
+  `SAMT_PROVIDER` and `SAMT_BASE_URL`. Every other line is ignored, so a
+  project's own `.env` can be left exactly as it is. Note what that list lets a
+  cloned repository's `.env` do: point Samt at another server. The price line
+  before every call and `samt doctor`'s `endpoint` line print the provider and
+  its base URL beside the model, so a redirected call is on screen before it
+  is made.
 - A missing `.env` is the normal case, not an error.
 - `.env` is gitignored — never commit it. `.env.example` is the committed template.
 - No `.env` can make Samt run commands: that needs `--run-tests` typed, or the
@@ -211,7 +244,10 @@ Output is at most three claims per criterion at roughly fifty tokens each, cappe
 at 16,000 — room for about a hundred criteria, beyond which the run fails with
 a message that names the count, rather than reporting half a goal. Every
 history entry records the tokens the provider counted (`samt history` shows
-them), so the cost of a run is a number you can read, not an estimate.
+them), so the cost of a run is a number you can read, not an estimate — and,
+on OpenRouter, the price it reported. Every other provider counts tokens and
+sends no price: the ledger records those calls as unpriced, and Automatic
+mode does not run on its own there (see "Configuration").
 
 **Or no call at all.** samt builds the check itself for every command and
 every declaration a criterion quotes in backticks. When every criterion in the
@@ -987,10 +1023,11 @@ samt doctor --json       # the same checks as data
 ```
 connection
   ok    .env        read; set OPENROUTER_API_KEY
+  ok    endpoint    openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)
   ok    key         OPENROUTER_API_KEY from .env
   ok    model       openai/gpt-4.1-mini (default)
                     calling it once: a fixed probe, no project content is sent
-  ok    provider    forced strict tool call accepted via OpenAI; 87 tokens in, 6 out ($0.000044)
+  ok    provider    forced tool call honoured; strict forwarded by openrouter, enforced only if the upstream does; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
 project
   warn  goal        FINAL_RESULT.md: 11 phases, 12 criteria; 11 need --run-tests, 0 TODO; 1 name no file or command
                     samt can only check something weaker than it says; anchor

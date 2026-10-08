@@ -38,7 +38,8 @@ The boundaries are the CLI's, unchanged, because nothing here adds logic:
   and stdio has no terminal, so `ledger.permit(terminal=False)` decides in
   every mode: Automatic under its limit runs, anything else is a `ToolError`
   with the reason (protection 8).
-* `OPENROUTER_API_KEY` is read only by `proposer.make_client`, inside `report`.
+* The provider's key (`providers.select` says whose) is read only by
+  `proposer.make_client`, inside `report`.
   No result model has a field that could carry it, and the errors that reach
   the client are the messages the CLI prints — the proposer already keeps the
   SDK's exceptions, and the header they hold, out of those. Anything else that
