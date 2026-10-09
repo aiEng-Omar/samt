@@ -51,8 +51,10 @@ destination, scored by code. Seven rules:
   said plainly -- and, since 2026-10-09, the most it can cost in dollars
   (`measure.ceiling_words`): the prompts it will send, counted as text at
   `measure.CHARS_PER_TOKEN` and said as `about`, plus the investigation's
-  read budget per call; every call's output at its token cap
-  (`proposer.MAX_TOKENS`), the hard ceiling; at the price the user typed
+  read budget per call; every call's output counted at its token cap
+  (`proposer.MAX_TOKENS`, 4,096 since 2026-10-09 -- the largest recorded
+  output was about 1,100 -- and the line says it is counted at that cap),
+  the hard ceiling; at the price the user typed
   for this row and model, else the one the provider lists at that moment
   (`proposer.listed_price`: OpenRouter's `GET /models`, the only row whose
   listing carries a price, fetched when asked and never kept -- the

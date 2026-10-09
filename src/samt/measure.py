@@ -760,7 +760,7 @@ def ceiling_words(*, calls: int, tokens_in: int, tokens_out: int, price: Price |
     return (
         f"at most about ${cents / 100:.2f} at {source} (${trust_dollars(price.input_per_million)} in / "
         f"${trust_dollars(price.output_per_million)} out per million tokens): input from the prompts samt will send, "
-        f"about {tokens_in:,} tokens in all; output at the {cap:,}-token cap per call, {calls} calls"
+        f"about {tokens_in:,} tokens in all; output counted at the {cap:,}-token cap per call, {calls} calls"
     )
 
 

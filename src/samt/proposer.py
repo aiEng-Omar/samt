@@ -116,7 +116,14 @@ local server -- when `SAMT_MODEL` is unset. A string, so every line that
 prints the model prints the fix; `complete` refuses to send it."""
 
 TOOL_NAME = "propose_claims"
-MAX_TOKENS = 16_000
+MAX_TOKENS = 4_096
+"""The output cap on every call Samt makes (the proposer's, the investigator's,
+the goal assistant's, the seal's; the chat's own is under it, the probe's far
+under). Lowered from 16,000 on 2026-10-09: over 28 recorded calls the largest
+output, reasoning included, was about 1,100 tokens, and a ceiling counted at
+16,000 a call read as several dollars against three cents spent. A reply
+the cap cuts is a recorded failure, never a crash: `tool_arguments` says
+so, and `samt measure` counts it."""
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 

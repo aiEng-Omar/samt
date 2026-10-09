@@ -280,8 +280,11 @@ also mentions a file that passed or could not be read.
 One model call per run, whatever the size of the goal. What it costs is mostly
 input: the system prompt, the goal, the whole `Done` list, and the file outline.
 Output is at most three claims per criterion at roughly fifty tokens each, capped
-at 16,000 — room for about a hundred criteria, beyond which the run fails with
-a message that names the count, rather than reporting half a goal. Every
+at 4,096 on every call Samt makes — room for about twenty-seven criteria in
+one proposal, beyond which the run fails with a message that names the count
+and says to split the goal, rather than reporting half a goal (the cap was
+16,000 until 2026-10-09; over the first live measure's recorded calls the
+largest output, reasoning included, was about 1,100 tokens). Every
 history entry records the tokens the provider counted (`samt history` shows
 them), so the cost of a run is a number you can read — and, on OpenRouter,
 the price it reported. Every other provider counts tokens and sends no
@@ -1208,7 +1211,8 @@ many projects, the most calls it can make, where they go and how they are
 priced -- or that they are unpriced -- and the most it can cost in dollars,
 from the price you typed at `samt setup` or the one your provider lists at
 that moment (OpenRouter lists one; the prompts counted, every call's output
-at its cap, so the figure is a ceiling and says `about`), and asks. It needs a terminal. Every
+counted at its 4,096-token cap, so the figure is a ceiling and says
+`about`), and asks. It needs a terminal. Every
 call is in the ledger (`samt history --spend`, kind `measure`), a `samt
 pause` typed in another terminal stops it between calls, and an incomplete
 run is not counted. Nothing is written into your project.

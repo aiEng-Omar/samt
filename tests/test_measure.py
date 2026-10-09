@@ -777,10 +777,10 @@ def test_the_ceiling_in_dollars_is_said_from_a_price_with_its_assumptions_or_sai
 
     price = Price(input_per_million=0.2, output_per_million=0.8)
     assert measure.tokens_of(10_000) == 2_500 and measure.tokens_of(1) == 1 and measure.CHARS_PER_TOKEN == 4
-    words = measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=36 * 16_000, price=price, source="the price openrouter lists now")
+    words = measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=36 * 4_096, price=price, source="the price openrouter lists now")
     assert words == (
-        "at most about $0.48 at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): "
-        "input from the prompts samt will send, about 48,000 tokens in all; output at the 16,000-token cap per call, 36 calls"
+        "at most about $0.13 at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): "
+        "input from the prompts samt will send, about 48,000 tokens in all; output counted at the 4,096-token cap per call, 36 calls"
     )
     free = Price(input_per_million=0, output_per_million=0)
     assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=free, source="the price you typed") == "at most nothing: you priced it as free, so the limit counts nothing here"
@@ -801,7 +801,7 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     lines = result.stderr.splitlines()
     [ceiling] = [line for line in lines if line.startswith("samt: measure: at most about $")]
     assert "at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): input from the prompts samt will send, about " in ceiling
-    assert ceiling.endswith(f"output at the 16,000-token cap per call, {OPEN} calls")
+    assert ceiling.endswith(f"output counted at the 4,096-token cap per call, {OPEN} calls")
     assert ledger.read(tmp_path)[0] == []
     # Not listed: said unknown, the measure still offered.
     use_client(monkeypatch, Listing())
@@ -893,3 +893,38 @@ def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_ru
     assert run.found == 3 and run.planted == 4
     measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
     assert len(measured) == run.calls and sum(1 for each in measured if each.tokens is None) == 1  # the unanswered call counts
+
+
+# --- the output cap: 4,096 on every call, a reply cut by it a recorded failure ----------------------
+
+
+def test_the_output_cap_is_4096_on_every_call_samt_makes_and_the_ceiling_counts_at_it():
+    from samt import chat, deep, draft, proposer, seal
+
+    assert proposer.MAX_TOKENS == 4_096
+    assert deep.MAX_TOKENS == draft.MAX_TOKENS == seal.MAX_TOKENS == proposer.MAX_TOKENS  # by value: a boundary test may have re-imported one
+    assert chat.MAX_TOKENS <= proposer.MAX_TOKENS and proposer.PROBE_MAX_TOKENS <= proposer.MAX_TOKENS
+    from samt.proposer import build_request
+    from test_proposer import sample_inputs
+
+    request = build_request("# files\n", sample_inputs(), "a/b")
+    assert request["max_tokens"] == 4_096
+
+
+def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+    from test_proposer import tool_call
+
+    names = names_open()
+    cut = tool_call({"1.1": []}, finish_reason="length")
+    client = ScriptedClient(*(cut if name == "prose" else completion_for(name) for name in names))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    [plain] = measure.load(measure.openrouter(MODEL))[0].plain
+    why = plain.failed["prose"]
+    assert why.startswith("The model ran out of room (4096 tokens) before finishing its proposal") and "split the goal" in why
+    assert "roughly 27 criteria" in why
+    assert plain.calls == OPEN and (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").exists()
+    assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
