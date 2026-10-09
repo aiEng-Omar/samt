@@ -180,6 +180,7 @@ from samt.models import (
 )
 from samt.proposer import (
     KEY_ENV,
+    MAX_TOKENS,
     RUN_OFF,
     UNNAMED,
     Proposed,
@@ -187,8 +188,10 @@ from samt.proposer import (
     Recording,
     Replaying,
     askable,
+    build_request,
     cost_of,
     has_key,
+    listed_price,
     nothing_to_check,
     propose,
     resolve_model,
@@ -2788,21 +2791,25 @@ def measure_command(
     copies: dict[str, Path] = {}
     try:
         opened_by: dict[str, tuple[tuple[int, int], ...]] = {}
+        chars: dict[str, int] = {}
         for name in measure_module.goldens():
             if name in measure_module.EXCLUDED:
                 continue
             copy = replica.make(measure_module.GOLDENS / name)
             copies[name] = copy
             snapshot = take(copy)
+            inputs = load(copy)
             open_ = _open(
                 copy,
-                load(copy),
+                inputs,
                 run_tests=name in measure_module.RUN_TESTS,
                 listed=[entry.path for entry in snapshot.files],
                 truncated=snapshot.truncated,
             )
             if open_:
                 opened_by[name] = open_
+                # What the plain call will send, for the ceiling: the whole request as text.
+                chars[name] = len(json.dumps(build_request(render(snapshot), inputs, model, run_tests=name in measure_module.RUN_TESTS)))
         names = sorted(opened_by)
         per_call = {"plain": 1, "observe": deep_module.DEFAULT.calls}
         existing, note = measure_module.load(where)
@@ -2832,6 +2839,29 @@ def measure_command(
             if reused:
                 line += f"; {reused} transcripts recorded here are reused, so at most {new} new calls"
             _tell(line)
+        if most:
+            # The ceiling in dollars: the prompts counted, every call's output
+            # at its cap, at the price the user typed for this row and model
+            # or the one the provider lists now -- never a figure of Samt's.
+            tokens_in = tokens_out = 0
+            for each in layers:
+                for run_name in run_names:
+                    for name in names:
+                        if (each, run_name, name) in kept:
+                            continue
+                        prompt = measure_module.tokens_of(chars[name])
+                        if each == "plain":
+                            tokens_in += prompt
+                            tokens_out += MAX_TOKENS
+                        else:
+                            tokens_in += per_call[each] * (prompt + measure_module.tokens_of(deep_module.DEFAULT.bytes))
+                            tokens_out += per_call[each] * MAX_TOKENS
+            price = typed_price(consent, model)
+            source = "the price you typed"
+            if price is None:
+                price = listed_price(model, selection.provider)
+                source = f"the price {selection.provider.name} lists now"
+            _tell(f"measure: {measure_module.ceiling_words(calls=most, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source)}")
         _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {measure_module.transcripts(where)}")
         permit_call(root, consent)
         announce_price(root, consent, model, calls=most, up_to=True)

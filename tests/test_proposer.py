@@ -56,7 +56,7 @@ from samt.proposer import (
     tool_schema,
 )
 from samt import providers
-from samt.proposer import UNNAMED, complete, has_key, resolve_model
+from samt.proposer import UNNAMED, complete, has_key, listed_price, resolve_model  # listed_price at collection time: a boundary test re-imports the module
 from samt.snapshot import render, take
 from samt.verifier import verify
 
@@ -2312,3 +2312,41 @@ def test_usage_carries_the_reasoning_tokens_only_when_the_provider_reports_some(
     bare = completion_with({"content": "x"})
     assert usage_of(bare) == {"in": 1, "out": 1}
     assert usage_of(bare.model_copy(update={"usage": None})) is None
+
+
+# --- the price the provider lists now, for a ceiling before the first call ------------------------
+
+
+def test_the_listed_price_is_the_providers_own_listing_fetched_now_or_none():
+    from types import SimpleNamespace
+
+    from openai.types import Model
+
+    from samt import providers
+    from samt.trust import Price
+
+    def listing(*models):
+        return SimpleNamespace(models=SimpleNamespace(list=lambda: list(models)))
+
+    def model(id: str, **pricing: str) -> Model:
+        return Model.model_validate({"id": id, "created": 0, "object": "model", "owned_by": "x", "pricing": pricing})
+
+    openrouter = providers.PROVIDERS["openrouter"]
+    flash = model("deepseek/deepseek-v4.1-flash", prompt="0.0000002", completion="0.0000008", request="0")
+    assert listed_price("deepseek/deepseek-v4.1-flash", openrouter, listing(model("other/model", prompt="1", completion="1"), flash)) == Price(
+        input_per_million=0.2, output_per_million=0.8
+    )
+    # Not listed, unreadable, or the listing itself failing: None, never an error.
+    assert listed_price("nobody/measured-this", openrouter, listing(flash)) is None
+    assert listed_price("deepseek/deepseek-v4.1-flash", openrouter, listing(model("deepseek/deepseek-v4.1-flash", prompt="free", completion="x"))) is None
+    assert listed_price("deepseek/deepseek-v4.1-flash", openrouter, listing(Model.model_validate({"id": "deepseek/deepseek-v4.1-flash", "created": 0, "object": "model", "owned_by": "x"}))) is None
+    assert listed_price("deepseek/deepseek-v4.1-flash", openrouter, SimpleNamespace()) is None
+
+    def failing():
+        raise openai.APIConnectionError(request=None)  # type: ignore[arg-type]
+
+    assert listed_price("deepseek/deepseek-v4.1-flash", openrouter, SimpleNamespace(models=SimpleNamespace(list=failing))) is None
+    # A row that sends no price lists none Samt would read: the typed price is that row's, and the client is never touched.
+    from test_cli import _Untouchable
+
+    assert listed_price("gpt-5", providers.PROVIDERS["openai"], _Untouchable()) is None

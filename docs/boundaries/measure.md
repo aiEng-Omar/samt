@@ -48,7 +48,17 @@ destination, scored by code. Seven rules:
   call. Before the first call it says how many projects, the most calls it
   can make (`runs` × projects × one, or × `deep.Budget.calls`), where they
   go and how they are priced -- the price line's own words, `unpriced`
-  said plainly -- then asks `[y/N]`. Each project's call is priced before it
+  said plainly -- and, since 2026-10-09, the most it can cost in dollars
+  (`measure.ceiling_words`): the prompts it will send, counted as text at
+  `measure.CHARS_PER_TOKEN` and said as `about`, plus the investigation's
+  read budget per call; every call's output at its token cap
+  (`proposer.MAX_TOKENS`), the hard ceiling; at the price the user typed
+  for this row and model, else the one the provider lists at that moment
+  (`proposer.listed_price`: OpenRouter's `GET /models`, the only row whose
+  listing carries a price, fetched when asked and never kept -- the
+  provider's table, not Samt's), else said unknown; rounded up to the
+  cent, and only when there is a new call to make -- then asks `[y/N]`.
+  Each project's call is priced before it
   (`announce_price`), every model call is a `measure` line in ROOT's ledger
   and every read a `read` line, and `hold_reason` is read between projects
   and before every later call of an investigation, so a `samt pause` typed

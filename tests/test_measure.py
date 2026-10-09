@@ -308,6 +308,16 @@ def measured_lines(stderr: str) -> list[str]:
     return [line for line in stderr.splitlines() if line.startswith("samt: measure:")]
 
 
+class Listing(_Untouchable):
+    """A client that answers the provider's model listing (for the ceiling in
+    dollars) and nothing else: a measure that is not confirmed calls no model."""
+
+    def __init__(self, *models):
+        from types import SimpleNamespace
+
+        self.models = SimpleNamespace(list=lambda: list(models))
+
+
 def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_path: Path, monkeypatch, no_terminal, keyed):
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path)])
@@ -323,7 +333,7 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
 
 
 def test_before_anything_is_spent_the_count_the_ceiling_the_price_and_the_question_are_said(tmp_path: Path, monkeypatch, tty, keyed):
-    use_client(monkeypatch, _Untouchable())
+    use_client(monkeypatch, Listing())
     result = runner.invoke(measure_app, [str(tmp_path)], input="\n")
     assert result.exit_code == EXIT_OK, result.stderr
     lines = result.stderr.splitlines()
@@ -757,3 +767,54 @@ def test_every_measure_ledger_line_says_how_long_the_machine_waited_and_what_the
     transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "drifting.json").read_text(encoding="utf-8"))
     assert len(transcript["seconds"]) == 1 and transcript["seconds"][0] >= 0
     assert transcript["completions"][0]["usage"]["completion_tokens_details"]["reasoning_tokens"] == 228
+
+
+# --- the ceiling in dollars, before the question ----------------------------------------------------
+
+
+def test_the_ceiling_in_dollars_is_said_from_a_price_with_its_assumptions_or_said_unknown():
+    from samt.trust import Price
+
+    price = Price(input_per_million=0.2, output_per_million=0.8)
+    assert measure.tokens_of(10_000) == 2_500 and measure.tokens_of(1) == 1 and measure.CHARS_PER_TOKEN == 4
+    words = measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=36 * 16_000, price=price, source="the price openrouter lists now")
+    assert words == (
+        "at most about $0.48 at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): "
+        "input from the prompts samt will send, about 48,000 tokens in all; output at the 16,000-token cap per call, 36 calls"
+    )
+    free = Price(input_per_million=0, output_per_million=0)
+    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=free, source="the price you typed") == "at most nothing: you priced it as free, so the limit counts nothing here"
+    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=None, source="") == (
+        "the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed"
+    )
+
+
+def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_listed_or_typed_price(tmp_path: Path, monkeypatch, tty, keyed):
+    from openai.types import Model
+
+    from samt.trust import Consent, Price, save
+
+    flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
+    use_client(monkeypatch, Listing(flash))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    [ceiling] = [line for line in lines if line.startswith("samt: measure: at most about $")]
+    assert "at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): input from the prompts samt will send, about " in ceiling
+    assert ceiling.endswith(f"output at the 16,000-token cap per call, {OPEN} calls")
+    assert ledger.read(tmp_path)[0] == []
+    # Not listed: said unknown, the measure still offered.
+    use_client(monkeypatch, Listing())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
+    assert "samt: measure: the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in result.stderr.splitlines()
+    # On a row that sends no price, the price typed at setup is the one: the listing is not asked.
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv(MODEL_ENV, "gpt-5")
+    mine = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
+    save(tmp_path, Consent(destination=mine, price=Price(input_per_million=1.25, output_per_million=10.0)))
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
+    assert "at the price you typed ($1.25 in / $10.00 out per million tokens)" in ceiling

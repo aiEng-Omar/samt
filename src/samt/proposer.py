@@ -71,6 +71,7 @@ import json
 import os
 import re
 import time
+from decimal import Decimal
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -95,6 +96,7 @@ from samt.models import (
 )
 from samt.snapshot import symbols_by_path
 from samt import providers
+from samt.trust import Price
 from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Provider, Selection
 
 _OPENROUTER = providers.PROVIDERS[providers.DEFAULT]
@@ -738,6 +740,34 @@ class Recording:
         self.kept.append(completion.model_dump(mode="json"))
         self.seen.append(completion)
         return completion
+
+
+def listed_price(model: str, provider: Provider, client: Any = None) -> Price | None:
+    """The price `provider` lists for `model` at this moment, as
+    `trust.Price` (USD per million tokens), for a ceiling said before the
+    first call of a run. Only a row that prices its own calls lists one Samt
+    reads (OpenRouter: `GET /models`, `pricing.prompt` and `.completion`
+    per token); on every other row the typed price is the price, and the
+    client is not touched. None for a model not listed and for any failure
+    to fetch or read: a ceiling then reads as unknown, never as an error.
+    Fetched when asked and never kept -- it is the provider's table, not
+    Samt's (the language rule: a table of Samt's own would drift)."""
+    if not provider.priced:
+        return None
+    try:
+        if client is None:
+            client = make_client()
+        for listed in client.models.list():
+            if getattr(listed, "id", None) != model:
+                continue
+            pricing = (getattr(listed, "model_extra", None) or {}).get("pricing") or {}
+            return Price(
+                input_per_million=float(Decimal(str(pricing["prompt"])) * 1_000_000),
+                output_per_million=float(Decimal(str(pricing["completion"])) * 1_000_000),
+            )
+    except (openai.OpenAIError, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, ValidationError):
+        return None
+    return None
 
 
 TRANSCRIPT_ENDED = "the recorded transcript ended before the run did"
