@@ -58,6 +58,7 @@ from samt.proposer import (
 from samt import providers
 from samt.proposer import (  # bound at collection time: a boundary test re-imports the module, and these must stay the CLI's
     UNNAMED,
+    TimedOut,
     complete,
     has_key,
     listed_price,
@@ -2407,3 +2408,32 @@ def test_every_attempt_the_sdk_makes_is_counted_on_the_completion():
 
     recording = Recording(mock_client(500, tool_call({"ready": True}, name=PROBE_TOOL)))
     assert retries_of(complete(body, recording)) == 1
+
+
+# --- a timeout on every call, and what it says ---------------------------------------------------
+
+
+def test_every_call_has_a_timeout_and_a_call_that_times_out_says_the_seconds_waited_and_the_attempts():
+    import httpx2
+
+    import samt.proposer as current  # the SDK's exception classes are the current module's (see mock_client)
+
+    from samt.proposer import probe_request
+
+    assert current.CALL_SECONDS == 300.0
+    assert mock_client().timeout == 300.0
+    body = chat_completion_body(probe_request("a/b"))
+    slow = httpx2.ReadTimeout("slow")
+    with pytest.raises(current.TimedOut) as timed_out:
+        current.complete(body, mock_client(slow, slow, slow))
+    exc = timed_out.value
+    assert isinstance(exc, current.ProposerError)
+    assert exc.attempts == 3 and exc.seconds >= 0 and exc.limit == 300.0
+    assert str(exc) == (
+        f"OpenRouter did not answer within 300 seconds a try: {exc.seconds:.0f} seconds waited over 3 attempts "
+        "(the SDK retries twice, so one call can take up to three timeouts)"
+    )
+    # A fake client that raises the SDK's timeout: one attempt, nothing sent.
+    with pytest.raises(TimedOut) as once:
+        complete(body, FakeClient(error=openai.APITimeoutError(request=None)))  # type: ignore[arg-type]
+    assert once.value.attempts == 1 and "over 1 attempt " in str(once.value)

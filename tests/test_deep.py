@@ -1071,3 +1071,12 @@ def test_the_investigator_hands_every_calls_retries_to_paid(project: Path):
     run(project, mock_client(500, propose({"1.1": []})), watch)
     [(usage, cost, retries)] = watch.of("paid")
     assert retries == 1 and usage == {"in": 100, "out": 10}
+
+
+def test_a_timeout_after_the_first_call_is_a_failure_the_investigation_records_and_pays_for(project: Path):
+    watch = Watch()
+    found = run(project, ScriptedClient(look(ls()), openai.APITimeoutError(request=None)), watch)  # type: ignore[arg-type]
+    assert found.failed is not None and "did not answer within" in found.failed and "seconds waited" in found.failed
+    assert found.calls == 1
+    paid = watch.of("paid")
+    assert len(paid) == 2 and paid[1] == (None, None, 0)  # the unanswered call: no count, no price, in the ledger

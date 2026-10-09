@@ -62,6 +62,7 @@ from samt.proposer import (
     RUN_TESTS,
     Proposed,
     ProposerError,
+    TimedOut,
     _verdict_words,
     chat_completion_body,
     complete,
@@ -571,6 +572,10 @@ def investigate(
         try:
             completion = complete(body, client)
         except ProposerError as exc:
+            if isinstance(exc, TimedOut) and spent.calls > 0:
+                # No answer, but attempts went out that the provider may
+                # bill: a line with no count and no price, the day's floor.
+                paid(None, None, exc.attempts - 1)
             if spent.calls == 0:
                 raise
             return failure(str(exc))

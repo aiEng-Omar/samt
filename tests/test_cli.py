@@ -1379,3 +1379,20 @@ def test_a_call_the_sdk_retried_is_said_after_the_call_and_counted_in_the_ledger
     (entry,) = [each for each in ledger.read(planted)[0] if each.kind == "propose"]
     assert entry.retries == 2 and entry.cost == 0.002
     assert ledger.today(planted).spent == pytest.approx(0.006)
+
+
+# --- a call that times out: exit 2, the seconds waited said, the attempt in the ledger -------------
+
+
+def test_a_call_that_times_out_is_exit_2_said_with_the_seconds_waited_and_in_the_ledger(monkeypatch, planted: Path):
+    from samt import ledger
+
+    use_client(monkeypatch, FakeClient(error=openai.APITimeoutError(request=None)))  # type: ignore[arg-type]
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_NO_REPORT
+    [line] = [each for each in result.stderr.splitlines() if "did not answer within 300 seconds a try" in each]
+    assert line.startswith("samt: OpenRouter did not answer") and "seconds waited over 1 attempt" in line
+    assert "one call can take up to three timeouts" in line
+    (entry,) = ledger.read(planted)[0]
+    assert entry.kind == "propose" and entry.cost is None and entry.tokens is None and entry.seconds is not None
+    assert ledger.today(planted).unknown == 1  # a call that may have been billed: the day's floor

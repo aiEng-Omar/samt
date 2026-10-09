@@ -688,14 +688,40 @@ class Attempts:
         self.sent += 1
 
 
+CALL_SECONDS = 300.0
+"""The most one attempt at any model call may take (decided 2026-10-09,
+after a call of the first live measure ran for 82 minutes). The SDK's
+timeout, on every client Samt builds; the investigator's rounds set a
+smaller one per call. With the SDK's two retries one call can take up to
+three timeouts."""
+
+
+class TimedOut(ProposerError):
+    """A call no attempt answered in time: how long this machine waited over
+    how many attempts, for the ledger line (`seconds`, `retries`) and the
+    screen. The provider may have billed any of them, so the line is an
+    unpriced call: the day's floor."""
+
+    def __init__(self, who: str, *, seconds: float, attempts: int, limit: float) -> None:
+        plural = "" if attempts == 1 else "s"
+        super().__init__(
+            f"{who} did not answer within {limit:g} seconds a try: {seconds:.0f} seconds waited over "
+            f"{attempts} attempt{plural} (the SDK retries twice, so one call can take up to three timeouts)"
+        )
+        self.seconds = seconds
+        self.attempts = attempts
+        self.limit = limit
+
+
 def build_client(base_url: str | None, api_key: str, *, transport: Any = None) -> openai.OpenAI:
-    """The SDK client as Samt configures it: the SDK's own retries kept, an
-    `Attempts` counter on it. `transport` is a test's mock transport, so a
-    test can run the SDK's retry loop with nothing on the network."""
+    """The SDK client as Samt configures it: the SDK's own retries kept, a
+    `CALL_SECONDS` timeout on every attempt, an `Attempts` counter on it.
+    `transport` is a test's mock transport, so a test can run the SDK's
+    retry loop with nothing on the network."""
     attempts = Attempts()
     extra: dict[str, Any] = {"transport": transport} if transport is not None else {}
     http = openai.DefaultHttpx2Client(event_hooks={"request": [attempts]}, **extra)
-    client = openai.OpenAI(base_url=base_url, api_key=api_key, http_client=http)
+    client = openai.OpenAI(base_url=base_url, api_key=api_key, http_client=http, timeout=CALL_SECONDS)
     client.attempts = attempts  # type: ignore[attr-defined]
     return client
 
@@ -879,8 +905,17 @@ def complete(
     who = selection.label
     key_env = selection.provider.key_env
     before = sent(client)
+    started = time.monotonic()
     try:
         completion = client.chat.completions.create(**body)
+    except openai.APITimeoutError:
+        limit = body.get("timeout", CALL_SECONDS)
+        raise TimedOut(
+            who,
+            seconds=time.monotonic() - started,
+            attempts=max(1, sent(client) - before),
+            limit=float(limit) if isinstance(limit, (int, float)) else CALL_SECONDS,
+        ) from None
     except openai.AuthenticationError:
         check = f" Check {key_env}." if key_env else ""
         raise ProposerError(f"{who} rejected the credentials.{check}") from None

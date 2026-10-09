@@ -91,8 +91,13 @@ destination, scored by code. Seven rules:
   clean project would never let anyone measure, and `samt .` already shows
   the user the failure as the error it is. The summary counts them per run
   (`replies that failed: N`) and names each with why. A call that could
-  not be made at all -- no completion came back -- is the refusal it always
-  was: nothing paid, the measure stops.
+  not be made at all -- no key, no network -- is the refusal it always was:
+  nothing paid, the measure stops. A call no attempt answered within its
+  300 seconds (`proposer.TimedOut`, 2026-10-09) is a recorded outcome like
+  a failed reply: `no report: <why>` in the plain layer, a failed
+  investigation in the observe layer, an unpriced `measure` line with the
+  seconds waited and the attempts made, no transcript (nothing came back),
+  and the run goes on.
 - **The result is sealed beside trust.json; a hand edit falls back to not
   measured.** `<config>/samt/measured.json` holds one entry per destination
   (`measure.Entry`: the runs' counts, never the observations; the plain

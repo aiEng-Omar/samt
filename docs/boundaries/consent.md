@@ -79,6 +79,14 @@ attempt was not billed and a timed-out one may have been -- `samt history
 --spend` says the day's retries apart, and the line after the call says it
 on the screen (`cli.retried_line`: `retried twice -- 3 attempts sent, each
 counted toward the limit`). The SDK's retries themselves stay as they are.
+Every attempt has `proposer.CALL_SECONDS` (300) to answer, on every client
+Samt builds (the investigator's rounds set a smaller one per call), so one
+call can take up to three timeouts. A call no attempt answered
+(`proposer.TimedOut`: the seconds waited and the attempts made, said on the
+screen) is a ledger line with no count and no price (`cli.unanswered`,
+`deep.investigate`'s `paid(None, None, retries)`): the provider may have
+billed any attempt, so the day's total is a floor, as for any unpriced
+call.
 
 **Where project text goes without a typed command is decided like the
 price: at a terminal, sealed beside trust.json, never by a file the agent

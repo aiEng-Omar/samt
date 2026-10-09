@@ -186,6 +186,7 @@ from samt.proposer import (
     Proposed,
     ProposerError,
     Recording,
+    TimedOut,
     Replaying,
     askable,
     build_request,
@@ -381,6 +382,8 @@ def run(
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
+        if isinstance(exc, TimedOut):
+            unanswered(root, consent, "propose", exc)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
         # A bug, not an outcome. Still exit 2 — a hook must never mistake a
@@ -518,6 +521,30 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     if note is not None:
         print(f"samt: warning: {note}", file=sys.stderr)
     return consent, run_tests_flag or consent.run_tests
+
+
+def unanswered(root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *, model: str | None = None) -> None:
+    """The ledger line for a call no attempt answered: no count, no price --
+    the provider may have billed any attempt, so the day's total is a floor
+    -- with the attempts beyond the first and the seconds waited. Written
+    where the call was made; a ledger that cannot be written is a warning."""
+    name = model or resolve_model()
+    written = ledger.append(
+        root,
+        ledger.call(
+            root,
+            kind,
+            source="cli",
+            model=name,
+            tokens=None,
+            cost=None,
+            retries=exc.attempts - 1,
+            seconds=exc.seconds,
+            price=typed_price(consent, name),
+        ),
+    )
+    if written:
+        _warn(written)
 
 
 def retried_line(model: str, retries: int) -> str:
@@ -2962,12 +2989,18 @@ def measure_command(
                         except ProposerError as exc:
                             # A reply that came back and fit nothing is a
                             # measured outcome: paid, transcribed, said, and
-                            # a difference for this project. A call that
-                            # could not be made at all (no completion) is
-                            # the refusal it always was.
-                            if not client.seen:
+                            # a difference for this project. So is a call no
+                            # attempt answered in time: an unpriced line and
+                            # the difference, nothing to transcribe. A call
+                            # that could not be made at all (no completion)
+                            # is the refusal it always was.
+                            if isinstance(exc, TimedOut):
+                                calls_made += 1
+                                costs.append(None)
+                                unanswered(root, consent, "measure", exc, model=model)
+                            elif not client.seen:
                                 raise
-                            if live:
+                            elif live:
                                 calls_made += 1
                                 costs.append(cost_of(client.seen[-1]))
                                 paid_here(usage_of(client.seen[-1]), costs[-1], retries_of(client.seen[-1]))
@@ -2982,27 +3015,39 @@ def measure_command(
                                 _warn(line)
                             differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
                     else:
-                        found = deep_module.investigate(
-                            copy,
-                            take(copy),
-                            load(copy),
-                            opened_by[name],
-                            run_tests=run_tests,
-                            observe=True,
-                            client=client,
-                            model=model,
-                            permit=lambda n: None if n == 1 else hold_reason(root),
-                            paid=paid_here if live else ignore_paid,
-                            looked=looked if live else ignore_looked,
-                        )
-                        if live:
-                            calls_made += found.calls
-                            costs.append(found.proposed.cost)
-                        if found.failed:
-                            failures[name] = found.failed
-                            _tell(f"measure: {name}: {found.failed}")
-                        observed[name] = found.proposed.observations
-                    if live:
+                        try:
+                            found = deep_module.investigate(
+                                copy,
+                                take(copy),
+                                load(copy),
+                                opened_by[name],
+                                run_tests=run_tests,
+                                observe=True,
+                                client=client,
+                                model=model,
+                                permit=lambda n: None if n == 1 else hold_reason(root),
+                                paid=paid_here if live else ignore_paid,
+                                looked=looked if live else ignore_looked,
+                            )
+                        except TimedOut as exc:
+                            # The first call of the investigation went
+                            # unanswered: a recorded outcome for this
+                            # project, no observations, the run goes on.
+                            calls_made += 1
+                            costs.append(None)
+                            unanswered(root, consent, "measure", exc, model=model)
+                            failures[name] = str(exc)
+                            observed[name] = []
+                            _tell(f"measure: {name}: {exc}")
+                        else:
+                            if live:
+                                calls_made += found.calls
+                                costs.append(found.proposed.cost)
+                            if found.failed:
+                                failures[name] = found.failed
+                                _tell(f"measure: {name}: {found.failed}")
+                            observed[name] = found.proposed.observations
+                    if live and client.kept:
                         refused = measure_module.write_transcript(
                             directory, name, where, client.kept, secrets, goldens=goldens, seconds=client.seconds
                         )

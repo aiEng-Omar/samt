@@ -841,3 +841,55 @@ def test_a_measure_call_the_sdk_retried_is_said_and_every_attempt_counted(tmp_pa
     assert len(measured) == OPEN and sum(each.retries for each in measured) == 1
     [plain] = measure.load(measure.openrouter(MODEL))[0].plain
     assert plain.matched and plain.calls == OPEN
+
+
+# --- a timeout is a recorded outcome, like a failed reply ------------------------------------------
+
+
+def test_a_call_that_times_out_in_the_measure_is_recorded_and_the_run_goes_on(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+
+    names = names_open()
+    script = [openai.APITimeoutError(request=None) if name == "drifting" else completion_for(name) for name in names]  # type: ignore[arg-type]
+    client = ScriptedClient(*script)
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    [plain] = measure.load(measure.openrouter(MODEL))[0].plain
+    why = plain.failed["drifting"]
+    assert why.startswith("OpenRouter did not answer within 300 seconds a try: ") and "over 1 attempt" in why
+    assert plain.accused["drifting"] == f"{measure.NO_REPORT}{why}" and plain.calls == OPEN
+    assert f"samt: measure: drifting: {measure.NO_REPORT}{why}" in result.stderr.splitlines()
+    measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
+    assert len(measured) == OPEN
+    [unanswered] = [each for each in measured if each.tokens is None]
+    assert unanswered.cost is None and unanswered.seconds is not None
+    assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
+    assert not (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "drifting.json").exists()  # nothing came back to keep
+
+
+def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_run(tmp_path: Path, monkeypatch, tty):
+    from openai.types.chat import ChatCompletion
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
+    script: list = []
+    for path in sorted((FIXTURES / "run1").glob("*.json")):
+        if path.stem == "stub":
+            script.append(openai.APITimeoutError(request=None))  # type: ignore[arg-type]
+        else:
+            script.extend(ChatCompletion.model_validate(each) for each in json.loads(path.read_text(encoding="utf-8"))["completions"])
+    client = ScriptedClient(*script)
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    [run] = measure.load(mine)[0].observe
+    # The investigator's own, smaller timeout on its rounds is the one said.
+    assert list(run.failed) == ["stub"] and "did not answer within 120 seconds a try" in run.failed["stub"]
+    assert run.found == 3 and run.planted == 4
+    measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
+    assert len(measured) == run.calls and sum(1 for each in measured if each.tokens is None) == 1  # the unanswered call counts

@@ -987,7 +987,12 @@ response with no token counts cannot be priced by you either. The SDK
 retries a timed-out or failed request twice on its own; every attempt is
 counted -- on the ledger line (`retries`), toward the daily limit at the
 call's cost, in `samt history --spend`, and on the screen after the call
-(`retried twice -- 3 attempts sent, each counted toward the limit`).
+(`retried twice -- 3 attempts sent, each counted toward the limit`). Every
+attempt at a model call has 300 seconds to answer; with the SDK's two
+retries, one call can take up to three timeouts, fifteen minutes. A call no
+attempt answered is exit 2 for `samt .`, said with the seconds waited and
+the attempts made, and a line in the ledger with no count and no price --
+the provider may have billed any of them, so the day's total is a floor.
 
 ## Hooks
 
@@ -1215,9 +1220,10 @@ named per project. *Observe* is `--deep --observe` on each project, scored
 as the shipped runs were: precision and recall against the bar, and the
 standing that decides whether observations are on by default for your
 destination. Two complete runs that both clear it are needed, since one run
-can be luck. A reply that fits no schema is a measured outcome, not a stop:
-it is paid, kept as a transcript and counted (`replies that failed: N` on
-the run's line, each named with why); in the plain layer it is a difference,
+can be luck. A reply that fits no schema is a measured outcome, not a stop,
+and so is a call no attempt answered within its 300 seconds: it is paid,
+kept as a transcript where anything came back, and counted (`replies that
+failed: N` on the run's line, each named with why); in the plain layer it is a difference,
 and in the observe layer it shows no observations, which costs recall where
 the project is planted and nothing where it is clean. A measure that
 stopped -- a pause, a provider gone -- is resumed by typing `samt measure`
