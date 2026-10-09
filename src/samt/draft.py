@@ -80,6 +80,7 @@ from samt.proposer import (
     resolve_model,
     strict_schema,
     tool_arguments,
+    retries_of,
     usage_of,
 )
 from samt.snapshot import render as render_snapshot
@@ -781,7 +782,7 @@ def run(
     `MAX_QUESTIONS` questions, a draft shown in full with what the gate
     dropped, then approval, feedback or no. Returns what was approved, or
     None with the reason already said. `announce(model)` is called before
-    every call and `record(usage, cost)` the moment each returns, so the
+    every call and `record(usage, cost, retries)` the moment each returns, so the
     price is on screen first and the ledger holds every call even if the
     session dies. Raises `ProposerError` for what the provider or the model
     did, and nothing else; the caller writes the file."""
@@ -814,7 +815,7 @@ def run(
         announce(model)
         completion = complete(chat_completion_body(request), client)
         calls += 1
-        record(usage_of(completion), cost_of(completion))
+        record(usage_of(completion), cost_of(completion), retries_of(completion))
         reply = parse_reply(completion, questions_left=questions_left)
 
         if isinstance(reply.turn, Question):

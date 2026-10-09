@@ -404,7 +404,7 @@ class Session:
     def announce(self, model: str) -> None:
         self.events.append("announce")
 
-    def record(self, usage, cost) -> None:
+    def record(self, usage, cost, retries) -> None:
         self.events.append("record")
         self.recorded.append((usage, cost))
 
@@ -510,7 +510,7 @@ def test_what_cannot_be_sealed_costs_no_call(shop: Path):
     with pytest.raises(SealError):
         seal.run(
             shop, "1.2", "`shop/cart.py` exists", ask=input, say=print, announce=lambda m: None,
-            record=lambda u, c: None, execute=Staged(untouched=0), client=client, model=MODEL,
+            record=lambda u, c, r: None, execute=Staged(untouched=0), client=client, model=MODEL,
         )
     assert client.calls == []
 

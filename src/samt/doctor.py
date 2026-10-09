@@ -153,6 +153,12 @@ class Check(BaseModel):
     """Set on the provider line only: the probe's price as the provider sent
     it, so the CLI can put the call in the ledger and a consumer can read it."""
 
+    retries: int | None = None
+    """On the provider line, when the SDK retried the probe: how many
+    attempts beyond the one that answered, each a request the provider may
+    bill, for the ledger line. None everywhere else, so the JSON document
+    carries it only where it says something."""
+
 
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
@@ -329,7 +335,7 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     except ProbeFailed as exc:
         # A reply came back and was billed: the FAIL keeps its count and
         # cost, so the ledger line is priced and the day stays whole.
-        return _check("provider", Status.FAIL, str(exc), tokens=exc.usage, cost=exc.cost)
+        return _check("provider", Status.FAIL, str(exc), tokens=exc.usage, cost=exc.cost, retries=exc.retries or None)
     except ProposerError as exc:
         return _check("provider", Status.FAIL, str(exc))
     provider = selection.provider
@@ -347,7 +353,7 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     parts.append(counted)
     if provider.name not in providers.RECORDED:
         parts.append(UNRECORDED.format(name=provider.name))
-    return _check("provider", Status.OK, "; ".join(parts), tokens=result.usage, cost=result.cost)
+    return _check("provider", Status.OK, "; ".join(parts), tokens=result.usage, cost=result.cost, retries=result.retries or None)
 
 
 def _dollars(cost: float) -> str:

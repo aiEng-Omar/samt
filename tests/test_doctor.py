@@ -1287,3 +1287,19 @@ def test_a_probe_that_came_back_unfit_keeps_what_the_response_counted_and_cost(m
     (entry,) = ledger.read(project)[0]
     assert entry.kind == "probe" and entry.priced == "provider" and entry.cost == 0.0001 and entry.tokens == {"in": 58, "out": 5}
     assert ledger.today(project).unknown == 0
+
+
+def test_a_retried_probe_says_so_after_the_call_and_its_ledger_line_counts_every_attempt(monkeypatch, project):
+    from samt import ledger
+    from test_proposer import mock_client
+
+    check = doctor.live(MODEL, client=mock_client(500, probe_answer(cost=0.0001)))
+    assert check.status is Status.OK and check.retries == 1
+    failed = doctor.live(MODEL, client=mock_client(500, probe_answer({"ready": "yes"}, cost=0.0001)))
+    assert failed.status is Status.FAIL and failed.retries == 1 and failed.cost == 0.0001
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-a-key-so-the-probe-runs")
+    use_client(monkeypatch, mock_client(500, probe_answer(cost=0.0001)))
+    result = runner.invoke(doctor_app, [str(project)])
+    assert f"samt: {MODEL}: retried once -- 2 attempts sent, each counted toward the limit" in result.stderr.splitlines()
+    (entry,) = ledger.read(project)[0]
+    assert entry.retries == 1 and ledger.today(project).spent == pytest.approx(0.0002)

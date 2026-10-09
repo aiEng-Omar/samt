@@ -56,7 +56,14 @@ from samt.proposer import (
     tool_schema,
 )
 from samt import providers
-from samt.proposer import UNNAMED, complete, has_key, listed_price, resolve_model  # listed_price at collection time: a boundary test re-imports the module
+from samt.proposer import (  # bound at collection time: a boundary test re-imports the module, and these must stay the CLI's
+    UNNAMED,
+    complete,
+    has_key,
+    listed_price,
+    resolve_model,
+    retries_of,
+)
 from samt.snapshot import render, take
 from samt.verifier import verify
 
@@ -2350,3 +2357,53 @@ def test_the_listed_price_is_the_providers_own_listing_fetched_now_or_none():
     from test_cli import _Untouchable
 
     assert listed_price("gpt-5", providers.PROVIDERS["openai"], _Untouchable()) is None
+
+
+# --- every attempt the SDK makes is counted -------------------------------------------------------
+
+
+def mock_client(*answers: Any) -> Any:
+    """A real SDK client over a mock transport, so the SDK's own retries run:
+    each item answers one HTTP attempt -- a status code (the body an error),
+    an exception the transport raises, or a `ChatCompletion` returned as 200."""
+    import httpx2
+
+    script = list(answers)
+
+    def handler(request: Any) -> Any:
+        if request.url.path.endswith("/models"):  # the listing a ceiling asks for: empty, and not of the script
+            return httpx2.Response(200, json={"object": "list", "data": []})
+        item = script.pop(0)
+        if isinstance(item, int):
+            return httpx2.Response(item, json={"error": {"message": "upstream"}})
+        if isinstance(item, Exception):
+            raise item
+        return httpx2.Response(200, json=item.model_dump(mode="json"))
+
+    # The module as it is *now*: a boundary test drops `openai` from
+    # sys.modules and re-imports it, after which only a client built from the
+    # current SDK modules can parse a response. The functions under test are
+    # the collection-time ones, which read the client's counter and the
+    # completion's attributes alone.
+    import samt.proposer as current
+
+    return current.build_client("https://mock.example/v1", "sk-test", transport=httpx2.MockTransport(handler))
+
+
+def test_every_attempt_the_sdk_makes_is_counted_on_the_completion():
+    from samt.proposer import PROBE_TOOL, probe_request
+
+    body = chat_completion_body(probe_request("a/b"))
+    retried = complete(body, mock_client(500, 503, tool_call({"ready": True}, name=PROBE_TOOL)))
+    assert retries_of(retried) == 2
+    assert "_samt_retries" not in retried.model_dump() and "_samt_retries" not in retried.model_dump_json()
+    clean = complete(body, mock_client(tool_call({"ready": True}, name=PROBE_TOOL)))
+    assert retries_of(clean) == 0
+    # A completion a fake client hands back, or a test built: nothing was sent, nothing retried.
+    assert retries_of(complete(body, FakeClient(tool_call({"ready": True}, name=PROBE_TOOL)))) == 0
+    assert retries_of(tool_call({"ready": True})) == 0
+    # The counter is the client's: a wrapper that lends the client out reads the same count.
+    from samt.proposer import Recording
+
+    recording = Recording(mock_client(500, tool_call({"ready": True}, name=PROBE_TOOL)))
+    assert retries_of(complete(body, recording)) == 1

@@ -732,7 +732,7 @@ class Terminal:
     def announce(self, model: str) -> None:
         self.announced.append(model)
 
-    def record(self, usage: Any, cost: Any) -> None:
+    def record(self, usage: Any, cost: Any, retries: int) -> None:
         self.recorded.append((usage, cost))
 
 
@@ -786,7 +786,7 @@ def test_the_price_is_announced_before_each_call_and_recorded_after(tmp_path: Pa
         ask=terminal.ask,
         say=terminal.say,
         announce=lambda model: order.append("announce"),
-        record=lambda usage, cost: order.append("record"),
+        record=lambda usage, cost, retries: order.append("record"),
         client=client,
         today=TODAY,
     )

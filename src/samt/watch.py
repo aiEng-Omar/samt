@@ -154,7 +154,7 @@ from samt.cli import (
     spend_commands,
     spend_sealed,
     staleness,
-    typed_price,
+    retried_line, typed_price,
     wire,
 )
 from samt.loader import PROJECT_STATE, LoaderError, load
@@ -1892,9 +1892,12 @@ class WatchApp(App[None]):
                     model=self.model,
                     tokens=turn.tokens,
                     cost=turn.cost,
+                    retries=turn.retries,
                     price=typed_price(self.session.consent, self.model),
                 ),
             )
+            if turn.retries:
+                notes.append(retried_line(self.model, turn.retries))
             if note:
                 notes.append(note)
         notes.extend(spend_commands(self.session.root, turn.commands, source="watch"))

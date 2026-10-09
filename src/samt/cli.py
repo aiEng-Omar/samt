@@ -195,6 +195,7 @@ from samt.proposer import (
     nothing_to_check,
     propose,
     resolve_model,
+    retries_of,
     statement_of,
     usage_of,
 )
@@ -519,6 +520,13 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     return consent, run_tests_flag or consent.run_tests
 
 
+def retried_line(model: str, retries: int) -> str:
+    """Said after a call the SDK retried: how many attempts went out, and
+    that the ledger counts each toward the limit (the agent layer's rule 5
+    said the price before the call; the attempts are known only after)."""
+    return f"{model}: {ledger.retried_words(retries)} -- {retries + 1} attempts sent, each counted toward the limit"
+
+
 def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, up_to: bool = False) -> None:
     """The price before the call (the agent layer, rule 5): the model, the
     count, and what today has cost already -- against the limit if one -- on
@@ -596,7 +604,9 @@ def investigator(
         def permit(number: int) -> str | None:
             return None if number == 1 else hold_reason(root)
 
-        def paid(usage: dict[str, int] | None, cost: float | None) -> None:
+        def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+            if retries:
+                say(retried_line(model, retries))
             written(
                 ledger.append(
                     root,
@@ -604,6 +614,7 @@ def investigator(
                         root,
                         "investigate",
                         source=source,
+                        retries=retries,
                         model=model,
                         tokens=usage,
                         cost=cost,
@@ -1510,9 +1521,12 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
                 model=run.proposed.model,
                 tokens=run.proposed.usage,
                 cost=run.proposed.cost,
+                retries=run.proposed.retries,
                 price=typed_price(consent, run.proposed.model),
             ),
         )
+        if run.proposed.retries:
+            notes.append(retried_line(run.proposed.model, run.proposed.retries))
         if note:
             notes.append(note)
     notes.extend(spend_commands(root, run.commands, source=source))
@@ -2205,9 +2219,11 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     def announce(model: str) -> None:
         announce_price(root, consent, model)
 
-    def record(usage: dict[str, int] | None, cost: float | None) -> None:
+    def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+        if retries:
+            _tell(retried_line(model, retries))
         entry = ledger.call(
-            root, "draft", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)
+            root, "draft", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model)
         )
         note = ledger.append(root, entry)
         if note is not None:
@@ -2873,7 +2889,9 @@ def measure_command(
             _tell(MEASURE_NOT_RUN)
             raise typer.Exit(code=EXIT_OK)
 
-        def paid(usage: dict[str, int] | None, cost: float | None, seconds: float | None = None) -> None:
+        def paid(usage: dict[str, int] | None, cost: float | None, seconds: float | None = None, retries: int = 0) -> None:
+            if retries:
+                _tell(retried_line(model, retries))
             written = ledger.append(
                 root,
                 ledger.call(
@@ -2884,6 +2902,7 @@ def measure_command(
                     tokens=usage,
                     cost=cost,
                     seconds=seconds,
+                    retries=retries,
                     price=typed_price(consent, model),
                 ),
             )
@@ -2898,7 +2917,7 @@ def measure_command(
             if written:
                 _warn(written)
 
-        ignore_paid = lambda usage, cost: None  # noqa: E731 -- a replay spends nothing
+        ignore_paid = lambda usage, cost, retries: None  # noqa: E731 -- a replay spends nothing
         ignore_looked = lambda result: None  # noqa: E731 -- and sends nothing
         for each in layers:
             for run_name in run_names:
@@ -2921,11 +2940,11 @@ def measure_command(
                     live = transcript is None
                     client: Any = Recording() if live else Replaying(transcript)
 
-                    def paid_here(usage: dict[str, int] | None, cost: float | None, client: Any = client) -> None:
+                    def paid_here(usage: dict[str, int] | None, cost: float | None, retries: int = 0, client: Any = client) -> None:
                         # Called the moment a call returns, when the recording
                         # has just timed it: the line says how long this
-                        # machine waited.
-                        paid(usage, cost, client.seconds[-1] if client.seconds else None)
+                        # machine waited, and how many attempts it took.
+                        paid(usage, cost, client.seconds[-1] if client.seconds else None, retries)
 
                     run_tests = name in measure_module.RUN_TESTS
                     said = f"measure: {each} {run_name} {name} ({number} of {len(names)})"
@@ -2951,14 +2970,14 @@ def measure_command(
                             if live:
                                 calls_made += 1
                                 costs.append(cost_of(client.seen[-1]))
-                                paid_here(usage_of(client.seen[-1]), costs[-1])
+                                paid_here(usage_of(client.seen[-1]), costs[-1], retries_of(client.seen[-1]))
                             differences[name] = f"{measure_module.NO_REPORT}{exc}"
                             _tell(f"measure: {name}: {differences[name]}")
                         else:
                             if completed.proposed.model is not None and live:
                                 calls_made += 1
                                 costs.append(completed.proposed.cost)
-                                paid_here(completed.proposed.usage, completed.proposed.cost)
+                                paid_here(completed.proposed.usage, completed.proposed.cost, completed.proposed.retries)
                             for line in spend_commands(root, completed.commands, source="cli"):
                                 _warn(line)
                             differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
@@ -3294,11 +3313,13 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
     def announce(model: str) -> None:
         announce_price(root, consent, model)
 
-    def record(usage: dict[str, int] | None, cost: float | None) -> None:
+    def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+        if retries:
+            _tell(retried_line(model, retries))
         note = ledger.append(
             root,
             ledger.call(
-                root, "seal", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)
+                root, "seal", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model)
             ),
         )
         if note is not None:
@@ -3443,6 +3464,8 @@ def doctor_command(
                     print(line, flush=True)
             probed = doctor.live(model)
             say(probed)
+            if probed.retries:
+                print(f"samt: {retried_line(model, probed.retries)}", file=sys.stderr, flush=True)
             # The one call doctor makes is a model call like any other: in the
             # ledger (protection 6), outside the project -- doctor still writes
             # nothing in it and appends no history entry.
@@ -3455,6 +3478,7 @@ def doctor_command(
                     model=model,
                     tokens=probed.tokens,
                     cost=probed.cost,
+                    retries=probed.retries or 0,
                     price=typed_price(consent, model),
                 ),
             )

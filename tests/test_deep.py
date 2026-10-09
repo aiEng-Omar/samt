@@ -159,8 +159,8 @@ class Watch:
         self.events.append(("permit", number))
         return self.why if number == self.refuse_at else None
 
-    def paid(self, usage, cost) -> None:
-        self.events.append(("paid", (usage, cost)))
+    def paid(self, usage, cost, retries) -> None:
+        self.events.append(("paid", (usage, cost, retries)))
 
     def looked(self, result: reads.Result) -> None:
         self.events.append(("looked", result))
@@ -692,7 +692,7 @@ def test_tokens_and_cost_are_summed_over_the_calls(project: Path):
     found = run(project, client, watch)
     assert found.proposed.usage == {"in": 300, "out": 30}
     assert found.proposed.cost == pytest.approx(0.009)
-    assert watch.of("paid") == [({"in": 100, "out": 10}, 0.002), ({"in": 100, "out": 10}, 0.003), ({"in": 100, "out": 10}, 0.004)]
+    assert watch.of("paid") == [({"in": 100, "out": 10}, 0.002, 0), ({"in": 100, "out": 10}, 0.003, 0), ({"in": 100, "out": 10}, 0.004, 0)]
 
 
 def test_one_unpriced_call_and_the_run_has_no_total(project: Path):
@@ -1062,3 +1062,12 @@ def test_the_default_model_is_measured_and_its_standing_is_said():
     default = measure.openrouter(MODEL)
     assert measure.shipped(default) is not None
     assert deep.observing(default, None).on is (measure.shipped(default) == measure.CLEARED)
+
+
+def test_the_investigator_hands_every_calls_retries_to_paid(project: Path):
+    from test_proposer import mock_client
+
+    watch = Watch()
+    run(project, mock_client(500, propose({"1.1": []})), watch)
+    [(usage, cost, retries)] = watch.of("paid")
+    assert retries == 1 and usage == {"in": 100, "out": 10}

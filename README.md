@@ -983,7 +983,11 @@ typed estimates in a column of their own. The daily limit is counted in the
 provider's own numbers, else yours, never a price table Samt ships; a call
 that comes back unpriced -- no figure, and no typed price for the confirmed
 destination -- stops automatic paid work for the rest of the day, and a
-response with no token counts cannot be priced by you either.
+response with no token counts cannot be priced by you either. The SDK
+retries a timed-out or failed request twice on its own; every attempt is
+counted -- on the ledger line (`retries`), toward the daily limit at the
+call's cost, in `samt history --spend`, and on the screen after the call
+(`retried twice -- 3 attempts sent, each counted toward the limit`).
 
 ## Hooks
 

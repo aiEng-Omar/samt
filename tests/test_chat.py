@@ -410,3 +410,10 @@ def test_chat_never_calls_propose():
     assert not hasattr(samt.chat, "propose")
     source = (REPO / "src" / "samt" / "chat.py").read_text(encoding="utf-8")
     assert "propose(" not in source
+
+
+def test_a_turn_counts_the_attempts_the_sdk_retried(planted: Path):
+    from test_proposer import mock_client
+
+    turn = ask("done?", (), view(planted, judged(planted)), client=mock_client(500, prose("All done.")))
+    assert turn.answer == "All done." and turn.calls == 1 and turn.retries == 1

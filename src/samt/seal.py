@@ -61,6 +61,7 @@ from samt.proposer import (
     resolve_model,
     strict_schema,
     tool_arguments,
+    retries_of,
     usage_of,
 )
 from samt.verifier import failed_tests
@@ -672,7 +673,7 @@ def run(
     Draft, screen, show, run once on a copy, and seal only on a typed yes
     after a run that passed. Returns the sealed entry, or None with the reason
     already said. `announce(model)` is called before every model call and
-    `record(usage, cost)` the moment each returns; `ran(runs)` is handed every
+    `record(usage, cost, retries)` the moment each returns; `ran(runs)` is handed every
     command the pre-run made, for the ledger. Raises `SealError` when the
     criterion cannot be sealed at all, `ProposerError` for what the provider
     or the model did, and `vault.VaultError` when the vault cannot be written.
@@ -705,7 +706,7 @@ def run(
         announce(model)
         completion = complete(chat_completion_body(request), client)
         calls += 1
-        record(usage_of(completion), cost_of(completion))
+        record(usage_of(completion), cost_of(completion), retries_of(completion))
         reply = parse_reply(completion)
         last = calls >= MAX_CALLS
 

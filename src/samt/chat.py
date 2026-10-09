@@ -47,6 +47,7 @@ from samt import providers
 from samt.providers import Provider
 from samt.proposer import (
     cost_of,
+    retries_of,
     usage_of,
     ProposerError,
     admit_claim,
@@ -142,6 +143,10 @@ class Turn:
     cost: float | None = None
     """The provider's prices summed over the turn's calls; None when any call
     came back unpriced, so a partial sum never reads as the whole."""
+
+    retries: int = 0
+    """Attempts the SDK retried over the turn's calls (`retries_of`), for the
+    ledger line: each is counted toward the limit at the line's cost."""
 
     commands: tuple[CommandRun, ...] = ()
     """Every command a `check_claim` in this turn started, in order, whether
@@ -524,6 +529,8 @@ def ask(
     messages.append({"role": "user", "content": question})
 
     calls = 0
+
+    retried = 0
     used: list[str] = []
     counted: list[dict[str, int] | None] = []
     priced: list[float | None] = []
@@ -546,6 +553,7 @@ def ask(
             tokens=tokens,
             cost=cost,
             commands=tuple(ran),
+            retries=retried,
         )
 
     try:
@@ -553,6 +561,7 @@ def ask(
             progress(n)
             completion = complete(chat_body(model, system, messages, final=n == MAX_CALLS), client)
             calls += 1
+            retried += retries_of(completion)
             counted.append(usage_of(completion))
             priced.append(cost_of(completion))
             choice = completion.choices[0]

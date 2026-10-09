@@ -249,6 +249,9 @@ class Proposed(BaseModel):
     rewritten: list[Rewritten] = []
     withheld: list[tuple[int, int]] = []
     model: str | None = None
+    retries: int = 0
+    """Attempts the SDK made for the call beyond the one that answered
+    (`retries_of`); 0 when no call was made."""
     proposed_for: list[tuple[int, int]] = []
     notes: list[str] = []
     usage: dict[str, int] | None = None
@@ -388,12 +391,12 @@ def propose(
         return Proposed(claims=[])
     name = resolve_model(model)
     request = build_request(snapshot_text, inputs, name, run_tests=run_tests)
-    payload, usage, cost = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
+    payload, usage, cost, retries = _send(request, client, criteria=len(expected_keys(inputs, run_tests)))
     proposed = parse_proposal(payload, inputs, snapshot_text, run_tests=run_tests)
     # After the gate, never from the payload: the name is what Samt resolved and
     # sent, and the spend is what the provider counted — neither is something
     # a model could claim about itself.
-    return proposed.model_copy(update={"model": name, "usage": usage, "cost": cost})
+    return proposed.model_copy(update={"model": name, "usage": usage, "cost": cost, "retries": retries})
 
 
 NOTHING_TO_PROPOSE = (
@@ -670,6 +673,48 @@ def has_key() -> bool:
     return bool(os.environ.get(selection.provider.key_env))
 
 
+class Attempts:
+    """Every HTTP request a client sends, the SDK's silent retries included:
+    an httpx2 request hook on the client `build_client` makes. The SDK
+    retries a timeout, a connection error, a 408, 409, 429 or a 5xx twice
+    before it gives up, each a request the provider may bill; `complete`
+    reads the count before and after its one call, so every attempt is on
+    the completion (`retries_of`), in the ledger and under the limit."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+
+    def __call__(self, request: Any) -> None:
+        self.sent += 1
+
+
+def build_client(base_url: str | None, api_key: str, *, transport: Any = None) -> openai.OpenAI:
+    """The SDK client as Samt configures it: the SDK's own retries kept, an
+    `Attempts` counter on it. `transport` is a test's mock transport, so a
+    test can run the SDK's retry loop with nothing on the network."""
+    attempts = Attempts()
+    extra: dict[str, Any] = {"transport": transport} if transport is not None else {}
+    http = openai.DefaultHttpx2Client(event_hooks={"request": [attempts]}, **extra)
+    client = openai.OpenAI(base_url=base_url, api_key=api_key, http_client=http)
+    client.attempts = attempts  # type: ignore[attr-defined]
+    return client
+
+
+def sent(client: Any) -> int:
+    """How many HTTP requests `client` has sent so far: its `Attempts`
+    counter's, or 0 for a client that has none (a test's fake)."""
+    counter = getattr(client, "attempts", None)
+    return int(getattr(counter, "sent", 0)) if counter is not None else 0
+
+
+def retries_of(completion: Any) -> int:
+    """How many attempts the SDK made for this completion beyond the one
+    that answered, as `complete` counted them; 0 for a completion built by
+    anything else. Kept outside the model's fields, so no transcript, fixture
+    or dump carries it."""
+    return int(getattr(completion, "_samt_retries", 0))
+
+
 def make_client(selection: Selection | None = None) -> openai.OpenAI:
     """The SDK client for the selected provider, keyed from its variable.
 
@@ -685,11 +730,11 @@ def make_client(selection: Selection | None = None) -> openai.OpenAI:
         raise ProposerError(selection.problem)
     provider = selection.provider
     if provider.key_env is None:
-        return openai.OpenAI(base_url=selection.base_url, api_key="none")
+        return build_client(selection.base_url, "none")
     key = os.environ.get(provider.key_env)
     if not key:
         raise ProposerError(no_credentials(selection))
-    return openai.OpenAI(base_url=selection.base_url, api_key=key)
+    return build_client(selection.base_url, key)
 
 
 def no_credentials(selection: Selection) -> str:
@@ -730,6 +775,15 @@ class Recording:
         and a ledger line say where the time went."""
         self.chat = self
         self.completions = self
+
+    @property
+    def attempts(self) -> Any:
+        """The wrapped client's counter, so `complete` counts through the
+        wrapper -- built here when the first count is asked for, before the
+        first call, so a counter shared across recordings reads right."""
+        if self._client is None:
+            self._client = make_client()
+        return getattr(self._client, "attempts", None)
 
     def create(self, **body: Any) -> Any:
         if self._client is None:
@@ -824,6 +878,7 @@ def complete(
         client = make_client()
     who = selection.label
     key_env = selection.provider.key_env
+    before = sent(client)
     try:
         completion = client.chat.completions.create(**body)
     except openai.AuthenticationError:
@@ -836,6 +891,9 @@ def complete(
     except openai.APIConnectionError:
         hint = "Is it running?" if key_env is None else "Check the network connection."
         raise ProposerError(f"Could not reach {who}. {hint}") from None
+    # Every attempt the SDK made for this one call, beyond the one that
+    # answered: on the completion for the ledger, never in its fields.
+    object.__setattr__(completion, "_samt_retries", max(0, sent(client) - before - 1))
     error = embedded_error(completion)
     if error:
         raise ProposerError(f"{who} reported an error: {error}")
@@ -846,11 +904,12 @@ def complete(
 
 def _send(
     request: dict[str, Any], client: openai.OpenAI | None, *, criteria: int
-) -> tuple[Any, dict[str, int] | None, float | None]:
+) -> tuple[Any, dict[str, int] | None, float | None, int]:
     """Make the one proposing call; hand back the function arguments as data,
-    what the provider counted, and what it said the call cost."""
+    what the provider counted, what it said the call cost, and how many
+    attempts the SDK retried."""
     completion = complete(chat_completion_body(request), client)
-    return _tool_input(completion, criteria=criteria), usage_of(completion), cost_of(completion)
+    return _tool_input(completion, criteria=criteria), usage_of(completion), cost_of(completion), retries_of(completion)
 
 
 def usage_of(completion: ChatCompletion) -> dict[str, int] | None:
@@ -952,6 +1011,7 @@ class Probe:
     provider: str | None
     usage: dict[str, int] | None
     cost: float | None
+    retries: int = 0
 
 
 class ProbeFailed(ProposerError):
@@ -961,10 +1021,11 @@ class ProbeFailed(ProposerError):
     got no reply at all raises the plain `ProposerError`, with nothing to
     count. Found 2026-10-09, when a failed probe read as `unpriced` all day."""
 
-    def __init__(self, message: str, *, usage: dict[str, int] | None, cost: float | None) -> None:
+    def __init__(self, message: str, *, usage: dict[str, int] | None, cost: float | None, retries: int = 0) -> None:
         super().__init__(message)
         self.usage = usage
         self.cost = cost
+        self.retries = retries
 
 
 def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
@@ -989,7 +1050,7 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
             ),
         )
     except ProposerError as exc:
-        raise ProbeFailed(str(exc), usage=usage_of(completion), cost=cost_of(completion)) from None
+        raise ProbeFailed(str(exc), usage=usage_of(completion), cost=cost_of(completion), retries=retries_of(completion)) from None
     fits = isinstance(payload, dict) and set(payload) == {"ready"} and isinstance(payload["ready"], bool)
     if not fits:
         raise ProbeFailed(
@@ -997,6 +1058,7 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
             f"({json.dumps(payload)[:80]}): strict function calling is not enforced for {model}.",
             usage=usage_of(completion),
             cost=cost_of(completion),
+            retries=retries_of(completion),
         )
     extra = completion.model_extra or {}
     provider = extra.get("provider")
@@ -1006,6 +1068,7 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
         provider=provider if isinstance(provider, str) else None,
         usage=usage_of(completion),
         cost=cost_of(completion),
+        retries=retries_of(completion),
     )
 
 

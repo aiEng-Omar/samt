@@ -16,6 +16,7 @@ import pytest
 from samt import ledger, trust
 from samt.ledger import (
     KIND_WORDS,
+    retried_words,
     HOW_TO_ALLOW,
     NO_TERMINAL,
     CONFIRM_DESTINATION,
@@ -636,3 +637,26 @@ def test_the_price_line_names_the_days_unpriced_calls_by_kind(tmp_path):
     assert "unpriced" not in price_line("a/b", day(0.5), Consent())
     for kind in ("propose", "chat", "probe", "draft", "seal", "investigate", "measure"):
         assert kind in KIND_WORDS
+
+
+# --- retries: in the ledger, toward the limit, said ---------------------------------------------
+
+
+def test_a_retried_call_counts_every_attempt_toward_the_limit_and_the_view_says_so(tmp_path):
+    root = tmp_path
+    retried = call(root, "propose", source="cli", model="a/b", tokens={"in": 100, "out": 10}, cost=0.002, retries=2, now=NOW)
+    assert retried.retries == 2 and retried.cost == 0.002  # the provider's figure for the attempt that answered
+    append(root, retried)
+    append(root, priced(root, 0.001))
+    [today_] = by_day(read(root)[0])
+    assert today_.calls == 2 and today_.retries == 2
+    assert today_.spent == pytest.approx(0.002 * 3 + 0.001)  # each retried attempt at its call's cost
+    text = render_days(root, [today_])
+    assert "(retries: 2 attempts the SDK sent again after a timeout or a provider error, each counted at its call's cost)" in text
+    assert "retries" not in render_days(root, by_day([priced(root, 0.001)]))
+    assert Call.model_validate_json(json.dumps({**json.loads(retried.model_dump_json()), "retries": None} | {"retries": 0})).retries == 0
+    # Lines written before the field read as one attempt.
+    old = json.loads(retried.model_dump_json())
+    del old["retries"]
+    assert Call.model_validate_json(json.dumps(old)).retries == 0
+    assert retried_words(1) == "retried once" and retried_words(2) == "retried twice" and retried_words(3) == "retried 3 times"

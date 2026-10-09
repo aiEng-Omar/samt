@@ -1358,3 +1358,24 @@ def test_a_command_that_finishes_is_never_said_to_have_timed_out(monkeypatch, tm
     result = runner.invoke(app, [str(root), "--run-tests"])
     assert result.exit_code == 0, result.stderr
     assert "Timed out" not in result.stdout
+
+
+# --- a retried call is said after the call, and every attempt is in the ledger ------------------
+
+
+def test_a_call_the_sdk_retried_is_said_after_the_call_and_counted_in_the_ledger(monkeypatch, planted: Path):
+    from openai.types import CompletionUsage
+
+    from samt import ledger
+    from test_proposer import mock_client
+
+    answer = tool_call(PROPOSAL).model_copy(
+        update={"usage": CompletionUsage.model_validate({"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110, "cost": 0.002})}
+    )
+    use_client(monkeypatch, mock_client(500, 503, answer))
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert "retried twice -- 3 attempts sent, each counted toward the limit" in result.stderr
+    (entry,) = [each for each in ledger.read(planted)[0] if each.kind == "propose"]
+    assert entry.retries == 2 and entry.cost == 0.002
+    assert ledger.today(planted).spent == pytest.approx(0.006)

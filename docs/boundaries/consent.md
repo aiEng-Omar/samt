@@ -67,7 +67,18 @@ recorded and never acted on (2026-10-09): `tokens.reasoning`, the part of
 as output; `samt history --spend` says the day's sum apart), and -- on a
 `measure` line -- `seconds`, how long this machine waited for the
 completion, so a slow run says whether the time was the model's or this
-machine's.
+machine's. **Every attempt the SDK makes is counted** (2026-10-09): the
+SDK retries a timeout, a connection error, a 408, 409, 429 or a 5xx twice
+before giving up, each a request the provider may bill, and a limit that
+cannot see them is not a limit. So the client Samt builds counts its
+requests (`proposer.Attempts`, `build_client`), `complete` puts the count
+beyond the one that answered on the completion (`retries_of`), every
+model-call line carries it (`retries`), the day's total counts each
+retried attempt at its call's cost -- an upper figure, since a rejected
+attempt was not billed and a timed-out one may have been -- `samt history
+--spend` says the day's retries apart, and the line after the call says it
+on the screen (`cli.retried_line`: `retried twice -- 3 attempts sent, each
+counted toward the limit`). The SDK's retries themselves stay as they are.
 
 **Where project text goes without a typed command is decided like the
 price: at a terminal, sealed beside trust.json, never by a file the agent

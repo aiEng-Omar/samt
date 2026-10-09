@@ -818,3 +818,26 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     assert result.exit_code == EXIT_OK, result.stderr
     [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
     assert "at the price you typed ($1.25 in / $10.00 out per million tokens)" in ceiling
+
+
+# --- a retried call in the measure: said, and every attempt in the ledger --------------------------
+
+
+def test_a_measure_call_the_sdk_retried_is_said_and_every_attempt_counted(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+    from test_proposer import mock_client
+
+    names = names_open()
+    script: list = []
+    for name in names:
+        if name == "drifting":
+            script.append(502)
+        script.append(completion_for(name))
+    use_client(monkeypatch, mock_client(*script))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"samt: {MODEL}: retried once -- 2 attempts sent, each counted toward the limit" in result.stderr.splitlines()
+    measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
+    assert len(measured) == OPEN and sum(each.retries for each in measured) == 1
+    [plain] = measure.load(measure.openrouter(MODEL))[0].plain
+    assert plain.matched and plain.calls == OPEN

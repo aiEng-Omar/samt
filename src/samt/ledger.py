@@ -106,6 +106,13 @@ class Call(BaseModel):
     and on any model-call line written before the field -- `priced_of`
     reads those by their cost."""
 
+    retries: int = 0
+    """On a model call: attempts the SDK sent again after a timeout or a
+    provider error before one answered, each a request the provider may
+    bill. `cost` is the figure for the attempt that answered; the day's
+    total counts every attempt at it (`_total`), so the limit sees them. A
+    line written before the field reads as one attempt."""
+
     argv: tuple[str, ...] | None = None
     exit_code: int | None = None
     seconds: float | None = None
@@ -178,6 +185,10 @@ class Day:
     """The kind of each of the `unknown` calls, in order, so the price line
     can say what they were (`KIND_WORDS`) and not only how many."""
 
+    retries: int = 0
+    """Attempts the SDK sent again, over the day's calls: inside `spent`,
+    each at its call's cost, and said apart by the spend view."""
+
 
 # --- where ----------------------------------------------------------------------
 
@@ -206,6 +217,7 @@ def call(
     exit_code: int | None = None,
     seconds: float | None = None,
     retry: bool = False,
+    retries: int = 0,
     probe: str | None = None,
     sealed: str | None = None,
     tool: str | None = None,
@@ -240,6 +252,7 @@ def call(
         tokens=tokens,
         cost=cost,
         priced=priced,
+        retries=retries,
         argv=argv,
         exit_code=exit_code,
         seconds=None if seconds is None else round(seconds, 3),
@@ -376,13 +389,14 @@ def _total(day: str, lines: list[Call]) -> Day:
         commands=sum(1 for line in lines if line.kind == "command"),
         tokens_in=sum((line.tokens or {}).get("in", 0) for line in model_calls),
         tokens_out=sum((line.tokens or {}).get("out", 0) for line in model_calls),
-        spent=sum(line.cost for line in model_calls if line.cost is not None),
+        spent=sum(line.cost * (1 + line.retries) for line in model_calls if line.cost is not None),
         unknown=sum(1 for line in model_calls if line.cost is None),
         reads=sum(1 for line in lines if line.kind == "read"),
-        typed=sum(line.cost for line in model_calls if line.cost is not None and priced_of(line) == "user"),
+        typed=sum(line.cost * (1 + line.retries) for line in model_calls if line.cost is not None and priced_of(line) == "user"),
         typed_calls=sum(1 for line in model_calls if line.cost is not None and priced_of(line) == "user"),
         reasoning=sum((line.tokens or {}).get("reasoning", 0) for line in model_calls),
         unpriced=tuple(line.kind for line in model_calls if line.cost is None),
+        retries=sum(line.retries for line in model_calls),
     )
 
 
@@ -604,6 +618,11 @@ KIND_WORDS: Mapping[str, str] = MappingProxyType(
 """What each paid kind is called on the price line, singular."""
 
 
+def retried_words(retries: int) -> str:
+    """`retried once`, `retried twice`, `retried 3 times`."""
+    return {1: "retried once", 2: "retried twice"}.get(retries, f"retried {retries} times")
+
+
 def unpriced_words(day: Day) -> str:
     """`: 1 doctor probe, 2 samt . calls` after the count, naming the day's
     unpriced calls by kind so the user can tell which call it was; nothing
@@ -640,6 +659,12 @@ def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
         rows.append(
             "(typed: counted at the price you typed, tokens times USD per million -- "
             "an estimate inside cost, not the provider's figure)"
+        )
+    retried = sum(day.retries for day in days)
+    if retried:
+        rows.append(
+            f"(retries: {retried} attempts the SDK sent again after a timeout or a provider error, "
+            "each counted at its call's cost)"
         )
     reasoned = sum(day.reasoning for day in days)
     if reasoned:

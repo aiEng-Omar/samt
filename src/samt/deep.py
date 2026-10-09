@@ -74,6 +74,7 @@ from samt.proposer import (
     strict_schema,
     tool_arguments,
     tool_schema as claims_schema,
+    retries_of,
     usage_of,
 )
 from samt.snapshot import render
@@ -480,7 +481,7 @@ def investigate(
     model: str | None = None,
     budget: Budget = DEFAULT,
     permit: Callable[[int], str | None] = lambda number: None,
-    paid: Callable[[dict[str, int] | None, float | None], None] = lambda usage, cost: None,
+    paid: Callable[[dict[str, int] | None, float | None, int], None] = lambda usage, cost, retries: None,
     looked: Callable[[reads.Result], None] = lambda result: None,
     tell: Callable[[str], None] = lambda line: None,
     clock: Callable[[], float] = time.monotonic,
@@ -489,8 +490,9 @@ def investigate(
 
     `permit(n)` is asked before model call `n` and returns why it may not be
     made, or None; for the first call the caller raises instead, as it does
-    for any refused run (nothing was spent). `paid(usage, cost)` is called
-    the moment a call returns, before its payload is read; `looked(result)`
+    for any refused run (nothing was spent). `paid(usage, cost, retries)` is
+    called the moment a call returns, before its payload is read, with the
+    attempts the SDK retried for it; `looked(result)`
     once per tool call that ran; `tell(line)` once per round, for the person
     watching. `clock` is `time.monotonic`, a parameter so a test can make
     time pass. With `observe` the closing turn may carry observations, judged
@@ -575,7 +577,7 @@ def investigate(
         spent.calls += 1
         usages.append(usage_of(completion))
         costs.append(cost_of(completion))
-        paid(usages[-1], costs[-1])
+        paid(usages[-1], costs[-1], retries_of(completion))
         try:
             turn = _turn(completion, looking)
         except ProposerError as exc:
