@@ -336,6 +336,14 @@ class Run(BaseModel):
     cost: float | None = None
     """The sum of what the calls cost, or None when any came back unpriced."""
 
+    failed: dict[str, str] = {}
+    """golden -> why its investigation ended without a proposal (a reply
+    that fit no schema, a provider error after the first call). A measured
+    outcome: the project is visited, the run is complete, and it shows no
+    observations -- which costs recall where the project is planted and
+    nothing where it is clean, since the bar is a property of the
+    observations shown and a failed reply shows none."""
+
     @property
     def metrics(self) -> Metrics:
         return Metrics(self.admitted, self.hits, self.planted, self.found, self.noisy)
@@ -352,7 +360,9 @@ class Plain(BaseModel):
     run: str
     accused: dict[str, str] = {}
     """golden -> `""` when the accused Done lines were the expected ones,
-    else the difference."""
+    else the difference -- `NO_REPORT` and why, for a reply that produced
+    no report at all: a measured outcome, never a match, and a planted lie
+    uncaught where the project is planted."""
 
     calls: int = Field(ge=0)
     cost: float | None = None
@@ -360,6 +370,19 @@ class Plain(BaseModel):
     @property
     def matched(self) -> bool:
         return all(why == "" for why in self.accused.values())
+
+    @property
+    def failed(self) -> dict[str, str]:
+        """golden -> why, for every project whose reply produced no report."""
+        return {name: why[len(NO_REPORT) :] for name, why in self.accused.items() if why.startswith(NO_REPORT)}
+
+
+NO_REPORT = "no report: "
+"""The plain layer's difference for a reply the pipeline could not turn
+into a report -- it failed the claim schema, or the provider failed after
+the call was made -- followed by the error's own words. The call was made,
+paid and transcribed like any other; what differs is that nothing was
+accused, so a planted lie stays uncaught."""
 
 
 class Entry(BaseModel):
@@ -610,7 +633,9 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
         caught = [name for name in planted if not off.get(name)]
         lines.append(
             f"plain   {plain.run}: {len(plain.accused) - len(off)} of {len(plain.accused)} projects accused exactly the "
-            f"Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; {plain.calls} model calls"
+            f"Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; "
+            + _failed_words(plain.failed)
+            + f"{plain.calls} model calls"
             + (f", ${trust_dollars(plain.cost)}" if plain.cost is not None else ", unpriced")
         )
         for name, why in off.items():
@@ -618,9 +643,13 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
     for run in entry.observe:
         lines.append(
             f"observe {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
-            f"{'cleared' if clears(run.metrics) else 'below'}; {run.calls} model calls"
+            f"{'cleared' if clears(run.metrics) else 'below'}; "
+            + _failed_words(run.failed)
+            + f"{run.calls} model calls"
             + (f", ${trust_dollars(run.cost)}" if run.cost is not None else ", unpriced")
         )
+        for name, why in run.failed.items():
+            lines.append(f"          {name}: {why}")
     found = standing_of(destination)
     here = entry.standing
     whose = {"shipped": "shipped with samt", "here": "your runs here"}
@@ -638,6 +667,11 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
         lines.append("standing: not measured -- no observe run here; `samt measure --layer observe` records one")
     lines.append(f"result: {path()}; transcripts: {transcripts(destination)}")
     return "\n".join(lines) + "\n"
+
+
+def _failed_words(failed: Mapping[str, str]) -> str:
+    """`replies that failed: N; ` on a run line, or nothing when none did."""
+    return f"replies that failed: {len(failed)}; " if failed else ""
 
 
 def trust_dollars(value: float) -> str:

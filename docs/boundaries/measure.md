@@ -65,7 +65,24 @@ destination, scored by code. Seven rules:
   `--deep --observe` on each; precision and recall against the bar, the
   standing the `--deep` default reads. The investigator's "stronger than
   the plain run" sweep and the goal assistant are not layers yet
-  (the ideas list).
+  (the ideas list). **A reply that fails the schema is a measured outcome,
+  never a crash** (found 2026-10-09, when the first live measure stopped at
+  plain run 2, project 11 of 18, on a proposal keyed by a word that was not
+  a criterion number): the call was made, so it is paid, in the ledger and
+  transcribed like any other, said as it happens, and the run goes on. In
+  the plain layer it is the difference `no report: <why>`
+  (`measure.NO_REPORT`, `Plain.failed`) -- never a match, a planted lie
+  uncaught where the project is planted. In the observe layer it is an
+  investigation without a proposal (`Run.failed`), which shows no
+  observations: that costs recall where the project is planted and nothing
+  where it is clean, because the bar is a property of the observations
+  shown and a failed reply shows none; the run is complete and counts.
+  Nothing harsher, by design: a bar that a flaky upstream could fail on a
+  clean project would never let anyone measure, and `samt .` already shows
+  the user the failure as the error it is. The summary counts them per run
+  (`replies that failed: N`) and names each with why. A call that could
+  not be made at all -- no completion came back -- is the refusal it always
+  was: nothing paid, the measure stops.
 - **The result is sealed beside trust.json; a hand edit falls back to not
   measured.** `<config>/samt/measured.json` holds one entry per destination
   (`measure.Entry`: the runs' counts, never the observations; the plain

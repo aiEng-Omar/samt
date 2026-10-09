@@ -186,11 +186,13 @@ from samt.proposer import (
     ProposerError,
     Recording,
     askable,
+    cost_of,
     has_key,
     nothing_to_check,
     propose,
     resolve_model,
     statement_of,
+    usage_of,
 )
 from samt.report import build, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
@@ -2849,6 +2851,7 @@ def measure_command(
                 costs: list[float | None] = []
                 observed: dict[str, list[deep_module.Observation]] = {}
                 differences: dict[str, str] = {}
+                failures: dict[str, str] = {}
                 for number, name in enumerate(names, start=1):
                     held = hold_reason(root)
                     if held:
@@ -2860,16 +2863,31 @@ def measure_command(
                     if each == "plain":
                         _tell(f"measure: plain {run_name} {name} ({number} of {len(names)})")
                         announce_price(root, consent, model)
-                        completed = full_run(
-                            copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=recording
-                        )
-                        if completed.proposed.model is not None:
+                        try:
+                            completed = full_run(
+                                copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=recording
+                            )
+                        except ProposerError as exc:
+                            # A reply that came back and fit nothing is a
+                            # measured outcome: paid, transcribed, said, and
+                            # a difference for this project. A call that
+                            # could not be made at all (no completion) is
+                            # the refusal it always was.
+                            if not recording.seen:
+                                raise
                             calls_made += 1
-                            costs.append(completed.proposed.cost)
-                            paid(completed.proposed.usage, completed.proposed.cost)
-                        for line in spend_commands(root, completed.commands, source="cli"):
-                            _warn(line)
-                        differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
+                            costs.append(cost_of(recording.seen[-1]))
+                            paid(usage_of(recording.seen[-1]), costs[-1])
+                            differences[name] = f"{measure_module.NO_REPORT}{exc}"
+                            _tell(f"measure: {name}: {differences[name]}")
+                        else:
+                            if completed.proposed.model is not None:
+                                calls_made += 1
+                                costs.append(completed.proposed.cost)
+                                paid(completed.proposed.usage, completed.proposed.cost)
+                            for line in spend_commands(root, completed.commands, source="cli"):
+                                _warn(line)
+                            differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
                     else:
                         _tell(f"measure: observe {run_name} {name} ({number} of {len(names)})")
                         announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
@@ -2889,6 +2907,7 @@ def measure_command(
                         calls_made += found.calls
                         costs.append(found.proposed.cost)
                         if found.failed:
+                            failures[name] = found.failed
                             _tell(f"measure: {name}: {found.failed}")
                         observed[name] = found.proposed.observations
                     refused = measure_module.write_transcript(directory, name, where, recording.kept, secrets)
@@ -2910,6 +2929,7 @@ def measure_command(
                         noisy=found_metrics.noisy,
                         calls=calls_made,
                         cost=cost,
+                        failed=failures,
                     )
                     entry = entry.model_copy(update={"observe": (*entry.observe, run)})
                 measure_module.save(entry)

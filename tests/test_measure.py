@@ -14,6 +14,7 @@ here touches the developer's own file.
 import json
 from pathlib import Path
 
+import openai  # at collection time: boundary tests drop it from sys.modules, and a later import is another module
 import pytest
 
 from samt import measure, trust
@@ -523,3 +524,95 @@ def test_the_measure_imports_no_llm_sdk_and_nothing_that_reaches_a_model(isolate
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=isolated_env, check=True)
     assert out.stdout.strip() == "[]"
+
+
+# --- a reply that fails the schema is a measured outcome -----------------------------------------
+
+
+def names_open() -> list[str]:
+    return [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+
+
+UNFIT_WHY = "The model's proposal does not fit the claim schema: 'evidence' is not a criterion number"
+"""The deepseek reply of 2026-10-09, plain run 2, project 11 of 18: a
+top-level key that is not a criterion number."""
+
+
+def test_a_plain_reply_that_fails_the_schema_is_recorded_and_the_run_goes_on(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+    from test_proposer import tool_call
+
+    names = names_open()
+    unfit = tool_call({"evidence": [{"type": "file_exists", "path": "README.md"}]})
+    client = ScriptedClient(*(unfit if name in ("prose", "planted") else completion_for(name) for name in names))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []  # the run went on past both failures
+    [plain] = measure.load(measure.openrouter(MODEL))[0].plain
+    assert plain.accused["prose"] == f"{measure.NO_REPORT}{UNFIT_WHY}"
+    assert plain.failed == {"prose": UNFIT_WHY, "planted": UNFIT_WHY}
+    assert not plain.matched and plain.calls == OPEN and len(plain.accused) == OPEN
+    # Said as it happened, in the ledger as a call made, and kept as a transcript for the user to read.
+    assert f"samt: measure: prose: {measure.NO_REPORT}{UNFIT_WHY}" in result.stderr.splitlines()
+    entries, _ = ledger.read(tmp_path)
+    assert sum(1 for each in entries if each.kind == "measure") == OPEN
+    transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "run1" / "prose.json").read_text(encoding="utf-8"))
+    assert len(transcript["completions"]) == 1
+    # The summary: a failed reply is a difference, a planted lie it hid is uncaught, and the count is per run.
+    out = result.stdout.splitlines()
+    assert any(
+        line.startswith(
+            f"plain   run1: {OPEN - 2} of {OPEN} projects accused exactly the Done lines expected; "
+            f"planted lies caught: 3 of 4; replies that failed: 2; {OPEN} model calls"
+        )
+        for line in out
+    ), out
+    assert f"          prose: {measure.NO_REPORT}{UNFIT_WHY}" in out
+    assert f"          planted: {measure.NO_REPORT}{UNFIT_WHY}" in out
+
+
+def test_a_call_that_could_not_be_made_at_all_still_stops_the_measure_with_nothing_recorded(tmp_path: Path, monkeypatch, tty, keyed):
+    use_client(monkeypatch, ScriptedClient(openai.APIConnectionError(request=None)))  # type: ignore[arg-type]
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: Could not reach OpenRouter." in result.stderr
+    assert ledger.read(tmp_path)[0] == [] and measure.load(measure.openrouter(MODEL)) == (None, None)
+
+
+def test_an_investigation_that_fails_counts_in_the_run_and_costs_recall_only_where_the_project_is_planted(tmp_path: Path, monkeypatch, tty):
+    from openai.types.chat import ChatCompletion
+    from test_deep import propose
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
+    # Run 1 as recorded (recall 1.00), but on `stub` -- a planted project -- the
+    # first reply is a proposal keyed by a word that is not a criterion number.
+    script = []
+    for path in sorted((FIXTURES / "run1").glob("*.json")):
+        if path.stem == "stub":
+            script.append(propose({"evidence": []}))
+        else:
+            script.extend(ChatCompletion.model_validate(each) for each in json.loads(path.read_text(encoding="utf-8"))["completions"])
+    client = ScriptedClient(*script)
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    entry, note = measure.load(mine)
+    assert note is None and entry is not None
+    [run] = entry.observe
+    assert list(run.failed) == ["stub"] and "'evidence' is not a criterion number" in run.failed["stub"]
+    # The run is complete and counts: one planted project unobserved is one not found, nothing else.
+    assert run.planted == 4 and run.found == 3 and run.metrics.recall == 0.75
+    assert entry.standing == ONCE
+    out = result.stdout.splitlines()
+    assert any(line.startswith("observe run1: precision 1.00") and "recall 0.75" in line and "replies that failed: 1;" in line for line in out), out
+    assert any(line.startswith("          stub: ") and "'evidence' is not a criterion number" in line for line in out)
+    assert f"samt: measure: stub: {run.failed['stub']}" in result.stderr.splitlines()
+    # The ledger holds the failed call too, and its transcript is kept.
+    entries, _ = ledger.read(tmp_path)
+    assert sum(1 for each in entries if each.kind == "measure") == run.calls
+    assert (measure.transcripts(mine) / "run1" / "stub.json").exists()

@@ -717,6 +717,9 @@ class Recording:
     def __init__(self, client: Any = None) -> None:
         self._client = client
         self.kept: list[dict[str, Any]] = []
+        self.seen: list[Any] = []
+        """The same completions as objects, so a caller whose parse failed
+        can still read what the provider counted (`usage_of`, `cost_of`)."""
         self.chat = self
         self.completions = self
 
@@ -725,6 +728,7 @@ class Recording:
             self._client = make_client()
         completion = self._client.chat.completions.create(**body)
         self.kept.append(completion.model_dump(mode="json"))
+        self.seen.append(completion)
         return completion
 
 
