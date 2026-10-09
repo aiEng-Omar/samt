@@ -76,9 +76,19 @@ destination, scored by code. Seven rules:
   measure` again); a damaged or missing seal only lowers; saving one
   destination carries every other's fingerprint as it was, never
   recomputed. The limit is the trust file's: not a secret, not a signature,
-  it catches the entry edited alone. `measure.standing_of` consults the
-  shipped table first and the file second, and says which
-  (`Standing.source`); the summary says both when they differ.
+  it catches the entry edited alone. `measure.standing_of` reads the
+  shipped table and the file both, and says which answered
+  (`Standing.source`). **Where both answer for one destination and
+  disagree, the stricter decides** (`measure.PRECEDENCE`, `stricter`;
+  decided 2026-10-09): a run below the bar on either side is a run below
+  it, so a `BELOW` measured here turns observations off where the table
+  says cleared -- the user's runs are newer and on their machine, and a
+  provider can change a model under the same name -- and the table's
+  `BELOW` is not lifted by two good runs here; one run here that cleared
+  adds to the shipped runs that cleared, so `CLEARED` is over `ONCE`. The
+  standing that lost rides along (`Standing.over`), and the line before the
+  first call says both, which decided and why (`measure.said`); the summary
+  says both too.
 - **The transcripts are the user's to read, and nothing reads them back.**
   Each project's completions, as the provider returned them and before
   anything was parsed, go to `<config>/samt/measured/<slug>/<run>/<name>.json`
@@ -91,8 +101,12 @@ destination, scored by code. Seven rules:
 Where it is said. `samt . --deep`'s price line says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded
 runs (2026-10-09)`, or `... cleared the bar on every recorded run` for a
-shipped one; off: `measured below the bar on its/your recorded runs`, `is
-not measured enough: ...`, `is not measured; samt measure says how it does
+shipped one; off: `measured below the bar on its/your recorded runs`,
+`measured below the bar on your recorded runs; the standing shipped with
+samt has it clearing the bar, but the stricter decides: your runs are newer
+and on your machine, and a provider can change a model under the same name`
+(and the other way round, `... a run below the bar is below it wherever it
+was recorded`), `is not measured enough: ...`, `is not measured; samt measure says how it does
 on the sample projects`, or `is not measured: <why the entry on disk does
 not count>`, each followed by `--observe turns them on`. `samt doctor`
 prints the same clause as the `measured` line after the provider's (`ok`,

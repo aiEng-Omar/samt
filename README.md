@@ -1222,7 +1222,12 @@ result: ~/.config/samt/measured.json; transcripts: ~/.config/samt/measured/opena
 The result is written beside `trust.json` under a fingerprint, as the trust
 file is: an entry edited by hand reads as not measured, and so does one
 measured on another version's sample projects (it is bound to their
-digest). `samt doctor` prints the standing as its `measured` line, and
+digest). Where Samt ships a standing for your destination and your own runs
+disagree with it, the stricter decides: a run below the bar here turns
+observations off even where the shipped table says cleared, since your runs
+are newer and on your machine and a provider can change a model under the
+same name, and the line before the first call says which standing decided
+and why. `samt doctor` prints the standing as its `measured` line, and
 `samt .` says once, beside the price, when your destination was never
 measured. The transcripts -- every completion as the provider returned it
 -- are kept beside the result for you to read; nothing reads them back.

@@ -632,6 +632,39 @@ def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_
     assert on.stdout == off.stdout and on.exit_code == off.exit_code and "observ" not in on.stdout
 
 
+def test_a_run_below_the_bar_here_turns_a_shipped_cleared_off_and_the_line_before_the_first_call_says_why(monkeypatch, planted: Path):
+    import sys
+
+    cleared = next(each for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
+    monkeypatch.setenv(MODEL_ENV, cleared.model)
+    good = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
+    bad = good.model_copy(update={"run": "run2", "hits": 1})
+    measure.save(measure.Entry(destination=cleared, goldens=measure.digest(), observe=(good, bad)))
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    use_client(monkeypatch, Listening(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    line = (
+        f"samt: deep: observations off -- {cleared.model} on openrouter measured below the bar on your recorded runs; "
+        "the standing shipped with samt has it clearing the bar, but the stricter decides: your runs are newer and on "
+        "your machine, and a provider can change a model under the same name; --observe turns them on"
+    )
+    assert line in result.stderr.splitlines() and line in said[0]
+    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    # `--observe` typed is the user's act and still turns them on.
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--observe"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
+
+
 def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted: Path):
     monkeypatch.setenv(MODEL_ENV, "nobody/measured-this")
     use_client(monkeypatch, ScriptedClient(*OBSERVING))

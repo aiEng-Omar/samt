@@ -1029,6 +1029,33 @@ def test_a_standing_measured_here_turns_observations_on_and_the_line_says_whose_
     assert deep.observing(elsewhere, None).on is False and "is not measured;" in deep.observing(elsewhere, None).line
 
 
+def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_why():
+    cleared = next(each for each, word in measure.MEASURED.items() if word == measure.CLEARED)
+    below = next(each for each, word in measure.MEASURED.items() if word == measure.BELOW)
+    good = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
+    bad = good.model_copy(update={"run": "run2", "hits": 1, "admitted": 4})
+    # Measured below here where the shipped table says cleared: off, the user's runs decide.
+    measure.save(measure.Entry(destination=cleared, goldens=measure.digest(), observe=(good, bad)))
+    decided = deep.observing(cleared, None)
+    assert decided.on is False
+    assert decided.line == (
+        f"deep: observations off -- {cleared.where} measured below the bar on your recorded runs; the standing shipped "
+        "with samt has it clearing the bar, but the stricter decides: your runs are newer and on your machine, and a "
+        "provider can change a model under the same name; --observe turns them on"
+    )
+    # Cleared here where the shipped table says below: still off, the shipped standing decides.
+    measure.save(measure.Entry(destination=below, goldens=measure.digest(), observe=(good, good.model_copy(update={"run": "run2"}))))
+    decided = deep.observing(below, None)
+    assert decided.on is False
+    assert decided.line == (
+        f"deep: observations off -- {below.where} measured below the bar on its recorded runs; your 2 recorded runs "
+        "(2026-10-09) have it clearing the bar, but the stricter decides: a run below the bar is below it wherever it "
+        "was recorded; --observe turns them on"
+    )
+    # A typed flag still wins over both.
+    assert deep.observing(cleared, True).on is True and deep.observing(below, True).on is True
+
+
 def test_the_default_model_is_measured_and_its_standing_is_said():
     # Today's default is measured and below the bar, so `samt . --deep` with
     # no flag is off and says so; a default that moves must be measured too.

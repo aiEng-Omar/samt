@@ -4,8 +4,8 @@ The arithmetic of `metrics` and `clears` is pinned in
 `tests/golden/test_observed.py`, which imports it from here so that the test
 and `samt measure` share one source. This file pins what is new with the
 command: the shipped set and its digest, the standing keyed by a destination
-rather than a model name, the shipped table consulted before the file, and
-the file -- round-tripped, sealed with a fingerprint, bound to the digest of
+rather than a model name, the stricter of the shipped table and the file
+deciding where both answer, and the file -- round-tripped, sealed with a fingerprint, bound to the digest of
 the projects it was measured on, and read as "not measured" when any of
 that is off. `tests/conftest.py` redirects `trust.config_dir`, so nothing
 here touches the developer's own file.
@@ -126,13 +126,51 @@ def test_save_round_trips_under_the_redirected_config_dir_and_derives_the_standi
     assert measure.load(OPENAI)[0] is not None
 
 
-def test_the_shipped_table_is_consulted_before_the_file():
+def test_a_shipped_standing_alone_is_said_as_shipped():
     through_openrouter = openrouter("openai/gpt-4.1-mini")
-    measure.save(entry(through_openrouter, run(1), run(2)))
     assert standing_of(through_openrouter) == Standing(BELOW, "shipped")
     assert said(standing_of(through_openrouter), through_openrouter) == "openai/gpt-4.1-mini on openrouter measured below the bar on its recorded runs"
     assert said(Standing(CLEARED, "shipped"), through_openrouter) == "openai/gpt-4.1-mini on openrouter cleared the bar on every recorded run"
     assert said(Standing(ONCE, "shipped"), through_openrouter).endswith("every recorded run cleared the bar, but one run can be luck")
+
+
+def test_where_the_shipped_table_and_the_file_disagree_the_stricter_decides_in_both_directions():
+    # Shipped cleared, measured below here: the user's runs decide, and the
+    # line says so and why -- newer, this machine, a model can change under
+    # its name.
+    cleared = next(each for each, word in measure.MEASURED.items() if word == CLEARED)
+    measure.save(entry(cleared, run(1), run(2, hits=1, at="2026-10-10T10:00:00Z")))
+    found = standing_of(cleared)
+    assert found.word == BELOW and found.source == "here" and found.runs == 2
+    assert found.over == Standing(CLEARED, "shipped")
+    assert said(found, cleared) == (
+        f"{cleared.where} measured below the bar on your recorded runs; the standing shipped with samt has it clearing "
+        "the bar, but the stricter decides: your runs are newer and on your machine, and a provider can change a model "
+        "under the same name"
+    )
+    # Shipped below, cleared here: the shipped standing decides, and the line
+    # says the user's runs and why they do not lift it.
+    below = next(each for each, word in measure.MEASURED.items() if word == BELOW)
+    measure.save(entry(below, run(1), run(2)))
+    found = standing_of(below)
+    assert found.word == BELOW and found.source == "shipped"
+    assert found.over == Standing(CLEARED, "here", 2, ("2026-10-09",))
+    assert said(found, below) == (
+        f"{below.where} measured below the bar on its recorded runs; your 2 recorded runs (2026-10-09) have it clearing "
+        "the bar, but the stricter decides: a run below the bar is below it wherever it was recorded"
+    )
+    # One run here that cleared adds to the shipped runs that cleared: cleared, said with the run.
+    measure.save(entry(cleared, run(1)))
+    found = standing_of(cleared)
+    assert found == Standing(CLEARED, "shipped", over=Standing(ONCE, "here", 1, ("2026-10-09",)))
+    assert said(found, cleared) == f"{cleared.where} cleared the bar on every recorded run; your one recorded run (2026-10-09) has it clearing the bar as well"
+    # Agreement is said once, as shipped; nothing here is still shipped alone.
+    measure.save(entry(below, run(1), run(2, hits=1)))
+    assert standing_of(below) == Standing(BELOW, "shipped")
+    assert standing_of(openrouter("nobody/measured-this")) == Standing(None)
+    # The precedence is one closed line, and only the three words are in it.
+    assert measure.PRECEDENCE == (BELOW, CLEARED, ONCE)
+    assert measure.stricter(CLEARED, BELOW) == BELOW and measure.stricter(ONCE, CLEARED) == CLEARED and measure.stricter(ONCE, ONCE) == ONCE
 
 
 @pytest.mark.parametrize("edit", ["hits", "run", "goldens", "destination"])
@@ -460,9 +498,14 @@ def test_measure_is_dispatched_before_typer_sees_it(monkeypatch, capsys):
 def test_the_summary_says_a_shipped_standing_beside_the_runs_here_when_they_differ():
     through_openrouter = measure.openrouter("openai/gpt-4.1-mini")
     good = Entry(destination=through_openrouter, goldens=measure.digest(), observe=(run(1), run(2)))
+    measure.save(good)  # as the command does before it prints the summary
     text = measure.summary(good, through_openrouter, ["stub", "web"])
     assert text.splitlines()[0] == f"measured openai/gpt-4.1-mini on openrouter at {measure.OPENROUTER_URL} on 2 sample projects: stub, web"
-    assert "standing: below the bar (shipped with samt; your runs here: cleared)" in text.splitlines()
+    assert "standing: below the bar (shipped with samt; your runs here: cleared; the stricter decides)" in text.splitlines()
+    cleared = next(each for each, word in measure.MEASURED.items() if word == CLEARED)
+    worse = Entry(destination=cleared, goldens=measure.digest(), observe=(run(1), run(2, hits=1)))
+    measure.save(worse)
+    assert "standing: below the bar (your runs here; shipped with samt: cleared; the stricter decides) -- observations off by default under --deep for this destination" in measure.summary(worse, cleared, ["stub"]).splitlines()
     assert "observe run1: precision 1.00 (4 of 4 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 40 model calls, $0.5" in text.splitlines()
     none = Entry(destination=OPENAI, goldens=measure.digest(), plain=(Plain(at="2026-10-09T10:00:00Z", run="run1", accused={"stub": ""}, calls=1, cost=None),))
     lines = measure.summary(none, OPENAI, ["stub"]).splitlines()

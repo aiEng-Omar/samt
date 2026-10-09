@@ -138,10 +138,11 @@ class Observing:
 def observing(destination: Destination, flag: bool | None) -> Observing:
     """Whether this run observes: the typed flag if there is one (`--observe`
     on, `--no-observe` off), else the destination's standing
-    (`measure.standing_of`: the shipped table first, then what `samt
-    measure` recorded on this machine) -- on for one that `CLEARED`, off for
-    every other with one line saying which case it is, where the standing
-    comes from, and that `--observe` turns them on. The destination, not the
+    (`measure.standing_of`: the shipped table and what `samt measure`
+    recorded on this machine, the stricter deciding where both answer) --
+    on for one that `CLEARED`, off for every other with one line saying
+    which case it is, where the standing comes from, which standing decided
+    and why when the two disagree, and that `--observe` turns them on. The destination, not the
     model name: the same model id through two providers is two destinations."""
     if flag is True:
         return Observing(True, ON)

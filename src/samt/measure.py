@@ -51,7 +51,7 @@ import hashlib
 import json
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
@@ -542,25 +542,59 @@ Source = Literal["shipped", "here", ""]
 class Standing:
     """What is known about a destination's observations: the word, where it
     comes from, and -- measured here -- how many runs on which days. `None`
-    is not measured, and `note` says why an entry on disk does not count."""
+    is not measured, and `note` says why an entry on disk does not count.
+    `over` is the other standing for the same destination, when the shipped
+    table and the file both answered and this one decided (`stricter`)."""
 
     word: str | None
     source: Source = ""
     runs: int = 0
     dates: tuple[str, ...] = ()
     note: str | None = None
+    over: "Standing | None" = None
 
 
-def standing_of(destination: Destination) -> Standing:
-    """The shipped table first, the file second."""
-    word = shipped(destination)
-    if word is not None:
-        return Standing(word, "shipped")
+# Where the shipped table and the file both answer for one destination and
+# disagree, the stricter decides, and this is the one line that says what
+# stricter means. A run below the bar on either side is a run below it: the
+# user's runs are newer and on their machine, and a provider can change a
+# model under the same name, so a local `BELOW` turns observations off where
+# the table says cleared; and the table's `BELOW` is not lifted by two good
+# runs here, since the bar was set so that one bad run is enough. One run
+# here that cleared adds to the shipped runs that cleared, so `CLEARED` is
+# over `ONCE` -- the runs are then all clearing, and more than one.
+PRECEDENCE = (BELOW, CLEARED, ONCE)
+HERE_DECIDES = "your runs are newer and on your machine, and a provider can change a model under the same name"
+SHIPPED_DECIDES = "a run below the bar is below it wherever it was recorded"
+
+
+def stricter(one: str, other: str) -> str:
+    """The word that decides between two standings for one destination."""
+    return min(one, other, key=PRECEDENCE.index)
+
+
+def _here(destination: Destination) -> Standing:
     entry, note = load(destination)
     if entry is None or entry.standing is None:
         return Standing(None, note=note)
     dates = tuple(dict.fromkeys(run.at[:10] for run in entry.observe))
     return Standing(entry.standing, "here", len(entry.observe), dates)
+
+
+def standing_of(destination: Destination) -> Standing:
+    """The shipped table and the file, both read. One answering is the
+    answer; both agreeing is said as shipped; both disagreeing is the
+    stricter (`PRECEDENCE`), carrying the other as `over` so the line can
+    say which decided and why."""
+    word = shipped(destination)
+    here = _here(destination)
+    if word is None:
+        return here
+    table = Standing(word, "shipped")
+    if here.word is None or here.word == word:
+        return table
+    winner, loser = (here, table) if stricter(here.word, word) == here.word else (table, here)
+    return replace(winner, over=loser)
 
 
 def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> str:
@@ -589,8 +623,15 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
         )
     found = standing_of(destination)
     here = entry.standing
-    if found.source == "shipped":
-        lines.append(f"standing: {found.word} (shipped with samt" + (f"; your runs here: {here}" if here and here != found.word else "") + ")")
+    whose = {"shipped": "shipped with samt", "here": "your runs here"}
+    if found.over is not None:
+        decided = "; the stricter decides" if found.word == BELOW else ""
+        lines.append(
+            f"standing: {found.word} ({whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided})"
+            + ("" if found.source == "shipped" else f" -- observations {'on' if found.word == CLEARED else 'off'} by default under --deep for this destination")
+        )
+    elif found.source == "shipped":
+        lines.append(f"standing: {found.word} (shipped with samt)")
     elif here is not None:
         lines.append(f"standing: {here} -- observations {'on' if here == CLEARED else 'off'} by default under --deep for this destination")
     else:
@@ -607,7 +648,29 @@ def trust_dollars(value: float) -> str:
 
 def said(found: Standing, destination: Destination) -> str:
     """The standing in one clause, for the price line and the doctor: the
-    destination, the word, and where it comes from. No metric on it."""
+    destination, the word, and where it comes from; where the shipped table
+    and the file disagreed, the other standing, which decided and why. No
+    metric on it."""
+    clause = _clause(found, destination)
+    other = found.over
+    if other is None:
+        return clause
+    if found.word != BELOW:
+        return f"{clause}; {_has_it(other)} as well"
+    why = HERE_DECIDES if found.source == "here" else SHIPPED_DECIDES
+    return f"{clause}; {_has_it(other)}, but the stricter decides: {why}"
+
+
+def _has_it(other: Standing) -> str:
+    """The standing that did not decide, as a clause: whose runs, what they have."""
+    phrase = {CLEARED: "clearing the bar", BELOW: "below the bar", ONCE: "clearing the bar"}[other.word or ""]
+    if other.source == "shipped":
+        return f"the standing shipped with samt has it {phrase}"
+    runs = "one recorded run" if other.runs == 1 else f"{other.runs} recorded runs"
+    return f"your {runs} ({', '.join(other.dates)}) {'has' if other.runs == 1 else 'have'} it {phrase}"
+
+
+def _clause(found: Standing, destination: Destination) -> str:
     where = destination.where
     if found.word == CLEARED:
         if found.source == "here":

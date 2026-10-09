@@ -264,8 +264,9 @@ OFF_BY_DEFAULT_HINT = "observations are off by default for it"
 def measured(selection: Selection) -> Check:
     """How the destination a call would go to -- this row, this model, this
     endpoint -- did on the sample projects, in the measure's own words
-    (`measure.said`): the standing Samt ships, else the one `samt measure`
-    recorded on this machine, else that it is not measured. `warn` only for
+    (`measure.said`): the standing Samt ships, the one `samt measure`
+    recorded on this machine, the stricter where both answer and disagree
+    (said with why), else that it is not measured. `warn` only for
     the last, and for an entry here that does not count: a model never
     measured is not a fault of the environment, but the user should know
     the observation default rests on nothing. No metric on the line. Said
