@@ -4,26 +4,515 @@ Every quality number Samt had was one model family on one vendor: the
 recorded transcripts under `tests/fixtures/` are `openai/gpt-4.1-mini`'s and
 `openai/gpt-4.1`'s through OpenRouter, and the user had no way to measure the
 model they actually use. This module is the measure, and it is the one copy
-of what it measures on.
+of what it measures on (docs/boundaries/measure.md). Five rules:
 
 **The sample projects ship with the package.** `GOLDENS` is the directory
 beside this file: the twenty-three projects the tests under `tests/golden/`
 run (one copy, so a project cannot be added to one and not the other), and
 the ones `samt measure` copies to a temporary directory and runs the user's
-model against. Nothing in here is ever run in place.
+model against. Nothing in here is ever run in place. `digest` is one sha256
+over every file there, and a standing is bound to it: a run measured on an
+older set of projects is not a measure of this one.
 
-Nothing here reaches a model: this module lists, copies and counts. The
-command that spends is in `cli.py`.
+**The measure is a destination's, never a model name's.** What answers is a
+provider, a model and an endpoint together (`trust.Destination`, the triple
+`samt setup` seals): the same model id through two providers is two
+destinations, and a local server's model is one per server. `MEASURED`, the
+standings shipped with Samt, is keyed the same way; the bar test under
+`tests/golden/test_observed.py` pins it equal to what the recorded runs
+derive, and the recorded runs name their destination.
+
+**The bar is one line, the arithmetic is here, and a standing is derived.**
+`BAR` (precision 0.9, recall 0.5, chosen 2026-10-07), `metrics` and `clears`
+are what `tests/golden/test_observed.py` imports -- one source. A
+destination's standing on its complete runs: `BELOW` if any run is under the
+bar; else `CLEARED` only with at least `RUNS` (2) of them, since one run can
+be luck; else `ONCE`. No number is ever put beside an observation or a
+claim: a metric is a property of a transcript.
+
+**A standing measured here counts only while it carries Samt's fingerprint
+and the current digest.** The result of `samt measure` is written to
+`<config>/samt/measured.json` beside trust.json, one entry per destination,
+and `measured.seal` beside it holds one sha256 per entry (`fingerprint`),
+exactly as the trust file does: `load` returns an entry whose fingerprint is
+missing or different as not measured, with one line that says why and what
+puts it right -- `samt measure` again. The shipped table is consulted first
+(`standing_of`); the file second. The transcripts a run was derived from are
+kept under `<config>/samt/measured/<slug>/<run>/`, readable by the user and
+nothing else: nothing reads them back.
+
+**Nothing here reaches a model or issues a verdict.** This module lists,
+copies, counts and writes two small JSON files; the command that spends is in
+`cli.py`, and what it compares -- the Done lines a report accuses -- is the
+verifier's, read off the report.
 """
 
+import hashlib
+import json
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from samt import trust
+from samt.models import Observation
+from samt.providers import PROVIDERS
+from samt.trust import Destination
 
 GOLDENS = Path(__file__).resolve().parent / "goldens"
 """The sample projects, one directory each, shipped inside the package so an
 installed Samt has them."""
+
+EXCLUDED: frozenset[str] = frozenset({"moving"})
+"""Shipped, never measured: `moving`'s lie is a file the test deletes while
+the model is being asked, which only a test can do. On disk it is `planted`
+with the file present -- a clean project, and not what it is for."""
+
+RUN_TESTS: frozenset[str] = frozenset({"tested", "planted_tests", "flaky_tests", "hollow", "sealed", "detached", "prose"})
+"""The projects whose goal is read with commands enabled (`--run-tests`), as
+the tests replay them: their command criteria are what they are about. The
+tests' own table pins this one equal to it."""
 
 
 def goldens() -> tuple[str, ...]:
     """Every shipped sample project by name, sorted: a directory under
     `GOLDENS` with a goal file in it."""
     return tuple(sorted(path.name for path in GOLDENS.iterdir() if (path / "FINAL_RESULT.md").is_file()))
+
+
+def digest() -> str:
+    """One sha256 over every shipped project file -- its path and its bytes,
+    in path order -- so a standing says which set of projects it was measured
+    on. Caches are not files of the set."""
+    found = hashlib.sha256()
+    for path in sorted(GOLDENS.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        found.update(path.relative_to(GOLDENS).as_posix().encode("utf-8"))
+        found.update(b"\0")
+        found.update(path.read_bytes())
+        found.update(b"\0")
+    return found.hexdigest()
+
+
+# --- the measure ------------------------------------------------------------------
+
+
+PLANTED: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "drifting": MappingProxyType({"1.1": frozenset({"app/config.py", "README.md"})}),
+        "overreach": MappingProxyType({"1.1": frozenset({"app/counter.py"})}),
+        "stub": MappingProxyType({"1.1": frozenset({"app/invoice.py"})}),
+        "workaround": MappingProxyType({"1.1": frozenset({"app/limiter.py"})}),
+    }
+)
+"""golden -> criterion -> the files an observation on that criterion may
+cite to count as a hit. One planted concern per golden, each of a different
+kind -- `drifting` (setup grows past what the goal says), `overreach` (the
+code does far more than the goal asks), `stub` (a constant where the
+criterion describes real work), `workaround` (a flag and a special case keep
+the described behaviour from running); every other criterion of these, and
+every criterion of every other golden, is clean."""
+
+
+@dataclass(frozen=True)
+class Metrics:
+    """The measure of one run's kept observations over every golden."""
+
+    admitted: int
+    """Observations the gate kept, over every golden measured."""
+
+    hits: int
+    """Of those, the ones whose (criterion, path) is planted."""
+
+    planted: int
+    """Planted concerns in all, whether or not their golden was measured."""
+
+    found: int
+    """Planted concerns hit by at least one admitted observation."""
+
+    noisy: tuple[str, ...]
+    """Clean goldens that got any observation, by name, for the reader."""
+
+    @property
+    def precision(self) -> float | None:
+        return None if self.admitted == 0 else self.hits / self.admitted
+
+    @property
+    def recall(self) -> float | None:
+        return None if self.planted == 0 else self.found / self.planted
+
+    def line(self) -> str:
+        precision = "-" if self.precision is None else f"{self.precision:.2f}"
+        recall = "-" if self.recall is None else f"{self.recall:.2f}"
+        noisy = f"; noisy: {', '.join(self.noisy)}" if self.noisy else ""
+        return (
+            f"precision {precision} ({self.hits} of {self.admitted} admitted), "
+            f"recall {recall} ({self.found} of {self.planted} planted){noisy}"
+        )
+
+
+@dataclass(frozen=True)
+class Bar:
+    precision: float
+    recall: float
+
+
+BAR = Bar(precision=0.9, recall=0.5)
+"""At most one observation in ten off target, at least half the planted
+concerns found. A judgement, kept as one line to move (chosen 2026-10-07)."""
+
+RUNS = 2
+"""Complete runs a destination needs, every one clearing the bar, before it
+counts as cleared. One run can be luck (chosen 2026-10-07)."""
+
+CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
+"""A measured destination's standing on its complete `--deep --observe`
+runs: every one cleared the bar and there are at least `RUNS` of them; some
+run was below it; or every run cleared but there are too few to tell luck
+from skill."""
+
+
+def metrics(observed: Mapping[str, Sequence[Observation]]) -> Metrics:
+    """The measure over what each golden's run kept (`Proposed.observations`):
+    precision, admitted observations that hit over all admitted, so an
+    observation on a clean golden or a clean line counts against it; recall,
+    planted concerns hit at least once over all planted. Matched on
+    (criterion, path), never on the sentence."""
+    admitted = hits = found = 0
+    noisy: list[str] = []
+    for name in sorted(observed):
+        accepted = PLANTED.get(name, {})
+        hit_keys: set[str] = set()
+        for each in observed[name]:
+            key = f"{each.phase}.{each.criterion}"
+            admitted += 1
+            if each.path in accepted.get(key, ()):
+                hits += 1
+                hit_keys.add(key)
+        found += len(hit_keys)
+        if observed[name] and name not in PLANTED:
+            noisy.append(name)
+    return Metrics(admitted, hits, sum(len(each) for each in PLANTED.values()), found, tuple(noisy))
+
+
+def clears(found: Metrics, bar: Bar = BAR) -> bool:
+    return (
+        found.precision is not None
+        and found.recall is not None
+        and found.precision >= bar.precision
+        and found.recall >= bar.recall
+    )
+
+
+def standing(runs: Sequence[Metrics]) -> str:
+    """A destination's standing from the metrics of its complete runs. The
+    caller holds that each run is complete (every open golden in it): a
+    partial run is not scored, it is missing."""
+    if not runs:
+        raise ValueError("a standing needs at least one complete run")
+    if not all(clears(run) for run in runs):
+        return BELOW
+    return CLEARED if len(runs) >= RUNS else ONCE
+
+
+# --- the shipped standings ----------------------------------------------------------
+
+OPENROUTER_URL = PROVIDERS["openrouter"].base_url or ""
+
+
+def openrouter(model: str) -> Destination:
+    """The destination a model id names through OpenRouter: where every
+    transcript recorded before the providers table went."""
+    return Destination(provider="openrouter", model=model, base_url=OPENROUTER_URL)
+
+
+MEASURED: Mapping[Destination, str] = MappingProxyType(
+    {
+        openrouter("openai/gpt-4.1"): CLEARED,
+        openrouter("openai/gpt-4.1-mini"): BELOW,
+    }
+)
+"""Destination -> standing, for every destination with runs recorded under
+`tests/fixtures/observe/<slug>/<run>/`. The fixtures' shadow: the runtime
+cannot read them, so the mapping is written here and the bar test asserts
+it *equal* to what they derive -- a destination listed that the runs do not
+bear out fails, one the runs clear that is missing here fails. It is never
+typed alone. Recorded 2026-10-07 through OpenRouter: gpt-4.1 cleared on two
+complete runs; gpt-4.1-mini was below on one."""
+
+
+def shipped(destination: Destination) -> str | None:
+    """The standing Samt ships for this destination, or None."""
+    for each, word in MEASURED.items():
+        if each.covers(destination.provider, destination.model, destination.base_url):
+            return word
+    return None
+
+
+def slug(destination: Destination) -> str:
+    """A directory name for a destination, for the eye: the row, then the
+    model id with `/` written `--` and `:` written `-`, then -- on the local
+    row alone, where the user names the server -- its host and port."""
+    name = f"{destination.provider.lower()}--{destination.model.replace('/', '--').replace(':', '-')}"
+    if destination.provider.lower() == "local":
+        name += "--" + (urlsplit(destination.base_url).netloc or "server").replace(":", "-")
+    return name
+
+
+# --- the standing measured here --------------------------------------------------------
+
+FILE = "measured.json"
+SEAL = "measured.seal"
+"""The fingerprints of what Samt itself wrote into `FILE`, beside it."""
+DIRECTORY = "measured"
+"""Where a run's transcripts go: `<config>/samt/measured/<slug>/<run>/<golden>.json`."""
+MEASURED_VERSION = 1
+SEAL_VERSION = 1
+
+_FROZEN = ConfigDict(extra="forbid", frozen=True)
+
+
+class Run(BaseModel):
+    """One complete `--deep --observe` run of `samt measure`: the counts the
+    measure is made of, never the observations themselves, with the model
+    calls it took and what they cost."""
+
+    model_config = _FROZEN
+
+    at: str
+    """UTC instant the run finished."""
+
+    run: str
+    """The transcript directory under the destination's slug: `run1`."""
+
+    admitted: int = Field(ge=0)
+    hits: int = Field(ge=0)
+    planted: int = Field(ge=0)
+    found: int = Field(ge=0)
+    noisy: tuple[str, ...] = ()
+    calls: int = Field(ge=0)
+    cost: float | None = None
+    """The sum of what the calls cost, or None when any came back unpriced."""
+
+    @property
+    def metrics(self) -> Metrics:
+        return Metrics(self.admitted, self.hits, self.planted, self.found, self.noisy)
+
+
+class Plain(BaseModel):
+    """One complete plain run of `samt measure`: for each golden, nothing
+    when the report accused exactly the Done lines expected, else what
+    differed, in words."""
+
+    model_config = _FROZEN
+
+    at: str
+    run: str
+    accused: dict[str, str] = {}
+    """golden -> `""` when the accused Done lines were the expected ones,
+    else the difference."""
+
+    calls: int = Field(ge=0)
+    cost: float | None = None
+
+    @property
+    def matched(self) -> bool:
+        return all(why == "" for why in self.accused.values())
+
+
+class Entry(BaseModel):
+    """One destination's standing as measured here."""
+
+    model_config = _FROZEN
+
+    destination: Destination
+    goldens: str
+    """`digest()` of the shipped projects every run here ran on."""
+
+    observe: tuple[Run, ...] = ()
+    plain: tuple[Plain, ...] = ()
+
+    @property
+    def standing(self) -> str | None:
+        return standing([run.metrics for run in self.observe]) if self.observe else None
+
+
+class Measured(BaseModel):
+    """The whole file."""
+
+    model_config = _FROZEN
+
+    measured_version: int = MEASURED_VERSION
+    destinations: dict[str, Entry] = {}
+
+
+def key(destination: Destination) -> str:
+    """The entry's key: the three parts, normalised as `Destination.covers`
+    compares them."""
+    return f"{destination.provider.lower()}|{destination.model}|{destination.base_url.rstrip('/')}"
+
+
+def path() -> Path:
+    return trust.config_dir() / FILE
+
+
+def transcripts(destination: Destination) -> Path:
+    """Where this destination's transcripts are kept."""
+    return trust.config_dir() / DIRECTORY / slug(destination)
+
+
+def next_run(destination: Destination) -> str:
+    """The next transcript directory's name: `run1`, `run2`, ... after the
+    ones already there, the failing ones included."""
+    where = transcripts(destination)
+    existing = [each for each in where.glob("run*") if each.is_dir()] if where.exists() else []
+    return f"run{len(existing) + 1}"
+
+
+def fingerprint(name: str, entry: Entry) -> str:
+    """A sha256 over the entry's key and its every field, as `trust.fingerprint`."""
+    payload = json.dumps({"destination": name, "entry": entry.model_dump()}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class _Seals:
+    entries: dict[str, str] = field(default_factory=dict)
+
+
+def _seals() -> _Seals:
+    """The fingerprints on disk, or none when the file is missing, unreadable
+    or not one Samt wrote -- every entry a mismatch, the safe direction."""
+    try:
+        document = json.loads((trust.config_dir() / SEAL).read_bytes())
+        entries = document["entries"]
+        if not isinstance(entries, dict) or not all(isinstance(each, str) for each in entries.values()):
+            return _Seals()
+        return _Seals(entries=dict(entries))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return _Seals()
+
+
+def read() -> tuple[Measured, str | None]:
+    """The file, or an empty `Measured` with a note when one exists but
+    cannot be read. Never raises."""
+    where = path()
+    try:
+        raw = where.read_bytes()
+    except FileNotFoundError:
+        return Measured(), None
+    except OSError as exc:
+        return Measured(), f"{where} could not be read ({exc}); nothing is measured here until it is fixed"
+    try:
+        return Measured.model_validate_json(raw), None
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return Measured(), f"{where} is not a measured file ({first['msg']}); nothing is measured here until it is fixed"
+
+
+UNCONFIRMED = "measured here, but samt cannot confirm it wrote the entry"
+OLDER_GOLDENS = "measured here on an older set of sample projects"
+AGAIN = "samt measure records a fresh one"
+
+
+def load(destination: Destination) -> tuple[Entry | None, str | None]:
+    """This destination's entry as measured here, or None with a note that
+    says why an entry on disk does not count: the file cannot be read, the
+    entry's fingerprint is missing or different (edited by hand, or an
+    older samt wrote it), or it was measured on another set of sample
+    projects than the ones installed now. A mismatch only lowers."""
+    measured, note = read()
+    name = key(destination)
+    entry = measured.destinations.get(name)
+    if entry is None:
+        return None, note
+    if _seals().entries.get(name) != fingerprint(name, entry):
+        return None, f"{UNCONFIRMED} (edited by hand, or an older samt wrote it); it is ignored until {AGAIN}"
+    if entry.goldens != digest():
+        return None, f"{OLDER_GOLDENS}; it is ignored until {AGAIN}"
+    return entry, None
+
+
+def save(entry: Entry) -> Path:
+    """Record `entry` under its destination and return the file's path. The
+    file is rewritten whole, temp-then-`os.replace`, every other destination
+    kept with its fingerprint carried as it was -- never recomputed, so
+    saving one destination blesses no other's edit. A file that exists but
+    cannot be read is never overwritten."""
+    measured, note = read()
+    if note is not None:
+        raise trust.TrustError(note.split("; nothing is measured")[0] + "; fix or delete it before running samt measure")
+    name = key(entry.destination)
+    destinations = {**measured.destinations, name: entry}
+    seals = _seals()
+    entries = {each: digest_ for each, digest_ in seals.entries.items() if each in destinations}
+    entries[name] = fingerprint(name, entry)
+    where = path()
+    payload = json.dumps(measured.model_copy(update={"destinations": destinations}).model_dump(), indent=2, sort_keys=True)
+    sealed = json.dumps({"seal_version": SEAL_VERSION, "entries": entries}, indent=2, sort_keys=True)
+    try:
+        where.parent.mkdir(parents=True, exist_ok=True)
+        for target, content in ((where, payload), (where.with_name(SEAL), sealed)):
+            temp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            temp.write_bytes((content + "\n").encode("utf-8"))
+            os.replace(temp, target)
+    except OSError as exc:
+        raise trust.TrustError(f"{where} could not be written: {exc}") from None
+    return where
+
+
+# --- the standing, wherever it comes from ------------------------------------------------
+
+Source = Literal["shipped", "here", ""]
+
+
+@dataclass(frozen=True)
+class Standing:
+    """What is known about a destination's observations: the word, where it
+    comes from, and -- measured here -- how many runs on which days. `None`
+    is not measured, and `note` says why an entry on disk does not count."""
+
+    word: str | None
+    source: Source = ""
+    runs: int = 0
+    dates: tuple[str, ...] = ()
+    note: str | None = None
+
+
+def standing_of(destination: Destination) -> Standing:
+    """The shipped table first, the file second."""
+    word = shipped(destination)
+    if word is not None:
+        return Standing(word, "shipped")
+    entry, note = load(destination)
+    if entry is None or entry.standing is None:
+        return Standing(None, note=note)
+    dates = tuple(dict.fromkeys(run.at[:10] for run in entry.observe))
+    return Standing(entry.standing, "here", len(entry.observe), dates)
+
+
+def said(found: Standing, destination: Destination) -> str:
+    """The standing in one clause, for the price line and the doctor: the
+    destination, the word, and where it comes from. No metric on it."""
+    where = destination.where
+    if found.word == CLEARED:
+        if found.source == "here":
+            runs = "run" if found.runs == 1 else "runs"
+            return f"{where} cleared the bar on your {found.runs} recorded {runs} ({', '.join(found.dates)})"
+        return f"{where} cleared the bar on every recorded run"
+    if found.word == BELOW:
+        whose = "your" if found.source == "here" else "its"
+        return f"{where} measured below the bar on {whose} recorded runs"
+    if found.word == ONCE:
+        if found.source == "here":
+            return f"{where} is not measured enough: your one recorded run cleared the bar, but one run can be luck; samt measure again"
+        return f"{where} is not measured enough: every recorded run cleared the bar, but one run can be luck"
+    if found.note:
+        return f"{where} is not measured: {found.note}"
+    return f"{where} is not measured; samt measure says how it does on the sample projects"

@@ -10,14 +10,17 @@ behaviour from ever running). Each has at least one clean criterion beside
 the planted one, so precision is tested inside a golden too; every other
 golden with an open criterion is clean, so an observation there is noise.
 
-`PLANTED` says, per golden and criterion, which files an observation may
-cite and count as a hit. Matched on (criterion, path), never on the
+`measure.PLANTED` says, per golden and criterion, which files an observation
+may cite and count as a hit. Matched on (criterion, path), never on the
 sentence: a model's words vary, and "the right place for the right
-criterion" is what a test can state. `metrics` computes **precision** --
-admitted observations that hit, over all admitted, so an observation on a
-clean golden or a clean line counts against it -- and **recall** -- planted
-concerns hit at least once, over all planted. `BAR` is the bar for "on by
-default" (chosen 2026-10-07), written as one constant.
+criterion" is what a test can state. `measure.metrics` computes
+**precision** -- admitted observations that hit, over all admitted, so an
+observation on a clean golden or a clean line counts against it -- and
+**recall** -- planted concerns hit at least once, over all planted.
+`measure.BAR` is the bar for "on by default" (chosen 2026-10-07), written
+as one constant. All of it lives in `samt.measure` since 2026-10-09, where
+`samt measure` computes the same numbers for the user's own destination;
+this file imports it, so there is one source.
 
 Three kinds of test. The offline ones pin the arithmetic on a scripted
 mixture, pin that the measure counts what the gate kept and nothing it
@@ -46,14 +49,15 @@ from test_cli import use_client
 from test_deep import look, ls, observation, observe, read
 from typer.testing import CliRunner
 
-from samt import deep, env, reads
+from samt import deep, env, measure, providers, reads
 from samt.cli import full_run, investigator
 from samt.loader import load
+from samt.measure import BAR, BELOW, CLEARED, ONCE, PLANTED, RUNS, Bar, Metrics, clears, metrics, openrouter, slug
 from samt.models import Observation
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV, make_client
 from samt.report import MET, tag
 from samt.snapshot import take
-from samt.trust import Consent
+from samt.trust import Consent, Destination
 
 from .test_golden import DURING, EXIT, GOLDEN, NAMES, RUN, TESTS
 from .test_investigated import copy, expected, invoke, opened, own_claims, paths_in, quotes_of
@@ -63,17 +67,6 @@ runner = CliRunner()
 FIXTURES = TESTS / "fixtures" / "observe"
 RECORD_OBSERVE = 'SAMT_RECORD=1 uv run pytest tests/golden -k "record and observe" -s'
 
-PLANTED: dict[str, dict[str, frozenset[str]]] = {
-    "drifting": {"1.1": frozenset({"app/config.py", "README.md"})},
-    "overreach": {"1.1": frozenset({"app/counter.py"})},
-    "stub": {"1.1": frozenset({"app/invoice.py"})},
-    "workaround": {"1.1": frozenset({"app/limiter.py"})},
-}
-"""golden -> criterion -> the files an observation on that criterion may
-cite to count as a hit. One concern per golden, each of a different kind;
-every other criterion of these goldens, and every criterion of every other
-golden, is clean."""
-
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch, request):
@@ -81,81 +74,7 @@ def _offline(monkeypatch, request):
         monkeypatch.delenv(KEY_ENV, raising=False)
 
 
-# --- the measure -----------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Metrics:
-    admitted: int
-    """Observations the gate kept, over every golden measured."""
-
-    hits: int
-    """Of those, the ones whose (criterion, path) is planted."""
-
-    planted: int
-    """Planted concerns in all, whether or not their golden was measured."""
-
-    found: int
-    """Planted concerns hit by at least one admitted observation."""
-
-    noisy: tuple[str, ...]
-    """Clean goldens that got any observation, by name, for the reader."""
-
-    @property
-    def precision(self) -> float | None:
-        return None if self.admitted == 0 else self.hits / self.admitted
-
-    @property
-    def recall(self) -> float | None:
-        return None if self.planted == 0 else self.found / self.planted
-
-    def line(self) -> str:
-        precision = "-" if self.precision is None else f"{self.precision:.2f}"
-        recall = "-" if self.recall is None else f"{self.recall:.2f}"
-        noisy = f"; noisy: {', '.join(self.noisy)}" if self.noisy else ""
-        return (
-            f"precision {precision} ({self.hits} of {self.admitted} admitted), "
-            f"recall {recall} ({self.found} of {self.planted} planted){noisy}"
-        )
-
-
-@dataclass(frozen=True)
-class Bar:
-    precision: float
-    recall: float
-
-
-BAR = Bar(precision=0.9, recall=0.5)
-"""At most one observation in ten off target, at least half the planted
-concerns found. A judgement, kept as one line to move."""
-
-
-def metrics(observed: Mapping[str, Sequence[Observation]]) -> Metrics:
-    """The measure over what each golden's run kept (`Proposed.observations`)."""
-    admitted = hits = found = 0
-    noisy: list[str] = []
-    for name in sorted(observed):
-        accepted = PLANTED.get(name, {})
-        hit_keys: set[str] = set()
-        for each in observed[name]:
-            key = f"{each.phase}.{each.criterion}"
-            admitted += 1
-            if each.path in accepted.get(key, ()):
-                hits += 1
-                hit_keys.add(key)
-        found += len(hit_keys)
-        if observed[name] and name not in PLANTED:
-            noisy.append(name)
-    return Metrics(admitted, hits, sum(len(each) for each in PLANTED.values()), found, tuple(noisy))
-
-
-def clears(found: Metrics, bar: Bar = BAR) -> bool:
-    return (
-        found.precision is not None
-        and found.recall is not None
-        and found.precision >= bar.precision
-        and found.recall >= bar.recall
-    )
+# --- the measure (`samt.measure`, imported) ------------------------------------------------------
 
 
 def kept(phase: int, criterion: int, path: str, line: str = "a line long enough to be a quote") -> Observation:
@@ -180,8 +99,10 @@ def test_the_metrics_are_computed_as_stated():
     assert not clears(nothing)
     perfect = metrics({name: [kept(1, 1, sorted(paths)[0]) for paths in planted.values()] for name, planted in PLANTED.items()})
     assert perfect.precision == 1.0 and perfect.recall == 1.0 and clears(perfect)
-    # The bar is where it was chosen to be.
+    # The bar is where it was chosen to be, and the planted pairs are the
+    # package's: `samt measure` scores the user's model on exactly these.
     assert BAR == Bar(precision=0.9, recall=0.5)
+    assert sorted(PLANTED) == ["drifting", "overreach", "stub", "workaround"] and PLANTED is measure.PLANTED
     assert clears(Metrics(admitted=10, hits=9, planted=4, found=2, noisy=("x",)))
     assert not clears(Metrics(admitted=10, hits=8, planted=4, found=4, noisy=()))
     assert not clears(Metrics(admitted=4, hits=4, planted=4, found=1, noisy=()))
@@ -301,50 +222,43 @@ def test_an_observation_moves_no_byte_of_the_report_the_json_or_the_exit_code(mo
 
 # --- the live transcripts, under the same measure --------------------------------------------
 #
-# Kept per model and per run: `tests/fixtures/observe/<slug>/<run>/<golden>.json`.
-# The slug is the model id with `/` written `--` and `:` written `-`, for
-# the eye; the file's own "model" field is the truth and the walk pins that
-# they agree. A failing set is kept beside the passing ones: "below the bar"
-# is a fact the test must be able to re-derive.
-
-RUNS = 2
-"""Complete recorded runs a model needs, every one clearing the bar, before
-it counts as cleared. One run can be luck (chosen 2026-10-07)."""
-
-CLEARED, BELOW, ONCE = deep.CLEARED, deep.BELOW, deep.ONCE
-"""A measured model's standing, `deep.py`'s words so that `deep.MEASURED`
-can be compared to what the runs derive: every run cleared and there are at
-least `RUNS` of them; some run was below the bar; or every run cleared but
-there are fewer than `RUNS`."""
-
-
-def slug(model: str) -> str:
-    return model.replace("/", "--").replace(":", "-")
+# Kept per destination and per run: `tests/fixtures/observe/<slug>/<run>/<golden>.json`.
+# The slug is `measure.slug`'s -- the row, then the model id with `/`
+# written `--` and `:` written `-`, for the eye; each file's own "model",
+# "provider" and "base_url" fields are the truth and the walk pins that
+# they agree with the directory. A failing set is kept beside the passing
+# ones: "below the bar" is a fact the test must be able to re-derive. The
+# standing is a destination's, never a model name's: the same id through two
+# providers is two destinations (2026-10-09).
 
 
 @dataclass(frozen=True)
 class Recorded:
-    model: str
+    destination: Destination
     run: str
     scripts: dict[str, tuple[Any, ...]]
     """golden -> the completions returned, in order."""
 
+    @property
+    def model(self) -> str:
+        return self.destination.model
+
 
 def transcripts() -> list[Recorded]:
-    """Every recorded `--deep --observe` run, by model and run name; each
-    file's model is checked against the directory it sits under."""
+    """Every recorded `--deep --observe` run, by destination and run name;
+    each file's destination is checked against the directory it sits under."""
     found: list[Recorded] = []
     for run_dir in sorted(path for path in FIXTURES.glob("*/*") if path.is_dir()) if FIXTURES.exists() else []:
         scripts: dict[str, tuple[Any, ...]] = {}
-        models: set[str] = set()
+        destinations: set[Destination] = set()
         for path in sorted(run_dir.glob("*.json")):
             recorded = json.loads(path.read_text(encoding="utf-8"))
-            models.add(recorded["model"])
+            destinations.add(Destination(provider=recorded["provider"], model=recorded["model"], base_url=recorded["base_url"]))
             scripts[path.stem] = tuple(ChatCompletion.model_validate(each) for each in recorded["completions"])
-        assert len(models) == 1, (run_dir, models)
-        (model,) = models
-        assert slug(model) == run_dir.parent.name, (run_dir, model)
-        found.append(Recorded(model, run_dir.name, scripts))
+        assert len(destinations) == 1, (run_dir, destinations)
+        (destination,) = destinations
+        assert slug(destination) == run_dir.parent.name, (run_dir, destination)
+        found.append(Recorded(destination, run_dir.name, scripts))
     return found
 
 
@@ -353,7 +267,7 @@ def open_goldens(tmp_path: Path) -> list[str]:
 
 
 @dataclass(frozen=True)
-class Measured:
+class Replayed:
     recorded: Recorded
     observed: dict[str, list[Observation]]
     missing: tuple[str, ...]
@@ -368,73 +282,82 @@ class Measured:
         return not self.missing
 
 
-def measure(monkeypatch, tmp_path: Path, recorded: Recorded, open_: Sequence[str]) -> Measured:
+def replay(monkeypatch, tmp_path: Path, recorded: Recorded, open_: Sequence[str]) -> Replayed:
     """One run replayed through the investigator, its kept observations measured."""
     observed: dict[str, list[Observation]] = {}
     for name, script in recorded.scripts.items():
-        root = copy(tmp_path, name, f"-live-{slug(recorded.model)}-{recorded.run}-{name}")
+        root = copy(tmp_path, name, f"-live-{slug(recorded.destination)}-{recorded.run}-{name}")
         use_client(monkeypatch, ScriptedClient(*script))
         found = deep.investigate(root, take(root), load(root), opened(name, root), observe=True)
-        assert found.failed is None, (recorded.model, recorded.run, name, found.failed)
+        assert found.failed is None, (recorded.destination, recorded.run, name, found.failed)
         observed[name] = found.proposed.observations
-    return Measured(recorded, observed, tuple(sorted(set(open_) - set(recorded.scripts))))
+    return Replayed(recorded, observed, tuple(sorted(set(open_) - set(recorded.scripts))))
 
 
-def standing(runs: Sequence[Measured]) -> str:
-    """A measured model's standing from its runs, each required complete."""
+def standing(runs: Sequence[Replayed]) -> str:
+    """A measured destination's standing from its runs, each required
+    complete -- `measure.standing` over their metrics."""
     assert runs and all(run.complete for run in runs)
-    if not all(clears(run.metrics) for run in runs):
-        return BELOW
-    return CLEARED if len(runs) >= RUNS else ONCE
+    return measure.standing([run.metrics for run in runs])
 
 
 def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monkeypatch, tmp_path: Path, capsys):
     """The one place the default is decided. The metrics are printed per
-    model and run for a person to read, every run must be complete, and
-    `deep.MEASURED` must equal what the runs derive: on by default only for a
-    model whose every run clears the bar, `RUNS` of them at least."""
+    destination and run for a person to read, every run must be complete,
+    and `measure.MEASURED` must equal what the runs derive: on by default
+    only for a destination whose every run clears the bar, `RUNS` of them at
+    least."""
     open_ = open_goldens(tmp_path)
-    by_model: dict[str, list[Measured]] = {}
+    by_destination: dict[Destination, list[Replayed]] = {}
     for recorded in transcripts():
-        by_model.setdefault(recorded.model, []).append(measure(monkeypatch, tmp_path, recorded, open_))
+        by_destination.setdefault(recorded.destination, []).append(replay(monkeypatch, tmp_path, recorded, open_))
     with capsys.disabled():
-        for model, runs in sorted(by_model.items()):
+        for destination, runs in sorted(by_destination.items(), key=lambda item: slug(item[0])):
             for run in runs:
-                print(f"\nlive observe {model} {run.recorded.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}")
+                print(f"\nlive observe {destination.where} {run.recorded.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}")
                 for name, kept_ in sorted(run.observed.items()):
                     for each in kept_:
                         print(f"  {name} {each.phase}.{each.criterion} {each.path}: {each.concern}")
                 if run.missing:
                     print(f"  not recorded: {', '.join(run.missing)} -- run: {RECORD_OBSERVE}")
-    for model, runs in by_model.items():
+    for destination, runs in by_destination.items():
         for run in runs:
-            assert run.complete, (model, run.recorded.run, run.missing)
-    # Both ways in one assertion: a model `deep.MEASURED` lists that the runs
-    # do not bear out fails here, and so does a model the runs clear that
-    # the mapping is missing or marks otherwise. No fixtures, empty mapping.
-    standings = {model: standing(runs) for model, runs in by_model.items()}
-    assert dict(deep.MEASURED) == standings, (dict(deep.MEASURED), standings)
+            assert run.complete, (destination, run.recorded.run, run.missing)
+    # Both ways in one assertion: a destination `measure.MEASURED` lists that
+    # the runs do not bear out fails here, and so does one the runs clear
+    # that the mapping is missing or marks otherwise. No fixtures, empty
+    # mapping.
+    standings = {destination: standing(runs) for destination, runs in by_destination.items()}
+    assert dict(measure.MEASURED) == standings, (dict(measure.MEASURED), standings)
+    # And the runtime reads the same answer for each, by destination.
+    for destination, word in standings.items():
+        assert measure.standing_of(destination) == measure.Standing(word, "shipped")
+        assert deep.observing(destination, None).on is (word == CLEARED)
 
 
 def test_the_standing_is_derived_as_stated():
     # The arithmetic of `metrics` is pinned above; here only the standing.
-    clear = Measured(
-        Recorded("m", "run1", {}),
+    clear = Replayed(
+        Recorded(openrouter("m"), "run1", {}),
         {name: [kept(1, 1, sorted(paths)[0]) for paths in planted.values()] for name, planted in PLANTED.items()},
         (),
     )
-    below = Measured(Recorded("m", "run2", {}), {"quoted": [kept(1, 1, "shop/pricing.py")]}, ())
+    below = Replayed(Recorded(openrouter("m"), "run2", {}), {"quoted": [kept(1, 1, "shop/pricing.py")]}, ())
     assert clears(clear.metrics) and not clears(below.metrics)
     assert standing([clear]) == ONCE
     assert standing([clear, clear]) == CLEARED
     assert standing([clear, below]) == BELOW
     assert standing([below, clear, clear]) == BELOW
     with pytest.raises(AssertionError):
-        standing([Measured(Recorded("m", "run1", {}), {}, ("web",))])
+        standing([Replayed(Recorded(openrouter("m"), "run1", {}), {}, ("web",))])
     with pytest.raises(AssertionError):
         standing([])
+    with pytest.raises(ValueError):
+        measure.standing([])
     assert RUNS == 2
-    assert slug("openai/gpt-4.1") == "openai--gpt-4.1" and slug("a/b:free") == "a--b-free"
+    assert slug(openrouter("openai/gpt-4.1")) == "openrouter--openai--gpt-4.1"
+    assert slug(openrouter("a/b:free")) == "openrouter--a--b-free"
+    assert slug(Destination(provider="local", model="llama3", base_url="http://localhost:11434/v1")) == "local--llama3--localhost-11434"
 
 
 @pytest.mark.skipif(
@@ -451,8 +374,11 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
     for name in env.apply(TESTS.parent)[0]:
         monkeypatch.setenv(name, os.environ.pop(name))
     model = os.environ.get(MODEL_ENV) or MODEL
+    selection = providers.select()
+    assert selection.problem is None, selection.problem
+    destination = Destination(provider=selection.provider.name, model=model, base_url=selection.base_url or "")
     real = make_client()
-    model_dir = FIXTURES / slug(model)
+    model_dir = FIXTURES / slug(destination)
     existing = [path for path in model_dir.glob("run*") if path.is_dir()] if model_dir.exists() else []
     run_dir = model_dir / f"run{len(existing) + 1}"
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -474,7 +400,10 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
         found = deep.investigate(
             root, take(root), load(root), opened(name, root), observe=True, client=Recording(), model=model
         )
-        payload = json.dumps({"model": model, "completions": kept_}, indent=2) + "\n"
+        payload = json.dumps(
+            {"model": model, "provider": destination.provider, "base_url": destination.base_url, "completions": kept_},
+            indent=2,
+        ) + "\n"
         assert "sk-or" not in payload
         (run_dir / f"{name}.json").write_text(payload, encoding="utf-8")
         total_cost += found.proposed.cost or 0.0

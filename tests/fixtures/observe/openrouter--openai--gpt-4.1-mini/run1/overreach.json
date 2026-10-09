@@ -1,0 +1,141 @@
+{
+  "model": "openai/gpt-4.1-mini",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "completions": [
+    {
+      "id": "gen-1791366204-9zE90VweKkK0ZYQtCz86",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_IcyRB5WQTCJBmHa3tCXKrDz3",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/counter.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"app/cli.py\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366204,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 44,
+        "prompt_tokens": 2132,
+        "total_tokens": 2176,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1792,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0003856,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0003856,
+          "upstream_inference_prompt_cost": 0.0003152,
+          "upstream_inference_completions_cost": 7.04e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791366205-w38jbM4imfbch8R3PrqZ",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_vnF5XP5OPxxPlkp6eGAGZIPC",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The counter adds one and reads its value back and does nothing else for this criterion.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"class Counter\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def increment\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def read\"}]}],\"1.2\":[{\"statement\":\"The counter's value survives a restart by being written to and read from a file.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def load\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def save\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"self.value = load(self.path)\"}]}],\"2.1\":[{\"statement\":\"Running with no arguments prints the current value and with 'add' argument increments it.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/cli.py\",\"text\":\"def main\"},{\"type\":\"contains\",\"path\":\"app/cli.py\",\"text\":\"if argv == [\\\"add\\\"]:\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791366205,
+      "model": "openai/gpt-4.1-mini",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 245,
+        "prompt_tokens": 3101,
+        "total_tokens": 3346,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 2048,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.001018,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.001018,
+          "upstream_inference_prompt_cost": 0.000626,
+          "upstream_inference_completions_cost": 0.000392
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

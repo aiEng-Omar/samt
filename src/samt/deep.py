@@ -49,13 +49,13 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from types import MappingProxyType
 from typing import Annotated, Any, Literal, Union
-
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import reads
+from samt.measure import BELOW, CLEARED, ONCE, standing_of  # noqa: F401 -- the words are re-exported
+from samt.measure import said as standing_said
 from samt.models import Inputs, Observation, Snapshot, placeholder
 from samt.proposer import (
     MAX_TOKENS,
@@ -77,6 +77,7 @@ from samt.proposer import (
     usage_of,
 )
 from samt.snapshot import render
+from samt.trust import Destination
 
 TOOL_NAME = "investigate"
 
@@ -118,26 +119,6 @@ that passed `observed`'s gate, in its order. A drop never costs a slot."""
 CONCERN_CHARS = 240
 """The longest concern kept: one line, one sentence's worth."""
 
-CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
-"""A measured model's standing on its recorded `--deep --observe` runs
-(`tests/golden/test_observed.py`): every complete run cleared the bar and
-there are at least `RUNS` of them; some run was below it; or every run
-cleared but there are too few to tell luck from skill."""
-
-MEASURED: Mapping[str, str] = MappingProxyType(
-    {
-        "openai/gpt-4.1": CLEARED,
-        "openai/gpt-4.1-mini": BELOW,
-    }
-)
-"""Model id -> standing, for every model with runs recorded under
-`tests/fixtures/observe/<slug>/<run>/`. The fixtures' shadow: the runtime
-cannot read them, so the mapping is written here and the bar test asserts
-it *equal* to what they derive -- a model listed that the runs do not bear
-out fails, a model the runs clear that is missing here fails. It is never
-typed alone, and `observing` reads nothing else. Recorded 2026-10-07:
-gpt-4.1 cleared on two complete runs; gpt-4.1-mini was below on one."""
-
 ON = (
     f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
     "printed on stderr apart from the report and never in it"
@@ -154,24 +135,22 @@ class Observing:
     transcript, computed by a test, never shown on the screen."""
 
 
-def observing(model: str, flag: bool | None) -> Observing:
+def observing(destination: Destination, flag: bool | None) -> Observing:
     """Whether this run observes: the typed flag if there is one (`--observe`
-    on, `--no-observe` off), else the model's standing -- on for a model that
-    `CLEARED`, off for every other with one line saying which case it is and
-    that `--observe` turns them on."""
+    on, `--no-observe` off), else the destination's standing
+    (`measure.standing_of`: the shipped table first, then what `samt
+    measure` recorded on this machine) -- on for one that `CLEARED`, off for
+    every other with one line saying which case it is, where the standing
+    comes from, and that `--observe` turns them on. The destination, not the
+    model name: the same model id through two providers is two destinations."""
     if flag is True:
         return Observing(True, ON)
     if flag is False:
         return Observing(False, "deep: observations off -- --no-observe")
-    standing = MEASURED.get(model)
-    if standing == CLEARED:
-        return Observing(True, f"{ON}; on by default: {model} cleared the bar on every recorded run")
-    if standing == BELOW:
-        why = f"{model} measured below the bar on its recorded runs"
-    elif standing == ONCE:
-        why = f"{model} is not measured enough: every recorded run cleared the bar, but one run can be luck"
-    else:
-        why = f"{model} is not measured"
+    found = standing_of(destination)
+    why = standing_said(found, destination)
+    if found.word == CLEARED:
+        return Observing(True, f"{ON}; on by default: {why}")
     return Observing(False, f"deep: observations off -- {why}; --observe turns them on")
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)

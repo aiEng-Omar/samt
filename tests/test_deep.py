@@ -22,7 +22,8 @@ from typing import Any
 import openai
 import pytest
 
-from samt import deep, reads
+from samt import deep, measure, reads
+from samt.trust import Destination
 from samt.loader import load
 from samt.models import Verdict
 from samt.proposer import GUESSED, MODEL, NOT_ASKED, RUN_TESTS, ProposerError
@@ -966,51 +967,71 @@ ON_LINE = (
 
 
 def test_the_price_lines_carry_the_decision_and_why():
-    on = deep.observing("a/b", True)
+    on = deep.observing(measure.openrouter("a/b"), True)
     assert deep.price_lines("a/b", observing=on)[:2] == deep.price_lines("a/b")
     assert deep.price_lines("a/b", observing=on)[2] == on.line == ON_LINE
-    off = deep.observing("a/b", None)
+    off = deep.observing(measure.openrouter("a/b"), None)
     assert deep.price_lines("a/b", observing=off)[2] == off.line
     assert len(deep.price_lines("a/b")) == 2
 
 
-def test_observing_is_the_typed_flag_else_the_models_standing(monkeypatch):
-    cleared = next(model for model, standing in deep.MEASURED.items() if standing == deep.CLEARED)
-    below = next(model for model, standing in deep.MEASURED.items() if standing == deep.BELOW)
-    unmeasured = "nobody/measured-this"
-    assert unmeasured not in deep.MEASURED
-    # A typed flag wins whatever the model.
-    for model in (cleared, below, unmeasured):
-        assert deep.observing(model, True) == deep.Observing(True, ON_LINE)
-        assert deep.observing(model, False) == deep.Observing(False, "deep: observations off -- --no-observe")
+def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch):
+    cleared = next(each for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
+    below = next(each for each, standing in measure.MEASURED.items() if standing == measure.BELOW)
+    unmeasured = measure.openrouter("nobody/measured-this")
+    assert measure.shipped(unmeasured) is None
+    # A typed flag wins whatever the destination.
+    for destination in (cleared, below, unmeasured):
+        assert deep.observing(destination, True) == deep.Observing(True, ON_LINE)
+        assert deep.observing(destination, False) == deep.Observing(False, "deep: observations off -- --no-observe")
     # Without one, the standing decides, and the line says which case it is.
     assert deep.observing(cleared, None) == deep.Observing(
-        True, f"{ON_LINE}; on by default: {cleared} cleared the bar on every recorded run"
+        True, f"{ON_LINE}; on by default: {cleared.where} cleared the bar on every recorded run"
     )
     assert deep.observing(below, None) == deep.Observing(
-        False, f"deep: observations off -- {below} measured below the bar on its recorded runs; --observe turns them on"
+        False, f"deep: observations off -- {below.where} measured below the bar on its recorded runs; --observe turns them on"
     )
     assert deep.observing(unmeasured, None) == deep.Observing(
-        False, f"deep: observations off -- {unmeasured} is not measured; --observe turns them on"
-    )
-    monkeypatch.setattr(deep, "MEASURED", {"once/model": deep.ONCE})
-    assert deep.observing("once/model", None) == deep.Observing(
         False,
-        "deep: observations off -- once/model is not measured enough: every recorded run cleared the bar, "
-        "but one run can be luck; --observe turns them on",
+        f"deep: observations off -- {unmeasured.where} is not measured; samt measure says how it does on the "
+        "sample projects; --observe turns them on",
     )
-    assert deep.observing(cleared, None).on is False  # the mapping is the only thing read
+    once = measure.openrouter("once/model")
+    monkeypatch.setattr(measure, "MEASURED", {once: measure.ONCE})
+    assert deep.observing(once, None) == deep.Observing(
+        False,
+        "deep: observations off -- once/model on openrouter is not measured enough: every recorded run cleared "
+        "the bar, but one run can be luck; --observe turns them on",
+    )
+    assert deep.observing(cleared, None).on is False  # the table and the file are the only things read
     # No metric reaches the screen: no precision, no recall, and no fraction
     # on any line once the model's own name (`gpt-4.1`) is taken out.
-    for model in (cleared, below, unmeasured, "once/model"):
+    for destination in (cleared, below, unmeasured, once):
         for flag in (True, False, None):
-            line = deep.observing(model, flag).line
-            rest = line.replace(model, "")
+            line = deep.observing(destination, flag).line
+            rest = line.replace(destination.model, "")
             assert "precision" not in rest and "recall" not in rest and not re.search(r"\d\.\d", rest), line
+
+
+def test_a_standing_measured_here_turns_observations_on_and_the_line_says_whose_runs():
+    # The same model id is three destinations: the shipped table answers for
+    # one, the user's own measure for another, nothing for the third.
+    mine = Destination(provider="openai", model=MODEL, base_url="https://api.openai.com/v1")
+    assert deep.observing(mine, None).on is False
+    run = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
+    measure.save(measure.Entry(destination=mine, goldens=measure.digest(), observe=(run, run.model_copy(update={"run": "run2"}))))
+    assert deep.observing(mine, None) == deep.Observing(
+        True, f"{ON_LINE}; on by default: {MODEL} on openai cleared the bar on your 2 recorded runs (2026-10-09)"
+    )
+    # The shipped standing for the same id through OpenRouter did not move.
+    assert deep.observing(measure.openrouter(MODEL), None).on is False
+    elsewhere = Destination(provider="openai", model=MODEL, base_url="https://api.openai.com/v2")
+    assert deep.observing(elsewhere, None).on is False and "is not measured;" in deep.observing(elsewhere, None).line
 
 
 def test_the_default_model_is_measured_and_its_standing_is_said():
     # Today's default is measured and below the bar, so `samt . --deep` with
     # no flag is off and says so; a default that moves must be measured too.
-    assert MODEL in deep.MEASURED
-    assert deep.observing(MODEL, None).on is (deep.MEASURED[MODEL] == deep.CLEARED)
+    default = measure.openrouter(MODEL)
+    assert measure.shipped(default) is not None
+    assert deep.observing(default, None).on is (measure.shipped(default) == measure.CLEARED)

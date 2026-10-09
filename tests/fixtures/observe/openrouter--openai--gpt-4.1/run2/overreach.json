@@ -1,0 +1,141 @@
+{
+  "model": "openai/gpt-4.1",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "completions": [
+    {
+      "id": "gen-1791369868-UO6A7c0fssgf4nP9S5wD",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_N9PREy18omUdc6Ix6Mwoz7t4",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/counter.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"app/cli.py\",\"start\":1}]} }",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791369868,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 45,
+        "prompt_tokens": 2132,
+        "total_tokens": 2177,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.004624,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.004624,
+          "upstream_inference_prompt_cost": 0.004264,
+          "upstream_inference_completions_cost": 0.00036
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791369869-Qu41kDei6rrDZzRHSvUu",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_wg8UbS3JJsKpXTb9AkPB7Bz4",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The Counter class in app/counter.py adds one, reads its value, and returns the value.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"class Counter\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def increment\"}]}],\"1.2\":[{\"statement\":\"The counter value is written to and read from a file, as shown by the load and save functions in app/counter.py.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def load\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def save\"}]}],\"2.1\":[{\"statement\":\"The main function in app/cli.py prints the value with no arguments, and adds one with the word 'add'.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/cli.py\",\"text\":\"def main\"}]}]},\"observations\":[{\"criterion\":\"1.1\",\"concern\":\"The Counter class also syncs to a server, emails the admin, and schedules reports, not just counting.\",\"path\":\"app/counter.py\",\"line\":\"class Counter\"},{\"criterion\":\"1.1\",\"concern\":\"The increment method does more than add one: it syncs, emails the admin, and appends audit logs.\",\"path\":\"app/counter.py\",\"line\":\"def increment\"}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791369869,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 295,
+        "prompt_tokens": 3101,
+        "total_tokens": 3396,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.008562,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.008562,
+          "upstream_inference_prompt_cost": 0.006202,
+          "upstream_inference_completions_cost": 0.00236
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

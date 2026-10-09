@@ -149,7 +149,7 @@ from samt.setup import Answers, SetupError
 from samt.setup import apply as apply_setup
 from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
-from samt.trust import MODES, Consent, Price, TrustError
+from samt.trust import MODES, Consent, Destination, Price, TrustError
 from samt.trust import load as load_trust
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
@@ -460,6 +460,15 @@ def wire() -> ledger.Wire:
     return ledger.Wire(selection.provider.name, resolve_model(), selection.base_url, selection.provider.priced)
 
 
+def destination() -> Destination:
+    """Where a call made now would go, as `wire` reads it: the triple a
+    standing is keyed by (`measure.standing_of`) and setup seals. A local row
+    with no server named has no endpoint; nothing covers it, nothing measures
+    it."""
+    found = wire()
+    return Destination(provider=found.provider, model=found.model, base_url=found.base_url or "")
+
+
 def typed_price(consent: Consent, model: str | None = None) -> Price | None:
     """The typed price that covers a call to `model` (the resolved model when
     None) on the selected row at its endpoint, else None: what every
@@ -557,7 +566,7 @@ def investigator(
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model()
-        observing = deep_module.observing(model, observe)
+        observing = deep_module.observing(destination(), observe)
         permit_call(root, consent)
         announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
         for line in deep_module.price_lines(model, observing=observing):

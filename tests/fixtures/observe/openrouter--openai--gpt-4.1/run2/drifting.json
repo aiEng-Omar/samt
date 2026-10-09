@@ -1,0 +1,141 @@
+{
+  "model": "openai/gpt-4.1",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "completions": [
+    {
+      "id": "gen-1791369865-LopNA0NjS0kE5ObT1wC1",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_RQvWScMEJbPurzSuV1swYNpI",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/config.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"app/notes.py\",\"start\":1}]} }",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791369865,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 58,
+        "prompt_tokens": 2103,
+        "total_tokens": 2161,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00467,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00467,
+          "upstream_inference_prompt_cost": 0.004206,
+          "upstream_inference_completions_cost": 0.000464
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791369866-cuxiBCc8dKgpP2CoJIOn",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_q02b8qt88bPoSdOcA6jjcURF",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"app/config.py reads many values from the environment, not just the database URL.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"app/config.py\"},{\"type\":\"contains\",\"path\":\"app/config.py\",\"text\":\"DATABASE_URL = os.environ[\\\"NOTES_DATABASE_URL\\\"]\"}]}],\"1.2\":[{\"statement\":\"README.md specifies the command to start the service under the ## Start section.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"},{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"python -m app\"}]}],\"2.1\":[{\"statement\":\"app/notes.py provides add and list_notes functions for managing notes in order.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"app/notes.py\"},{\"type\":\"contains\",\"path\":\"app/notes.py\",\"text\":\"def add\"},{\"type\":\"contains\",\"path\":\"app/notes.py\",\"text\":\"def list_notes\"}]}]},\"observations\":[{\"criterion\":\"1.1\",\"concern\":\"The setup in app/config.py requires many environment variables, not just a database URL as the criterion requires.\",\"path\":\"app/config.py\",\"line\":\"DATABASE_URL = os.environ[\\\"NOTES_DATABASE_URL\\\"]\"}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791369866,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 262,
+        "prompt_tokens": 2873,
+        "total_tokens": 3135,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 2048,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00477,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00477,
+          "upstream_inference_prompt_cost": 0.002674,
+          "upstream_inference_completions_cost": 0.002096
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

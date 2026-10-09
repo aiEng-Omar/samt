@@ -22,7 +22,7 @@ from test_trust import OPENROUTER
 from typer.testing import CliRunner
 
 import samt.cli
-from samt import deep, ledger, reads, trust
+from samt import deep, ledger, measure, reads, trust
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, full_run, investigator, mcp_app, recheck
 from samt.models import Report, Verdict
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV
@@ -582,21 +582,25 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
         "printed on stderr apart from the report and never in it"
     )
     assert line in result.stderr.splitlines() and line in said[0]
-    # Without the flag the default model decides: it is measured below the
-    # bar, so the line says off and why, and the capability is not offered.
+    # Without the flag the default destination decides: the default model
+    # through OpenRouter is measured below the bar, so the line says off and
+    # why, and the capability is not offered.
     monkeypatch.delenv(MODEL_ENV, raising=False)
-    assert deep.MEASURED[MODEL] == deep.BELOW
+    assert measure.shipped(OPENROUTER) == measure.BELOW and OPENROUTER.model == MODEL
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     lines = runner.invoke(app, [str(planted), "--deep"]).stderr.splitlines()
     assert line not in lines
-    assert f"samt: {deep.observing(MODEL, None).line}" in lines
-    assert f"samt: deep: observations off -- {MODEL} measured below the bar on its recorded runs; --observe turns them on" in lines
+    assert f"samt: {deep.observing(OPENROUTER, None).line}" in lines
+    assert (
+        f"samt: deep: observations off -- {MODEL} on openrouter measured below the bar on its recorded runs; "
+        "--observe turns them on"
+    ) in lines
 
 
 def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_it_off(monkeypatch, planted: Path):
     import sys
 
-    cleared = next(model for model, standing in deep.MEASURED.items() if standing == deep.CLEARED)
+    cleared = next(each.model for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
     monkeypatch.setenv(MODEL_ENV, cleared)
     said: list[str] = []
 
@@ -610,7 +614,7 @@ def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_
     use_client(monkeypatch, Listening(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    line = f"samt: {deep.ON}; on by default: {cleared} cleared the bar on every recorded run"
+    line = f"samt: {deep.ON}; on by default: {cleared} on openrouter cleared the bar on every recorded run"
     assert line in result.stderr.splitlines() and line in said[0]
     assert HEADER in result.stderr.splitlines()
     assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
@@ -633,7 +637,7 @@ def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted:
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "samt: deep: observations off -- nobody/measured-this is not measured; --observe turns them on" in result.stderr.splitlines()
+    assert "samt: deep: observations off -- nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects; --observe turns them on" in result.stderr.splitlines()
     assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
     # `--observe` still turns them on.
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
@@ -669,8 +673,8 @@ def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(mon
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     lines = observation_lines_of(result.stderr)
-    assert lines == [f"samt: {deep.observing(MODEL, None).line}"]  # off, said why; the sent one withheld in silence
-    assert not deep.observing(MODEL, None).on
+    assert lines == [f"samt: {deep.observing(OPENROUTER, None).line}"]  # off, said why; the sent one withheld in silence
+    assert not deep.observing(OPENROUTER, None).on
 
 
 def test_the_run_carries_them_and_a_recheck_keeps_them_unread(monkeypatch, planted: Path):
