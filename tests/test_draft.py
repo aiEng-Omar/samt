@@ -914,22 +914,44 @@ WIRE = "openrouter at https://openrouter.ai/api/v1"
 SOURCE = "the one key exported, OPENROUTER_API_KEY"
 
 
+PRICED = "priced by the provider"
+UNPRICED = "unpriced: openai sends no price and none is typed for gpt-5"
+
+
 def test_the_offer_names_the_model_the_provider_and_why_and_defaults_to_no():
     # The provider and the reason it was chosen, in the doctor's words: a key
     # exported for one provider chooses where the project's text goes, and
     # the offer said only the model (trial, 2026-10-08).
-    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE) == (
+    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED) == (
         f"Draft FINAL_RESULT.md with {MODEL} via {WIRE} ({SOURCE})? Up to 3 questions, then a draft; "
-        "each call is priced before it is made; today $0.00 so far [y/N] "
+        "each call is priced before it is made (priced by the provider); today $0.00 so far [y/N] "
     )
-    assert offer(lambda prompt: "y", MODEL, "$0.00", WIRE, SOURCE) is True
-    assert offer(lambda prompt: "", MODEL, "$0.00", WIRE, SOURCE) is False
-    assert offer(lambda prompt: "maybe", MODEL, "$0.00", WIRE, SOURCE) is False
+    assert offer(lambda prompt: "y", MODEL, "$0.00", WIRE, SOURCE, PRICED) is True
+    assert offer(lambda prompt: "", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
+    assert offer(lambda prompt: "maybe", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
 
     def eof(prompt: str) -> str:
         raise EOFError
 
-    assert offer(eof, MODEL, "$0.00", WIRE, SOURCE) is False
+    assert offer(eof, MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
+
+
+def test_the_offer_says_what_an_unpriced_call_means_instead_of_promising_a_price():
+    # A second trial (2026-10-09): on a provider that sends no price, with
+    # none typed, the offer still said "each call is priced before it is
+    # made". It is not. Say what will happen: unpriced, and not counted
+    # against any limit. The words are `ledger.price_words`'s, so the offer
+    # and the price line can never disagree.
+    assert draft.priced_words(PRICED) == "each call is priced before it is made (priced by the provider)"
+    assert draft.priced_words("priced by you: $0.4 in / $1.6 out per million tokens") == (
+        "each call is priced before it is made (priced by you: $0.4 in / $1.6 out per million tokens)"
+    )
+    assert draft.priced_words(UNPRICED) == (
+        "each call is unpriced: openai sends no price and none is typed for gpt-5, "
+        "and is not counted against any limit"
+    )
+    line = draft.offer_line("gpt-5", "$0.00", "openai at https://api.openai.com/v1", "SAMT_PROVIDER", UNPRICED)
+    assert "priced before" not in line and draft.priced_words(UNPRICED) in line
 
 
 # --- the write -------------------------------------------------------------------------
@@ -1188,10 +1210,10 @@ def test_the_offer_appears_at_a_terminal_with_a_key_and_defaults_to_no(tmp_path:
     use_client(monkeypatch, client)
     result = runner.invoke(init_app, [str(root), "--write"], input="\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE) in result.stdout
+    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED) in result.stdout
     assert client.calls == [] and price_lines(result.stderr) == []
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
-    assert result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE)) < result.stdout.index(SETUP_OFFER.strip())
+    assert result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED)) < result.stdout.index(SETUP_OFFER.strip())
     assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
     assert ledger.read(root)[0] == []
 

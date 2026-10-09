@@ -2163,7 +2163,12 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     model = resolve_model()
     selection = providers.select()
     if not wanted and not draft_module.offer(
-        input, model, f"${ledger.dollars(ledger.today(root).spent)}", selection.wire, selection.source
+        input,
+        model,
+        f"${ledger.dollars(ledger.today(root).spent)}",
+        selection.wire,
+        selection.source,
+        ledger.price_words(wire(), consent),
     ):
         return False
 

@@ -730,25 +730,37 @@ class Approved:
     guards: int = 0
 
 
-def offer_line(model: str, spent: str, wire: str, source: str) -> str:
+def priced_words(priced: str) -> str:
+    """What the offer says about each call's cost, from the price line's own
+    words (`ledger.price_words`): priced before it is made, by whom; or
+    unpriced -- and then what that means, that no limit counts it. A second
+    trial (2026-10-09) read "each call is priced before it is made" on a
+    provider that sends no price with none typed, which was not true."""
+    if priced.startswith("unpriced"):
+        return f"each call is {priced}, and is not counted against any limit"
+    return f"each call is priced before it is made ({priced})"
+
+
+def offer_line(model: str, spent: str, wire: str, source: str, priced: str) -> str:
     """The offer at the end of `samt init --write`: the model, the provider
     and endpoint it goes to and why that row was chosen (`Selection.wire` and
-    `Selection.source`, the doctor's words), the most it will ask, and what
-    today has cost, before anything is paid. Default No — a paid action,
-    unlike setup's free offer. The provider was missing until a trial of
-    2026-10-08: the line named the model alone, and a key exported for one
-    provider chose the destination without saying so."""
+    `Selection.source`, the doctor's words), the most it will ask, how each
+    call is priced (`priced_words`), and what today has cost, before anything
+    is paid. Default No — a paid action, unlike setup's free offer. The
+    provider was missing until a trial of 2026-10-08: the line named the
+    model alone, and a key exported for one provider chose the destination
+    without saying so."""
     return (
         f"Draft {FINAL_RESULT} with {model} via {wire} ({source})? Up to {MAX_QUESTIONS} questions, "
-        f"then a draft; each call is priced before it is made; today {spent} so far [y/N] "
+        f"then a draft; {priced_words(priced)}; today {spent} so far [y/N] "
     )
 
 
-def offer(ask: Callable[[str], str], model: str, spent: str, wire: str, source: str) -> bool:
+def offer(ask: Callable[[str], str], model: str, spent: str, wire: str, source: str, priced: str) -> bool:
     """The offer, at a terminal only (the caller checks). Only a yes is a
     yes; Enter and end of input are no."""
     try:
-        answer = ask(offer_line(model, spent, wire, source)).strip().lower()
+        answer = ask(offer_line(model, spent, wire, source, priced)).strip().lower()
     except EOFError:
         return False
     return answer in ("y", "yes")
