@@ -719,3 +719,41 @@ def test_a_transcript_is_reused_only_for_its_destination_and_the_sample_projects
     assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
     measure.transcript_path(OPENAI, "plain", "run1", "stub").write_text("{not json", encoding="utf-8")
     assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+
+
+# --- where the time went: seconds on every call, reasoning tokens when the provider says ---------
+
+
+def test_the_recording_client_times_each_call_and_the_replay_times_none():
+    from samt.proposer import Recording, Replaying
+    from test_proposer import tool_call
+
+    ticks = iter([10.0, 12.5, 20.0, 20.25])
+    recording = Recording(ScriptedClient(tool_call({"1.1": []}), tool_call({"1.1": []})), clock=lambda: next(ticks))
+    recording.chat.completions.create(model="a/b", messages=[])
+    recording.chat.completions.create(model="a/b", messages=[])
+    assert recording.seconds == [2.5, 0.25] and len(recording.kept) == 2 and len(recording.seen) == 2
+    replaying = Replaying(recording.kept)
+    replaying.chat.completions.create(model="a/b", messages=[])
+    assert replaying.seconds == [] and len(replaying.seen) == 1
+
+
+def test_every_measure_ledger_line_says_how_long_the_machine_waited_and_what_the_model_reasoned(tmp_path: Path, monkeypatch, tty, keyed):
+    from openai.types import CompletionUsage
+    from golden.test_golden import completion_for
+
+    names = names_open()
+    reasoned = CompletionUsage.model_validate(
+        {"prompt_tokens": 1804, "completion_tokens": 715, "total_tokens": 2519, "completion_tokens_details": {"reasoning_tokens": 228}, "cost": 0.0013}
+    )
+    script = [completion_for(name).model_copy(update={"usage": reasoned}) if name == "drifting" else completion_for(name) for name in names]
+    use_client(monkeypatch, ScriptedClient(*script))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
+    assert len(measured) == OPEN and all(each.seconds is not None and each.seconds >= 0 for each in measured)
+    [drifting] = [each for each in measured if (each.tokens or {}).get("reasoning")]
+    assert drifting.tokens == {"in": 1804, "out": 715, "reasoning": 228} and drifting.cost == 0.0013
+    transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "drifting.json").read_text(encoding="utf-8"))
+    assert len(transcript["seconds"]) == 1 and transcript["seconds"][0] >= 0
+    assert transcript["completions"][0]["usage"]["completion_tokens_details"]["reasoning_tokens"] == 228

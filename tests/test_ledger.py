@@ -601,3 +601,18 @@ def test_importing_ledger_pulls_in_no_llm_sdk_and_nothing_of_the_pipeline(isolat
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)
+
+
+# --- reasoning tokens: inside `out`, said apart --------------------------------------------------
+
+
+def test_the_spend_view_says_the_reasoning_tokens_apart_and_only_when_there_are_some(tmp_path):
+    root = tmp_path
+    append(root, call(root, "measure", source="cli", model="a/b", tokens={"in": 1804, "out": 715, "reasoning": 228}, cost=0.0013, now=NOW))
+    append(root, call(root, "measure", source="cli", model="a/b", tokens={"in": 1859, "out": 308}, cost=0.0009, now=NOW))
+    days = by_day(read(root)[0])
+    assert days[0].tokens_out == 1023 and days[0].reasoning == 228
+    text = render_days(root, days)
+    assert "(reasoning: 228 of the out tokens were the model's reasoning, billed as output)" in text
+    plain = render_days(root, by_day([call(root, "measure", source="cli", model="a/b", tokens={"in": 1, "out": 1}, cost=0.1, now=NOW)]))
+    assert "reasoning" not in plain

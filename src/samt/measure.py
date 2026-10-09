@@ -483,19 +483,23 @@ def write_transcript(
     secrets: Sequence[str] = (),
     *,
     goldens: str | None = None,
+    seconds: Sequence[float] = (),
 ) -> str | None:
     """One project's transcript -- the completions as the provider returned
-    them, with the destination and the digest of the sample projects it ran
-    on -- as `<directory>/<name>.json`, the shape the recorded fixtures
-    have. Returns a note when it was not written: a value in `secrets` (the
-    key) found in the text, or the disk refusing. The transcript is for the
-    user to read, and for a resumed measure to answer from (`recorded`)."""
+    them, with the destination, the digest of the sample projects it ran on
+    and how long this machine waited for each (`seconds`, one per
+    completion) -- as `<directory>/<name>.json`, the shape the recorded
+    fixtures have. Returns a note when it was not written: a value in
+    `secrets` (the key) found in the text, or the disk refusing. The
+    transcript is for the user to read, and for a resumed measure to answer
+    from (`recorded`)."""
     payload = json.dumps(
         {
             "model": destination.model,
             "provider": destination.provider,
             "base_url": destination.base_url,
             "goldens": goldens if goldens is not None else digest(),
+            "seconds": list(seconds),
             "completions": list(completions),
         },
         indent=2,

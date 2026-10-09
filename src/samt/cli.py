@@ -2843,10 +2843,19 @@ def measure_command(
             _tell(MEASURE_NOT_RUN)
             raise typer.Exit(code=EXIT_OK)
 
-        def paid(usage: dict[str, int] | None, cost: float | None) -> None:
+        def paid(usage: dict[str, int] | None, cost: float | None, seconds: float | None = None) -> None:
             written = ledger.append(
                 root,
-                ledger.call(root, "measure", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)),
+                ledger.call(
+                    root,
+                    "measure",
+                    source="cli",
+                    model=model,
+                    tokens=usage,
+                    cost=cost,
+                    seconds=seconds,
+                    price=typed_price(consent, model),
+                ),
             )
             if written:
                 _warn(written)
@@ -2881,6 +2890,13 @@ def measure_command(
                     transcript = kept.get((each, run_name, name))
                     live = transcript is None
                     client: Any = Recording() if live else Replaying(transcript)
+
+                    def paid_here(usage: dict[str, int] | None, cost: float | None, client: Any = client) -> None:
+                        # Called the moment a call returns, when the recording
+                        # has just timed it: the line says how long this
+                        # machine waited.
+                        paid(usage, cost, client.seconds[-1] if client.seconds else None)
+
                     run_tests = name in measure_module.RUN_TESTS
                     said = f"measure: {each} {run_name} {name} ({number} of {len(names)})"
                     if live:
@@ -2905,14 +2921,14 @@ def measure_command(
                             if live:
                                 calls_made += 1
                                 costs.append(cost_of(client.seen[-1]))
-                                paid(usage_of(client.seen[-1]), costs[-1])
+                                paid_here(usage_of(client.seen[-1]), costs[-1])
                             differences[name] = f"{measure_module.NO_REPORT}{exc}"
                             _tell(f"measure: {name}: {differences[name]}")
                         else:
                             if completed.proposed.model is not None and live:
                                 calls_made += 1
                                 costs.append(completed.proposed.cost)
-                                paid(completed.proposed.usage, completed.proposed.cost)
+                                paid_here(completed.proposed.usage, completed.proposed.cost)
                             for line in spend_commands(root, completed.commands, source="cli"):
                                 _warn(line)
                             differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
@@ -2927,7 +2943,7 @@ def measure_command(
                             client=client,
                             model=model,
                             permit=lambda n: None if n == 1 else hold_reason(root),
-                            paid=paid if live else ignore_paid,
+                            paid=paid_here if live else ignore_paid,
                             looked=looked if live else ignore_looked,
                         )
                         if live:
@@ -2938,7 +2954,9 @@ def measure_command(
                             _tell(f"measure: {name}: {found.failed}")
                         observed[name] = found.proposed.observations
                     if live:
-                        refused = measure_module.write_transcript(directory, name, where, client.kept, secrets, goldens=goldens)
+                        refused = measure_module.write_transcript(
+                            directory, name, where, client.kept, secrets, goldens=goldens, seconds=client.seconds
+                        )
                         if refused:
                             _warn(refused)
                 cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None

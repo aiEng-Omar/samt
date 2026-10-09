@@ -70,7 +70,8 @@ the SDK.
 import json
 import os
 import re
-from collections.abc import Collection, Mapping, Sequence
+import time
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -714,19 +715,26 @@ class Recording:
     client given. Nothing of the request is kept: the key travels in a
     header the SDK adds, and never reaches a transcript."""
 
-    def __init__(self, client: Any = None) -> None:
+    def __init__(self, client: Any = None, clock: Callable[[], float] = time.monotonic) -> None:
         self._client = client
+        self._clock = clock
         self.kept: list[dict[str, Any]] = []
         self.seen: list[Any] = []
         """The same completions as objects, so a caller whose parse failed
         can still read what the provider counted (`usage_of`, `cost_of`)."""
+        self.seconds: list[float] = []
+        """How long this machine waited for each, from sending to the
+        completion in hand -- the SDK's retries inside -- so a transcript
+        and a ledger line say where the time went."""
         self.chat = self
         self.completions = self
 
     def create(self, **body: Any) -> Any:
         if self._client is None:
             self._client = make_client()
+        started = self._clock()
         completion = self._client.chat.completions.create(**body)
+        self.seconds.append(round(self._clock() - started, 3))
         self.kept.append(completion.model_dump(mode="json"))
         self.seen.append(completion)
         return completion
@@ -746,6 +754,8 @@ class Replaying:
     def __init__(self, completions: Sequence[Mapping[str, Any]]) -> None:
         self._left = [dict(each) for each in completions]
         self.seen: list[Any] = []
+        self.seconds: list[float] = []
+        """Always empty: nothing was waited for."""
         self.chat = self
         self.completions = self
 
@@ -815,11 +825,19 @@ def _send(
 
 def usage_of(completion: ChatCompletion) -> dict[str, int] | None:
     """`{"in": prompt tokens, "out": completion tokens}`, as the provider
-    counted them; None when it sent no count. Recorded, never acted on."""
+    counted them, plus `"reasoning"` when it reports that some of `out` were
+    the model's reasoning (`completion_tokens_details.reasoning_tokens`,
+    inside `out` and billed as output); None when it sent no count.
+    Recorded, never acted on."""
     usage = completion.usage
     if usage is None:
         return None
-    return {"in": usage.prompt_tokens, "out": usage.completion_tokens}
+    counted = {"in": usage.prompt_tokens, "out": usage.completion_tokens}
+    details = getattr(usage, "completion_tokens_details", None)
+    reasoning = getattr(details, "reasoning_tokens", None) if details is not None else None
+    if isinstance(reasoning, int) and reasoning > 0:
+        counted["reasoning"] = reasoning
+    return counted
 
 
 def cost_of(completion: ChatCompletion) -> float | None:

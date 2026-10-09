@@ -1218,6 +1218,11 @@ again: every project whose transcript is recorded here, for this
 destination and these sample projects, is answered from it with no call
 made, and only the missing calls are made; the line before the question
 says how many transcripts are reused and the most new calls it can make.
+Every `measure` line in the ledger says how long this machine waited for its
+call, and every transcript carries the same beside each completion, so a
+slow run says whether the time was the model's or yours. A model that
+reasons has its reasoning tokens counted on the ledger line and summed by
+`samt history --spend`; Samt sends no reasoning setting on any provider.
 
 ```
 measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: complete, drifting, ...

@@ -56,7 +56,13 @@ recorded with `cost: null`, and one such call stops automatic paid work for
 the rest of the local calendar day, with the reason on screen. A table of
 Samt's own would drift, and a wrong number under a hard limit is worse than
 none; a number the user chose is theirs, and it is theirs for the one
-destination recorded beside it.
+destination recorded beside it. Two more facts ride on a model-call line,
+recorded and never acted on (2026-10-09): `tokens.reasoning`, the part of
+`out` the provider reported as the model's reasoning (inside `out`, billed
+as output; `samt history --spend` says the day's sum apart), and -- on a
+`measure` line -- `seconds`, how long this machine waited for the
+completion, so a slow run says whether the time was the model's or this
+machine's.
 
 **Where project text goes without a typed command is decided like the
 price: at a terminal, sealed beside trust.json, never by a file the agent

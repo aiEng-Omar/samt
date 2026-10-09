@@ -167,6 +167,11 @@ class Day:
     typed_calls: int = 0
     """How many model calls `typed` is made of."""
 
+    reasoning: int = 0
+    """Of `tokens_out`, how many the provider reported as the model's
+    reasoning -- inside the out count and billed as output, said apart so
+    a reasoning model's bill is not a mystery."""
+
 
 # --- where ----------------------------------------------------------------------
 
@@ -370,6 +375,7 @@ def _total(day: str, lines: list[Call]) -> Day:
         reads=sum(1 for line in lines if line.kind == "read"),
         typed=sum(line.cost for line in model_calls if line.cost is not None and priced_of(line) == "user"),
         typed_calls=sum(1 for line in model_calls if line.cost is not None and priced_of(line) == "user"),
+        reasoning=sum((line.tokens or {}).get("reasoning", 0) for line in model_calls),
     )
 
 
@@ -601,6 +607,9 @@ def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
             "(typed: counted at the price you typed, tokens times USD per million -- "
             "an estimate inside cost, not the provider's figure)"
         )
+    reasoned = sum(day.reasoning for day in days)
+    if reasoned:
+        rows.append(f"(reasoning: {reasoned} of the out tokens were the model's reasoning, billed as output)")
     looked = [day for day in days if day.reads]
     if looked:
         # Apart from the table: a read is neither a call nor a command, and

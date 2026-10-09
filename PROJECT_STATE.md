@@ -2800,6 +2800,15 @@ cannot be contradicted by a failing command.
   tests/test_measure.py: three resume tests, layout updated.
   docs/boundaries/measure.md, README.md.
 
+- 2026-10-09: src/samt/proposer.py — usage_of carries tokens.reasoning when
+  the provider reports it; Recording times each call (seconds), Replaying
+  times none; src/samt/measure.py — the transcript header carries seconds
+  per completion; src/samt/ledger.py — Day.reasoning, the spend view says
+  the reasoning tokens apart; src/samt/cli.py — every measure ledger line
+  carries seconds. tests: test_proposer, test_ledger, test_measure.
+  docs/boundaries/measure.md (latency findings and the decision to send no
+  reasoning setting), docs/boundaries/consent.md, README.md.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -2938,7 +2947,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 359 files in 80 directories; 1931 test functions by name (`test_*`, Go `Test*`)
+- 359 files in 80 directories; 1935 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 154 .py, 93 .json, 79 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -2947,7 +2956,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (873 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (873 top-level symbols)
-- `tests/` — 157 files, 1915 test functions; 2 subdirectories: fixtures, golden; 37 files here (2284 top-level symbols)
+- `tests/` — 157 files, 1919 test functions; 2 subdirectories: fixtures, golden; 37 files here (2288 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (127 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

@@ -2296,3 +2296,19 @@ def test_a_dropped_command_is_said_as_a_command_from_this_project_not_as_an_evid
         "run on this machine) -- not quoted from its criterion"
     )
     assert "test_passes" not in line
+
+
+# --- what the provider counted: reasoning tokens, when it says ------------------------------------
+
+
+def test_usage_carries_the_reasoning_tokens_only_when_the_provider_reports_some():
+    from samt.proposer import usage_of
+
+    details = {"completion_tokens_details": {"reasoning_tokens": 228, "audio_tokens": 0}}
+    reasoned = completion_with({"content": "x"}, top_extra={"usage": {"prompt_tokens": 1804, "completion_tokens": 715, "total_tokens": 2519, **details}})
+    assert usage_of(reasoned) == {"in": 1804, "out": 715, "reasoning": 228}
+    none = completion_with({"content": "x"}, top_extra={"usage": {"prompt_tokens": 1859, "completion_tokens": 308, "total_tokens": 2167, "completion_tokens_details": {"reasoning_tokens": 0}}})
+    assert usage_of(none) == {"in": 1859, "out": 308}  # the key only when there is something to say
+    bare = completion_with({"content": "x"})
+    assert usage_of(bare) == {"in": 1, "out": 1}
+    assert usage_of(bare.model_copy(update={"usage": None})) is None

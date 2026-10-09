@@ -151,6 +151,31 @@ it once, as `samt: note:` beside the price, only when the destination has
 no standing at all. Neither the doctor nor the measure knows the
 investigation's flags; tests pin both.
 
+Latency and reasoning, decided 2026-10-09 from the first live measure.
+The 28 recorded calls took 169 seconds in all: 1 to 14 seconds each on the
+provider's side (the response's `created` to the transcript written) and 1
+to 3 seconds each on this machine (the copy's snapshot, the verifier, the
+projects' own test commands). The run's 86 minutes went to the 29th call
+alone, of which Samt kept nothing -- no transcript, no ledger line, no
+duration -- because the reply failed the schema before either was written.
+So every `measure` ledger line now carries `seconds` (how long this
+machine waited, the SDK's silent retries inside) and the transcript header
+`seconds`, one per completion, beside the response's own `created`: the
+next slow run says where its time went. Reasoning: this model reasons by
+default (0 to 735 reasoning tokens a call, 20 to 65 percent of its output,
+billed as output), and Samt sends no reasoning setting on any row. It will
+not: the knob is a different request key on every vendor (`reasoning_effort`
+on one, `reasoning: {effort}` through OpenRouter, `thinking` on others,
+nothing on most), a table that drifts exactly as a price table would and
+whose wrong value is a refused request; the proposer's task is a
+transcription into a schema, which the recorded gpt-4.1 runs cleared with
+no reasoning at all; and the model is the user's choice, with the vendor's
+default as published. What Samt does instead is count: `tokens.reasoning`
+on the ledger line when the provider reports it, said apart by `samt
+history --spend`. The price line says nothing new about reasoning tokens
+before the call -- they are output tokens at the output price the line
+already names, and their count is not knowable until the call returns.
+
 `measure.py` imports `trust`, `models` and `providers` and reaches no model;
 the command is in `cli.py`, and `deep.py` and `doctor.py` import `measure`
 for the standing alone. The verifier did not move: what the plain layer
