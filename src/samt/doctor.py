@@ -87,6 +87,7 @@ from samt.proposer import (
     MODEL,
     MODEL_ENV,
     UNNAMED,
+    ProbeFailed,
     ProposerError,
     has_key,
     probe,
@@ -325,6 +326,10 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
         selection = providers.select()
     try:
         result = probe(model, client)
+    except ProbeFailed as exc:
+        # A reply came back and was billed: the FAIL keeps its count and
+        # cost, so the ledger line is priced and the day stays whole.
+        return _check("provider", Status.FAIL, str(exc), tokens=exc.usage, cost=exc.cost)
     except ProposerError as exc:
         return _check("provider", Status.FAIL, str(exc))
     provider = selection.provider

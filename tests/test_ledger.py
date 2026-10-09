@@ -15,6 +15,7 @@ import pytest
 
 from samt import ledger, trust
 from samt.ledger import (
+    KIND_WORDS,
     HOW_TO_ALLOW,
     NO_TERMINAL,
     CONFIRM_DESTINATION,
@@ -616,3 +617,22 @@ def test_the_spend_view_says_the_reasoning_tokens_apart_and_only_when_there_are_
     assert "(reasoning: 228 of the out tokens were the model's reasoning, billed as output)" in text
     plain = render_days(root, by_day([call(root, "measure", source="cli", model="a/b", tokens={"in": 1, "out": 1}, cost=0.1, now=NOW)]))
     assert "reasoning" not in plain
+
+
+# --- the unpriced calls, named by kind ----------------------------------------------------------
+
+
+def test_the_price_line_names_the_days_unpriced_calls_by_kind(tmp_path):
+    root = tmp_path
+    append(root, call(root, "probe", source="doctor", model="a/b", now=NOW))
+    append(root, call(root, "propose", source="cli", model="a/b", tokens={"in": 1, "out": 1}, now=NOW))
+    append(root, call(root, "propose", source="cli", model="a/b", now=NOW))
+    append(root, priced(root, 0.01))
+    [today_] = by_day(read(root)[0])
+    assert today_.unknown == 3 and today_.unpriced == ("probe", "propose", "propose")
+    line = price_line("a/b", today_, Consent())
+    assert "(3 unpriced: 1 doctor probe, 2 samt . calls)" in line
+    assert "(1 unpriced)" in price_line("a/b", day(0.0, unknown=1), Consent())  # a day with no kinds says the count alone
+    assert "unpriced" not in price_line("a/b", day(0.5), Consent())
+    for kind in ("propose", "chat", "probe", "draft", "seal", "investigate", "measure"):
+        assert kind in KIND_WORDS

@@ -1259,3 +1259,31 @@ def test_doctor_writes_no_rules_file(project: Path):
     before = sorted(path.name for path in project.iterdir())
     runner.invoke(doctor_app, [str(project), "--offline"])
     assert sorted(path.name for path in project.iterdir()) == before
+
+
+# --- a probe that came back unfit is still a counted, priced call -----------------------------------
+
+
+def test_a_probe_that_came_back_unfit_keeps_what_the_response_counted_and_cost(monkeypatch, project):
+    # 2026-10-09: a probe's reply came back, the probe failed on it, and the
+    # ledger line said `unpriced` -- so every price line that day read
+    # "(1 unpriced)" and an Automatic day would have ended -- though the
+    # response carried OpenRouter's count and cost. They are kept on the
+    # FAIL and on the line.
+    from samt import ledger
+
+    check = doctor.live(MODEL, client=FakeClient(probe_answer({"ready": "yes"}, cost=0.0001)))
+    assert check.status is Status.FAIL and "strict function calling is not enforced" in check.detail
+    assert check.tokens == {"in": 58, "out": 5} and check.cost == 0.0001
+    out_of_room = doctor.live(MODEL, client=FakeClient(tool_call({"ready": True}, name=PROBE_TOOL, finish_reason="length")))
+    assert out_of_room.status is Status.FAIL and out_of_room.tokens == {"in": 1, "out": 1}
+    # No reply at all: nothing to count, as before.
+    unreached = doctor.live(MODEL, client=FakeClient(error=openai.APIConnectionError(request=httpx2.Request("POST", "https://x/v1"))))
+    assert unreached.status is Status.FAIL and unreached.tokens is None and unreached.cost is None
+    # Through the command: the line is the provider's figure, and the day has no unpriced call.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-a-key-so-the-probe-runs")
+    use_client(monkeypatch, FakeClient(probe_answer({"ready": "yes"}, cost=0.0001)))
+    runner.invoke(doctor_app, [str(project)])
+    (entry,) = ledger.read(project)[0]
+    assert entry.kind == "probe" and entry.priced == "provider" and entry.cost == 0.0001 and entry.tokens == {"in": 58, "out": 5}
+    assert ledger.today(project).unknown == 0

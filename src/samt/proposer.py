@@ -954,6 +954,19 @@ class Probe:
     cost: float | None
 
 
+class ProbeFailed(ProposerError):
+    """A probe whose reply came back and fit nothing: prose, cut off, or
+    arguments outside the schema. The call was made and billed, so what the
+    response counted and cost ride along for the ledger line; a probe that
+    got no reply at all raises the plain `ProposerError`, with nothing to
+    count. Found 2026-10-09, when a failed probe read as `unpriced` all day."""
+
+    def __init__(self, message: str, *, usage: dict[str, int] | None, cost: float | None) -> None:
+        super().__init__(message)
+        self.usage = usage
+        self.cost = cost
+
+
 def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
     """One fixed call through `complete`, its answer checked for shape and
     dropped.
@@ -966,19 +979,24 @@ def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
     prove more than that, and the doctor's line says so.
     """
     completion = complete(chat_completion_body(probe_request(model)), client)
-    payload = tool_arguments(
-        completion,
-        PROBE_TOOL,
-        out_of_room=(
-            f"The model spent the probe's {PROBE_MAX_TOKENS} tokens without calling "
-            f"{PROBE_TOOL}; a reasoning model may need more room than the probe allows."
-        ),
-    )
+    try:
+        payload = tool_arguments(
+            completion,
+            PROBE_TOOL,
+            out_of_room=(
+                f"The model spent the probe's {PROBE_MAX_TOKENS} tokens without calling "
+                f"{PROBE_TOOL}; a reasoning model may need more room than the probe allows."
+            ),
+        )
+    except ProposerError as exc:
+        raise ProbeFailed(str(exc), usage=usage_of(completion), cost=cost_of(completion)) from None
     fits = isinstance(payload, dict) and set(payload) == {"ready"} and isinstance(payload["ready"], bool)
     if not fits:
-        raise ProposerError(
+        raise ProbeFailed(
             f"The model called {PROBE_TOOL} with arguments outside its schema "
-            f"({json.dumps(payload)[:80]}): strict function calling is not enforced for {model}."
+            f"({json.dumps(payload)[:80]}): strict function calling is not enforced for {model}.",
+            usage=usage_of(completion),
+            cost=cost_of(completion),
         )
     extra = completion.model_extra or {}
     provider = extra.get("provider")

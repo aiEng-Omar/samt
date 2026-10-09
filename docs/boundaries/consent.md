@@ -53,7 +53,12 @@ setup` for that provider and model (`trust.Price`, `ledger.estimate`), an
 estimate, counted toward the limit and shown in its own column by `samt
 history --spend`; `none` — no figure and no price that covers the call,
 recorded with `cost: null`, and one such call stops automatic paid work for
-the rest of the local calendar day, with the reason on screen. A table of
+the rest of the local calendar day, with the reason on screen; the price
+line names the day's unpriced calls by kind (`ledger.KIND_WORDS`: `(1
+unpriced: 1 doctor probe)`), so the user can tell which call it was. A
+reply that came back and was billed is never `none`: a probe that failed
+on its reply keeps the response's count and cost (`proposer.ProbeFailed`,
+2026-10-09). A table of
 Samt's own would drift, and a wrong number under a hard limit is worse than
 none; a number the user chose is theirs, and it is theirs for the one
 destination recorded beside it. Two more facts ride on a model-call line,

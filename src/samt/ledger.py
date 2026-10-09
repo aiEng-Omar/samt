@@ -50,7 +50,9 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -171,6 +173,10 @@ class Day:
     """Of `tokens_out`, how many the provider reported as the model's
     reasoning -- inside the out count and billed as output, said apart so
     a reasoning model's bill is not a mystery."""
+
+    unpriced: tuple[str, ...] = ()
+    """The kind of each of the `unknown` calls, in order, so the price line
+    can say what they were (`KIND_WORDS`) and not only how many."""
 
 
 # --- where ----------------------------------------------------------------------
@@ -376,6 +382,7 @@ def _total(day: str, lines: list[Call]) -> Day:
         typed=sum(line.cost for line in model_calls if line.cost is not None and priced_of(line) == "user"),
         typed_calls=sum(1 for line in model_calls if line.cost is not None and priced_of(line) == "user"),
         reasoning=sum((line.tokens or {}).get("reasoning", 0) for line in model_calls),
+        unpriced=tuple(line.kind for line in model_calls if line.cost is None),
     )
 
 
@@ -577,10 +584,37 @@ def price_line(
     if consent.daily_limit_usd is not None:
         line += f" of ${consent.daily_limit_usd:.2f}"
     if day.unknown:
-        line += f" ({day.unknown} unpriced)"
+        line += f" ({day.unknown} unpriced{unpriced_words(day)})"
     if priced:
         line += f"; {priced}"
     return line
+
+
+KIND_WORDS: Mapping[str, str] = MappingProxyType(
+    {
+        "propose": "samt . call",
+        "investigate": "samt . --deep call",
+        "chat": "chat turn",
+        "probe": "doctor probe",
+        "draft": "goal assistant call",
+        "seal": "samt seal call",
+        "measure": "samt measure call",
+    }
+)
+"""What each paid kind is called on the price line, singular."""
+
+
+def unpriced_words(day: Day) -> str:
+    """`: 1 doctor probe, 2 samt . calls` after the count, naming the day's
+    unpriced calls by kind so the user can tell which call it was; nothing
+    for a day that carries no kinds."""
+    if not day.unpriced:
+        return ""
+    counted: dict[str, int] = {}
+    for kind in day.unpriced:
+        counted[kind] = counted.get(kind, 0) + 1
+    parts = [f"{n} {KIND_WORDS.get(kind, kind + ' call')}{'s' if n != 1 else ''}" for kind, n in counted.items()]
+    return ": " + ", ".join(parts)
 
 
 def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:

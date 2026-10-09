@@ -53,7 +53,10 @@ to run, never the project's progress, and four rules keep that structural:
   from nowhere.
 - **Nothing written in the project, nothing recorded in history.** No file,
   no `.samt/`, no history entry: doctor goes through neither `full_run` nor
-  `record`. Its one model call does land in the ledger outside the project,
+  `record`. A probe whose reply came back unfit -- prose, cut off, arguments
+outside the schema -- keeps the response's count and cost on its FAIL
+(`proposer.ProbeFailed`), so its ledger line is the provider's figure and
+not an unpriced call that ends an Automatic day. Its one model call does land in the ledger outside the project,
   like every model call (the consent boundary, protection 6). Its exit code
   speaks about Samt's environment, never the project — `0` all clear, `1` a
   check FAILed, `2` it could not run — which is why doctor may exit 1 where
