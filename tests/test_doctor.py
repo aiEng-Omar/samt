@@ -149,7 +149,7 @@ def row(status: str, label: str, detail: str = "") -> str:
 
 
 def check(name, status, detail="x", **rest) -> Check:
-    group = "connection" if name in (".env", "key", "model", "provider") else "project" if name in ("goal", "state") else "outline"
+    group = "connection" if name in (".env", "key", "model", "measured", "provider") else "project" if name in ("goal", "state") else "outline"
     return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
 
 
@@ -441,6 +441,36 @@ def test_the_model_line_names_its_source(monkeypatch, tmp_path: Path):
     assert one(credentials(tmp_path), "model").detail == f"file/model ({MODEL_ENV} from {ENV_FILE})"
 
 
+def test_the_measured_line_says_the_destinations_standing_and_where_it_comes_from(monkeypatch, tmp_path: Path):
+    from samt import measure, providers
+    from samt.trust import Destination
+
+    # The default destination ships a standing: ok, in the measure's words, with what the default means.
+    line = doctor.measured(providers.select())
+    assert line.status is Status.OK and line.group == "connection"
+    assert line.detail == f"{MODEL} on openrouter measured below the bar on its recorded runs"
+    assert line.hint == doctor.OFF_BY_DEFAULT_HINT
+    # A destination never measured: warn, and the hint names the command.
+    monkeypatch.setenv(MODEL_ENV, "nobody/measured-this")
+    line = doctor.measured(providers.select())
+    assert line.status is Status.WARN
+    assert line.detail == "nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects"
+    assert line.hint == doctor.NOT_MEASURED_HINT
+    # Measured here and cleared: ok, whose runs and when, no hint.
+    mine = Destination(provider="openrouter", model="nobody/measured-this", base_url=measure.OPENROUTER_URL)
+    run = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
+    measure.save(measure.Entry(destination=mine, goldens=measure.digest(), observe=(run, run.model_copy(update={"run": "run2"}))))
+    line = doctor.measured(providers.select())
+    assert line.status is Status.OK and line.hint is None
+    assert line.detail == "nobody/measured-this on openrouter cleared the bar on your 2 recorded runs (2026-10-09)"
+    # The same model through another row is another destination, not measured.
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    line = doctor.measured(providers.select())
+    assert line.status is Status.WARN and line.detail.startswith("nobody/measured-this on openai is not measured")
+    # No metric on any of these lines.
+    assert "precision" not in line.detail and "recall" not in line.detail
+
+
 # --- the two input files -----------------------------------------------------------
 
 
@@ -621,9 +651,9 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     assert headings == list(GROUPS)
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
-    assert order[:5] == [".env", "endpoint", "key", "model", "provider"]
-    assert order[5:8] == ["goal", "state", "agent"]
-    assert order[8] == "files"
+    assert order[:6] == [".env", "endpoint", "key", "model", "provider", "measured"]
+    assert order[6:9] == ["goal", "state", "agent"]
+    assert order[9] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -711,8 +741,8 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:8] == [".env", "endpoint", "key", "model", "provider", "goal", "state", "agent"]
-    assert set(names[8:]) == {"outline"}
+    assert names[:9] == [".env", "endpoint", "key", "model", "provider", "measured", "goal", "state", "agent"]
+    assert set(names[9:]) == {"outline"}
     endpoint = document["checks"][1]
     assert endpoint == {
         "name": "endpoint",

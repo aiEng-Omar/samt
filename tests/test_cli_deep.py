@@ -677,6 +677,28 @@ def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(mon
     assert not deep.observing(OPENROUTER, None).on
 
 
+def test_a_plain_run_says_once_when_its_destination_was_never_measured(monkeypatch, planted: Path):
+    # One line beside the price, a fact about the model and nothing a verdict
+    # rests on: the same report, the same exit code, with or without it.
+    from test_proposer import FakeClient, tool_call
+
+    monkeypatch.setenv(MODEL_ENV, "nobody/measured-this")
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    result = runner.invoke(app, [str(planted), "--json"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    lines = result.stderr.splitlines()
+    note = "samt: note: nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects"
+    assert lines.count(note) == 1
+    assert lines.index(note) == next(i for i, line in enumerate(lines) if line.startswith("samt: calling ")) + 1
+    assert "measure" not in result.stdout
+    # The default destination ships a standing, so nothing is said.
+    monkeypatch.delenv(MODEL_ENV)
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    again = runner.invoke(app, [str(planted), "--json"])
+    assert again.exit_code == EXIT_CONTRADICTED and not [line for line in again.stderr.splitlines() if line.startswith("samt: note: ")]
+    assert again.stdout == result.stdout
+
+
 def test_the_run_carries_them_and_a_recheck_keeps_them_unread(monkeypatch, planted: Path):
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     consent = Consent()

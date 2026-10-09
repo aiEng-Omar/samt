@@ -348,9 +348,16 @@ def run(
     consent, run_tests = consent_for(root, run_tests)
 
     def announce(model: str) -> None:
-        # The gate first, then the price: a refused call has no price.
+        # The gate first, then the price: a refused call has no price. Then,
+        # once, whether this destination was ever measured on the sample
+        # projects -- a fact about the model, said where its price is, and
+        # nothing a verdict rests on.
         permit_call(root, consent)
         announce_price(root, consent, model)
+        where = destination()
+        found = measure_module.standing_of(where)
+        if found.word is None:
+            print(f"samt: note: {measure_module.said(found, where)}", file=sys.stderr, flush=True)
 
     try:
         completed = full_run(
@@ -3352,6 +3359,7 @@ def doctor_command(
             )
             if note:
                 print(f"samt: warning: {note}", file=sys.stderr)
+        say(doctor.measured(selection))
         for check in doctor.inputs(root):
             say(check)
         for check in doctor.outline(root):

@@ -80,7 +80,7 @@ from samt.loader import (
     read_input,
 )
 from samt.models import FileEntry, anchored, command_shaped, placeholder
-from samt import notes, providers
+from samt import measure, notes, providers
 from samt.providers import Selection
 from samt.proposer import (
     KEY_ENV,
@@ -93,6 +93,7 @@ from samt.proposer import (
     resolve_model,
 )
 from samt.snapshot import COUNT_LIMITS, take
+from samt.trust import Destination
 
 _NO_EXTENSION = "(no extension)"
 
@@ -109,7 +110,7 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "endpoint", "key", "model", "provider", "goal", "state", "agent", "outline"]
+Name = Literal[".env", "endpoint", "key", "model", "measured", "provider", "goal", "state", "agent", "outline"]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -154,7 +155,7 @@ class Check(BaseModel):
 
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
-        "connection" if name in (".env", "endpoint", "key", "model", "provider")
+        "connection" if name in (".env", "endpoint", "key", "model", "measured", "provider")
         else "project" if name in ("goal", "state", "agent")
         else "outline"
     )
@@ -251,6 +252,32 @@ def _model_check(selection: Selection, env_applied: Sequence[str]) -> Check:
     else:
         source = "default"
     return _check("model", Status.OK, f"{model} ({source})")
+
+
+NOT_MEASURED_HINT = (
+    "samt measure (a paid run of the sample projects, at a terminal) says how it does; "
+    "observations stay off by default until it clears the bar"
+)
+OFF_BY_DEFAULT_HINT = "observations are off by default for it"
+
+
+def measured(selection: Selection) -> Check:
+    """How the destination a call would go to -- this row, this model, this
+    endpoint -- did on the sample projects, in the measure's own words
+    (`measure.said`): the standing Samt ships, else the one `samt measure`
+    recorded on this machine, else that it is not measured. `warn` only for
+    the last, and for an entry here that does not count: a model never
+    measured is not a fault of the environment, but the user should know
+    the observation default rests on nothing. No metric on the line. Said
+    after the provider line, so the calling line stays under `model`."""
+    destination = Destination(provider=selection.provider.name, model=resolve_model(), base_url=selection.base_url or "")
+    found = measure.standing_of(destination)
+    detail = measure.said(found, destination)
+    if found.word is None:
+        return _check("measured", Status.WARN, detail, hint=NOT_MEASURED_HINT)
+    if found.word != measure.CLEARED:
+        return _check("measured", Status.OK, detail, hint=OFF_BY_DEFAULT_HINT)
+    return _check("measured", Status.OK, detail)
 
 
 # --- the provider -------------------------------------------------------------

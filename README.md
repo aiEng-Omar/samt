@@ -1137,6 +1137,8 @@ connection
   ok    model       openai/gpt-4.1-mini (default)
                     calling it once: a fixed probe, no project content is sent
   ok    provider    forced tool call honoured; strict forwarded by openrouter, enforced only if the upstream does; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
+  ok    measured    openai/gpt-4.1-mini on openrouter measured below the bar on its recorded runs
+                    observations are off by default for it
 project
   warn  goal        FINAL_RESULT.md: 11 phases, 12 criteria; 11 need --run-tests, 0 TODO; 1 name no file or command
                     samt can only check something weaker than it says; anchor
