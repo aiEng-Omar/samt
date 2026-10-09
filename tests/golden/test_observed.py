@@ -55,12 +55,12 @@ from samt.report import MET, tag
 from samt.snapshot import take
 from samt.trust import Consent
 
-from .test_golden import DURING, EXIT, GOLDEN, NAMES, RUN
+from .test_golden import DURING, EXIT, GOLDEN, NAMES, RUN, TESTS
 from .test_investigated import copy, expected, invoke, opened, own_claims, paths_in, quotes_of
 
 runner = CliRunner()
 
-FIXTURES = GOLDEN.parent / "fixtures" / "observe"
+FIXTURES = TESTS / "fixtures" / "observe"
 RECORD_OBSERVE = 'SAMT_RECORD=1 uv run pytest tests/golden -k "record and observe" -s'
 
 PLANTED: dict[str, dict[str, frozenset[str]]] = {
@@ -448,7 +448,7 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
     run directory under the model's slug, and the kept observations and the
     drops printed for review. The key is found the way `samt .` finds it:
     the shell, else this repository's `.env`."""
-    for name in env.apply(GOLDEN.parent.parent)[0]:
+    for name in env.apply(TESTS.parent)[0]:
         monkeypatch.setenv(name, os.environ.pop(name))
     model = os.environ.get(MODEL_ENV) or MODEL
     real = make_client()

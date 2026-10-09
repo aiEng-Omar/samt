@@ -31,6 +31,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 markers = [
     "slow: takes minutes (a real nested run of this repo's suite); skipped unless --runslow is passed",
 ]

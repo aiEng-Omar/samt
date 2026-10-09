@@ -465,10 +465,12 @@ cannot be contradicted by a failing command.
   (`test_proposer.py:698`), and this repo's five criteria as `command_shaped`
   payloads (`test_report.py:471`, parametrized off FINAL_RESULT.md itself, so
   it tracks the goal file rather than restating a count).
-- `tests/golden/` — the sample projects (`fresh`, `complete`, `midway`,
+- `src/samt/goldens/` — the sample projects (`fresh`, `complete`, `midway`,
   `unverifiable`, `planted`, `tested`, `planted_tests`, `web`; the derived
-  block below counts them), each a complete Samt input run in place by the
-  CLI; `tests/fixtures/golden/<name>.json` the recorded response per project
+  block below counts them), each a complete Samt input, shipped inside the
+  package (moved from `tests/golden/` on 2026-10-09 so `samt measure` has
+  them on an install) and run by the CLI on a copy; `tests/golden/` — their
+  tests: `tests/fixtures/golden/<name>.json` the recorded response per project
   (`SAMT_RECORD=1 uv run pytest tests/golden -k record -s`, one live call
   each); `tests/golden/expected/<name>.txt` and `.json` the exact stdout,
   compared line-wise (`SAMT_GOLDEN_UPDATE=1 uv run pytest tests/golden`
@@ -2700,6 +2702,20 @@ cannot be contradicted by a failing command.
   word for word. `CLAUDE.md` -- a pointer bullet in their place and the
   index row.
 
+- 2026-10-09: the sample projects ship with the package (piece 3 of
+  the plan, first step). `src/samt/goldens/<name>/`
+  -- the twenty-three projects, moved from `tests/golden/` by `git mv`, one
+  copy. `src/samt/measure.py` -- `GOLDENS`, `goldens()`.
+  `tests/golden/test_golden.py` -- `GOLDEN = GOLDENS`, `TESTS`, `EXPECTED`
+  and `FIXTURES` under tests/, the one-copy test;
+  `tests/golden/test_investigated.py`, `tests/golden/test_observed.py`,
+  `tests/test_chat.py`, `tests/test_doctor.py`, `tests/test_server.py`,
+  `tests/test_tree.py`, `tests/test_views.py` -- their path constants.
+  `tests/golden/conftest.py` -- removed (nothing under tests/golden is a
+  sample suite now); `pyproject.toml` -- `testpaths = ["tests"]` so a bare
+  pytest never collects the shipped suites. `CLAUDE.md`, `README.md` -- the
+  directory named.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -2838,17 +2854,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 357 files in 79 directories; 1896 test functions by name (`test_*`, Go `Test*`)
+- 357 files in 80 directories; 1897 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 153 .py, 93 .json, 78 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 20 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 16 files
-- `src/` — 33 files; 1 subdirectory: samt (768 top-level symbols)
-- `src/samt/` — 33 files (768 top-level symbols)
-- `tests/` — 293 files, 1896 test functions; 2 subdirectories: fixtures, golden; 36 files here (2307 top-level symbols)
+- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (829 top-level symbols)
+- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (829 top-level symbols)
+- `tests/` — 156 files, 1881 test functions; 2 subdirectories: fixtures, golden; 36 files here (2248 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 188 files, 93 test functions; 24 subdirectories; 5 files here: __init__.py, conftest.py, test_golden.py, test_investigated.py, test_observed.py (191 top-level symbols)
+- `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (132 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

@@ -37,6 +37,7 @@ from samt.chat import (
 )
 from samt.cli import Run
 from samt.loader import load
+from samt.measure import GOLDENS
 from samt.proposer import KEY_ENV, MODEL, RUN_OFF
 from samt.report import render_text
 from samt.snapshot import render, take
@@ -194,7 +195,7 @@ def test_no_tool_writes(planted: Path):
     assert tree(planted) == before
 
 
-GOLDEN = REPO / "tests" / "golden"
+GOLDEN = GOLDENS
 TESTED_COMMAND = {
     "statement": "the unit tests run",
     "evidence": [{"type": "test_passes", "argv": ["python", "-m", "unittest", "tests/test_core.py"]}],

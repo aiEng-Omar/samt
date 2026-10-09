@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from samt.loader import load
+from samt.measure import GOLDENS
 from samt.models import (
     Claim,
     ContainsEvidence,
@@ -95,8 +96,9 @@ from test_watch import judged
 VERDICT_WORD = re.compile(r"\b(CONTRADICTED|UNVERIFIED|VERIFIED)\b")
 
 REPO = Path(__file__).resolve().parents[1]
-GOLDEN = REPO / "tests" / "golden"
-GOLDEN_NAMES = sorted(path.stem for path in (GOLDEN / "expected").glob("*.json"))
+GOLDEN = GOLDENS
+EXPECTED = REPO / "tests" / "golden" / "expected"
+GOLDEN_NAMES = sorted(path.stem for path in EXPECTED.glob("*.json"))
 
 
 @pytest.fixture
@@ -107,7 +109,7 @@ def planted(tmp_path: Path) -> Path:
 
 def golden(name: str) -> Report:
     return Report.model_validate_json(
-        (GOLDEN / "expected" / f"{name}.json").read_text(encoding="utf-8")
+        (EXPECTED / f"{name}.json").read_text(encoding="utf-8")
     )
 
 

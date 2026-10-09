@@ -145,6 +145,8 @@ from samt import history, ledger, vault
 import samt.cli
 from samt.cli import app, sync_app
 from samt.loader import DERIVED_BEGIN, load
+from samt import measure
+from samt.measure import GOLDENS
 from samt.models import Report, Verdict
 from samt.proposer import (
     GUESSED,
@@ -169,9 +171,12 @@ from samt.snapshot import render, take
 from samt.sync import STALE
 from samt.verifier import CommandRunner, verify
 
-GOLDEN = Path(__file__).resolve().parent
-EXPECTED = GOLDEN / "expected"
-FIXTURES = GOLDEN.parent / "fixtures" / "golden"
+TESTS = Path(__file__).resolve().parents[1]
+GOLDEN = GOLDENS
+"""The sample projects: shipped with the package (`samt measure` runs them), so
+the tests read them from there -- one copy, nothing to keep in step."""
+EXPECTED = TESTS / "golden" / "expected"
+FIXTURES = TESTS / "fixtures" / "golden"
 NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround"]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
@@ -1403,6 +1408,17 @@ def test_two_saves_in_balanced_mode_leave_a_met_command_criterion_met(monkeypatc
         assert tests.met, save
         assert "2.1 [met]" in samt.cli.render_text(checked.run.report)
         view = View(checked.run, checked.inputs, checked.snapshot)
+
+
+def test_the_shipped_sample_projects_are_exactly_the_ones_the_tests_run():
+    # One copy: the projects ship inside the package so `samt measure` has
+    # them on an installed Samt, and these tests read them from there. A
+    # project added here and not to `NAMES` is a project nobody measures.
+    assert measure.goldens() == tuple(sorted(NAMES))
+    assert GOLDEN == measure.GOLDENS and GOLDEN.parent.name == "samt"
+    for name in NAMES:
+        assert (GOLDEN / name / "FINAL_RESULT.md").is_file() and (GOLDEN / name / "PROJECT_STATE.md").is_file()
+        assert not (GOLDEN / name / ".samt").exists(), name  # a run happens on a copy, never in the package
 
 
 def test_the_command_criteria_are_exactly_the_ones_meant_to_be():

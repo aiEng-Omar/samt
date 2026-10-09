@@ -51,6 +51,7 @@ import samt.cli
 import samt.server
 from samt.cli import main, mcp_app
 from samt.env import ALLOWED
+from samt.measure import GOLDENS
 from samt.models import Claim, ClaimResult, EvidenceCheck, Report, Verdict
 from samt.proposer import GUESSED, KEY_ENV, NOT_QUOTED, RUN_OFF
 from samt.server import TOOLS, build
@@ -58,9 +59,9 @@ from samt.sync import STALE
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 
-GOLDEN = Path(__file__).resolve().parent / "golden"
+GOLDEN = GOLDENS
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "golden"
-EXPECTED = GOLDEN / "expected"
+EXPECTED = Path(__file__).resolve().parent / "golden" / "expected"
 ADDED = {"text", "honest", "run_tests", "warnings"}
 """What `ReportResult` carries beyond the `--json` document."""
 

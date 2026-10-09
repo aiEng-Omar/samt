@@ -42,6 +42,7 @@ from samt import doctor, languages
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, doctor_app, main
 from samt.doctor import CONTINUATION, GROUPS, INDENT, NAME_WIDTH, STATUS_WIDTH, Check, Status
 from samt.env import ENV_FILE, apply
+from samt.measure import GOLDENS
 from samt.models import Limits, Verdict
 from samt.proposer import (
     KEY_ENV,
@@ -58,7 +59,7 @@ from samt.snapshot import COUNT_LIMITS
 
 REPO = Path(__file__).resolve().parent.parent
 GOLDEN = sorted(
-    path for path in (REPO / "tests" / "golden").iterdir() if (path / "FINAL_RESULT.md").exists()
+    path for path in GOLDENS.iterdir() if (path / "FINAL_RESULT.md").exists()
 )
 SECRET = "sk-or-test-SECRET"
 VERDICT_WORDS = tuple(verdict.value for verdict in Verdict)
@@ -517,7 +518,7 @@ def test_files_the_outline_does_not_read_are_folded_to_the_top_kinds(project: Pa
 
 
 def test_a_typescript_project_gets_its_own_lines():
-    labels = [check.label for check in doctor.outline(REPO / "tests" / "golden" / "web")]
+    labels = [check.label for check in doctor.outline(GOLDENS / "web")]
     assert "TypeScript" in labels and "TSX" in labels
 
 

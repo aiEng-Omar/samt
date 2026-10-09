@@ -28,6 +28,7 @@ from samt.models import (
     Verdict,
 )
 from samt.report import build as build_report
+from samt.measure import GOLDENS
 from samt.snapshot import take
 from samt.tree import (
     PRECEDENCE,
@@ -49,8 +50,9 @@ VERDICT_WORD = re.compile(r"\b(CONTRADICTED|UNVERIFIED|VERIFIED)\b")
 """Whole words: `UNVERIFIED` contains `VERIFIED`, so `in` would lie here."""
 
 REPO = Path(__file__).resolve().parents[1]
-GOLDEN = REPO / "tests" / "golden"
-GOLDEN_NAMES = sorted(path.stem for path in (GOLDEN / "expected").glob("*.json"))
+GOLDEN = GOLDENS
+EXPECTED = REPO / "tests" / "golden" / "expected"
+GOLDEN_NAMES = sorted(path.stem for path in EXPECTED.glob("*.json"))
 
 
 @pytest.fixture
@@ -61,7 +63,7 @@ def planted(tmp_path: Path) -> Path:
 
 def golden(name: str) -> tuple[Snapshot, Report]:
     report = Report.model_validate_json(
-        (GOLDEN / "expected" / f"{name}.json").read_text(encoding="utf-8")
+        (EXPECTED / f"{name}.json").read_text(encoding="utf-8")
     )
     return take(GOLDEN / name), report
 

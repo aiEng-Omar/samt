@@ -1186,8 +1186,9 @@ uv run samt sync       # is this repo's PROJECT_STATE.md behind the disk?
 uv run samt history    # what the runs before this one found
 ```
 
-Tests replay recorded model responses from `tests/fixtures/`. `tests/golden/` holds
-twenty-three sample projects with pinned reports, six of which plant a false claim that
+Tests replay recorded model responses from `tests/fixtures/`. `src/samt/goldens/` holds
+twenty-three sample projects, shipped with the package so `samt measure` has them;
+`tests/golden/` pins their reports, six of which plant a false claim that
 must come out `CONTRADICTED` and four of which plant a concern no verdict can reach
 (`drifting`, `overreach`, `stub`, `workaround`). `tests/golden/test_investigated.py` runs `--deep` on
 every one of them with a scripted model: the same lines accused, nothing new.

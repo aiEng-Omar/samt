@@ -59,11 +59,11 @@ from samt.snapshot import render, take
 from samt.trust import Consent
 from samt.verifier import verify
 
-from .test_golden import DURING, EXIT, EXPECTED, GOLDEN, NAMES, PAYLOAD, PREPARE, RUN, completion_for
+from .test_golden import DURING, EXIT, EXPECTED, GOLDEN, NAMES, PAYLOAD, PREPARE, RUN, TESTS, completion_for
 
 runner = CliRunner()
 
-LIVE = GOLDEN.parent / "fixtures" / "deep" / "quoted.json"
+LIVE = TESTS / "fixtures" / "deep" / "quoted.json"
 RECORD_DEEP = 'SAMT_RECORD=1 uv run pytest tests/golden -k "record and deep" -s'
 
 
@@ -569,7 +569,7 @@ def test_record_deep_transcript(monkeypatch, tmp_path: Path):
     found the way `samt .` finds it: the shell, else this repository's
     `.env` through `env.apply` -- set for this test alone.
     """
-    for name in env.apply(GOLDEN.parent.parent)[0]:
+    for name in env.apply(TESTS.parent)[0]:
         monkeypatch.setenv(name, os.environ.pop(name))  # popped first, so the teardown unsets it
     root = copy(tmp_path, "quoted")
     model = os.environ.get(MODEL_ENV) or MODEL
