@@ -123,6 +123,10 @@ def test_the_choice_lists_every_agent_with_the_file_it_reads():
     assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3", "4"]
     assert lines[4].strip().startswith("4  another agent (Cline, Windsurf, Kiro and others keep their own rules file)")
     assert lines[4].endswith("-> the note printed, nothing written")
+    # One column for the arrows: a second trial (2026-10-09) read the long
+    # lines 2 and 4 with their arrows pushed out past the others.
+    assert len({line.index("->") for line in lines[1:]}) == 1
+    assert all(line[line.index("->") - 1] == " " for line in lines[1:])
 
 
 def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme():

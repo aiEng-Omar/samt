@@ -255,10 +255,15 @@ def choices_lines() -> list[str]:
     user said yes, CLAUDE.md was never written, and the agent never read the
     note -- the silent failure the note exists to end."""
     lines = [f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Which coding agent reads this project?"]
-    for number, (name, readers) in enumerate(FILES, start=1):
-        lines.append(f"  {number}  {readers:<52} -> {name}")
-    lines.append(f"  {len(FILES) + 1}  {OTHER} ({OTHER_READERS}) -> the note printed, nothing written")
+    choices = [*FILES, (OTHER_WRITES, f"{OTHER} ({OTHER_READERS})")]
+    width = max(len(readers) for _, readers in choices)  # one column for the arrows, however long a name
+    for number, (target, readers) in enumerate(choices, start=1):
+        lines.append(f"  {number}  {readers:<{width}} -> {target}")
     return lines
+
+
+OTHER_WRITES = "the note printed, nothing written"
+"""What the fourth choice does, in the arrow column."""
 
 
 OTHER = "another agent"

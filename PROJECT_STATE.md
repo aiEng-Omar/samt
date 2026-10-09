@@ -2691,6 +2691,10 @@ cannot be contradicted by a failing command.
   `_draft_goal` passes `ledger.price_words`. `tests/test_draft.py` -- the
   tests.
 
+- 2026-10-09: the agent list's arrows in one column. `src/samt/notes.py` --
+  `choices_lines` pads every choice to the longest, `OTHER_WRITES`.
+  `tests/test_notes.py` -- the test.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
