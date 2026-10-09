@@ -116,13 +116,14 @@ two names in `env.ALLOWED` and nothing else, so it can spare the user an
 """
 
 import json
+import os
 import sys
 import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Literal, TextIO
+from typing import Annotated, Any, Literal, TextIO
 
 import typer
 
@@ -132,7 +133,9 @@ from samt import vault
 from samt import doctor
 from samt import history
 from samt import ledger
+from samt import measure as measure_module
 from samt import providers
+from samt import replica
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
@@ -181,6 +184,7 @@ from samt.proposer import (
     UNNAMED,
     Proposed,
     ProposerError,
+    Recording,
     askable,
     has_key,
     nothing_to_check,
@@ -706,6 +710,7 @@ def full_run(
     announce: Callable[[str], None] = lambda model: None,
     tell: Callable[[str], None] = lambda line: None,
     investigate: Investigate | None = None,
+    client: Any = None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -720,6 +725,9 @@ def full_run(
     paid (the agent layer, rule 5). `tell` is the same idea for time instead
     of money: it receives one line right before the load-bearing probes run
     the user's tests again, saying how many more runs may follow.
+
+    `client` stands where the SDK's would be, for `samt measure`'s recording
+    one; left as None, `propose` builds the provider's.
 
     `investigate` is `samt . --deep` (`investigator`): given, and with at
     least one criterion left for a model, it is called in place of `propose`
@@ -759,7 +767,7 @@ def full_run(
     opened = () if reason else _open(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
     if reason:
         note(reason)
-        proposed = propose(snapshot_text, inputs, run_tests=run_tests)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client)
     elif not opened:
         tell(_no_model_line(inputs, run_tests))
         proposed = Proposed(claims=[])
@@ -770,7 +778,7 @@ def full_run(
         investigated = True
     else:
         announce(resolve_model())
-        proposed = propose(snapshot_text, inputs, run_tests=run_tests)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client)
     for line in warning_lines(proposed):
         note(line)
     # The sealed tests the user keeps for this goal join the model's claims
@@ -2678,6 +2686,241 @@ def _criterion_pair(text: str) -> tuple[int, int] | None:
     return int(phase), int(number)
 
 
+# --- samt measure ---------------------------------------------------------------
+
+measure_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+LAYERS = ("plain", "observe")
+"""What `samt measure` can run: the plain run (one call per project; does
+the report accuse exactly the Done lines expected, every planted lie among
+them) and the observe run (`--deep --observe`, up to five calls per project;
+precision and recall of the observations against the bar, the standing the
+`--deep` default reads). The investigator's "stronger than the plain run"
+measure and the goal assistant are the ideas list."""
+
+MEASURE_NEEDS_TERMINAL = (
+    "samt measure needs a person at a terminal: it is a paid run of the sample projects "
+    "against your provider, and it asks before it spends"
+)
+MEASURE_NOT_RUN = "measure: not run; nothing spent"
+MEASURE_STOPPED = "measure: stopped -- {why}; the run is incomplete and is not counted (its transcripts stay)"
+
+
+@measure_app.command()
+def measure_command(
+    root: RootArgument = Path("."),
+    layer: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--layer",
+            help=(
+                "Which measure to run, repeatable: plain (one call per sample project; the Done "
+                "lines accused are the ones expected, every planted lie among them) or observe "
+                "(--deep --observe on each; precision and recall of the observations against "
+                "the bar, which decides the --deep default for this destination). Default: both."
+            ),
+        ),
+    ] = None,
+    runs: Annotated[
+        int,
+        typer.Option("--runs", min=1, help="Complete runs of each layer; two at least tell luck from skill."),
+    ] = measure_module.RUNS,
+    timeout: TimeoutOption = COMMAND_TIMEOUT,
+) -> None:
+    """How does your model do on Samt's sample projects? Measured by code, paid by you.
+
+    Copies the sample projects shipped with Samt to a temporary directory and
+    runs the model, provider and endpoint your environment names now (ROOT's
+    .env applied; the same destination `samt .` would use) against each one
+    that leaves something for a model: the plain run on every project, and
+    the investigation with observations. Every verdict is still the
+    verifier's; the measure only compares reports with what is expected and
+    counts observations against the planted concerns. Nothing is written
+    into ROOT.
+
+    Before the first call it says how many projects, the most calls it can
+    make, where the calls go and how they are priced -- or that they are
+    unpriced -- then asks. Every call lands in ROOT's ledger (kind
+    `measure`); the daily limit and a `samt pause` are honoured between
+    calls. Needs a terminal. The result is sealed beside trust.json, bound
+    to the digest of the sample projects it ran on, and read by `samt .
+    --deep` to decide whether observations are on by default for this
+    destination; the transcripts are kept beside it for you to read.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    layers = tuple(dict.fromkeys(layer or LAYERS))
+    for each in layers:
+        if each not in LAYERS:
+            print(f"samt: --layer takes {' or '.join(LAYERS)}, not {each}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, _ = consent_for(root, False)
+    if not setup_module.interactive():
+        print(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    selection = providers.select()
+    if selection.problem:
+        print(f"samt: {selection.problem}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not has_key():
+        print(f"samt: no key for {selection.label}: set {selection.provider.key_env} in the shell or ROOT/.env", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    model = resolve_model()
+    if model == UNNAMED:
+        print(f"samt: no model named: {selection.label} has no default, so SAMT_MODEL must name one", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    where = destination()
+    secrets = [os.environ.get(selection.provider.key_env, "")] if selection.provider.key_env else []
+
+    copies: dict[str, Path] = {}
+    try:
+        opened_by: dict[str, tuple[tuple[int, int], ...]] = {}
+        for name in measure_module.goldens():
+            if name in measure_module.EXCLUDED:
+                continue
+            copy = replica.make(measure_module.GOLDENS / name)
+            copies[name] = copy
+            snapshot = take(copy)
+            open_ = _open(
+                copy,
+                load(copy),
+                run_tests=name in measure_module.RUN_TESTS,
+                listed=[entry.path for entry in snapshot.files],
+                truncated=snapshot.truncated,
+            )
+            if open_:
+                opened_by[name] = open_
+        names = sorted(opened_by)
+        per_run = {"plain": len(names), "observe": len(names) * deep_module.DEFAULT.calls}
+        most = sum(per_run[each] for each in layers) * runs
+        _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
+        for each in layers:
+            calls = "1 model call" if each == "plain" else f"up to {deep_module.DEFAULT.calls} model calls"
+            _tell(f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project -- at most {per_run[each] * runs} calls")
+        _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {measure_module.transcripts(where)}")
+        permit_call(root, consent)
+        announce_price(root, consent, model, calls=most, up_to=True)
+        try:
+            answer = input(f"Run it? At most {most} model calls [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            _tell(MEASURE_NOT_RUN)
+            raise typer.Exit(code=EXIT_OK)
+
+        existing, note = measure_module.load(where)
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
+        entry = existing or measure_module.Entry(destination=where, goldens=measure_module.digest())
+
+        def paid(usage: dict[str, int] | None, cost: float | None) -> None:
+            written = ledger.append(
+                root,
+                ledger.call(root, "measure", source="cli", model=model, tokens=usage, cost=cost, price=typed_price(consent, model)),
+            )
+            if written:
+                _warn(written)
+
+        def looked(result: deep_module.reads.Result) -> None:
+            written = ledger.append(
+                root,
+                ledger.call(root, "read", source="cli", tool=result.tool, target=result.target, size=result.size, refused=result.refused),
+            )
+            if written:
+                _warn(written)
+
+        for each in layers:
+            for _ in range(runs):
+                run_name = measure_module.next_run(where)
+                directory = measure_module.transcripts(where) / run_name
+                directory.mkdir(parents=True, exist_ok=False)
+                stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                calls_made = 0
+                costs: list[float | None] = []
+                observed: dict[str, list[deep_module.Observation]] = {}
+                differences: dict[str, str] = {}
+                for number, name in enumerate(names, start=1):
+                    held = hold_reason(root)
+                    if held:
+                        _tell(MEASURE_STOPPED.format(why=held))
+                        raise typer.Exit(code=EXIT_NO_REPORT)
+                    copy = copies[name]
+                    recording = Recording()
+                    run_tests = name in measure_module.RUN_TESTS
+                    if each == "plain":
+                        _tell(f"measure: plain {run_name} {name} ({number} of {len(names)})")
+                        announce_price(root, consent, model)
+                        completed = full_run(
+                            copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=recording
+                        )
+                        if completed.proposed.model is not None:
+                            calls_made += 1
+                            costs.append(completed.proposed.cost)
+                            paid(completed.proposed.usage, completed.proposed.cost)
+                        for line in spend_commands(root, completed.commands, source="cli"):
+                            _warn(line)
+                        differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
+                    else:
+                        _tell(f"measure: observe {run_name} {name} ({number} of {len(names)})")
+                        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
+                        found = deep_module.investigate(
+                            copy,
+                            take(copy),
+                            load(copy),
+                            opened_by[name],
+                            run_tests=run_tests,
+                            observe=True,
+                            client=recording,
+                            model=model,
+                            permit=lambda n: None if n == 1 else hold_reason(root),
+                            paid=paid,
+                            looked=looked,
+                        )
+                        calls_made += found.calls
+                        costs.append(found.proposed.cost)
+                        if found.failed:
+                            _tell(f"measure: {name}: {found.failed}")
+                        observed[name] = found.proposed.observations
+                    refused = measure_module.write_transcript(directory, name, where, recording.kept, secrets)
+                    if refused:
+                        _warn(refused)
+                cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+                if each == "plain":
+                    plain = measure_module.Plain(at=stamp, run=run_name, accused=differences, calls=calls_made, cost=cost)
+                    entry = entry.model_copy(update={"plain": (*entry.plain, plain)})
+                else:
+                    found_metrics = measure_module.metrics(observed)
+                    run = measure_module.Run(
+                        at=stamp,
+                        run=run_name,
+                        admitted=found_metrics.admitted,
+                        hits=found_metrics.hits,
+                        planted=found_metrics.planted,
+                        found=found_metrics.found,
+                        noisy=found_metrics.noisy,
+                        calls=calls_made,
+                        cost=cost,
+                    )
+                    entry = entry.model_copy(update={"observe": (*entry.observe, run)})
+                measure_module.save(entry)
+        print(measure_module.summary(entry, where, names), end="")
+        raise typer.Exit(code=EXIT_OK)
+    except Held as exc:
+        print(f"samt: no model call: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    except (replica.ReplicaError, LoaderError, SnapshotError, ProposerError, TrustError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    finally:
+        for copy in copies.values():
+            left = replica.remove(copy)
+            if left:
+                print(f"samt: warning: {left}", file=sys.stderr)
+
+
 # --- samt seal ----------------------------------------------------------------
 
 seal_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -3151,5 +3394,7 @@ def main() -> None:
         resume_app(sys.argv[2:], prog_name="samt resume")
     elif sys.argv[1:2] == ["seal"]:
         seal_app(sys.argv[2:], prog_name="samt seal")
+    elif sys.argv[1:2] == ["measure"]:
+        measure_app(sys.argv[2:], prog_name="samt measure")
     else:
         app()

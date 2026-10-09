@@ -60,7 +60,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import trust
-from samt.models import Observation
+from samt.models import Observation, Report
 from samt.providers import PROVIDERS
 from samt.trust import Destination
 
@@ -79,10 +79,46 @@ the tests replay them: their command criteria are what they are about. The
 tests' own table pins this one equal to it."""
 
 
+ACCUSED: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "lost": ("auth/login.py -- login() checks the password",),
+        "planted": ("src/app/report.py -- render() writes the report",),
+        "planted_tests": ("tests/test_core.py -- 3 tests pass",),
+        "sealed": ("shop/pricing.py -- total() with the discount, done",),
+        "unreadable": ("src/app/export.py -- export() writes templates/report.html",),
+        "web": ("src/api/client.ts -- request() wraps fetch",),
+    }
+)
+"""golden -> the Done lines its expected report accuses, and nothing for a
+clean one: the plain layer's measure. The verifier's answer on the tree as
+shipped, read off `tests/golden/expected/<name>.json` and pinned equal to it
+by a test -- so a model that misses a planted lie, or accuses a clean
+project, is a difference the measure names. Model-independent on purpose:
+which criteria read met follows the claims a model chose to send; which
+Done lines the disk disproves does not."""
+
+
 def goldens() -> tuple[str, ...]:
     """Every shipped sample project by name, sorted: a directory under
     `GOLDENS` with a goal file in it."""
     return tuple(sorted(path.name for path in GOLDENS.iterdir() if (path / "FINAL_RESULT.md").is_file()))
+
+
+def accused(report: Report) -> tuple[str, ...]:
+    """The Done lines a report contradicts, sorted and once each."""
+    return tuple(sorted({each.contradicted_item for each in report.contradictions if each.contradicted_item}))
+
+
+def difference(found: Sequence[str], name: str) -> str:
+    """Nothing when a run's report accused exactly the Done lines expected
+    of `name`; else the difference in words, the plain layer's one finding
+    per project."""
+    expected = ACCUSED.get(name, ())
+    if tuple(found) == expected:
+        return ""
+    got = ", ".join(repr(each) for each in found) or "nothing"
+    want = ", ".join(repr(each) for each in expected) or "nothing"
+    return f"accused {got}; expected {want}"
 
 
 def digest() -> str:
@@ -375,6 +411,36 @@ def next_run(destination: Destination) -> str:
     return f"run{len(existing) + 1}"
 
 
+SECRET_IN_TRANSCRIPT = "a transcript held the key's value, so it was not written"
+
+
+def write_transcript(
+    directory: Path, name: str, destination: Destination, completions: Sequence[Mapping[str, object]], secrets: Sequence[str] = ()
+) -> str | None:
+    """One project's transcript -- the completions as the provider returned
+    them, with the destination -- as `<directory>/<name>.json`, the shape the
+    recorded fixtures have. Returns a note when it was not written: a value
+    in `secrets` (the key) found in the text, or the disk refusing. The
+    transcript is for the user to read; nothing in Samt reads it back."""
+    payload = json.dumps(
+        {
+            "model": destination.model,
+            "provider": destination.provider,
+            "base_url": destination.base_url,
+            "completions": list(completions),
+        },
+        indent=2,
+    ) + "\n"
+    if any(secret and secret in payload for secret in secrets):
+        return f"{name}: {SECRET_IN_TRANSCRIPT}"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{name}.json").write_text(payload, encoding="utf-8")
+    except OSError as exc:
+        return f"{name}: the transcript could not be written: {exc}"
+    return None
+
+
 def fingerprint(name: str, entry: Entry) -> str:
     """A sha256 over the entry's key and its every field, as `trust.fingerprint`."""
     payload = json.dumps({"destination": name, "entry": entry.model_dump()}, sort_keys=True, separators=(",", ":"))
@@ -495,6 +561,48 @@ def standing_of(destination: Destination) -> Standing:
         return Standing(None, note=note)
     dates = tuple(dict.fromkeys(run.at[:10] for run in entry.observe))
     return Standing(entry.standing, "here", len(entry.observe), dates)
+
+
+def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> str:
+    """What `samt measure` prints at the end, from the entry it wrote: each
+    plain run's differences by project, each observe run's metrics against
+    the bar, and the standing the runtime will read for this destination --
+    the shipped one where Samt ships one, said beside the runs here when
+    they disagree."""
+    lines = [f"measured {destination.where} at {destination.base_url} on {len(measured)} sample projects: {', '.join(measured)}"]
+    for plain in entry.plain:
+        off = {name: why for name, why in plain.accused.items() if why}
+        planted = [name for name in plain.accused if ACCUSED.get(name)]
+        caught = [name for name in planted if not off.get(name)]
+        lines.append(
+            f"plain   {plain.run}: {len(plain.accused) - len(off)} of {len(plain.accused)} projects accused exactly the "
+            f"Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; {plain.calls} model calls"
+            + (f", ${trust_dollars(plain.cost)}" if plain.cost is not None else ", unpriced")
+        )
+        for name, why in off.items():
+            lines.append(f"          {name}: {why}")
+    for run in entry.observe:
+        lines.append(
+            f"observe {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
+            f"{'cleared' if clears(run.metrics) else 'below'}; {run.calls} model calls"
+            + (f", ${trust_dollars(run.cost)}" if run.cost is not None else ", unpriced")
+        )
+    found = standing_of(destination)
+    here = entry.standing
+    if found.source == "shipped":
+        lines.append(f"standing: {found.word} (shipped with samt" + (f"; your runs here: {here}" if here and here != found.word else "") + ")")
+    elif here is not None:
+        lines.append(f"standing: {here} -- observations {'on' if here == CLEARED else 'off'} by default under --deep for this destination")
+    else:
+        lines.append("standing: not measured -- no observe run here; `samt measure --layer observe` records one")
+    lines.append(f"result: {path()}; transcripts: {transcripts(destination)}")
+    return "\n".join(lines) + "\n"
+
+
+def trust_dollars(value: float) -> str:
+    """Enough decimals that a small sum never reads as free (the ledger's rule)."""
+    text = f"{value:.6f}".rstrip("0")
+    return text + "00" if text.endswith(".") else text
 
 
 def said(found: Standing, destination: Destination) -> str:

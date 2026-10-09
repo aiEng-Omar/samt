@@ -705,6 +705,29 @@ def no_credentials(selection: Selection) -> str:
     return message
 
 
+class Recording:
+    """A client that keeps every completion it returns, as the provider sent
+    it, for `samt measure`'s transcripts: `kept` is each one dumped to JSON,
+    before anything is parsed. Wraps the SDK client `make_client` builds on
+    the first call -- resolved here, in this module, so the one seam the
+    tests stand a fake in (`make_client`) is the one this reads -- or the
+    client given. Nothing of the request is kept: the key travels in a
+    header the SDK adds, and never reaches a transcript."""
+
+    def __init__(self, client: Any = None) -> None:
+        self._client = client
+        self.kept: list[dict[str, Any]] = []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **body: Any) -> Any:
+        if self._client is None:
+            self._client = make_client()
+        completion = self._client.chat.completions.create(**body)
+        self.kept.append(completion.model_dump(mode="json"))
+        return completion
+
+
 def complete(
     body: dict[str, Any], client: openai.OpenAI | None = None, selection: Selection | None = None
 ) -> ChatCompletion:

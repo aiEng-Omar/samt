@@ -218,6 +218,258 @@ def test_transcripts_live_beside_the_result_under_the_destinations_slug():
     assert measure.next_run(OPENAI) == "run3"
 
 
+# --- the plain layer's table -------------------------------------------------------------------
+
+
+def test_the_accused_table_is_what_the_expected_reports_accuse_and_run_tests_is_the_tests_table():
+    from golden.test_golden import EXIT, EXPECTED, NAMES, RUN
+
+    from samt.models import Report
+
+    for name in NAMES:
+        report = Report.model_validate(json.loads((EXPECTED / f"{name}.json").read_text(encoding="utf-8")))
+        assert measure.accused(report) == measure.ACCUSED.get(name, ()), name
+        assert EXIT.get(name, 0) == (1 if measure.ACCUSED.get(name) else 0), name
+    assert set(measure.ACCUSED) <= set(NAMES)
+    assert measure.RUN_TESTS == frozenset(RUN)
+    assert measure.difference(measure.ACCUSED["planted"], "planted") == ""
+    assert measure.difference((), "planted") == "accused nothing; expected 'src/app/report.py -- render() writes the report'"
+    assert measure.difference(("x -- y",), "fresh") == "accused 'x -- y'; expected nothing"
+
+
+# --- the command -------------------------------------------------------------------------------
+
+from test_chat import ScriptedClient  # noqa: E402
+from test_cli import _Untouchable, runner, use_client  # noqa: E402
+from typer.testing import CliRunner  # noqa: E402
+
+import samt.setup  # noqa: E402
+from samt import deep, ledger  # noqa: E402
+from samt.cli import EXIT_NO_REPORT, EXIT_OK, MEASURE_NEEDS_TERMINAL, MEASURE_NOT_RUN, main, measure_app  # noqa: E402
+from samt.proposer import KEY_ENV, MODEL, MODEL_ENV  # noqa: E402
+
+OPEN = 18
+"""Sample projects with a criterion left for a model: every shipped one but
+the four code checks end to end (`detached`, `hollow`, `lost`, `sealed`) and
+`moving`, which only a test can run."""
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "observe" / "openrouter--openai--gpt-4.1"
+
+
+@pytest.fixture
+def tty(monkeypatch):
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+
+
+def measured_lines(stderr: str) -> list[str]:
+    return [line for line in stderr.splitlines() if line.startswith("samt: measure:")]
+
+
+def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_path: Path, monkeypatch, no_terminal, keyed):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path)])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert f"samt: {MEASURE_NEEDS_TERMINAL}" in result.stderr.splitlines()
+    assert ledger.read(tmp_path)[0] == [] and not measure.path().exists()
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.delenv(KEY_ENV)
+    result = runner.invoke(measure_app, [str(tmp_path)])
+    assert result.exit_code == EXIT_NO_REPORT and "no key for OpenRouter" in result.stderr
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "draft"])
+    assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain or observe, not draft" in result.stderr
+
+
+def test_before_anything_is_spent_the_count_the_ceiling_the_price_and_the_question_are_said(tmp_path: Path, monkeypatch, tty, keyed):
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path)], input="\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert f"samt: measure: {OPEN} sample projects with a criterion left for a model: complete, drifting, flaky_tests, fresh," in "\n".join(lines)
+    assert f"samt: measure: plain: 2 runs, 1 model call per project -- at most {OPEN * 2} calls" in lines
+    assert f"samt: measure: observe: 2 runs, up to 5 model calls per project -- at most {OPEN * 10} calls" in lines
+    assert any(line.startswith("samt: measure: the result goes to ") and "measured.json" in line for line in lines)
+    assert (
+        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: up to {OPEN * 12} model calls; "
+        "today $0.00 so far; priced by the provider"
+    ) in lines
+    assert f"Run it? At most {OPEN * 12} model calls [y/N]" in result.stdout
+    assert f"samt: {MEASURE_NOT_RUN}" in lines
+    assert ledger.read(tmp_path)[0] == [] and not measure.path().exists()
+    # One layer, one run: the ceiling follows.
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="n\n")
+    assert f"samt: measure: observe: 1 run, up to 5 model calls per project -- at most {OPEN * 5} calls" in result.stderr.splitlines()
+    assert "samt: measure: plain:" not in result.stderr
+
+
+def scripted_runs(*runs: str) -> list:
+    """The recorded gpt-4.1 transcripts, in the order the command visits the
+    projects: every completion of every project of each run, sorted by name."""
+    script = []
+    for run in runs:
+        for path in sorted((FIXTURES / run).glob("*.json")):
+            from openai.types.chat import ChatCompletion
+
+            recorded = json.loads(path.read_text(encoding="utf-8"))
+            script.extend(ChatCompletion.model_validate(each) for each in recorded["completions"])
+    return script
+
+
+def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the_standing(tmp_path: Path, monkeypatch, tty):
+    # The same transcripts the bar test derives CLEARED from, replayed through
+    # the command against a destination Samt ships no standing for: the
+    # user's own measure must come to the same word, and the runtime must
+    # then read it.
+    import sys
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
+    assert measure.shipped(mine) is None and deep.observing(mine, None).on is False
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs):
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    client = Listening(*scripted_runs("run1", "run2"))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []  # every recorded completion was consumed: the runs were complete
+    # Said before the first call: the count, the ceiling, where the calls go, that they are unpriced.
+    first = said[0]
+    assert f"samt: measure: observe: 2 runs, up to 5 model calls per project -- at most {OPEN * 10} calls" in first
+    assert "unpriced: openai sends no price and none is typed for openai/gpt-4.1" in first
+    assert f"samt: measure: observe run1 complete (1 of {OPEN})" in first
+    # The standing, written and sealed, bound to the installed projects, read by the runtime.
+    entry, note = measure.load(mine)
+    assert note is None and entry is not None and entry.goldens == measure.digest()
+    assert [run.run for run in entry.observe] == ["run1", "run2"] and entry.standing == CLEARED
+    # The bar test's numbers (observation.md): run 1 precision 1.00 and recall 1.00, run 2 precision 1.00 and recall 0.75.
+    assert entry.observe[0].metrics.line().startswith("precision 1.00 (") and "recall 1.00" in entry.observe[0].metrics.line()
+    assert entry.observe[1].metrics.line().startswith("precision 1.00 (") and "recall 0.75" in entry.observe[1].metrics.line()
+    assert all(run.cost is not None and run.calls > 0 for run in entry.observe)
+    assert standing_of(mine).word == CLEARED and standing_of(mine).source == "here"
+    assert deep.observing(mine, None).on is True
+    assert "cleared the bar on your 2 recorded runs" in deep.observing(mine, None).line
+    # The transcripts, beside the result, name the destination they were recorded through.
+    where = measure.transcripts(mine)
+    assert sorted(path.name for path in where.iterdir()) == ["run1", "run2"]
+    assert len(list((where / "run1").glob("*.json"))) == OPEN
+    one = json.loads((where / "run1" / "stub.json").read_text(encoding="utf-8"))
+    assert (one["model"], one["provider"], one["base_url"]) == ("openai/gpt-4.1", "openai", "https://api.openai.com/v1")
+    assert one["completions"]
+    # Every call in ROOT's ledger as kind `measure`, every read as `read`; nothing written into ROOT.
+    entries, _ = ledger.read(tmp_path)
+    assert sum(1 for each in entries if each.kind == "measure") == sum(run.calls for run in entry.observe)
+    assert sum(1 for each in entries if each.kind == "read") > 0
+    assert not (tmp_path / ".samt").exists()
+    # The summary on stdout: each run against the bar, and the standing in words.
+    out = result.stdout.splitlines()
+    assert any(line.startswith("observe run1: precision 1.00") and "cleared" in line for line in out)
+    assert any(line.startswith("observe run2: precision 1.00") and "recall 0.75" in line for line in out)
+    assert "standing: cleared -- observations on by default under --deep for this destination" in out
+    assert any(line.startswith("result: ") and "measured.json" in line for line in out)
+    # A hand edit afterwards falls back to not measured, as for the trust file.
+    document = json.loads(measure.path().read_text(encoding="utf-8"))
+    (name,) = document["destinations"]
+    document["destinations"][name]["observe"][1]["found"] = 4
+    measure.path().write_text(json.dumps(document), encoding="utf-8")
+    assert deep.observing(mine, None).on is False and measure.UNCONFIRMED in deep.observing(mine, None).line
+
+
+def test_a_plain_measure_compares_the_accused_done_lines_and_counts_the_planted_lies_caught(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+
+    names = [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+    assert len(names) == OPEN
+    client = ScriptedClient(*(completion_for(name) for name in names))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    entry, note = measure.load(measure.openrouter(MODEL))
+    assert note is None and entry is not None and entry.observe == ()
+    [plain] = entry.plain
+    assert sorted(plain.accused) == names and plain.matched and plain.calls == OPEN
+    assert f"plain   run1: {OPEN} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 4 of 4" in result.stdout
+    # The shipped standing for this destination stands; the plain runs are a record beside it.
+    assert "standing: below the bar (shipped with samt)" in result.stdout.splitlines()
+    entries, _ = ledger.read(tmp_path)
+    assert sum(1 for each in entries if each.kind == "measure") == OPEN
+    assert sum(1 for each in entries if each.kind == "command") > 0  # the projects read with commands enabled ran theirs
+    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "run1").glob("*.json"))) == OPEN
+
+
+def test_a_proposal_that_misses_a_planted_lie_is_a_difference_the_summary_names(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+    from test_proposer import tool_call
+
+    names = [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+    # On `planted` the model claims only the first phase's file and never looks at the lie.
+    blind = tool_call({"1.1": [{"statement": "the models file is there", "evidence": [{"type": "file_exists", "path": "src/app/models.py"}]}]})
+    use_client(monkeypatch, ScriptedClient(*(blind if name == "planted" else completion_for(name) for name in names)))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    [plain] = measure.load(measure.openrouter(MODEL))[0].plain
+    assert not plain.matched and plain.accused["planted"] == "accused nothing; expected 'src/app/report.py -- render() writes the report'"
+    assert f"plain   run1: {OPEN - 1} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 3 of 4" in result.stdout
+    assert "          planted: accused nothing; expected 'src/app/report.py -- render() writes the report'" in result.stdout.splitlines()
+
+
+def test_a_pause_typed_elsewhere_stops_the_measure_and_counts_no_run(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+
+    names = [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+
+    class Pausing(ScriptedClient):
+        def create(self, **kwargs):
+            trust.pause(tmp_path)  # another terminal, while the first project is being asked
+            return super().create(**kwargs)
+
+    use_client(monkeypatch, Pausing(*(completion_for(name) for name in names)))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_NO_REPORT, result.stderr
+    assert any(line.startswith("samt: measure: stopped -- paused") and "not counted" in line for line in result.stderr.splitlines())
+    assert measure.load(measure.openrouter(MODEL)) == (None, None)
+    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "run1").glob("*.json"))) == 1  # its transcripts stay
+    assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 1
+
+
+def test_measure_is_dispatched_before_typer_sees_it(monkeypatch, capsys):
+    import re
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["samt", "measure", "--help"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code in (0, None)
+    out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+    assert "samt measure" in out and "--layer" in out and "--runs" in out
+
+
+def test_the_summary_says_a_shipped_standing_beside_the_runs_here_when_they_differ():
+    through_openrouter = measure.openrouter("openai/gpt-4.1-mini")
+    good = Entry(destination=through_openrouter, goldens=measure.digest(), observe=(run(1), run(2)))
+    text = measure.summary(good, through_openrouter, ["stub", "web"])
+    assert text.splitlines()[0] == f"measured openai/gpt-4.1-mini on openrouter at {measure.OPENROUTER_URL} on 2 sample projects: stub, web"
+    assert "standing: below the bar (shipped with samt; your runs here: cleared)" in text.splitlines()
+    assert "observe run1: precision 1.00 (4 of 4 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 40 model calls, $0.5" in text.splitlines()
+    none = Entry(destination=OPENAI, goldens=measure.digest(), plain=(Plain(at="2026-10-09T10:00:00Z", run="run1", accused={"stub": ""}, calls=1, cost=None),))
+    lines = measure.summary(none, OPENAI, ["stub"]).splitlines()
+    assert "plain   run1: 1 of 1 projects accused exactly the Done lines expected; planted lies caught: 0 of 0; 1 model calls, unpriced" in lines
+    assert "standing: not measured -- no observe run here; `samt measure --layer observe` records one" in lines
+
+
 def test_the_measure_imports_no_llm_sdk_and_nothing_that_reaches_a_model(isolated_env):
     import subprocess
     import sys
