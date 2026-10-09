@@ -185,6 +185,7 @@ from samt.proposer import (
     Proposed,
     ProposerError,
     Recording,
+    Replaying,
     askable,
     cost_of,
     has_key,
@@ -2803,12 +2804,34 @@ def measure_command(
             if open_:
                 opened_by[name] = open_
         names = sorted(opened_by)
-        per_run = {"plain": len(names), "observe": len(names) * deep_module.DEFAULT.calls}
-        most = sum(per_run[each] for each in layers) * runs
+        per_call = {"plain": 1, "observe": deep_module.DEFAULT.calls}
+        existing, note = measure_module.load(where)
+        if note is not None:
+            print(f"samt: warning: {note}", file=sys.stderr)
+        goldens = measure_module.digest()
+        entry = existing or measure_module.Entry(destination=where, goldens=goldens)
+        run_names = measure_module.run_names(runs)
+        # The resume: a transcript recorded here for this destination on
+        # these projects answers in place of a call. Counted before anything
+        # is said, so the ceiling and the question are the new calls only.
+        kept: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for each in layers:
+            for run_name in run_names:
+                for name in names:
+                    found = measure_module.recorded(where, each, run_name, name, goldens=goldens, unmarked_ok=existing is not None)
+                    if found is not None:
+                        kept[(each, run_name, name)] = found
+        most = 0
         _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
         for each in layers:
             calls = "1 model call" if each == "plain" else f"up to {deep_module.DEFAULT.calls} model calls"
-            _tell(f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project -- at most {per_run[each] * runs} calls")
+            reused = sum(1 for layer, _, _ in kept if layer == each)
+            new = (len(names) * runs - reused) * per_call[each]
+            most += new
+            line = f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project -- at most {len(names) * runs * per_call[each]} calls"
+            if reused:
+                line += f"; {reused} transcripts recorded here are reused, so at most {new} new calls"
+            _tell(line)
         _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {measure_module.transcripts(where)}")
         permit_call(root, consent)
         announce_price(root, consent, model, calls=most, up_to=True)
@@ -2819,11 +2842,6 @@ def measure_command(
         if answer not in ("y", "yes"):
             _tell(MEASURE_NOT_RUN)
             raise typer.Exit(code=EXIT_OK)
-
-        existing, note = measure_module.load(where)
-        if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
-        entry = existing or measure_module.Entry(destination=where, goldens=measure_module.digest())
 
         def paid(usage: dict[str, int] | None, cost: float | None) -> None:
             written = ledger.append(
@@ -2841,13 +2859,15 @@ def measure_command(
             if written:
                 _warn(written)
 
+        ignore_paid = lambda usage, cost: None  # noqa: E731 -- a replay spends nothing
+        ignore_looked = lambda result: None  # noqa: E731 -- and sends nothing
         for each in layers:
-            for _ in range(runs):
-                run_name = measure_module.next_run(where)
-                directory = measure_module.transcripts(where) / run_name
-                directory.mkdir(parents=True, exist_ok=False)
+            for run_name in run_names:
+                directory = measure_module.transcripts(where) / each / run_name
+                directory.mkdir(parents=True, exist_ok=True)
                 stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 calls_made = 0
+                reused = 0
                 costs: list[float | None] = []
                 observed: dict[str, list[deep_module.Observation]] = {}
                 differences: dict[str, str] = {}
@@ -2858,14 +2878,21 @@ def measure_command(
                         _tell(MEASURE_STOPPED.format(why=held))
                         raise typer.Exit(code=EXIT_NO_REPORT)
                     copy = copies[name]
-                    recording = Recording()
+                    transcript = kept.get((each, run_name, name))
+                    live = transcript is None
+                    client: Any = Recording() if live else Replaying(transcript)
                     run_tests = name in measure_module.RUN_TESTS
+                    said = f"measure: {each} {run_name} {name} ({number} of {len(names)})"
+                    if live:
+                        _tell(said)
+                        announce_price(root, consent, model, calls=per_call[each], up_to=each == "observe")
+                    else:
+                        _tell(f"{said}: recorded here, reused")
+                        reused += 1
                     if each == "plain":
-                        _tell(f"measure: plain {run_name} {name} ({number} of {len(names)})")
-                        announce_price(root, consent, model)
                         try:
                             completed = full_run(
-                                copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=recording
+                                copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client
                             )
                         except ProposerError as exc:
                             # A reply that came back and fit nothing is a
@@ -2873,15 +2900,16 @@ def measure_command(
                             # a difference for this project. A call that
                             # could not be made at all (no completion) is
                             # the refusal it always was.
-                            if not recording.seen:
+                            if not client.seen:
                                 raise
-                            calls_made += 1
-                            costs.append(cost_of(recording.seen[-1]))
-                            paid(usage_of(recording.seen[-1]), costs[-1])
+                            if live:
+                                calls_made += 1
+                                costs.append(cost_of(client.seen[-1]))
+                                paid(usage_of(client.seen[-1]), costs[-1])
                             differences[name] = f"{measure_module.NO_REPORT}{exc}"
                             _tell(f"measure: {name}: {differences[name]}")
                         else:
-                            if completed.proposed.model is not None:
+                            if completed.proposed.model is not None and live:
                                 calls_made += 1
                                 costs.append(completed.proposed.cost)
                                 paid(completed.proposed.usage, completed.proposed.cost)
@@ -2889,8 +2917,6 @@ def measure_command(
                                 _warn(line)
                             differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
                     else:
-                        _tell(f"measure: observe {run_name} {name} ({number} of {len(names)})")
-                        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
                         found = deep_module.investigate(
                             copy,
                             take(copy),
@@ -2898,25 +2924,30 @@ def measure_command(
                             opened_by[name],
                             run_tests=run_tests,
                             observe=True,
-                            client=recording,
+                            client=client,
                             model=model,
                             permit=lambda n: None if n == 1 else hold_reason(root),
-                            paid=paid,
-                            looked=looked,
+                            paid=paid if live else ignore_paid,
+                            looked=looked if live else ignore_looked,
                         )
-                        calls_made += found.calls
-                        costs.append(found.proposed.cost)
+                        if live:
+                            calls_made += found.calls
+                            costs.append(found.proposed.cost)
                         if found.failed:
                             failures[name] = found.failed
                             _tell(f"measure: {name}: {found.failed}")
                         observed[name] = found.proposed.observations
-                    refused = measure_module.write_transcript(directory, name, where, recording.kept, secrets)
-                    if refused:
-                        _warn(refused)
+                    if live:
+                        refused = measure_module.write_transcript(directory, name, where, client.kept, secrets, goldens=goldens)
+                        if refused:
+                            _warn(refused)
                 cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
                 if each == "plain":
-                    plain = measure_module.Plain(at=stamp, run=run_name, accused=differences, calls=calls_made, cost=cost)
-                    entry = entry.model_copy(update={"plain": (*entry.plain, plain)})
+                    plain = measure_module.Plain(
+                        at=stamp, run=run_name, accused=differences, calls=calls_made, cost=cost, reused=reused
+                    )
+                    others = tuple(p for p in entry.plain if p.run != run_name)
+                    entry = entry.model_copy(update={"plain": tuple(sorted((*others, plain), key=lambda p: (len(p.run), p.run)))})
                 else:
                     found_metrics = measure_module.metrics(observed)
                     run = measure_module.Run(
@@ -2929,9 +2960,11 @@ def measure_command(
                         noisy=found_metrics.noisy,
                         calls=calls_made,
                         cost=cost,
+                        reused=reused,
                         failed=failures,
                     )
-                    entry = entry.model_copy(update={"observe": (*entry.observe, run)})
+                    others_runs = tuple(r for r in entry.observe if r.run != run_name)
+                    entry = entry.model_copy(update={"observe": tuple(sorted((*others_runs, run), key=lambda r: (len(r.run), r.run)))})
                 measure_module.save(entry)
         print(measure_module.summary(entry, where, names), end="")
         raise typer.Exit(code=EXIT_OK)

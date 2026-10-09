@@ -54,7 +54,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -336,6 +336,10 @@ class Run(BaseModel):
     cost: float | None = None
     """The sum of what the calls cost, or None when any came back unpriced."""
 
+    reused: int = Field(ge=0, default=0)
+    """Projects answered from a transcript recorded here on an earlier
+    `samt measure` (`recorded`), with no call made."""
+
     failed: dict[str, str] = {}
     """golden -> why its investigation ended without a proposal (a reply
     that fit no schema, a provider error after the first call). A measured
@@ -366,6 +370,7 @@ class Plain(BaseModel):
 
     calls: int = Field(ge=0)
     cost: float | None = None
+    reused: int = Field(ge=0, default=0)
 
     @property
     def matched(self) -> bool:
@@ -426,30 +431,71 @@ def transcripts(destination: Destination) -> Path:
     return trust.config_dir() / DIRECTORY / slug(destination)
 
 
-def next_run(destination: Destination) -> str:
-    """The next transcript directory's name: `run1`, `run2`, ... after the
-    ones already there, the failing ones included."""
-    where = transcripts(destination)
-    existing = [each for each in where.glob("run*") if each.is_dir()] if where.exists() else []
-    return f"run{len(existing) + 1}"
+def run_names(runs: int) -> tuple[str, ...]:
+    """The runs a measure fills: `run1` .. `runN`. A second `samt measure`
+    with the same count fills the same names, reusing what is recorded."""
+    return tuple(f"run{number}" for number in range(1, runs + 1))
+
+
+def transcript_path(destination: Destination, layer: str, run: str, name: str) -> Path:
+    """`<config>/samt/measured/<slug>/<layer>/<run>/<name>.json`."""
+    return transcripts(destination) / layer / run / f"{name}.json"
+
+
+def recorded(
+    destination: Destination, layer: str, run: str, name: str, *, goldens: str, unmarked_ok: bool
+) -> list[dict[str, Any]] | None:
+    """The completions a transcript recorded here holds, when a resumed
+    measure may answer from it instead of calling: it is this destination's
+    (model, provider, endpoint as `Destination.covers` compares them), it
+    was recorded on the installed sample projects (`goldens` in its header
+    -- or, for one written before the header carried it, `unmarked_ok`:
+    the sealed entry for this destination is bound to them), and it holds a
+    completion. Anything else -- missing, empty, unreadable, another
+    destination's, another version's -- is None: a live call, never an
+    error. Nothing in Samt reads a transcript for any other purpose."""
+    try:
+        document = json.loads(transcript_path(destination, layer, run, name).read_bytes())
+        header = Destination(provider=str(document["provider"]), model=str(document["model"]), base_url=str(document["base_url"]))
+        completions = document["completions"]
+    except (OSError, ValueError, KeyError, TypeError, ValidationError):
+        return None
+    if key(header) != key(destination):
+        return None
+    marked = document.get("goldens")
+    if marked is not None and marked != goldens:
+        return None
+    if marked is None and not unmarked_ok:
+        return None
+    if not isinstance(completions, list) or not completions or not all(isinstance(each, dict) for each in completions):
+        return None
+    return completions
 
 
 SECRET_IN_TRANSCRIPT = "a transcript held the key's value, so it was not written"
 
 
 def write_transcript(
-    directory: Path, name: str, destination: Destination, completions: Sequence[Mapping[str, object]], secrets: Sequence[str] = ()
+    directory: Path,
+    name: str,
+    destination: Destination,
+    completions: Sequence[Mapping[str, object]],
+    secrets: Sequence[str] = (),
+    *,
+    goldens: str | None = None,
 ) -> str | None:
     """One project's transcript -- the completions as the provider returned
-    them, with the destination -- as `<directory>/<name>.json`, the shape the
-    recorded fixtures have. Returns a note when it was not written: a value
-    in `secrets` (the key) found in the text, or the disk refusing. The
-    transcript is for the user to read; nothing in Samt reads it back."""
+    them, with the destination and the digest of the sample projects it ran
+    on -- as `<directory>/<name>.json`, the shape the recorded fixtures
+    have. Returns a note when it was not written: a value in `secrets` (the
+    key) found in the text, or the disk refusing. The transcript is for the
+    user to read, and for a resumed measure to answer from (`recorded`)."""
     payload = json.dumps(
         {
             "model": destination.model,
             "provider": destination.provider,
             "base_url": destination.base_url,
+            "goldens": goldens if goldens is not None else digest(),
             "completions": list(completions),
         },
         indent=2,
@@ -635,8 +681,7 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
             f"plain   {plain.run}: {len(plain.accused) - len(off)} of {len(plain.accused)} projects accused exactly the "
             f"Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; "
             + _failed_words(plain.failed)
-            + f"{plain.calls} model calls"
-            + (f", ${trust_dollars(plain.cost)}" if plain.cost is not None else ", unpriced")
+            + _calls_words(plain.calls, plain.reused, plain.cost)
         )
         for name, why in off.items():
             lines.append(f"          {name}: {why}")
@@ -645,8 +690,7 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
             f"observe {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
             f"{'cleared' if clears(run.metrics) else 'below'}; "
             + _failed_words(run.failed)
-            + f"{run.calls} model calls"
-            + (f", ${trust_dollars(run.cost)}" if run.cost is not None else ", unpriced")
+            + _calls_words(run.calls, run.reused, run.cost)
         )
         for name, why in run.failed.items():
             lines.append(f"          {name}: {why}")
@@ -667,6 +711,17 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
         lines.append("standing: not measured -- no observe run here; `samt measure --layer observe` records one")
     lines.append(f"result: {path()}; transcripts: {transcripts(destination)}")
     return "\n".join(lines) + "\n"
+
+
+def _calls_words(calls: int, reused: int, cost: float | None) -> str:
+    """`N model calls (M transcripts reused), $x` on a run line; a run
+    answered wholly from transcripts made no call and has no cost to say."""
+    words = f"{calls} model calls"
+    if reused:
+        words += f" ({reused} transcripts reused)"
+    if calls == 0 and reused:
+        return words
+    return words + (f", ${trust_dollars(cost)}" if cost is not None else ", unpriced")
 
 
 def _failed_words(failed: Mapping[str, str]) -> str:

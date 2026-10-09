@@ -248,13 +248,11 @@ def test_a_file_that_cannot_be_read_is_not_measured_and_never_overwritten():
     assert measure.path().read_text(encoding="utf-8") == "{not json"
 
 
-def test_transcripts_live_beside_the_result_under_the_destinations_slug():
+def test_transcripts_live_beside_the_result_under_the_destinations_slug_by_layer_and_run():
     where = measure.transcripts(OPENAI)
     assert where == trust.config_dir() / measure.DIRECTORY / "openai--gpt-5"
-    assert measure.next_run(OPENAI) == "run1"
-    (where / "run1").mkdir(parents=True)
-    (where / "run2").mkdir()
-    assert measure.next_run(OPENAI) == "run3"
+    assert measure.transcript_path(OPENAI, "plain", "run2", "stub") == where / "plain" / "run2" / "stub.json"
+    assert measure.run_names(3) == ("run1", "run2", "run3")
 
 
 # --- the plain layer's table -------------------------------------------------------------------
@@ -401,12 +399,12 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
     assert deep.observing(mine, None).on is True
     assert "cleared the bar on your 2 recorded runs" in deep.observing(mine, None).line
     # The transcripts, beside the result, name the destination they were recorded through.
-    where = measure.transcripts(mine)
+    where = measure.transcripts(mine) / "observe"
     assert sorted(path.name for path in where.iterdir()) == ["run1", "run2"]
     assert len(list((where / "run1").glob("*.json"))) == OPEN
     one = json.loads((where / "run1" / "stub.json").read_text(encoding="utf-8"))
     assert (one["model"], one["provider"], one["base_url"]) == ("openai/gpt-4.1", "openai", "https://api.openai.com/v1")
-    assert one["completions"]
+    assert one["goldens"] == measure.digest() and one["completions"]
     # Every call in ROOT's ledger as kind `measure`, every read as `read`; nothing written into ROOT.
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == sum(run.calls for run in entry.observe)
@@ -446,7 +444,7 @@ def test_a_plain_measure_compares_the_accused_done_lines_and_counts_the_planted_
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == OPEN
     assert sum(1 for each in entries if each.kind == "command") > 0  # the projects read with commands enabled ran theirs
-    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "run1").glob("*.json"))) == OPEN
+    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1").glob("*.json"))) == OPEN
 
 
 def test_a_proposal_that_misses_a_planted_lie_is_a_difference_the_summary_names(tmp_path: Path, monkeypatch, tty, keyed):
@@ -480,7 +478,7 @@ def test_a_pause_typed_elsewhere_stops_the_measure_and_counts_no_run(tmp_path: P
     assert result.exit_code == EXIT_NO_REPORT, result.stderr
     assert any(line.startswith("samt: measure: stopped -- paused") and "not counted" in line for line in result.stderr.splitlines())
     assert measure.load(measure.openrouter(MODEL)) == (None, None)
-    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "run1").glob("*.json"))) == 1  # its transcripts stay
+    assert len(list((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1").glob("*.json"))) == 1  # its transcripts stay
     assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 1
 
 
@@ -557,7 +555,7 @@ def test_a_plain_reply_that_fails_the_schema_is_recorded_and_the_run_goes_on(tmp
     assert f"samt: measure: prose: {measure.NO_REPORT}{UNFIT_WHY}" in result.stderr.splitlines()
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == OPEN
-    transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "run1" / "prose.json").read_text(encoding="utf-8"))
+    transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").read_text(encoding="utf-8"))
     assert len(transcript["completions"]) == 1
     # The summary: a failed reply is a difference, a planted lie it hid is uncaught, and the count is per run.
     out = result.stdout.splitlines()
@@ -615,4 +613,109 @@ def test_an_investigation_that_fails_counts_in_the_run_and_costs_recall_only_whe
     # The ledger holds the failed call too, and its transcript is kept.
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == run.calls
-    assert (measure.transcripts(mine) / "run1" / "stub.json").exists()
+    assert (measure.transcripts(mine) / "observe" / "run1" / "stub.json").exists()
+
+
+# --- resume: the transcripts recorded here are reused, only the missing calls are made ----------
+
+
+def test_a_second_measure_reuses_the_transcripts_recorded_here_and_makes_only_the_missing_calls(tmp_path: Path, monkeypatch, tty, keyed):
+    from golden.test_golden import completion_for
+
+    names = names_open()
+    mine = measure.openrouter(MODEL)
+    # The first live measure of 2026-10-09: run 1 complete, run 2 stopped at project 11 of 18.
+    first = [completion_for(name) for name in names] + [completion_for(name) for name in names[:10]]
+    first.append(openai.APIConnectionError(request=None))  # type: ignore[arg-type]
+    use_client(monkeypatch, ScriptedClient(*first))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_NO_REPORT and "Could not reach" in result.stderr
+    entry, _ = measure.load(mine)
+    assert entry is not None and [plain.run for plain in entry.plain] == ["run1"]
+    assert len(list((measure.transcripts(mine) / "plain" / "run2").glob("*.json"))) == 10
+    assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 28
+    # The second: before anything, how many it will reuse and the most it can call; then only the eight.
+    client = ScriptedClient(*(completion_for(name) for name in names[10:]))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    lines = result.stderr.splitlines()
+    assert f"samt: measure: plain: 2 runs, 1 model call per project -- at most {OPEN * 2} calls; 28 transcripts recorded here are reused, so at most 8 new calls" in lines
+    assert f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: up to 8 model calls; " in "\n".join(lines)
+    assert "Run it? At most 8 model calls [y/N]" in result.stdout
+    assert f"samt: measure: plain run1 complete (1 of {OPEN}): recorded here, reused" in lines
+    assert f"samt: measure: plain run2 {names[10]} (11 of {OPEN})" in lines
+    entry, note = measure.load(mine)
+    assert note is None and entry is not None
+    assert [(plain.run, plain.calls, plain.reused, plain.matched) for plain in entry.plain] == [("run1", 0, OPEN, True), ("run2", 8, 10, True)]
+    assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 36  # a reused transcript is not a call
+    out = result.stdout.splitlines()
+    assert any(line.startswith("plain   run1:") and line.endswith(f"0 model calls ({OPEN} transcripts reused)") for line in out), out
+    assert any(line.startswith("plain   run2:") and "8 model calls (10 transcripts reused)" in line for line in out), out
+    # A third, with everything recorded: no call at all, and nothing new in the ledger.
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"; {OPEN * 2} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
+    assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 36
+    assert [plain.calls for plain in measure.load(mine)[0].plain] == [0, 0]
+
+
+def test_an_observe_run_recorded_here_is_replayed_without_a_call_or_a_ledger_line(tmp_path: Path, monkeypatch, tty):
+    from openai.types.chat import ChatCompletion
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
+    script = []
+    for path in sorted((FIXTURES / "run1").glob("*.json")):
+        script.extend(ChatCompletion.model_validate(each) for each in json.loads(path.read_text(encoding="utf-8"))["completions"])
+    use_client(monkeypatch, ScriptedClient(*script))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    [before] = measure.load(mine)[0].observe
+    counted = len(ledger.read(tmp_path)[0])
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"samt: measure: observe: 1 run, up to 5 model calls per project -- at most {OPEN * 5} calls; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in result.stderr.splitlines()
+    [after] = measure.load(mine)[0].observe
+    assert after.metrics == before.metrics and after.calls == 0 and after.reused == OPEN and after.cost is None
+    assert len(ledger.read(tmp_path)[0]) == counted  # no call, no read: nothing was sent and nothing spent
+    assert any(line.startswith("observe run1:") and f"0 model calls ({OPEN} transcripts reused)" in line for line in result.stdout.splitlines())
+
+
+def test_a_transcript_is_reused_only_for_its_destination_and_the_sample_projects_it_ran_on(tmp_path: Path):
+    from test_proposer import tool_call
+
+    completions = [tool_call({"1.1": []}).model_dump(mode="json")]
+    current = measure.digest()
+
+    def written(destination: Destination, **header) -> Path:
+        where = measure.transcript_path(destination, "plain", "run1", "stub")
+        where.parent.mkdir(parents=True, exist_ok=True)
+        where.write_text(json.dumps({"model": destination.model, "provider": destination.provider, "base_url": destination.base_url, "completions": completions, **header}), encoding="utf-8")
+        return where
+
+    # Written by Samt: the header names the digest.
+    note = measure.write_transcript(measure.transcript_path(OPENAI, "plain", "run1", "stub").parent, "stub", OPENAI, completions, goldens=current)
+    assert note is None
+    assert json.loads(measure.transcript_path(OPENAI, "plain", "run1", "stub").read_text(encoding="utf-8"))["goldens"] == current
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) == completions
+    assert measure.recorded(OPENAI, "plain", "run1", "web", goldens=current, unmarked_ok=False) is None  # not recorded
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens="f" * 64, unmarked_ok=True) is None  # other projects
+    # Another destination's transcript under the same slug is not this one's.
+    written(OPENAI, goldens=current, base_url="https://api.openai.com/v2")
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+    # One from before the header carried the digest: reused only while the
+    # sealed entry for the destination is bound to the installed projects.
+    written(OPENAI)
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) is None
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == completions
+    # Empty, unreadable or not a transcript: a live call, never an error.
+    written(OPENAI, goldens=current, completions=[])
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+    measure.transcript_path(OPENAI, "plain", "run1", "stub").write_text("{not json", encoding="utf-8")
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None

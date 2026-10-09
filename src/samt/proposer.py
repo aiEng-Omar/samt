@@ -70,7 +70,7 @@ the SDK.
 import json
 import os
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -728,6 +728,31 @@ class Recording:
             self._client = make_client()
         completion = self._client.chat.completions.create(**body)
         self.kept.append(completion.model_dump(mode="json"))
+        self.seen.append(completion)
+        return completion
+
+
+TRANSCRIPT_ENDED = "the recorded transcript ended before the run did"
+
+
+class Replaying:
+    """A client that answers from a transcript `samt measure` recorded here,
+    for a resumed run: each completion as it was kept, in order, nothing
+    sent and nothing spent. `seen` is as `Recording`'s, so a caller treats
+    both alike; a run that asks for more than was recorded gets
+    `ProposerError` (`TRANSCRIPT_ENDED`), a measured outcome like any other
+    failed reply."""
+
+    def __init__(self, completions: Sequence[Mapping[str, Any]]) -> None:
+        self._left = [dict(each) for each in completions]
+        self.seen: list[Any] = []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **body: Any) -> Any:
+        if not self._left:
+            raise ProposerError(TRANSCRIPT_ENDED)
+        completion = ChatCompletion.model_validate(self._left.pop(0))
         self.seen.append(completion)
         return completion
 

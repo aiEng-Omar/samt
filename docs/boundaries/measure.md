@@ -106,14 +106,32 @@ destination, scored by code. Seven rules:
   standing that lost rides along (`Standing.over`), and the line before the
   first call says both, which decided and why (`measure.said`); the summary
   says both too.
-- **The transcripts are the user's to read, and nothing reads them back.**
-  Each project's completions, as the provider returned them and before
-  anything was parsed, go to `<config>/samt/measured/<slug>/<run>/<name>.json`
-  in the recorded fixtures' shape, through `proposer.Recording` -- a client
-  that wraps the one `make_client` builds, so the test seam is the one it
-  reads. A transcript that holds the key's value is not written
-  (`measure.SECRET_IN_TRANSCRIPT`). Nothing in Samt reads a transcript: a
-  standing is derived when the run ends and written as counts.
+- **The transcripts are the user's to read, and a resumed measure's to
+  answer from; nothing else reads them.** Each project's completions, as
+  the provider returned them and before anything was parsed, go to
+  `<config>/samt/measured/<slug>/<layer>/<run>/<name>.json`
+  (`measure.transcript_path`) in the recorded fixtures' shape plus the
+  digest of the sample projects (`goldens`), through `proposer.Recording`
+  -- a client that wraps the one `make_client` builds, so the test seam is
+  the one it reads. A transcript that holds the key's value is not written
+  (`measure.SECRET_IN_TRANSCRIPT`). A standing is derived when the run
+  ends and written as counts. *The resume* (2026-10-09, after the first
+  live measure stopped at project 11 of run 2 with 28 calls paid): the runs
+  are `run1` .. `runN` for `--runs N` (`measure.run_names`), and a second
+  `samt measure` on the same destination fills the same names, answering a
+  project from its transcript where one is recorded here
+  (`measure.recorded`: this destination's by the entry key, the installed
+  projects' by the header's digest -- or, for a transcript written before
+  the header carried one, while the sealed entry for the destination is
+  bound to them -- and holding a completion; anything else is a live call,
+  never an error) through `proposer.Replaying`, which sends nothing: no
+  ledger line, no price line, `Plain.reused` and `Run.reused` counted apart
+  from the calls. Before the question it says how many transcripts are
+  reused and the ceiling is the new calls only; the per-project line says
+  `recorded here, reused`. A run already in the entry is replaced by its
+  replay, which comes to the same counts; a run beyond `--runs` stays as it
+  was. A replayed transcript that recorded a failed reply replays the
+  failure: what was recorded is what is reused.
 
 Where it is said. `samt . --deep`'s price line says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded

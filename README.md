@@ -1212,7 +1212,12 @@ can be luck. A reply that fits no schema is a measured outcome, not a stop:
 it is paid, kept as a transcript and counted (`replies that failed: N` on
 the run's line, each named with why); in the plain layer it is a difference,
 and in the observe layer it shows no observations, which costs recall where
-the project is planted and nothing where it is clean.
+the project is planted and nothing where it is clean. A measure that
+stopped -- a pause, a provider gone -- is resumed by typing `samt measure`
+again: every project whose transcript is recorded here, for this
+destination and these sample projects, is answered from it with no call
+made, and only the missing calls are made; the line before the question
+says how many transcripts are reused and the most new calls it can make.
 
 ```
 measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: complete, drifting, ...
