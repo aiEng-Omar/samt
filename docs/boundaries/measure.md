@@ -1,0 +1,108 @@
+# The measure boundary (`samt measure`, `measure.py`)
+
+Every quality number Samt had was one model family on one vendor: the
+recorded transcripts are `openai/gpt-4.1-mini`'s and `openai/gpt-4.1`'s
+through OpenRouter, the observation default was keyed by model name, and a
+user on any other provider or model had no way to measure the model they
+actually use (the plan, finding 9 and piece 3,
+shipped 2026-10-09). `samt measure [ROOT] [--layer plain|observe]... [--runs
+N]` is that way: the sample projects, run against the user's own
+destination, scored by code. Seven rules:
+
+- **The sample projects ship with the package, in one copy.** The
+  twenty-three projects under `src/samt/goldens/` are what `tests/golden/`
+  runs and what `samt measure` copies (`replica.make`) and runs; a test pins
+  the shipped set equal to the names the tests use, so a project cannot be
+  added to one and not the other. Nothing is ever run in place. `moving` is
+  shipped and never measured (`measure.EXCLUDED`): its lie is a file the
+  test deletes while the model is being asked. `measure.digest` is one
+  sha256 over every file there, and every standing measured here is bound
+  to it: a standing measured on another version's projects reads as not
+  measured, with the reason.
+- **The measure is a destination's, never a model name's.** What answers is
+  a provider, a model and an endpoint together -- `trust.Destination`, the
+  triple `samt setup` seals -- because each one moves the text and the
+  answer: the same id through two providers is two destinations, a local
+  server's model one per server. The shipped standings
+  (`measure.MEASURED`) are keyed the same way, and the recorded runs under
+  `tests/fixtures/observe/<slug>/<run>/` name theirs in each file (`model`,
+  `provider`, `base_url`; the slug is `measure.slug`'s). `deep.observing`
+  and `doctor.measured` take a destination built from the wire
+  (`cli.destination`).
+- **The bar is one line, the arithmetic one source, the standing derived.**
+  `measure.BAR` (precision 0.9, recall 0.5, chosen 2026-10-07), `metrics`,
+  `clears`, `standing` and `PLANTED` moved from the observed golden test into
+  the package; the test imports them, so the measure a user runs is the
+  measure the shipped standings were derived by. A destination's standing on
+  its complete runs: `BELOW` if any run is under the bar, else `CLEARED`
+  with `RUNS` (2) of them at least, else `ONCE`. A run counts only when it
+  is complete -- every project with a criterion left for a model visited --
+  and the observe layer runs the investigation exactly as the recordings
+  were made: the open set of a run with commands enabled, the investigator
+  told nothing about commands, no command run. Precision is a property of a
+  transcript; no number is ever put beside an observation or a claim, and
+  the standing's words carry none (`measure.said`).
+- **Paid, typed, priced before, in the ledger.** The command needs a
+  terminal (`setup.interactive`: it asks before it spends) and is refused
+  off one with nothing spent; `ledger.permit` is asked as for every paid
+  call. Before the first call it says how many projects, the most calls it
+  can make (`runs` × projects × one, or × `deep.Budget.calls`), where they
+  go and how they are priced -- the price line's own words, `unpriced`
+  said plainly -- then asks `[y/N]`. Each project's call is priced before it
+  (`announce_price`), every model call is a `measure` line in ROOT's ledger
+  and every read a `read` line, and `hold_reason` is read between projects
+  and before every later call of an investigation, so a `samt pause` typed
+  elsewhere stops it; an incomplete run is said, not counted, and its
+  transcripts stay. Nothing is written into ROOT: no history entry, no
+  `.samt/`.
+- **Two layers, each a comparison code can state.** *Plain*: one call per
+  project; the report must accuse exactly the Done lines its expected
+  report accuses (`measure.ACCUSED`, pinned equal to
+  `tests/golden/expected/*.json`), every planted lie among them -- the
+  product's acceptance test, now the user's; a difference is named per
+  project in words (`measure.difference`), and a project whose runner the
+  machine lacks is a difference said, never a lie hidden. *Observe*:
+  `--deep --observe` on each; precision and recall against the bar, the
+  standing the `--deep` default reads. The investigator's "stronger than
+  the plain run" sweep and the goal assistant are not layers yet
+  (the ideas list).
+- **The result is sealed beside trust.json; a hand edit falls back to not
+  measured.** `<config>/samt/measured.json` holds one entry per destination
+  (`measure.Entry`: the runs' counts, never the observations; the plain
+  runs' differences; the digest), and `measured.seal` beside it one sha256
+  per entry (`measure.fingerprint`), exactly as `trust.seal` does: `load`
+  returns an entry whose fingerprint is missing or different as not
+  measured with one line that says why and what puts it right (`samt
+  measure` again); a damaged or missing seal only lowers; saving one
+  destination carries every other's fingerprint as it was, never
+  recomputed. The limit is the trust file's: not a secret, not a signature,
+  it catches the entry edited alone. `measure.standing_of` consults the
+  shipped table first and the file second, and says which
+  (`Standing.source`); the summary says both when they differ.
+- **The transcripts are the user's to read, and nothing reads them back.**
+  Each project's completions, as the provider returned them and before
+  anything was parsed, go to `<config>/samt/measured/<slug>/<run>/<name>.json`
+  in the recorded fixtures' shape, through `proposer.Recording` -- a client
+  that wraps the one `make_client` builds, so the test seam is the one it
+  reads. A transcript that holds the key's value is not written
+  (`measure.SECRET_IN_TRANSCRIPT`). Nothing in Samt reads a transcript: a
+  standing is derived when the run ends and written as counts.
+
+Where it is said. `samt . --deep`'s price line says the standing and its
+source -- `on by default: <destination> cleared the bar on your 2 recorded
+runs (2026-10-09)`, or `... cleared the bar on every recorded run` for a
+shipped one; off: `measured below the bar on its/your recorded runs`, `is
+not measured enough: ...`, `is not measured; samt measure says how it does
+on the sample projects`, or `is not measured: <why the entry on disk does
+not count>`, each followed by `--observe turns them on`. `samt doctor`
+prints the same clause as the `measured` line after the provider's (`ok`,
+with the hint that observations are off by default for it; `warn` where
+nothing measured it, the hint naming `samt measure`). A plain `samt .` says
+it once, as `samt: note:` beside the price, only when the destination has
+no standing at all. Neither the doctor nor the measure knows the
+investigation's flags; tests pin both.
+
+`measure.py` imports `trust`, `models` and `providers` and reaches no model;
+the command is in `cli.py`, and `deep.py` and `doctor.py` import `measure`
+for the standing alone. The verifier did not move: what the plain layer
+compares is the Done lines a report accuses, read off the report.

@@ -77,7 +77,14 @@ OpenCode among them, never see the note in CLAUDE.md), `skip` when
 none of the three files is here — nothing to check, which is neither a pass
 nor a nag, and the summary's "provider not tested" counts the provider's
 skip alone. Both lines keep the first rule: the file's terms, never the
-report's. The report's own line for the same fact (`report.NO_DONE`) names
+report's. A third line, 2026-10-09: `measured`, after the provider's -- the
+standing of the destination a call would go to on the sample projects, in
+the measure's words (`measure.said`, "The measure boundary"): `ok` where
+Samt ships one or `samt measure` recorded one here, with the hint that
+observations are off by default for it when they are; `warn` where nothing
+measured it, the hint naming `samt measure`. Doctor imports `measure`,
+which reaches no model, and still does not know the investigation's flags:
+a test pins that neither `--deep` nor `--observe` is in its source. The report's own line for the same fact (`report.NO_DONE`) names
 the verdict that cannot fire; doctor's does not, and the no-verdict-word test
 runs over the fresh golden, whose Done is empty, to hold it there. Doctor
 reads the rules files and quotes nothing from them.

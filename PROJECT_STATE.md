@@ -2763,6 +2763,18 @@ cannot be contradicted by a failing command.
   `tests/test_cli_deep.py` -- the tests, the orders. `README.md` -- the
   doctor example.
 
+- 2026-10-09: the measure, in the documents (piece 3, last step).
+  `docs/boundaries/measure.md` -- "The measure boundary": the seven rules,
+  where the standing is said, what imports what. `CLAUDE.md` -- `measure.py`
+  in the tree, `deep.py`'s line, the index row, the Scope entry (Phase 24),
+  `samt measure` among the paid commands. `docs/boundaries/observation.md`
+  -- the default decided by destination, the shipped table in `measure.py`,
+  `samt measure` as the second source, the price lines' words.
+  `docs/boundaries/doctor.md` -- the `measured` line. `README.md` -- the
+  "Measure" section, the observations' default paragraph. the ideas list --
+  the two layers not run (the investigator's sweep, the goal assistant); the
+  observe-by-default entry.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -2901,13 +2913,13 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 358 files in 80 directories; 1922 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 154 .py, 93 .json, 78 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 359 files in 80 directories; 1922 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 154 .py, 93 .json, 79 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 20 files; 2 subdirectories: boundaries
-- `docs/boundaries/` — 16 files
+- `docs/` — 21 files; 2 subdirectories: boundaries
+- `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (864 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (864 top-level symbols)
 - `tests/` — 157 files, 1906 test functions; 2 subdirectories: fixtures, golden; 37 files here (2274 top-level symbols)

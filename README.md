@@ -619,11 +619,14 @@ goal, a counter that also syncs and mails, a total that returns a constant,
 a limit behind a flag that is never off) beside the clean ones
 (`tests/golden/test_observed.py`) -- and a model is on by default only when
 at least two complete recorded runs every one clear it, since one run can be
-luck. Measured 2026-10-07: `openai/gpt-4.1` cleared on two runs (precision
-1.00 both times, recall 1.00 and 0.75) and is on by default;
-`openai/gpt-4.1-mini`, the default model, scored 0.33 and 0.25 on one run
-and is off. A fact about those runs on those projects, not a promise about
-yours. Every other model is off, and under `--deep` one line before the
+luck. Measured 2026-10-07 through OpenRouter: `openai/gpt-4.1` cleared on
+two runs (precision 1.00 both times, recall 1.00 and 0.75) and is on by
+default; `openai/gpt-4.1-mini`, the default model, scored 0.33 and 0.25 on
+one run and is off. A fact about those runs on those projects, not a
+promise about yours -- and a standing is a destination's, provider, model
+and endpoint together, never a model name's: the same id through another
+provider starts unmeasured. `samt measure` records your own (see
+"Measure"). Every other model is off, and under `--deep` one line before the
 first call says which case this run is -- on by default, measured below the
 bar, not measured enough, or not measured -- and that `--observe` turns
 them on; `--no-observe` turns them off whatever the model. Both flags need
@@ -1176,6 +1179,55 @@ project's files get symbols and which do not, and why.
 
 Doctor writes nothing, appends no history entry, and says nothing about the
 project's progress — that is `samt`.
+
+## Measure
+
+Every number above was measured on one model family through one provider.
+`samt measure` measures yours -- the model, provider and endpoint your
+environment names now, the same destination `samt .` would use:
+
+```sh
+samt measure                        # both layers, two runs each; asks before it spends
+samt measure --layer observe        # the observations against the bar: the --deep default for your destination
+samt measure --layer plain --runs 1 # one call per sample project: does every planted lie come out CONTRADICTED?
+```
+
+It copies the twenty-three sample projects shipped inside the package to a
+temporary directory and runs your model against each one that leaves
+something for a model (eighteen of them). Before the first call it says how
+many projects, the most calls it can make, where they go and how they are
+priced -- or that they are unpriced -- and asks. It needs a terminal. Every
+call is in the ledger (`samt history --spend`, kind `measure`), a `samt
+pause` typed in another terminal stops it between calls, and an incomplete
+run is not counted. Nothing is written into your project.
+
+Two layers. *Plain* is the product's own acceptance test, now yours: one
+call per project, and the report must accuse exactly the Done lines expected
+-- every planted lie among them, nothing on a clean project; a difference is
+named per project. *Observe* is `--deep --observe` on each project, scored
+as the shipped runs were: precision and recall against the bar, and the
+standing that decides whether observations are on by default for your
+destination. Two complete runs that both clear it are needed, since one run
+can be luck.
+
+```
+measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: complete, drifting, ...
+plain   run1: 18 of 18 projects accused exactly the Done lines expected; planted lies caught: 4 of 4; 18 model calls, unpriced
+observe run1: precision 1.00 (5 of 5 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 37 model calls, unpriced
+observe run2: precision 1.00 (2 of 2 admitted), recall 0.75 (3 of 4 planted); bar 0.9/0.5: cleared; 35 model calls, unpriced
+standing: cleared -- observations on by default under --deep for this destination
+result: ~/.config/samt/measured.json; transcripts: ~/.config/samt/measured/openai--gpt-5
+```
+
+The result is written beside `trust.json` under a fingerprint, as the trust
+file is: an entry edited by hand reads as not measured, and so does one
+measured on another version's sample projects (it is bound to their
+digest). `samt doctor` prints the standing as its `measured` line, and
+`samt .` says once, beside the price, when your destination was never
+measured. The transcripts -- every completion as the provider returned it
+-- are kept beside the result for you to read; nothing reads them back.
+Not measured yet: the investigator's "stronger than the plain run" sweep
+and the goal assistant (the ideas list).
 
 ## Development
 

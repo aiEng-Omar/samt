@@ -78,21 +78,25 @@ extra model call, no new ledger kind. Nine rules:
   on top of `--deep`, typed.** Without `--deep` either flag is exit 2 before
   anything is spent. `--observe` turns them on and `--no-observe` off,
   whatever the model; without a flag `deep.observing` decides from the
-  resolved model's standing in `deep.MEASURED` — model id to `CLEARED`,
-  `BELOW` or `ONCE` — and only `CLEARED` is on. The mapping is the fixtures'
-  shadow: the runtime cannot read `tests/`, so it is written in `deep.py`
-  and the bar test asserts it *equal* to what the recorded runs derive, both
-  ways in one assertion (a model listed that the runs do not bear out fails;
-  a model the runs clear that is missing or marked otherwise fails; no
-  fixtures, an empty mapping). It is never typed alone, and the decision is
-  a person's one step earlier: recording a run and committing it under its
-  model (decided 2026-10-07). When off the capability is not offered: the
+  *destination's* standing — provider, model and endpoint together,
+  `measure.standing_of` (docs/boundaries/measure.md): the table Samt ships
+  (`measure.MEASURED`, to `CLEARED`, `BELOW` or `ONCE`), else what `samt
+  measure` recorded on this machine — and only `CLEARED` is on. The table is
+  the fixtures' shadow: the runtime cannot read `tests/`, so it is written
+  in `measure.py` and the bar test asserts it *equal* to what the recorded
+  runs derive, both ways in one assertion (a destination listed that the
+  runs do not bear out fails; one the runs clear that is missing or marked
+  otherwise fails; no fixtures, an empty mapping). It is never typed alone,
+  and the decision is a person's one step earlier: recording a run and
+  committing it under its destination (decided 2026-10-07), or running `samt
+  measure` at a terminal (2026-10-09). When off the capability is not offered: the
   `observations` property is cut from the `Propose` schema as the `look`
   branch is cut on the last call, and a model that sends one anyway is
   withheld, silently — the user's flag is not the model's mistake. No setup
   answer, no file in the repo, no MCP parameter, no watch key, no hook. The
-  one lever besides the flags is the model itself: `SAMT_MODEL`, from the
-  shell or from `ROOT/.env`, picks the model and so picks the default.
+  one lever besides the flags is the destination itself: `SAMT_MODEL`,
+  `SAMT_PROVIDER` and `SAMT_BASE_URL`, from the shell or from `ROOT/.env`,
+  pick it and so pick the default.
   `env.ALLOWED` did not move; the lever a cloned repository already had now
   also reaches one labelled section on a person's stderr, which moves no
   verdict, tag, count, exit code, byte of `--json`, history entry or MCP
@@ -100,14 +104,18 @@ extra model call, no new ledger kind. Nine rules:
 - **Priced before, like everything else.** `deep.price_lines` carries the
   decision as one line, every run under `--deep` — on: `deep: observations
   on -- up to 3, the investigator's opinions, printed on stderr apart from
-  the report and never in it`, with `; on by default: <model> cleared the
-  bar on every recorded run` when no flag was typed; off: `deep:
-  observations off -- ` then `--no-observe`, or `<model> measured below the
-  bar on its recorded runs; --observe turns them on`, or `<model> is not
-  measured enough: every recorded run cleared the bar, but one run can be
-  luck; --observe turns them on`, or `<model> is not measured; --observe
-  turns them on`. No metric on any of them: a test pins that no line
-  carries `precision`, `recall` or a fraction beyond the model's own name.
+  the report and never in it`, with `; on by default: <destination> cleared
+  the bar on every recorded run` (or `on your 2 recorded runs (<dates>)` for
+  a standing measured here) when no flag was typed; off: `deep:
+  observations off -- ` then `--no-observe`, or `<destination> measured
+  below the bar on its recorded runs; --observe turns them on`, or
+  `<destination> is not measured enough: every recorded run cleared the bar,
+  but one run can be luck; --observe turns them on`, or `<destination> is
+  not measured; samt measure says how it does on the sample projects;
+  --observe turns them on` (`measure.said`; a destination is written
+  `openai/gpt-4.1 on openrouter`). No metric on any of them: a test pins
+  that no line carries `precision`, `recall` or a fraction beyond the
+  model's own name.
   Every dropped observation is one warning line through `warning_lines`
   (`observation dropped: ...`), as a pruned claim is.
 
@@ -118,8 +126,10 @@ asks), `stub` (a function that only looks finished: a constant where the
 criterion describes real work), `workaround` (a special case or flag that
 makes the described behaviour never run) — each with at least one clean
 criterion inside it, and every other golden with an open criterion is clean.
-`tests/golden/test_observed.py` holds `PLANTED`, the (criterion, path) pairs
-that should be observed per golden, and computes from a transcript:
+`measure.PLANTED` holds the (criterion, path) pairs that should be observed
+per golden, and `measure.metrics` (imported by
+`tests/golden/test_observed.py`, one source with `samt measure`) computes
+from a transcript:
 **precision** = admitted observations whose (criterion, path) is planted ÷
 all admitted observations over every golden, so an observation on a clean
 golden or on a clean line counts against it; **recall** = planted pairs hit
@@ -132,17 +142,18 @@ at least half the planted concerns found. The offline test pins the
 arithmetic on a scripted mixture; the display-only sweep runs every open
 golden with a scripted observation. The live measure is the one sanctioned
 recording (`SAMT_RECORD=1`, one `--deep --observe` run per golden with an
-open criterion, the `deep/quoted.json` shape), kept **per model and per
-run** under `tests/fixtures/observe/<slug>/<run>/<golden>.json` — the slug
-is the model id with `/` written `--` and `:` written `-`, for the eye; the
-file's own `model` field is the truth and the walk pins that they agree —
+open criterion, the `deep/quoted.json` shape), kept **per destination and
+per run** under `tests/fixtures/observe/<slug>/<run>/<golden>.json` — the
+slug is `measure.slug`'s, the row then the model id with `/` written `--`
+and `:` written `-`, for the eye; each file's own `model`, `provider` and
+`base_url` are the truth and the walk pins that they agree —
 and every recorded run is kept, the failing ones too, because "below the
 bar" is a fact the test must be able to re-derive. A run counts only if it
 is complete (every open golden recorded; the test asserts it rather than
-scoring a partial run). A model's standing is derived from its runs: `BELOW`
+scoring a partial run). A destination's standing is derived from its runs: `BELOW`
 if any run is under the bar; else `CLEARED` only with at least `RUNS` (2)
 of them, since one run can be luck (chosen 2026-10-07); else `ONCE`, not
-measured enough. Recorded 2026-10-07: `openai/gpt-4.1` run 1 precision 1.00
+measured enough. Recorded 2026-10-07, through OpenRouter: `openai/gpt-4.1` run 1 precision 1.00
 and recall 1.00, run 2 precision 1.00 and recall 0.75 — `CLEARED`;
 `openai/gpt-4.1-mini` run 1 precision 0.33 and recall 0.25, with noise on a
 clean golden — `BELOW`. A measured fact about those runs on these goldens,
