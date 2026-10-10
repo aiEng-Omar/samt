@@ -166,7 +166,15 @@ and on your machine, and a provider can change a model under the same name`
 (and the other way round, `... a run below the bar is below it wherever it
 was recorded`), `is not measured enough: ...`, `is not measured; samt measure says how it does
 on the sample projects`, or `is not measured: <why the entry on disk does
-not count>`, each followed by `--observe turns them on`. `samt doctor`
+not count>`, each followed by `--observe turns them on`. The measure's own
+summary leads with the plain layer (`measure.checks_line`: `checks (samt
+.): fine -- ...` or `not fine -- ...`, with the counts), then the
+observations' standing in the price line's words (`observations_line`,
+said to be apart from the checks), then the runs: decided 2026-10-10,
+after the first live summary said `below the bar` and nothing a user reads
+first about a model that accused exactly the expected lines on 18 of 18
+projects -- a model good at the checks and noisy at observations must not
+read as a bad model. `samt doctor`
 prints the same clause as the `measured` line after the provider's (`ok`,
 with the hint that observations are off by default for it; `warn` where
 nothing measured it, the hint naming `samt measure`). A plain `samt .` says

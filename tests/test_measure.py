@@ -424,7 +424,7 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
     out = result.stdout.splitlines()
     assert any(line.startswith("observe run1: precision 1.00") and "cleared" in line for line in out)
     assert any(line.startswith("observe run2: precision 1.00") and "recall 0.75" in line for line in out)
-    assert "standing: cleared -- observations on by default under --deep for this destination" in out
+    assert "observations (samt . --deep): cleared (your runs here) -- on by default for this destination" in out
     assert any(line.startswith("result: ") and "measured.json" in line for line in out)
     # A hand edit afterwards falls back to not measured, as for the trust file.
     document = json.loads(measure.path().read_text(encoding="utf-8"))
@@ -450,7 +450,8 @@ def test_a_plain_measure_compares_the_accused_done_lines_and_counts_the_planted_
     assert sorted(plain.accused) == names and plain.matched and plain.calls == OPEN
     assert f"plain   run1: {OPEN} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 4 of 4" in result.stdout
     # The shipped standing for this destination stands; the plain runs are a record beside it.
-    assert "standing: below the bar (shipped with samt)" in result.stdout.splitlines()
+    assert "observations (samt . --deep): below the bar (shipped with samt) -- off by default for this destination; the checks above do not depend on them" in result.stdout.splitlines()
+    assert f"checks (samt .): fine -- accused exactly the Done lines expected on {OPEN} of {OPEN} projects in its one plain run; every planted lie caught (4 of 4)" in result.stdout.splitlines()
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == OPEN
     assert sum(1 for each in entries if each.kind == "command") > 0  # the projects read with commands enabled ran theirs
@@ -510,16 +511,60 @@ def test_the_summary_says_a_shipped_standing_beside_the_runs_here_when_they_diff
     measure.save(good)  # as the command does before it prints the summary
     text = measure.summary(good, through_openrouter, ["stub", "web"])
     assert text.splitlines()[0] == f"measured openai/gpt-4.1-mini on openrouter at {measure.OPENROUTER_URL} on 2 sample projects: stub, web"
-    assert "standing: below the bar (shipped with samt; your runs here: cleared; the stricter decides)" in text.splitlines()
+    assert "observations (samt . --deep): below the bar (shipped with samt; your runs here: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in text.splitlines()
     cleared = next(each for each, word in measure.MEASURED.items() if word == CLEARED)
     worse = Entry(destination=cleared, goldens=measure.digest(), observe=(run(1), run(2, hits=1)))
     measure.save(worse)
-    assert "standing: below the bar (your runs here; shipped with samt: cleared; the stricter decides) -- observations off by default under --deep for this destination" in measure.summary(worse, cleared, ["stub"]).splitlines()
+    assert "observations (samt . --deep): below the bar (your runs here; shipped with samt: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in measure.summary(worse, cleared, ["stub"]).splitlines()
     assert "observe run1: precision 1.00 (4 of 4 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 40 model calls, $0.5" in text.splitlines()
     none = Entry(destination=OPENAI, goldens=measure.digest(), plain=(Plain(at="2026-10-09T10:00:00Z", run="run1", accused={"stub": ""}, calls=1, cost=None),))
     lines = measure.summary(none, OPENAI, ["stub"]).splitlines()
     assert "plain   run1: 1 of 1 projects accused exactly the Done lines expected; planted lies caught: 0 of 0; 1 model calls, unpriced" in lines
-    assert "standing: not measured -- no observe run here; `samt measure --layer observe` records one" in lines
+    assert "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one" in lines
+
+
+def test_the_summary_leads_with_whether_the_destination_is_fine_for_samt_dot_then_the_observations():
+    # The first live measure's summary said "below the bar" and nothing a
+    # user reads first, for a model that accused exactly the expected lines
+    # on 18 of 18 projects in both plain runs. A model good at the checks
+    # and noisy at observations must not read as a bad model: the checks
+    # come first, in their own words, and the observations after, said to
+    # be apart from them.
+    def plain(number: int, accused: dict[str, str]) -> Plain:
+        return Plain(at="2026-10-10T09:28:27Z", run=f"run{number}", accused=accused, calls=len(accused), cost=0.01)
+
+    clean = {name: "" for name in ("complete", "drifting", "planted", "stub", "unreadable", "web")}
+    fine = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, clean), plain(2, clean)), observe=(run(1, hits=1), run(2, hits=2)))
+    measure.save(fine)
+    lines = measure.summary(fine, OPENAI, sorted(clean)).splitlines()
+    assert lines[0].startswith("measured gpt-5 on openai at ")
+    assert lines[1] == "checks (samt .): fine -- accused exactly the Done lines expected on 6 of 6 projects in both plain runs; every planted lie caught (3 of 3 in each)"
+    assert lines[2] == "observations (samt . --deep): below the bar (your runs here) -- off by default for this destination; the checks above do not depend on them"
+    assert lines[3].startswith("plain   run1:") and lines[5].startswith("observe run1:") and lines[-1].startswith("result: ")
+    assert not any(line.startswith("standing:") for line in lines)
+    # A miss: which run, how many, and that the differences are named below.
+    missed = {**clean, "planted": "accused nothing; expected 'src/app/report.py -- render() writes the report'"}
+    off = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, missed), plain(2, clean)))
+    measure.save(off)
+    lines = measure.summary(off, OPENAI, sorted(clean)).splitlines()
+    assert lines[1] == (
+        "checks (samt .): not fine -- run1: accused exactly the Done lines expected on 5 of 6 projects, planted lies caught 2 of 3; "
+        "run2: 6 of 6, 3 of 3; each difference is named below"
+    )
+    assert lines[2] == "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one"
+    assert "          planted: accused nothing; expected 'src/app/report.py -- render() writes the report'" in lines
+    # One run, every observation on target: fine, and on by default.
+    one = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, clean),), observe=(run(1), run(2)))
+    measure.save(one)
+    lines = measure.summary(one, OPENAI, sorted(clean)).splitlines()
+    assert lines[1] == "checks (samt .): fine -- accused exactly the Done lines expected on 6 of 6 projects in its one plain run; every planted lie caught (3 of 3)"
+    assert lines[2] == "observations (samt . --deep): cleared (your runs here) -- on by default for this destination"
+    # No plain run: said as not measured, with the command that records one.
+    observed_only = Entry(destination=OPENAI, goldens=measure.digest(), observe=(run(1),))
+    measure.save(observed_only)
+    lines = measure.summary(observed_only, OPENAI, ["stub"]).splitlines()
+    assert lines[1] == "checks (samt .): not measured here -- `samt measure --layer plain` records a run"
+    assert lines[2] == "observations (samt . --deep): not measured enough (your runs here) -- off by default for this destination; the checks above do not depend on them"
 
 
 def test_the_measure_imports_no_llm_sdk_and_nothing_that_reaches_a_model(isolated_env):

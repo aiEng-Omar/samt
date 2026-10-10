@@ -671,12 +671,19 @@ def standing_of(destination: Destination) -> Standing:
 
 
 def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> str:
-    """What `samt measure` prints at the end, from the entry it wrote: each
-    plain run's differences by project, each observe run's metrics against
-    the bar, and the standing the runtime will read for this destination --
-    the shipped one where Samt ships one, said beside the runs here when
-    they disagree."""
-    lines = [f"measured {destination.where} at {destination.base_url} on {len(measured)} sample projects: {', '.join(measured)}"]
+    """What `samt measure` prints at the end, from the entry it wrote. It
+    leads with what a user reads first: whether the destination is fine for
+    `samt .` -- the plain layer, the product's own acceptance test
+    (`checks_line`) -- and then the observations' standing, said to be apart
+    from the checks (`observations_line`), since a model good at the checks
+    and noisy at observations is not a bad model. Then each plain run's
+    differences by project, each observe run's metrics against the bar, and
+    where the result and the transcripts are."""
+    lines = [
+        f"measured {destination.where} at {destination.base_url} on {len(measured)} sample projects: {', '.join(measured)}",
+        checks_line(entry.plain),
+        observations_line(destination),
+    ]
     for plain in entry.plain:
         off = {name: why for name, why in plain.accused.items() if why}
         planted = [name for name in plain.accused if ACCUSED.get(name)]
@@ -698,23 +705,58 @@ def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> 
         )
         for name, why in run.failed.items():
             lines.append(f"          {name}: {why}")
-    found = standing_of(destination)
-    here = entry.standing
-    whose = {"shipped": "shipped with samt", "here": "your runs here"}
-    if found.over is not None:
-        decided = "; the stricter decides" if found.word == BELOW else ""
-        lines.append(
-            f"standing: {found.word} ({whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided})"
-            + ("" if found.source == "shipped" else f" -- observations {'on' if found.word == CLEARED else 'off'} by default under --deep for this destination")
-        )
-    elif found.source == "shipped":
-        lines.append(f"standing: {found.word} (shipped with samt)")
-    elif here is not None:
-        lines.append(f"standing: {here} -- observations {'on' if here == CLEARED else 'off'} by default under --deep for this destination")
-    else:
-        lines.append("standing: not measured -- no observe run here; `samt measure --layer observe` records one")
     lines.append(f"result: {path()}; transcripts: {transcripts(destination)}")
     return "\n".join(lines) + "\n"
+
+
+def checks_line(runs: Sequence[Plain]) -> str:
+    """The summary's second line: is this destination fine for `samt .`?
+    Fine when every plain run accused exactly the Done lines expected on
+    every project -- said with the counts, and the planted lies caught;
+    otherwise each run's counts, and that the differences are named below.
+    No plain run here is said as such, with the command that records one."""
+    if not runs:
+        return "checks (samt .): not measured here -- `samt measure --layer plain` records a run"
+    counts = []
+    for run in runs:
+        planted = [name for name in run.accused if ACCUSED.get(name)]
+        caught = sum(1 for name in planted if not run.accused[name])
+        counts.append((sum(1 for why in run.accused.values() if not why), len(run.accused), caught, len(planted)))
+    if all(run.matched for run in runs):
+        matched, total, caught, planted = counts[0]
+        which = {1: "its one plain run", 2: "both plain runs"}.get(len(runs), f"all {len(runs)} plain runs")
+        each = " in each" if len(runs) > 1 else ""
+        return (
+            f"checks (samt .): fine -- accused exactly the Done lines expected on {matched} of {total} projects in {which}; "
+            f"every planted lie caught ({caught} of {planted}{each})"
+        )
+    said = []
+    for position, (run, (matched, total, caught, planted)) in enumerate(zip(runs, counts)):
+        if position == 0:
+            said.append(f"{run.run}: accused exactly the Done lines expected on {matched} of {total} projects, planted lies caught {caught} of {planted}")
+        else:
+            said.append(f"{run.run}: {matched} of {total}, {caught} of {planted}")
+    return "checks (samt .): not fine -- " + "; ".join(said) + "; each difference is named below"
+
+
+def observations_line(destination: Destination) -> str:
+    """The summary's third line: the observations' standing, the one the
+    `--deep` default reads for this destination (`standing_of`, read back
+    from the file the command just wrote) -- the shipped one where Samt
+    ships one, said beside the runs here when they disagree -- and what it
+    means, with the reminder that the checks above do not depend on it."""
+    found = standing_of(destination)
+    whose = {"shipped": "shipped with samt", "here": "your runs here"}
+    if found.word is None:
+        return "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one"
+    if found.over is not None:
+        decided = "; the stricter decides" if found.word == BELOW else ""
+        source = f"{whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided}"
+    else:
+        source = whose[found.source]
+    if found.word == CLEARED:
+        return f"observations (samt . --deep): {found.word} ({source}) -- on by default for this destination"
+    return f"observations (samt . --deep): {found.word} ({source}) -- off by default for this destination; the checks above do not depend on them"
 
 
 def _calls_words(calls: int, reused: int, cost: float | None) -> str:

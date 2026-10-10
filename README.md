@@ -1255,12 +1255,20 @@ reasons has its reasoning tokens counted on the ledger line and summed by
 
 ```
 measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: complete, drifting, ...
+checks (samt .): fine -- accused exactly the Done lines expected on 18 of 18 projects in its one plain run; every planted lie caught (4 of 4)
+observations (samt . --deep): cleared (your runs here) -- on by default for this destination
 plain   run1: 18 of 18 projects accused exactly the Done lines expected; planted lies caught: 4 of 4; 18 model calls, unpriced
 observe run1: precision 1.00 (5 of 5 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 37 model calls, unpriced
 observe run2: precision 1.00 (2 of 2 admitted), recall 0.75 (3 of 4 planted); bar 0.9/0.5: cleared; 35 model calls, unpriced
-standing: cleared -- observations on by default under --deep for this destination
 result: ~/.config/samt/measured.json; transcripts: ~/.config/samt/measured/openai--gpt-5
 ```
+
+The summary leads with the checks, because they are what `samt .` relies
+on: a model that accuses exactly the expected lines on every project and
+is noisy at observations is fine for `samt .`, and the second line says
+only that its observations stay off by default -- they are the
+investigator's opinions, printed apart from the report, and the checks do
+not depend on them.
 
 The result is written beside `trust.json` under a fingerprint, as the trust
 file is: an entry edited by hand reads as not measured, and so does one
