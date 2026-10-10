@@ -117,13 +117,56 @@ prints the model prints the fix; `complete` refuses to send it."""
 
 TOOL_NAME = "propose_claims"
 MAX_TOKENS = 4_096
-"""The output cap on every call Samt makes (the proposer's, the investigator's,
-the goal assistant's, the seal's; the chat's own is under it, the probe's far
-under). Lowered from 16,000 on 2026-10-09: over 28 recorded calls the largest
-output, reasoning included, was about 1,100 tokens, and a ceiling counted at
-16,000 a call read as several dollars against three cents spent. A reply
-the cap cuts is a recorded failure, never a crash: `tool_arguments` says
-so, and `samt measure` counts it."""
+"""The fixed output cap on the calls that do not scale with a goal: the goal
+assistant's and the seal's (the chat's own 4,000 is under it, the probe's 256
+far under). Lowered from 16,000 on 2026-10-09, when a ceiling counted at
+16,000 a call read as several dollars against three cents spent. A reply a
+cap cuts is a recorded failure, never a crash: `tool_arguments` says so,
+and `samt measure` counts it."""
+
+BASE_TOKENS = 1_024
+TOKENS_PER_CRITERION = 512
+CEILING_TOKENS = 16_384
+"""The cap on a call that proposes for criteria -- the plain proposer's one
+call and every round of the investigator, since a proposal may come on any
+of them -- scales with the work: `output_cap(criteria)` is `BASE_TOKENS`
+plus `TOKENS_PER_CRITERION` for each open criterion sent, never above
+`CEILING_TOKENS`. Derived on 2026-10-10 from every recorded proposing reply
+Samt had -- 94 of them: the eleven golden recordings and the 54 propose
+turns of the observe runs (gpt-4.1 and gpt-4.1-mini, no reasoning), and the
+28 plain replies of the first live measure (deepseek-v4.1-flash, reasoning
+on by default). Per claim, the output ran 49 to 61 tokens without
+reasoning and up to 226 with it; per criterion covered, up to 146 without
+and 404 with (the claims for it plus their share of the model's reasoning,
+`completion_tokens` as the provider counted them). The allowance is 512 a
+criterion, 1.27 times that worst; the base is 1,024, 1.4 times the longest
+reasoning preamble seen (735 tokens), which the per-criterion share already
+partly carries. The ceiling is the old 16,000 rounded up to a power of
+two. No recorded reply exceeds the cap for the criteria it covered -- a
+test pins that against the fixtures -- and under this allowance thirty
+criteria are sure to fit in one proposal (`criteria_that_fit`); past the
+ceiling a cut reply says so and says to split the goal, and under it the
+allowance is Samt's to widen, so the message names it and nothing else."""
+
+
+def output_cap(criteria: int) -> int:
+    """The output cap for a call proposing for `criteria` open criteria."""
+    return min(CEILING_TOKENS, BASE_TOKENS + TOKENS_PER_CRITERION * max(1, criteria))
+
+
+def criteria_that_fit() -> int:
+    """How many criteria the ceiling is sure to hold at this allowance."""
+    return (CEILING_TOKENS - BASE_TOKENS) // TOKENS_PER_CRITERION
+
+
+def room_words(criteria: int, what: str) -> str:
+    """What a reply cut by its cap is told: the cap and whose allowance it
+    was; past the ceiling, how many criteria fit and to split the goal."""
+    cap = output_cap(criteria)
+    words = f"The model ran out of room ({cap:,} tokens, Samt's allowance for {criteria} criteria) before finishing its {what}."
+    if cap >= CEILING_TOKENS:
+        words += f" At most {criteria_that_fit()} criteria are sure to fit under the {CEILING_TOKENS:,}-token ceiling; split the goal."
+    return words
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -158,7 +201,6 @@ MAX_PER_CRITERION = 3
 mode may not honour `maxItems`, so the cap is code. Beyond it, claims are
 rejected with a reason, never silently dropped."""
 
-_TOKENS_PER_CLAIM = 50
 """What one claim costs in output, roughly, from the recorded fixtures. Only
 ever used to word the out-of-room error."""
 
@@ -537,7 +579,7 @@ def build_request(
     )
     return {
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": output_cap(len(expected_keys(inputs, run_tests))),
         "system": SYSTEM + (RUN_TESTS if run_tests else ""),
         "messages": [{"role": "user", "content": user_text}],
         "tools": [
@@ -712,7 +754,7 @@ class TimedOut(ProposerError):
     def __init__(self, who: str, *, seconds: float, attempts: int, limit: float) -> None:
         plural = "" if attempts == 1 else "s"
         super().__init__(
-            f"{who} did not answer within {limit:g} seconds a try: {seconds:.0f} seconds waited over "
+            f"{who} did not answer within {limit:.0f} seconds a try: {seconds:.0f} seconds waited over "
             f"{attempts} attempt{plural} (the SDK retries twice, so one call can take up to three timeouts)"
         )
         self.seconds = seconds
@@ -1202,19 +1244,9 @@ def tool_arguments(completion: ChatCompletion, name: str, *, out_of_room: str) -
 
 def _tool_input(completion: ChatCompletion, *, criteria: int = 0) -> Any:
     """The `propose_claims` call out of the response. `criteria` is how many
-    entries the schema required, so a proposal cut off by `MAX_TOKENS` can say
-    what it was asked to cover."""
-    asked = f" while covering {criteria} criteria" if criteria else ""
-    return tool_arguments(
-        completion,
-        TOOL_NAME,
-        out_of_room=(
-            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its "
-            f"proposal{asked}. At about {_TOKENS_PER_CLAIM} tokens a claim and up to "
-            f"{MAX_PER_CRITERION} claims a criterion, that cap covers roughly "
-            f"{MAX_TOKENS // (_TOKENS_PER_CLAIM * MAX_PER_CRITERION)} criteria; split the goal."
-        ),
-    )
+    entries the schema required -- what the call's cap was sized for -- so a
+    proposal cut off by it says the allowance it had (`room_words`)."""
+    return tool_arguments(completion, TOOL_NAME, out_of_room=room_words(criteria, "proposal"))
 
 
 def embedded_error(part: Any) -> str | None:

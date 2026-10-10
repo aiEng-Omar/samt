@@ -1782,7 +1782,7 @@ def test_the_usage_the_provider_reported_travels_with_the_proposal(project):
 def test_running_out_of_tokens_names_how_many_criteria_were_asked_for(project):
     _, inputs, text = project
     completion = tool_call(proposal(claim()), finish_reason="length")
-    with pytest.raises(ProposerError, match="covering 3 criteria"):
+    with pytest.raises(ProposerError, match="allowance for 3 criteria"):
         propose(text, inputs, client=FakeClient(completion))
 
 
@@ -2437,3 +2437,61 @@ def test_every_call_has_a_timeout_and_a_call_that_times_out_says_the_seconds_wai
     with pytest.raises(TimedOut) as once:
         complete(body, FakeClient(error=openai.APITimeoutError(request=None)))  # type: ignore[arg-type]
     assert once.value.attempts == 1 and "over 1 attempt " in str(once.value)
+
+
+# --- the output cap scales with the criteria sent ---------------------------------------------------
+
+
+def test_the_output_cap_scales_with_the_criteria_sent_up_to_the_ceiling(project):
+    from samt.proposer import BASE_TOKENS, CEILING_TOKENS, MAX_TOKENS, TOKENS_PER_CRITERION, criteria_that_fit, expected_keys, output_cap
+
+    assert (BASE_TOKENS, TOKENS_PER_CRITERION, CEILING_TOKENS) == (1_024, 512, 16_384)
+    assert output_cap(1) == 1_536 and output_cap(3) == 2_560 and output_cap(10) == 6_144
+    assert output_cap(30) == 16_384 and output_cap(40) == 16_384 and output_cap(0) == output_cap(1)
+    assert criteria_that_fit() == 30
+    assert MAX_TOKENS == 4_096  # the fixed cap of the calls that do not scale
+    _, inputs, text = project
+    request = build_request(text, inputs, "a/b")
+    assert request["max_tokens"] == output_cap(len(expected_keys(inputs, False)))
+    assert build_request(text, inputs, "a/b", run_tests=True)["max_tokens"] == output_cap(len(expected_keys(inputs, True)))
+
+
+def test_no_recorded_proposing_reply_exceeds_the_cap_for_the_criteria_it_covered():
+    # The derivation, pinned: over every recorded reply that proposed -- the
+    # golden recordings and the observe runs' propose turns -- the output,
+    # reasoning included, is under the allowance for the criteria it covered.
+    from samt.proposer import output_cap
+
+    seen = 0
+    for path in sorted((Path(__file__).resolve().parent / "fixtures" / "golden").glob("*.json")):
+        completion = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(completion["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+        assert completion["usage"]["completion_tokens"] <= output_cap(len(payload)), path.name
+        seen += 1
+    for path in sorted((Path(__file__).resolve().parent / "fixtures" / "observe").rglob("*.json")):
+        for completion in json.loads(path.read_text(encoding="utf-8"))["completions"]:
+            calls = completion["choices"][0]["message"].get("tool_calls") or []
+            if not calls:
+                continue
+            turn = json.loads(calls[0]["function"]["arguments"]).get("turn") or {}
+            if turn.get("kind") == "propose":
+                assert completion["usage"]["completion_tokens"] <= output_cap(len(turn["claims"])), path
+                seen += 1
+    assert seen >= 60
+
+
+def test_the_split_the_goal_message_appears_only_past_the_ceiling():
+    import samt.proposer as current  # the module as it is now, its error class with it (a boundary test re-imports it)
+
+    _tool_input, ProposerError = current._tool_input, current.ProposerError
+    cut = tool_call({}, finish_reason="length")
+    with pytest.raises(ProposerError) as small:
+        _tool_input(cut, criteria=3)
+    assert str(small.value) == "The model ran out of room (2,560 tokens, Samt's allowance for 3 criteria) before finishing its proposal."
+    assert "split the goal" not in str(small.value)
+    with pytest.raises(ProposerError) as big:
+        _tool_input(cut, criteria=40)
+    assert str(big.value) == (
+        "The model ran out of room (16,384 tokens, Samt's allowance for 40 criteria) before finishing its proposal. "
+        "At most 30 criteria are sure to fit under the 16,384-token ceiling; split the goal."
+    )

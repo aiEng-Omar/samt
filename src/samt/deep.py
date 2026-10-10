@@ -58,7 +58,8 @@ from samt.measure import BELOW, CLEARED, ONCE, standing_of  # noqa: F401 -- the 
 from samt.measure import said as standing_said
 from samt.models import Inputs, Observation, Snapshot, placeholder
 from samt.proposer import (
-    MAX_TOKENS,
+    output_cap,
+    room_words,
     RUN_TESTS,
     Proposed,
     ProposerError,
@@ -427,7 +428,9 @@ def build_request(
         messages.append({"role": "user", "content": answered})
     return {
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        # A proposal may come on any round, so every round has the proposal's
+        # room for the open criteria; a look turn's reply is tiny beside it.
+        "max_tokens": output_cap(len(open)),
         "system": SYSTEM + (RUN_TESTS if run_tests else "") + (OBSERVE if observe else ""),
         "messages": messages,
         "tools": [
@@ -584,7 +587,7 @@ def investigate(
         costs.append(cost_of(completion))
         paid(usages[-1], costs[-1], retries_of(completion))
         try:
-            turn = _turn(completion, looking)
+            turn = _turn(completion, looking, criteria=len(asked))
         except ProposerError as exc:
             return failure(str(exc))
         if isinstance(turn, Propose):
@@ -639,18 +642,12 @@ def investigate(
         exchanges.append(("look: " + "; ".join(said), "\n".join(answers) + line))
 
 
-def _turn(completion: Any, looking: bool) -> Look | Propose:
+def _turn(completion: Any, looking: bool, *, criteria: int = 1) -> Look | Propose:
     """The reply's turn, validated, or `ProposerError` saying what it was
     instead. A look where only a proposal was offered is refused here: the
-    wire's schema already left the branch out."""
-    payload = tool_arguments(
-        completion,
-        TOOL_NAME,
-        out_of_room=(
-            f"The model ran out of room ({MAX_TOKENS} tokens) before finishing its turn; "
-            "fewer criteria left open would need less."
-        ),
-    )
+    wire's schema already left the branch out. `criteria` is how many were
+    open, what the call's cap was sized for (`room_words`)."""
+    payload = tool_arguments(completion, TOOL_NAME, out_of_room=room_words(criteria, "turn"))
     try:
         turn = Reply.model_validate(payload).turn
     except ValidationError as exc:

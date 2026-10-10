@@ -1080,3 +1080,17 @@ def test_a_timeout_after_the_first_call_is_a_failure_the_investigation_records_a
     assert found.calls == 1
     paid = watch.of("paid")
     assert len(paid) == 2 and paid[1] == (None, None, 0)  # the unanswered call: no count, no price, in the ledger
+
+
+def test_every_investigator_round_gets_the_proposals_cap_for_the_open_criteria(project: Path):
+    from samt.proposer import CEILING_TOKENS, output_cap
+
+    client = ScriptedClient(look(ls()), propose(GOOD))
+    run(project, client)
+    assert [body["max_tokens"] for body in client.calls] == [output_cap(len(OPEN))] * 2  # a proposal may come on any round
+    wide = tuple((1, n) for n in range(1, 41))
+    assert deep.build_request(load(project), wide, "o", (), model="a/b", run_tests=False, looking=True)["max_tokens"] == CEILING_TOKENS
+    # Cut off under the ceiling: the allowance named, no word about splitting.
+    cut = raw_tool_call("{}", deep.TOOL_NAME, "length")
+    found = run(project, ScriptedClient(cut))
+    assert found.failed == "The model ran out of room (2,048 tokens, Samt's allowance for 2 criteria) before finishing its turn."

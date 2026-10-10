@@ -279,12 +279,18 @@ also mentions a file that passed or could not be read.
 
 One model call per run, whatever the size of the goal. What it costs is mostly
 input: the system prompt, the goal, the whole `Done` list, and the file outline.
-Output is at most three claims per criterion at roughly fifty tokens each, capped
-at 4,096 on every call Samt makes — room for about twenty-seven criteria in
-one proposal, beyond which the run fails with a message that names the count
-and says to split the goal, rather than reporting half a goal (the cap was
-16,000 until 2026-10-09; over the first live measure's recorded calls the
-largest output, reasoning included, was about 1,100 tokens). Every
+Output is at most three claims per criterion, and its cap scales with the
+work: 1,024 tokens plus 512 for each open criterion the call is asked about,
+up to a ceiling of 16,384 -- so a goal of three criteria gets 2,560 and one
+of forty gets the ceiling. The numbers come from every recorded reply Samt
+has: per criterion, the longest ran to 146 tokens without reasoning and 404
+with it (a reasoning model's thinking is billed as output), and the longest
+reasoning preamble was 735, so the allowance is 1.27 times the worst
+criterion and the base 1.4 times the worst preamble. Only a reply cut at
+the ceiling is told to split the goal, with how many criteria are sure to
+fit (thirty); a reply cut under it names the allowance it had, which is
+Samt's to widen. The calls that do not propose for criteria -- the goal
+assistant, the seal, the chat, the doctor's probe -- keep fixed caps. Every
 history entry records the tokens the provider counted (`samt history` shows
 them), so the cost of a run is a number you can read — and, on OpenRouter,
 the price it reported. Every other provider counts tokens and sends no

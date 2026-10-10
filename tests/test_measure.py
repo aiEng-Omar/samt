@@ -901,14 +901,15 @@ def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_ru
 def test_the_output_cap_is_4096_on_every_call_samt_makes_and_the_ceiling_counts_at_it():
     from samt import chat, deep, draft, proposer, seal
 
-    assert proposer.MAX_TOKENS == 4_096
-    assert deep.MAX_TOKENS == draft.MAX_TOKENS == seal.MAX_TOKENS == proposer.MAX_TOKENS  # by value: a boundary test may have re-imported one
+    assert proposer.MAX_TOKENS == 4_096  # the fixed cap: the goal assistant, the seal; the chat's own and the probe's are under it
+    assert draft.MAX_TOKENS == seal.MAX_TOKENS == proposer.MAX_TOKENS  # by value: a boundary test may have re-imported one
     assert chat.MAX_TOKENS <= proposer.MAX_TOKENS and proposer.PROBE_MAX_TOKENS <= proposer.MAX_TOKENS
-    from samt.proposer import build_request
+    from samt.proposer import build_request, expected_keys, output_cap
     from test_proposer import sample_inputs
 
     request = build_request("# files\n", sample_inputs(), "a/b")
-    assert request["max_tokens"] == 4_096
+    assert request["max_tokens"] == output_cap(len(expected_keys(sample_inputs(), False)))
+    assert deep.output_cap is output_cap or deep.output_cap(3) == output_cap(3)
 
 
 def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash(tmp_path: Path, monkeypatch, tty, keyed):
@@ -924,7 +925,7 @@ def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash
     assert client.script == []
     [plain] = measure.load(measure.openrouter(MODEL))[0].plain
     why = plain.failed["prose"]
-    assert why.startswith("The model ran out of room (4096 tokens) before finishing its proposal") and "split the goal" in why
-    assert "roughly 27 criteria" in why
+    assert why.startswith("The model ran out of room (") and "Samt's allowance for " in why and "before finishing its proposal" in why
+    assert "split the goal" not in why  # under the ceiling, the allowance is Samt's to widen, not the user's goal to cut
     assert plain.calls == OPEN and (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").exists()
     assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
