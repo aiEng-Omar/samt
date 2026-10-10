@@ -161,7 +161,26 @@ destination, scored by code. Seven rules:
   `recorded here, reused`. A run already in the entry is replaced by its
   replay, which comes to the same counts; a run beyond `--runs` stays as it
   was. A replayed transcript that recorded a failed reply replays the
-  failure: what was recorded is what is reused.
+  failure: what was recorded is what is reused. *Whether a transcript may
+  be reused when the entry does not count* (decided 2026-10-10, after the
+  first live measure since the resume shipped reused nothing: the entry
+  had been written by an older samt, so its seal failed, and the 28
+  transcripts of the run before carried no digest): a transcript that
+  names the installed projects is its own witness -- the destination and
+  the digest in its header, checked by `recorded`, and a replay goes
+  through the same gate a live reply does, so it can say nothing a live
+  reply could not -- and is reused whatever the state of the entry; the
+  entry's fingerprint guards the entry's counts, not the transcripts, and
+  setting them aside would spend again for nothing. One written before
+  the header carried the digest has no witness but the sealed entry bound
+  to the installed projects, and when that entry does not count it is set
+  aside, because a reply recorded on other projects and replayed on these
+  would count against the model a failure it never made. Either way, and
+  for a transcript recorded on another set of projects, the warning says
+  how many were set aside, why, and how many calls that costs
+  (`measure.unreused_words`, `UNMARKED`, `OLDER_TRANSCRIPTS`); a
+  transcript that is missing, or not this destination's, is a live call
+  with nothing said.
 
 Where it is said. `samt . --deep`'s price line says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded

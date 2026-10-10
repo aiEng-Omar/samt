@@ -1253,6 +1253,14 @@ again: every project whose transcript is recorded here, for this
 destination and these sample projects, is answered from it with no call
 made, and only the missing calls are made; the line before the question
 says how many transcripts are reused and the most new calls it can make.
+A transcript is its own witness -- the destination and the digest of the
+sample projects are in its header, and a replay passes the same gate a
+live reply does -- so it is reused even when the result file's entry no
+longer counts (an older Samt wrote it, say). One written by an older Samt
+that did not note which projects it ran on is reused only while the
+sealed entry is bound to them; otherwise it is set aside, and a warning
+says how many, why, and how many calls that costs, rather than count
+against your model a failure it never made on projects it never saw.
 Every `measure` line in the ledger says how long this machine waited for its
 call, and every transcript carries the same beside each completion, so a
 slow run says whether the time was the model's or yours. A model that

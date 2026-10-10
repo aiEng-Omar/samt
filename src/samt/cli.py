@@ -2869,12 +2869,19 @@ def measure_command(
         # these projects answers in place of a call. Counted before anything
         # is said, so the ceiling and the question are the new calls only.
         kept: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        # A transcript of Samt's own that is there and not reused -- written
+        # before the header named the projects while the entry that bound
+        # them does not count, or recorded on another set -- is said with
+        # what it costs, so a run that spends again says why.
+        unreused: dict[tuple[str, str], int] = {}
         for each in layers:
             for run_name in run_names:
                 for name in names:
-                    found = measure_module.recorded(where, each, run_name, name, goldens=goldens, unmarked_ok=existing is not None)
+                    found, why = measure_module.recorded(where, each, run_name, name, goldens=goldens, unmarked_ok=existing is not None)
                     if found is not None:
                         kept[(each, run_name, name)] = found
+                    elif why:
+                        unreused[(each, why)] = unreused.get((each, why), 0) + 1
         most = 0
         _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
         for each in layers:
@@ -2886,6 +2893,9 @@ def measure_command(
             if reused:
                 line += f"; {reused} transcripts recorded here are reused, so at most {new} new calls"
             _tell(line)
+            for (layer, why), count in unreused.items():
+                if layer == each:
+                    _warn(measure_module.unreused_words(each, count, why, per_call[each]))
         if most:
             # The ceiling in dollars: the prompts counted, every call's output
             # at its cap, at the price the user typed for this row and model

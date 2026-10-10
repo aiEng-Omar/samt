@@ -442,34 +442,69 @@ def transcript_path(destination: Destination, layer: str, run: str, name: str) -
     return transcripts(destination) / layer / run / f"{name}.json"
 
 
+UNMARKED = (
+    "written by an older samt that did not note which sample projects they ran on, "
+    "and the entry that would bind them to the installed ones does not count"
+)
+OLDER_TRANSCRIPTS = "recorded on another set of sample projects than the ones installed"
+"""Why a transcript that is there is not answered from, for the warning
+(`unreused_words`). Decided 2026-10-10, after the first live measure since
+the resume shipped reused nothing: the entry had been written by an older
+samt, so its seal failed, and the 28 transcripts of the run before carried
+no digest. A transcript that names the installed projects is its own
+witness -- the destination and the digest in its header, checked here, and
+a replay goes through the same gate a live reply does, so it can say
+nothing a live reply could not -- and is reused whatever the state of the
+entry: the entry's fingerprint guards the entry's counts, not the
+transcripts, and setting them aside would spend again for nothing. One
+written before the header carried the digest has no witness but the
+sealed entry bound to the installed projects; when that entry does not
+count, the transcript is set aside, because a reply recorded on other
+projects and replayed on these would count against the model a failure
+it never made. Either way the warning says how many, why, and how many
+calls that costs."""
+
+
 def recorded(
     destination: Destination, layer: str, run: str, name: str, *, goldens: str, unmarked_ok: bool
-) -> list[dict[str, Any]] | None:
+) -> tuple[list[dict[str, Any]] | None, str]:
     """The completions a transcript recorded here holds, when a resumed
     measure may answer from it instead of calling: it is this destination's
     (model, provider, endpoint as `Destination.covers` compares them), it
     was recorded on the installed sample projects (`goldens` in its header
     -- or, for one written before the header carried it, `unmarked_ok`:
     the sealed entry for this destination is bound to them), and it holds a
-    completion. Anything else -- missing, empty, unreadable, another
-    destination's, another version's -- is None: a live call, never an
-    error. Nothing in Samt reads a transcript for any other purpose."""
+    completion. Anything else is `(None, why)`: a live call, never an
+    error, with `why` said for a transcript of Samt's own that is set aside
+    (`UNMARKED`, `OLDER_TRANSCRIPTS`) and empty for one that is missing or
+    not a transcript of this destination's. Nothing in Samt reads a
+    transcript for any other purpose than the resume and, over the ones it
+    reuses, the typical figure (`typical_of`)."""
     try:
         document = json.loads(transcript_path(destination, layer, run, name).read_bytes())
         header = Destination(provider=str(document["provider"]), model=str(document["model"]), base_url=str(document["base_url"]))
         completions = document["completions"]
     except (OSError, ValueError, KeyError, TypeError, ValidationError):
-        return None
+        return None, ""
     if key(header) != key(destination):
-        return None
+        return None, ""
     marked = document.get("goldens")
     if marked is not None and marked != goldens:
-        return None
+        return None, OLDER_TRANSCRIPTS
     if marked is None and not unmarked_ok:
-        return None
+        return None, UNMARKED
     if not isinstance(completions, list) or not completions or not all(isinstance(each, dict) for each in completions):
-        return None
-    return completions
+        return None, ""
+    return completions, ""
+
+
+def unreused_words(layer: str, count: int, why: str, per_call: int) -> str:
+    """The warning for transcripts of one layer set aside: how many, why,
+    and the calls made instead -- `up to` where a project may take several."""
+    calls = count * per_call
+    made = f"up to {calls} calls are" if per_call > 1 else ("1 call is" if calls == 1 else f"{calls} calls are")
+    transcripts_ = "1 transcript recorded here is" if count == 1 else f"{count} transcripts recorded here are"
+    return f"{layer}: {transcripts_} not reused: {why}; {made} made instead"
 
 
 SECRET_IN_TRANSCRIPT = "a transcript held the key's value, so it was not written"

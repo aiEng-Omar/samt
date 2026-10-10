@@ -763,22 +763,92 @@ def test_a_transcript_is_reused_only_for_its_destination_and_the_sample_projects
     note = measure.write_transcript(measure.transcript_path(OPENAI, "plain", "run1", "stub").parent, "stub", OPENAI, completions, goldens=current)
     assert note is None
     assert json.loads(measure.transcript_path(OPENAI, "plain", "run1", "stub").read_text(encoding="utf-8"))["goldens"] == current
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) == completions
-    assert measure.recorded(OPENAI, "plain", "run1", "web", goldens=current, unmarked_ok=False) is None  # not recorded
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens="f" * 64, unmarked_ok=True) is None  # other projects
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) == (completions, "")
+    assert measure.recorded(OPENAI, "plain", "run1", "web", goldens=current, unmarked_ok=False) == (None, "")  # not recorded: nothing to say
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens="f" * 64, unmarked_ok=True) == (None, measure.OLDER_TRANSCRIPTS)  # other projects
     # Another destination's transcript under the same slug is not this one's.
     written(OPENAI, goldens=current, base_url="https://api.openai.com/v2")
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == (None, "")
     # One from before the header carried the digest: reused only while the
-    # sealed entry for the destination is bound to the installed projects.
+    # sealed entry for the destination is bound to the installed projects;
+    # otherwise set aside, with the reason the command says.
     written(OPENAI)
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) is None
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == completions
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=False) == (None, measure.UNMARKED)
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == (completions, "")
     # Empty, unreadable or not a transcript: a live call, never an error.
     written(OPENAI, goldens=current, completions=[])
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == (None, "")
     measure.transcript_path(OPENAI, "plain", "run1", "stub").write_text("{not json", encoding="utf-8")
-    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) is None
+    assert measure.recorded(OPENAI, "plain", "run1", "stub", goldens=current, unmarked_ok=True) == (None, "")
+    # The warning's words: how many, why, and what that costs in calls.
+    assert measure.unreused_words("plain", 28, measure.UNMARKED, 1) == (
+        "plain: 28 transcripts recorded here are not reused: written by an older samt that did not note which sample projects "
+        "they ran on, and the entry that would bind them to the installed ones does not count; 28 calls are made instead"
+    )
+    assert measure.unreused_words("observe", 3, measure.OLDER_TRANSCRIPTS, 5) == (
+        "observe: 3 transcripts recorded here are not reused: recorded on another set of sample projects than the ones installed; "
+        "up to 15 calls are made instead"
+    )
+    assert measure.unreused_words("plain", 1, measure.UNMARKED, 1).startswith("plain: 1 transcript recorded here is not reused: ")
+    assert measure.unreused_words("plain", 1, measure.UNMARKED, 1).endswith("; 1 call is made instead")
+
+
+def test_a_marked_transcript_is_reused_whatever_the_entry_and_an_unmarked_one_is_set_aside_with_its_cost_said(tmp_path: Path, monkeypatch, tty, keyed):
+    # The first live measure after the resume shipped (2026-10-10) reused
+    # nothing: the entry had been written by an older samt, so its seal
+    # failed, and the 28 transcripts of the run before carried no digest.
+    # Decided: a transcript that names the installed projects is its own
+    # witness and is reused whatever the entry's state; one that does not
+    # is set aside when the entry that bound them does not count, and the
+    # warning says how many, why, and how many calls that costs.
+    from golden.test_golden import completion_for
+
+    names = names_open()
+    mine = measure.openrouter(MODEL)
+    use_client(monkeypatch, ScriptedClient(*(completion_for(name) for name in names)))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    # An older samt wrote the entry: its fingerprint no longer matches, and the entry reads as not measured.
+    seal = trust.config_dir() / measure.SEAL
+    broken = json.dumps({"seal_version": measure.SEAL_VERSION, "entries": {}})
+    seal.write_text(broken, encoding="utf-8")
+    entry, note = measure.load(mine)
+    assert entry is None and note is not None and measure.UNCONFIRMED in note
+    # The transcripts name the projects: every one is reused, no call made, and the entry is rebuilt and sealed from the replay.
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert f"samt: measure: plain: 1 run, 1 model call per project -- at most {OPEN} calls; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in lines
+    assert any(line.startswith("samt: warning: ") and measure.UNCONFIRMED in line for line in lines)
+    assert not any("not reused" in line for line in lines)
+    entry, note = measure.load(mine)
+    assert note is None and entry is not None and entry.plain[0].reused == OPEN and entry.plain[0].calls == 0
+    # Transcripts from before the header named the projects, and the entry unconfirmed again: set aside, said, and the calls made.
+    for path in (measure.transcripts(mine) / "plain" / "run1").glob("*.json"):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        del document["goldens"]
+        path.write_text(json.dumps(document), encoding="utf-8")
+    seal.write_text(broken, encoding="utf-8")
+    client = ScriptedClient(*(completion_for(name) for name in names))
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    lines = result.stderr.splitlines()
+    assert f"samt: warning: {measure.unreused_words('plain', OPEN, measure.UNMARKED, 1)}" in lines
+    assert f"samt: measure: plain: 1 run, 1 model call per project -- at most {OPEN} calls" in lines
+    assert f"Run it? At most {OPEN} model calls [y/N]" in result.stdout
+    assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == OPEN * 2
+    # The same unmarked transcripts with the entry sealed and bound to these projects: reused, as before.
+    for path in (measure.transcripts(mine) / "plain" / "run1").glob("*.json"):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        del document["goldens"]
+        path.write_text(json.dumps(document), encoding="utf-8")
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
 
 
 # --- where the time went: seconds on every call, reasoning tokens when the provider says ---------
