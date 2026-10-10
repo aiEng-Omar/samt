@@ -2869,15 +2869,15 @@ def measure_command(
         # these projects answers in place of a call. Counted before anything
         # is said, so the ceiling and the question are the new calls only.
         kept: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
-        # A transcript of Samt's own that is there and not reused -- written
-        # before the header named the projects while the entry that bound
-        # them does not count, or recorded on another set -- is said with
-        # what it costs, so a run that spends again says why.
+        # A transcript that is there and not reused -- its bytes not the
+        # ones Samt sealed when it wrote it, or recorded on another set of
+        # projects -- is said with what it costs, so a run that spends
+        # again says why.
         unreused: dict[tuple[str, str], int] = {}
         for each in layers:
             for run_name in run_names:
                 for name in names:
-                    found, why = measure_module.recorded(where, each, run_name, name, goldens=goldens, unmarked_ok=existing is not None)
+                    found, why = measure_module.recorded(where, each, run_name, name, goldens=goldens)
                     if found is not None:
                         kept[(each, run_name, name)] = found
                     elif why:

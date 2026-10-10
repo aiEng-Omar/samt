@@ -161,26 +161,37 @@ destination, scored by code. Seven rules:
   `recorded here, reused`. A run already in the entry is replaced by its
   replay, which comes to the same counts; a run beyond `--runs` stays as it
   was. A replayed transcript that recorded a failed reply replays the
-  failure: what was recorded is what is reused. *Whether a transcript may
-  be reused when the entry does not count* (decided 2026-10-10, after the
-  first live measure since the resume shipped reused nothing: the entry
-  had been written by an older samt, so its seal failed, and the 28
-  transcripts of the run before carried no digest): a transcript that
-  names the installed projects is its own witness -- the destination and
-  the digest in its header, checked by `recorded`, and a replay goes
-  through the same gate a live reply does, so it can say nothing a live
-  reply could not -- and is reused whatever the state of the entry; the
-  entry's fingerprint guards the entry's counts, not the transcripts, and
-  setting them aside would spend again for nothing. One written before
-  the header carried the digest has no witness but the sealed entry bound
-  to the installed projects, and when that entry does not count it is set
-  aside, because a reply recorded on other projects and replayed on these
-  would count against the model a failure it never made. Either way, and
-  for a transcript recorded on another set of projects, the warning says
-  how many were set aside, why, and how many calls that costs
-  (`measure.unreused_words`, `UNMARKED`, `OLDER_TRANSCRIPTS`); a
-  transcript that is missing, or not this destination's, is a live call
-  with nothing said.
+  failure: what was recorded is what is reused. *Each transcript is sealed
+  as it is written* (decided 2026-10-10, on the first live measure since
+  the resume shipped, which reused nothing because an older samt had
+  written the entry): the transcripts sit in the user's config directory,
+  which a coding agent running as the user can write, and a forged
+  transcript with clean observations would be replayed, pass the gate and
+  seal "cleared" -- the indirect path to the rule that an agent writing
+  cleared must not turn observations on. So the header is the transcript's
+  own claim, not a witness. `write_transcript` puts the file's sha256 into
+  `<config>/samt/transcripts.seal` (`measure.MANIFEST`, keyed by the path
+  under `measured/`) the moment the file exists, so a run cut off midway
+  still has its finished transcripts sealed, and `recorded` answers only
+  from a transcript whose bytes match its sealed digest. A sealed
+  transcript is reused whatever the state of the entry in measured.json:
+  the entry's fingerprint guards the entry's counts, not the transcripts,
+  and setting a sealed one aside would spend again for nothing. Any other
+  transcript that is there is set aside and said -- `UNSEALED` (written by
+  another program, edited since, or by a samt before transcripts were
+  sealed), or `OLDER_TRANSCRIPTS` (sealed, but recorded on another set of
+  sample projects: replayed on these it would count against the model a
+  failure it never made) -- with how many and how many calls that costs
+  (`measure.unreused_words`); one that is missing, or sealed but another
+  destination's, is a live call with nothing said. A missing or damaged
+  manifest is every transcript unsealed, never an error. The limit is the
+  trust file's: a hash, not a secret and not a signature, catching a
+  transcript written or edited alone; an agent that writes both files is
+  not caught, and what stops it is isolation. The runs recorded before the
+  manifest existed cannot be sealed after the fact -- Samt has no witness
+  that the bytes on disk now are the ones it wrote, and sealing them now
+  would be the agent's path with one step more -- so the next measure
+  says they are set aside and re-makes those calls.
 
 Where it is said. `samt . --deep`'s price line says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded

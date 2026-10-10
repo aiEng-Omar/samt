@@ -1253,14 +1253,24 @@ again: every project whose transcript is recorded here, for this
 destination and these sample projects, is answered from it with no call
 made, and only the missing calls are made; the line before the question
 says how many transcripts are reused and the most new calls it can make.
-A transcript is its own witness -- the destination and the digest of the
-sample projects are in its header, and a replay passes the same gate a
-live reply does -- so it is reused even when the result file's entry no
-longer counts (an older Samt wrote it, say). One written by an older Samt
-that did not note which projects it ran on is reused only while the
-sealed entry is bound to them; otherwise it is set aside, and a warning
-says how many, why, and how many calls that costs, rather than count
-against your model a failure it never made on projects it never saw.
+Each transcript is sealed the moment it is written -- its sha256 goes into
+`transcripts.seal` beside the result file, so a run cut off midway still
+has its finished transcripts sealed -- and only a transcript whose bytes
+match its sealed digest is reused; a sealed one is reused even when the
+result file's entry no longer counts (an older Samt wrote it, say). The
+transcripts sit in your config directory, which a coding agent running as
+you can write, and a forged transcript with clean observations would
+otherwise be replayed and seal "cleared"; the header is the transcript's
+own claim, not a witness. Any other transcript that is there -- written
+by another program, edited since, written by a Samt before transcripts
+were sealed, or recorded on another version's sample projects -- is set
+aside, and a warning says how many, why, and how many calls that costs.
+The seal has the trust file's limit: it is a hash, not a secret, and an
+agent that writes both the transcript and its digest is not caught (see
+"Samt and an agent determined to cheat"). Transcripts from before the
+seal existed cannot be sealed after the fact, since nothing says the
+bytes on disk are still the ones Samt wrote: the next measure re-makes
+those calls.
 Every `measure` line in the ledger says how long this machine waited for its
 call, and every transcript carries the same beside each completion, so a
 slow run says whether the time was the model's or yours. A model that

@@ -2911,6 +2911,17 @@ cannot be contradicted by a failing command.
   broken seal with marked and unmarked transcripts. README.md,
   docs/boundaries/measure.md.
 
+- 2026-10-10: src/samt/measure.py — MANIFEST (transcripts.seal beside
+  measured.json), seal_transcript (the file's sha256 written the moment
+  the transcript is, temp-then-replace), _manifest (missing or damaged is
+  every transcript unsealed); write_transcript writes bytes and seals
+  them; recorded reuses only a byte match, UNSEALED replaces UNMARKED,
+  unmarked_ok gone; src/samt/cli.py — the call site. tests/test_measure.py:
+  a forged transcript with a clean reply is not reused, an edited byte is
+  not, the manifest's limit pinned, the cut-off run's transcript sealed,
+  the command on two transcripts edited since. README.md,
+  docs/boundaries/measure.md, CLAUDE.md (the measure.py line).
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -3056,8 +3067,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 21 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (895 top-level symbols)
-- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (895 top-level symbols)
+- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (898 top-level symbols)
+- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (898 top-level symbols)
 - `tests/` — 157 files, 1948 test functions; 2 subdirectories: fixtures, golden; 37 files here (2319 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (127 top-level symbols)

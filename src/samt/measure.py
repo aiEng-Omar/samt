@@ -38,8 +38,10 @@ exactly as the trust file does: `load` returns an entry whose fingerprint is
 missing or different as not measured, with one line that says why and what
 puts it right -- `samt measure` again. The shipped table is consulted first
 (`standing_of`); the file second. The transcripts a run was derived from are
-kept under `<config>/samt/measured/<slug>/<run>/`, readable by the user and
-nothing else: nothing reads them back.
+kept under `<config>/samt/measured/<slug>/<layer>/<run>/`, each sealed in a
+manifest beside the file the moment it is written (`MANIFEST`), readable by
+the user and read back by one thing only: a resumed measure, which answers
+from a transcript whose bytes match its sealed digest and from no other.
 
 **Nothing here reaches a model or issues a verdict.** This module lists,
 copies, counts and writes two small JSON files; the command that spends is in
@@ -442,57 +444,116 @@ def transcript_path(destination: Destination, layer: str, run: str, name: str) -
     return transcripts(destination) / layer / run / f"{name}.json"
 
 
-UNMARKED = (
-    "written by an older samt that did not note which sample projects they ran on, "
-    "and the entry that would bind them to the installed ones does not count"
+MANIFEST = "transcripts.seal"
+"""Beside measured.json: one sha256 per transcript Samt wrote, keyed by the
+transcript's path under `DIRECTORY` (`slug/layer/run/name.json`), written
+the moment the transcript is (`write_transcript`), so a run cut off midway
+still has its finished transcripts sealed. The transcripts sit in the
+user's config directory, which a coding agent running as the user can
+write; a forged transcript with clean observations would be replayed, pass
+the gate and seal "cleared" -- the indirect path to the rule that an agent
+writing cleared must not turn observations on. So the header is the
+transcript's own claim, not a witness: a resumed measure answers only from
+a transcript whose bytes match a sealed digest (`recorded`), and every
+other is a live call, said with why. Decided 2026-10-10, on the first live
+measure since the resume shipped. The limit is the trust file's
+(`trust.seal`): the manifest is not a secret and not a signature, it
+catches a transcript written or edited alone, and an agent that writes
+both the transcript and its digest is not caught -- what stops that agent
+is isolation (README, "Samt and an agent determined to cheat"). The four
+runs recorded before the manifest existed cannot be sealed after the fact:
+Samt has no witness that the bytes on disk now are the ones it wrote, and
+sealing them now would be the agent's path with one step more; the next
+measure says they are set aside and re-makes those calls."""
+MANIFEST_VERSION = 1
+
+UNSEALED = (
+    "not sealed by samt at the moment of writing -- written by another program, edited since, "
+    "or by a samt before transcripts were sealed -- so the bytes cannot be taken for samt's own"
 )
 OLDER_TRANSCRIPTS = "recorded on another set of sample projects than the ones installed"
 """Why a transcript that is there is not answered from, for the warning
-(`unreused_words`). Decided 2026-10-10, after the first live measure since
-the resume shipped reused nothing: the entry had been written by an older
-samt, so its seal failed, and the 28 transcripts of the run before carried
-no digest. A transcript that names the installed projects is its own
-witness -- the destination and the digest in its header, checked here, and
-a replay goes through the same gate a live reply does, so it can say
-nothing a live reply could not -- and is reused whatever the state of the
-entry: the entry's fingerprint guards the entry's counts, not the
-transcripts, and setting them aside would spend again for nothing. One
-written before the header carried the digest has no witness but the
-sealed entry bound to the installed projects; when that entry does not
-count, the transcript is set aside, because a reply recorded on other
-projects and replayed on these would count against the model a failure
-it never made. Either way the warning says how many, why, and how many
-calls that costs."""
+(`unreused_words`): how many, why, and how many calls that costs. A
+transcript sealed as written is reused whatever the state of the entry in
+measured.json -- the entry's fingerprint guards the entry's counts, not
+the transcripts, and setting a sealed one aside would spend again for
+nothing (the first live measure after the resume shipped reused nothing,
+because an older samt had written its entry). One sealed but recorded on
+another set of sample projects is set aside too: a reply recorded on other
+projects and replayed on these would count against the model a failure it
+never made."""
 
 
-def recorded(
-    destination: Destination, layer: str, run: str, name: str, *, goldens: str, unmarked_ok: bool
-) -> tuple[list[dict[str, Any]] | None, str]:
-    """The completions a transcript recorded here holds, when a resumed
-    measure may answer from it instead of calling: it is this destination's
-    (model, provider, endpoint as `Destination.covers` compares them), it
-    was recorded on the installed sample projects (`goldens` in its header
-    -- or, for one written before the header carried it, `unmarked_ok`:
-    the sealed entry for this destination is bound to them), and it holds a
-    completion. Anything else is `(None, why)`: a live call, never an
-    error, with `why` said for a transcript of Samt's own that is set aside
-    (`UNMARKED`, `OLDER_TRANSCRIPTS`) and empty for one that is missing or
-    not a transcript of this destination's. Nothing in Samt reads a
-    transcript for any other purpose than the resume and, over the ones it
-    reuses, the typical figure (`typical_of`)."""
+def _manifest() -> dict[str, str]:
+    """The sealed digests on disk, or none when the file is missing,
+    unreadable or not one Samt wrote -- every transcript unsealed, the safe
+    direction: a mismatch only lowers."""
     try:
-        document = json.loads(transcript_path(destination, layer, run, name).read_bytes())
+        document = json.loads((trust.config_dir() / MANIFEST).read_bytes())
+        found = document["transcripts"]
+        if not isinstance(found, dict) or not all(isinstance(each, str) and isinstance(digest_, str) for each, digest_ in found.items()):
+            return {}
+        return dict(found)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _manifest_key(path: Path) -> str:
+    """A transcript's key in the manifest: its path under `DIRECTORY`, or
+    the whole path for one written elsewhere."""
+    try:
+        return path.resolve().relative_to((trust.config_dir() / DIRECTORY).resolve()).as_posix()
+    except ValueError:
+        return path.resolve().as_posix()
+
+
+def seal_transcript(path: Path, payload: bytes) -> str | None:
+    """Record `payload`'s sha256 under `path`'s key, rewriting the manifest
+    whole, temp-then-`os.replace`, every other digest carried as it was.
+    Returns why it could not be written, else None."""
+    sealed = _manifest()
+    sealed[_manifest_key(path)] = hashlib.sha256(payload).hexdigest()
+    where = trust.config_dir() / MANIFEST
+    content = json.dumps({"seal_version": MANIFEST_VERSION, "transcripts": sealed}, indent=2, sort_keys=True) + "\n"
+    try:
+        where.parent.mkdir(parents=True, exist_ok=True)
+        temp = where.with_name(f"{where.name}.{os.getpid()}.tmp")
+        temp.write_bytes(content.encode("utf-8"))
+        os.replace(temp, where)
+    except OSError as exc:
+        return f"{where} could not be written: {exc}"
+    return None
+
+
+def recorded(destination: Destination, layer: str, run: str, name: str, *, goldens: str) -> tuple[list[dict[str, Any]] | None, str]:
+    """The completions a transcript recorded here holds, when a resumed
+    measure may answer from it instead of calling: its bytes match the
+    digest sealed for it when Samt wrote it (`MANIFEST`), it is this
+    destination's (model, provider, endpoint as `Destination.covers`
+    compares them), it was recorded on the installed sample projects
+    (`goldens` in its header), and it holds a completion. Anything else is
+    `(None, why)`: a live call, never an error, with `why` said for a file
+    that is there and set aside (`UNSEALED`, `OLDER_TRANSCRIPTS`) and empty
+    for one that is missing or, sealed, not this destination's. Nothing in
+    Samt reads a transcript for any other purpose than the resume and, over
+    the ones it reuses, the typical figure (`typical_of`)."""
+    path = transcript_path(destination, layer, run, name)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None, ""
+    if _manifest().get(_manifest_key(path)) != hashlib.sha256(raw).hexdigest():
+        return None, UNSEALED
+    try:
+        document = json.loads(raw)
         header = Destination(provider=str(document["provider"]), model=str(document["model"]), base_url=str(document["base_url"]))
         completions = document["completions"]
-    except (OSError, ValueError, KeyError, TypeError, ValidationError):
+    except (ValueError, KeyError, TypeError, ValidationError):
         return None, ""
     if key(header) != key(destination):
         return None, ""
-    marked = document.get("goldens")
-    if marked is not None and marked != goldens:
+    if document.get("goldens") != goldens:
         return None, OLDER_TRANSCRIPTS
-    if marked is None and not unmarked_ok:
-        return None, UNMARKED
     if not isinstance(completions, list) or not completions or not all(isinstance(each, dict) for each in completions):
         return None, ""
     return completions, ""
@@ -541,11 +602,17 @@ def write_transcript(
     ) + "\n"
     if any(secret and secret in payload for secret in secrets):
         return f"{name}: {SECRET_IN_TRANSCRIPT}"
+    raw = payload.encode("utf-8")
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / f"{name}.json").write_text(payload, encoding="utf-8")
+        (directory / f"{name}.json").write_bytes(raw)
     except OSError as exc:
         return f"{name}: the transcript could not be written: {exc}"
+    # Sealed the moment it exists: its sha256 into the manifest beside
+    # measured.json, so a run cut off after this still reuses it.
+    unsealed = seal_transcript(directory / f"{name}.json", raw)
+    if unsealed:
+        return f"{name}: the transcript was written but not sealed, so it will not be reused: {unsealed}"
     return None
 
 
