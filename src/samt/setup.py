@@ -55,11 +55,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from samt import hooks, trust
 from samt.providers import PROVIDERS, Provider
 from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Destination, Mode, Price
+
+if TYPE_CHECKING:
+    from samt.measure import Listing  # the list's shape alone; setup imports nothing that reaches a model
 
 FLAGS = {
     "mode": "--mode manual|balanced|automatic",
@@ -226,6 +230,7 @@ def resolve(
     provider: Provider | None = None,
     model: str | None = None,
     base_url: str | None = None,
+    offer: "Offer | None" = None,
 ) -> Consent:
     """Turn flags plus, at a terminal, questions into the `Consent` to save.
 
@@ -237,7 +242,9 @@ def resolve(
     the limit outside Automatic.
 
     `provider` and `model` are what a call would go to as setup runs (the
-    caller resolves them; None when nothing is selected). The price is asked
+    caller resolves them; None when nothing is selected, and `model` None
+    when the environment names none -- then, at a terminal, `offer` is what
+    the model question offers and `ask_model` asks it). The price is asked
     only on a row that sends none, for that provider and model, and in
     Automatic it is required; Enter with no price to keep is none. Off a
     terminal the recorded price is kept as it is, whatever the row.
@@ -249,10 +256,12 @@ def resolve(
     price_given = given.price_in is not None and given.price_out is not None
     if price_given and (given.price_in < 0 or given.price_out < 0):  # type: ignore[operator]
         raise SetupError(PRICE_BELOW_ZERO)
-    if price_given and (provider is None or model is None or base_url is None):
+    if price_given and (provider is None or base_url is None):
         raise SetupError(NO_WIRE)
     if price_given and provider is not None and provider.priced:
         raise SetupError(priced_row(provider))
+    if price_given and model is None and not (tty and offer is not None):
+        raise SetupError(NO_WIRE)  # a price is for a model, and none is named or about to be asked
 
     if given.mode is not None:
         mode = given.mode
@@ -305,17 +314,28 @@ def resolve(
         limit = current.daily_limit_usd  # a flag left out keeps the answer
 
     # The destination: at a terminal, what the environment names now, said
-    # back; off one, the recorded one, whatever the environment names --
-    # a .env is not a terminal.
+    # back -- or, where the environment names no model, the one the person
+    # picks here (`ask_model`: Enter keeps the recorded one, else takes the
+    # measured default; `list` opens the provider's list); off one, the
+    # recorded one, whatever the environment names -- a .env is not a
+    # terminal.
     destination = current.destination
-    if tty and provider is not None and model is not None and base_url is not None:
-        destination = Destination(provider=provider.name, model=model, base_url=base_url)
-        say(f"Destination: automatic work goes to {destination.where}; a .env or shell naming another is refused off a terminal.")
+    if tty and provider is not None and base_url is not None:
+        if model is None and offer is not None:
+            model = ask_model(ask, say, offer)
+            if model is None:
+                destination = None
+                say(NO_MODEL_CHOSEN)
+        if model is not None:
+            destination = Destination(provider=provider.name, model=model, base_url=base_url)
+            say(f"Destination: automatic work goes to {destination.where}; a .env or shell naming another is refused off a terminal.")
     same = destination is not None and destination == current.destination
     price = current.price if same else None
     typed: Price | None = None
     if price_given:
-        assert provider is not None and model is not None and base_url is not None  # NO_WIRE above
+        assert provider is not None and base_url is not None  # NO_WIRE above
+        if model is None:
+            raise SetupError(NO_WIRE)  # typed for a model, and the question left it unset
         typed = Price(input_per_million=given.price_in, output_per_million=given.price_out)  # type: ignore[arg-type]
         price = typed
     elif tty and destination is not None and provider is not None and not provider.priced:
@@ -449,6 +469,146 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
         lines.append(f"  note        {note}")
     lines.append(f"  file        {trust.path()}")
     return "\n".join(lines) + "\n"
+
+
+# --- the model question: the recorded choice, the measured default, the list ---------
+#
+# The default model is derived, never written (the plan):
+# a row's default is the best measured standing the provider's list still
+# shows, and a row with none has no default at all. So where the environment
+# names no model, setup at a terminal asks: Enter keeps the model recorded
+# for this project, else takes the measured default -- choosing pins it, and
+# Samt never switches it on its own -- and `list` opens the provider's list
+# through Samt's hard filters, cheapest first, every entry labelled not
+# measured. Off a terminal nothing is chosen, never a guess.
+
+NO_MODEL_CHOSEN = (
+    "No model chosen for this project: a typed run uses the measured default where the row has one, "
+    "else refuses until `samt setup` picks one or SAMT_MODEL names one; automatic work has nowhere to go."
+)
+PAGE = 20
+"""Candidates a screen of the list shows; `more` turns the page."""
+MODEL_ENV = "SAMT_MODEL"
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One id the provider's list offers, with its price where the list
+    carries one (OpenRouter's does; the others' say nothing)."""
+
+    model: str
+    price: str = ""
+
+
+@dataclass(frozen=True)
+class Offer:
+    """What the model question offers: the model recorded for this project
+    on the selected row (and when it was chosen), the measured default and
+    its words, the provider's list through the filters (`candidates`), and
+    why the list could not be read when it could not."""
+
+    provider: Provider
+    recorded: str | None = None
+    recorded_when: str = ""
+    measured: str | None = None
+    measured_words: str = ""
+    candidates: tuple[Candidate, ...] = ()
+    unread: str = ""
+
+
+def candidates(listing: "Listing | None", provider: Provider) -> tuple[Candidate, ...]:
+    """The provider's list through Samt's hard filters, cheapest first. On
+    OpenRouter -- the one list that says so -- only ids served with
+    `tools` and `tool_choice`, and none with a variant suffix (`:free`,
+    `:nitro`, `:batch` are routing hints, and batch is not chat; a variant
+    stays typeable through `SAMT_MODEL`), ordered by price at Samt's own
+    mix, input weighted ten to one over output (what a plain call spends).
+    Every other row's list carries no capabilities and no price: nothing is
+    filtered, the order is by name."""
+    if listing is None:
+        return ()
+    found: list[Candidate] = []
+    if listing.tools is None:
+        return tuple(Candidate(each) for each in sorted(listing.ids))
+    for each in sorted(listing.ids):
+        if ":" in each or not listing.shows(each):
+            continue
+        prices = (listing.prices or {}).get(each)
+        found.append(Candidate(each, f"${_usd(prices[0])} in / ${_usd(prices[1])} out" if prices else ""))
+
+    def cost(candidate: Candidate) -> tuple[float, str]:
+        prices = (listing.prices or {}).get(candidate.model)
+        return ((prices[0] * 10 + prices[1]) / 11 if prices else float("inf"), candidate.model)
+
+    return tuple(sorted(found, key=cost))
+
+
+def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offer) -> str | None:
+    """The model question, at a terminal. With something to keep -- the
+    recorded model, else the measured default -- Enter keeps it (end of
+    input too: a non-answer keeps what Samt would use anyway), an id names
+    one, `list` opens the list, `none` leaves it unset. With nothing to keep,
+    the list opens at once. Returns the model, or None for unset."""
+    provider = offer.provider
+    default = offer.recorded or offer.measured
+    say(f"Model on {provider.name} for this project ({MODEL_ENV} in the shell or ROOT/.env names one instead):")
+    if offer.recorded:
+        say(f"  recorded: {offer.recorded} (chosen at samt setup{offer.recorded_when})")
+    if offer.measured:
+        say(f"  the measured default: {offer.measured} -- {offer.measured_words}")
+    if default is None:
+        say(f"  nothing is chosen for this project, and nothing measured on {provider.name} names a default.")
+        return _pick(ask, say, offer)
+    prompt = (
+        f"model [Enter keeps {default}; an id; `list` for {provider.label}'s list through samt's filters, "
+        "cheapest first; `none` to leave it unset]: "
+    )
+    answer = _read_or_end(ask, prompt).strip()
+    if not answer:
+        return default
+    if answer.lower() == "none":
+        return None
+    if answer.lower() == "list":
+        return _pick(ask, say, offer)
+    return answer
+
+
+def _pick(ask, say, offer: Offer) -> str | None:
+    """The list screen: `PAGE` candidates at a time, a number or an id picks
+    one, `more` turns the page, `none` (or end of input) leaves it unset."""
+    label = offer.provider.label
+    if not offer.candidates:
+        why = f"could not be read ({offer.unread})" if offer.unread else "holds nothing samt's filters admit"
+        say(f"  {label}'s list {why}.")
+        answer = _read_or_end(ask, "model [an id; `none` to leave it unset]: ").strip()
+        return None if not answer or answer.lower() == "none" else answer
+    priced = offer.candidates[0].price != ""
+    tail = "" if priced else f"; {label} lists no price, so samt setup asks for one where the ledger needs it"
+    say(f"  {label}'s list today, through samt's filters, {'cheapest first' if priced else 'by name'} -- none is measured{tail}:")
+    start = 0
+    while True:
+        for number, candidate in enumerate(offer.candidates[start : start + PAGE], start + 1):
+            say(f"  {number:>4}  {candidate.model:<44} {candidate.price}".rstrip())
+        more = start + PAGE < len(offer.candidates)
+        prompt = "Type a number or an id (" + (f"`more` for the next {PAGE}, " if more else "") + "`none` to leave it unset): "
+        answer = _read_or_end(ask, prompt).strip()
+        if not answer or answer.lower() == "none":
+            return None
+        if answer.lower() == "more" and more:
+            start += PAGE
+            continue
+        if answer.isdigit() and 1 <= int(answer) <= len(offer.candidates):
+            return offer.candidates[int(answer) - 1].model
+        return answer
+
+
+def _read_or_end(ask: Callable[[str], str], prompt: str) -> str:
+    """`ask`, with end of input read as an empty answer: for the model
+    question alone, where no answer keeps what Samt would use anyway."""
+    try:
+        return ask(prompt)
+    except EOFError:
+        return ""
 
 
 # --- the questions --------------------------------------------------------------

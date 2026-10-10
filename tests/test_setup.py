@@ -38,6 +38,8 @@ from samt.setup import (
     resolve,
 )
 from samt.trust import DEFAULT, Consent, Destination, Price, load, path, save
+from samt.measure import Listing
+from samt.setup import NO_MODEL_CHOSEN, Candidate, Offer, ask_model, candidates
 from test_cli import declared_options, plain
 from test_hooks import git_dir, sampled
 from test_trust import LOCAL_DEST, OPENAI_DEST, OPENROUTER
@@ -774,6 +776,141 @@ def test_moving_to_a_priced_row_drops_a_price_typed_for_another_destination(tty,
     result = runner.invoke(setup_app, [str(root), *BALANCED])
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None
+
+
+# --- the model question: the recorded choice, the measured default, the list -----------------
+#
+# The default is derived, never written (the plan): where
+# the environment names no model, setup at a terminal asks. Enter keeps the
+# recorded model, else takes the measured default -- choosing pins it -- and
+# `list` opens the provider's list through the filters, cheapest first, every
+# entry labelled not measured. Off a terminal nothing is chosen, never a guess.
+
+
+class Scripted:
+    """`ask` answering from a script, `say` keeping every line."""
+
+    def __init__(self, *answers: str, end: bool = False):
+        self.answers = list(answers)
+        self.end = end
+        self.said: list[str] = []
+        self.prompts: list[str] = []
+
+    def ask(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        if not self.answers:
+            if self.end:
+                raise EOFError
+            return ""
+        return self.answers.pop(0)
+
+    def say(self, line: str) -> None:
+        self.said.append(line)
+
+
+OPENROUTER_ROW = PROVIDERS["openrouter"]
+LISTING = Listing(
+    frozenset({"openai/gpt-6-luna", "openai/gpt-5-nano", "anthropic/claude-haiku-5.5", "x/no-tools", "openai/gpt-5-nano:free", "z/unpriced"}),
+    {"openai/gpt-6-luna": True, "openai/gpt-5-nano": True, "anthropic/claude-haiku-5.5": True, "x/no-tools": False, "openai/gpt-5-nano:free": True, "z/unpriced": True},
+    {"openai/gpt-6-luna": (0.1, 0.5), "openai/gpt-5-nano": (0.05, 0.4), "anthropic/claude-haiku-5.5": (0.1, 0.5), "x/no-tools": (0.01, 0.01), "openai/gpt-5-nano:free": (0.0, 0.0)},
+)
+
+
+def test_the_candidates_are_the_list_through_the_filters_cheapest_first():
+    found = candidates(LISTING, OPENROUTER_ROW)
+    # No tool_choice: out. A variant suffix: out. Cheapest first at ten to one, then by name; unpriced last.
+    assert [each.model for each in found] == ["openai/gpt-5-nano", "anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "z/unpriced"]
+    assert found[0] == Candidate("openai/gpt-5-nano", "$0.05 in / $0.4 out") and found[3] == Candidate("z/unpriced", "")
+    # Another row's list: by name, no price, nothing filtered.
+    plain = candidates(Listing(frozenset({"gpt-5.6-luna", "gpt-4.1-mini"})), PROVIDERS["openai"])
+    assert plain == (Candidate("gpt-4.1-mini"), Candidate("gpt-5.6-luna"))
+    assert candidates(None, OPENROUTER_ROW) == ()
+
+
+def test_the_model_question_offers_the_recorded_then_the_measured_default_and_enter_keeps_it():
+    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, measured_words="fine for samt . on 2 runs; listed by OpenRouter", candidates=candidates(LISTING, OPENROUTER_ROW))
+    kept = Scripted("")
+    assert ask_model(kept.ask, kept.say, offer) == "openai/gpt-4.1"
+    assert kept.said[:3] == [
+        "Model on openrouter for this project (SAMT_MODEL in the shell or ROOT/.env names one instead):",
+        "  recorded: openai/gpt-4.1 (chosen at samt setup on 2026-10-10)",
+        f"  the measured default: {MODEL} -- fine for samt . on 2 runs; listed by OpenRouter",
+    ]
+    assert kept.prompts == ["model [Enter keeps openai/gpt-4.1; an id; `list` for OpenRouter's list through samt's filters, cheapest first; `none` to leave it unset]: "]
+    # End of input keeps it too: a non-answer keeps what samt would use anyway.
+    ended = Scripted(end=True)
+    assert ask_model(ended.ask, ended.say, offer) == "openai/gpt-4.1"
+    # Nothing recorded: Enter takes the measured default. An id names one. `none` leaves it unset.
+    measured = Offer(OPENROUTER_ROW, measured=MODEL, measured_words="w", candidates=candidates(LISTING, OPENROUTER_ROW))
+    assert ask_model(Scripted("").ask, lambda line: None, measured) == MODEL
+    assert ask_model(Scripted("a/b").ask, lambda line: None, measured) == "a/b"
+    assert ask_model(Scripted("none").ask, lambda line: None, measured) is None
+    # `list` opens the list: a number picks, `more` pages, an id is taken as typed.
+    listed = Scripted("list", "2")
+    assert ask_model(listed.ask, listed.say, measured) == "anthropic/claude-haiku-5.5"
+    assert "  OpenRouter's list today, through samt's filters, cheapest first -- none is measured:" in listed.said
+    assert "     1  openai/gpt-5-nano                            $0.05 in / $0.4 out" in listed.said
+    assert listed.prompts[-1] == "Type a number or an id (`none` to leave it unset): "
+
+
+def test_a_row_with_no_standing_opens_the_list_at_once_and_pages_it():
+    many = Listing(frozenset(f"v/m{number:02d}" for number in range(45)), {f"v/m{number:02d}": True for number in range(45)}, {f"v/m{number:02d}": (number / 100, number / 100) for number in range(45)})
+    offer = Offer(OPENROUTER_ROW, candidates=candidates(many, OPENROUTER_ROW))
+    paged = Scripted("more", "more", "45")
+    assert ask_model(paged.ask, paged.say, offer) == "v/m44"
+    assert "  nothing is chosen for this project, and nothing measured on openrouter names a default." in paged.said
+    assert paged.prompts[0] == "Type a number or an id (`more` for the next 20, `none` to leave it unset): "
+    assert paged.prompts[2] == "Type a number or an id (`none` to leave it unset): "
+    assert sum(1 for line in paged.said if line.startswith("    ") and "v/m" in line) == 45
+    # Out of range is taken as an id typed; `none` and end of input leave it unset.
+    assert ask_model(Scripted("99").ask, lambda line: None, offer) == "99"
+    assert ask_model(Scripted("none").ask, lambda line: None, offer) is None
+    assert ask_model(Scripted(end=True).ask, lambda line: None, offer) is None
+    # A list that could not be read: an id may still be typed.
+    unread = Offer(PROVIDERS["openai"], unread="no key")
+    typed = Scripted("gpt-5.6-luna")
+    assert ask_model(typed.ask, typed.say, unread) == "gpt-5.6-luna"
+    assert "  OpenAI's list could not be read (no key)." in typed.said
+    assert ask_model(Scripted("").ask, lambda line: None, unread) is None
+    # Another row's list: by name, and the line says the ledger will ask for a price.
+    named = Offer(PROVIDERS["openai"], candidates=candidates(Listing(frozenset({"b", "a"})), PROVIDERS["openai"]))
+    picked = Scripted("1")
+    assert ask_model(picked.ask, picked.say, named) == "a"
+    assert "  OpenAI's list today, through samt's filters, by name -- none is measured; OpenAI lists no price, so samt setup asks for one where the ledger needs it:" in picked.said
+
+
+def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty, tmp_path, monkeypatch):
+    import samt.cli
+
+    root = project(tmp_path)
+    space = samt.cli.resolve_model.__globals__
+    monkeypatch.setitem(space, "listed_models", lambda client, provider: LISTING)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    # The measured default offered, the list confirmed it; Enter keeps it, and it is recorded.
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"  the measured default: {MODEL} -- fine for samt . on 2 runs; observations below the bar; 0 failed replies; listed by OpenRouter" in result.stdout
+    assert load(root)[0].destination == OPENROUTER
+    # Recorded now: offered first, and `list` with a number picks another; choosing pins it.
+    space["_LISTINGS"].clear()
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="list\n1\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"  recorded: {MODEL} (chosen at samt setup on " in result.stdout
+    assert load(root)[0].destination == Destination(provider="openrouter", model="openai/gpt-5-nano", base_url="https://openrouter.ai/api/v1")
+    # `none` leaves it unset, and says what that means.
+    space["_LISTINGS"].clear()
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="none\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert NO_MODEL_CHOSEN in result.stdout and load(root)[0].destination is None
+    # The environment naming one is never asked about.
+    monkeypatch.setenv("SAMT_MODEL", "openai/gpt-4.1")
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="")
+    assert "Model on openrouter" not in result.stdout and load(root)[0].destination.model == "openai/gpt-4.1"
+    # Off a terminal nothing is asked and nothing chosen: the recorded one stays.
+    monkeypatch.delenv("SAMT_MODEL")
+    monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+    result = runner.invoke(setup_app, [str(root), "--no-hooks"])
+    assert result.exit_code == EXIT_OK and load(root)[0].destination.model == "openai/gpt-4.1"
 
 
 # --- the guardrail ----------------------------------------------------------------------------

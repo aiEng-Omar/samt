@@ -185,6 +185,7 @@ from samt.proposer import (
     Proposed,
     ProposerError,
     Recording,
+    Resolution,
     TimedOut,
     Replaying,
     askable,
@@ -2378,6 +2379,36 @@ def _install_note(root: Path, name: str) -> None:
 setup_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 
 
+def model_offer(found: Resolution, current: Consent, selection: providers.Selection) -> setup_module.Offer:
+    """What the model question offers at `samt setup`, from the resolution
+    for this project (`found`): the recorded model where the resolution is
+    the project's choice, the measured default where the row ranks one --
+    said with its words and whether the provider's list shows it -- and the
+    list itself through the filters (`setup.candidates`), read once for the
+    process and never kept."""
+    listing, why = listing_once(selection)
+    recorded = found.model if found.kind == "chosen" else None
+    when = found.source.removeprefix("chosen at samt setup") if found.kind == "chosen" else ""
+    measured = measured_words = None
+    top = found.derived.chosen if found.derived is not None else None
+    if top is not None:
+        measured = top.destination.model
+        shown = listing.shows(measured) if listing is not None else None
+        listed = f"listed by {selection.label}" if shown else (f"not confirmed listed: {why}" if shown is None else f"no longer listed by {selection.label}")
+        measured_words = f"{top.words}; {listed}"
+        if shown is False:
+            measured = None
+    return setup_module.Offer(
+        provider=selection.provider,
+        recorded=recorded,
+        recorded_when=when,
+        measured=measured,
+        measured_words=measured_words or "",
+        candidates=setup_module.candidates(listing, selection.provider),
+        unread=why if listing is None else "",
+    )
+
+
 @setup_app.command()
 def setup(
     root: RootArgument = Path("."),
@@ -2481,8 +2512,14 @@ def setup(
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     selection = providers.select()
     provider = None if selection.problem else selection.provider
-    resolved = resolve_model(root=root)
-    model_name = None if provider is None or resolved == UNNAMED else resolved
+    found = resolution(None, root)
+    # The environment names the model, or the person does: at a terminal the
+    # model question offers what this project recorded, the measured default
+    # and the provider's list (`setup.ask_model`); off one nothing is asked.
+    model_name = found.model if provider is not None and found.kind == "environment" else None
+    offer = None
+    if provider is not None and selection.base_url is not None and model_name is None and setup_module.interactive():
+        offer = model_offer(found, current, selection)
     try:
         consent = resolve_setup(
             current,
@@ -2491,6 +2528,7 @@ def setup(
             provider=provider,
             model=model_name,
             base_url=None if provider is None else selection.base_url,
+            offer=offer,
         )
         lines = apply_setup(root, consent)
     except SetupError as exc:
