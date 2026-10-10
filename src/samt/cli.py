@@ -180,7 +180,6 @@ from samt.models import (
 )
 from samt.proposer import (
     KEY_ENV,
-    MAX_TOKENS,
     RUN_OFF,
     UNNAMED,
     Proposed,
@@ -194,6 +193,7 @@ from samt.proposer import (
     has_key,
     listed_price,
     nothing_to_check,
+    output_cap,
     propose,
     resolve_model,
     retries_of,
@@ -2835,6 +2835,7 @@ def measure_command(
     try:
         opened_by: dict[str, tuple[tuple[int, int], ...]] = {}
         chars: dict[str, int] = {}
+        caps: dict[str, int] = {}
         for name in measure_module.goldens():
             if name in measure_module.EXCLUDED:
                 continue
@@ -2851,8 +2852,11 @@ def measure_command(
             )
             if open_:
                 opened_by[name] = open_
-                # What the plain call will send, for the ceiling: the whole request as text.
-                chars[name] = len(json.dumps(build_request(render(snapshot), inputs, model, run_tests=name in measure_module.RUN_TESTS)))
+                # What the plain call will send, for the ceiling: the whole
+                # request as text, and the output cap it is sized with.
+                request = build_request(render(snapshot), inputs, model, run_tests=name in measure_module.RUN_TESTS)
+                chars[name] = len(json.dumps(request))
+                caps[name] = request["max_tokens"]
         names = sorted(opened_by)
         per_call = {"plain": 1, "observe": deep_module.DEFAULT.calls}
         existing, note = measure_module.load(where)
@@ -2887,24 +2891,35 @@ def measure_command(
             # at its cap, at the price the user typed for this row and model
             # or the one the provider lists now -- never a figure of Samt's.
             tokens_in = tokens_out = 0
+            capped: list[int] = []
             for each in layers:
                 for run_name in run_names:
                     for name in names:
                         if (each, run_name, name) in kept:
                             continue
                         prompt = measure_module.tokens_of(chars[name])
+                        # The cap each call will actually get: the proposal's,
+                        # sized for this project's open criteria (every round
+                        # of an investigation may propose).
+                        cap = caps[name] if each == "plain" else output_cap(len(opened_by[name]))
+                        capped.append(cap)
                         if each == "plain":
                             tokens_in += prompt
-                            tokens_out += MAX_TOKENS
+                            tokens_out += cap
                         else:
                             tokens_in += per_call[each] * (prompt + measure_module.tokens_of(deep_module.DEFAULT.bytes))
-                            tokens_out += per_call[each] * MAX_TOKENS
+                            tokens_out += per_call[each] * cap
             price = typed_price(consent, model)
             source = "the price you typed"
             if price is None:
                 price = listed_price(model, selection.provider)
                 source = f"the price {selection.provider.name} lists now"
-            _tell(f"measure: {measure_module.ceiling_words(calls=most, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source)}")
+            _tell(
+                "measure: "
+                + measure_module.ceiling_words(
+                    calls=most, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source, caps=capped
+                )
+            )
         _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {measure_module.transcripts(where)}")
         permit_call(root, consent)
         announce_price(root, consent, model, calls=most, up_to=True)

@@ -743,24 +743,29 @@ def tokens_of(chars: int) -> int:
     return -(-chars // CHARS_PER_TOKEN)
 
 
-def ceiling_words(*, calls: int, tokens_in: int, tokens_out: int, price: Price | None, source: str) -> str:
+def ceiling_words(
+    *, calls: int, tokens_in: int, tokens_out: int, price: Price | None, source: str, caps: Sequence[int]
+) -> str:
     """The most a run can cost in dollars, said before the question, from a
     price and its assumptions: the input is the prompts Samt will send
-    (counted, `tokens_of`), the output every call at its token cap (the
-    hard ceiling). `price` is the one the provider lists now or the one the
-    user typed, `source` saying which; None is said as unknown, and a free
-    price as nothing. Rounded up to the cent: a ceiling never rounds down."""
+    (counted, `tokens_of`), the output every call at the cap it will get
+    (`caps`: each distinct cap in the run -- the proposal's scales with a
+    project's open criteria, so they are said as a range when they differ).
+    `price` is the one the provider lists now or the one the user typed,
+    `source` saying which; None is said as unknown, and a free price as
+    nothing. Rounded up to the cent: a ceiling never rounds down."""
     if price is None:
         return "the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed"
     if price.free:
         return "at most nothing: you priced it as free, so the limit counts nothing here"
     dollars = (tokens_in * price.input_per_million + tokens_out * price.output_per_million) / 1_000_000
     cents = -(-int(round(dollars * 100_000)) // 1_000)  # up to the cent, from a figure rounded to a thousandth of one
-    cap = tokens_out // calls if calls else 0
+    low, high = min(caps), max(caps)
+    at = f"the {low:,}-token cap per call," if low == high else f"each call's own cap, {low:,} to {high:,} tokens;"
     return (
         f"at most about ${cents / 100:.2f} at {source} (${trust_dollars(price.input_per_million)} in / "
         f"${trust_dollars(price.output_per_million)} out per million tokens): input from the prompts samt will send, "
-        f"about {tokens_in:,} tokens in all; output counted at the {cap:,}-token cap per call, {calls} calls"
+        f"about {tokens_in:,} tokens in all; output counted at {at} {calls} calls"
     )
 
 

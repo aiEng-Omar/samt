@@ -777,14 +777,18 @@ def test_the_ceiling_in_dollars_is_said_from_a_price_with_its_assumptions_or_sai
 
     price = Price(input_per_million=0.2, output_per_million=0.8)
     assert measure.tokens_of(10_000) == 2_500 and measure.tokens_of(1) == 1 and measure.CHARS_PER_TOKEN == 4
-    words = measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=36 * 4_096, price=price, source="the price openrouter lists now")
+    words = measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=36 * 4_096, price=price, source="the price openrouter lists now", caps=(4_096,))
     assert words == (
         "at most about $0.13 at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): "
         "input from the prompts samt will send, about 48,000 tokens in all; output counted at the 4,096-token cap per call, 36 calls"
     )
+    # Caps that differ by call -- the proposal's scales with each project's open criteria -- are said as a range.
+    ranged = measure.ceiling_words(calls=18, tokens_in=40_000, tokens_out=18 * 2_048, price=price, source="the price openrouter lists now", caps=(1_536, 2_560, 2_048))
+    assert ranged.endswith("output counted at each call's own cap, 1,536 to 2,560 tokens; 18 calls")
+    assert ranged.startswith("at most about $0.04 ")
     free = Price(input_per_million=0, output_per_million=0)
-    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=free, source="the price you typed") == "at most nothing: you priced it as free, so the limit counts nothing here"
-    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=None, source="") == (
+    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=free, source="the price you typed", caps=(1,)) == "at most nothing: you priced it as free, so the limit counts nothing here"
+    assert measure.ceiling_words(calls=36, tokens_in=48_000, tokens_out=1, price=None, source="", caps=(1,)) == (
         "the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed"
     )
 
@@ -801,7 +805,16 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     lines = result.stderr.splitlines()
     [ceiling] = [line for line in lines if line.startswith("samt: measure: at most about $")]
     assert "at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): input from the prompts samt will send, about " in ceiling
-    assert ceiling.endswith(f"output counted at the 4,096-token cap per call, {OPEN} calls")
+    # Each call counted at the cap it will actually get: the proposal's, sized for that project's open criteria.
+    import re as _re
+
+    from samt.proposer import CEILING_TOKENS, output_cap
+
+    found = _re.search(r"output counted at each call's own cap, ([\d,]+) to ([\d,]+) tokens; (\d+) calls$", ceiling)
+    assert found, ceiling
+    low, high, calls = (int(each.replace(",", "")) for each in found.groups())
+    assert output_cap(1) <= low < high < CEILING_TOKENS and calls == OPEN
+    assert "4,096" not in ceiling
     assert ledger.read(tmp_path)[0] == []
     # Not listed: said unknown, the measure still offered.
     use_client(monkeypatch, Listing())

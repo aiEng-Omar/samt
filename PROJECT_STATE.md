@@ -2865,6 +2865,13 @@ cannot be contradicted by a failing command.
   the fixtures, the message), test_deep, test_measure. README.md,
   the ideas list.
 
+- 2026-10-10: src/samt/measure.py — ceiling_words takes the caps each call
+  will get and says them as a range when they differ; src/samt/cli.py — samt
+  measure counts each plain call at its request's own cap and each
+  investigation call at output_cap of the project's open criteria,
+  MAX_TOKENS import gone. tests/test_measure.py: the range wording and the
+  line before the question. docs/boundaries/measure.md, README.md.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the

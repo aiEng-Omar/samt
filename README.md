@@ -1217,7 +1217,7 @@ many projects, the most calls it can make, where they go and how they are
 priced -- or that they are unpriced -- and the most it can cost in dollars,
 from the price you typed at `samt setup` or the one your provider lists at
 that moment (OpenRouter lists one; the prompts counted, every call's output
-counted at its 4,096-token cap, so the figure is a ceiling and says
+counted at the cap it will actually get, so the figure is a ceiling and says
 `about`), and asks. It needs a terminal. Every
 call is in the ledger (`samt history --spend`, kind `measure`), a `samt
 pause` typed in another terminal stops it between calls, and an incomplete
