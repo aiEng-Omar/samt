@@ -1535,7 +1535,7 @@ class WatchApp(App[None]):
         self._opened: set[OpenKey] = set()
         """What the reader opened on the state screen: a fold, by the index of
         the first Done line behind it, or a row, by its line's index."""
-        self.model = resolve_model()
+        self.model = resolve_model(root=root)
         """The model a question goes to — resolved once, after `cli.watch_app`
         applied the project's `.env`, so the frame names what the turn pays."""
 
@@ -1673,7 +1673,7 @@ class WatchApp(App[None]):
         if not self.session.auto_run_due():
             return
         self.session.today = ledger.today(self.session.root)
-        ok, why = ledger.allowed(self.session.consent, self.session.today, wire=wire())
+        ok, why = ledger.allowed(self.session.consent, self.session.today, wire=wire(self.session.root))
         if ok:
             self.session.run_pending = True
             self.session.auto_pending = True

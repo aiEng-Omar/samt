@@ -89,8 +89,11 @@ from samt.proposer import (
     UNNAMED,
     ProbeFailed,
     ProposerError,
+    Resolution,
     has_key,
+    no_model,
     probe,
+    resolution,
     resolve_model,
 )
 from samt.snapshot import COUNT_LIMITS, take
@@ -111,7 +114,7 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "endpoint", "key", "model", "measured", "provider", "goal", "state", "agent", "outline"]
+Name = Literal[".env", "endpoint", "key", "model", "listed", "measured", "provider", "goal", "state", "agent", "outline"]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -162,7 +165,7 @@ class Check(BaseModel):
 
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
-        "connection" if name in (".env", "endpoint", "key", "model", "measured", "provider")
+        "connection" if name in (".env", "endpoint", "key", "model", "listed", "measured", "provider")
         else "project" if name in ("goal", "state", "agent")
         else "outline"
     )
@@ -172,14 +175,24 @@ def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
 # --- credentials --------------------------------------------------------------
 
 
-def credentials(root: Path, *, env_applied: Sequence[str], env_problem: str | None) -> list[Check]:
-    """The `.env`, `endpoint`, `key` and `model` lines.
+def credentials(root: Path, *, env_applied: Sequence[str], env_problem: str | None, listing: bool = True) -> list[Check]:
+    """The `.env`, `endpoint`, `key` and `model` lines: `connection` and
+    then the model as `proposer.resolution` resolves it for `root` -- the
+    provider's list read on the derived path unless `listing` is False
+    (`--offline`). The command itself asks `connection` and `model_line`
+    apart, so the list is read only when a probe would follow."""
+    found = resolution(None, Path(root), listing=listing)
+    return [*connection(root, env_applied=env_applied, env_problem=env_problem), model_line(found, env_applied)]
+
+
+def connection(root: Path, *, env_applied: Sequence[str], env_problem: str | None) -> list[Check]:
+    """The `.env`, `endpoint` and `key` lines.
 
     `env_applied` and `env_problem` are what `env.apply` returned when the CLI
     read `ROOT/.env` at startup — the names it set, never a value. Nothing
     here reads a value either: presence is asked, names are printed. The
-    provider is `providers.select()`'s answer, read here once so the four
-    lines describe one selection.
+    provider is `providers.select()`'s answer, read here once so the lines
+    describe one selection.
     """
     root = Path(root)
     declared = env_names(root)
@@ -188,7 +201,6 @@ def credentials(root: Path, *, env_applied: Sequence[str], env_problem: str | No
         _env_check(root, env_applied, env_problem, declared),
         _endpoint_check(selection),
         _key_check(selection, env_applied, declared),
-        _model_check(selection, env_applied),
     ]
 
 
@@ -242,23 +254,51 @@ def _key_check(selection: Selection, env_applied: Sequence[str], declared: Seque
     return _check("key", Status.FAIL, f"missing: set {key_env} in the shell or ROOT/{ENV_FILE}")
 
 
-def _model_check(selection: Selection, env_applied: Sequence[str]) -> Check:
-    model = resolve_model()
-    if model == UNNAMED:
-        return _check(
-            "model",
-            Status.FAIL,
-            f"none: {selection.provider.label} has no default model; set {MODEL_ENV} in the shell or ROOT/{ENV_FILE}",
-        )
-    if MODEL_ENV in env_applied and os.environ.get(MODEL_ENV):
-        source = f"{MODEL_ENV} from {ENV_FILE}"
-    elif os.environ.get(MODEL_ENV):
-        source = f"{MODEL_ENV} from the environment"
-    elif MODEL_ENV in os.environ:
-        source = f"default; {MODEL_ENV} is set but empty"
+def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:
+    """The `model` line: the model a call would go to and where it came from
+    (`proposer.resolution`): `SAMT_MODEL` from the shell or from `.env`;
+    chosen at `samt setup`; the measured default, and whether the provider's
+    list confirmed it. `FAIL` when nothing names one, with the refusal every
+    paid door prints (`proposer.no_model`)."""
+    if found.model == UNNAMED:
+        return _check("model", Status.FAIL, no_model(found))
+    if found.kind == "environment":
+        source = f"{MODEL_ENV} from {ENV_FILE}" if MODEL_ENV in env_applied else f"{MODEL_ENV} from the environment"
     else:
-        source = "default"
-    return _check("model", Status.OK, f"{model} ({source})")
+        source = found.source
+        if MODEL_ENV in os.environ and not os.environ.get(MODEL_ENV):
+            source += f"; {MODEL_ENV} is set but empty"
+    return _check("model", Status.OK, f"{found.model} ({source})")
+
+
+LISTED_HINT = f"set {MODEL_ENV} to one of them, or pick one at samt setup"
+NO_TOOLS_HINT = "a run there ends in `answered in prose`, exit 2; pick a model the list serves with tool_choice"
+
+
+def listed(model: str, listing: measure.Listing | None, why: str, selection: Selection) -> Check:
+    """The `listed` line: is the model on the provider's free list, read
+    before the probe so no paid call goes to a model the provider says it
+    does not have? `ok` with the list's size (and, on OpenRouter alone,
+    that the list serves it with `tool_choice`); `FAIL` when the list does
+    not hold it, naming the closest ids (`providers.closest`), or holds it
+    with no `tool_choice`; `skip` when no list could be read -- `--offline`,
+    no key, a list that did not answer -- with why: a list that cannot be
+    read is no evidence against the model, and the probe decides. Only
+    `FAIL` moves the exit code, and a `FAIL` here skips the probe."""
+    label = selection.label
+    if model == UNNAMED:
+        return _check("listed", Status.SKIP, "not checked: no model")
+    if listing is None:
+        return _check("listed", Status.SKIP, f"not checked: {why}")
+    count = f"{len(listing.ids)} model{'s' if len(listing.ids) != 1 else ''}"
+    if listing.shows(model):
+        tools = "; tool_choice supported" if listing.tools is not None else ""
+        return _check("listed", Status.OK, f"{model} is on {label}'s list ({count}){tools}")
+    if model in listing.ids:
+        return _check("listed", Status.FAIL, f"{label} lists {model} but routes it with no tool_choice", hint=NO_TOOLS_HINT)
+    near = providers.closest(model, listing.ids)
+    nearest = f"; closest: {', '.join(near)}" if near else ""
+    return _check("listed", Status.FAIL, f"{label} does not list {model} ({count}){nearest}", hint=LISTED_HINT if near else None)
 
 
 NOT_MEASURED_HINT = (
@@ -268,7 +308,7 @@ NOT_MEASURED_HINT = (
 OFF_BY_DEFAULT_HINT = "observations are off by default for it"
 
 
-def measured(selection: Selection) -> Check:
+def measured(selection: Selection, model: str | None = None) -> Check:
     """How the destination a call would go to -- this row, this model, this
     endpoint -- did on the sample projects, in the measure's own words
     (`measure.said`): the standing Samt ships, the one `samt measure`
@@ -278,7 +318,7 @@ def measured(selection: Selection) -> Check:
     measured is not a fault of the environment, but the user should know
     the observation default rests on nothing. No metric on the line. Said
     after the provider line, so the calling line stays under `model`."""
-    destination = Destination(provider=selection.provider.name, model=resolve_model(), base_url=selection.base_url or "")
+    destination = Destination(provider=selection.provider.name, model=model or resolve_model(), base_url=selection.base_url or "")
     found = measure.standing_of(destination)
     detail = measure.said(found, destination)
     if found.word is None:
@@ -297,8 +337,9 @@ def skipped(reason: str) -> Check:
 
 
 CALLING = "calling it once: a fixed probe, no project content is sent"
-"""The pre-call notice in text mode: a continuation under the `model` line,
-which already names what is called, and short enough never to wrap."""
+"""The pre-call notice in text mode: a continuation under the `listed` line,
+two under `model`, which already names what is called, and short enough
+never to wrap."""
 
 
 def calling_line(model: str, wire: str) -> str:

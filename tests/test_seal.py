@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 from test_chat import ScriptedClient
-from test_cli import runner, use_client
+from test_cli import runner, tagged, use_client
 from test_proposer import tool_call
 
 import samt.cli
@@ -544,7 +544,7 @@ def test_sealing_from_the_command_line_prices_records_and_seals(shop: Path, tty,
     monkeypatch.setitem(seal.run.__globals__, "complete", lambda body, client_=None: client.create(**body))
     result = runner.invoke(seal_app, [str(shop), "1.1"], input="y\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr + result.stdout
-    assert f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: 1 model call" in result.stderr
+    assert f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: 1 model call" in result.stderr
     assert "samt: sealed for 1.1: 2 checks, kept outside the project." in result.stderr
     # Commands may not run here yet: the user is told what the line will read.
     assert "1.1 will read [not run: pass --run-tests]" in result.stderr

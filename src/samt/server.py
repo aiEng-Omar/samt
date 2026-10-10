@@ -191,7 +191,7 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
         consent, trust_note = trust.load(root)
         if trust_note:
             log.warning(trust_note)
-        ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire())
+        ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire(root))
         if not ok:
             raise ToolError(f"no model call: {why}" + (f" ({trust_note})" if trust_note else ""))
         try:

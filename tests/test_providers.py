@@ -58,18 +58,32 @@ def test_every_entry_is_keyed_by_its_own_name_and_constructs_whole():
         assert isinstance(provider.priced, bool)
 
 
-def test_every_remote_entry_has_a_base_url_a_key_variable_and_a_default_model():
+def test_every_remote_entry_has_a_base_url_and_a_key_variable_and_no_row_names_a_default_model():
     for name, provider in PROVIDERS.items():
         if name == "local":
             continue
         assert provider.base_url and provider.base_url.startswith("https://"), name
         assert provider.key_env and provider.key_env.endswith("_API_KEY"), name
-        assert provider.default_model, name
+    # The default is derived, never written (the plan):
+    # five of eight typed here broke within weeks. No row carries one.
+    assert not any(hasattr(provider, "default_model") for provider in PROVIDERS.values())
+    assert "default_model" not in Provider.__dataclass_fields__
 
 
-def test_local_needs_no_key_has_no_endpoint_of_its_own_and_no_default_model():
+def test_closest_names_the_nearest_ids_by_spelling_then_by_vendor_prefix():
+    ids = ["openai/gpt-4.1-mini", "openai/gpt-4.1", "openai/gpt-5-mini", "anthropic/claude-haiku-5.5", "deepseek/deepseek-flash", "deepseek/deepseek-v4-pro"]
+    assert providers.closest("openai/gpt-4.1-mini-2024", ids) == ("openai/gpt-4.1-mini", "openai/gpt-5-mini", "openai/gpt-4.1")
+    # A retired id with no close spelling: the vendor's ids, in order.
+    assert providers.closest("deepseek/deepseek-chat", ids) == ("deepseek/deepseek-flash", "deepseek/deepseek-v4-pro")
+    # No prefix, nothing close: nothing named, never a guess.
+    assert providers.closest("llama-3.3-70b-versatile", ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) == ()
+    assert providers.closest("gpt-oss-120", ["openai/gpt-oss-120b", "gpt-oss-120b"], limit=1) == ("gpt-oss-120b",)
+    assert providers.closest("x", []) == ()
+
+
+def test_local_needs_no_key_and_has_no_endpoint_of_its_own():
     local = PROVIDERS["local"]
-    assert local.base_url is None and local.key_env is None and local.default_model is None
+    assert local.base_url is None and local.key_env is None
     assert local.priced is False
     assert "Ollama" in local.note and "LM Studio" in local.note and "prose" in local.note
 

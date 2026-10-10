@@ -149,7 +149,7 @@ def row(status: str, label: str, detail: str = "") -> str:
 
 
 def check(name, status, detail="x", **rest) -> Check:
-    group = "connection" if name in (".env", "key", "model", "measured", "provider") else "project" if name in ("goal", "state") else "outline"
+    group = "connection" if name in (".env", "key", "model", "listed", "measured", "provider") else "project" if name in ("goal", "state") else "outline"
     return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
 
 
@@ -431,11 +431,11 @@ def test_an_unreadable_dotenv_is_a_warn_and_the_other_lines_still_come(tmp_path:
 
 
 def test_the_model_line_names_its_source(monkeypatch, tmp_path: Path):
-    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (default)"
+    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (the measured default on openrouter; not confirmed listed: no key)"
     monkeypatch.setenv(MODEL_ENV, "env/model")
     assert one(credentials(tmp_path), "model").detail == f"env/model ({MODEL_ENV} from the environment)"
     monkeypatch.setenv(MODEL_ENV, "")
-    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (default; {MODEL_ENV} is set but empty)"
+    assert one(credentials(tmp_path), "model").detail == f"{MODEL} (the measured default on openrouter; not confirmed listed: no key; {MODEL_ENV} is set but empty)"
     monkeypatch.delenv(MODEL_ENV)
     write(tmp_path, ENV_FILE, f"{MODEL_ENV}=file/model\n")
     assert one(credentials(tmp_path), "model").detail == f"file/model ({MODEL_ENV} from {ENV_FILE})"
@@ -630,13 +630,15 @@ def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
 
 def test_the_calling_line_is_printed_before_the_call(monkeypatch, project: Path):
     # Even when the call fails: the price was on screen before money moved. It
-    # is a continuation under `model`, the line that names what is called.
+    # is a continuation under `listed`, two lines under `model`, the line
+    # that names what is called.
     monkeypatch.setenv(KEY_ENV, SECRET)
     use_client(monkeypatch, FakeClient(error=status_error(402)))
     result = runner.invoke(doctor_app, [str(project)])
     lines = result.stdout.splitlines()
     calling = lines.index(CONTINUATION + "calling it once: a fixed probe, no project content is sent")
-    assert lines[calling - 1].startswith(row("ok", "model", MODEL))
+    assert lines[calling - 2].startswith(row("ok", "model", MODEL))
+    assert lines[calling - 1].startswith(row("skip", "listed", "not checked: OpenRouter did not answer the list"))
     assert len(lines[calling]) <= 80
     assert lines[calling + 1] == row("FAIL", "provider", "OpenRouter account has insufficient credits.")
     assert result.exit_code == EXIT_CONTRADICTED
@@ -651,9 +653,9 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     assert headings == list(GROUPS)
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
-    assert order[:6] == [".env", "endpoint", "key", "model", "provider", "measured"]
-    assert order[6:9] == ["goal", "state", "agent"]
-    assert order[9] == "files"
+    assert order[:7] == [".env", "endpoint", "key", "model", "listed", "provider", "measured"]
+    assert order[7:10] == ["goal", "state", "agent"]
+    assert order[10] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -741,8 +743,8 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:9] == [".env", "endpoint", "key", "model", "provider", "measured", "goal", "state", "agent"]
-    assert set(names[9:]) == {"outline"}
+    assert names[:10] == [".env", "endpoint", "key", "model", "listed", "provider", "measured", "goal", "state", "agent"]
+    assert set(names[10:]) == {"outline"}
     endpoint = document["checks"][1]
     assert endpoint == {
         "name": "endpoint",
@@ -751,7 +753,7 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
         "status": "ok",
         "detail": "openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)",
     }
-    provider = document["checks"][4]
+    provider = document["checks"][5]
     assert provider == {
         "name": "provider",
         "group": "connection",
@@ -991,7 +993,10 @@ def test_a_local_server_needs_no_key_and_must_name_its_model(monkeypatch, tmp_pa
     assert key.status is Status.OK and key.detail == "none needed (the local server reads no key)"
     model = one(checks, "model")
     assert model.status is Status.FAIL
-    assert model.detail == "none: the local server has no default model; set SAMT_MODEL in the shell or ROOT/.env"
+    assert model.detail == (
+        "no model: local has no measured standing and no destination chosen for this project; run `samt setup` at a "
+        "terminal to pick one from the local server at http://localhost:11434/v1's list, or set SAMT_MODEL"
+    )
     monkeypatch.setenv(MODEL_ENV, "llama3")
     model = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "model")
     assert model.status is Status.OK and model.detail == "llama3 (SAMT_MODEL from the environment)"
@@ -1004,8 +1009,84 @@ def test_the_key_line_follows_the_selected_providers_variable(monkeypatch, tmp_p
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
     key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
     assert key.status is Status.OK and key.detail == "DEEPSEEK_API_KEY from the environment"
+    monkeypatch.setenv(MODEL_ENV, "deepseek-flash")
     model = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "model")
-    assert model.detail == "deepseek-chat (default)"
+    assert model.detail == f"deepseek-flash ({MODEL_ENV} from the environment)"
+
+
+def test_the_listed_line_reads_the_providers_list_before_the_probe(monkeypatch):
+    from samt import measure, providers
+    from samt.proposer import UNNAMED
+
+    selection = providers.select()
+    listing = measure.Listing(frozenset({MODEL, "openai/gpt-4.1", "other/one"}), {MODEL: True, "openai/gpt-4.1": False, "other/one": True})
+    line = doctor.listed(MODEL, listing, "", selection)
+    assert line.status is Status.OK and line.group == "connection"
+    assert line.detail == f"{MODEL} is on OpenRouter's list (3 models); tool_choice supported" and line.hint is None
+    # Not on the list: FAIL, the closest named, never sent to.
+    gone = doctor.listed("openai/gpt-4.1-mini", listing, "", selection)
+    assert gone.status is Status.FAIL and gone.hint == doctor.LISTED_HINT
+    assert gone.detail == f"OpenRouter does not list openai/gpt-4.1-mini (3 models); closest: openai/gpt-4.1, {MODEL}"
+    # Listed, but routed with no tool_choice: FAIL, said.
+    no_tools = doctor.listed("openai/gpt-4.1", listing, "", selection)
+    assert no_tools.status is Status.FAIL and no_tools.hint == doctor.NO_TOOLS_HINT
+    assert no_tools.detail == "OpenRouter lists openai/gpt-4.1 but routes it with no tool_choice"
+    # Another row's list says nothing of tools; nothing close names nothing.
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    plain = measure.Listing(frozenset({"gpt-5.6-luna"}))
+    assert doctor.listed("gpt-5.6-luna", plain, "", providers.select()).detail == "gpt-5.6-luna is on OpenAI's list (1 model)"
+    nothing = doctor.listed("gpt-5", plain, "", providers.select())
+    assert nothing.status is Status.FAIL and nothing.detail == "OpenAI does not list gpt-5 (1 model); closest: gpt-5.6-luna"
+    far = doctor.listed("zzz", plain, "", providers.select())
+    assert far.status is Status.FAIL and far.detail == "OpenAI does not list zzz (1 model)" and far.hint is None
+    # No list read: a skip with why -- no evidence against the model, the probe decides. No model: a skip.
+    unread = doctor.listed(MODEL, None, "--offline", selection)
+    assert unread.status is Status.SKIP and unread.detail == "not checked: --offline"
+    assert doctor.listed(UNNAMED, None, "no key", selection).detail == "not checked: no model"
+
+
+def test_a_model_the_provider_does_not_list_fails_before_any_paid_call(monkeypatch, project: Path):
+    import samt.cli
+    from samt import measure
+
+    monkeypatch.setenv(KEY_ENV, SECRET)
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1-mini-2024")
+    space = samt.cli.resolve_model.__globals__
+    answer = measure.Listing(frozenset({MODEL, "openai/gpt-4.1-mini"}), {MODEL: True, "openai/gpt-4.1-mini": True})
+    monkeypatch.setitem(space, "listed_models", lambda client, provider: answer)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    lines = result.stdout.splitlines()
+    assert row("ok", "model", f"openai/gpt-4.1-mini-2024 ({MODEL_ENV} from the environment)") in lines
+    assert row("FAIL", "listed", f"OpenRouter does not list openai/gpt-4.1-mini-2024 (2 models); closest: openai/gpt-4.1-mini, {MODEL}") in lines
+    assert row("skip", "provider", "listed failed") in lines
+    assert "calling" not in result.stdout and lines[-1].startswith("FAIL  samt is not ready to run here; 1 check failed (listed)")
+    # On the list: ok, and the probe goes.
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1-mini")
+    space["_LISTINGS"].clear()
+    use_client(monkeypatch, FakeClient(probe_answer(model="openai/gpt-4.1-mini")))
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert row("ok", "listed", "openai/gpt-4.1-mini is on OpenRouter's list (2 models); tool_choice supported") in result.stdout.splitlines()
+    assert "forced tool call honoured" in result.stdout
+    # The measured default, confirmed by the same list, says so on the model line.
+    monkeypatch.delenv(MODEL_ENV)
+    space["_LISTINGS"].clear()
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert row("ok", "model", f"{MODEL} (the measured default on openrouter, listed)") in result.stdout.splitlines()
+    # Nothing names a model: the model line FAILs with the refusal, nothing is read or called.
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_CONTRADICTED
+    lines = result.stdout.splitlines()
+    assert row("FAIL", "model", "no model: openai has no measured standing and no destination chosen for this project; run `samt setup` at a terminal to pick one from OpenAI's list, or set SAMT_MODEL") in lines
+    assert row("skip", "listed", "not checked: no model") in lines and row("skip", "provider", "no model") in lines
 
 
 def test_a_failed_endpoint_skips_the_probe_with_its_own_reason(monkeypatch, project: Path):

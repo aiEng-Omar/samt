@@ -56,6 +56,9 @@ from samt.proposer import (
     tool_schema,
 )
 from samt import providers
+from samt.providers import PROVIDERS
+from samt.proposer import OPENROUTER_URL
+from samt.trust import Price
 from samt.proposer import (  # bound at collection time: a boundary test re-imports the module, and these must stay the CLI's
     UNNAMED,
     TimedOut,
@@ -1503,25 +1506,158 @@ def test_the_default_providers_missing_key_names_the_other_ways_in(monkeypatch):
     assert "OPENAI_API_KEY" in message and "SAMT_PROVIDER=local" in message
 
 
-def test_resolve_model_falls_back_to_the_selected_providers_default(monkeypatch):
+def test_the_default_model_is_the_best_entry_samt_ships_for_the_row_and_no_row_names_one(monkeypatch):
+    from samt import measure
+    from samt.proposer import no_model, resolution
+
     monkeypatch.delenv(MODEL_ENV, raising=False)
+    # The tests' MODEL is the shipped rank's answer for OpenRouter, never a name typed into the table.
+    assert MODEL == "openai/gpt-6-luna" == measure.shipped_default("openrouter", OPENROUTER_URL)
+    assert measure.shipped_default("openai", "https://api.openai.com/v1") is None
+    assert measure.shipped_default("local", None) is None
     assert resolve_model() == MODEL
+    found = resolution()
+    assert found.kind == "derived" and found.model == MODEL and found.confirmed is None
+    assert found.source == "the measured default on openrouter; not confirmed listed: no key"
+    assert found.tag == "the measured default; not confirmed listed: no key"
+    # A row with nothing measured: nothing named, never a guess; the refusal says why and what names one.
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
-    assert resolve_model() == "deepseek-chat"
-    monkeypatch.setenv(MODEL_ENV, "deepseek-reasoner")
-    assert resolve_model() == "deepseek-reasoner"
-    assert resolve_model("x/y") == "x/y"
+    found = resolution()
+    assert found.model == UNNAMED and found.kind == "unnamed"
+    assert no_model(found) == (
+        "no model: deepseek has no measured standing and no destination chosen for this project; "
+        "run `samt setup` at a terminal to pick one from DeepSeek's list, or set SAMT_MODEL"
+    )
+    with pytest.raises(ProposerError, match="run `samt setup` at a terminal") as exc_info:
+        complete({"model": UNNAMED, "messages": []}, client=FakeClient(tool_call({})))
+    assert str(exc_info.value) == no_model(found)
+    # The environment and the argument still win over everything.
+    monkeypatch.setenv(MODEL_ENV, "deepseek-flash")
+    assert resolve_model() == "deepseek-flash" and resolution().kind == "environment"
+    assert resolve_model("x/y") == "x/y" and resolution("x/y").kind == "argument"
+    assert resolution().tag is None and resolution("x/y").tag is None
 
 
-def test_a_local_server_has_no_default_model_and_the_call_is_refused_until_one_is_named(monkeypatch):
+def test_the_destination_chosen_at_setup_pins_the_model_and_the_measured_default_is_only_said(tmp_path, monkeypatch):
+    from samt import trust
+    from samt.proposer import resolution
+    from samt.trust import Consent, Destination
+
     monkeypatch.delenv(MODEL_ENV, raising=False)
-    monkeypatch.setenv("SAMT_PROVIDER", "local")
-    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
-    assert resolve_model() == UNNAMED
-    body = {"model": UNNAMED, "messages": []}
-    with pytest.raises(ProposerError, match="SAMT_MODEL must name one") as exc_info:
-        complete(body, client=FakeClient(tool_call({})))
-    assert "localhost:11434" in str(exc_info.value)
+    chosen = Destination(provider="openrouter", model="openai/gpt-4.1", base_url=OPENROUTER_URL)
+    trust.save(tmp_path, Consent(mode="balanced", destination=chosen))
+    found = resolution(None, tmp_path)
+    assert found.model == "openai/gpt-4.1" and found.kind == "chosen" and found.tag is None
+    when = found.source.removeprefix("chosen at samt setup on ")
+    assert len(when) == 10 and when.startswith("20")
+    # The measured default outranks the choice: one note, and nothing moves.
+    assert found.note == (
+        f"the measured default on openrouter is {MODEL} (fine for samt . on 2 runs; observations below the bar; "
+        f"0 failed replies); this project uses openai/gpt-4.1, chosen at samt setup on {when}; samt setup changes it"
+    )
+    assert resolve_model(root=tmp_path) == "openai/gpt-4.1"
+    # Chosen the measured default itself: no note.
+    trust.save(tmp_path, Consent(mode="balanced", destination=Destination(provider="openrouter", model=MODEL, base_url=OPENROUTER_URL)))
+    assert resolution(None, tmp_path).kind == "chosen" and resolution(None, tmp_path).note is None
+    # Another project is not this project's choice; the choice on another row is not this row's.
+    (tmp_path / "other").mkdir()
+    assert resolution(None, tmp_path / "other").kind == "derived"
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    assert resolution(None, tmp_path).kind == "unnamed"
+    monkeypatch.delenv("SAMT_PROVIDER")
+    # SAMT_MODEL beats the choice.
+    monkeypatch.setenv(MODEL_ENV, "a/b")
+    assert resolution(None, tmp_path).kind == "environment" and resolve_model(root=tmp_path) == "a/b"
+
+
+class Listed:
+    """A client whose `models.list()` answers from a script, counting the reads."""
+
+    lists_models = True
+
+    def __init__(self, *models):
+        self.models = self
+        self._models = models
+        self.reads = 0
+
+    def list(self):
+        self.reads += 1
+        return list(self._models)
+
+
+def listed(ident: str, params=("tools", "tool_choice"), prompt="0.0000001", completion="0.0000005"):
+    from openai.types import Model
+
+    return Model.model_validate(
+        {"id": ident, "created": 0, "object": "model", "owned_by": "x", "supported_parameters": list(params), "pricing": {"prompt": prompt, "completion": completion}}
+    )
+
+
+def test_listed_models_reads_the_ids_and_on_openrouter_which_take_a_forced_tool_call_and_what_they_cost():
+    from samt.proposer import listed_models, parse_listing
+
+    client = Listed(listed("a/one"), listed("a/two", params=("tools",)), listed("b/three", prompt="not a number"))
+    found = parse_listing(client.list(), PROVIDERS["openrouter"])
+    assert found is not None and found.ids == {"a/one", "a/two", "b/three"}
+    assert dict(found.tools) == {"a/one": True, "a/two": False, "b/three": True}
+    assert dict(found.prices) == {"a/one": (0.1, 0.5), "a/two": (0.1, 0.5)}
+    assert found.shows("a/one") and not found.shows("a/two") and not found.shows("c/four")
+    # Any other row: ids alone; its list says nothing of tools or prices.
+    plain = parse_listing(client.list(), PROVIDERS["openai"])
+    assert plain is not None and plain.ids == found.ids and plain.tools is None and plain.prices is None
+    assert plain.shows("a/two")
+    # A list that cannot be read, or holds nothing, is None: no evidence, never an error.
+    assert listed_models(FakeClient(tool_call({})), PROVIDERS["openrouter"]) is None
+    assert parse_listing([], PROVIDERS["openrouter"]) is None and parse_listing([object()], PROVIDERS["openrouter"]) is None
+
+
+def test_the_list_is_read_once_per_process_and_decides_which_ranked_model_is_the_default(monkeypatch):
+    import samt.proposer as current
+    from samt import measure
+    from samt.proposer import forget_listings, listed_price, resolution
+
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setenv(KEY_ENV, "sk-or-test")
+    reads: list[str] = []
+
+    def answering(*ids: str):
+        def read(client, provider):
+            reads.append(provider.name)
+            return measure.Listing(frozenset(ids), dict.fromkeys(ids, True), {each: (0.1, 0.5) for each in ids})
+
+        return read
+
+    space = current.resolution.__globals__
+    # Luna not on the list: nothing is named, and the refusal says what the list lost.
+    monkeypatch.setitem(space, "listed_models", answering("openai/gpt-4.1", "other"))
+    forget_listings()
+    found = resolution()
+    assert found.model == UNNAMED and found.kind == "unnamed" and found.confirmed is False
+    assert found.source == f"the measured default on openrouter is no longer listed by OpenRouter ({MODEL})"
+    assert reads == ["openrouter"]
+    # On the list: confirmed, said as the measured default -- and read once for the process.
+    monkeypatch.setitem(space, "listed_models", answering(MODEL, "other"))
+    forget_listings()
+    for _ in range(3):
+        found = resolution()
+    assert found.kind == "derived" and found.model == MODEL and found.confirmed is True
+    assert found.source == "the measured default on openrouter, listed" and found.tag == "the measured default"
+    assert reads == ["openrouter", "openrouter"]
+    # The ceiling's price reads the same list, not a second one.
+    assert listed_price(MODEL, PROVIDERS["openrouter"]) == Price(input_per_million=0.1, output_per_million=0.5)
+    assert listed_price("not/listed", PROVIDERS["openrouter"]) is None
+    assert reads == ["openrouter", "openrouter"]
+    # Offline: nothing read, the first ranked taken on trust, said so.
+    forget_listings()
+    found = resolution(listing=False)
+    assert found.kind == "derived" and found.confirmed is None and found.why == "--offline"
+    assert found.tag == "the measured default; not confirmed listed: --offline"
+    assert reads == ["openrouter", "openrouter"]
+    # No key: nothing read, nothing remembered, so a key set later is seen.
+    monkeypatch.delenv(KEY_ENV)
+    assert resolution().why == "no key" and reads == ["openrouter", "openrouter"]
+    monkeypatch.setenv(KEY_ENV, "sk-or-test")
+    assert resolution().confirmed is True and reads == ["openrouter", "openrouter", "openrouter"]
 
 
 def test_has_key_follows_the_selected_provider(monkeypatch):
@@ -1563,6 +1699,7 @@ def test_openrouters_routing_hints_are_openrouters_alone(project, monkeypatch):
     _, inputs, text = project
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    monkeypatch.setenv(MODEL_ENV, "gpt-4.1-mini")
     with pytest.raises(ProposerError) as exc_info:
         propose(text, inputs, client=FakeClient(error=status_error(503, "overloaded")))
     assert str(exc_info.value) == "OpenAI error 503: overloaded"
@@ -1591,6 +1728,7 @@ def test_the_proposal_is_gated_the_same_whatever_provider_answered(project, monk
     for name in ("openrouter", "openai", "groq"):
         monkeypatch.setenv("SAMT_PROVIDER", name)
         monkeypatch.setenv(providers.PROVIDERS[name].key_env, SECRET)
+        monkeypatch.setenv(MODEL_ENV, "a/model")
         proposed = propose(text, inputs, client=FakeClient(tool_call(proposal(guessed))))
         assert proposed.claims == [] and (proposed.pruned or proposed.rejected), name
 
@@ -2334,7 +2472,7 @@ def test_the_listed_price_is_the_providers_own_listing_fetched_now_or_none():
     from samt.trust import Price
 
     def listing(*models):
-        return SimpleNamespace(models=SimpleNamespace(list=lambda: list(models)))
+        return SimpleNamespace(models=SimpleNamespace(list=lambda: list(models)), lists_models=True)
 
     def model(id: str, **pricing: str) -> Model:
         return Model.model_validate({"id": id, "created": 0, "object": "model", "owned_by": "x", "pricing": pricing})

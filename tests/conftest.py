@@ -34,6 +34,8 @@ from pathlib import Path
 
 import pytest
 
+import samt.cli as ORIGINAL_CLI
+from samt import proposer as ORIGINAL_PROPOSER
 from samt import setup, trust
 
 REAL_CONFIG_DIR = trust.platform_dir(sys.platform, os.environ, Path.home())
@@ -127,6 +129,53 @@ def _one_provider_at_most(monkeypatch):
     monkeypatch.delenv(providers.PROVIDER_ENV, raising=False)
     monkeypatch.delenv(providers.BASE_URL_ENV, raising=False)
     monkeypatch.delenv(providers.MODEL_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_provider_list(monkeypatch):
+    """No test reads a provider's model list over the network.
+
+    The derived default (`proposer.resolution`) asks the selected endpoint
+    for its list once per process (`listing_once`); here the one `GET`
+    behind it (`listed_models`) is stood in for by a read that answers
+    nothing, so every test sees the first ranked standing, not confirmed
+    listed -- `no key`, or `<provider> did not answer the list` -- and
+    nothing leaves the machine. The per-process memo is cleared too. A test
+    of the listing itself stands its own answer in through the same seam.
+    Patched through the globals of the `resolve_model` the CLI bound, as
+    `use_client` patches `make_client`: a boundary test evicts
+    `samt.proposer` from the module cache and re-imports it, so the module
+    the test files bound at collection (imported here, at the top, before
+    any test file) and the one in the cache now can differ, and both are
+    patched -- the function's own globals are the ones `resolution` reads.
+    """
+    import samt.cli
+    from samt import proposer
+
+    import openai
+
+    spaces = {
+        id(space): space
+        for space in (
+            ORIGINAL_CLI.resolve_model.__globals__,
+            vars(ORIGINAL_PROPOSER),
+            samt.cli.resolve_model.__globals__,
+            vars(proposer),
+        )
+    }
+    for space in spaces.values():
+        space["_LISTINGS"].clear()
+        real = space["listed_models"]
+
+        def guarded(client, provider, real=real):
+            # A double that says it lists models (`lists_models = True`) is
+            # read as the real client would be; the SDK's own client, which
+            # would reach the network, and every other double are not.
+            if isinstance(client, openai.OpenAI) or not getattr(client, "lists_models", False):
+                return None
+            return real(client, provider)
+
+        monkeypatch.setitem(space, "listed_models", guarded)
 
 
 @pytest.fixture

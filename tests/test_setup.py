@@ -18,6 +18,7 @@ import pytest
 from typer.testing import CliRunner
 
 from samt import setup as samt_setup
+from samt.proposer import MODEL
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, main, pause_app, resume_app, setup_app
 from samt.hooks import MARKER, PRE_COMMIT, SETTINGS
 from samt.providers import PROVIDERS
@@ -448,10 +449,10 @@ def test_setup_help_names_the_modes_and_says_nothing_is_asked_without_a_terminal
 
 @pytest.fixture
 def openai(monkeypatch):
-    """A row that sends no price, with its default model."""
+    """A row that sends no price, the model named: no row carries a default."""
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.delenv("SAMT_MODEL", raising=False)
+    monkeypatch.setenv("SAMT_MODEL", "gpt-4.1-mini")
 
 
 @pytest.fixture
@@ -735,15 +736,15 @@ def test_the_destination_is_recorded_at_a_terminal_and_kept_off_one(tty, tmp_pat
     result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "5", "--no-run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None
-    assert "Destination: automatic work goes to openai/gpt-4.1-mini on openrouter" in result.stdout
-    assert "destination openai/gpt-4.1-mini on openrouter -- where automatic work may go" in result.stdout
+    assert f"Destination: automatic work goes to {MODEL} on openrouter" in result.stdout
+    assert f"destination {MODEL} on openrouter -- where automatic work may go" in result.stdout
     # The environment names another model, off a terminal: the recorded destination stays.
     monkeypatch.setenv("SAMT_MODEL", "anthropic/claude-sonnet-4-5")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
     kept = runner.invoke(setup_app, [str(root), "--no-hooks"])
     assert kept.exit_code == EXIT_OK, kept.stderr
     assert load(root)[0].destination == OPENROUTER
-    assert "destination openai/gpt-4.1-mini on openrouter" in runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert f"destination {MODEL} on openrouter" in runner.invoke(setup_app, [str(root), "--show"]).stdout
     # At a terminal it is the person's: the new model is recorded, and said.
     monkeypatch.setattr(samt_setup, "interactive", lambda: True)
     moved = runner.invoke(setup_app, [str(root), "--no-hooks"], input="\n\n\n")
@@ -768,7 +769,8 @@ def test_moving_to_a_priced_row_drops_a_price_typed_for_another_destination(tty,
     root = project(tmp_path)
     save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
     monkeypatch.delenv("SAMT_PROVIDER")
-    monkeypatch.delenv("OPENAI_API_KEY")  # back to OpenRouter, the default
+    monkeypatch.delenv("OPENAI_API_KEY")  # back to OpenRouter, the default row
+    monkeypatch.delenv("SAMT_MODEL")  # and its measured default
     result = runner.invoke(setup_app, [str(root), *BALANCED])
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None

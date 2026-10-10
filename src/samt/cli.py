@@ -195,6 +195,9 @@ from samt.proposer import (
     nothing_to_check,
     output_cap,
     propose,
+    listing_once,
+    no_model,
+    resolution,
     resolve_model,
     retries_of,
     statement_of,
@@ -362,7 +365,7 @@ def run(
         # nothing a verdict rests on.
         permit_call(root, consent)
         announce_price(root, consent, model)
-        where = destination()
+        where = destination(root)
         found = measure_module.standing_of(where)
         if found.word is None:
             print(f"samt: note: {measure_module.said(found, where)}", file=sys.stderr, flush=True)
@@ -470,7 +473,7 @@ class Held(Exception):
     a pause says no (protection 8). The message says why and how to allow it."""
 
 
-def wire() -> ledger.Wire:
+def wire(root: Path = Path("."), *, listing: bool = True) -> ledger.Wire:
     """The call about to be made, as the environment names it now -- the
     shell and the project's `.env`: the row, the model, the endpoint, and
     whether the row prices its responses. What `ledger.allowed` holds
@@ -478,33 +481,33 @@ def wire() -> ledger.Wire:
     the typed price on a row that sends none. Read fresh each time, like
     the trust file, so a `.env` rewritten since launch is seen."""
     selection = providers.select()
-    return ledger.Wire(selection.provider.name, resolve_model(), selection.base_url, selection.provider.priced)
+    return ledger.Wire(selection.provider.name, resolution(None, root, listing=listing).model, selection.base_url, selection.provider.priced)
 
 
-def destination() -> Destination:
+def destination(root: Path = Path(".")) -> Destination:
     """Where a call made now would go, as `wire` reads it: the triple a
     standing is keyed by (`measure.standing_of`) and setup seals. A local row
     with no server named has no endpoint; nothing covers it, nothing measures
     it."""
-    found = wire()
+    found = wire(root)
     return Destination(provider=found.provider, model=found.model, base_url=found.base_url or "")
 
 
-def typed_price(consent: Consent, model: str | None = None) -> Price | None:
+def typed_price(consent: Consent, model: str | None = None, root: Path = Path(".")) -> Price | None:
     """The typed price that covers a call to `model` (the resolved model when
     None) on the selected row at its endpoint, else None: what every
     model-call ledger line is handed, so a response the provider did not
     price is counted in the user's numbers and marked as an estimate
     (`ledger.call`)."""
     selection = providers.select()
-    return ledger.typed(consent, selection.provider.name, model or resolve_model(), selection.base_url)
+    return ledger.typed(consent, selection.provider.name, model or resolve_model(root=root), selection.base_url)
 
 
 def permit_call(root: Path, consent: Consent) -> None:
     """Every paid call the CLI makes asks this first. Typed at a terminal
     (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
     decides and a no is raised as `Held` with the reason, nothing spent."""
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root))
     if not ok:
         raise Held(why)
 
@@ -528,7 +531,7 @@ def unanswered(root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *
     the provider may have billed any attempt, so the day's total is a floor
     -- with the attempts beyond the first and the seconds waited. Written
     where the call was made; a ledger that cannot be written is a warning."""
-    name = model or resolve_model()
+    name = model or resolve_model(root=root)
     written = ledger.append(
         root,
         ledger.call(
@@ -540,7 +543,7 @@ def unanswered(root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *
             cost=None,
             retries=exc.attempts - 1,
             seconds=exc.seconds,
-            price=typed_price(consent, name),
+            price=typed_price(consent, name, root),
         ),
     )
     if written:
@@ -562,18 +565,24 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
     so the user knows why the window is quiet. `samt .` and the goal
     assistant's every call say it here; the pre-commit has its own prefix."""
     day = ledger.today(root)
+    found = resolution(None, root)
+    named = f"{model} ({found.tag})" if found.model == model and found.tag else model
     line = ledger.price_line(
-        model,
+        named,
         day,
         consent,
         calls=calls,
         up_to=up_to,
         via=providers.select().wire,
-        priced=ledger.price_words(wire(), consent),
+        priced=ledger.price_words(wire(root), consent),
     )
     print(f"samt: {line}", file=sys.stderr, flush=True)
+    if found.model == model and found.note:
+        # The measured default outranks the model the user chose: said, and
+        # nothing moves -- Samt proposes, the user switches.
+        print(f"samt: note: {found.note}", file=sys.stderr, flush=True)
     if consent.mode == "automatic":
-        ok, why = ledger.allowed(consent, day, wire=wire())
+        ok, why = ledger.allowed(consent, day, wire=wire(root))
         if not ok:
             print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
@@ -617,8 +626,8 @@ def investigator(
     note = warn or _warn
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
-        model = resolve_model()
-        observing = deep_module.observing(destination(), observe)
+        model = resolve_model(root=root)
+        observing = deep_module.observing(destination(root), observe)
         permit_call(root, consent)
         announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
         for line in deep_module.price_lines(model, observing=observing):
@@ -645,7 +654,7 @@ def investigator(
                         model=model,
                         tokens=usage,
                         cost=cost,
-                        price=typed_price(consent, model),
+                        price=typed_price(consent, model, root),
                     ),
                 )
             )
@@ -720,7 +729,7 @@ def hold_reason(root: Path) -> str | None:
     consent, _ = load_trust(root)
     if consent.paused:
         return PAUSED
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root))
     return None if ok else why
 
 
@@ -828,7 +837,7 @@ def full_run(
         proposed = investigate(snapshot, inputs, opened)
         investigated = True
     else:
-        announce(resolve_model())
+        announce(resolve_model(root=root))
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client)
     for line in warning_lines(proposed):
         note(line)
@@ -1549,7 +1558,7 @@ def spend(root: Path, run: Run, *, source: ledger.Source) -> tuple[str, ...]:
                 tokens=run.proposed.usage,
                 cost=run.proposed.cost,
                 retries=run.proposed.retries,
-                price=typed_price(consent, run.proposed.model),
+                price=typed_price(consent, run.proposed.model, root),
             ),
         )
         if run.proposed.retries:
@@ -1967,7 +1976,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
     if consent.mode != "automatic":
         return None
     # A hook has no terminal: the same question every paid call asks.
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire())
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire(root))
     if not ok:
         print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
         return None
@@ -1983,7 +1992,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
                 ledger.today(root),
                 consent,
                 via=providers.select().wire,
-                priced=ledger.price_words(wire(), consent),
+                priced=ledger.price_words(wire(root), consent),
             )
             print(f"samt: pre-commit: {line}", file=sys.stderr)
 
@@ -2231,7 +2240,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     # Read, not `consent_for`: that one warns about an entry samt cannot
     # confirm, and setup, a question later, is about to replace it.
     consent, _ = load_trust(root)
-    model = resolve_model()
+    model = resolve_model(root=root)
     selection = providers.select()
     if not wanted and not draft_module.offer(
         input,
@@ -2239,7 +2248,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         f"${ledger.dollars(ledger.today(root).spent)}",
         selection.wire,
         selection.source,
-        ledger.price_words(wire(), consent),
+        ledger.price_words(wire(root), consent),
     ):
         return False
 
@@ -2250,7 +2259,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         if retries:
             _tell(retried_line(model, retries))
         entry = ledger.call(
-            root, "draft", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model)
+            root, "draft", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model, root)
         )
         note = ledger.append(root, entry)
         if note is not None:
@@ -2472,7 +2481,7 @@ def setup(
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     selection = providers.select()
     provider = None if selection.problem else selection.provider
-    resolved = resolve_model()
+    resolved = resolve_model(root=root)
     model_name = None if provider is None or resolved == UNNAMED else resolved
     try:
         consent = resolve_setup(
@@ -2824,11 +2833,12 @@ def measure_command(
     if not has_key():
         print(f"samt: no key for {selection.label}: set {selection.provider.key_env} in the shell or ROOT/.env", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    model = resolve_model()
+    found = resolution(None, root)
+    model = found.model
     if model == UNNAMED:
-        print(f"samt: no model named: {selection.label} has no default, so SAMT_MODEL must name one", file=sys.stderr)
+        print(f"samt: {no_model(found, selection)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    where = destination()
+    where = destination(root)
     secrets = [os.environ.get(selection.provider.key_env, "")] if selection.provider.key_env else []
 
     copies: dict[str, Path] = {}
@@ -2920,7 +2930,7 @@ def measure_command(
                         else:
                             tokens_in += per_call[each] * (prompt + measure_module.tokens_of(deep_module.DEFAULT.bytes))
                             tokens_out += per_call[each] * cap
-            price = typed_price(consent, model)
+            price = typed_price(consent, model, root)
             source = "the price you typed"
             if price is None:
                 price = listed_price(model, selection.provider)
@@ -2974,7 +2984,7 @@ def measure_command(
                     cost=cost,
                     seconds=seconds,
                     retries=retries,
-                    price=typed_price(consent, model),
+                    price=typed_price(consent, model, root),
                 ),
             )
             if written:
@@ -3396,7 +3406,7 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         print(f"samt: no key, so no test can be drafted (set {KEY_ENV})", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     consent, run_tests = consent_for(root, False)
-    model = resolve_model()
+    model = resolve_model(root=root)
     identifier = vault.sealed_id(text)
 
     def announce(model: str) -> None:
@@ -3408,7 +3418,7 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         note = ledger.append(
             root,
             ledger.call(
-                root, "seal", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model)
+                root, "seal", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model, root)
             ),
         )
         if note is not None:
@@ -3527,24 +3537,43 @@ def doctor_command(
             print(line, flush=True)
 
     try:
-        for check in doctor.credentials(root, env_applied=applied, env_problem=env_problem):
+        for check in doctor.connection(root, env_applied=applied, env_problem=env_problem):
             say(check)
-        model = resolve_model()
         consent, _ = consent_for(root, False)
+        # The gate is asked on the model as the rank names it, before any
+        # list is read: a process the gate refuses touches nothing.
         permitted, held = ledger.permit(
-            consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire()
+            consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root, listing=False)
         )
         selection = providers.select()
         if offline:
-            say(doctor.skipped("--offline"))
+            not_probing: str | None = "--offline"
         elif selection.problem:
-            say(doctor.skipped("endpoint failed"))
+            not_probing = "endpoint failed"
         elif not has_key():
-            say(doctor.skipped("no key"))
+            not_probing = "no key"
         elif not permitted:
             # Protection 8: the probe is a model call like any other, and a
             # process with no terminal may only make one automatically.
-            say(doctor.skipped(held or ledger.NO_TERMINAL))
+            not_probing = held or ledger.NO_TERMINAL
+        else:
+            not_probing = None
+        # The provider's free list, read only where a probe would follow,
+        # once for the process: it confirms the derived default and says,
+        # before anything is paid, whether the model is one the provider
+        # has at all.
+        listing, why = listing_once(selection) if not_probing is None else (None, not_probing)
+        found = resolution(None, root, listing=not_probing is None)
+        model = found.model
+        say(doctor.model_line(found, applied))
+        on_list = doctor.listed(model, listing, why, selection)
+        say(on_list)
+        if not_probing is not None:
+            say(doctor.skipped(not_probing))
+        elif model == UNNAMED:
+            say(doctor.skipped("no model"))
+        elif on_list.status is doctor.Status.FAIL:
+            say(doctor.skipped("listed failed"))
         else:
             if json_output:
                 print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
@@ -3568,12 +3597,12 @@ def doctor_command(
                     tokens=probed.tokens,
                     cost=probed.cost,
                     retries=probed.retries or 0,
-                    price=typed_price(consent, model),
+                    price=typed_price(consent, model, root),
                 ),
             )
             if note:
                 print(f"samt: warning: {note}", file=sys.stderr)
-        say(doctor.measured(selection))
+        say(doctor.measured(selection, model))
         for check in doctor.inputs(root):
             say(check)
         for check in doctor.outline(root):

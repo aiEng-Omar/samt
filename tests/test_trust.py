@@ -17,6 +17,7 @@ import pytest
 from pydantic import ValidationError
 
 from samt import trust
+from samt.proposer import MODEL
 from samt.trust import (
     DEFAULT,
     FILE,
@@ -251,9 +252,9 @@ def test_what_setup_wrote_reads_back_with_no_note(tmp_path):
 
 PRICE = {"input_per_million": 0.4, "output_per_million": 1.6}
 DESTINATION = {"provider": "openai", "model": "gpt-4.1-mini", "base_url": "https://api.openai.com/v1"}
-OPENROUTER = Destination(provider="openrouter", model="openai/gpt-4.1-mini", base_url="https://openrouter.ai/api/v1")
+OPENROUTER = Destination(provider="openrouter", model=MODEL, base_url="https://openrouter.ai/api/v1")
 """The destination the tests confirm for an Automatic entry on the default
-row: the table's default model at its endpoint (`conftest` unsets
+row: the measured default at its endpoint (`conftest` unsets
 `SAMT_MODEL`, so that is what a call would go to)."""
 OPENAI_DEST = Destination(**DESTINATION)
 LOCAL_DEST = Destination(provider="local", model="llama3", base_url="http://localhost:11434/v1")

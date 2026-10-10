@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from samt import ledger, trust
+from samt.proposer import MODEL
 from samt.ledger import (
     KIND_WORDS,
     retried_words,
@@ -48,7 +49,7 @@ NOW = datetime(2026, 9, 25, 12, 0, 0, tzinfo=timezone.utc)
 OPENAI_URL = "https://api.openai.com/v1"
 LOCAL_URL = "http://localhost:11434/v1"
 OPENAI = Wire("openai", "gpt-4.1-mini", OPENAI_URL, False)
-OPENROUTER_WIRE = Wire("openrouter", "openai/gpt-4.1-mini", "https://openrouter.ai/api/v1", True)
+OPENROUTER_WIRE = Wire("openrouter", MODEL, "https://openrouter.ai/api/v1", True)
 LOCAL = Wire("local", "llama3", LOCAL_URL, False)
 TYPED = Price(input_per_million=0.4, output_per_million=1.6)
 FREE = Price(input_per_million=0, output_per_million=0)
@@ -245,14 +246,14 @@ def test_the_destination_is_held_on_every_row_openrouter_included():
     moved = Wire("openrouter", "anthropic/claude-sonnet-4-5", "https://openrouter.ai/api/v1", True)
     ok, why = allowed(consent, day(0.0), wire=moved)
     assert not ok and why == refusal(moved, consent)
-    assert "automatic work is confirmed for openai/gpt-4.1-mini on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in why
+    assert f"automatic work is confirmed for {MODEL} on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in why
     assert "the shell or the project's .env names now" in why and f"`{CONFIRM_DESTINATION}` at a terminal" in why
     # No destination at all -- an entry from before the field, or set up with no provider -- is refused the same way.
     none = automatic()
     ok, why = allowed(none, day(0.0), wire=OPENROUTER_WIRE)
     assert not ok and why == refusal(OPENROUTER_WIRE, none)
     assert "no destination is confirmed for automatic work" in why
-    assert "(openai/gpt-4.1-mini on openrouter at https://openrouter.ai/api/v1)" in why
+    assert f"({MODEL} on openrouter at https://openrouter.ai/api/v1)" in why
     assert f"`{CONFIRM_DESTINATION}` at a terminal records the model, provider and endpoint" in why
     # A pause, the mode and the limit are still said first.
     assert "paused" in allowed(automatic(destination=OPENROUTER, paused=True), day(), wire=moved)[1]
@@ -313,7 +314,7 @@ def test_every_real_caller_of_the_gate_passes_the_wire():
                 end += 1
             calls.append((source.name, text[match.end() : end - 1]))
     assert len(calls) >= 7, calls  # samt ., the deep run's hold, the pre-commit, the doctor, the window, the server, the price note
-    missing = [(name, args) for name, args in calls if "wire=wire()" not in args]
+    missing = [(name, args) for name, args in calls if "wire=wire(" not in args]
     assert not missing, missing
 
 

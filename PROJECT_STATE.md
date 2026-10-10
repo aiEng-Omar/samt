@@ -2953,6 +2953,26 @@ cannot be contradicted by a failing command.
   the cap test tells the reasoning runs from the ones that reason nothing.
   docs/boundaries/measure.md (the rank rule), observation.md, README.md,
   CLAUDE.md (the measure.py line).
+- 2026-10-10: the model is resolved, never written (derived-default, step 2).
+  src/samt/providers.py -- the default_model column removed from every row,
+  closest() added; src/samt/proposer.py -- MODEL is the shipped rank's answer
+  (measure.shipped_default), listed_models/parse_listing, listing_once (once
+  per process, never on disk), forget_listings, Resolution/resolution (the
+  argument, SAMT_MODEL, the destination chosen at setup, the measured default
+  the list still shows, else UNNAMED with why), no_model, listed_price over
+  the listing; src/samt/doctor.py -- credentials split into connection and
+  model_line, the listed line, measured takes the model; src/samt/cli.py --
+  the root threaded through wire/destination/typed_price, the price line
+  tagged `the measured default` and the note when it outranks the chosen
+  model, the doctor reads the list only where a probe would follow and
+  skips the probe on `listed failed` or `no model`, the measure refuses
+  with no_model; src/samt/watch.py, src/samt/server.py -- the root passed.
+  tests/conftest.py -- the list stubbed for every test (doubles that say
+  lists_models are read, the SDK client never), on the modules bound at
+  collection; tests/test_proposer.py, test_providers.py, test_doctor.py,
+  test_cli.py (tagged), test_trust.py (OPENROUTER names MODEL),
+  test_ledger.py, test_setup.py, test_measure.py, test_draft.py, test_seal.py,
+  test_cli_deep.py: updated.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3092,16 +3112,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 433 files in 87 directories; 1968 test functions by name (`test_*`, Go `Test*`)
+- 433 files in 87 directories; 1973 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 154 .py, 81 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 23 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (906 top-level symbols)
-- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (906 top-level symbols)
-- `tests/` — 229 files, 1952 test functions; 2 subdirectories: fixtures, golden; 37 files here (2329 top-level symbols)
+- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (917 top-level symbols)
+- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (917 top-level symbols)
+- `tests/` — 229 files, 1957 test functions; 2 subdirectories: fixtures, golden; 37 files here (2338 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

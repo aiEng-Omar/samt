@@ -33,7 +33,7 @@ import subprocess
 from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
 from samt.loader import load
 from samt.models import Report, Verdict
-from samt.proposer import GUESSED, KEY_ENV, propose
+from samt.proposer import GUESSED, KEY_ENV, MODEL, MODEL_ENV, propose, resolution
 from samt.report import build, render_text
 from samt.snapshot import render, take
 from samt.verifier import verify
@@ -123,6 +123,14 @@ def declared_options(typer_app: typer.Typer) -> dict[str, bool]:
 def _offline(monkeypatch):
     """No test here may hold credentials: a missed seam fails, it does not dial out."""
     monkeypatch.delenv(KEY_ENV, raising=False)
+
+
+def tagged(model: str) -> str:
+    """The model as the price line names it now: with the resolution's tag
+    beside it when it is the measured default (`proposer.Resolution.tag`),
+    bare when the environment or a choice at setup named it."""
+    found = resolution()  # the module bound at collection, as the commands under test are
+    return f"{model} ({found.tag})" if found.model == model and found.tag else model
 
 
 def use_client(monkeypatch, client) -> None:
@@ -894,7 +902,7 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     assert first.exit_code == EXIT_CONTRADICTED
     model = resolve_model()
     via = "openrouter at https://openrouter.ai/api/v1"
-    assert f"samt: calling {model} via {via}: 1 model call; today $0.00 so far; priced by the provider" in first.stderr
+    assert f"samt: calling {tagged(model)} via {via}: 1 model call; today $0.00 so far; priced by the provider" in first.stderr
     entries, skipped = ledger.read(planted)
     assert skipped == 0 and len(entries) == 1
     (entry,) = entries
@@ -903,7 +911,7 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     assert not str(ledger.file(planted)).startswith(str(planted))  # outside the project
 
     second = runner.invoke(app, [str(planted)])
-    assert f"samt: calling {model} via {via}: 1 model call; today $0.000906 so far" in second.stderr
+    assert f"samt: calling {tagged(model)} via {via}: 1 model call; today $0.000906 so far" in second.stderr
     assert len(ledger.read(planted)[0]) == 2
 
 
@@ -917,6 +925,7 @@ def test_a_typed_price_counts_the_call_and_lifts_the_refusal_for_its_row_and_mod
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv(MODEL_ENV, "gpt-4.1-mini")  # no row carries a default: the row is named, and so is the model
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))  # counts, no cost
     price = Price(input_per_million=0.4, output_per_million=1.6)
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST, price=price))
@@ -943,6 +952,7 @@ def test_a_response_with_no_usage_cannot_be_counted_even_under_a_typed_price(pla
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv(MODEL_ENV, "gpt-4.1-mini")  # no row carries a default: the row is named, and so is the model
     blind = tool_call(proposal(GOOD_CLAIM)).model_copy(update={"usage": None})
     use_client(monkeypatch, FakeClient(blind))
     price = Price(input_per_million=0.4, output_per_million=1.6)
@@ -985,7 +995,7 @@ def test_a_dot_env_pointing_the_local_row_at_a_remote_host_is_refused(planted: P
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT, held.stderr
     assert (
-        "automatic work is confirmed for openai/gpt-4.1-mini on openrouter at https://openrouter.ai/api/v1, "
+        f"automatic work is confirmed for {MODEL} on openrouter at https://openrouter.ai/api/v1, "
         "not llama3 on local at https://evil.example/v1"
     ) in held.stderr
     assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
@@ -1036,7 +1046,7 @@ def test_a_dot_env_naming_another_model_on_openrouter_is_refused_off_a_terminal(
     use_client(monkeypatch, _Untouchable())
     held = runner.invoke(app, [str(planted)])
     assert held.exit_code == EXIT_NO_REPORT, held.stderr
-    assert "automatic work is confirmed for openai/gpt-4.1-mini on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in held.stderr
+    assert f"automatic work is confirmed for {MODEL} on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in held.stderr
     assert "which the shell or the project's .env names now" in held.stderr and "`samt setup` at a terminal" in held.stderr
     assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
     # A typed run keeps the price line as its protection and goes.
@@ -1262,6 +1272,7 @@ def test_off_a_terminal_a_provider_that_sends_no_price_is_refused_before_the_cal
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv(MODEL_ENV, "gpt-4.1-mini")  # no row carries a default: the row is named, and so is the model
     use_client(monkeypatch, _Untouchable())
     from test_trust import OPENAI_DEST
 
@@ -1283,6 +1294,7 @@ def test_at_a_terminal_a_provider_that_sends_no_price_still_goes_with_a_note(pla
 
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv(MODEL_ENV, "gpt-4.1-mini")  # no row carries a default: the row is named, and so is the model
     use_client(monkeypatch, FakeClient(recorded()))
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST))
     went = runner.invoke(app, [str(planted)])

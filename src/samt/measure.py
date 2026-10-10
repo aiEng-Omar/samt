@@ -486,6 +486,22 @@ on two plain runs and below the bar on two observe runs with no failed
 reply (2026-10-10, the measured candidates' winner by `rank_key`)."""
 
 
+def shipped_default(provider: str, base_url: str | None) -> str | None:
+    """The model of the best rankable entry Samt ships for a row, or None:
+    what the shipped table alone derives, before the file measured here
+    and the provider's list are read -- the tests' `MODEL`."""
+    if base_url is None:
+        return None
+    found = [
+        entry
+        for destination, entry in MEASURED.items()
+        if destination.covers(provider, destination.model, base_url) and rankable(entry)
+    ]
+    if not found:
+        return None
+    return min(found, key=rank_key).destination.model
+
+
 def shipped(destination: Destination) -> str | None:
     """The observation standing Samt ships for this destination, or None."""
     for each, entry in MEASURED.items():

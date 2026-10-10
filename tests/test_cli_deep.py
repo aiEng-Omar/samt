@@ -28,7 +28,7 @@ from samt.models import Report, Verdict
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV
 from samt.trust import Consent, save
 from test_chat import ScriptedClient
-from test_cli import NO_MODEL, _Untouchable, anchored_project, declared_options, plain, use_client
+from test_cli import NO_MODEL, _Untouchable, anchored_project, declared_options, plain, tagged, use_client
 from test_deep import claim, contains, exists, find, look, ls, propose, read
 from test_proposer import PLANTED, sample_project, write
 
@@ -102,7 +102,7 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
     result = runner.invoke(app, [str(planted), "--deep"])
     lines = result.stderr.splitlines()
     assert (
-        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: "
+        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: "
         "up to 5 model calls; today $0.00 so far; priced by the provider"
     ) in lines
     assert (

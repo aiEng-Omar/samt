@@ -404,13 +404,13 @@ def test_the_accused_table_is_what_the_expected_reports_accuse_and_run_tests_is_
 # --- the command -------------------------------------------------------------------------------
 
 from test_chat import ScriptedClient  # noqa: E402
-from test_cli import _Untouchable, runner, use_client  # noqa: E402
+from test_cli import _Untouchable, runner, tagged, use_client  # noqa: E402
 from typer.testing import CliRunner  # noqa: E402
 
 import samt.setup  # noqa: E402
 from samt import deep, ledger  # noqa: E402
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, MEASURE_NEEDS_TERMINAL, MEASURE_NOT_RUN, main, measure_app  # noqa: E402
-from samt.proposer import KEY_ENV, MODEL, MODEL_ENV  # noqa: E402
+from samt.proposer import KEY_ENV, MODEL, MODEL_ENV, forget_listings  # noqa: E402
 
 OPEN = 18
 """Sample projects with a criterion left for a model: every shipped one but
@@ -438,6 +438,8 @@ def measured_lines(stderr: str) -> list[str]:
 class Listing(_Untouchable):
     """A client that answers the provider's model listing (for the ceiling in
     dollars) and nothing else: a measure that is not confirmed calls no model."""
+
+    lists_models = True
 
     def __init__(self, *models):
         from types import SimpleNamespace
@@ -469,7 +471,7 @@ def test_before_anything_is_spent_the_count_the_ceiling_the_price_and_the_questi
     assert f"samt: measure: observe: 2 runs, up to 5 model calls per project -- at most {OPEN * 10} calls" in lines
     assert any(line.startswith("samt: measure: the result goes to ") and "measured.json" in line for line in lines)
     assert (
-        f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: up to {OPEN * 12} model calls; "
+        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {OPEN * 12} model calls; "
         "today $0.00 so far; priced by the provider"
     ) in lines
     assert f"Run it? At most {OPEN * 12} model calls [y/N]" in result.stdout
@@ -834,7 +836,7 @@ def test_a_second_measure_reuses_the_transcripts_recorded_here_and_makes_only_th
     import re as _re
 
     assert _re.search(r"plain, [\d,]+ tokens in and [\d,]+ out a call \(your 28 transcripts recorded here for this destination\); no price to count them in dollars$", typical), typical
-    assert f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: up to 8 model calls; " in "\n".join(lines)
+    assert f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to 8 model calls; " in "\n".join(lines)
     assert "Run it? At most 8 model calls [y/N]" in result.stdout
     assert f"samt: measure: plain run1 complete (1 of {OPEN}): recorded here, reused" in lines
     assert f"samt: measure: plain run2 {names[10]} (11 of {OPEN})" in lines
@@ -1156,7 +1158,7 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
 
     from samt.trust import Consent, Price, save
 
-    flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
+    flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "supported_parameters": ["tools", "tool_choice"], "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
     use_client(monkeypatch, Listing(flash))
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
@@ -1190,7 +1192,9 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     assert found, ceiling
     low, high, calls = (int(each.replace(",", "")) for each in found.groups())
     assert low == output_cap(1, deep.MAX_OBSERVATIONS) == 5_376 and low < high < CEILING_TOKENS and calls == OPEN * 5
-    # Not listed: said unknown, the measure still offered.
+    # Not listed: said unknown, the measure still offered. The list is read
+    # once per process, so the one read above is forgotten first.
+    forget_listings()
     use_client(monkeypatch, Listing())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
     assert "samt: measure: the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in result.stderr.splitlines()

@@ -74,7 +74,9 @@ import time
 from decimal import Decimal
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Literal
 
 import openai
 from openai.types.chat import ChatCompletion
@@ -95,7 +97,7 @@ from samt.models import (
     quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
-from samt import providers
+from samt import measure, providers, trust
 from samt.trust import Price
 from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Provider, Selection
 
@@ -103,17 +105,20 @@ _OPENROUTER = providers.PROVIDERS[providers.DEFAULT]
 OPENROUTER_URL = _OPENROUTER.base_url
 KEY_ENV = _OPENROUTER.key_env
 MODEL_ENV = providers.MODEL_ENV
-MODEL = _OPENROUTER.default_model
-"""The default provider's key variable and default model, kept under their
-old names: OpenRouter is still where a call goes when nothing says otherwise.
-`openai/gpt-4.1-mini` is cheap, non-reasoning, and the model the plain-layer
-goldens were recorded on; `strict` on a function is OpenAI's own parameter,
-so on OpenAI models the schema is enforced rather than hinted."""
+MODEL = measure.shipped_default(providers.DEFAULT, OPENROUTER_URL) or ""
+"""The default provider's key variable, and the model a call goes to there
+when nothing names one: the best entry Samt ships for the row
+(`measure.shipped_default`, `openai/gpt-6-luna` since 2026-10-10), never a
+name typed here -- a test pins the two equal. The tests call it `MODEL`;
+at runtime `resolution` reads the same rank, the file measured here
+included, through the provider's list."""
 
 UNNAMED = "(no model: set SAMT_MODEL)"
-"""What `resolve_model` returns for a provider with no default model -- a
-local server -- when `SAMT_MODEL` is unset. A string, so every line that
-prints the model prints the fix; `complete` refuses to send it."""
+"""What `resolve_model` returns when nothing names a model -- no
+`SAMT_MODEL`, no destination chosen at `samt setup` for the project, and
+nothing measured on the row that the provider still lists. A string, so
+every line that prints the model prints a fix; `complete` refuses to send
+it, with `no_model`'s words."""
 
 TOOL_NAME = "propose_claims"
 MAX_TOKENS = 4_096
@@ -722,15 +727,208 @@ def extra_body(provider: Provider) -> dict[str, Any]:
     return json.loads(json.dumps(dict(provider.extra_body)))
 
 
-def resolve_model(model: str | None = None) -> str:
-    """The model a call goes to: the argument, else `SAMT_MODEL`, else the
-    selected provider's default — or `UNNAMED` for a provider with none.
+# --- the model: the environment, the user's choice, the measured default --------------
+#
+# The default is derived, never written (the plan,
+# 2026-10-10). The order: the argument, then `SAMT_MODEL`; then the
+# destination the user chose at `samt setup` for this project, which Samt
+# never switches on its own -- the rule is that Samt proposes and the user
+# switches; then, only where nothing was chosen, the measured default: the
+# best standing on the row (`measure.derived`) that the provider's free list
+# still shows, so a retired model drops out and the next in rank takes
+# over; then a refusal that names `samt setup`. Never a guess: a wrong
+# model is a wrong vendor.
 
-    The one place the precedence is written. `propose`, the chat and `samt
-    doctor` all resolve through here, so a `.env` that sets the model cannot
-    apply to one command and silently not to another.
+_LISTINGS: dict[str, tuple[measure.Listing | None, str]] = {}
+"""endpoint -> what its list said this process, so a command that resolves
+the model many times (`wire` is read before every call) asks once. Never
+written to disk: the list is the provider's table, not Samt's."""
+
+NO_KEY = "no key"
+OFFLINE = "--offline"
+
+
+def listed_models(client: Any, provider: Provider) -> measure.Listing | None:
+    """One `GET /models` through the SDK client, as `measure.Listing`: the
+    ids the provider serves and, on OpenRouter -- the one list that says so
+    -- which take a forced tool call (`supported_parameters` naming `tools`
+    and `tool_choice`) and what each costs per million tokens. None for a
+    list that could not be read or holds nothing: no evidence against any
+    model, never an error. Not a model call: no prompt, no project text, no
+    price, no ledger line."""
+    try:
+        models = list(client.models.list())
+    except (openai.OpenAIError, OSError, ValueError, TypeError, AttributeError):
+        return None
+    return parse_listing(models, provider)
+
+
+def parse_listing(models: Sequence[Any], provider: Provider) -> measure.Listing | None:
+    """`listed_models`' reading of what the list returned, apart from the
+    read so a test can hand it the objects: ids, and on OpenRouter the
+    tool-call column and the prices."""
+    openrouter = provider.name == providers.DEFAULT
+    ids: list[str] = []
+    tools: dict[str, bool] = {}
+    prices: dict[str, tuple[float, float]] = {}
+    try:
+        for listed in models:
+            ident = getattr(listed, "id", None)
+            if not isinstance(ident, str) or not ident:
+                continue
+            ids.append(ident)
+            if not openrouter:
+                continue
+            extra = getattr(listed, "model_extra", None) or {}
+            params = extra.get("supported_parameters") or ()
+            tools[ident] = "tools" in params and "tool_choice" in params
+            pricing = extra.get("pricing") or {}
+            try:
+                prices[ident] = (
+                    float(Decimal(str(pricing["prompt"])) * 1_000_000),
+                    float(Decimal(str(pricing["completion"])) * 1_000_000),
+                )
+            except (KeyError, ValueError, TypeError, ArithmeticError):
+                pass
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not ids:
+        return None
+    return measure.Listing(
+        frozenset(ids),
+        MappingProxyType(tools) if openrouter else None,
+        MappingProxyType(prices) if openrouter else None,
+    )
+
+
+def listing_once(selection: Selection) -> tuple[measure.Listing | None, str]:
+    """The selected endpoint's list, read once per process and the answer
+    kept in memory: `(listing, why)`, `why` empty when the list was read,
+    else `no key` or `<provider> did not answer the list`. Needs the key
+    `make_client` needs; a selection with a problem or no key reads nothing
+    and is not remembered, so a key set later in the process is seen."""
+    url = selection.base_url or ""
+    if url in _LISTINGS:
+        return _LISTINGS[url]
+    if selection.problem or not has_key():
+        return None, NO_KEY
+    try:
+        client = make_client()  # no argument, so a test may stand a zero-argument fake where the SDK would be
+    except ProposerError:
+        return None, NO_KEY
+    listing = listed_models(client, selection.provider)
+    found = (listing, "" if listing is not None else f"{selection.label} did not answer the list")
+    _LISTINGS[url] = found
+    return found
+
+
+def forget_listings() -> None:
+    """Drop what this process read, so the next resolution asks again."""
+    _LISTINGS.clear()
+
+
+Kind = Literal["argument", "environment", "chosen", "derived", "unnamed"]
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """Where the model came from, for the price line, the doctor and setup.
+    `source` is the words: `SAMT_MODEL from the environment`, `chosen at samt
+    setup on 2026-10-10`, `the measured default on openrouter, listed`; a
+    derived default that no list confirmed says why (`why`); `derived` is
+    the row's rank where it was read, and `note` the one line said beside
+    the price when the measured default outranks the model the user chose
+    -- said, and nothing moves."""
+
+    model: str
+    kind: Kind
+    source: str
+    confirmed: bool | None = None
+    why: str = ""
+    derived: measure.Derived | None = None
+    note: str | None = None
+
+    @property
+    def tag(self) -> str | None:
+        """What the price line puts beside a derived model, so a default
+        that moved is seen: `the measured default`, or that and why no list
+        confirmed it."""
+        if self.kind != "derived":
+            return None
+        if self.confirmed:
+            return "the measured default"
+        return f"the measured default; not confirmed listed: {self.why}"
+
+
+def resolution(model: str | None = None, root: Path | None = None, *, listing: bool = True) -> Resolution:
+    """The model a call goes to and where it came from: the argument, else
+    `SAMT_MODEL` (the shell, then `ROOT/.env`, as `env.apply` ordered them
+    at startup), else the destination the user chose at `samt setup` for
+    `root` when it is on the selected row at its endpoint, else the measured
+    default for the row -- the best ranked standing the provider's list
+    still shows (`measure.derived`; the first ranked, not confirmed, when no
+    list could be read or `listing` is False, as under `--offline`) -- else
+    `UNNAMED`, with the reason in `source`.
+
+    The one place the precedence is written. `propose`, the chat, `samt
+    doctor` and setup all resolve through here, so a `.env` that sets the
+    model cannot apply to one command and silently not to another. The list
+    is read only on the derived path, once per process (`listing_once`).
     """
-    return model or os.environ.get(MODEL_ENV) or providers.select().provider.default_model or UNNAMED
+    if model:
+        return Resolution(model, "argument", "given")
+    named = os.environ.get(MODEL_ENV)
+    if named:
+        return Resolution(named, "environment", f"{MODEL_ENV} from the environment")
+    selection = providers.select()
+    row, url = selection.provider.name, selection.base_url
+    consent, _ = trust.load(root if root is not None else Path("."))
+    chosen = consent.destination
+    if chosen is not None and url is not None and chosen.provider.lower() == row and chosen.base_url.rstrip("/") == url.rstrip("/"):
+        when = f" on {consent.set_at[:10]}" if consent.set_at else ""
+        top = measure.derived(row, url, None)
+        note = None
+        if top is not None and top.chosen is not None and top.chosen.destination.model != chosen.model:
+            note = (
+                f"the measured default on {row} is {top.chosen.destination.model} ({top.chosen.words}); "
+                f"this project uses {chosen.model}, chosen at samt setup{when}; samt setup changes it"
+            )
+        return Resolution(chosen.model, "chosen", f"chosen at samt setup{when}", derived=top, note=note)
+    if selection.problem or url is None:
+        return Resolution(UNNAMED, "unnamed", selection.problem or f"{selection.label} has no endpoint")
+    if not measure.ranked(row, url):
+        return Resolution(UNNAMED, "unnamed", f"{row} has no measured standing and no destination chosen for this project")
+    found, why = listing_once(selection) if listing else (None, OFFLINE)
+    top = measure.derived(row, url, found)
+    assert top is not None  # ranked above
+    if top.chosen is None:
+        passed = ", ".join(each.destination.model for each in top.passed)
+        return Resolution(
+            UNNAMED,
+            "unnamed",
+            f"the measured default on {row} is no longer listed by {selection.label} ({passed})",
+            confirmed=False,
+            derived=top,
+        )
+    source = f"the measured default on {row}" + (", listed" if top.confirmed else f"; not confirmed listed: {why}")
+    return Resolution(top.chosen.destination.model, "derived", source, confirmed=top.confirmed, why=why, derived=top)
+
+
+def resolve_model(model: str | None = None, root: Path | None = None) -> str:
+    """The model `resolution` resolves, as a string: `UNNAMED` when nothing
+    names one."""
+    return resolution(model, root).model
+
+
+def no_model(found: Resolution, selection: Selection | None = None) -> str:
+    """The refusal every paid door prints when nothing names a model: why,
+    and the two ways to name one. Never a guess."""
+    if selection is None:
+        selection = providers.select()
+    return (
+        f"no model: {found.source}; run `samt setup` at a terminal to pick one from "
+        f"{selection.label}'s list, or set {MODEL_ENV}"
+    )
 
 
 def has_key() -> bool:
@@ -909,20 +1107,17 @@ def listed_price(model: str, provider: Provider, client: Any = None) -> Price | 
     Samt's (the language rule: a table of Samt's own would drift)."""
     if not provider.priced:
         return None
-    try:
-        if client is None:
-            client = make_client()
-        for listed in client.models.list():
-            if getattr(listed, "id", None) != model:
-                continue
-            pricing = (getattr(listed, "model_extra", None) or {}).get("pricing") or {}
-            return Price(
-                input_per_million=float(Decimal(str(pricing["prompt"])) * 1_000_000),
-                output_per_million=float(Decimal(str(pricing["completion"])) * 1_000_000),
-            )
-    except (openai.OpenAIError, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, ValidationError):
+    if client is not None:
+        listing = listed_models(client, provider)
+    else:
+        listing, _ = listing_once(providers.select())
+    if listing is None or listing.prices is None or model not in listing.prices:
         return None
-    return None
+    try:
+        prompt, completion = listing.prices[model]
+        return Price(input_per_million=prompt, output_per_million=completion)
+    except ValidationError:
+        return None
 
 
 TRANSCRIPT_ENDED = "the recorded transcript ended before the run did"
@@ -969,9 +1164,7 @@ def complete(
     if selection is None:
         selection = providers.select()
     if body.get("model") == UNNAMED:
-        raise ProposerError(
-            f"No model named: {selection.label} has no default, so {MODEL_ENV} must name one."
-        )
+        raise ProposerError(no_model(resolution(), selection))
     if client is None:
         # Built with no argument so a test may stand a zero-argument fake
         # where the SDK would be; `select` is deterministic, so the client

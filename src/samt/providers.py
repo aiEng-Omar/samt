@@ -3,10 +3,18 @@
 One entry per provider Samt can be pointed at, the way `models.RUNNERS` is one
 entry per runner and `bearing.NEUTRALIZERS` one per language: a closed table,
 each row a fact from the provider's published documentation, pinned by a
-test. A row says where its endpoint is, which variable holds its key, which
-model is sent when `SAMT_MODEL` is unset, whether a named tool call can be
-forced there, what becomes of `strict` on its wire, whether its responses
-carry a price, and the request keys only it accepts. Nothing here reads a
+test. A row says where its endpoint is, which variable holds its key,
+whether a named tool call can be forced there, what becomes of `strict` on
+its wire, whether its responses carry a price, and the request keys only it
+accepts. No row names a default model (removed 2026-10-10,
+the plan): five of eight typed here broke within
+weeks, retired or restricted by their providers, and a default written in
+a table is a fact about a provider on one day. The model a call goes to is
+`proposer.resolution`'s -- `SAMT_MODEL`, else the destination the user
+chose at `samt setup`, else the best measured standing the provider's free
+list still shows (`measure.derived`), else a refusal that names `samt
+setup`; `closest` here is what that refusal and the doctor's `listed` line
+name beside an id the list does not hold. Nothing here reads a
 key's value, opens a socket or imports the SDK — this module is a table and
 a lookup, so `env.py`, `verifier.py` and `ledger.py` may know what it says
 without touching anything that talks to a model.
@@ -46,7 +54,8 @@ worse than none.
 """
 
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from difflib import get_close_matches
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
@@ -78,8 +87,6 @@ class Provider:
     """The endpoint; None when `SAMT_BASE_URL` names it (`local`)."""
     key_env: str | None
     """The variable holding the key; None when no key is read (`local`)."""
-    default_model: str | None
-    """Sent when `SAMT_MODEL` is unset; None when the user must name one."""
     forcing: Forcing
     strict: Strict
     priced: bool
@@ -99,7 +106,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="OpenRouter",
             base_url="https://openrouter.ai/api/v1",
             key_env="OPENROUTER_API_KEY",
-            default_model="openai/gpt-4.1-mini",
             forcing="documented",
             strict="forwarded",
             priced=True,
@@ -118,7 +124,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="OpenAI",
             base_url="https://api.openai.com/v1",
             key_env="OPENAI_API_KEY",
-            default_model="gpt-4.1-mini",
             forcing="documented",
             strict="enforced",
             priced=False,
@@ -130,7 +135,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="Anthropic",
             base_url="https://api.anthropic.com/v1/",
             key_env="ANTHROPIC_API_KEY",
-            default_model="claude-sonnet-4-5",
             forcing="documented",
             strict="ignored",
             priced=False,
@@ -145,7 +149,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="Google Gemini",
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             key_env="GEMINI_API_KEY",
-            default_model="gemini-2.5-flash",
             forcing="not documented",
             strict="unknown",
             priced=False,
@@ -160,7 +163,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="xAI",
             base_url="https://api.x.ai/v1",
             key_env="XAI_API_KEY",
-            default_model="grok-3-mini",
             forcing="documented",
             strict="unknown",
             priced=False,
@@ -172,7 +174,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="DeepSeek",
             base_url="https://api.deepseek.com/beta",
             key_env="DEEPSEEK_API_KEY",
-            default_model="deepseek-chat",
             forcing="documented",
             strict="enforced",
             priced=False,
@@ -184,7 +185,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="Mistral",
             base_url="https://api.mistral.ai/v1",
             key_env="MISTRAL_API_KEY",
-            default_model="mistral-small-latest",
             forcing="documented",
             strict="ignored",
             priced=False,
@@ -196,7 +196,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="Groq",
             base_url="https://api.groq.com/openai/v1",
             key_env="GROQ_API_KEY",
-            default_model="llama-3.3-70b-versatile",
             forcing="documented",
             strict="ignored",
             priced=False,
@@ -208,7 +207,6 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
             label="the local server",
             base_url=None,
             key_env=None,
-            default_model=None,
             forcing="unknown",
             strict="unknown",
             priced=False,
@@ -339,6 +337,24 @@ def select(environ: Mapping[str, str] | None = None) -> Selection:
             f"{PROVIDER_ENV}=local uses it"
         )
     return Selection(provider, provider.base_url, source, note=note)
+
+
+def closest(model: str, ids: Collection[str], limit: int = 3) -> tuple[str, ...]:
+    """The ids on a provider's list nearest to `model`, for a refusal or
+    the doctor's `listed` line to name: the closest by spelling first
+    (`difflib`, at most `limit`), then -- when fewer than `limit` and the
+    id carries a vendor prefix, as OpenRouter's do -- ids sharing that
+    prefix, in the list's sorted order. Names only; nothing is sent to
+    any of them."""
+    found = list(get_close_matches(model, sorted(ids), n=limit, cutoff=0.5))
+    vendor = model.split("/", 1)[0] + "/" if "/" in model else None
+    if vendor and len(found) < limit:
+        for each in sorted(ids):
+            if each.startswith(vendor) and each not in found:
+                found.append(each)
+            if len(found) >= limit:
+                break
+    return tuple(found)
 
 
 def strict_words(provider: Provider) -> str:
