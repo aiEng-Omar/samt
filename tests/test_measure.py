@@ -697,6 +697,11 @@ def test_a_second_measure_reuses_the_transcripts_recorded_here_and_makes_only_th
     assert client.script == []
     lines = result.stderr.splitlines()
     assert f"samt: measure: plain: 2 runs, 1 model call per project -- at most {OPEN * 2} calls; 28 transcripts recorded here are reused, so at most 8 new calls" in lines
+    # The typical figure is this model's own once transcripts of it are here: based on the ones reused, said as such.
+    [typical] = [line for line in lines if line.startswith("samt: measure: typically")]
+    import re as _re
+
+    assert _re.search(r"plain, [\d,]+ tokens in and [\d,]+ out a call \(your 28 transcripts recorded here for this destination\); no price to count them in dollars$", typical), typical
     assert f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1: up to 8 model calls; " in "\n".join(lines)
     assert "Run it? At most 8 model calls [y/N]" in result.stdout
     assert f"samt: measure: plain run1 complete (1 of {OPEN}): recorded here, reused" in lines
@@ -838,6 +843,53 @@ def test_the_ceiling_in_dollars_is_said_from_a_price_with_its_assumptions_or_sai
     )
 
 
+def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_projects():
+    # The derivation, pinned: the shipped figures are the means over the
+    # recorded runs of each layer -- the golden recordings (one call each)
+    # and the observe runs' every call -- rounded to ten tokens and a tenth
+    # of a call. A fixture added or changed moves them, and this says so.
+    from samt.measure import TYPICAL, TYPICAL_FROM, Typical, typical_of
+
+    fixtures = Path(__file__).resolve().parent / "fixtures"
+    plain = [[json.loads(path.read_text(encoding="utf-8"))] for path in sorted((fixtures / "golden").glob("*.json"))]
+    observe = [json.loads(path.read_text(encoding="utf-8"))["completions"] for path in sorted((fixtures / "observe").rglob("*.json"))]
+    assert len(plain) >= 10 and len(observe) >= 50
+    assert TYPICAL["plain"] == typical_of(plain) == Typical(calls=1.0, tokens_in=1_590, tokens_out=160)
+    assert TYPICAL["observe"] == typical_of(observe) == Typical(calls=2.2, tokens_in=2_200, tokens_out=110)
+    assert TYPICAL_FROM == "the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt"
+    assert typical_of([]) is None and typical_of([[{"choices": []}]]) is None  # nothing counted: no figure
+
+
+def test_the_typical_figure_is_said_before_the_ceiling_with_what_it_is_based_on():
+    from samt.measure import TYPICAL, TYPICAL_FROM, Typical, typical_words
+    from samt.trust import Price
+
+    price = Price(input_per_million=0.2, output_per_million=0.8)
+    shipped = [("plain", 18, TYPICAL["plain"], TYPICAL_FROM), ("observe", 18, TYPICAL["observe"], TYPICAL_FROM)]
+    words = typical_words(layers=shipped, price=price, source="the price openrouter lists now")
+    # 18 x (1,590 x 0.2 + 160 x 0.8) + 18 x 2.2 x (2,200 x 0.2 + 110 x 0.8) = 8,028 + 20,909 micro-dollars: about three cents.
+    assert words == (
+        "typically about $0.03 at the price openrouter lists now, from what recorded runs spent on these same projects: "
+        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
+        "observe, 2.2 calls a project, 2,200 in and 110 out each (the same runs); a model that reasons spends more output than these"
+    )
+    # Based on the user's own transcripts: named as such, and no word about reasoning -- they are this model's.
+    own = [("plain", 8, Typical(calls=1.0, tokens_in=2_080, tokens_out=570), "your 28 transcripts recorded here for this destination")]
+    assert typical_words(layers=own, price=price, source="the price you typed") == (
+        "typically about $0.01 at the price you typed, from what recorded runs spent on these same projects: "
+        "plain, 2,080 tokens in and 570 out a call (your 28 transcripts recorded here for this destination)"
+    )
+    # Under half a cent, and with no price at all.
+    assert typical_words(layers=[("plain", 1, TYPICAL["plain"], TYPICAL_FROM)], price=price, source="x").startswith("typically under a cent at x, ")
+    assert typical_words(layers=shipped, price=None, source="") == (
+        "typically, from what recorded runs spent on these same projects: "
+        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
+        "observe, 2.2 calls a project, 2,200 in and 110 out each (the same runs); no price to count them in dollars"
+    )
+    free = Price(input_per_million=0, output_per_million=0)
+    assert typical_words(layers=shipped, price=free, source="the price you typed") == ""
+
+
 def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_listed_or_typed_price(tmp_path: Path, monkeypatch, tty, keyed):
     from openai.types import Model
 
@@ -850,6 +902,14 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     lines = result.stderr.splitlines()
     [ceiling] = [line for line in lines if line.startswith("samt: measure: at most about $")]
     assert "at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): input from the prompts samt will send, about " in ceiling
+    # The typical figure first, from what the recorded runs of this layer spent per call, saying which: here the shipped ones.
+    [typical] = [line for line in lines if line.startswith("samt: measure: typically ")]
+    assert lines.index(typical) == lines.index(ceiling) - 1
+    assert typical == (
+        "samt: measure: typically about $0.01 at the price openrouter lists now, from what recorded runs spent on these same projects: "
+        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
+        "a model that reasons spends more output than these"
+    )
     # Each call counted at the cap it will actually get: the proposal's, sized for that project's open criteria.
     import re as _re
 

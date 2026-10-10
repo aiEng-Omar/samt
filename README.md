@@ -1220,11 +1220,17 @@ It copies the twenty-three sample projects shipped inside the package to a
 temporary directory and runs your model against each one that leaves
 something for a model (eighteen of them). Before the first call it says how
 many projects, the most calls it can make, where they go and how they are
-priced -- or that they are unpriced -- and the most it can cost in dollars,
-from the price you typed at `samt setup` or the one your provider lists at
-that moment (OpenRouter lists one; the prompts counted, every call's output
-counted at the cap it will actually get, so the figure is a ceiling and says
-`about`), and asks. It needs a terminal. Every
+priced -- or that they are unpriced -- and what it will cost, two ways:
+what a run of this kind typically costs, from what recorded runs of each
+layer spent per call on these same projects (your own transcripts recorded
+here once there are any, else the gpt-4.1-mini and gpt-4.1 runs shipped
+with Samt, which reason nothing -- the line says which, and that a
+reasoning model spends more), and the most it can cost, from the price you
+typed at `samt setup` or the one your provider lists at that moment
+(OpenRouter lists one; the prompts counted, every call's output counted at
+the cap it will actually get, so the figure is a ceiling and says
+`about`; the first live measure's ceiling was 22 times its spend, which is
+why the typical figure comes first). Then it asks. It needs a terminal. Every
 call is in the ledger (`samt history --spend`, kind `measure`), a `samt
 pause` typed in another terminal stops it between calls, and an incomplete
 run is not counted. Nothing is written into your project.

@@ -811,6 +811,89 @@ def ceiling_words(
     )
 
 
+@dataclass(frozen=True)
+class Typical:
+    """What recorded runs of one layer spent per project, for the typical
+    figure said before the ceiling: calls a project, and the provider's
+    token counts per call."""
+
+    calls: float
+    tokens_in: int
+    tokens_out: int
+
+
+TYPICAL: Mapping[str, Typical] = MappingProxyType(
+    {
+        "plain": Typical(calls=1.0, tokens_in=1_590, tokens_out=160),
+        "observe": Typical(calls=2.2, tokens_in=2_200, tokens_out=110),
+    }
+)
+TYPICAL_FROM = "the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt"
+"""layer -> what the recorded runs shipped with Samt spent per call on these
+same sample projects: the eleven golden recordings (gpt-4.1-mini, one call
+each) for the plain layer, and every call of the gpt-4.1 and gpt-4.1-mini
+observe runs under tests/fixtures/observe/ (121 calls over 54 projects) for
+the observe layer -- `typical_of` over them, pinned equal by a test. Added
+2026-10-10, when the first live measure's ceiling read 22 times what the
+run spent: a ceiling counts every call at its cap, and the typical figure
+beside it says what a run of this kind usually costs. The runs these come
+from reason nothing; a model that reasons spends more output, and the line
+says so. Once transcripts of the user's own destination are recorded here,
+the figure is theirs (`typical_of` over the ones a resumed measure reuses),
+and the line says that instead."""
+
+
+def typical_of(transcripts: Sequence[Sequence[Mapping[str, Any]]]) -> Typical | None:
+    """The means over recorded transcripts, one list of completions per
+    project: calls a project (to a tenth), prompt and completion tokens a
+    call as the provider counted them (to ten tokens). None when nothing
+    there carries a usage: no figure, never a guess."""
+    ins: list[int] = []
+    outs: list[int] = []
+    for completions in transcripts:
+        for completion in completions:
+            usage = completion.get("usage") if isinstance(completion, Mapping) else None
+            if isinstance(usage, Mapping) and isinstance(usage.get("prompt_tokens"), int) and isinstance(usage.get("completion_tokens"), int):
+                ins.append(usage["prompt_tokens"])
+                outs.append(usage["completion_tokens"])
+    if not transcripts or not ins:
+        return None
+    calls = sum(len(completions) for completions in transcripts)
+    return Typical(
+        calls=round(calls / len(transcripts), 1),
+        tokens_in=int(round(sum(ins) / len(ins), -1)),
+        tokens_out=int(round(sum(outs) / len(outs), -1)),
+    )
+
+
+def typical_words(*, layers: Sequence[tuple[str, int, Typical, str]], price: Price | None, source: str) -> str:
+    """What a run of this kind typically costs, said before the ceiling:
+    for each layer with new calls -- (layer, projects to call for, what
+    recorded runs spent, which recordings) -- the per-call figures and
+    their source, and the sum in dollars at `price` (`source` saying whose),
+    rounded to the cent and `about`; under half a cent said as such; with no
+    price, the figures alone. Nothing at a free price: the ceiling already
+    says the limit counts nothing. Where any layer rests on the shipped
+    recordings, which reason nothing, the line says a reasoning model
+    spends more."""
+    if price is not None and price.free:
+        return ""
+    parts: list[str] = []
+    micro = 0.0
+    for layer, projects, typical, based_on in layers:
+        each = f"{typical.tokens_in:,} tokens in and {typical.tokens_out:,} out a call" if typical.calls == 1 else f"{typical.calls:g} calls a project, {typical.tokens_in:,} in and {typical.tokens_out:,} out each"
+        same = bool(parts) and layers[len(parts) - 1][3] == based_on
+        parts.append(f"{layer}, {each} ({'the same runs' if same else based_on})")
+        micro += projects * typical.calls * (typical.tokens_in * price.input_per_million + typical.tokens_out * price.output_per_million) if price else 0
+    tail = "; a model that reasons spends more output than these" if any(based_on == TYPICAL_FROM for _, _, _, based_on in layers) else ""
+    said = "; ".join(parts)
+    if price is None:
+        return f"typically, from what recorded runs spent on these same projects: {said}; no price to count them in dollars"
+    dollars = micro / 1_000_000
+    figure = f"about ${dollars:.2f}" if dollars >= 0.005 else "under a cent"
+    return f"typically {figure} at {source}, from what recorded runs spent on these same projects: {said}{tail}"
+
+
 def trust_dollars(value: float) -> str:
     """Enough decimals that a small sum never reads as free (the ledger's rule)."""
     text = f"{value:.6f}".rstrip("0")

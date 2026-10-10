@@ -2915,6 +2915,24 @@ def measure_command(
             if price is None:
                 price = listed_price(model, selection.provider)
                 source = f"the price {selection.provider.name} lists now"
+            # The typical figure first: what recorded runs of each layer
+            # spent per call on these same projects -- the user's own
+            # transcripts reused in this run where there are any, else the
+            # ones shipped with Samt -- saying which.
+            typical: list[tuple[str, int, measure_module.Typical, str]] = []
+            for each in layers:
+                reused_here = [completions for (layer_, _, _), completions in kept.items() if layer_ == each]
+                new_projects = len(names) * runs - len(reused_here)
+                if not new_projects:
+                    continue
+                own = measure_module.typical_of(reused_here)
+                if own is not None:
+                    typical.append((each, new_projects, own, f"your {len(reused_here)} transcripts recorded here for this destination"))
+                else:
+                    typical.append((each, new_projects, measure_module.TYPICAL[each], measure_module.TYPICAL_FROM))
+            said = measure_module.typical_words(layers=typical, price=price, source=source)
+            if said:
+                _tell(f"measure: {said}")
             _tell(
                 "measure: "
                 + measure_module.ceiling_words(

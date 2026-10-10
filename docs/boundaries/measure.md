@@ -60,7 +60,14 @@ destination, scored by code. Seven rules:
   recorded observing replies after the first live measure cut one at the
   proposal's allowance -- said as a range when
   the projects differ, so a small goal shows a small, honest ceiling), the
-  hard ceiling; at the price the user typed
+  hard ceiling -- and, before it since 2026-10-10, when the first live
+  measure's ceiling read 22 times what the run spent, the typical figure
+  (`measure.typical_words`): what recorded runs of each layer spent per
+  call on these same projects, the user's own transcripts reused in this
+  run where there are any (`typical_of` over them, said as theirs), else
+  the shipped figures (`measure.TYPICAL`, the golden recordings and the
+  observe fixtures, pinned equal to them by a test; the line says they
+  reason nothing and a reasoning model spends more); at the price the user typed
   for this row and model, else the one the provider lists at that moment
   (`proposer.listed_price`: OpenRouter's `GET /models`, the only row whose
   listing carries a price, fetched when asked and never kept -- the
