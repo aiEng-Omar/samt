@@ -2900,8 +2900,9 @@ def measure_command(
                         prompt = measure_module.tokens_of(chars[name])
                         # The cap each call will actually get: the proposal's,
                         # sized for this project's open criteria (every round
-                        # of an investigation may propose).
-                        cap = caps[name] if each == "plain" else output_cap(len(opened_by[name]))
+                        # of an investigation may propose) and, observing,
+                        # for the observations it may list.
+                        cap = caps[name] if each == "plain" else output_cap(len(opened_by[name]), deep_module.MAX_OBSERVATIONS)
                         capped.append(cap)
                         if each == "plain":
                             tokens_in += prompt

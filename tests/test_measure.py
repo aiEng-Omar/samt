@@ -816,6 +816,14 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     assert output_cap(1) <= low < high < CEILING_TOKENS and calls == OPEN
     assert "4,096" not in ceiling
     assert ledger.read(tmp_path)[0] == []
+    # The observe layer's calls are counted at the cap an observing round
+    # gets: the proposal's room plus room for up to three observations.
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="n\n")
+    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
+    found = _re.search(r"output counted at each call's own cap, ([\d,]+) to ([\d,]+) tokens; (\d+) calls$", ceiling)
+    assert found, ceiling
+    low, high, calls = (int(each.replace(",", "")) for each in found.groups())
+    assert low == output_cap(1, deep.MAX_OBSERVATIONS) == 5_376 and low < high < CEILING_TOKENS and calls == OPEN * 5
     # Not listed: said unknown, the measure still offered.
     use_client(monkeypatch, Listing())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")

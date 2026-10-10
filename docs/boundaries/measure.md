@@ -54,7 +54,11 @@ destination, scored by code. Seven rules:
   read budget per call; every call's output counted at the cap it will
   actually get (`proposer.output_cap` for the project's open criteria --
   since 2026-10-10, 1,024 plus 512 a criterion up to 16,384, derived from
-  the recorded replies, see `proposer.BASE_TOKENS` -- said as a range when
+  the recorded replies, see `proposer.BASE_TOKENS`; an observing round
+  adds 1,280 for each of the three observations it may list,
+  `proposer.TOKENS_PER_OBSERVATION`, derived the same way from the
+  recorded observing replies after the first live measure cut one at the
+  proposal's allowance -- said as a range when
   the projects differ, so a small goal shows a small, honest ceiling), the
   hard ceiling; at the price the user typed
   for this row and model, else the one the provider lists at that moment

@@ -148,24 +148,50 @@ criteria are sure to fit in one proposal (`criteria_that_fit`); past the
 ceiling a cut reply says so and says to split the goal, and under it the
 allowance is Samt's to widen, so the message names it and nothing else."""
 
+TOKENS_PER_OBSERVATION = 1_280
+"""Room added for each observation a call is asked for (`deep.MAX_OBSERVATIONS`
+at most, so 3,840 on an observing round): `output_cap(criteria,
+observations)`. Found 2026-10-10 in the first live measure, when an
+observing call for three criteria was cut at 2,560 -- the allowance above,
+derived from proposals that carried no observations. Derived the same way,
+from every recorded observing propose turn Samt had -- the 54 of the
+gpt-4.1 and gpt-4.1-mini runs under tests/fixtures/observe/ (no reasoning;
+11 listed observations) and the 33 of the first live measure of
+deepseek-v4.1-flash (reasoning on by default; 22 listed observations; two
+runs, kept beside the user's trust file, not shipped). Per observation,
+what a reply ran past its criteria's worst share (146 a criterion without
+reasoning, 404 with), over the observations it listed:
+never positive without reasoning -- gpt-4.1's observations fit inside the
+criteria's allowance, the longest observing reply 437 tokens on three
+criteria -- and up to 1,020 with it (one criterion, one observation, 1,424
+tokens of which 1,112 reasoning). The allowance is 1,280 an observation,
+1.25 times that worst. Every finished observing reply in the live set is
+under its cap with this room added, and the one cut reply reasoned to its
+cap and never reached the tool call, so how much it needed is unknown.
+With observations on, 22 criteria are sure to fit under the ceiling."""
 
-def output_cap(criteria: int) -> int:
-    """The output cap for a call proposing for `criteria` open criteria."""
-    return min(CEILING_TOKENS, BASE_TOKENS + TOKENS_PER_CRITERION * max(1, criteria))
+
+def output_cap(criteria: int, observations: int = 0) -> int:
+    """The output cap for a call proposing for `criteria` open criteria and
+    asked for up to `observations` observations."""
+    return min(CEILING_TOKENS, BASE_TOKENS + TOKENS_PER_CRITERION * max(1, criteria) + TOKENS_PER_OBSERVATION * observations)
 
 
-def criteria_that_fit() -> int:
-    """How many criteria the ceiling is sure to hold at this allowance."""
-    return (CEILING_TOKENS - BASE_TOKENS) // TOKENS_PER_CRITERION
+def criteria_that_fit(observations: int = 0) -> int:
+    """How many criteria the ceiling is sure to hold at this allowance, with
+    room for `observations` observations taken first."""
+    return (CEILING_TOKENS - BASE_TOKENS - TOKENS_PER_OBSERVATION * observations) // TOKENS_PER_CRITERION
 
 
-def room_words(criteria: int, what: str) -> str:
+def room_words(criteria: int, what: str, observations: int = 0) -> str:
     """What a reply cut by its cap is told: the cap and whose allowance it
     was; past the ceiling, how many criteria fit and to split the goal."""
-    cap = output_cap(criteria)
-    words = f"The model ran out of room ({cap:,} tokens, Samt's allowance for {criteria} criteria) before finishing its {what}."
+    cap = output_cap(criteria, observations)
+    allowance = f"{criteria} criteria" + (f" and up to {observations} observations" if observations else "")
+    words = f"The model ran out of room ({cap:,} tokens, Samt's allowance for {allowance}) before finishing its {what}."
     if cap >= CEILING_TOKENS:
-        words += f" At most {criteria_that_fit()} criteria are sure to fit under the {CEILING_TOKENS:,}-token ceiling; split the goal."
+        fit = f"At most {criteria_that_fit(observations)} criteria are sure to fit under the {CEILING_TOKENS:,}-token ceiling"
+        words += f" {fit} with observations on; split the goal, or turn observations off." if observations else f" {fit}; split the goal."
     return words
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)

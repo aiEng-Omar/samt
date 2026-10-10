@@ -429,8 +429,9 @@ def build_request(
     return {
         "model": model,
         # A proposal may come on any round, so every round has the proposal's
-        # room for the open criteria; a look turn's reply is tiny beside it.
-        "max_tokens": output_cap(len(open)),
+        # room for the open criteria -- and, observing, for every observation
+        # it may list; a look turn's reply is tiny beside it.
+        "max_tokens": output_cap(len(open), MAX_OBSERVATIONS if observe else 0),
         "system": SYSTEM + (RUN_TESTS if run_tests else "") + (OBSERVE if observe else ""),
         "messages": messages,
         "tools": [
@@ -587,7 +588,7 @@ def investigate(
         costs.append(cost_of(completion))
         paid(usages[-1], costs[-1], retries_of(completion))
         try:
-            turn = _turn(completion, looking, criteria=len(asked))
+            turn = _turn(completion, looking, criteria=len(asked), observations=MAX_OBSERVATIONS if observe else 0)
         except ProposerError as exc:
             return failure(str(exc))
         if isinstance(turn, Propose):
@@ -642,12 +643,13 @@ def investigate(
         exchanges.append(("look: " + "; ".join(said), "\n".join(answers) + line))
 
 
-def _turn(completion: Any, looking: bool, *, criteria: int = 1) -> Look | Propose:
+def _turn(completion: Any, looking: bool, *, criteria: int = 1, observations: int = 0) -> Look | Propose:
     """The reply's turn, validated, or `ProposerError` saying what it was
     instead. A look where only a proposal was offered is refused here: the
     wire's schema already left the branch out. `criteria` is how many were
-    open, what the call's cap was sized for (`room_words`)."""
-    payload = tool_arguments(completion, TOOL_NAME, out_of_room=room_words(criteria, "turn"))
+    open and `observations` how many the call was asked for, what the call's
+    cap was sized for (`room_words`)."""
+    payload = tool_arguments(completion, TOOL_NAME, out_of_room=room_words(criteria, "turn", observations))
     try:
         turn = Reply.model_validate(payload).turn
     except ValidationError as exc:

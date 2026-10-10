@@ -2872,6 +2872,16 @@ cannot be contradicted by a failing command.
   MAX_TOKENS import gone. tests/test_measure.py: the range wording and the
   line before the question. docs/boundaries/measure.md, README.md.
 
+- 2026-10-10: src/samt/proposer.py — TOKENS_PER_OBSERVATION (1,280, the
+  derivation from the recorded observing replies in its docstring);
+  output_cap, criteria_that_fit and room_words take the observations a
+  call is asked for; src/samt/deep.py — an observing round's cap adds room
+  for MAX_OBSERVATIONS, _turn names it; src/samt/cli.py — the measure's
+  ceiling counts observe calls at that cap. tests: test_proposer (the
+  room, the derivation pinned on the fixtures' observing turns),
+  test_deep, test_measure. README.md, docs/boundaries/measure.md,
+  the ideas list.
+
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
 `samt = samt.cli:main`, and `python -m samt` (`src/samt/__main__.py`) is the
@@ -3010,7 +3020,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 359 files in 80 directories; 1958 test functions by name (`test_*`, Go `Test*`)
+- 359 files in 80 directories; 1960 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 154 .py, 93 .json, 79 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3019,7 +3029,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (889 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (889 top-level symbols)
-- `tests/` — 157 files, 1942 test functions; 2 subdirectories: fixtures, golden; 37 files here (2313 top-level symbols)
+- `tests/` — 157 files, 1944 test functions; 2 subdirectories: fixtures, golden; 37 files here (2315 top-level symbols)
 - `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (127 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

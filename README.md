@@ -286,10 +286,16 @@ of forty gets the ceiling. The numbers come from every recorded reply Samt
 has: per criterion, the longest ran to 146 tokens without reasoning and 404
 with it (a reasoning model's thinking is billed as output), and the longest
 reasoning preamble was 735, so the allowance is 1.27 times the worst
-criterion and the base 1.4 times the worst preamble. Only a reply cut at
+criterion and the base 1.4 times the worst preamble. An investigating call
+with observations on adds 1,280 for each of the three observations it may
+list: the first live measure of a reasoning model cut one such call at the
+proposal's allowance, and over its recorded observing replies an
+observation ran up to 1,020 tokens with its share of the reasoning (never
+past the criteria's own allowance for a model that reasons nothing), so the
+room is 1.25 times that worst. Only a reply cut at
 the ceiling is told to split the goal, with how many criteria are sure to
-fit (thirty); a reply cut under it names the allowance it had, which is
-Samt's to widen. The calls that do not propose for criteria -- the goal
+fit (thirty, or twenty-two with observations on); a reply cut under it
+names the allowance it had, which is Samt's to widen. The calls that do not propose for criteria -- the goal
 assistant, the seal, the chat, the doctor's probe -- keep fixed caps. Every
 history entry records the tokens the provider counted (`samt history` shows
 them), so the cost of a run is a number you can read — and, on OpenRouter,

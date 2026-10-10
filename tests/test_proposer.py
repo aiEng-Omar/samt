@@ -2456,13 +2456,44 @@ def test_the_output_cap_scales_with_the_criteria_sent_up_to_the_ceiling(project)
     assert build_request(text, inputs, "a/b", run_tests=True)["max_tokens"] == output_cap(len(expected_keys(inputs, True)))
 
 
+def test_the_output_cap_adds_room_for_each_observation_a_call_is_asked_for():
+    # Found 2026-10-10, in the first live measure: an observing call for three
+    # criteria was cut at 2,560 tokens, the allowance derived from proposals
+    # that carried no observations. When observing, the cap adds room for
+    # every observation the call may list -- up to `deep.MAX_OBSERVATIONS`.
+    from samt import deep
+    from samt.proposer import CEILING_TOKENS, TOKENS_PER_OBSERVATION, criteria_that_fit, output_cap, room_words
+
+    assert TOKENS_PER_OBSERVATION == 1_280
+    assert output_cap(3, 0) == output_cap(3) == 2_560
+    assert output_cap(3, 3) == 2_560 + 3 * 1_280 == 6_400 and output_cap(1, 3) == 5_376
+    assert output_cap(30, 3) == CEILING_TOKENS and output_cap(22, 3) == 16_128 and output_cap(23, 3) == CEILING_TOKENS
+    assert criteria_that_fit(3) == 22 and criteria_that_fit(0) == criteria_that_fit() == 30
+    assert room_words(3, "turn", 3) == "The model ran out of room (6,400 tokens, Samt's allowance for 3 criteria and up to 3 observations) before finishing its turn."
+    assert room_words(3, "turn") == "The model ran out of room (2,560 tokens, Samt's allowance for 3 criteria) before finishing its turn."
+    assert room_words(40, "turn", 3) == (
+        "The model ran out of room (16,384 tokens, Samt's allowance for 40 criteria and up to 3 observations) before finishing its turn. "
+        "At most 22 criteria are sure to fit under the 16,384-token ceiling with observations on; split the goal, or turn observations off."
+    )
+    assert deep.MAX_OBSERVATIONS == 3
+
+
 def test_no_recorded_proposing_reply_exceeds_the_cap_for_the_criteria_it_covered():
     # The derivation, pinned: over every recorded reply that proposed -- the
     # golden recordings and the observe runs' propose turns -- the output,
-    # reasoning included, is under the allowance for the criteria it covered.
+    # reasoning included, is under the allowance for the criteria it covered;
+    # and in the observe runs, where every propose turn was asked for up to
+    # three observations, under the allowance with that room added. The
+    # recorded observe runs are gpt-4.1's and gpt-4.1-mini's, which reason
+    # nothing: their observations fit inside the criteria's own allowance
+    # (the written claim, pinned here -- the share past 146 a criterion is
+    # never positive), so the room per observation is derived from the one
+    # reasoning model measured live (`proposer.TOKENS_PER_OBSERVATION`).
+    from samt import deep
     from samt.proposer import output_cap
 
-    seen = 0
+    seen = observing = 0
+    worst_share = -1.0
     for path in sorted((Path(__file__).resolve().parent / "fixtures" / "golden").glob("*.json")):
         completion = json.loads(path.read_text(encoding="utf-8"))
         payload = json.loads(completion["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
@@ -2475,9 +2506,15 @@ def test_no_recorded_proposing_reply_exceeds_the_cap_for_the_criteria_it_covered
                 continue
             turn = json.loads(calls[0]["function"]["arguments"]).get("turn") or {}
             if turn.get("kind") == "propose":
-                assert completion["usage"]["completion_tokens"] <= output_cap(len(turn["claims"])), path
+                out, criteria = completion["usage"]["completion_tokens"], len(turn["claims"])
+                assert out <= output_cap(criteria), path
+                assert out <= output_cap(criteria, deep.MAX_OBSERVATIONS), path
                 seen += 1
-    assert seen >= 60
+                if turn.get("observations"):
+                    observing += 1
+                    worst_share = max(worst_share, (out - 146 * criteria) / len(turn["observations"]))
+    assert seen >= 60 and observing >= 10
+    assert worst_share <= 0
 
 
 def test_the_split_the_goal_message_appears_only_past_the_ceiling():

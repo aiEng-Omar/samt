@@ -1094,3 +1094,22 @@ def test_every_investigator_round_gets_the_proposals_cap_for_the_open_criteria(p
     cut = raw_tool_call("{}", deep.TOOL_NAME, "length")
     found = run(project, ScriptedClient(cut))
     assert found.failed == "The model ran out of room (2,048 tokens, Samt's allowance for 2 criteria) before finishing its turn."
+
+
+def test_an_observing_round_gets_room_for_every_observation_it_may_list(project: Path):
+    # Found 2026-10-10 in the first live measure: an observing call for three
+    # criteria was cut at 2,560, the allowance for proposals without
+    # observations. Observing, every round's cap adds room for up to
+    # `MAX_OBSERVATIONS`, and a reply cut anyway says what it had room for.
+    from samt.proposer import output_cap
+
+    client = ScriptedClient(look(ls()), observe(GOOD, []))
+    run(project, client, observe=True)
+    assert [body["max_tokens"] for body in client.calls] == [output_cap(len(OPEN), deep.MAX_OBSERVATIONS)] * 2
+    assert output_cap(len(OPEN), deep.MAX_OBSERVATIONS) == 2_048 + 3 * 1_280
+    plain = deep.build_request(load(project), OPEN, "o", (), model="a/b", run_tests=False, looking=True)
+    observing = deep.build_request(load(project), OPEN, "o", (), model="a/b", run_tests=False, looking=True, observe=True)
+    assert plain["max_tokens"] == output_cap(len(OPEN)) and observing["max_tokens"] == output_cap(len(OPEN), deep.MAX_OBSERVATIONS)
+    cut = raw_tool_call("{}", deep.TOOL_NAME, "length")
+    found = run(project, ScriptedClient(cut), observe=True)
+    assert found.failed == "The model ran out of room (5,888 tokens, Samt's allowance for 2 criteria and up to 3 observations) before finishing its turn."
