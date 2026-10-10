@@ -270,29 +270,6 @@ def openrouter(model: str) -> Destination:
     return Destination(provider="openrouter", model=model, base_url=OPENROUTER_URL)
 
 
-MEASURED: Mapping[Destination, str] = MappingProxyType(
-    {
-        openrouter("openai/gpt-4.1"): CLEARED,
-        openrouter("openai/gpt-4.1-mini"): BELOW,
-    }
-)
-"""Destination -> standing, for every destination with runs recorded under
-`tests/fixtures/observe/<slug>/<run>/`. The fixtures' shadow: the runtime
-cannot read them, so the mapping is written here and the bar test asserts
-it *equal* to what they derive -- a destination listed that the runs do not
-bear out fails, one the runs clear that is missing here fails. It is never
-typed alone. Recorded 2026-10-07 through OpenRouter: gpt-4.1 cleared on two
-complete runs; gpt-4.1-mini was below on one."""
-
-
-def shipped(destination: Destination) -> str | None:
-    """The standing Samt ships for this destination, or None."""
-    for each, word in MEASURED.items():
-        if each.covers(destination.provider, destination.model, destination.base_url):
-            return word
-    return None
-
-
 def slug(destination: Destination) -> str:
     """A directory name for a destination, for the eye: the row, then the
     model id with `/` written `--` and `:` written `-`, then -- on the local
@@ -416,6 +393,237 @@ class Measured(BaseModel):
 
     measured_version: int = MEASURED_VERSION
     destinations: dict[str, Entry] = {}
+
+
+# --- the shipped standings, and the rank the default is derived from ------------------
+#
+# The default model is derived, never written (the plan,
+# 2026-10-10): five of eight defaults typed into the providers table broke
+# within weeks -- retired, restricted, or gone from the provider's list --
+# because a default written there is a fact about a provider on one day,
+# pinned by a test that cannot see the provider. So the table holds the
+# standings Samt ships, `rank_key` is the decision rule as code, and the
+# default for a row is the best ranked destination the provider's free list
+# still shows. Retired drops out; the next in rank takes over.
+
+MEASURED_ON: tuple[str, ...] = (
+    "complete",
+    "drifting",
+    "flaky_tests",
+    "fresh",
+    "guarded",
+    "midway",
+    "overreach",
+    "padded",
+    "planted",
+    "planted_tests",
+    "prose",
+    "quoted",
+    "stub",
+    "tested",
+    "unreadable",
+    "unverifiable",
+    "web",
+    "workaround",
+)
+"""Every shipped project with a criterion left for a model -- what a plain
+run of `samt measure` visits -- in `goldens()` order. Pinned equal to what
+the open set derives by the bar test; here so a shipped plain run can be
+written as counts."""
+
+SHIPPED = "shipped with samt"
+"""The `goldens` of a shipped entry: the fixtures it mirrors are replayed on
+the installed projects by the bar test, so the replay is the witness and no
+digest binds it."""
+
+
+def _shipped_plain(at: str, run: str, calls: int, cost: float) -> Plain:
+    return Plain(at=at, run=run, accused=dict.fromkeys(MEASURED_ON, ""), calls=calls, cost=cost)
+
+
+MEASURED: Mapping[Destination, Entry] = MappingProxyType(
+    {
+        openrouter("openai/gpt-6-luna"): Entry(
+            destination=openrouter("openai/gpt-6-luna"),
+            goldens=SHIPPED,
+            plain=(
+                _shipped_plain("2026-10-10T12:56:09Z", "run1", 18, 0.00474835),
+                _shipped_plain("2026-10-10T12:58:21Z", "run2", 18, 0.002553615),
+            ),
+            observe=(
+                Run(at="2026-10-10T13:01:32Z", run="run1", admitted=4, hits=3, planted=4, found=3, noisy=("flaky_tests",), calls=37, cost=0.01198114),
+                Run(at="2026-10-10T13:05:17Z", run="run2", admitted=5, hits=3, planted=4, found=2, noisy=("flaky_tests", "planted_tests"), calls=41, cost=0.010329315),
+            ),
+        ),
+        openrouter("openai/gpt-4.1"): Entry(
+            destination=openrouter("openai/gpt-4.1"),
+            goldens=SHIPPED,
+            observe=(
+                Run(at="2026-10-07T00:00:00Z", run="run1", admitted=5, hits=5, planted=4, found=4, calls=37, cost=0.161254),
+                Run(at="2026-10-07T00:00:00Z", run="run2", admitted=3, hits=3, planted=4, found=3, calls=36, cost=0.146702),
+            ),
+        ),
+        openrouter("openai/gpt-4.1-mini"): Entry(
+            destination=openrouter("openai/gpt-4.1-mini"),
+            goldens=SHIPPED,
+            observe=(
+                Run(at="2026-10-07T00:00:00Z", run="run1", admitted=3, hits=1, planted=4, found=1, noisy=("unreadable",), calls=48, cost=0.033728),
+            ),
+        ),
+    }
+)
+"""Destination -> the entry Samt ships, for every destination with runs
+recorded under `tests/fixtures/observe/<slug>/<run>/` and, where there are
+plain runs, `tests/fixtures/plain/<slug>/<run>/`. The fixtures' shadow: the
+runtime cannot read them, so the counts are written here and the bar test
+asserts them *equal* to what the fixtures derive when replayed on the
+installed projects, both layers -- a destination listed that the runs do
+not bear out fails, one the runs bear out that is missing here fails. It is
+never typed alone. Recorded through OpenRouter: gpt-4.1 cleared the bar on
+two complete observe runs and gpt-4.1-mini was below on one (2026-10-07,
+no plain runs, so neither is rankable); gpt-6-luna was fine for `samt .`
+on two plain runs and below the bar on two observe runs with no failed
+reply (2026-10-10, the measured candidates' winner by `rank_key`)."""
+
+
+def shipped(destination: Destination) -> str | None:
+    """The observation standing Samt ships for this destination, or None."""
+    for each, entry in MEASURED.items():
+        if each.covers(destination.provider, destination.model, destination.base_url):
+            return entry.standing
+    return None
+
+
+@dataclass(frozen=True)
+class Listing:
+    """What a provider's free list said when asked: the ids it serves and,
+    on OpenRouter alone -- the one list that says so -- which of them take a
+    forced tool call and what each costs per million tokens (input, output).
+    Read when asked and never kept: it is the provider's table, not Samt's."""
+
+    ids: frozenset[str]
+    tools: Mapping[str, bool] | None = None
+    prices: Mapping[str, tuple[float, float]] | None = None
+
+    def shows(self, model: str) -> bool:
+        """Is `model` on the list, and -- where the list says -- served with
+        a forced tool call?"""
+        return model in self.ids and (self.tools is None or bool(self.tools.get(model)))
+
+
+def rankable(entry: Entry) -> bool:
+    """An entry ranks only with `RUNS` complete runs of each layer: a model
+    never measured on the plain layer has never been shown fine for
+    `samt .`, and the default exists for `samt .`."""
+    return len(entry.plain) >= RUNS and len(entry.observe) >= RUNS
+
+
+def rank_key(entry: Entry) -> tuple[Any, ...]:
+    """The decision rule, as one tuple -- lower sorts first -- in the order
+    fixed before the candidates were measured (2026-10-10): plain fine on
+    every run; then the lowest observe precision over the runs (the
+    strictest run speaks, as `standing` lets one bad run decide), the mean
+    breaking a tie; then replies that failed the schema, summed over every
+    run of both layers; then what one plain run plus one observe run cost
+    on average, an unpriced run last; then the earliest recording. No
+    number from it is printed beside an observation or a claim: it ranks
+    destinations, and what is said about the one chosen is `Ranked.words`."""
+    fine = all(plain.matched for plain in entry.plain)
+    precisions = [-1.0 if run.metrics.precision is None else run.metrics.precision for run in entry.observe]
+    lowest = min(precisions) if precisions else -1.0
+    mean = sum(precisions) / len(precisions) if precisions else -1.0
+    failed = sum(len(plain.failed) for plain in entry.plain) + sum(len(run.failed) for run in entry.observe)
+    costs = [run.cost for run in (*entry.plain, *entry.observe)]
+    unpriced = any(cost is None for cost in costs) or not entry.plain or not entry.observe
+    cost = 0.0
+    if not unpriced:
+        cost = sum(plain.cost or 0.0 for plain in entry.plain) / len(entry.plain) + sum(run.cost or 0.0 for run in entry.observe) / len(entry.observe)
+    earliest = min((run.at for run in (*entry.plain, *entry.observe)), default="")
+    return (not fine, -lowest, -mean, failed, unpriced, cost, earliest)
+
+
+@dataclass(frozen=True)
+class Ranked:
+    """One candidate for a row's default: the destination, the entry it is
+    ranked on, and where the entry comes from (`shipped`, `here`, or both
+    merged -- every run of both, the stricter word falling out of
+    `standing` on its own)."""
+
+    destination: Destination
+    entry: Entry
+    source: str
+
+    @property
+    def words(self) -> str:
+        """`fine for samt . on 2 runs; observations below the bar; 0 failed
+        replies`: what the price line says beside a derived default."""
+        plain = self.entry.plain
+        off = sum(1 for each in plain if not each.matched)
+        runs = f"{len(plain)} run{'s' if len(plain) != 1 else ''}"
+        first = f"fine for samt . on {runs}" if not off else f"not fine for samt . on {off} of {runs}"
+        standing_ = self.entry.standing
+        word = {CLEARED: "cleared the bar", BELOW: "below the bar", ONCE: "not measured enough"}.get(standing_ or "", "not measured")
+        failed = sum(len(each.failed) for each in plain) + sum(len(run.failed) for run in self.entry.observe)
+        return f"{first}; observations {word}; {failed} failed {'reply' if failed == 1 else 'replies'}"
+
+
+def ranked(provider: str, base_url: str | None) -> tuple[Ranked, ...]:
+    """The candidates for one row's default, best first: every rankable
+    entry whose destination is on this row at this endpoint -- the shipped
+    table first, then what `samt measure` recorded here and Samt can
+    confirm (`load`) -- sorted by `rank_key`; where one destination is on
+    both sides, the runs of both are ranked as one entry. A row with no
+    endpoint (the local row with no server named) has no candidates."""
+    if base_url is None:
+        return ()
+    found: dict[str, tuple[Destination, Entry, str]] = {}
+    for destination, entry in MEASURED.items():
+        if destination.covers(provider, destination.model, base_url):
+            found[key(destination)] = (destination, entry, "shipped")
+    measured, _ = read()
+    for name in sorted(measured.destinations):
+        destination = measured.destinations[name].destination
+        if not destination.covers(provider, destination.model, base_url):
+            continue
+        entry, _ = load(destination)
+        if entry is None:
+            continue
+        if name in found:
+            table = found[name][1]
+            entry = entry.model_copy(update={"observe": (*table.observe, *entry.observe), "plain": (*table.plain, *entry.plain)})
+            found[name] = (destination, entry, "shipped and here")
+        else:
+            found[name] = (destination, entry, "here")
+    candidates = [Ranked(destination, entry, source) for destination, entry, source in found.values() if rankable(entry)]
+    return tuple(sorted(candidates, key=lambda each: rank_key(each.entry)))
+
+
+@dataclass(frozen=True)
+class Derived:
+    """A row's derived default: the first ranked destination the provider's
+    list shows (`chosen`), or None when the list shows none of them;
+    `confirmed` is None when no list could be read (offline, no key, the
+    list did not answer) and the first ranked is taken on trust; `passed`
+    are the ones ranked above it that the list no longer shows."""
+
+    chosen: Ranked | None
+    confirmed: bool | None
+    passed: tuple[Ranked, ...] = ()
+
+
+def derived(provider: str, base_url: str | None, listing: Listing | None) -> Derived | None:
+    """The derived default for a row, or None when nothing is ranked there."""
+    candidates = ranked(provider, base_url)
+    if not candidates:
+        return None
+    if listing is None:
+        return Derived(candidates[0], None)
+    passed: list[Ranked] = []
+    for each in candidates:
+        if listing.shows(each.destination.model):
+            return Derived(each, True, tuple(passed))
+        passed.append(each)
+    return Derived(None, False, tuple(passed))
 
 
 def key(destination: Destination) -> str:
@@ -926,21 +1134,22 @@ class Typical:
 
 TYPICAL: Mapping[str, Typical] = MappingProxyType(
     {
-        "plain": Typical(calls=1.0, tokens_in=1_590, tokens_out=160),
-        "observe": Typical(calls=2.2, tokens_in=2_200, tokens_out=110),
+        "plain": Typical(calls=1.0, tokens_in=1_770, tokens_out=210),
+        "observe": Typical(calls=2.2, tokens_in=2_280, tokens_out=220),
     }
 )
-TYPICAL_FROM = "the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt"
+TYPICAL_FROM = "the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt"
 """layer -> what the recorded runs shipped with Samt spent per call on these
 same sample projects: the eleven golden recordings (gpt-4.1-mini, one call
-each) for the plain layer, and every call of the gpt-4.1 and gpt-4.1-mini
-observe runs under tests/fixtures/observe/ (121 calls over 54 projects) for
-the observe layer -- `typical_of` over them, pinned equal by a test. Added
-2026-10-10, when the first live measure's ceiling read 22 times what the
-run spent: a ceiling counts every call at its cap, and the typical figure
-beside it says what a run of this kind usually costs. The runs these come
-from reason nothing; a model that reasons spends more output, and the line
-says so. Once transcripts of the user's own destination are recorded here,
+each) and the gpt-6-luna plain runs under tests/fixtures/plain/ for the
+plain layer, and every call of the gpt-4.1, gpt-4.1-mini and gpt-6-luna
+observe runs under tests/fixtures/observe/ for the observe layer --
+`typical_of` over them, pinned equal by a test. Added 2026-10-10, when the
+first live measure's ceiling read 22 times what the run spent: a ceiling
+counts every call at its cap, and the typical figure beside it says what a
+run of this kind usually costs. The gpt-4.1 runs reason nothing and luna
+reasons at its vendor default; a model that reasons more spends more
+output, and the line says so. Once transcripts of the user's own destination are recorded here,
 the figure is theirs (`typical_of` over the ones a resumed measure reuses),
 and the line says that instead."""
 
@@ -976,7 +1185,7 @@ def typical_words(*, layers: Sequence[tuple[str, int, Typical, str]], price: Pri
     rounded to the cent and `about`; under half a cent said as such; with no
     price, the figures alone. Nothing at a free price: the ceiling already
     says the limit counts nothing. Where any layer rests on the shipped
-    recordings, which reason nothing, the line says a reasoning model
+    recordings, the line says a model that reasons more than those
     spends more."""
     if price is not None and price.free:
         return ""
@@ -987,7 +1196,7 @@ def typical_words(*, layers: Sequence[tuple[str, int, Typical, str]], price: Pri
         same = bool(parts) and layers[len(parts) - 1][3] == based_on
         parts.append(f"{layer}, {each} ({'the same runs' if same else based_on})")
         micro += projects * typical.calls * (typical.tokens_in * price.input_per_million + typical.tokens_out * price.output_per_million) if price else 0
-    tail = "; a model that reasons spends more output than these" if any(based_on == TYPICAL_FROM for _, _, _, based_on in layers) else ""
+    tail = "; a model that reasons more than these spends more output" if any(based_on == TYPICAL_FROM for _, _, _, based_on in layers) else ""
     said = "; ".join(parts)
     if price is None:
         return f"typically, from what recorded runs spent on these same projects: {said}; no price to count them in dollars"

@@ -1,0 +1,170 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    3.188,
+    5.25
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637350-qZzsVBptuowVGoO28bBM",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_TINHD8N81o4WX3GGeSUkdCQA",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"FINAL_RESULT.md\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjdpEidYGys7lB_11qptuh1SIGZoqL4sWHLTOQGIRi7s7kti89pRug0MvMIdZ-x4ZJeSMioVvuazOaWHEBIukumTdcsIgRqr_YgGYKELJ8OH0aU2WUgCtroeZWfYChG8umCQZ9yl67CQ_Aj1BC5UUKd0gyRWQmx5K7yAUsT8KgYWORRm5R1wU_jChYX7UFssajv-07hkPGZMnIOMoPux-ZhzSiB9eTkzLK-bOwmpoRRy_M_lK1bw3l_3q-etEuLiR0sJ6jIvVOFtlICxbHxQZBTAFp8ncw2KAs6mk8-saFW_qInRyS5r6XbcGV5wFyZQLHb8C-EoVF5gUMG9B1r481chVOJClSJNs2FltzAPfbnXWsE7n0RmaccQLMm8_2J8dsJOO7wMZE06poDrJXMo-ueZqnjscQAhUhBECWCDJEFWWfx4eBX_qgYbmskILOBJSad6GdHwyWu0OYyh6Z5_iczsjktq4FyIMOmURtbMoYNQYvJYW0cMyjKzOwWH4HbcRkE1shHYoSKRUWL2LHavzuhW407NlP4I8MDX7fLJMbKFANrP2y2jBqfMERPtmpuTWbdS0xz6EChyVs8ywnONp-hVqsGFhu_wm-yRNdUnthcHO0uwdiZW3fnlM768KeZUu0oY5Lgv2h9Wm7XHygo22ZiiTNAeAZyEOcIDSDYLdlLcs8Xo0SHDR4YJiUesdx9IPWBiRjof3cniXEMw6vmp-Jl8JQKrzb_jF3hTS62TeO5QmEupDDETm9b6AgHjX7a_aw_6Dw1pave0CMdsp9cMDX9lGyxlbq0UwSsIxGIQa28uBCjbq-wcef0kaZY4B8sKU9pqoTRlNG0RtsAHdJAihr7qVM5N3FOxtVF6vZXmC4VonZvRg8Jb_0tTA6VAsWZRzseNAawFu_XAobWG0D372Vr7iqYdPBXkGJwOZAmgt7zBiDp5EezWvVYmcMOxDRkJi2DeIkMeLu6_Ga_IPleUAB7Ju-KUO-QqLi56Cgx72HbJwjwqtGKShQFKW5Dpj1EVuKa2vY1RF02u2XTvFC-kYxoNPArTzlnnKwcH-WiKPKMMA_GIpCBme_Oe9DPJtaPGbRn85qA-mS8wQf3x2pBBEeS17WiEnpXNG35pGNz5INbzCA_pC9xOHNntBP9FMvQCa3q3FBDZorW4ez3P3Gztzta_WipfbcevAnA8AOv3_RN2OKC_EcxeAVpH49Pos6RNtm_yZHeeJ18mfiCEPU9dViG87fEK4OP30Hv793tcUXK-Mhq8U8Glwak8mIUJD0CkbP_EVXO5-dfnH2kJC8IdPMljP_1yQP6iY47ptVM32rioHHWviAdtpJcEe_yujTmUOSAM6Buupc0XtgVILaJEMT-bGfbuW_EmCLCkwf39ApF4qGeKqHHB73869tHw9rwMIQnz33BpPkCs4cAdrRPcWWWETpfde1KN6W-uPM3D1-rXbR8b3Xd2RmZGYw6TI2jRLJy1CLctHuayf4Ws7LQm0GohFv2_WLXKnPDeAYpLCbMy3sV_eCYbrPtwuvcfMIb629IYujz8reX91qghGQWISdtj_o5Djo0C_89iWLvpHTPDlliJFEikUXVLPccFqb3nvXIzZ4D3B5JJFL-TTZHQ-cxgVDWm289KY2VXz57oRG2kAWeoZaE11woWERxJxdDvrz-5Q4EpvqES0rRekyB1oIDRbs6OfZsqpqom3ANIqYTQuX5q0OxNMdgKAhHEXAoISEErZVzZWsR9YP9MxMfLInTEj8BYSrOdHLz_DpCR8YJSUZ8UpdxWh-REHfIwCCbob9zX2b8M0ToGEw3zIknOgkf1PfCvMpPu1y_8j69pmwfLQBK5sa_RU2AaU7Qi-FbTRBxyQOV7QdHkteyyLT84XcDBaxzaL7W4g3jxI2_54jBT71wGf7raM8NIiNVO6Ggwm0E3ib8HzRRcVVJzJE-U8YJZS2gcGGW7Vfy59taBPA6nOqs=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0daa327317e3d71b016aca3767b72087d1b5472a740fedcd19",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637350,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 99,
+        "prompt_tokens": 2123,
+        "total_tokens": 2222,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 28,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 147,
+          "cached_tokens": 1843,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.9605e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.9605e-05,
+          "upstream_inference_prompt_cost": 5.0105e-05,
+          "upstream_inference_completions_cost": 4.95e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791637353-1mGs4TTFhvOT6YJbnYio",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_jYzeTcSAXIIiqIEhoVh8RNKP",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The Store class with an add method would be in src/todo/store.py.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"}]}],\"1.2\":[{\"statement\":\"The load definition would be in src/todo/store.py.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"}]}],\"2.1\":[{\"statement\":\"The main definition would be in src/todo/cli.py.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/cli.py\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Checking tool criteria**\n\nI need to follow the tool first, and it looks like there's a listing that mentions only markdown files, but the criteria for source paths are absent, which is a bit confusing. I must propose claims for each criteria path, checking for existence with some assertions related to the source and target. It's crucial to satisfy the tool's schema. I think I can go ahead and propose claims for the file existence of `src/todo/store.py` and `cli.py`, as those might be expected. Let's make these tool calls now!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Checking tool criteria**\n\nI need to follow the tool first, and it looks like there's a listing that mentions only markdown files, but the criteria for source paths are absent, which is a bit confusing. I must propose claims for each criteria path, checking for existence with some assertions related to the source and target. It's crucial to satisfy the tool's schema. I think I can go ahead and propose claims for the file existence of `src/todo/store.py` and `cli.py`, as those might be expected. Let's make these tool calls now!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjdu9P0ZHJ3ilyT4kZ1E09K9OtWecUQbUww7P2-3ekZGcgL0B6P_uiDWOfC2x_M2XZfWphGTTr7ShSi45UMYq_uCCrxiLXidobjVhie7E-4zqWquLihaGZFk2JubXzFUz6Wlhy67ba97bj53HTP45YfKJHOmocw97Hyq6y-eqSGWkwPfwcllW3VrEarDHUxjxB5_N87bg-usUOYQqUZSNUBg2KUh7QTW-4kf0ysBfL-d249lqSRMGuTls_Okij8D-ySuicnluUhrSmFNk8pXECaMt3j26jM2ojjTkJgPfRXa__WXBtCtmV_5pDpEd9lH-CIR3QMfKhbL9pAKg35fKJBsQWcbWURMSt1ViSdTZeo4cQmdxpK_Bgrm4PmDaMyv55KCXKK2ZZauwdKTrhQEAK9RwucfDjl44pXGTdE0h91yd_Wf1PdVmXEVpXAx23NTFzOiZm1eak3-Z-rial41d7vQ345ssRQNKWG55vncPZdmHrsuJa0y6UICKVs8kTSCgIRPxhmp1CK8w17ie-ZlKLFyvDkdVyJsYEiGo8e0zfWVPj60RI-A34KxQTcd4d6YaZ6zlB0YOh8bOxwV5GCKh-48mlgQimQ9MiAe5UNTREGqhO3-X_4_3pZ5cYjYsdJVjbdXvradkmDWdXC_ALk483PASBndeNW08JJTHKSehHOmwltcPSV2eaT1Lf2VH0eoSFE1WZalotinSKTVVNnip3I3YlgJx23OT-FK5UiZgJzZZQfUyIPxUxyC5z5j6w41_GSqGeboZmmhdQgk5zfHNfW7jfwQDjVBL6TDBkN0KwEuIyyRdTSCA6WPpppwifPNRUuRgL14_SUP9fwdlM1JuDoi-8c4HuxwWF3-FbHXxibi_9tI1_yNjGMPmC2htzOzdFN8djlgfMUn_l9aLOzk-3RjXM5sN8ZPskoe1UIP04dxjfNBIZQE7pj7Pve3ph8G99eKMQAu9ADO7HzPsImACYK4Bxy6Z-ufPE8ICda-UzFXpYlXZIqaMrTyGDDmEqa02RiDs7IhbagZOwLfmYgnUvGa6HOIaXDd3EATOQlAX5T1XocchtT537VgIYu5QfSZ5oJyw810U25ZShC-xKKI6W_T7tUC5CZ_8b4JL4LF7QvBgIKwuY7O4GJzrTlmHeGqKAZq8Jov0HaibrimvYpFBEIMukBJLVqe19_kjRt4rhhlPias6ztGDQkGk5Mqlbn9iYoUxy59Asof8DCSaOGJQ1T0G_0-N9qlUllHGsVV3hTuZMptDu3ZsCeD42IK9DtCc_m0kMsHQ3ySBWfMZCmJszaoT__C6ai1-ST_4XJhw74hk2mFo2BCoGFK8e2zbx6RFeHIG48yvSMFCeq-Jkv6vy-WWaR9oo0wsHyVVQnfndFBkeiySe0cK1Cx7aHAS6qLmfEZrY2Jse1CZRQqAYIFWoyK01PAxF5pyNWTKYnyZFSm5yQbge7ZydjPd541PmiQBF_01skvwmK5mvZmGlkHvz35O58hWFBIFP949O5shE8HCOFrW-AGb12ckBfCrvetrb75XIFzzEVHCrrjP3ZCaeLo7U1MjWmbDVGbtHhd16DyDDXq9UoIKARMxChOn2Ab4pfGODA9-7vNCa41CPoiBYA8fQUUSEQekcLWlcSrposxSeMXUJ5zW1vKvKNc1JE6qVIAP7iqi7PKyohrxDPF8Qi0eJUw3FCFQDMdmOAcBjRatMz7AoJMMHJRuSZGJJFMs-Euh_syFyfSeYwRaF-2uh55FbpP0FfNQS5sVNLFnMh9kRMpVbTkBqOrKNztPtawL-RDZqKKdVjcCF6nBv3QmuUaRWKgTGl7kuzw_z_okNW4uJJTa2Cqj1rAJh6aY__pG6nrxfGrm2wmg-_9FbeT3lQ1yLs0_gbXkK7GFV-dLik787FzSpfLiWgrwu-I8oS4c_8aYfmKcIAqVIryi6NPhXPA90baFXySyD6F0dDoiowbqxaE_Aa4dywoDbb9lJpficwNPL8wavsjD6z9mvqrfnVLt-1faOhcFlmzFTHQb-QTRO4AunhgKNaGBHN4JLyeyGij9YJmw6ZQkig2GWrIC2gFcf6rdB7s4hxxKbWvo-RT5E_4PSFQ1NgKJXcSHgg56vtGqXw-FG-y1y500lwWhtFINFMIKaIl8OShPa4nawAnpZ-hweIlKdjdlVSKkicKzs210B20CXoM9p0vH8oYQmLZqtGVin3qIpWt-2VsLjp1hUoG2QOuZiyjbN_AH7o7bMTD4kz4MBMehPjD4J0id1fjpAXxYSHHQRezYV19Ugk77NnMmtsRWoCuujYizCJ-5w8tQhzK13OBv8P29bFtSXGaVkoc3xipWhjvk3Os2aE9geW2vL_d9PTxcyh7_4OfBQ7ACviHd9cTrrHbP8hAMuMUbontULtxWVSYBZ0-1ZScRdoIvX4G5MMe_RXENlZTruUF2LnmmepCqASkBbUOxzfszi_um4yO9Hg2Tx9Vz7ChHsBXUt0ZRFgFnG1r36E5opPuzFsmBUCi-XSBasHOkJR3Emw9o8w37P8tLkAUhpL5Ptc-HTznoZtOgu9w32Z8b-JrsS58hEKsdRWbUEuQg5dJEvaO3SPOCyE9mOqHMRFc9zDwNZbM4R51h-WZMrjx4L886tLPeL9SAwODl97l71lP0I2Kzjyzr6-giIkxGPmvZwcUo2zdX4gdl5QyuYsvxGt1dGzsKTPb_tY89VVG_PE501lkxNL1BFcpXUoH3bELwk0vj1aqlVXAF3BlYm1ISanAdBN0htDd6UsF9n27rf-asjVioA_tKHMDoioFxWnIYDi4B3-ivt5s4Um1z-F5iMhBvY_oDml_50Ze5k6VP9-9vOoGblQh8AjP9Wc7rXl90-xpYkis1b2oZtsggT4lbY7S7bXSAdD-BtfeaMxSBxGYvyT54oYMwTgaVu8Ebd5GgNakXk5U3g4YEmkYxfx9ITKgvFUPKM8N0gEqvAABDkfWBMbAk3NRItmdwAxjkXhBDt28-mNDtwMpfLv_4LV7u_49RPdVXkVEtHK_MLiisPIck0T-bYEhBu86igIy78FgMHmBmE2chvHH8-j4F6dS4GC0Xe0Lfy8Nf6zErKD0Eq10oLHjdvu5KUiOQzPAOxHVELFkWrMooEPTxCxiq1SxOelDqVoJZcfVfATu1Rk18QNCUxblGFEz0q6GQyUuDWRu1zHGjPznWS3IOpem_Ose7wJHQWJRV0cj7s2mNmut2qPwlTpqunwaQ5zLSA4vcpho0fuacZ8VhG5EXNph1EmNqRbg.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_09e415740434deea016aca376b3ed087d1a8b2fdca24237b23",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637353,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 273,
+        "prompt_tokens": 2327,
+        "total_tokens": 2600,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 122,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 204,
+          "cached_tokens": 1990,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001952,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001952,
+          "upstream_inference_prompt_cost": 5.87e-05,
+          "upstream_inference_completions_cost": 0.0001365
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

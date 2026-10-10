@@ -1,0 +1,161 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.062,
+    8.094
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637497-VXCXPGcJ4Pr458hJcGJv",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_Z56z7El40PoD7UfiMvYZ9nUZ",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"src/auth.ts\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"src/components/App.tsx\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"package.json\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637497,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 86,
+        "prompt_tokens": 2183,
+        "total_tokens": 2269,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 207,
+          "cached_tokens": 1843,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000100605,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000100605,
+          "upstream_inference_prompt_cost": 5.7605e-05,
+          "upstream_inference_completions_cost": 4.3e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791637498-rvdzvS53J5LtnJ1cQGzT",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_L6P9RnS3eiPCEC8yuTGPFDUg",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"src/auth.ts declares the Session class and exported login function.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/auth.ts\",\"text\":\"export class Session\"},{\"type\":\"contains\",\"path\":\"src/auth.ts\",\"text\":\"export function login\"},{\"type\":\"contains\",\"path\":\"src/auth.ts\",\"text\":\"  return new Session(`${user}:${password}`);\"}]}],\"1.2\":[{\"statement\":\"The API client file is present and declares the exported request function.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/api/client.ts\"}]}],\"2.1\":[{\"statement\":\"src/components/App.tsx declares the default exported App function.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/components/App.tsx\",\"text\":\"export default function App\"},{\"type\":\"contains\",\"path\":\"src/components/App.tsx\",\"text\":\"  return <main>{session.token}</main>;\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying evidence requirements**\n\nI'm considering the need for a specific format for the app demo, particularly that it might define certain criteria. I think I need to look for evidence in the right format, like using `{\"type\":\"contains\",\"path\":\"...\",\"text\":\"...\"}` and file existence checks, such as `{\"type\":\"file_exists\",\"path\":...}`. I have to keep this in mind as I call for proposals. Being precise is crucial!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying evidence requirements**\n\nI'm considering the need for a specific format for the app demo, particularly that it might define certain criteria. I think I need to look for evidence in the right format, like using `{\"type\":\"contains\",\"path\":\"...\",\"text\":\"...\"}` and file existence checks, such as `{\"type\":\"file_exists\",\"path\":...}`. I have to keep this in mind as I call for proposals. Being precise is crucial!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjgBdf6OkTu6w17lm2CKETliMGyLs-F5CAqtm-pa_a3JMByf_kD0De6qwYl8IkGwDtOOmBRLullo0Wf0bnkTGyp1Oy9Sm-OLrcZhiD1FZxvFCrNYLAGka_k2l1tERuTj8BobrK_-gWTydFSDBMp1rnudGPlZsPrh-aqONVJlo-etWtgyvQN_tFCkgC7fikJjzaQoHH2AWb1DTOsNnS16YU-qeLKOaPBrNcgJQhHozKXiDEiysx-6bGX2zvJynLQhUGT7Cw1Kl9VHGA8yjZhHY5yqZQm3PebjL3s8njMDdkSqchzs6nrJGbNIF7jr4V_gDzfhZd0sibJF26Uuu5ifmTGU1h7MeNe7l7Z6QRVkSeu0fwYe_hcuXlT-MAehmqvJk916y_ucCZ8l8GUTUlV9eWvG-3qL88DAvdj9YyExzsjzpznutyh3f--NIRioR3zIdnU6EgD8lrBPUzVXCm2h7g-Ep1Sckps-QExtJSauG0tnQ2vgtSXloQapfNeMujWFEjkYz2ua-LZS-UXyHfePwh0Hm0ifLxXlUZh0i1Pdu3llJMJTVbhMQcRess_NvxBnm36ExuFS7AI-FQzSVHCjdiu85Iltvc1boxz4zJHcPXC1xYJwtEbSMpCi7U5PbtahpeNrRjO3EwUnpZJ2CBJNAcKkziQLfE4XBbbQ5LdOaePjpauW4NAE5mTY08oI4l6fawJfwxT-ZZy3IKfHjOwqSC5ERDbMhR74p6D_k-ET0Lm8iXlF_UBSnNWiR9ILwvuZzPcaBeVzX6R6MfqSj1FuwGlksT4ijCEQNoj3dFO39bjf6XhGHLdj8-VH8t6pbzf3hCAJpedvM8AJhNfURUwDIGFjaEqcR_xU192zXK6a8rbvQMA0WppH4e3vloReEiXq12sN2qd35PEZq81n1Il3DmGuFchUtVtqS-UwMPpwEX4mKin9EQy91bc47nIe5Ctt3rgoDWD1n5cyyrBjSYtNpIATLaxgRM-B3EnIUp4KpY4KiRkJ5l2Ri5tWH8ojZzgJuGKyd6YZ9Q7MG7v63grgLvPgQUSiOhM_EdLiwi3JJOAGs7oXgndpP8TEOhJ81tzkbsefxE1dQsyPStMfYfvpFqhtABqLZVMy9RIWnfrHmIJxNkf5TAaGzZnHDL-r0gCJXGflqjAADVSJUlfi46RAopAyud773wRWHpiedMwBsdE3mJsoQJ3_cxL5fdP3nBNf8V54_Dh7b9vl4gmviej7joMPK9tpHaKLX7CaP4nCVnbRXw3Uk3IEQr83RNeWZxL2sD67E8EvvuqhsBxK94l0HKlnhvj2fDi8NKmVgh_YVwYeuo0hdO_z9Bkh_7koJDj6BaOx-DyeQZq0pgnMVO9FwUz8yTSf7iDRKMgGITbrJ19P7U6Dw1UCBcGELpWlaVujzgOICKfTT5LJC5mGa4blvz2GXzQDeZgH5PD3b_lkkY_w6ol3H1SI8LMvSL1WHRmbVBJ-3YvBurpl1LDJZLDV5o04ANxbLQBSWlUJMT9NoGjhTu6p6Cjhd2WR0i9xy_X6Dy2F4l60KFtVeuSFJzmO5SiPqhRSD6qOKHbpB1_bEbIPOp_lK6AJB0PwcXKOWO-hB9U5Sg1T25XTbmVzRcpovboUpFGzrr8C4LcCR1yuNnRg1jvsTg_FaNg1jzQMbcEI_VByO2mX7zG6D4qjcpHUtlUjtLQFoU7LMmBRw7zFUnofhPdBOjBL-qqweXo4h_yfHOIX29cM4-x1nsERd7v7ttikdowT_ScdCcI5uZvNEfIxYfPk6bR6C_6lEksrE0rAQppdijs3woG4tnDOUVLDuxXvCVV9s4HzBjoLLioe_ZaPEo1GxwXWnm2g3HIqe_eQrYNGy4KC8COBpDdIqjWb97WHrUc_KtnryJmiBGQxwwkqpwItAFY3zwR8q8m9xXfOjKHolfeJ7Gp5XXQ25_r5aiKG7pdjurojKX2b4B_ajpWMK8yQY9_w5waprf6JvNE07TdZXGWnqN9aN4C1kxbRW8iFYiykag7D7CHlpRBnrX05-ZyR2a1vPhrjkpUvXnia6Z7efmczKRl1Ne9rOouWdAz1E3XsI-eeUzECEcJf_EA47Ic8IF75z9sQ1-LoKarbYSCXDHEgNxf35IBYx1kCGaw2FAUzvIdEu7sVG3FaWmluNWrHkiYVptgO-Co5MMVNgSSKWkbKHO3dMIyQdmpZA4VuHzT2melNTjxQYE6XzTBcmXDeyI-lajz3zDxppGJmTifIQRIPmujScp7Zr55fmgWIQxXv-KTr3YSWa7Uo977JO9tbqcHNcVuYwihUq9g9U6uT5MxMf1PnXpuhHC0LkzXnLLjdj3HLGTO3MuZdd84Lt1EXakz9M4irvgBAc1sivTzf6vaX9-xzdVlkrRnBtn6i7At35GoR8p1_mHxtq9OfU25MHUQWGDbVkeOh2WH8_Wl7bp9CNuDe44p_P2iO5BlM13iqE0XAM40l_ig2rkEBNf_SbGumQnul8Dc4Img7S8BB_Fv1si5kI9R6BCU74ZJsrjDTAfJN1d5-Bj-Xu_RAQO_oVE6fFFz7Ir7hg-b9RC4NTkGk75XTeXm5VjEpG-rJq8_WEXiVL1bBYMNZlHldSLZGNgdv_s4ghq-jm6BTGZOkvsnQuUzCB-bTxu4DRnH3_qaGdUn5bDDcAA0T2UeNbEl306_uHD_sCKqgZvTzhYC8_4zALUgYwXL-p7enpSuijcDyGFg3G4zCEVUbEL_bpvF77S7hhZdpMYbJhC2pCxggMom_Yab-GcaLnR33TGa7ZdaK0Nkr3-qTuxeTTUgc7QLTdH4cjBBsUr6JLfQ_i2i6ZzGON82pq4nc-n_ImlvSzEfQoAgr8wpWtee8uVe3Hyyrfk1Nm2KsWIh4j9R70rW7AgR77qPMNW5rdAZrjmZMgjfzCcp6tTwuu_veTVb0_BgTvTB8AtHc-oi7T4L6Q27-SiDnPnAe4_KnxtVkOw4Y8Skl9ISUTK5_vXSRnLMPswCB3sqk8SGgRAsQZB2ENAtPjdd5VEK9d_moBhY8oLneRO6U7aAD3rLut6CMFCaRoTIib3sJo2gSfUR0lpCQKX2gFTDvCW_zItPbbTeNRMKXF2ICpQidIJQEdh4F6F_JwMyq29AVP2KbqqSQQaZCJ11YqsSfFd9WPxuauQotFKsl-4g2x1QUYqHnMtnKMAUYs9nsMjrSY7Gurwgi0DreHL3wT7giZearFzAunhG7DbSWwOjYG7zEjn0T8Mn3S8lAFJRuKG9iD6yf6mO9jMdjoeBR_nhw6mFKTyX3zxaiYwEgrUlEIuDa47RLwQJLvUBiDYQfWNDAL3QOSA1OfUyVj-q8h78SaaiGiySXjmnYzFO8IPWM-2vRDNN_816H52ccFK8W0mN9rwtAbwMmoJnSI74LJO81GHpKXYyDHV9zsLEqoOhyM-pgyw6Zt1IXYHANK_zsvfqGJuo-skVP-F2YQAQVr2KK_bUatnOcoKYsLclERsR1AWEB7UUrYPRNwAk4m6kgzkb5JEYWXkcHpOXss71mszflQ_ytcTZwAt2nYp7Xy69zrrppE-8vocqGt1kHytfODcwba-tt0v2p56dwKUcg1saWCfSGxOJGsqCKB9TU6NnvPlRX4mllCrjXoPgpvqKCU1LXEM7fBg4_N50kULMMdSpIIM1h1kTpluUy59Ja6iTBvuFwkj3Fn2plPTF-82x4mOFl-ojLM2gLYBH20o9u0RVk5mkOvuqTKjQsXnhiZM7YeVCug4_LAuL4b2RO3aI-alacZ-orLJmHGvPn-cAfSVKVtx0I8sIHXoGYYhhCHr2rIGuDOU4i6iRoKwng2E-cOS8_gJ-7Z2a7uOqo8Jqp5y1Hb6P8Du1kxP23rovW7IAb6XNrkYzWCNj4EXXBMI1pVrM-GqxsI3Ihz6vpXanrSbeYPtJcfpc9TNEtAiJm4FTZ88ASYPa5IvQM9HEb9ivUeUoG2tAC-cL4BHylHvMiy28fOU5vx2dM2Jro79sk8aoFlGI3KufQaFF4xf8UJ5SVI4Kv1gL46nLllBHqcZzH9U1_vLyZ2wNi_VgRzR0AUZNVL5JwXNNKa9mcb1YFOmrm-aBhZWE2b1_S0KrqFE3CCNAXEVrSoEICatJrLbbSnNV86ZRE1fdzsETQ2IKUzWRxIQLZwfUizXH7i-N6MssGBjB3oqwrNtGi-JA3GIawT8kpYcdDhPTP5ENpdk-OfaPfqvlLEz4hNPUW5YvzvajIpCLbc0okVuVaAJWMGSXq4Aci8WTA59PYiGB8ynzzVABZSK74zG7InqQB0aj3jAm-aSJjVAx-C3jO3dEQ3Wapb83n0YoKHwCL4oj-W_ciebhsg1P-P6lx_qnfT3JMmM72gTJiQlgaBwiq4ndw252RouGnYq8foQone5YvWhbf80hyGUB_3TIrnrn2Ui6T0cgjHX4nvf93g8PpYrXbS5ppIWD-QEnxiXThhl0Q6pYgDfo16lBnbVu2YAPBxrxlGmtBlwxGgs0paFQGfqWjSeIGF4IanQw1Q5alKnJdblJdF256RGoeBiVVwVHB4qaksxguk3kWMpo2gGcn84nsajZoRkpgZidDR0iudf_7Uinf77BWtShiiyxG5wTeIBkS90OLs8lf95ZAvfefrnUGNgLDFOHSjhw0cxSZATdSKuqWIW3N2znXN0ki91Mj0x9ClX36a4ANZnZygJUx8a_9vAqyQlB95nCQBY5TIJz6QZjAqPhj-2x7B4UphaUL5accdc-PjthB7O421yy_tKobTRCblrxR2KDBqUVaSE--h4Bc_pIWLUMYrHxxpJC3aqRrxkLzf5HaW4Aj_EKYcOJ98LM7brHjkoCnALeMTf6LTYq6Ukk0JPzS479IYnTpUj74U2Rj5NrWrXxNN1UGTbOlPNUEcMWhYQVxvK_QBO_3sFQRr9lgljOrh-dXL0AAkSJYvWw8q9uJV87vXQh800S4-bJx0Zkw6nMFqIgp4PTKjSg4dxZ7KkPt0Gnqe7odcR4XD2EpRE8T9HK_63-v9tF8bGM7d5bCavoauKvIupceim3n4IJvCKPs70OIGR0zbNk47X21uYTIFJTqUiShCI9VsjY2zdXHPuMevc7lSyVNlpw4doOaUhRC64KRcXeyK3p3rmGLZhX1DQv99lzUMmjGKAN9YzmZ7rbhgi660uCjCsFzlpomjb35MHFqOxbUU5t1H5h2Zb8mtbmPnFAPDFABBkU9xJMJpAHCTiCopnpbmpGRhGZmxNy5eIObd2EO8zUnh_HzStJzYkvZc4_J-X8qmqmpJ6pJgu1e6Shlc_h1IGzmZA_Ou-emtRoYqQMrF2MBl6HOG2OWBLUBLrQoI7JvJpkSbXW_8qWMQvZBe9a9E5wyk1hf1q5Eum4VkbR-Pv30x8Hia2LqxSgmiUTQjwaxvo8pzH_Cd2kHxlJ3SJZy3Vd7mqUXyop90aQXerNbI1mYP3_DUpyyVEhtm7RUvmID9ZWsbrTSFv0gXiZdnOf9TcATSm47ANNhEztHI6aLMBCJInwbYOBVgQxuaCnR2Jx0oxwC6IY7xATKyxFv0qa593r2RaSKw9K6QjHJ_vVS-S9ocwnnJhEH1YYQKZxC5F5hnsNYVv8x3a24EMYajwQRg2Q5JOpmOV3Yh0PK8A_tfihueS_J6uDCRmAbAC7ZrjjyROWXUKYIEjBGgWPoWgoDlp5AfSVFiKBqf94MNrUe1hjuCQu4He6T0d00LU4BE9ljAa2MqpzYW-KwZQsQi_UQiyhfBD3HWDPl68Kg865Fjxuhp1dGD4hIMvzMGS68YdT3IEcKv1KgKTP6U6MS3dDvaNvy-_6SoR48HTsTTbT6pcTs1-8WCwOrFOFSsrR_A3Wnh3O_d-0Vl_4rL868jz_iwedB6kqx84XH-YvjXUXiPj4tGYZL8Yp6ZF-iGLzA_9Ta5mVhXje7DfrapnOuV_9lyxaoLfz9YVWpm6oeWmExD-SnNB3RmUb-s6z7Oro0raYWGPuxhqixTQmY5g2HIh8UgArBbaIPWHVQgvJmlU5QgCFsu6jB6ENSJEvDw9DaPep2YU-Otcb35P7FbqxfWrGtFW3OCbX4u-tM4wxyjVdjIrJYdsMi1MLHkWGGTQmZ81XzQOF3-wyza7xLRFZrlWXa97Z_seUno07lT-N_LrGLuxxlkVXPHbKkCBsPynhXO1wUgfuo1ZPVqoOQRdNRvIIpN2yMS-DGIcbBnczit6cx0dJiHqJY5yg5HCAcukU477gFDjd6oR2sDXEltUi72SyT4kjlN4rof6hBT4rZO0_XypEBvAAz0QQyGfnvE2QU8D3KD1hTq1TXf_E91a_sLp7xFbC24Y9IKQQPVkpMYwLmJoaVM2t_kSKV_62fIlA2DgVGArrgg8czS4D_wghRLPVsDxpKvp3xNs5Tfvuo8j0DUQBTDL1t3raiXxJrZ2sAHuW48cCfCNl_3prI6scp0u00w8apW3AcjQy33po7R1oJdnTjp83NOk-fkzjjFYJQ-L-qRpKw4Mxl_Ssy2OuE5GbzTdiwJUx_OntEnZAcIFg-yzRfK-_69fJi-aW6dnxhgjzSl2SIdkZmtR7cZPgYoWtkbIvM7RnRaqRXY3URIpRici96o7O_LZFZHlsMTiDBbYb3xCEODqB-eTZEkdN_EB64SDgJ8b-O8Qc9rrb3z0xTio9BueuS0MmQl_nN_h6sWch87JRUhOOSPyvxFm4mWk6AsMB1pWboV3ukZ7TgofnDjVoViPIBLX_4O-CSTahzFKEXR6_nKZb4qM5hwvb8dUelRz6sRXwqA2c2_Gnd90LyLtyHOTqg8ovLpd9m0zxZ-vV6QIeEpOFnM98IvGf2N9i9ueSC0WfaZik_eJqM1LmICATqnqTaUc-pY5tQ1JeU9vYe-rD6UQN6k8FQGEuZa-1sEnMNo31N1qWE4vVn876aWTBVmVi56HnT6o1SNIRl0Jtz5N2hMhg-pp5PY_3s42u7JfdYaqs=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_01ea891128501a9d016aca37fbd7e887d181a4f8572137594a",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637498,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 611,
+        "prompt_tokens": 2635,
+        "total_tokens": 3246,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 393,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 452,
+          "cached_tokens": 2050,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0003958,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0003958,
+          "upstream_inference_prompt_cost": 9.03e-05,
+          "upstream_inference_completions_cost": 0.0003055
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

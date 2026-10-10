@@ -1223,9 +1223,9 @@ many projects, the most calls it can make, where they go and how they are
 priced -- or that they are unpriced -- and what it will cost, two ways:
 what a run of this kind typically costs, from what recorded runs of each
 layer spent per call on these same projects (your own transcripts recorded
-here once there are any, else the gpt-4.1-mini and gpt-4.1 runs shipped
-with Samt, which reason nothing -- the line says which, and that a
-reasoning model spends more), and the most it can cost, from the price you
+here once there are any, else the gpt-4.1-mini, gpt-4.1 and gpt-6-luna
+runs shipped with Samt -- the line says which, and that a model that
+reasons more spends more), and the most it can cost, from the price you
 typed at `samt setup` or the one your provider lists at that moment
 (OpenRouter lists one; the prompts counted, every call's output counted at
 the cap it will actually get, so the figure is a ceiling and says

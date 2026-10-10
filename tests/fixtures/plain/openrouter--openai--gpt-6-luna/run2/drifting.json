@@ -1,0 +1,87 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    4.078
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637236-F34JACyiq1Yi5dq6M9cP",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_b2SdgKmxErJkocd8UUC1HM42",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"Service configuration is read from the environment and requires only the database URL.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"app/config.py\"}]}],\"1.2\":[{\"statement\":\"The README documents the single command used to start the service.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"}]}],\"2.1\":[{\"statement\":\"The notes module provides an operation to add a note and an operation to list notes.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/notes.py\",\"text\":\"def add\"},{\"type\":\"contains\",\"path\":\"app/notes.py\",\"text\":\"def list_notes\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjb39piltwQiI6JttySrFjCxtA9w_XQpkUpCF9uh4WcS19In5W6GRLi5N5YIgzVlnL4rxp5pU1AH7rkGABzT_NKnQ0kjS8lyc2b1EWaWSizppltJAfgU7blYzJGbjlqJrFZyOLcurgHk0iNINvU-UC3jWAtpoOL_KLdHUJH4sY416yNvtkAWY3gPyq_cDoKRf-JkKTu4XCdTaLPgZsQEiIYDIyegX2-ABZmF94ft3rynKIkb9NctDCwkxs5zUYIoJdkcWoZHdnIlZFiBQh15ZsilyBDlRUFcYOVOulIhCFvOURAD5pnTRpev55tVWnr9zdhFX8AdlzseoZNMczYfO8fsH6OHI5AacM_JzSwCpWKBvTCzGSm5v-zWEy-DtYwGR2wvLDNB0jcMNJbKtvzWPgenOaSglUrcsHVDhvy-xrMiUpEzg6Q6i1aL82jzX6__xfY86KxUyIWAJy-lCN6ncvHTwYxX76b-qbvmtV1PA5zt7EImsMMnGtPHyusYUxKIp57VGCJMTYzot3ccNFUZ8JPjvavghzDdN6IRS9RQhCHH9z6x1PAFYAoJCUIjlMNg0kQYp5DqJb1ZRL89HKezvrt7OzKJNlmOQHjPhafx3riEhgk5IDqKuUH9wA7GW_scro3TbOM6V6ybjglxSakUlfoIaGWl3gcLoDBDHUAjWHKus5EZHwaj6YlbP0y9_fDkotM-sxByz7I9BDPEIlrGGL5Wo09Baus0mFr43BTJQOdpOZEQUEOXHXZw7nWUJkwONAmrGii3zWbE0qA7hb-Rm8A-qATx6PM4pK3bv7MG_MaUUH5er44WJNPCrW_OsCz5l7MT4wT25OW-xgVRfGcro-mHSJycuRaVBNygXoWl6eICpwu8qnD26_s0QR_kRoXEx4XwzpUkw8XxALnqSYeNHCCxp3v2J1sFz_hE7XnLXtz1yjyIiat-od8mrbgl66drkgxsjaOrsTKlaqwc_QZ7hLxMN3MbgdjfgywUCn8qiE0DIMHmuOPhPiDYOm-DS8QukdPpYOzM8I0rwQ_gzHR_vR-9kDaUmSs60gnMOMMdgWpnhH628D63ir5LowuRxYkpksRx4uoEuPFRKtpnwFjJTNFwdvIU8UHyNCAtlQcL8i6LXODRF4fBtt0q99GnhJ1LW0Cnhf9qCsxJu0748chUwYBKA8zezsgj2-0lDm6PPfQaiU598YeecHlFDUSm4fg0jtsEEKBgtSXLsXMbbmeldH4N88SZ86IGqJ-2sJDHNby2kf3dinoH0K2dE5moZe9ZNKd5xdCP0O1YtWjA_1S5kkQMn_6u6gzS4rUJDDiOq7Z1PvYLglxTduqqw8CLaaIG6Vpwsdw9zdgiEhBrxQszfk1Im9qvpxa1xgNTKTe92jCMMuLbIsbbFMjyVTO9QngHYeOWUxHXSsKiVdD3TuQLc_uyw8mbvWcUrHTSjUNX49NrQYyozlK2UtzUgi9NQ7EIl7cXpCbswnKvtBem4idAxzGsHsNLd1TlqTD09lCwGdIWiyo545dLd4XUVW7PC9ngzyaS_LG6Aco5OqT2Wyh3_swoyDWa-hgDXycCpwiN9NO9gd3kYB6nOAEtXrI35Kuthpgd5a-JbBpI1WFHGYv96V2Xz48w3-nkqw8oOeyoTDNHKf1Ew62QSulagzk39SQB6iXsv3iTIF1c0gMCzsAmNsFPUzHhai_qQBzNeQai52Psdn46sR2ZDfS1_BqtVKFd02raiwWeWxBQv5SKXo-pOEllRjKgADkeX84p1OgIFzC-yjkGLzqJHeiPbEivuKDuEMRH6wrG-cWysaL6CW5RgCU15VJAjIf4cU6NT3zloFQtd1AFIGX50rN_M2tjDE1coNweIKvtbE_yV_N_v8Qs0Fnl3mIPlcPTLSPv4ufNNPExg8y5KDRg74wIkHX2jMFguXjQrQf7_syBdDQ8K6XzXcNXaKO7py6yYt7QnOo3XpiFErMWxGvC9vEVUvDJPXmJhx6jcI5XejLXfM-4ZqsExpQdh74gw8DKdGItD8PJfQb4xpxlEU6McJlPEGXxJ9Zp1cKHkGlG60FSd3rmMTChuNVxH1Jxk75ynpfFobQfD1gWGFMyGQgydqIdWOUjMzibm3YJndVpvdXlWZ1nZBLbfrAe4HuUV0Zwh0fAi7DJrc1-2HCn8quhmnhMz3WDaGzbtlyL85U_1hE-7VG83cgI8FFja5V2dnvSpMOHeJk0GC9kJxnkyWbPMvvM6AvAhSnqFci1CbN8k8SnCY-X5TWTGv-JDv0eSelxU14RQh28OkxnQkG5rWgXd9y6g-xQ9oHFuMuGpkrepnIvmdzjuvQ_X-1_txysIKOO624zXl27LHZYdRl9y1JBCP7_RqIBaHlC8MhwnXB9aovFWMv2wV9iE1VfioY6irymXUSPDTxtemzTaLvgJ4_MywZltfW5t4MaTvGXITwXev_kTtlrjZvfp-nJjtNpUzcWGt-fw8g_PU-zdtw3ytsb_swWHluVth0xd93O0q66aZl2p3mp94cEOotdfScBIGITkxRhVjqfbvFCuFMC8TElw9iEDqXt9RMXOjgj29rC-vv8lbZwzQgdoIqCfc3oDuLIG6Z07IdkZKul03Um1Gdyk0oQP4L63lz7d2lSjJNJwtKV9HwvzP6wiZCho4zttmrwr_vSvk1_eIrRlIlm_cQ-v7LExDCZYyrgW9EPajuDLALZJpI8vv3pDwDL4_QMmNJKY_J-sQKX4QJWvRG1Jouu2Mgvwp7pKTNvNPzhWqVDHVJjpoPIDMtsTL1m2JxqvDzmTa-_ZhWfh-z1duFdxzGVuRVZav3KpsGly1zrinqs_Y7ko9gZ9WwkalMMKtnu1dBcLwOxNfxV_JOY8o1p_pLPV7-u8RnjDEkPy8FOMx1r51ZZv213ei-B0cm8D--ZELIxgWb0dqdj76TjTwk2yhs4xzyGogGdsGf1BrC5ewWgtFobJdq-d6DfrxxiCrSZSB0kM6x1ymNzLfai14VRflnxYBTyTM6Z16q5O5o05lSGA2aDOPgoaiH6P-VWX3NfhY28Or7lLIxv0Gk1mWf8X6PF9ep0KkvMf0qoWIqfDrGAKfM9_4XOk6gwci5UzKHd3QHj4vc5J-CBwazwshhfJtXgeLA1L0uhmPWLMAfdI12RELpQmJNyFWGTEwlR0RCF4bBRiUgwdb54D3lCJPSZOCOuTOEVqMnpJehP7BMwei2JWxGxQ5CT8gRuhcZX_6jSfIcprPxwPEs88xPpQprPcSDQ4QMzJ-qONS63Grn6_5TIvyUAg8WV2twYYB0ll5N28eMajhCrPo_FU90KmJYkVQNhsmw1sk5hQXZQjCKIbhAKmot33fNDWVFwoW8gHV1Dl3xm0tV9lKgpYfjHqMo1shsdpdt-t__H9FhPaYS7VhUB_cWMuLXXyxbg15ySWC27WdcgceHXuL1GNdWh6pE_qGVpQbUtrf0kY5rAO2ySyTr3bzw_FXQqJEFLdPtDIotjDNaLm2mqKZKYqaljXdWM2Nd9DA860qM1REvO6AKKGJg1iClKO04DmdwQbXHTtL8Ax-Ggpk9GCZQZDs0IpRniNY9i1QeD4EiNgZs4jZxzKsSzbZBadBrVK4IlHybMQLVVw36HMI5cVku2cs8GnkBGP_3bP-ed4_QjQFetJTKRUUa4l0rzocgvEJkGjC-0Grgc_D-fSlJXMCz5x7isQm5M4_7p98GUHuYqEinQdBxUIjKGFscOAiOlTkKKTF0yf37wC7glERlMcUFUweQ4IStyljdj2rqSD95IlQIuGkERT-zd3SIAkzH68ikhY53VSGVXSN2MkMQ3S2jOstNBnm2IftiDBeG4lIXhQUg_3gqQGZ4hZBX0H9lYXCsmYWDvFb029UHfRqz2BIiNZ5AurnTJSe37Zxhb-JQCA5fzB_z338foUFIN-mLgMJQ2n4iRATgVtKWDOnX-tHjzkEV2LyjfKf0kGsWOB5JWojFRyFEPq6o_d8yKzIhlKnQKcT0BH9GxAN-nZ1pK7oNclGAY0aRzdDtw8dYWsmj2in22FklqhufI96nDntqmql1EhVfbyX9KDXEH1oPcwxk495aRmNTcsZuE0Yt8Z9X3Zlp0iL1M339ndtXHmvexqAYv1D440I-h69q84mkosBkYgDFEqTByqV7Nn2Ud8_zm0CxZMhMrrPkJRZMiD5Tkn8dYViBJXNwKZ-gnmuNcyZjUNrrVrCU7kshAcaW4zXUPjoWzgclMZxJkHdsPTXLPMD14-elga-QgyqMxIeIAEenXiS1tLmGn8-wS6jpCnWBiQWBN5lNR5p3Ql4dbGoFg4y-4Lj8YbA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_06e75e6f039b09b0016aca36f56bb487d186f1e56862ba8a2a",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637236,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 363,
+        "prompt_tokens": 1767,
+        "total_tokens": 2130,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 209,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1633,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00021123,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00021123,
+          "upstream_inference_prompt_cost": 2.973e-05,
+          "upstream_inference_completions_cost": 0.0001815
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

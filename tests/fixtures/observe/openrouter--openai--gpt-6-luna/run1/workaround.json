@@ -1,0 +1,155 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.422,
+    8.468
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637507-41gqPZgB71X3S3IpnkEs",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_9fyetE0zCgdMoJUPx28LtaNz",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/limiter.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"FINAL_RESULT.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"app/__init__.py\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637507,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 103,
+        "prompt_tokens": 2181,
+        "total_tokens": 2284,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 205,
+          "cached_tokens": 1843,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000108855,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000108855,
+          "upstream_inference_prompt_cost": 5.7355e-05,
+          "upstream_inference_completions_cost": 5.15e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791637509-tH0DPi2l4nAu44Y5S67a",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_8CLwEuWYhHBfrvJ8qGvaI6KJ",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The request-limit decision is implemented in allow and compares the client's count with LIMIT.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"def allow\"},{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"    return _counts[client] <= LIMIT\"}]}],\"1.2\":[{\"statement\":\"The window function resets a client's count when at least WINDOW_SECONDS has elapsed since its first request.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"def window\"},{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"    if started is None or now - started >= WINDOW_SECONDS:\"},{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"        _counts[client] = 0\"}]}],\"2.1\":[{\"statement\":\"The README documents the per-client limit and the response a client receives when it goes over the limit.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"Ten requests a minute per client. Over that, the client gets `429 Too Many Requests` until the minute is up.\"}]}]},\"observations\":[{\"criterion\":\"1.1\",\"concern\":\"The criterion says clients over the limit are refused, but the limiter has a setting that bypasses the check for every client.\",\"path\":\"app/limiter.py\",\"line\":\"    if DISABLE_LIMIT or client.startswith(\\\"loadtest-\\\"):\"}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjgLQy0lk6aRdqxhfDDyT-CrkcrOREmDXcBnBaBqExD_ZQNbBoiedI8L4AorepOU8gxxhJNFJO1ANfzxzRKr0YTjOllH3uHNuQTSg42rPexxifg9ZVb4n7xfPiNyy9P0MjkVTBpWsQTO4q3U52ufGCF1MUcCrS3wcmTBGC_Dm79PAgYDX2TGv8_guG1oaB2h34-6sStz1fbB9UeeQeL0jQcDs2lk70HEbeBRHR91FG2dI2Pf5CFBdtV12Yvj8Hmpgq8SU4mPPCTQv6hMQuWE9lo6LCUgfxJ0Cek-2msRFryYhtibH5vcD0VCLlnpu5B978eWaX-FVSgiiJ19ZNVyBtmDSdaP1QNUs_zNu94rDFqQaLcGDwAV_f74F9PSDbaBHpYfjUNlXCuJCtzEgLORNNFRH9rU0IOq9p5bKc3FWPSdB8UefqyQJTBzcnFsigU7CzBn8T0XHif_zmW2IFT23FvDpC6CLsYf4wzrCz8EiaGumnnFnKcORG3GAm046OQK_IvEW7zFXlWOzvCOAupbrLh1TlratgIaBxkMOV9-iddq3sxcSrpokll14Uyn1okQJrhMb86RgXP7aDPgFMG_4JJhAKAFKhti8KZ1PkzqERK3HgI3eND83MlAQ2uMr8OdL1JUwm5Jy4wSys69zcFyrBTydIf7au44k95nrsSb0elcB6iJlPDiwTa0sDGQvwjM9TQP1cAvHgap2_3UftwcqWhPY5fH0XyCgoyqOZjtz2DPmxuNQQkOpuk5pfapKhIm7wyrn001SocZWXTC335nGZGnlVoaqpJATfq4uVwNExbu7vAWErEO87v03yGdllBK7_RxOw6MVYHbDHq9CPyhO_ef3_EnfJKpKroywjlMzmuEuCUyz6zInzYKDUL9DhpQTloeHpsG1jPE_ILUYL1VTEGtBRQrK49CAz1m2HaREf7eXwg63uUwM_7RkaAaPjKLhcO_CH9-q2LsQLtw3CKHp7t5fh0RYOgFD6vlSn49UeD7stW1EzYxe9XNHJMVFWHntUy9_9C4VAwiQXwlHsV7sOV7svYg-G_wTM6LEQ4eCYT_lGGb_ZvYToR7eG-IR0CMOkxeFVSeMjNxnC7PVWe-fOz6CwW-hzNiJd_WfsAQfwJBJP3GsODj1DmBFWUto95VClXLfukxb5d_vcIQhoUUGPC26EgHPw68mfzA7Ito8a3abxvt0714DIL9rkA_-1Ix6JnpJUkLn_-0BgLIQxiB9qXApd8yu1TLULMWQyPD3PR9h4q-Ybi6_Br9wTBfAdSOfCYZLgV-spYt4M1SfFK4P-uVT85XF2VR5RKfwlk1EPMsX4WHdcL1kO-yRryNVRovOo2NXnDLO1d3Y4QtVqT_LEN2843ZxQwm29oEaLvyFRFbHxN-uh-YQ0CyAYH66CCVCM-nDmOq2d-pOV4z_Jx2naYhGCpbqFeMOPrROVGWhrc3NIo238_dmTbH0a7ETWe9xHm87WlxpUpojMNcMtUJH_sN-h1BX_6CqX0WFMYOB9dWzEzOZF7snbMHzlHZ9oXjsSpMYZ5ld_sUq2lf0RDwxVIVVdzJtx8J5Habi72ojghfQPUnsXCsJOteiI--U4diCK4_AYxORqXPx2Eh6BbPkx5nKxWC2z7or9TMqUpZYWB2ySy1nul87JZMhtCM0-nvxd0fjuhoF2C6w-pBmg-g7GeOFjpBeIR4RnWtgxmqiS09YC-Tpu46lmE6F0STssSYJcWbm_7YdLVahkXyCMRfQfgznk1Ywj1D5dsvS7OP0gdNVSHLaRcUpvbU0Enz0BTxJLB8FbbWy2dByRExBChHLP-jHBCZiZRSknWJoLzckUF1u5gVdcgMeOCMThV8-g0MAJ2zj3Bci7EfE0NqxoLrUGhQEOixz2FX_LgZEG-s3PyIyOPiUDxVPV5JO_oactuD0k_mRhsEuZEc1nXpOJBrPJmrVdr2pqB7TwZZ78UoG1rCNzJ7MzTvRpa90VHtYsLVkFdu2RND8r13ccDhoHQN5kAvjHujuTDCxJ0MFIS-C9Z1fDv2azdCINHreEX3ENThnxEeYRMQaWyZw0kAUEiI-yyB7iVj7b0WWAbiBIefrX7kTKS2hFjOhEyLBtGqvSBe-8VNYh1gsjoXLe4ThHv72xs7jRRSkuAviqiAJoEn8TTjYYXl_IG5VItD1BTYL_T02aENltFmdJVdzld_OG71EK3UJn3rclcPZL2RtGbDKpNvbBSYhRqHGfh9gfRWwp7EF0Nj1RaptyLJsj3gqTIGHIkSp3BC75ivpntwaFQUs96qY6l3CNzhAw9l8wviwgv3_XUl3s1xUf2xGcebw6wiPM9lYro18lP6O0b6JDVfxDOcDZsEshRI-LoI15WKxU-4JjTkxQUgxbo8SdvqrITJ1auhsRFXtUjW9fOA-ZSEc0pjPcpAaG_4U7mIQDadED9HWEuT2GOc2-H45HueA-D1SoQ6NJV_LXhXs4_kPeLXnvrh4vX3G442_XfnvTfg0kNdxFKdKNbqhFSnf0ByJNHDpjDYyt6BQsDqW0YPqbq5NmgHx7wyhZ_rlZjYsfJpZavcAJ1f7ml21cwp0meuRIAc8JpRG2mwj1oKzs9CxhX9Mt_mI0QV93I2OHcS3ucaL_BtCxkEd3FKqq1Fzzb3rgLFDP6dmaoZTTsNRYYG1jlkGZo3iC9AlTW6Z8c77VhKQG5PSJ7jSlFzVNwPS-oewBO56nFAE0AzylR0qW8-neRTxnIdn82K2-ugux_8BIMQLYp9XTw-mHiKfppmOB2CyGXoP3MGoUjOfawDhL_Rmlnvy42160Uw4M6VZJLRFPDAdILiij0D-gl8d80E4JRdTJ2qg83hS93XyLjyFWdwKd7GIz_jNQtPt_g7DfCiySsaYt6s_8WPWUrG-MoeS6edckaz4q08KM1SpcdJTTdYzmOJOtda3GORS-vEQFT7zXruWITMqb-A3cLPvHCW72KmNQ-tUlSTS7WT3ZujyKbQ6kM0NemvlCjxNAZv-3DiQU4pBHmXXpQgoYWheRorsOjOfuH_Ub14GDuHI58NHFomyMiGQiQXK2ylwfiDG2Cs42kUZsPyrXWJlc8hgi8yCJUZB1auDaVXV4lMtSTQaxy4HnyikFYyIb70BCiROa8kgpxLu-IuA14NEtjj1AUnbzNHjVdJQgCE5NcbVtcKfvXEkOlZauUyh3u4GZO0LnDFBycoQYeL-wun9Xu9GgFjZRMq93TntO-Dsv_SY0OqqRf_Z_RwY2WvFSj03efT-_H9vceeOHvdOM8bmY4PkjS2uV6e9TWdjXiStUNACRLQxH-_Iu628bE0gdtJii3-0ZSxQqhZP2Vf1WrJBwRnGlO2DmxtLW_nF0RIMPukHfTaRZivebOAAE3PsTwWIEKvVqCCVKEY6DlYmQ0CTdUmIszuW1T6djf8xGDkQZ2jdXgeZMviTOTK0CzaAq83S8aVqeKlrtcV82KCQ6qnxbeB8kVD7LBkKMDsrfPytZNGiTcKq8atkTkmV9y6Ow9wnjyutWa3mLPAcfM0o11JkBdBTyJs7dhcFmjgOWR70S_6lWpUn-cxRG3M6YPOM8hFMpDddysj0N5rL19zMLQfVIceH8F0VVntWDKlzWA2a-L190GPkODBt3ciO1MNdcIsghvsL4s6ckmXKC-GiNaEmY0Ncp1dB6bJSHmwUCYdzSrqZfRbBfOuskBDUMNxFZ56Q1q0k5qmy3ffa9KEkHgu8e2K3md16wj1yr3_srIdbKIA0w76CB832lSqkF0I8xDI99wEbHmunTKw9OdaxjtDCQvv2u58G1Xuw6_nDr29rDZU_AA0YyTzFhGUotxtF03AKRnuHwQYG3YgUcEDZXxPU-uZliJSxYoT5vb1e81R38o7cl20Co-qF9ekZfSE05jwcsMMfctYeU3Sz_O9aqP0P7VwOd0BHQikmdVu7arRfpCOjvMz7mPj4sNIZ1bY-mS8W0tQn2GHS1O71hc9k5b_vWnKy1GpYL8YrX38kh78OR2v00KkdAr-lUJnzcG2C7ysQXSKtE96oeHovh1DKzy2qPAncwAIyK5WmXpkzIqMDeo9pbBHLVp6KAvPb5so14Gth1IcfPW6NHj4G5ikPtpXW-fMpIVruhNIHvcqxFkLxFMoPXehQrcmI9mWjwbLX65ku2yhvRnBLWj2BuFG0IC-gZpxdDB1oalcyTQnnV1NufIDG77aWzgmqgiGjKpJFDDU7oNxxeijF9CPUDtfW1tjs75AGji2xqrgCMYOzqPqFe4acR-O8ivO_1H9CvHf0n5rQ8hzflz6n-17KgfoL9zdkh06uV0y2QzwFUvb4VlnAJeiWFop6sJpdlhTa9ilHkxG8tAXd4iDKwipa0_iJz0NZ4VHsxewdvNuVnd-dCaLouDzs7VDZ1ryMvuEIdlFsd7hlLST6NdfWN-_8om4e52Hla2HP8drqrA4x7pOX9rCrwkNe_92eoZW_lQHcAsaDLWCFRhjaGfNUd0lfwg_ym8FX3g5FqQEqJh4m_WOaoDZDD8FJJP6c9rkhJ1v0tUKSYKcc0CQ6r0PIyviPQ9YmvUZZKHgFTo8IWcFybrBAX8zNzzISg9JTdPvvMAoDP6DnGZFPYrXC3nBK4ByUccdXKm0EsKpoKJ58Chu-nJ0gG3xEw6GDduyrkgohTEaTZCqHTxg5s9G9TnxmcrLVsjM-LtcVnejpvajU2IBdWt0FNocKCLNg0rAd-IxqWqom8QgW3xnjMCLEZJjdwRTixCqqr7zGDMWzUl3wAYEzsAt3lLKwWACPguVr7g9Jmn74ff1uXWnzptxKrLjtQHWMxG41DbNvi7Uffvnve6frnQsZOlM4Qh3jfzudtFifEirBUxFl8LUEbFnG6p3XNE2YmJLl9sIHmxaw_VCRelPNkDqQBCL8eXFZjjJX8bQ9-3ZEKNM6mbqu13S_uanSC7myxRKtHMzfpoQAnl2SouMjj3O_mcqc8pL_z94jEL0mZwQ4DnvMZqh8RwpF2_vUySb9jKT9c1wl-T2Dz3GhG_8kvv2CBYPjVGCVOwZ_p3idHu8NF_LIgfJe2OaAI_coBLJT5mb1HngB4GdsK1rn9Tw2Nr70cxYsKYY4Gdx7O39_5qCnycxuIagxwRcaPPquZTHgJt1puZp6tR0ixegPkBa9h7RFQWRPQS-FRfPE4DmBe2rxrovopp0tjjhF4Y08yjOQx4jMI54getPkkEh03du9YZxe42mntJb4KycnYY_0GzccWDqKSDe1dLLK8z5JKLFxzYzYXrLkAHH2CGKMUht5eA8oCSsDLrTtvETdW6LFRoI0sTDXbUfIVgJCc-ZB89NUQxI5yqIbg__zypsZASO5vGkq--BPJyKfLm4-AIkFUlUiazOAUJssuLf3CwIBCN6YYhM6Y-VFNVSAWFlPVZoZkMVL6Zohu8zHeCtVzA64vmjC4kLczjAnqUsGJ2XRPKViidYOwl7Z4WxectdzZetoRiAIeFI0MMDX0IcElVZZ8Mba8k02iAitbHaakFR_DWI7KxXXLUbxcEnukGUC8RUhEiXBtwTopfEb0nylFLoWozhTO4ElCWFhQFJVLfrTOIX-QsSeOcCM4xGK1--WDvvui14mhSulTgYbE5k5AkjwEwCjN_PW2sayFHb23NQnj7YcJF_5xKSDo8RxMhBvpEW5pMvEyMKihmZtrbZ9ffFrbWbI3TiEgujLkAhnCZtYMDf8HROMfcUpxbpQomRhdpLrhltWp_L9vBpoOXsedH_xulVnhC-IRB_mpeEIZqKNTHFWoQFkh1BuxgJn7wTvgEIluw0BT9X9LBNkQBO2zk3SF-n-9uqi_zbALXRHBoQQHZjqcKFJdUjElLtVWaFfR-yyjYpUJ1JWGTBksoHefIlvReiRXlpabcbHFJ8qyCdPTMzwvdydKtcCzRYXyiAfBJpVTjqyAUYCkWYCRfvLIA-Tlytdauz1mGHH5RtgqUMpDUV7Gej3sgIKzVYzQiQqbPCV0-s3pco_lqevU4Z7UdTkw3UbfM3GqfzYI5gC3QkvothIvNhqG48SgwtM7tj9OoHCXov72Konp_79MSjQj4bB0xkWXddcmrRp7aE7AJTqptHJncV-z2qZcjUXsMmf675A0u9OlaENzxcbEIKBwTv96B4aufwMmomQG7JzfSDvR97HdNP2CqQ45H_qW7t6-lDh4nDHB-MrRtWgwUofb0SrY0Ja78fhAOpjACUMBirOJ0OZQ69M-mm3syZPijQyNRvL38WJV2byqFtDxlFmDTJx_c0ICwOkKCqdkhTwOK3X2Q-86lZW4f6KeMMZgaRwfK0oodUE2hEV_KRI7kIN3gaqC7Qk4YQbLQ1dQGWkuxGbMfCiLP9BLyFHmVuPpFi8ek76JHJdHzb-DloN-dtyzk5x9xA_bk7ePBo3ktFDWAPJBO0Li8ViFlHTZsR5vdup-JORCNTYCvyK_BQp0vxTdMWcQ8gldvbWmhUEEXOwVyKD2M4d8foSMlB.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_078a0e0b7badb69c016aca3806acb487d1ae14981b05937014",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637509,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 712,
+        "prompt_tokens": 2835,
+        "total_tokens": 3547,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 380,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 654,
+          "cached_tokens": 2048,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00047153,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00047153,
+          "upstream_inference_prompt_cost": 0.00011553,
+          "upstream_inference_completions_cost": 0.000356
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

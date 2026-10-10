@@ -1,0 +1,176 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    3.0,
+    7.437
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637667-Qu3khuLoeUQwTCBVG0F1",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_G2PRh5kwKx7hHSqljSUweHkz",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"shop/pricing.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"shop/receipt.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Inspecting requests**\n\nI need to look into the three requests, which are likely related to the README, pricing, and receipt. It seems important to clarify what information is expected in each of these areas. I'll ensure I address all aspects thoroughly. It's good to double-check to avoid any mistakes, so I'm making sure to understand what needs to be done. Alright, let's dive into that and see what insights I can find!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Inspecting requests**\n\nI need to look into the three requests, which are likely related to the README, pricing, and receipt. It seems important to clarify what information is expected in each of these areas. I'll ensure I address all aspects thoroughly. It's good to double-check to avoid any mistakes, so I'm making sure to understand what needs to be done. Alright, let's dive into that and see what insights I can find!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjill8hkhBBVK4_YxSRL18R4ETBStoe8VhRfPtKDJpV-fcGbdaz_HrxCtSc7GZ61_NCQwdZTIAIwerjleWLb3IP4UYuRZqyiFK9Sf1sFoOb0zoI_e5psnGySdj44MCXKD-iyCpOe6PT7_BydtluAyJV0hmjiRi2xM8cGf9iz6ksfLKPPQyuEvq_irKSjiQ79lRx8ceQvrnNTpXgFUmVABwP7n9V94eFljyl1wHB_BqHd47jxRVpv8CiO76pFxw1hMY-y5AD2DXykvVzjJ1wyl1s2MdWn8hDcxzLg6bDyyGt3FEqEKDCjhx5bIyT4E2BenNMNVKlmxqOZnNwqLLuPC53rXWYqOC7ueNuCkkD5RFdFm--Ghuuhq3UYDx2tvu8bww-uDpb_m8Qsib8RzTFuQ_UxMZAcEL3ajpyETjVBAoC5rSKzuIUrJZrYCajGl7Z2L1hV_h5_83dooUetH1Fl4tvOSE4UlWG7fg-iAMhtGvN7XAMCZAXcf_j7BIMyeLGld61doIBwLovhoKAz6mX70RrrHLeDlP2DuOQoErtolySAvo1wso1njs9MPJxj10XtRmIWN9nhD8QB42vNvcbt3z5dAgJtBzzz9tIK9JKPI3EaYTvqUkKxXxNiOiGrTCY10w8_K7sp-VI0EM9TnMROdZU7F3hh9lrV0hTgiAHPjwYmKeVZQzS6P3nOmUGt92530n8Xi1wquGr1jjbjQUjPjYuyYGOiOwi7VxP3yDtJ20nuN845L9v_VqjjL33kkFY5SufPkLfo2qijxzMd21dX8IguYFGDc-nAQhqaCv3s3sWz5krJzovT0Ixhf7LBcD2qbl7eOXKRsiOxvnVPUqFrfl7Ks-yHqQrkR911asABcpxpVexLliNW3mGEPcguu5njBHSGjGJiMVq3f538R7yXCAKpAQN_F78nkGZVE335VEuZoT7Sd9IeKO7jpqqXhVnRG-Zk0Crf0qcheo5_gRnwCoeXYEbkW_T1vYvnxZmZSYLKPn3jMGe41uPUqiNcAoXGwg0bc9wakx93mRIFUQN6bQGldeZPBO57LjxTNHfqp_rVkHIE60ItwdfadTDxhz-x8t6ArWSq1HuGsg6KKjdV--vmCiruffDOhMOeaEtbncMP0_GGMOtVUSFYMVK12s7PBvuWp--I74IMBjueigH5nwSqdO423MhGWEO3SCyFbmQBMg563Zxl-xH1x-27cMdSm9i4Vy1kXbqehGMckygINFmIY82TxzmbrAC5KQq4JP8M1ZyMU-DDxXtgfq52ixM6TawGN4JWzmccK0loz_ZRxjVK6iOgnkHbxgKgKaA-cC2d4sxOJuYZKL4ul1JTzRep-HZGPQZRWcFUVM01XX48WcLah-umXdCEpS0sej8EuD9wHsS8mao9wzKpxTndbEAJ7UO4iLWMiJbVem76v8IElZlE_H1oA4zZJgyvMkobho5wJsd631SWC4rNAh-LvSWGSHVb9SuQYCY1FZ2CTye-6_mSqpcItntI5s0NisTogAizUFnyQHmcEqtNVSVTFdcEXfiDHMqE0xQryTw-iv5WZvym-V_GPFKfWq1DiY8Ox5Qk2Qds892kKjyvEmZCXj1REKZhyEUFJS5z5IliClfhjLlKBcEYHEXybcaSsbLNFlcZeA9vXRP5GUW4zckMNHRu3Rxbhwz6a0qJ4nBFdzcsJIa3sPymOLdk-62f5zbh7o6j4TnAyj_iGtbPsdWbFX3Ti53elJ8GLHmJFZKvPka-7a7F1YE3z9iJoUgnmgYkTS8DdbDKF5mZOWikTwPb8itcGt22CW4iR_8E6TE3UjgBdMitIw==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0643e739e277fd3a016aca38a4914087d1ad341603cb8c976b",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637667,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 93,
+        "prompt_tokens": 2183,
+        "total_tokens": 2276,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 20,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 2050,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 8.03e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 8.03e-05,
+          "upstream_inference_prompt_cost": 3.38e-05,
+          "upstream_inference_completions_cost": 4.65e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791637670-sXRDC9JxPf6FcTYiYPqm",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_YxO9TXu0a6Kkbv1vshsJyswd",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The pricing total applies the discount before adding tax.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/pricing.py\",\"text\":\"def total\"},{\"type\":\"contains\",\"path\":\"shop/pricing.py\",\"text\":\"    discounted = amount * (1 - discount)\"}]}],\"1.2\":[{\"statement\":\"The receipt renders the total rounded to cents.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/receipt.py\",\"text\":\"def render\"},{\"type\":\"contains\",\"path\":\"shop/receipt.py\",\"text\":\"    rounded = total(amount, discount).quantize(CENT)\"}]}],\"2.1\":[{\"statement\":\"The README explains how to print a receipt.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"README.md\",\"text\":\"Print a receipt with `python -m shop 100 0.1`.\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Investigating proposals**\n\nI need to continue investigating the proposal now that I have enough criteria for the claims. It's crucial to comply with the exact evidence needed, particularly for Claim 1.1 with symbols. I\u2019m considering whether the symbol and line are discounted or combined as claims. Also, I need to understand the evidence schema, especially if it contains types like \u201ccontains\u201d and \u201cfile_exists.\u201d I\u2019ll ensure to derive the schema correctly before proceeding with the proposal tool call.**Structuring evidence criteria**\n\nI need to use the likely structure of evidence as `{\"type\":\"contains\",\"path\":...,\"text\":...}`. The project instructions mention using `file_exists` with a path, and `contains` with a path and string. Common fields typically include type, path, and content. I'll set up three criteria claims for each symbol and implementation line as evidence. Since the README doesn\u2019t list declared symbols or exact lines, I'll pull together the evidence from the array lines and propose everything accordingly.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Investigating proposals**\n\nI need to continue investigating the proposal now that I have enough criteria for the claims. It's crucial to comply with the exact evidence needed, particularly for Claim 1.1 with symbols. I\u2019m considering whether the symbol and line are discounted or combined as claims. Also, I need to understand the evidence schema, especially if it contains types like \u201ccontains\u201d and \u201cfile_exists.\u201d I\u2019ll ensure to derive the schema correctly before proceeding with the proposal tool call.**Structuring evidence criteria**\n\nI need to use the likely structure of evidence as `{\"type\":\"contains\",\"path\":...,\"text\":...}`. The project instructions mention using `file_exists` with a path, and `contains` with a path and string. Common fields typically include type, path, and content. I'll set up three criteria claims for each symbol and implementation line as evidence. Since the README doesn\u2019t list declared symbols or exact lines, I'll pull together the evidence from the array lines and propose everything accordingly.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjitNOydzZ3Qd36DXf6ksmO6e7b2UoVIGzVukcIwd6SLkkEfPKN6NNjdIObggQCPzlZowWBIShWLV9X1ELs3dUXhVrQwoJHgAr2gNzpyr88e3DMm7KUb9ZCzDZJLb5yGeF2lVSLlvWUxgUF6mDb85SEk8XbR9LCz7HkptFmuPXDVhZqPxuTbIA4njf73dbyTyNmTH4rJzV1P8xonL2-WIWlijqA7niFPYUGxz1DoVGR4PPEiuNxol23hdzIN-JJf0HmCwY2pbINMCVvj5_0iqocuf5mg0YfOpMQOyaQRCKc67RDxutCk6O3LWyu2E-P25uw3AoavXZTpnjOXOtg1uEZ5PzW6t78bJ_YqVId_ZFzNsTZ54R47978OQ2A019q1tM6xhfdDtS1_957UJpSOyYIGoQCDbMeDptt7aYKUnR-1H1iubdLsgVZILZeSYk1AgGTbJaBfUQrlQs8aKPDJHrCuyskIQ4ldid1_ojYsbuEUswQ16puhLCXdnH3Si9ZAudaydx2u2LiHtgJ6jyR89Mss-HwzZLHM4kt2MeBKDMaxp2YSdaGgSTjxFFCiQ_y43Dw_YAHl6ZDh2jQ2g0Wn8BvkZgRaDEQOKhpcujYl_kJdwqIJYVW1vjcF-5fu7-JOV0RwO6cMlNw_Io3vYOtNjEW4o_295wFEdwsbb_m3MyK3K_5hDIbuF9YtPVjYJMz36K2OWNNXIvRYRGXYxsw4W7hbMOlAwRtVC7kwI018CS-G60eDUXMTHPvDE90vBlOxYZfXZABjt0QBDlrPh2eU_qHkpQ3A0dOGC5SUOMLaIovTfeDInBD6gRzOauhJns-NHnPKAD5S3zpwZzuYz5Ysnhkp4_sJdNZatz5h9VWcxJvpJGxzFlXER4LtfmGWNujBwM28OG5nNkUZZvrR5IZgNfTb8QDQGizDyshKP-9ZbrqN7tUyvn0ACjY-oZUGluGZrKLQuiDi87bvrX9qyemBkoocFzXi-U4p7ENEVl9mAXpRxurzMsuGmOxYiA7E7rSVPYEdl7n9TZkOn50NYIA4SYV5URcKKtjWpMHOHJt4cNrnc--3O1uCR7wYFXh9IC6dPjEZuB_TZMdwVMzZYztuzMBld7xuulL0t-4IFsc1JHOdiKIDVlIKbN5AflqzmIidbduzMDplTHUdVrdZQT0DdlIZ_EAVCdKfeOoyKECvT91WBsBLML0lXg3L4i1D98y-6s3-JjiIFqaGIbBRqWtG-3dq2Fs-wH3AMMYqVroqZRywo8IPbz2f8gbZEsqmZfWK-7tyGtkxXekBRRbQrQ34q0v-TSWuCt_XDI2CEeFufPYixJelhs-U3--xQZzSLOyHSUu2ViQfrRGMu0aiut_3iE8uO8H29Cg8kRLae1YKRx-ibv6UMJGhBXMVqJsURR7QJKAq7kz8s7wyKvR1XETKJhl3GAYu7kqL2LL9y05FG-6iL3I3CdCtcb_cQRmRgGdq3XJWCgKp_IDR8amPpR-zR9z--W3yeX0kPFmYOr0pdOXjl7a4UT_aTrrvstZuj7hvZq3KqpfKC3BjMEb1UzOyHdS77WiWO7SrYO6C3E3aUx-r1lc3VQkCXjKC6MVFCJChBYdO1lApnApFL9JVN2yUGNHxHTbP2-PB0SowVUjoLAuxRFT_YlxP26y1RieR7AsseX2CpyQXuXCWOmiKbGDrDMWiPvII87IWa-Zd_xt-zvL9fvxz-6TuXUXInSHuRoEBubaVT3Mjq3iR2tGjP2tfwuaJ-sPCOgGlFOe-Ly3-Q635OcuEKwoG_Flhaaf8fvbsiGFZ1XLuWd4-vwsG2luA6jpQI7eKbmJMCK8ubXzG_WAYNVH9I_5FdUFq5JThDwJmZ2OEVtI6JvlpK3JD0KpaXngdzHDqvV6aQCvKWAd1SIgH33IJ6pa2NpMHBf7Dd_h_5f2YMeUhx-0NV7nzbafj_sRm5d9ys0PimRCs044V6DWZsDAtqAN29CHVxDHq6OQ2I06mU6nlgEQDC3MXt_WQ8eilNSKQw3SQaW7J-Bw_wNdmH_rhbRa8tGvXL00jv520-jVHYkMeUFwgA6exRa-HhzOhYB0OKgjlTyXeKHMJlvsV7nxwWXqlPtMzakCPgktr7m9gOWL_EL9CLJ9mFcruKAU7x7NIYaYZC5nVcvuYg6yFLS9gIz2JQh4wWoaNz7N-po_bCVN_QtxYSk47U3CW0ExgFzoz0DtMGpzKPb9Dg0aRcao8Xsoi1Kr2w__WWw1PFnwn8PL0lmmudskPlPIZ3Ia6iJBirOh-c6x3qJKwojLwzrP-uaCe1sebEh_nhnJpGF10bb1dbl8HjOdJjSQTZxtNFNGvMQqrhekzXeCQhAtMlxPA8AJRGv-9OGnTNSysqcQVFdspZWOfAl1ClT2zuAmVcIBZTof-tM79kP-QwWMgJoD5PZPIelspnS9nMS9xi1r8zYzcXLtAjyRDqf6UtaqqAGV9bYOnkQ8WSmDy00f-ST0EgaPzzBQuIYiJq_kPzzlMMDQEQxfpxgvF41xoNWHrmNl-rTtn0obZHfuAZp-TA6HOwdyoDq-yPf39qxNsH-DbIliTVCrL5zFtKoao9zbBOMqDw74YLHxc0c8uWQ2fGdV6t0ic6Z3kytbvHDUrIMZZGUUdon809HlyrcnU3MpGVEaqkxviNgr7OQdicWfr9EF3XuNR3Tw38-2mkLTmhxRdWTUitu4JFnoMZVShWrH_iXm99LOptrom3BoncuYyR-xBYJ15pV9CAva-o_IsVrYwxVGoZxj9IuJiHTLxZldvWxfM2Z4dGGk9uzT-OHCg4SvLMFl4vgGJGULFV4UFWSSgcV96KwCU44G6QmTs5QOkfGjx9T0dpDZCmxepDgTg0Vr3_GMdSt9hb8H7AA-ETLHnoKvQRf2tjqsBFFmuNbYnlDEHZsA5oBbVU957XsFAUO4zI51z3-zy3LIII7LXzEk1MV5tksIx4nLIDVca0YSBrRR0qaakY6LFKuoAUrjoI55M27zZl-BTBFqS8ro11zfPnaJXi9rdOYtnHAVbCMYSjdm2-6WMw2ITfvbdImo8hkp72US-kxHqj8bkS6GvwNKQ7KyV4AAt-SOPkU7sjNVmaJ24rEL8eIGaenBjl0JoyMOG21PYVN_zpGeBJjm_1TSRMnAAYpDQcAiTriSuEpmWX-6tP23eAcNBTTB6VQOnuJGCwWLQD-ZEYEKF7eLkThrpoEhpz7QsT8lwf5BpMwuuURwGQEoUSzX7NDtbjpbcATJMjqvEompxshMIGVmhug2ABkISXTnXRaytvr3prQq2NhscG3a5L-aX3LhZ0Xeoof0_EyK2UGxqWqnDEAUNj6Ogn5RHglQrCDYMZnJGmrPvyxWoqvNCL35HMazUlXtv5wLzsVySsqaNou-KnQqBlFbTfDbVQ3I1GzCdwBAELeJeZaqsUMCBYyZ-XA9JHU-R4cBJaAb5X_WDL06tl31tdIhNlfzOJoWU-pmsP6ClwFVYyklnARiRwo_Vwik3igbMvX4jg8zr7-HvKzzub-sqm0uMkqhdg1KGbX0KuXx2oYkBbXqewb8IeEJuj7h8nJqFCsyP6XJtuPZ34De8qC3K1Q8z3HpRROT6_BRaUTB7MTPpyoWklzv1F8gIZulP0ouO3XCso2uiccPfiF84oSVb7BbSiiJZY4MhZyFUuSr8FZsRjMPxgEvVmCMp0owzi_-OOW8OoTUQAmv-7zM5jKG30EjyKSHcvNPxnbhFX0YJzfj27FeXEDuHEJGUbC4Lus3Tq1wg0pEkFvzu1hTctvrW4M3XFjdSXerc6HqwFd-R7mTzGk0AZSNdi5SOLQA9-ZHdh_wmrh_1_3hV9D9boPYVWOIjtee6Cob4ypqCALpCfwfCLuvlPU9t-EhMbnAIW9xOeJPTu_3v8bpW3Mgpkj3UFV7eGv7PCQkxmcBBjXmGVsk2bnGGEDIrdSsJTbzzvBBnDsiegL_zcDMLQGTP4FD70zuU31M6kf7A-93Hfp-BTfo7bYD19XU58j7XdA4IYX8_MUPDpAss1rEfLPosW6mIt5mtxnBoec5p8JypzE-rSkDagOA8pDUW4HBS03WR7tZHniNln1bWEV6UE4biSfyxfiIjgtHeXXjgu0RMYvyuyxYqmJZhJKi9903JtLNq4hiiPQpHDZiK7b6nrSeJJIcBL-7u-OC2_ZV7xATDhCE0OvWB5aUuUeE33ACGtBCdR5lPtqpBUrWz2OK0DEnidJI9JesuwwCIj5pCm5SyN0V5soaxJZQ3Rtjf6yiJp31Tgz0cfwcZCnxPCTH76mIacyejHr8K-ggS3wK7O9pKNBP36Oody-BwUhqmHGnKP2DKgLNYvINkTKNZPUS6uQ2omnviAPPmcAkh7ht4CKq2BGdeu5PFFgXV1DZ0h5jifNyJHnpkvSLi637KxYrQ2XA1bQqU5q1Fk6Vx01X1cFJs1fmRADouV83nN2nhb44fmeAttoxIJUwnstUwB4bIpK6VYnYVGZ1k3m7WUKhpVSpZdFUA8_vgrzo_4Ix2ef9hyTVqevOjHTYkt_FSS5TrJnszIjiXF9Soh9kyNfrYz8S-qTm4QEP_3JXWDlH4Huzx1P0eyoQUNRrKyT0-05VJNkHa-58VSnAqUXv43EeAroq3IG2Y3bf3NF3ym9H23uEK8wLJsMIU_QT6XIQOHssjDe6-eLikiixH8SswhANlPX8H1WKAfbvTXY5P2yW9OCyCt1q__c8uni0V16M5MnrpBh9-KTCIIarkGYxYnqJ55kdM321D_JMkqZWsKdcJVOBNMxkfOqJGIe4ofAt6vHwEx6gfGy1RHNIGaFpDBtHpz1SWlryUlAMItV18DpddgCHk5DYPch416xLqe3FgJHPr0MHLw4u4FgEEDT8y3VEEDPAGw4xG7CoKlbHxdO5jCytEoZW0skd9pAS3m7UYSGSzEBOpOQIMSyfwHYbOxKUVvMOHi5x96PN6skjTylMrmcSYQ_ESuljRRijS-1ZS9_wApFbT01Z0Q51D-rnG7kTAj0Y_WgdTEpRnmx6CJk9IJGYVIxzTZMqx7aTQUsLz5hKV11MJFA-63JZp0dcTiL7eAA_Mjn3Fz00CTvZbToiZJFHa22MGUJ8Bmj96645P4Q4xW1zBv4wpNAOxVEuq761zhQyhnlLfjULXPofipd7NkKAuB9YHh8bIJ6Xkicb0EfXns8pHamF2db_r6lCUeNHMruWGIowtI6_WT9BtXWK8yk7C9DbTkszMARW6IlgFVMSWm7-puxcUC4i7VQyDb3c5wxsIKLrsu0r-kA_P7KdIwA7DS5YslDCreBHLnTfponJXKXMur991BqzMroGfTJnq5ZZTSH2BSxfhnFFO6eUdCrKWgvnk5mai7Z0_2YD0IRC1PYECg2RQFaQuxRZ98R_MblaUf-H42Z4e2_d2MaL588FbHIpzt9kBV8T5_SqgA2NAdTev6xRhjnscpdDFbWUXa9lWhGcdwiL8YWo-sBVur7SMhD7Dm3tYYr7gxs9DdWulBzVXJuGlN6TghV45LtTDV38vF22LsBni1Q3spZ8EVuSysZHZMOatbKV3B1S3TpVAlz08kcVlcp_HSDqqPYfRkAjvG0rRNXU0oIArzxw9HCoAW5AY_AUrHw63YXkZZDqigjkNBpB7o2RDJT8Ad7mnCqCfI4PVYfHYWnVuuqV49X6Sqsuz9gEwqELpcIHx4pI2Jd9KkUo-b3LL4GhZggzaYSdBOXfLslNgBPFweefELBL0L9RpCGXahzFwTh2Qo-R3vWcTcg-8OX1h5co-v8ritk0hH-d4BAnQ4UfHKcTaHRWE_9N3utkBVGrHSbjyrSoFLVaz5U_S4eW1lI9shjKjXnXKmmvuVASHMm1pqq8UZ0oi_HpzW69Fssh6AW1-O3vGWGytUE8cEIYjazLeCncL0DhnhETdjM183NDYYU6iq1Hg5-mUVkoiVqI=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0066a0c52c29aab1016aca38a7869487d1817f0992a505b85a",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637670,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 539,
+        "prompt_tokens": 2594,
+        "total_tokens": 3133,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 329,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 411,
+          "cached_tokens": 2050,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000354675,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000354675,
+          "upstream_inference_prompt_cost": 8.5175e-05,
+          "upstream_inference_completions_cost": 0.0002695
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

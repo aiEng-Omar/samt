@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.703
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637175-ZNTPkUz4as3EBwzaRSsW",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_5XstQNQ7PTAEjI9r6uvNtV2k",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"src/greet/core.py defines def greet.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/greet/core.py\",\"text\":\"def greet\"}]}],\"1.2\":[{\"statement\":\"src/greet/core.py defines class Greeter with a say method.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/greet/core.py\",\"text\":\"class Greeter\"},{\"type\":\"contains\",\"path\":\"src/greet/core.py\",\"text\":\"    def say\"}]}],\"2.1\":[{\"statement\":\"The src/greet/__init__.py package file exists.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/greet/__init__.py\"}]}],\"2.2\":[{\"statement\":\"src/greet/cli.py defines def main.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/greet/cli.py\",\"text\":\"def main\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637175,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 199,
+        "prompt_tokens": 2097,
+        "total_tokens": 2296,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1963,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000358275,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000358275,
+          "upstream_inference_prompt_cost": 0.000258775,
+          "upstream_inference_completions_cost": 9.95e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    1.984
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637188-ZnUiEaxocWyFCO63qkjm",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_d4a1vfv0aRTWDNdEuWMTPgue",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"src/inventory/models.py defines class Item.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/models.py\",\"text\":\"class Item\"}]}],\"2.1\":[{\"statement\":\"src/inventory/store.py defines def save.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/store.py\",\"text\":\"def save\"}]}],\"2.2\":[{\"statement\":\"src/inventory/export.py defines def to_csv.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/export.py\",\"text\":\"def to_csv\"}]}],\"3.1\":[{\"statement\":\"src/inventory/cli.py defines def main.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"src/inventory/cli.py\",\"text\":\"def main\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637188,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 176,
+        "prompt_tokens": 2070,
+        "total_tokens": 2246,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1936,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0003434,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0003434,
+          "upstream_inference_prompt_cost": 0.0002554,
+          "upstream_inference_completions_cost": 8.8e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

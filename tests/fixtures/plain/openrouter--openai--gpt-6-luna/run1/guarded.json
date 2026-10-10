@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.047
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637186-aioIofrnfOjQpY1Wurbb",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_yb0Am7oYBTJqeYT8YtsyRHuz",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"notes/core.py defines class Note.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"notes/core.py\",\"text\":\"class Note\"}]},{\"statement\":\"The Note class has a title and body.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"notes/core.py\",\"text\":\"class Note\"}]}],\"1.2\":[{\"statement\":\"notes/export.py exists for exporting notes to CSV.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"notes/export.py\"}]}],\"1.3\":[{\"statement\":\"notes/store.py defines save for saving notes to disk.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"notes/store.py\",\"text\":\"def save\"}]}],\"2.1\":[{\"statement\":\"notes/cli.py defines main for adding a note from the command line.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"notes/cli.py\",\"text\":\"def main\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637186,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 200,
+        "prompt_tokens": 2077,
+        "total_tokens": 2277,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1943,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000356275,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000356275,
+          "upstream_inference_prompt_cost": 0.000256275,
+          "upstream_inference_completions_cost": 0.0001
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

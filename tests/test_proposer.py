@@ -2484,16 +2484,17 @@ def test_no_recorded_proposing_reply_exceeds_the_cap_for_the_criteria_it_covered
     # reasoning included, is under the allowance for the criteria it covered;
     # and in the observe runs, where every propose turn was asked for up to
     # three observations, under the allowance with that room added. The
-    # recorded observe runs are gpt-4.1's and gpt-4.1-mini's, which reason
-    # nothing: their observations fit inside the criteria's own allowance
-    # (the written claim, pinned here -- the share past 146 a criterion is
-    # never positive), so the room per observation is derived from the one
-    # reasoning model measured live (`proposer.TOKENS_PER_OBSERVATION`).
+    # gpt-4.1 and gpt-4.1-mini runs reason nothing: their observations fit
+    # inside the criteria's own allowance (the written claim, pinned here --
+    # the share past 146 a criterion is never positive), so the room per
+    # observation was derived from the one reasoning model measured live
+    # (`proposer.TOKENS_PER_OBSERVATION`); the gpt-6-luna runs, shipped
+    # 2026-10-10, reason at their vendor default, and that room covers them.
     from samt import deep
-    from samt.proposer import output_cap
+    from samt.proposer import TOKENS_PER_OBSERVATION, output_cap
 
     seen = observing = 0
-    worst_share = -1.0
+    worst_share: dict[str, float] = {}
     for path in sorted((Path(__file__).resolve().parent / "fixtures" / "golden").glob("*.json")):
         completion = json.loads(path.read_text(encoding="utf-8"))
         payload = json.loads(completion["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
@@ -2512,9 +2513,11 @@ def test_no_recorded_proposing_reply_exceeds_the_cap_for_the_criteria_it_covered
                 seen += 1
                 if turn.get("observations"):
                     observing += 1
-                    worst_share = max(worst_share, (out - 146 * criteria) / len(turn["observations"]))
+                    slug_ = path.parent.parent.name
+                    worst_share[slug_] = max(worst_share.get(slug_, -1.0), (out - 146 * criteria) / len(turn["observations"]))
     assert seen >= 60 and observing >= 10
-    assert worst_share <= 0
+    assert all(share <= 0 for slug_, share in worst_share.items() if "gpt-4.1" in slug_), worst_share
+    assert all(share <= TOKENS_PER_OBSERVATION for share in worst_share.values()), worst_share
 
 
 def test_the_split_the_goal_message_appears_only_past_the_ceiling():

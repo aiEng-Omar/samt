@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    1.688
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637240-hVku1CGRNxOFin0uEf9y",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_72b8n3vs9vOPtB5FuUwjBhJg",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The core module defines balance.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"ledger/core.py\",\"text\":\"def balance\"}]}],\"2.1\":[{\"statement\":\"The specified unittest command passes.\",\"evidence\":[{\"type\":\"test_passes\",\"argv\":[\"python\",\"-m\",\"unittest\",\"tests/test_core.py\"]}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637240,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 91,
+        "prompt_tokens": 1597,
+        "total_tokens": 1688,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 171,
+          "cached_tokens": 1292,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.3195e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.3195e-05,
+          "upstream_inference_prompt_cost": 4.7695e-05,
+          "upstream_inference_completions_cost": 4.55e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

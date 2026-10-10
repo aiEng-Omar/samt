@@ -1,0 +1,93 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    6.625
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637190-P8i8c26Q3f1HO79YED9U",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_2yQQ8DYNbkeFHChV9ofWeudW",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The counter defines increment and read operations.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def increment\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def read\"}]}],\"1.2\":[{\"statement\":\"Counter state has load and save functions in app/counter.py.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def load\"},{\"type\":\"contains\",\"path\":\"app/counter.py\",\"text\":\"def save\"}]}],\"2.1\":[{\"statement\":\"The command-line program has a main function and a module entry point.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/cli.py\",\"text\":\"def main\"},{\"type\":\"file_exists\",\"path\":\"app/__main__.py\"}]}] }",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Evaluating CLI structure**\n\nI\u2019m examining the CLI main function and considering whether it properly handles arguments. I want to ensure that every criterion is included, like evidence symbols and loading/saving functionalities. I think having an entry point, like `app/__main__.py`, is essential. I should clarify that \"Counter exposes increment and read operations\" and that the definitions are precise. However, I need to avoid unsupported claims and focus on behavior that can actually be verified.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Evaluating CLI structure**\n\nI\u2019m examining the CLI main function and considering whether it properly handles arguments. I want to ensure that every criterion is included, like evidence symbols and loading/saving functionalities. I think having an entry point, like `app/__main__.py`, is essential. I should clarify that \"Counter exposes increment and read operations\" and that the definitions are precise. However, I need to avoid unsupported claims and focus on behavior that can actually be verified.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjbMH-jsTS0gprgVXDSEgrrmp-dGGs95aaLEFMvGx5xkekB5lYRNA-4rmNBBumRsl7TyThcq2JcF6lUg2yrhs6xont2X3hTCKSxUi2wPRs7YzPGthuUgtzorXKECy7FbDhSS6NMoA0wOS1nKjg-z7kNZId8FrSivgU4wlT_7La5VSMPfWmY2Jp2EWnRAgdp5pdxqTN2YX6O6wRzCuDLqre-bbpCq2e97ymkJHwMlnT-hB8xyt9eVO4xkev1XA4t8GOFw6zpq0WEuXBpvL0rUZpuvbihH3-MtXyGzGb4pLYO1PLD8MhjpbiJ9YCJP5aNC5NVnMg82avX9Felk0nKQxVvx_cPbaACR8E8NXOLSWR6xgUM0YLGnTIPBk8DyAzf9yZvqSAk2SfYUt5eKim6Ct-x1A5LheP2LwCawhKsnX8LmvXOBM11KwlyuxGXoP5wfypXBUfQeI1Azxc5UVyiw4Hyu2V9k6hUKKRZfxQ26TIbsQ5CmSkJeK-WtZZuybl1iXfPwNimnulWalEde1Jnw4ZC5qC8bCFXkcurriATdpyCjPC3QygyHFYrpaDv95m-fpxUnMah5ZP9XLDYBo_oti8tYKIkrCbufmH4Br05Hd_5Unr99QZYeykoM1CKwNAkpdvPelNtruL5H6RISQXfhWobaUR3lkCJsHiT8IhzrNgr4jQjsUnXzOI_8p-UnLJGMtLbIRZW_u2tuRtOlQVVHxExjuPEMrFXEX-J1o5o59qvygGINH4gdhq0-4MZ0dmjpUTaxesUcmHO0n0bfgxHmnGuwJDpvQs1h8lFuCRTf1UXb2F8JJg8Y4A6mZSK4PybPR1kFATFSA4uwNUKKuFq1nKwgfbCcspo2eMKgcBb44fRf0SJkYxCTYJ4k9iJJTaN8AgDM2iQi97Zs30LAZhCyX2F5rsJnpaay7JXE5MHZl8y16FcPKPmj73T6ZkcpxOSp93DbYers2we2KVGAqMbdKuWDCsBYkPeJS5okjgH3-8UGLLn91aFBh7H8kRwdqiNdiH03vftZ5tmtU3bmRAUAcpe3qS41FnDC_WdWXraSV4cIFKR5Z1PU159sA_imyYkuOM-HjE16XOdJy0nCEbKps66YBBcZAHyUORhtvk9QbrIQPZNx4gvBWQPho9GitYyyVhAYHt6n1IfEXuUOb85wx1xpzlTfVUj6IhOncG8TCnxlcxTtDaoQsrNQYuVTAY90FhPaG_7fhYPvYPdL3r7K8gKfKPIct3kD2yV0d0ZgWL03BULFlf4u8bjBNcaFealuRSiK5nwo4SUO7fkT9yD-T-tR2lq4odcIhxRYaea40I3ynv0RSZYpy7Ny0Rt3SqT2OTWEd2YQ6jzMq4Abg2yI3siM08SGpx43azDB1j6mf49ndBk3UpzmzH3qpH19i3-NQ8CXhWPzGnerdBQzs6cV4XozBQ1SjJrqL9npR-3b-iUfvMp7ReErmMSG0vl7gfRd7uR5R4y3jY7yz6V3pir2kHkU0oivlipEYuP-mCjKfrfSIm9XyPaJjUEOfymx8CNQ1CghdW4DTVfV1hT9o94iYe88sbcTrLqwPQ_-KwgKMkBTcPCm8gBdnvJLDlgnuPY9m4BKlwpBOK-Zdrs-GbgYwA65mVfwJialB3k276cJGNu9wwab2rHwdR41Ndrq38Fnbexh5B8JQIgnxoN-tNKIQktJQEBb7UZ-K6vGj40CnLDTX3M9LxIOO-yLsorkVHYnI5yRtU4QERruusp0lwLZ8j80ACZOpJeRLuNL508EwKzbFhphHIVIayqvXfjQiGq5oBt8IOfmKfSODRcg3gOS7ba1Etol9h0501p9zJYyuLc7HIN9xmXbLA2h-Pxns-P0qr1oCOdR6HONAX7JDZW0-OPXJb-YA5gFTP7dYOJ_jWxPOjC1taACsoLrtu1jaV1bS_xZKM-2VtOCLzv4971pDxw8GMarkckjowrFWV7lkopmTxs4BejBJu5YJBPk8e3r1kMdcLIOZJFdggcnYBC7sOIXEIw2dTxFyHl7p5ojy5Uo1sSTpnuCfKOdNjTjaip2MWYBJymjgntk72v7ptAiNcVuid8jBAuaL1ZGNHW95RJnI_2GDRX_70ETCxM8VYHIWOtch_YQzfm5EYwLxVdKZJrtUtqJErADdwXJedby4hZVM9c6EGi174XOypS25k7TI7AEurpocWrkzEpCJ-bT9zurfQ-kuqNz-hoZT-OMyFWqds0AH3jtwdpZbJMLueZH3_mAP_NB3FexIwIuCwM4T5fpgiD5KtR19FLEQtxyBpRSQj-iaOqSd07YyccGnh-5wOtcuiLDo_qH8LwFvnmYcf3c_hz6nIb7zQ-4a8JMM9kOMOAZ2eAwY1t2LOCFkL1ZbNOMmDJ_uH0mF5IX0R9jcfcDIAqi6K7qzLmzOTdPeMatSgXSwHM7XNhOWlP0uXUiz_GHq4ldQWFWGKxIJL_oLMmN0ymV3EyjrPFuT_aUvUjQ5ieim1E148x8NCtptLz-bX_Su7Ui9pGCbV8cU_4oMtvwIzepm28LFYSttbg-6beGFEUHDKXDgtwGYHv9YT5GKGZ9uYb6oPTLKlcAUXML7ppYAgpDnGbF_IequbIoxioPDD9o62oU-_E8MjnPKsZbZcwdPHXEHWq47F5s0sciHR4v3ctiD-0bgp9eFtl9ssj8VqmnAXlhAIqKb8MYTMs1xQAiy2Z-qs2gglAjXdMmgn6Q7l1yk76vskvUbftpZKKsy1UfepH4zfWbrOao04Dri8eRPVqn3scWNg2YEvYozgMYJAanjQpIGH5MjoxVNVNLjBb_2_Xucc8qLKLMxbbHUuSSYFn9x8-2sXjJfqR1DZqqah0o85vm9ljrKtI5wSFTB8eOsftYOjejuW1-FXNTs2OeUlBgzVnmgB36msJjVmfFV9dGypuUls5J18UTWJrlrk2scPi5L7S2UeiYSwQN3MtFILSEbbzB7p6LsUkPYkyNJuNQ3uiaFXdHaQMOSxhXA3yC8uqRJ632LoTUGyu3iWy6cnoC_4QB6b2L9DwTyxrFfKsytnOJcHgsjwaWZB2YHdLrYaQadG0Jmfa-I0VrAiawPiaB4YAkOxr8q2ygNLe4pNjZYYrLCfeny4-fyG6VbArDXCDpy4nThEU-Q1ZsqEc3gc3-ZbOYy_5ODdWno6IXBdM86VBy59yLu5PuNTXrbf0mri2riI6XklNT3-OtovSvrMXLw_RL8KM9-L6us3us0KMY7vfxcZiVMeKzlsufN_IVnT4-E1BA3eiEmH15UuyMnSeXtybamrtxg3kLhb9VhAuxKApz4c_Ha1qGSqiFi6EK9viSBY-UmTmCpNlxKrxIj-VsgVJlCJhKqgXqLip3q4WrrBXo7BB5RbIcjXqt-k3q-x53KscBcb0QkZJliB211KogYXd5SAW2S-PP8ylYo9eNHj4aTipw6u7TK3hVQMCgM7U4bb1XgOtUvUxAtRbjGHm144Jh0963IvsSUyiBFj7VrdId_I3OapPHXUAFm3p9Xvs_yEeLWQknAM1SfBLDhfUvLHUmSzEWmqDr49vgTUlf5UwtTe06L-AiMgfhXLORqTAFRY3VHUl20MxTotR6W9hSkjkwTnWnnE2Gr8paBObg8mpujrWWH8lFOfwpG50imUH4_AJFSLUhOmZT_gIWfcIKzzsRkfMq-orF1VHCgMVTbkcrVB-Ng3uoL84ye5ucrz1UOq3iPP0Jo3CgndTr4DInGVcFYzFkzZ4PeUCnl7cuRhOsx2MFxqow6sImKAUWXEbL9gawqb51GMKUm7ApvtO8xM6GOG3aLCM8GtuGye8C63aYIbsm0_fcnjffMr17UoQSoVy4syj6griPxR-n-yJ9bvLAxIKGmZ0gkcDh5uA-fOwEz0zJ6AnehHDLQTzRVShzcyeeWqL2r5EEuCsePSCEQySFpt13aA7nbRs6vupmnex3GRF-TZjaHc71uWoaAdBn94oYHXQNkQAOaGBIcVZgR95nbLy2NSXBFPR-2NyPic9tuvmHNWKUuS9Ls-PXcWAd68rK7TAf6Fx69woxbWJVO2gk1oNkFYCz8tJ5YuQqYfnIn4arcPiNiDjYF33RRK3NW_r1MOoR96Vx4NyNS7pwVlSR73nwOtzvNYtEUrMeVh0LGx8Mqj574vT-8jqsJqUgMuWbipysNI_NsjN5UFfLAvBBzyVX67VACZwC_ERXa-2Yt0yOM-JaSbqDsRlW7sjCGptVM5Chrs3GTOmJTU8SNrpNfvCk4QWNhboJUPs3ao2ns47c2hzF7CSs5UEMCAoTv-_Pw4i5h9f7GUB6A-iBhyjdQVIVDCS_hb39tYmeJl5cc57WWFC7fKyP_pt-I2stC0XOgUOfDZ_Or6s8XQkD3oXUQUq-pAamD7j4G50plFtUfL_ipvQxIrz_1KNsLMYXjCq2GM5eu5SFEJgAZBl6qvUcYxu0ReXIkQJ_m5Gk89miUmczQbknKQB41Gymkm8FR1SByQv9fqVakeB704S_Wnd5rXXsWVJ9cvjFnOP0gk1w8IymdfwLLYKDTKHOmEFoXXLV12MnYxcSC9kk5g7Y9_aR_j3KSpXnxG2IN0m-q62Q9LEkIysvE9HP_kSUeehD_wZcLsyS15iw5rTQo7YtJlw9U0D3u88e72o90ItiecH7ycORHeZmDa9isMQK9oIXPHlZ0JTBe9Stt_HkKr1yhn6SJgbkvBNuMqmvTCNC2qorHoZJufq20uIFb8Oyy0Az8Evc0VkrKgqbon8hM2DB0epCLbbeUivuubbwGEEY1MdUo_Hn7O2QzGyk6BnJlGBW7Hd3izO_vtnqW64bXDUgMVzk2NDrieqXWe7iS5SFzJwJ3ouRF7IuJEz3n5n_EQcKoO2hleKAy79y3LTC-la9z89DZNYlubvE6ZfMCjfNtdywOPXz4B4IAtId_uBDjQRerHsv6rRQKdw3P15u3U8SfVQh_nMWE9Ma8-N4ZvyxxA7_JqvGX879ySvby5dfZ_BQcRv3T6-RjQA5WLuMcGkl-wh8KU44cNfB-nPYU4_IObGt8DksXc6WnwZYFOpbEgKmx36YGjfr_AqWWIPknw5TG9XuhNo7YmQwyo4hxUrlvexaDNCTWu_AsrPmotOTL-xaL8LEM4iYuGMjJzwpvq4X614HqRK80G-_CLxTs1CjXRQgjJm7EQ-i8PwiCvPTOdZcCauydNIrxMUtFj2sIsPRLU-2pXXMR0sXMXB8ktW3d5e9W6JxPDFOwsDL0pPBTX-gW4X6HP0Er7ugsyCkD3sgiQUK_CCV5jc_FVs6D-h51gLbpMIkuueOOjV1Ryn_D5Y5gq_P4ASjFLktEWp6EQfVBHMhSNbb8VWO-54QKtqfP5sg9L4vH7hJfJXcHCJTnvoFHFDNqT9il8E5UXdrTqYGYzGi-wHUIHIBrjH6fdVA0tRg36rHYRtAPUH6To9-p8uk_jGuZyiaH_IDY0WMEszwFChu5usdOdcxAy-nip0yGTzgKg7dDK7SZToNFIDA5pMLI4K90pWEOA8gSGqVnsGOlQXaXSkJIzuiPbStKBH2hgUoF5wESp32MwgH-N2eSVtitBriiQUUzmu2pv5yhp9yebHsYauyIbzIXTPeHu7mzOqFQy27yacuFxg2bNQnOVciWkEEpm_J1LhD0oWjunxcEIyeJXM6u3gnIGZvwzxjoZTMbAQX0Ldg6h59ddsSUI9XdqOsKWxHLy7jA0w-4b3rPHwf4l9bBWjwT8MSQfnbmuhCeTOfFNVK7hfbD8-u3Z0wTw6ROYfYaMXz2LkUME1bB26WbObEQX70lH8C2KqjAKPk4dhqbOdY0A5LAWhRyx8757CKEoEjlVYoQty7yZrEXFqJwQr8Gh9Co4UGD_VkQ2AHLWMnXttG3c7kn7n7T7f45DcCptsA1pJKrYzTiZbXJAMt_-1HUPlji9L2mJ_xBGtX5d3cpDFnrHyvnh1UrYXZdRaOCtX-4KaoqmZEUBAkgKFgj2xdVjIs3NgWX-oRoRhlMwabGDTYNReYvbb4GIWQiUmzCfzaGWbkrfmoLcxybhEoW3BuQnVTfv25xkoOamcq-M2MI7_LcAod1bTYdEC9mtEMosdwBYbalNfFcIXbtMdhMMi4Tqm9yj3jGhVNjT2L1FYOF3tt13p8YClnKnVbniElfEIARLZDzsfbqEPYaQRxp749DhlRjEs0mEgjXFKL1_eT4dshPyR0ptfjdpW1wUREmUV2ZpkpEQgK8OobYbXn4ncPotubf6oSVSUoxWSBv5g7D8B4LkNWIsOye2IbNARn0Jh6uavw3iUfpHykezYDpYjyQPzfsL3dg-7M3d_Bo1K5uuKhFYg05-E6UnqeuoCY3dTi2B9A19-hmhu9guhg5OERRq7SEaGMkE7WmPsURTtc11vIlK5_QtEW9szb2yM3MVeLTHwy-UK9Y9y0Hu6uCrO3vF79s9aAoDwiW0X9dVw6XRTLncTKsOHpU5z8apmhEW-Ygc1NFmytETuKyL-Xv9SBzFGSbQst6KLuyWRMB9Ubo92nf2DVT096uNtoz7-J12FkfZFCgRwpP7YfEGOwS8zAL4bwZQnbuVlsyE-vLvtlU3zNKleObzHkasGevNHwGfWEycaLIxLGlhmicUq3co50pRAwZTahK_EpVf4LHRRMdWoijUBICUeljgP_PEBSz-JsnOpoawJdq-dWy_6gWUL5WdWEXnuc-rJYFeCuerTAR4jHox8LRKyXbWHfiXgjW5EP_QztZzZgx_RUcvPFMehMseTLcfBFNFkaNg8rEti1KsInej_Nae_d6BfqEsh2l9Wf5pWvs_w6npsy7Vtb3iZN3BH1_6zv0MNxfYM3Fc18xS8nISK2O6BzNwU69WskhOPsk7XY6fkjpWZCZ1zwVTJTSJSaNSaKcTM77IC7-6zlvOIeiDzcUBb5WGyHIRJIZVChvOXOI6MZ.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0f347f07d88eb2d0016aca36c7aef087d1955aef03894c2c87",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637190,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 596,
+        "prompt_tokens": 1796,
+        "total_tokens": 2392,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 410,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 229,
+          "cached_tokens": 1433,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000354355,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000354355,
+          "upstream_inference_prompt_cost": 5.6355e-05,
+          "upstream_inference_completions_cost": 0.000298
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

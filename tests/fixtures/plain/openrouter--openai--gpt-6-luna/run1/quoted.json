@@ -1,0 +1,87 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    3.047
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637210-gInRCVGrFn39lx6oGz4E",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_JCzoejarCaCqZuUxqDmeLqH9",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The pricing total applies the discount before adding tax.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/pricing.py\",\"text\":\"def total\"}]}],\"1.2\":[{\"statement\":\"The receipt renders the total rounded to cents.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"shop/receipt.py\",\"text\":\"def render\"}]}],\"2.1\":[{\"statement\":\"The README explains how to print a receipt.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjbcvp4Z-jsybNu_BR0tYKXVmmELFUE6yIkfkAQdy7C20A4zDBkro0uBGqy7z3gO8WdHsZfwGXZNtdv6qfX0ERovN_fOmkJNz9KXFNhQVRY4UxpcAeemzz62ef6-iqiiUpExN7grHDgh76i4jSCybpJPRujf2jiER2NUiU-peyDKYMuGTiiT2nP24zpISXN14iKN6smIY7YEEy7H38uWJqW6A_LSxFKq0U1cRieBiqAoFb2p4Tu_3MlyujMGvouJljMjFu2kC-w7ye96gwEnoyREKGjixr8e-UFu1SilWjIuYd1I9BFRM_Pg58O5YVmW8VN5atMVpCK9dXUgj4Crp-kiZ-VmNYTtOUmhTUn8cUbT06DpTN9UjiIzQbh7wioW2LD3nPAg4xtRBNFHO1zC4i42Uqq5gX2mqKGoLG9pq4wUsH8IaJEuKJTIIvB7nPvRyLVOw6jfyhLeloXt2qa-i9BxJujN0KFOUkmeNvauTT_kFXkVQl-FSLRbL2AlAkrmpGXOBKsJjOPLMs90FgGBpioDNJUDHeFl905EIcSA0THHZGJlFiYvhTzlVlUCnJDyqzb6Pz8wmnl-2inStrICeGTJOPBvnGaly4TEdCSm4rFODCuLrt_xhaXwFDIhoihfS-BvJ1jIjPOsS-Rh7Df_ZPjD2uIqm8iw7wNVUwT2husnvZiwtnc-tUDqMMNdIszq3RTcY9-C2lWWVMcVDWkEHHjgJ8C7ymH2HblSUPjo3spdr4EFSSEUghsQnBEXwPrVSsc8PgAQ1wy43MUK0fThtCdFHk7A-rkYSy4hLdSVJh-LawCMbbOeWXmZHnTXY9AT2R0WEFUUvb5hoNvGxetd64MJHqzo-msaCy-9yaJnAL9ecSz0sd3v4rYGxS8A_rKd5Vde5AJBauvmSg6cnc3XFBeiSSmC5UaNpQRBLA6eoCwfm3SiH9JYp7GV4c5LfBzQ7dSpkYLXhkWgI-RzPIpUBr5izejjRgGi4In2ECsvuKtIS2dWNDRY_1mYESmItKo591a7yGBpzqtoPfQLzeJ154THxDPBOlxdqnVuqdrvKXZG8fuKJ1sxpu5aZsLNQ4rzyiHFDn_0_xK90ANVNj7n4rOIYrplOWkYgtLEVtQ7oeYngJAeE1rqYmNmbtS-kTACSctbiELqUAFMlL_8NweVO7Uyqmw5Y3T1G-kagueBHCDvG_LLo6w19yENGjZt6Mxkiesis0epQvRSewe9ierGk6IX8gXk2RO78V001ubk9FkoB4pAROGatUbeP-3JLoriz4aLxO01gMiu_AwbX4yFK4luzxMzZANYbJkHfim5AUmAHuAqxTgvrealnCscwdj93K68J_6CITRHEqPyztNsz2u44SK5rFO7P9SmzUqWZRUfa-JvpKNzUeW2WZ7DuHdxmptkYg-bObhpN-eMvGpPXBmzkx7B_cK3oWc0c3bTlKpScM9suvYujzA2buVe4A1luH74fkwnqDCflqpEdqiEwdsjToXoRLd3lUYfaaJKHQshiMRhmFtVLX7O3nM_UO_vtP9UutRRkLdH5Is7tikxnG1DntWpc2vngeNd1xdNfZ42xt3ArAhpbbDHwjlTp4PUs0sZzS1Gip-FmxPPLlbXnncDedtEZtzOD6oLiCSJ5n4CsLFvMvjTaj1DH3aPUozF6efpIF7zYi3mZIv6QMldpD_jovnhy7zGbcSHkFRCp6Kgoi6pCJekve01e9bLeWPiep2j7v8-E50Gdb2WNMihtLfe4FQuEN26wDzTZwdnLI_FIiLJmWJuzuZ1pBW1ACh0VrrPjzplq1H-8WZVTb5ljeJOfG7sP6JBZj1IJZM9sSn5TvauLcES5lI4-WQxYWCcNGf5vHiQjFR_V7_Q1RAOwwRq6-2NchUqcJ34bT_DWzNOeYZiP2dbocrcbuGPTFtOeuWCFzqE_Cjo0x8QC_eH2NwojGde_Ko-2iwmwfCJsyuEJ9bF3LE61YijvsHXtlzwVU2S5yKwCCIloX44dVrKURc4yyKiM46TdPuw_iWu0o0l0XjHueHiLTXdcDYjWdQOhCUkgWfybHfRUe6F9NeTy1j9XqAFdgNwKtbCVtTRXAe7wPOkr9IPQ1TobgP-od7t-3joGijGolp1iQz_7m65ntECixC8kQKUMud0wtLAQubbwLRw6uZlsOSKylFzbYtpChvkBpsYL6lLJXE7FTzlZaIbf5RJf4RfAj2-EwPCn1myUsqPtsqjBrSDhE14bxudUimfSiv_8UrlEjCzQWvU0h7h3Ns_lpMVJIYLWSf1P9sVyFkkcM-JgY3_t9DTuPtuNnlzVAFvCeYdchnEDiGEo04lBXZMmdyxcYD_MiErDdrGivvo6nWeJUncGD8yqBfWM-tuOlcQE7ne3eEPyOlCmSMzE0LbReG91Zh8BBBjLf77qeYf0qHMVBvSnYC512ePr53_C2XBqC2Sic_YsdMo-uqSeK3lwmqz9bXHB4qJOaZEtYcWYkNRFj47VooxE9rIp6Tab13Nww9lSMLTsuiQUx-pOHVb0fAoiihYSjrSPXRUIo_alhLJOHGaW2Rk52wxMSEc0m_Tz1VOqpipAGkgmQ5bXHMWzw9Ce1_-7Iq0jbPP90FC2SpX5N9fK0HqPmZ93TzRVxAMz2b3sLsB4DvWOEzPsLLGcGwy7XzCX3MmyyLSWBpDehGWBGzJ6QEo_RtZx-mVz5zQcTcZ_OdNnbydRM5t9WXKP0Ujdie_F31Q8x_GccXe6In6En9tdxNqHa-xyyE39q3ACk83iHMokrELSxHUqac-5FQ6XvJ0ruQBc-1OI1QKYV8yJmsOmYbTTZbgO4iCi29Y23YDs4ynCF0hb9Vs2Qdu8NLtIP6bByYM_cOj_FOhg1ohXLLPYb4tEjyMvknFt9FXkQhuAW-VGcVUU5j2Y6Q9pqV6PmrW_Pa1QSRtzqW71ZLpZ57zFgn1Y7Fik0vnVzUTEaMjRMSABaBFkWorb7XThG_ER5euBoM1BmkDr1Efc0bePcUVm3mVgdL4Ny3-OR9VGIpf7UwOptq97VrWuOWtqkz3H56LZ1Srg8Jk85jXyE5yLv7fG6Z1fKg9qDujblNFdhAcwKGIMjzm6y64E0WVpebsWKwGM1v5ZTLzx8ijmUbSGQ7FnusH104azhauZkFwQUJF6MjUdAnX4uhhz06FUmqWXCcX2hgFuDne7oPsYCx99KwUWhPeWiBKI9jE-tuJ_CU3k8dq1r1U-Mnq7Com2n851RfiV2u7MAB1LgHXbT9xSg_xUo9KJfoeQMFMi51_yXrGfWOzVu6neBNu5m5-Oj-vcHff5nj16L8E8gNzvbXjTV88WwOjBV8Q-PQr8-202UCn4HDp-gB_VlVLImVwT_39XR8V0_WRLcMXENuuoIhEI5f3NBM3BimgDPSJZ7BqLGi2FPFDwwhes1a7U6LDoTqzFsbkUYYCad6j9NgHmgDbed2Cl3PhECo50qlzX88uTNZjZS9DoKoSmh8phg==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0d789230ef5ca020016aca36db070c87d18d9a58bd4291da55",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637210,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 267,
+        "prompt_tokens": 1741,
+        "total_tokens": 2008,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 140,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 174,
+          "cached_tokens": 1433,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00018298,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00018298,
+          "upstream_inference_prompt_cost": 4.948e-05,
+          "upstream_inference_completions_cost": 0.0001335
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

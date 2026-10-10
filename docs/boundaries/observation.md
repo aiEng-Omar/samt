@@ -80,7 +80,7 @@ extra model call, no new ledger kind. Nine rules:
   whatever the model; without a flag `deep.observing` decides from the
   *destination's* standing — provider, model and endpoint together,
   `measure.standing_of` (docs/boundaries/measure.md): the table Samt ships
-  (`measure.MEASURED`, to `CLEARED`, `BELOW` or `ONCE`) and what `samt
+  (`measure.MEASURED`, each entry's observe runs deriving `CLEARED`, `BELOW` or `ONCE`) and what `samt
   measure` recorded on this machine, the stricter deciding where both
   answer and disagree, said with why — and only `CLEARED` is on. The table is
   the fixtures' shadow: the runtime cannot read `tests/`, so it is written

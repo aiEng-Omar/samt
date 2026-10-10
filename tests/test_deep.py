@@ -976,8 +976,8 @@ def test_the_price_lines_carry_the_decision_and_why():
 
 
 def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch):
-    cleared = next(each for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
-    below = next(each for each, standing in measure.MEASURED.items() if standing == measure.BELOW)
+    cleared = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.CLEARED)
+    below = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.BELOW)
     unmeasured = measure.openrouter("nobody/measured-this")
     assert measure.shipped(unmeasured) is None
     # A typed flag wins whatever the destination.
@@ -997,7 +997,8 @@ def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch)
         "sample projects; --observe turns them on",
     )
     once = measure.openrouter("once/model")
-    monkeypatch.setattr(measure, "MEASURED", {once: measure.ONCE})
+    one_run = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
+    monkeypatch.setattr(measure, "MEASURED", {once: measure.Entry(destination=once, goldens=measure.SHIPPED, observe=(one_run,))})
     assert deep.observing(once, None) == deep.Observing(
         False,
         "deep: observations off -- once/model on openrouter is not measured enough: every recorded run cleared "
@@ -1030,8 +1031,8 @@ def test_a_standing_measured_here_turns_observations_on_and_the_line_says_whose_
 
 
 def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_why():
-    cleared = next(each for each, word in measure.MEASURED.items() if word == measure.CLEARED)
-    below = next(each for each, word in measure.MEASURED.items() if word == measure.BELOW)
+    cleared = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.CLEARED)
+    below = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.BELOW)
     good = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
     bad = good.model_copy(update={"run": "run2", "hits": 1, "admitted": 4})
     # Measured below here where the shipped table says cleared: off, the user's runs decide.

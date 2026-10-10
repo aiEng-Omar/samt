@@ -600,7 +600,7 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
 def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_it_off(monkeypatch, planted: Path):
     import sys
 
-    cleared = next(each.model for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
+    cleared = next(each.model for each, entry in measure.MEASURED.items() if entry.standing == measure.CLEARED)
     monkeypatch.setenv(MODEL_ENV, cleared)
     said: list[str] = []
 
@@ -635,7 +635,7 @@ def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_
 def test_a_run_below_the_bar_here_turns_a_shipped_cleared_off_and_the_line_before_the_first_call_says_why(monkeypatch, planted: Path):
     import sys
 
-    cleared = next(each for each, standing in measure.MEASURED.items() if standing == measure.CLEARED)
+    cleared = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.CLEARED)
     monkeypatch.setenv(MODEL_ENV, cleared.model)
     good = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=4, hits=4, planted=4, found=4, calls=40, cost=None)
     bad = good.model_copy(update={"run": "run2", "hits": 1})

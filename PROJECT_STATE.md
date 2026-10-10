@@ -2921,6 +2921,38 @@ cannot be contradicted by a failing command.
   not, the manifest's limit pinned, the cut-off run's transcript sealed,
   the command on two transcripts edited since. README.md,
   docs/boundaries/measure.md, CLAUDE.md (the measure.py line).
+- 2026-10-10: the default models, proposed. the plan
+  (new): the state of every row's default on 2026-10-10 from each provider's
+  own pages and OpenRouter's keyless list (five of eight retired, restricted
+  or absent), the candidates per row with list prices, a proposal and its
+  trade-off per row, the doctor's `listed` line (a model the provider does
+  not list is a FAIL before the probe, closest names, `not checked` where
+  the list does not answer or under --offline), and what a user sees when
+  the OpenRouter default moves until `samt measure --runs 2` on it is
+  recorded. No code touched; providers.py unchanged pending approval.
+- 2026-10-10: the derived default, planned. the plan
+  (new): the decision rule as code (`measure.rank_key`: plain fine, then
+  the lowest observe precision, then failed replies, then cost), the
+  default derived from shipped and local standings that the provider's
+  free list still shows, `providers.default_model` removed, the chooser
+  in `samt setup` for a row with no standing, the refusal off a terminal,
+  offline said as not confirmed listed, automatic work unchanged, the
+  doctor's `listed` line folded in, and gpt-6-luna's four runs as the
+  fixtures to ship. No code touched.
+- 2026-10-10: the rank the default is derived from (derived-default, step 1).
+  src/samt/measure.py -- MEASURED is now Destination -> Entry (both layers'
+  counts; SHIPPED as its goldens), MEASURED_ON, Listing, rankable, rank_key,
+  Ranked, ranked, Derived, derived; shipped() reads the entry's standing;
+  TYPICAL re-derived over every shipped run and TYPICAL_FROM names luna.
+  tests/fixtures/plain/openrouter--openai--gpt-6-luna/run1,run2 and
+  tests/fixtures/observe/openrouter--openai--gpt-6-luna/run1,run2 (72
+  files, copied as bytes). tests/golden/test_observed.py: the bar test
+  replays the plain layer too and pins the table equal to both layers'
+  counts; tests/test_measure.py: the rank's tests; tests/test_deep.py,
+  tests/test_cli_deep.py: read the entries' standings; tests/test_proposer.py:
+  the cap test tells the reasoning runs from the ones that reason nothing.
+  docs/boundaries/measure.md (the rank rule), observation.md, README.md,
+  CLAUDE.md (the measure.py line).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3060,17 +3092,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 359 files in 80 directories; 1964 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 154 .py, 93 .json, 79 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 433 files in 87 directories; 1968 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 165 .json, 154 .py, 81 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 21 files; 2 subdirectories: boundaries
+- `docs/` — 23 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (898 top-level symbols)
-- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (898 top-level symbols)
-- `tests/` — 157 files, 1948 test functions; 2 subdirectories: fixtures, golden; 37 files here (2319 top-level symbols)
-- `tests/fixtures/` — 69 files; 4 subdirectories: deep, draft, golden, observe; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (127 top-level symbols)
+- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (906 top-level symbols)
+- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (906 top-level symbols)
+- `tests/` — 229 files, 1952 test functions; 2 subdirectories: fixtures, golden; 37 files here (2329 top-level symbols)
+- `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

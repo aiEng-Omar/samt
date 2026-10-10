@@ -39,8 +39,8 @@ OPENAI = Destination(provider="openai", model="gpt-5", base_url="https://api.ope
 LOCAL = Destination(provider="local", model="llama3", base_url="http://localhost:11434/v1")
 
 
-def run(number: int, *, hits: int = 4, admitted: int = 4, found: int = 4, at: str = "2026-10-09T10:00:00Z") -> Run:
-    return Run(at=at, run=f"run{number}", admitted=admitted, hits=hits, planted=4, found=found, calls=40, cost=0.5)
+def run(number: int, *, hits: int = 4, admitted: int = 4, found: int = 4, at: str = "2026-10-09T10:00:00Z", failed: dict[str, str] | None = None) -> Run:
+    return Run(at=at, run=f"run{number}", admitted=admitted, hits=hits, planted=4, found=found, calls=40, cost=0.5, failed=failed or {})
 
 
 def entry(destination: Destination = OPENAI, *runs: Run, goldens: str | None = None) -> Entry:
@@ -90,8 +90,135 @@ def test_the_standing_is_a_destinations_never_a_model_names():
 
 
 def test_every_shipped_standing_is_one_of_the_three_words():
-    assert set(measure.MEASURED.values()) <= {CLEARED, BELOW, ONCE}
+    assert {entry.standing for entry in measure.MEASURED.values()} <= {CLEARED, BELOW, ONCE}
     assert all(each.provider == "openrouter" and each.base_url == measure.OPENROUTER_URL for each in measure.MEASURED)
+    assert all(entry.destination == each and entry.goldens == measure.SHIPPED for each, entry in measure.MEASURED.items())
+
+
+# --- the rank: the default is derived, never written ----------------------------------
+
+URL = measure.OPENROUTER_URL
+
+
+def plain_run(number: int, *, off: tuple[str, ...] = (), failed: tuple[str, ...] = (), cost: float | None = 0.01, at: str = "2026-10-09T10:00:00Z") -> Plain:
+    accused = dict.fromkeys(measure.MEASURED_ON, "")
+    for name in off:
+        accused[name] = "accused nothing; expected 'x'"
+    for name in failed:
+        accused[name] = f"{measure.NO_REPORT}a reply that fit nothing"
+    return Plain(at=at, run=f"run{number}", accused=accused, calls=18, cost=cost)
+
+
+def full(destination: Destination = OPENAI, *, plain=None, observe=None) -> Entry:
+    """A rankable entry: two complete runs of each layer, fine and perfect unless told otherwise."""
+    return Entry(
+        destination=destination,
+        goldens=measure.digest(),
+        plain=tuple(plain if plain is not None else (plain_run(1), plain_run(2))),
+        observe=tuple(observe if observe is not None else (run(1), run(2))),
+    )
+
+
+def test_an_entry_ranks_only_with_two_complete_runs_of_each_layer():
+    assert measure.rankable(full())
+    assert not measure.rankable(entry(OPENAI, run(1), run(2)))  # observe alone: never shown fine for samt .
+    assert not measure.rankable(Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain_run(1), plain_run(2))))
+    assert not measure.rankable(full(plain=[plain_run(1)]))
+    assert not measure.rankable(full(observe=[run(1)]))
+    shipped = {each.model: measure.rankable(entry_) for each, entry_ in measure.MEASURED.items()}
+    assert shipped == {"openai/gpt-6-luna": True, "openai/gpt-4.1": False, "openai/gpt-4.1-mini": False}
+
+
+def test_the_rank_key_is_the_decision_rule_in_order():
+    rank_key = measure.rank_key
+    fine = full()
+    # 1. Plain fine on every run beats any precision: a model that misses a
+    # planted lie is not a default, whatever its observations do.
+    noisy = full(observe=[run(1, hits=2), run(2, hits=2)])  # precision 0.5 twice
+    off = full(plain=[plain_run(1), plain_run(2, off=("planted",))])  # precision 1.0 twice, one lie missed
+    assert rank_key(noisy) < rank_key(off)
+    # 2. Among the fine, the lowest run's precision decides, the mean breaks a tie.
+    uneven = full(observe=[run(1, hits=4), run(2, hits=2)])  # 1.0 and 0.5
+    even = full(observe=[run(1, hits=3), run(2, hits=3)])  # 0.75 and 0.75
+    better_mean = full(observe=[run(1, hits=4), run(2, hits=3)])  # 1.0 and 0.75
+    assert rank_key(even) < rank_key(uneven)
+    assert rank_key(better_mean) < rank_key(even)
+    # A run that showed nothing has no precision and ranks under one that showed something wrong.
+    nothing = full(observe=[run(1, admitted=0, hits=0, found=0), run(2, admitted=0, hits=0, found=0)])
+    assert rank_key(noisy) < rank_key(nothing)
+    # 3. Then replies that failed the schema, over every run of both layers.
+    failed = full(observe=[run(1), run(2, failed={"stub": "a reply that fit nothing"})])
+    assert rank_key(fine) < rank_key(failed)
+    # 4. Then the cost of one plain run plus one observe run, the mean of each; an unpriced run last.
+    cheap = full(plain=[plain_run(1, cost=0.001), plain_run(2, cost=0.001)])
+    unpriced = full(observe=[run(1).model_copy(update={"cost": None}), run(2)])
+    assert rank_key(cheap) < rank_key(fine) < rank_key(unpriced)
+    # 5. Then the earliest recording.
+    older = full(plain=[plain_run(1, at="2026-10-01T00:00:00Z"), plain_run(2)])
+    assert rank_key(older) < rank_key(fine)
+    # The key is the rule, readable: fine first, precision, mean, failed, unpriced, cost, earliest.
+    assert rank_key(fine) == (False, -1.0, -1.0, 0, False, 0.01 + 0.5, "2026-10-09T10:00:00Z")
+    # The shipped winner says itself in words, and no number is among them.
+    [luna] = [entry_ for each, entry_ in measure.MEASURED.items() if each.model == "openai/gpt-6-luna"]
+    said = measure.Ranked(luna.destination, luna, "shipped").words
+    assert said == "fine for samt . on 2 runs; observations below the bar; 0 failed replies"
+    assert measure.Ranked(OPENAI, off, "here").words == "not fine for samt . on 1 of 2 runs; observations cleared the bar; 0 failed replies"
+    assert measure.Ranked(OPENAI, failed, "here").words.endswith("; 1 failed reply")
+
+
+def test_ranked_is_by_row_and_endpoint_shipped_first_then_here_and_one_destination_on_both_sides_is_one_entry():
+    found = measure.ranked("openrouter", URL)
+    assert [each.destination.model for each in found] == ["openai/gpt-6-luna"] and found[0].source == "shipped"
+    assert measure.ranked("openai", "https://api.openai.com/v1") == ()
+    assert measure.ranked("local", None) == ()
+    # Measured here on another row: ranked there, at that endpoint alone.
+    measure.save(full(OPENAI))
+    [mine] = measure.ranked("openai", "https://api.openai.com/v1")
+    assert mine.destination == OPENAI and mine.source == "here"
+    assert measure.ranked("openai", "https://api.openai.com/v2") == ()
+    # A better entry here outranks the shipped one; the row is matched as `covers` matches.
+    measure.save(full(openrouter("x/better")))
+    assert [each.destination.model for each in measure.ranked("OpenRouter", URL + "/")] == ["x/better", "openai/gpt-6-luna"]
+    # One destination on both sides is ranked as one entry, every run of both: the stricter word falls out.
+    measure.save(full(openrouter("openai/gpt-6-luna")))
+    both = next(each for each in measure.ranked("openrouter", URL) if each.destination.model == "openai/gpt-6-luna")
+    assert both.source == "shipped and here" and len(both.entry.observe) == 4 and len(both.entry.plain) == 4
+    assert both.entry.standing == BELOW and "below the bar" in both.words
+    # An entry here that samt cannot confirm is no candidate: the shipped one stands alone again.
+    document = json.loads(measure.path().read_text(encoding="utf-8"))
+    for name in document["destinations"]:
+        document["destinations"][name]["observe"][0]["hits"] = 0
+    measure.path().write_text(json.dumps(document), encoding="utf-8")
+    found = measure.ranked("openrouter", URL)
+    assert [(each.destination.model, each.source) for each in found] == [("openai/gpt-6-luna", "shipped")]
+    # An entry here with one layer only is a standing, never a candidate.
+    measure.save(entry(openrouter("y/observed"), run(1), run(2)))
+    assert [each.destination.model for each in measure.ranked("openrouter", URL)] == ["openai/gpt-6-luna"]
+
+
+def test_the_derived_default_is_the_first_ranked_the_list_shows():
+    assert measure.derived("openai", "https://api.openai.com/v1", None) is None
+    trusted = measure.derived("openrouter", URL, None)
+    assert trusted is not None and trusted.chosen is not None
+    assert trusted.chosen.destination.model == "openai/gpt-6-luna" and trusted.confirmed is None and trusted.passed == ()
+    listing = measure.Listing(ids=frozenset({"openai/gpt-6-luna", "other"}), tools={"openai/gpt-6-luna": True})
+    confirmed = measure.derived("openrouter", URL, listing)
+    assert confirmed is not None and confirmed.chosen is not None and confirmed.confirmed is True
+    # The top not on the list: the next in rank, the passed one named. None on it: nothing chosen.
+    measure.save(full(openrouter("x/better")))
+    gone = measure.derived("openrouter", URL, listing)
+    assert gone is not None and gone.chosen is not None and gone.chosen.destination.model == "openai/gpt-6-luna"
+    assert [each.destination.model for each in gone.passed] == ["x/better"] and gone.confirmed is True
+    none = measure.derived("openrouter", URL, measure.Listing(ids=frozenset({"other"})))
+    assert none is not None and none.chosen is None and none.confirmed is False
+    assert [each.destination.model for each in none.passed] == ["x/better", "openai/gpt-6-luna"]
+    # On OpenRouter the list says which ids take a forced tool call; one that does not is passed.
+    no_tools = measure.Listing(ids=frozenset({"x/better", "openai/gpt-6-luna"}), tools={"x/better": False, "openai/gpt-6-luna": True})
+    skipped = measure.derived("openrouter", URL, no_tools)
+    assert skipped is not None and skipped.chosen is not None and skipped.chosen.destination.model == "openai/gpt-6-luna"
+    # A list with no such column shows every id it has.
+    assert measure.Listing(ids=frozenset({"a"})).shows("a") and not measure.Listing(ids=frozenset({"a"})).shows("b")
+    assert not measure.Listing(ids=frozenset({"a"}), tools={}).shows("a")
 
 
 # --- the file: round trip, fingerprint, digest ---------------------------------------------------
@@ -139,7 +266,7 @@ def test_where_the_shipped_table_and_the_file_disagree_the_stricter_decides_in_b
     # Shipped cleared, measured below here: the user's runs decide, and the
     # line says so and why -- newer, this machine, a model can change under
     # its name.
-    cleared = next(each for each, word in measure.MEASURED.items() if word == CLEARED)
+    cleared = next(each for each, entry_ in measure.MEASURED.items() if entry_.standing == CLEARED)
     measure.save(entry(cleared, run(1), run(2, hits=1, at="2026-10-10T10:00:00Z")))
     found = standing_of(cleared)
     assert found.word == BELOW and found.source == "here" and found.runs == 2
@@ -151,7 +278,7 @@ def test_where_the_shipped_table_and_the_file_disagree_the_stricter_decides_in_b
     )
     # Shipped below, cleared here: the shipped standing decides, and the line
     # says the user's runs and why they do not lift it.
-    below = next(each for each, word in measure.MEASURED.items() if word == BELOW)
+    below = next(each for each, entry_ in measure.MEASURED.items() if entry_.standing == BELOW and not entry_.plain)
     measure.save(entry(below, run(1), run(2)))
     found = standing_of(below)
     assert found.word == BELOW and found.source == "shipped"
@@ -517,7 +644,7 @@ def test_the_summary_says_a_shipped_standing_beside_the_runs_here_when_they_diff
     text = measure.summary(good, through_openrouter, ["stub", "web"])
     assert text.splitlines()[0] == f"measured openai/gpt-4.1-mini on openrouter at {measure.OPENROUTER_URL} on 2 sample projects: stub, web"
     assert "observations (samt . --deep): below the bar (shipped with samt; your runs here: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in text.splitlines()
-    cleared = next(each for each, word in measure.MEASURED.items() if word == CLEARED)
+    cleared = next(each for each, entry_ in measure.MEASURED.items() if entry_.standing == CLEARED)
     worse = Entry(destination=cleared, goldens=measure.digest(), observe=(run(1), run(2, hits=1)))
     measure.save(worse)
     assert "observations (samt . --deep): below the bar (your runs here; shipped with samt: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in measure.summary(worse, cleared, ["stub"]).splitlines()
@@ -985,11 +1112,12 @@ def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_
 
     fixtures = Path(__file__).resolve().parent / "fixtures"
     plain = [[json.loads(path.read_text(encoding="utf-8"))] for path in sorted((fixtures / "golden").glob("*.json"))]
+    plain += [json.loads(path.read_text(encoding="utf-8"))["completions"] for path in sorted((fixtures / "plain").rglob("*.json"))]
     observe = [json.loads(path.read_text(encoding="utf-8"))["completions"] for path in sorted((fixtures / "observe").rglob("*.json"))]
-    assert len(plain) >= 10 and len(observe) >= 50
-    assert TYPICAL["plain"] == typical_of(plain) == Typical(calls=1.0, tokens_in=1_590, tokens_out=160)
-    assert TYPICAL["observe"] == typical_of(observe) == Typical(calls=2.2, tokens_in=2_200, tokens_out=110)
-    assert TYPICAL_FROM == "the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt"
+    assert len(plain) >= 40 and len(observe) >= 80
+    assert TYPICAL["plain"] == typical_of(plain) == Typical(calls=1.0, tokens_in=1_770, tokens_out=210)
+    assert TYPICAL["observe"] == typical_of(observe) == Typical(calls=2.2, tokens_in=2_280, tokens_out=220)
+    assert TYPICAL_FROM == "the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt"
     assert typical_of([]) is None and typical_of([[{"choices": []}]]) is None  # nothing counted: no figure
 
 
@@ -1000,11 +1128,11 @@ def test_the_typical_figure_is_said_before_the_ceiling_with_what_it_is_based_on(
     price = Price(input_per_million=0.2, output_per_million=0.8)
     shipped = [("plain", 18, TYPICAL["plain"], TYPICAL_FROM), ("observe", 18, TYPICAL["observe"], TYPICAL_FROM)]
     words = typical_words(layers=shipped, price=price, source="the price openrouter lists now")
-    # 18 x (1,590 x 0.2 + 160 x 0.8) + 18 x 2.2 x (2,200 x 0.2 + 110 x 0.8) = 8,028 + 20,909 micro-dollars: about three cents.
+    # 18 x (1,770 x 0.2 + 210 x 0.8) + 18 x 2.2 x (2,280 x 0.2 + 220 x 0.8) = 9,396 + 25,027 micro-dollars: about three cents.
     assert words == (
         "typically about $0.03 at the price openrouter lists now, from what recorded runs spent on these same projects: "
-        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
-        "observe, 2.2 calls a project, 2,200 in and 110 out each (the same runs); a model that reasons spends more output than these"
+        "plain, 1,770 tokens in and 210 out a call (the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt); "
+        "observe, 2.2 calls a project, 2,280 in and 220 out each (the same runs); a model that reasons more than these spends more output"
     )
     # Based on the user's own transcripts: named as such, and no word about reasoning -- they are this model's.
     own = [("plain", 8, Typical(calls=1.0, tokens_in=2_080, tokens_out=570), "your 28 transcripts recorded here for this destination")]
@@ -1016,8 +1144,8 @@ def test_the_typical_figure_is_said_before_the_ceiling_with_what_it_is_based_on(
     assert typical_words(layers=[("plain", 1, TYPICAL["plain"], TYPICAL_FROM)], price=price, source="x").startswith("typically under a cent at x, ")
     assert typical_words(layers=shipped, price=None, source="") == (
         "typically, from what recorded runs spent on these same projects: "
-        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
-        "observe, 2.2 calls a project, 2,200 in and 110 out each (the same runs); no price to count them in dollars"
+        "plain, 1,770 tokens in and 210 out a call (the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt); "
+        "observe, 2.2 calls a project, 2,280 in and 220 out each (the same runs); no price to count them in dollars"
     )
     free = Price(input_per_million=0, output_per_million=0)
     assert typical_words(layers=shipped, price=free, source="the price you typed") == ""
@@ -1040,8 +1168,8 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     assert lines.index(typical) == lines.index(ceiling) - 1
     assert typical == (
         "samt: measure: typically about $0.01 at the price openrouter lists now, from what recorded runs spent on these same projects: "
-        "plain, 1,590 tokens in and 160 out a call (the recorded gpt-4.1-mini and gpt-4.1 runs shipped with samt); "
-        "a model that reasons spends more output than these"
+        "plain, 1,770 tokens in and 210 out a call (the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt); "
+        "a model that reasons more than these spends more output"
     )
     # Each call counted at the cap it will actually get: the proposal's, sized for that project's open criteria.
     import re as _re

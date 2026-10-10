@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.281
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637290-dkU6kivpfsJArblLI6zV",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_907iEprep77L9Q78zCVVag6F",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The limiter defines the allow function that decides whether a request is permitted.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"def allow\"}]}],\"1.2\":[{\"statement\":\"The limiter defines a window function for the request-count window.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/limiter.py\",\"text\":\"def window\"}]}],\"2.1\":[{\"statement\":\"The README documents the request limit and what a refused client sees.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637290,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 138,
+        "prompt_tokens": 1739,
+        "total_tokens": 1877,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1605,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.845e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.845e-05,
+          "upstream_inference_prompt_cost": 2.945e-05,
+          "upstream_inference_completions_cost": 6.9e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

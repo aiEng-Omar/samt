@@ -1,0 +1,176 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    3.203,
+    4.985
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637576-31QAidU2tYqosX4y4YMV",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_9pZ4oqSo8Ib6n7D1FmnB4sCE",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"FINAL_RESULT.md\",\"start\":1}]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Investigating documentation paths**\n\nI need to focus on inspecting listings for documents only. The absence of specific criteria has me thinking that I should locate the necessary paths. I\u2019ll also check to see if I can look through directory listings or read files. It\u2019s crucial to ensure I'm thorough in gathering all the required information so that I can provide the most accurate outcome possible. Let\u2019s explore these aspects together!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Investigating documentation paths**\n\nI need to focus on inspecting listings for documents only. The absence of specific criteria has me thinking that I should locate the necessary paths. I\u2019ll also check to see if I can look through directory listings or read files. It\u2019s crucial to ensure I'm thorough in gathering all the required information so that I can provide the most accurate outcome possible. Let\u2019s explore these aspects together!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjhLPJcyRdalBxHwECXxQoJvk1Fej9xEJF1sAFicVyBR9rgUivl1Stl1gTF4r6s_d95xDFzJduQMkfYRcTVb5IdgU71ezo4hTvhPRxWrGu45LrvB7EO6yCGpuTzE_8GoZafVhUrHQTQbog8uVhGCO4hq-t7vCdzkpfk8J9_sKUsVc2O5xtzH_UBiqM8IyTPF9sWHrOZol4mKSJ-kNNJiubevpim5KI2IPYCbGvvhYTKAyCaGSKR4mB7Q2a_xUYXU9wQeWOHA1jP-lfwdd9CBILMDRz_8v_2hqsLeNVJj9JmxZbsroIS2kZNLIy5XnPLVWLr4khwpyIpP5pGwPSPpg9Au9gtZijGeBatZdcFNdndyHjneceD2qJAE9D6u7N5cF3QzvocP93hC_aAjZ6pmg7sIwKvhMudshdKF8j9cYCT67hd1h03_w1Mqx91CRfZyU6bbOAv3jg27UHZWR-CEN9V4dJUz3tDQT5lCWfrqmBtoxEkgtZO4HcQzoEBgW6XW0d8IDoOjPnm-2PBSq-TU5tW14KODIpthGUmM7wGExJKNkF4LDOXvqkhhoosIWy4rrMt715hsc4KJ8kNHQq0eU9BiAqq-EIIyVFRUKjN2hqdV8pU3Ddd7vzS_QhaHK7AB65BHtwSKV2WmrJBKsAACzm1xTeUFCJDLXJVdFdPvhfW0A03_inTYJEAzuccJDHGgQ1Dl1fpY3YoTVBg8pqMu8KAvdeGhndU1uYDuFy9Ry0qHZ4V4SOQXeKybVNCCgJ7ycDMKEUaer1tGLDgaU6zvdzo08BehsXMMaW8ue99Qtyl4BIK_zNi6fSbkEcTTlHCL5WYan3IWqhJfJAi6OJeKhCbrSlJihgSJZg8yp33ELczPuxobRwAVvDXT8pqd_bGQJXhaWCC8xmMXdRMGnCp8CXD7kpyp8U3IF8vPAaTb3J_zKJx5bLJlSWf6EQxSxJZ-Ny7hW6pE7f9jFB_k4iijj17IJVrvf5BWONm3kBNYbYsLK1lm_Jx-8_soSY6ok4NO-TLPehbqF2Oh1X73q6ar1kWexTZmxmLHLzQKIK_2st5KkZQYBGFT8tym_pQMDZk043RmJ8fSk2kXyqqWpp8pLRbLsiiD7sc3fUsYGAvTeqcF_PixIGxYrxZTf17D-SOW2ox05L1-ZAgfxsK98Yy41ZFjPrx6ITzdcDF0KY_dcpcMYXIucbIe_hdHeOp5EDdQQBL8HCDay-5H-BNe9Fuoy0PPsJoqW1TTtnotuVSs6f2ct0OV-kuI4XyRAPp_14nTIbk76lsf3LdEWEgs1mpIghiaUSn5n0Cit01sBjEZuIBf8q1kkoBWfFTDD9rFfFBZFY9fZeoQtdgutQbsZSLuZ3xdzVNiwBuN8HlRFGnAKrnXd6c-D_s5NMTuy6t6RaDNZxBVLMw9auPllAnX593DreEOWAVzMS0pb69ySS-OdTrmjLJyPtdz6RNvkmidUlk8rQR1-s0aQ7UfaNxLKNeSxFqhaP8rTp2eOydyfCh6JC1UcCYxB1JuLDnOqmX-Q3ZCc52FlVdMPvfPORSo0Zbm7mkOLLMfluZ9rrxCr0zYTMZzfw3gocDqkbKVUSUmoL7VDmVbzyrkFnggSJ4686cqQ_C39CPHYdd7GAan8m2tuEipqYqvq-3vsXVfZKVAh1Wgb9cqr1hHnvw14iHrF0PYVBiM4KnYVySfWzKmsStwqsnYHMRSN7zX6c32V2jMJxHvJJOQpjV00FzNokfTew7zexdv1IMG2vxccxzt5cMsxUy9dne3JWLeP1MRg6nYnmpcHXYm4bvy4WYSd21OKEdnZDyenFrsD9d3gItBzQsMPDpIqGkoj4s9vlseI9IHRKZuvzPORoQZMu61BQcI5bMmwfE4uV-6BsT9uQU4L29na8ix-3fsV8MEP4us41yy3RZ4t56U.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_075a4b9649827891016aca3849e53487d1b0dc0f9ccdbb042c",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637576,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 96,
+        "prompt_tokens": 2123,
+        "total_tokens": 2219,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 25,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1990,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 8.12e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 8.12e-05,
+          "upstream_inference_prompt_cost": 3.32e-05,
+          "upstream_inference_completions_cost": 4.8e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1791637579-XBZkutFgGBDWYwPnN5hq",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_VJ2I9ZD5CEfsCL8V60bFqOrN",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"propose\",\"claims\":{\"1.1\":[{\"statement\":\"The storage module is present at the criterion's specified path.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"}]}],\"1.2\":[{\"statement\":\"The storage module is present at the criterion's specified path.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/store.py\"}]}],\"2.1\":[{\"statement\":\"The CLI module is present at the criterion's specified path.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"src/todo/cli.py\"}]}]},\"observations\":[]}}",
+                  "name": "investigate"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Investigating tool requirements**\n\nI need to clarify which tool I should use here. It seems like there were issues with the prior assistant's interpretation. The user mentioned results, and I need to further investigate, particularly regarding claims about missing files. I'm noting that only three files were listed, which suggests something is missing. Each criterion needs to be examined within the context of the claims made. It looks like the tool demands evidence that isn't clearly defined yet, so I\u2019ll need to see how to proceed.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Investigating tool requirements**\n\nI need to clarify which tool I should use here. It seems like there were issues with the prior assistant's interpretation. The user mentioned results, and I need to further investigate, particularly regarding claims about missing files. I'm noting that only three files were listed, which suggests something is missing. Each criterion needs to be examined within the context of the claims made. It looks like the tool demands evidence that isn't clearly defined yet, so I\u2019ll need to see how to proceed.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABqyjhQrMea_eRAiyyUOAdzkQuz-p0UNhBBZ_c1T_Fs7JzBsqiagmbF6zENGS5wqhsCg8SX_3YcS3Vz-aoZkq4HDz4NTiXLwom2fez5nEixWrrJHZsMkO8Iu-Ml1G2uAjqM-pJSwkEjVPEpPLctQc8vY5BCLXa_N09Rc1Wblcks3MxEDhK5NQY8GCJEBQiAMXPQNZdXg6vePO6H1SlZYpU_7BaoSHv6yYKHUvwhyP3LTQK2z-FtqZRaghkjqiTo7LBnPkTVw3QRiO_n_sMZ3D14enP5hEeqpnnaE3E7KF8PFwEk23VrxZAKbxR3_oddYfQjWq0nYIJOcCepGjOn3421sr1PjpDmVU_IN0SRmcNHJVJCCMmhU4lfHGjRU30zwYbCniA89k886eChPDCNhUB4pTnevBVoCmNZ_JnxXgD1nut-XbqCppgqClCaaG-Yok18bmKSDbHY0otFErLPTNHbFvI7iVzf-KxyJuyYwbu1QHZuFTmntv9PO4hQ7V2xp7chjQX5z26lCIK4O3LNfyQKJfVnjKv_PTm8rwKMp4AqNIGxDSoz5wL8haunaX6d2YNbQ8MsR53aOe6Zx5_HzdFFnnV473DadYvhkMMZZsLL0LhUghhJ5Wh7fPgkVV4gFvNNLKx8ijl1N7ulq_WMSAgL1zYmZhmCGO3_xIDOcUuiGD9fXxWPUuXoRju-Tq71Aid5McEUdWd3M37MUoESmgP302MjMMr4m4iGk3cJr5zbIqUD7mgastGUlc5qCCzK3_jFbhXxPSfIp4-lXsQ1MqFIhZWBJqCO9CVhR9nyBPiFfUKA5kOuZEjIYdbn-4YW9G0ydUKbBrFu0nQXy_5rnX6vp1Pp_4OUcCXU7Or9h46gAcc9VkQzTuhmZ6Ejo-KgOMXKg-1T_fGnRL914JpGqGGPPxZuZyWSNDrjgxDLaVxH40ennBdUoFmxhQ0AqCXVqy7fc8t9qEcfuDdTf924KlkQVitmIeT02egytIn3W_xTZtX_rpkmWOkLA0wuSN7Djeb0QFoSSctQsCEsBlxHQHuZCGnvXMpJO7IreAdWW4sx83q2qLwFVdSf_Xg5yxMKX1daqtAOjipLPRDpayFBC4BJc7WeCh7JLbIeBjcJ9UGB74DJFc6uDvlKC55LO0Q5fPw2fKCohg8OpFSASCSFKrj9PXAGpW38kx7U_E9xRfUXAcZ6UzgXb2zjoT50uVVcqW0a3llFVTFTj2vDBDuSq1td5d3StSrq5vLHjtJaOlg3MIB-ZCHyoEyxahjFQKPZAX5gDvKs4afJrcyMfUxj6M2wYK5rIybnGfXeoEw4RjtZbkow-xni5VQc15uy_w0tOdbOrJB026H_0UJScoBAqApocnI-7zinu-QMasCEqMkKraKbLUQ5vaDc7kgaP8YgRxsqZLlaiIA4Nj-ye5Xm3DckC4ArD8Vw1hi9_eYZ7V2sU2TRjuGWlp6dphY5BxSj-hBDAs0xQFXTKl7l9X-QuhO6n8LOPB3XpJT_JHLANh6uRxmY461GzaleF0_UEXN_hfou5Lx9dVdz65zR9oeK9L3l9olN_hku7-Q-AkKi4wKiod7iWbi2JjRyyhwY2105dNskU7R-3c9B_XOKf2uGsZieETcVzocMBdVPuKGFHbLeH-ybCo3Z7-rKN-eYmKaCGErhvDM4TlMxKxkAeho5IktMjNrErtB2LFevYecaP-glL_OWy64nWciBQSl0rDG2S21mfkOOQUXMnVRzx0IFkT2FV6KS2TQeHu2XEBI3zQnG1Aa30xXcpsI2aK1MeyP1QnOzEGi4Gol5YWHIxJCMqoMPbsMbSzYTjVo5eaQITFg_6henn-oktTnjs-N3dk7DEHbBoe9iL8gj4F-1eGggXukyeEppToUs5x8LkEQbLiCACFOHaEgE4A6m2E6ZhiJnAlmOG9n6p5R-wb91YvAkcNFjcZUAm3VArW26c1jarVvQh1zbb1jGjtXr3XNWoiLHPfmW8p4uCL7Xd_HtMTYaHU0oML_6zAvsZ3oK6t1kCEJTKN8lDSwkS3YF4AmBJy7cBAdp8d0sf4C8txEpnpU_hqBpDr5MxoAbdjQAGLHxcQk3dAlxLcQoS0KGZ6axjuy5vy6uoyYEc0iH3ic75RU-V4fzjt7DZ6vRVL02GtVFWp9tvQvPwRuTVrhwqQP2Wk77sVd3210ls6vQYVu7ysN_YBoVPHbo8BAmBmhdExBA-MAJnU0OWa1xkKnPviV2rjojTWedXJO_wpBWO8VgLsaiMMPfCq-Dw-BADJ7HAAOJfGwMtFqIh1fxnAgMTI7DgnBt3ODyqkGsldMF35Pt0ZDm5V3r3FdooJJcNSTPLoiH8Zodx4a5wHHe5gT8MBLB4ScZS1ttFLvT55c1qUDpqr1EHr4Z5JwaB-6sPGpKj8dBM3Ml3znLVFOCNP-X4CJTmtyR4K0nZBci_D53zTzm7D1nMl0YoA1TXgnpeWdyiEshLmk2cwG3DWDs0axMbiU9dQtoi6RPuyhzbg3c1bByM4pMIcmL1f2B6WK5dx9SXLkSMpeHQKLE4DMs0LZLRT8BmaIxa_bDzqn3NTjD7PoZJhEe5jAQNRvLm9qfReLaipLGbKOBTCaZKYE4rx3NOEUlQRKzbLx4ROTsBM0HgxQcFi4yjF-58wL6qob5umV_scgYJEb9YPsEoDPpj4JCTGmKBQcsJB2kbjvpIE-fxCoZpzVhcvVeL5-sU6n1SRZ7oim6H3HcCFmkMoI1RBu8M5a7QlmrBiKGD4XfS7D6WKDCoMZPO3RMY58TJtzshJ2NsTvZf8M1EXEa30hEVy6BOSF3G6W80cBcj0uyqli43_ilRFOVU2IWG7gtBQzgW2uZpdz_Vm9jDlPnEXaeOaRKwuT72tJ3s3ofF4ts_wr7DkIvIOZRyCsMWNkkV7zQJhOtQIPKntMLyxgvVq8Vzwc2B2aa2UhCAi1GkDUu1FqbWmPukNPMOGR6rhGMpJ3i1kGFSvbo8bfa_uedUqZ8LkrdscHRcPrXfHF1PX3h8uQx2PJGS2oUFk2uC_WcGcprPIYFKnArHnJg9LqH6I2oEXMJtOychpg2ecf6zdD9_yk1zRMVeE0vWEuqput8V9VmFeTO7EJhfG9v-KLXfgK_a-aMBsIgvrTor30L9InRwVZKt60fjHw1CTn4Q3yKZHjYankcRxhKDxmc8UbjQTd9nPkYOMe6DoYI0T5VSq7Wjr1ELa-3Ih8NzsDZn0_j2qe5K1uAi5SQvzHz4HM09F5NA1Jid4FqvdHa4TZtFnqWalPnSdopT6OJo_RXsac0Xkz8Z6521WDHhulYiI3_C2RoAICLeGaVBQHpwzsBh5Ml3jjdSm0VKi_07jnqKPcNiNXU42NYaeYF57y8tIwWTuwpW6IFRl4Ck69TC8GstBwFvOQkyWlGpOHkTbKUsa6nWKAfo5DrffrHw1Hd6Bd0pKynmkN7Ux92ovJOrOnbyyUQBn0-NPEdgopgiIVAmPcsEmCKT0zmwUnKzr6cdBBo5D34El3kXN5F3KxfTQzarsT3NDaCNZtYOGQo3a7i8S4JgZx3TjROUPZ1Q_aHcEDnuD6Ri-PblpkCT-OYmiJLa2LbAV7vJBvu_AsEoZyGiYYIoCfG0n30JfDM0KAOqfuv8LqPrChIKY-eDIE6vUv3yltlnGuk1YwUpLnVNRa07Rqi-4HGMEMi0qXGN9j7VFVTl9ghTU2tb8e1X--87MTly2ocjCTLSdbQWZ1fCCCnivwzLlc5f9qvhssshmBrZaGRoA1p5P4G12Gex7198Q6g7lS9m_GtMJiaBEqxrC_-qjmP8i-VqgzJoMUfK96CniRsaIpWAsKtmsZ9DDhrcGBxGISnIGp1MAhNBKJg-iCwfEnsbh1xS4a6R7BHxSj8xkag3jcI6IgdAsB47gKLExhCxp5WwAp71NWf2PC6bLSiTPffqn4s0gZHNc7jp3AU85-gPOYjHFFavwpW_BQjclbGvtuaaLbqmCcm-SSoljob7_skgA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_03a0433150b87d5e016aca384ca80087d1b9efcccea777f823",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637579,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 328,
+        "prompt_tokens": 2327,
+        "total_tokens": 2655,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 182,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 2194,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00019924,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00019924,
+          "upstream_inference_prompt_cost": 3.524e-05,
+          "upstream_inference_completions_cost": 0.000164
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}

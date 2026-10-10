@@ -272,6 +272,9 @@ class Replayed:
     observed: dict[str, list[Observation]]
     missing: tuple[str, ...]
     """Open goldens this run holds no transcript for."""
+    calls: int = 0
+    cost: float | None = None
+    failed: dict[str, str] | None = None
 
     @property
     def metrics(self) -> Metrics:
@@ -281,17 +284,106 @@ class Replayed:
     def complete(self) -> bool:
         return not self.missing
 
+    def as_run(self) -> measure.Run:
+        """The counts `samt measure` would have written for this run."""
+        found = self.metrics
+        return measure.Run(
+            at="",
+            run=self.recorded.run,
+            admitted=found.admitted,
+            hits=found.hits,
+            planted=found.planted,
+            found=found.found,
+            noisy=found.noisy,
+            calls=self.calls,
+            cost=self.cost,
+            failed=dict(self.failed or {}),
+        )
+
 
 def replay(monkeypatch, tmp_path: Path, recorded: Recorded, open_: Sequence[str]) -> Replayed:
     """One run replayed through the investigator, its kept observations measured."""
     observed: dict[str, list[Observation]] = {}
+    calls = 0
+    costs: list[float | None] = []
+    failed: dict[str, str] = {}
     for name, script in recorded.scripts.items():
         root = copy(tmp_path, name, f"-live-{slug(recorded.destination)}-{recorded.run}-{name}")
         use_client(monkeypatch, ScriptedClient(*script))
         found = deep.investigate(root, take(root), load(root), opened(name, root), observe=True)
         assert found.failed is None, (recorded.destination, recorded.run, name, found.failed)
         observed[name] = found.proposed.observations
-    return Replayed(recorded, observed, tuple(sorted(set(open_) - set(recorded.scripts))))
+        calls += found.calls
+        costs.append(found.proposed.cost)
+    cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+    return Replayed(recorded, observed, tuple(sorted(set(open_) - set(recorded.scripts))), calls, cost, failed)
+
+
+# --- the plain layer, replayed the same way -------------------------------------------------
+#
+# `tests/fixtures/plain/<slug>/<run>/<golden>.json`: one plain call per project,
+# as `samt measure` records them. Replayed through `full_run` on a copy of
+# each golden, the accused Done lines compared with `measure.ACCUSED`, so a
+# shipped entry's plain runs are derived by the same code the user's are.
+
+PLAIN_FIXTURES = TESTS / "fixtures" / "plain"
+
+
+@dataclass(frozen=True)
+class PlainRecorded:
+    destination: Destination
+    run: str
+    scripts: dict[str, list[dict[str, Any]]]
+    """golden -> the completions as the provider returned them."""
+
+
+def plain_transcripts() -> list[PlainRecorded]:
+    found: list[PlainRecorded] = []
+    for run_dir in sorted(path for path in PLAIN_FIXTURES.glob("*/*") if path.is_dir()) if PLAIN_FIXTURES.exists() else []:
+        scripts: dict[str, list[dict[str, Any]]] = {}
+        destinations: set[Destination] = set()
+        for path in sorted(run_dir.glob("*.json")):
+            recorded = json.loads(path.read_text(encoding="utf-8"))
+            destinations.add(Destination(provider=recorded["provider"], model=recorded["model"], base_url=recorded["base_url"]))
+            scripts[path.stem] = list(recorded["completions"])
+        assert len(destinations) == 1, (run_dir, destinations)
+        (destination,) = destinations
+        assert slug(destination) == run_dir.parent.name, (run_dir, destination)
+        found.append(PlainRecorded(destination, run_dir.name, scripts))
+    return found
+
+
+def replay_plain(tmp_path: Path, recorded: PlainRecorded, open_: Sequence[str]) -> measure.Plain:
+    """One plain run replayed through the pipeline, each project's accused
+    Done lines compared with the ones expected -- `samt measure`'s own
+    comparison, so the shipped counts and the user's come from one code."""
+    from samt.cli import COMMAND_TIMEOUT
+    from samt.proposer import Replaying
+
+    assert sorted(recorded.scripts) == sorted(open_), (recorded.destination, recorded.run, sorted(set(open_) ^ set(recorded.scripts)))
+    accused: dict[str, str] = {}
+    costs: list[float | None] = []
+    for name, script in recorded.scripts.items():
+        root = copy(tmp_path, name, f"-plain-{slug(recorded.destination)}-{recorded.run}-{name}")
+        completed = full_run(
+            root, run_tests=name in measure.RUN_TESTS, timeout=COMMAND_TIMEOUT, warn=lambda line: None, client=Replaying(script)
+        )
+        accused[name] = measure.difference(measure.accused(completed.report), name)
+        costs.append(completed.proposed.cost)
+    cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+    return measure.Plain(at="", run=recorded.run, accused=accused, calls=len(recorded.scripts), cost=cost)
+
+
+def shape(entry: measure.Entry) -> dict[str, Any]:
+    """An entry as the table pins it: every count, cost to the nanodollar,
+    never the instant it was recorded or the digest it was bound to."""
+    dumped = entry.model_dump(exclude={"goldens"})
+    for layer in ("plain", "observe"):
+        for run_ in dumped[layer]:
+            run_.pop("at")
+            if run_.get("cost") is not None:
+                run_["cost"] = round(run_["cost"], 9)
+    return dumped
 
 
 def standing(runs: Sequence[Replayed]) -> str:
@@ -314,7 +406,7 @@ def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monke
     with capsys.disabled():
         for destination, runs in sorted(by_destination.items(), key=lambda item: slug(item[0])):
             for run in runs:
-                print(f"\nlive observe {destination.where} {run.recorded.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}")
+                print(f"\nlive observe {destination.where} {run.recorded.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}; {run.calls} calls, cost {run.cost}")
                 for name, kept_ in sorted(run.observed.items()):
                     for each in kept_:
                         print(f"  {name} {each.phase}.{each.criterion} {each.path}: {each.concern}")
@@ -323,16 +415,44 @@ def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monke
     for destination, runs in by_destination.items():
         for run in runs:
             assert run.complete, (destination, run.recorded.run, run.missing)
-    # Both ways in one assertion: a destination `measure.MEASURED` lists that
-    # the runs do not bear out fails here, and so does one the runs clear
-    # that the mapping is missing or marks otherwise. No fixtures, empty
-    # mapping.
-    standings = {destination: standing(runs) for destination, runs in by_destination.items()}
-    assert dict(measure.MEASURED) == standings, (dict(measure.MEASURED), standings)
+    # The plain layer, replayed the same way: each run must cover exactly the
+    # open goldens, and the shipped list of them is what the open set derives.
+    assert measure.MEASURED_ON == tuple(sorted(open_))
+    plain_by: dict[Destination, list[measure.Plain]] = {}
+    for recorded in plain_transcripts():
+        plain_by.setdefault(recorded.destination, []).append(replay_plain(tmp_path, recorded, open_))
+    with capsys.disabled():
+        for destination, runs_ in sorted(plain_by.items(), key=lambda item: slug(item[0])):
+            for plain in runs_:
+                off = {name: why for name, why in plain.accused.items() if why}
+                print(f"\nlive plain {destination.where} {plain.run}: {len(plain.accused) - len(off)} of {len(plain.accused)} accused exactly the Done lines expected; {plain.calls} calls, cost {plain.cost}")
+                for name, why in sorted(off.items()):
+                    print(f"  {name}: {why}")
+    # Both ways in one assertion: a destination `measure.MEASURED` lists with
+    # counts the runs do not bear out fails here, and so does one the runs
+    # bear out that the table is missing or writes otherwise -- both layers,
+    # every count `rank_key` reads. No fixtures, empty table.
+    derived = {
+        destination: measure.Entry(
+            destination=destination,
+            goldens=measure.SHIPPED,
+            observe=tuple(run.as_run() for run in by_destination.get(destination, [])),
+            plain=tuple(plain_by.get(destination, [])),
+        )
+        for destination in set(by_destination) | set(plain_by)
+    }
+    assert {d: shape(e) for d, e in measure.MEASURED.items()} == {d: shape(e) for d, e in derived.items()}
     # And the runtime reads the same answer for each, by destination.
+    standings = {destination: standing(runs) for destination, runs in by_destination.items()}
     for destination, word in standings.items():
+        assert measure.shipped(destination) == word
         assert measure.standing_of(destination) == measure.Standing(word, "shipped")
         assert deep.observing(destination, None).on is (word == CLEARED)
+    # The rank, over the shipped table alone (the config directory is a fresh
+    # temporary one): only an entry with both layers is a candidate.
+    candidates = measure.ranked("openrouter", measure.OPENROUTER_URL)
+    assert [each.destination for each in candidates] == [d for d, e in derived.items() if measure.rankable(e)]
+    assert all(each.source == "shipped" for each in candidates)
 
 
 def test_the_standing_is_derived_as_stated():

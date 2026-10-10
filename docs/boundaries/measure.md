@@ -23,12 +23,43 @@ destination, scored by code. Seven rules:
   a provider, a model and an endpoint together -- `trust.Destination`, the
   triple `samt setup` seals -- because each one moves the text and the
   answer: the same id through two providers is two destinations, a local
-  server's model one per server. The shipped standings
-  (`measure.MEASURED`) are keyed the same way, and the recorded runs under
-  `tests/fixtures/observe/<slug>/<run>/` name theirs in each file (`model`,
-  `provider`, `base_url`; the slug is `measure.slug`'s). `deep.observing`
-  and `doctor.measured` take a destination built from the wire
+  server's model one per server. The shipped entries
+  (`measure.MEASURED`, one `Entry` per destination since 2026-10-10: its
+  observe runs' counts and, where recorded, its plain runs') are keyed the
+  same way, and the recorded runs under
+  `tests/fixtures/observe/<slug>/<run>/` and
+  `tests/fixtures/plain/<slug>/<run>/` name theirs in each file (`model`,
+  `provider`, `base_url`; the slug is `measure.slug`'s). The bar test
+  replays both layers on the installed projects and pins the table equal
+  to what they derive, every count, both ways; the replay is the witness,
+  so no digest binds a shipped entry. `deep.observing` and
+  `doctor.measured` take a destination built from the wire
   (`cli.destination`).
+- **The default model is derived from the rank, never written** (decided
+  2026-10-10, the plan, after five of eight defaults
+  typed into the providers table broke within weeks). `measure.rank_key`
+  is the decision rule as one tuple, fixed before the candidates were
+  measured: plain fine on every run; then the lowest observe precision
+  over the runs, the mean breaking a tie; then replies that failed the
+  schema over every run of both layers; then what one plain run plus one
+  observe run cost on average, an unpriced run last; then the earliest
+  recording. An entry ranks only with `RUNS` complete runs of each layer
+  (`rankable`): a model never measured on the plain layer was never shown
+  fine for `samt .`. `ranked(row, endpoint)` lists a row's candidates best
+  first -- the shipped table, then what was measured here and Samt can
+  confirm, one destination on both sides ranked as one entry over every
+  run of both -- and `derived(row, endpoint, listing)` takes the first the
+  provider's free list still shows (`Listing`; on OpenRouter, served with
+  `tool_choice`), or the first ranked on trust when no list could be read.
+  No number from the rank is printed beside an observation or a claim;
+  what is said about the chosen one is `Ranked.words`. The shipped rank
+  today holds one candidate, `openai/gpt-6-luna` on OpenRouter: fine for
+  `samt .` on two plain runs, below the bar on two observe runs, no failed
+  reply, the winner among the five candidates measured on 2026-10-10
+  (`deepseek-v4.1-flash` fine but noisy with three failed replies,
+  `mimo-v2.6-flash` every investigator turn failed the schema,
+  `claude-haiku-5.5` and `qwen3.8-flash` with no endpoint serving tools).
+  The gpt-4.1 entries have no plain runs and stay observation standings.
 - **The bar is one line, the arithmetic one source, the standing derived.**
   `measure.BAR` (precision 0.9, recall 0.5, chosen 2026-10-07), `metrics`,
   `clears`, `standing` and `PLANTED` moved from the observed golden test into
@@ -67,7 +98,8 @@ destination, scored by code. Seven rules:
   run where there are any (`typical_of` over them, said as theirs), else
   the shipped figures (`measure.TYPICAL`, the golden recordings and the
   observe fixtures, pinned equal to them by a test; the line says they
-  reason nothing and a reasoning model spends more); at the price the user typed
+  include one model reasoning at its vendor default, and a model that
+  reasons more spends more); at the price the user typed
   for this row and model, else the one the provider lists at that moment
   (`proposer.listed_price`: OpenRouter's `GET /models`, the only row whose
   listing carries a price, fetched when asked and never kept -- the

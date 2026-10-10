@@ -1,0 +1,78 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "fdf5062b6ff88e4aeb9dc1c6cca19fdc9bbebbf76ccc65bab15555c2bc007917",
+  "seconds": [
+    2.766
+  ],
+  "completions": [
+    {
+      "id": "gen-1791637213-5rqnBx4Dm7XrHZPbbJNt",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_N3G9TazwHGkfaEUTOjSYuMeE",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The invoice total is calculated as the sum of each line item's price multiplied by its quantity, with amounts represented in cents.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/invoice.py\",\"text\":\"def total\"}]}],\"1.2\":[{\"statement\":\"An invoice renders as text with one line per item and the total as the last line.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/invoice.py\",\"text\":\"def render\"}]}],\"2.1\":[{\"statement\":\"The README includes an example invoice and its total.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1791637213,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 149,
+        "prompt_tokens": 1731,
+        "total_tokens": 1880,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 164,
+          "cached_tokens": 1433,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00012273,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00012273,
+          "upstream_inference_prompt_cost": 4.823e-05,
+          "upstream_inference_completions_cost": 7.45e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ]
+}
