@@ -4,16 +4,33 @@ The question before the first run: can Samt work here at all? A bad key, a
 model the provider will not serve with tools, an empty balance — each was a
 failed `samt .`, exit 2, after a snapshot and a prompt were built and paid
 for. `samt doctor [ROOT] [--offline] [--json]` answers once, one line per
-check (`.env`, endpoint, key, model, provider, goal, state, agent, outline), each
-`ok`, `warn`, `FAIL` or `skip`. The `endpoint` line is the providers table's
+check (`.env`, endpoint, key, model, listed, provider, measured, goal, state,
+agent, outline), each `ok`, `warn`, `FAIL` or `skip`. The `endpoint` line is the providers table's
 answer (`providers.select`): which row won and from what — `SAMT_PROVIDER`,
 the one key exported, or the default naming the keys it saw — and its base
 URL, the lever a `.env` holds, on screen before any call; a provider name
 Samt does not know, or a local server with no `SAMT_BASE_URL`, is a `FAIL`
 there and the probe is skipped as `endpoint failed`. The key line follows
-the selected row's variable (a local server reads none), the model line
-`FAIL`s when a local server has no model named. It diagnoses Samt's ability
-to run, never the project's progress, and four rules keep that structural:
+the selected row's variable (a local server reads none); the model line
+says the model and where it came from (`proposer.resolution`: `SAMT_MODEL`
+from the shell or `.env`, chosen at `samt setup`, the measured default and
+whether the provider's list confirmed it) and `FAIL`s with the refusal
+every paid door prints when nothing names one (`proposer.no_model`). The
+`listed` line (2026-10-10, the plan) reads the
+provider's free list before the probe, through `proposer.listing_once`,
+only where a probe would follow and once for the process: `ok` with the
+list's size (and, on OpenRouter alone, that the list serves the model with
+`tool_choice`); `FAIL` when the provider does not list the model, naming
+the closest ids (`providers.closest`, never sent to), or lists it with no
+`tool_choice`; `skip not checked: <why>` under `--offline`, with no key, or
+when the list did not answer -- a list that cannot be read is no evidence
+against the model, and the probe decides. A `FAIL` there skips the probe
+as `listed failed`, and no model as `no model`: no paid call goes to a
+model the provider says it does not have. The list is not a model call --
+no prompt, no project text, no price, no ledger line -- and the gate is
+asked on the model as the rank names it before any list is read, so a
+process the gate refuses touches nothing. It diagnoses Samt's ability to
+run, never the project's progress, and four rules keep that structural:
 
 - **No verdict, no claim.** `doctor.py` imports neither `verifier.py`,
   `report.py` nor `history.py` (it takes its counting caps from

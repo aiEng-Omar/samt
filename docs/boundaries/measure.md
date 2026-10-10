@@ -52,7 +52,14 @@ destination, scored by code. Seven rules:
   provider's free list still shows (`Listing`; on OpenRouter, served with
   `tool_choice`), or the first ranked on trust when no list could be read.
   No number from the rank is printed beside an observation or a claim;
-  what is said about the chosen one is `Ranked.words`. The shipped rank
+  what is said about the chosen one is `Ranked.words`. Where it is read:
+  `proposer.resolution`, after `SAMT_MODEL` and after the destination the
+  user chose at `samt setup` -- the rule is that Samt proposes and the user
+  switches, so a chosen model is never moved and one note beside the price
+  says when the measured default outranks it; the price line says `(the
+  measured default)` beside a derived model, with `not confirmed listed:
+  <why>` when no list could be read; `samt doctor`'s model and `listed`
+  lines; and `samt setup`'s model question. The shipped rank
   today holds one candidate, `openai/gpt-6-luna` on OpenRouter: fine for
   `samt .` on two plain runs, below the bar on two observe runs, no failed
   reply, the winner among the five candidates measured on 2026-10-10

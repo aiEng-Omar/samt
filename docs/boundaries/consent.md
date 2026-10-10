@@ -19,7 +19,22 @@ terminal it also records the **destination**: the provider, model and
 endpoint a call would go to as setup runs, the project's `.env` applied,
 said back on screen and sealed beside the price (`trust.Destination`);
 off a terminal the recorded one is kept, whatever the environment names
-now. The price is for that destination. It is required for Automatic on
+now. Since 2026-10-10 no row of the providers table names a default
+model (the plan), so where `SAMT_MODEL` names none
+setup at a terminal asks the model question (`setup.ask_model`, offered
+by `cli.model_offer`): Enter keeps the model recorded for this project,
+else takes the measured default -- the best standing on the row that the
+provider's list still shows, said with its words -- an id names one,
+`list` opens the provider's list through Samt's hard filters
+(`setup.candidates`: on OpenRouter only ids served with `tool_choice` and
+no variant suffix, cheapest first at Samt's own mix; elsewhere by name),
+twenty a screen, every entry labelled not measured, and `none` leaves it
+unset (`setup.NO_MODEL_CHOSEN`); end of input keeps what Samt would use.
+Choosing pins the model: `proposer.resolution` reads the chosen
+destination before the measured default, Samt never switches it, and one
+note beside the price says when the measured default outranks it. Off a
+terminal nothing is asked and nothing chosen, never a guess. The price is
+for that destination. It is required for Automatic on
 a row that sends none, free by default for a server on this machine
 (`setup.loopback`: `localhost`, a 127.x address, `::1`; said), and a price
 of 0 anywhere else — a local server off this machine included — is typed

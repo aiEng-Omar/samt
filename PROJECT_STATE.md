@@ -2983,6 +2983,17 @@ cannot be contradicted by a failing command.
   builds the offer from the resolution and the list, the setup command
   passes it at a terminal. tests/test_setup.py: the candidates, the
   question, the list screen, the command end to end.
+- 2026-10-10: the derived default, documented (derived-default, step 4).
+  README.md -- the providers table without its default column, the `Which
+  model` rule under it, the deep and draft transcripts and the doctor sample
+  on the measured default, the setup section's model question, luna's
+  numbers beside the observations; CLAUDE.md -- the stack bullet (no row
+  names a default; the order; the price line's tag), the providers.py,
+  proposer.py, doctor.py and setup.py lines, the measure boundary's index
+  entry; docs/boundaries/consent.md (the model question), doctor.md (the
+  listed line and the model line's sources), measure.md (where the rank is
+  read); the plan marked shipped; the ideas list -- the
+  three items the plan left out.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

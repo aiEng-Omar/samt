@@ -109,23 +109,44 @@ One key, for whichever provider you use. With exactly one of these exported,
 Samt uses that provider; `SAMT_PROVIDER` names one when several are set.
 `samt doctor` says which won.
 
-| Provider (`SAMT_PROVIDER`) | Key | Default model | Forced tool call | `strict` on the wire | Price in the response |
-|---|---|---|---|---|---|
-| `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | `openai/gpt-4.1-mini` | documented | forwarded; enforced only if the upstream does | **yes** — the only row that prices itself; every other row counts at the price you type |
-| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` | documented | enforced | no |
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` | documented | ignored (documented; the compatibility layer) | no |
-| `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` | not documented on the compatibility layer | unknown | no |
-| `xai` | `XAI_API_KEY` | `grok-3-mini` | documented | unknown | no |
-| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-chat` | documented | enforced (the `/beta` URL) | no |
-| `mistral` | `MISTRAL_API_KEY` | `mistral-small-latest` | documented | ignored (no such field) | no |
-| `groq` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | documented | ignored (documented) | no |
-| `local` | none; `SAMT_BASE_URL` names the server | none: set `SAMT_MODEL` | Ollama lists it unsupported, LM Studio takes only `none`/`auto`/`required`, vLLM honours it | unknown | no |
+| Provider (`SAMT_PROVIDER`) | Key | Forced tool call | `strict` on the wire | Price in the response |
+|---|---|---|---|---|
+| `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | documented | forwarded; enforced only if the upstream does | **yes** — the only row that prices itself; every other row counts at the price you type |
+| `openai` | `OPENAI_API_KEY` | documented | enforced | no |
+| `anthropic` | `ANTHROPIC_API_KEY` | documented | ignored (documented; the compatibility layer) | no |
+| `gemini` | `GEMINI_API_KEY` | not documented on the compatibility layer | unknown | no |
+| `xai` | `XAI_API_KEY` | documented | unknown | no |
+| `deepseek` | `DEEPSEEK_API_KEY` | documented | enforced (the `/beta` URL) | no |
+| `mistral` | `MISTRAL_API_KEY` | documented | ignored (no such field) | no |
+| `groq` | `GROQ_API_KEY` | documented | ignored (documented) | no |
+| `local` | none; `SAMT_BASE_URL` names the server | Ollama lists it unsupported, LM Studio takes only `none`/`auto`/`required`, vLLM honours it | unknown | no |
 
 | Variable | |
 |---|---|
-| `SAMT_MODEL` | Optional. The model on that provider; unset is the row's default. |
+| `SAMT_MODEL` | Optional. The model on that provider. Unset, the model you chose at `samt setup` for this project; else the measured default (below); else a refusal that names `samt setup`. |
 | `SAMT_PROVIDER` | Optional. One of the names above; unset, the single exported key decides, OpenRouter when none or several are. |
 | `SAMT_BASE_URL` | With `SAMT_PROVIDER=local`: the server, `http://localhost:11434/v1` for Ollama, `http://localhost:1234/v1` for LM Studio. Ignored beside any other provider, and the doctor says so. |
+
+**Which model.** No row names a default model: five of eight that once
+did were retired, restricted or gone from their provider's list within
+weeks, and a default written in a table is a fact about a provider on one
+day. The model a call goes to is, in order: `SAMT_MODEL`; the model you
+chose at `samt setup` for this project, which Samt never switches on its
+own; the **measured default** -- the best standing among the sample-project
+runs Samt ships and the ones you recorded with `samt measure` (fine for
+`samt .` on every run, then the lowest observation precision, then failed
+replies, then cost), among the models the provider's free list still shows,
+so a retired model drops out and the next in rank takes over; and, where a
+row has nothing measured and nothing chosen, a refusal: `samt setup` at a
+terminal shows the provider's list through Samt's filters, cheapest first,
+every entry labelled not measured, and you pick. Never a guess. The price
+line names the model before every call and says `(the measured default)`
+beside it when that is where it came from, so a default that moved is seen;
+choosing a model at `samt setup` pins it, and when the measured default
+outranks your choice one note line says so and nothing moves. Today the
+shipped rank holds one entry, `openai/gpt-6-luna` on OpenRouter (see
+"Observations" for its numbers); every other row meets the list until a
+model is measured there.
 
 Two things to know before choosing a row. A provider that does not force a
 named tool call may answer in prose, and the run then ends `answered in
@@ -546,8 +567,8 @@ model is called and the flag changes nothing.
 **What you see.** Before the first call, on stderr:
 
 ```
-samt: calling openai/gpt-4.1-mini: up to 5 model calls; today $0.00 so far
-samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text is sent to openai/gpt-4.1-mini's provider
+samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: up to 5 model calls; today $0.00 so far; priced by the provider
+samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text is sent to openai/gpt-6-luna's provider
 samt: deep: that text can include secrets written into source code: only .env and key-shaped files are withheld, by name
 ```
 
@@ -636,8 +657,11 @@ a limit behind a flag that is never off) beside the clean ones
 at least two complete recorded runs every one clear it, since one run can be
 luck. Measured 2026-10-07 through OpenRouter: `openai/gpt-4.1` cleared on
 two runs (precision 1.00 both times, recall 1.00 and 0.75) and is on by
-default; `openai/gpt-4.1-mini`, the default model, scored 0.33 and 0.25 on
-one run and is off. A fact about those runs on those projects, not a
+default; `openai/gpt-4.1-mini` scored 0.33 and 0.25 on one run and is off.
+Measured 2026-10-10: `openai/gpt-6-luna`, the measured default, scored 0.75
+and 0.60 on two runs and is off -- it is the default because it was fine
+for `samt .` on both of its plain runs, with no failed reply, at the lowest
+cost, not because of its observations. A fact about those runs on those projects, not a
 promise about yours -- and a standing is a destination's, provider, model
 and endpoint together, never a model name's: the same id through another
 provider starts unmeasured. `samt measure` records your own (see
@@ -873,15 +897,15 @@ from what you say you are building; `samt init --write --draft` asks for it
 outright:
 
 ```
-Draft FINAL_RESULT.md with openai/gpt-4.1-mini? Up to 3 questions, then a draft; each call is priced before it is made; today $0.00 so far [y/N] y
+Draft FINAL_RESULT.md with openai/gpt-6-luna? Up to 3 questions, then a draft; each call is priced before it is made; today $0.00 so far [y/N] y
 What are you building, and what must be true when it is finished? (your own words; end with an empty line)
 > a chatbot template a client can set up in an afternoon
 >
-samt: calling openai/gpt-4.1-mini: 1 model call; today $0.00 so far
+samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far; priced by the provider
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
 > no, and a client should need three values in .env, not fourteen
 >
-samt: calling openai/gpt-4.1-mini: 1 model call; today $0.0031 so far
+samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.0031 so far; priced by the provider
 
 # FINAL_RESULT — chatbot
 ...
@@ -945,9 +969,15 @@ the selected model costs per million input and output tokens (`--price-in`,
 `--price-out`), so the limit has something to count — required for
 Automatic there, free by default for a server on this machine. At a
 terminal it also records the destination -- the provider, model and endpoint
-automatic work may go to, as the environment names them then -- and says
-it back; off a terminal the recorded one is kept. The price is for that
-destination.
+automatic work may go to -- and says it back; off a terminal the recorded
+one is kept. The model is the one `SAMT_MODEL` names, if it names one;
+otherwise setup asks: Enter keeps the model recorded for this project, else
+takes the measured default (said with how it did on the sample projects and
+whether the provider's list still shows it), an id names one, `list` opens
+the provider's list through Samt's filters, cheapest first and every entry
+labelled not measured, and `none` leaves it unset. Choosing pins it: Samt
+never switches a model you chose, and says once beside the price when the
+measured default outranks it. The price is for that destination.
 
 The answers live outside the project, in your config directory
 (`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
@@ -1161,10 +1191,11 @@ connection
   ok    .env        read; set OPENROUTER_API_KEY
   ok    endpoint    openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)
   ok    key         OPENROUTER_API_KEY from .env
-  ok    model       openai/gpt-4.1-mini (default)
+  ok    model       openai/gpt-6-luna (the measured default on openrouter, listed)
+  ok    listed      openai/gpt-6-luna is on OpenRouter's list (458 models); tool_choice supported
                     calling it once: a fixed probe, no project content is sent
   ok    provider    forced tool call honoured; strict forwarded by openrouter, enforced only if the upstream does; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
-  ok    measured    openai/gpt-4.1-mini on openrouter measured below the bar on its recorded runs
+  ok    measured    openai/gpt-6-luna on openrouter measured below the bar on its recorded runs
                     observations are off by default for it
 project
   warn  goal        FINAL_RESULT.md: 11 phases, 12 criteria; 11 need --run-tests, 0 TODO; 1 name no file or command
