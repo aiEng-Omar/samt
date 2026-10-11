@@ -828,11 +828,12 @@ def test_the_candidates_are_the_list_through_the_filters_cheapest_first():
 
 
 def test_the_model_question_offers_the_recorded_then_the_measured_default_and_enter_keeps_it():
-    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, measured_words="fine for samt . on 2 runs; listed by OpenRouter", candidates=candidates(LISTING, OPENROUTER_ROW))
+    env_file = str(Path("shop").resolve() / ".env")
+    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, measured_words="fine for samt . on 2 runs; listed by OpenRouter", candidates=candidates(LISTING, OPENROUTER_ROW), env_file=env_file)
     kept = Scripted("")
     assert ask_model(kept.ask, kept.say, offer) == "openai/gpt-4.1"
     assert kept.said[:3] == [
-        "Model on openrouter for this project (SAMT_MODEL in the shell or ROOT/.env names one instead):",
+        f"Model on openrouter for this project (SAMT_MODEL in the shell or {env_file} names one instead):",
         "  recorded: openai/gpt-4.1 (chosen at samt setup on 2026-10-10)",
         f"  the measured default: {MODEL} -- fine for samt . on 2 runs; listed by OpenRouter",
     ]
@@ -889,6 +890,9 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     # The measured default offered, the list confirmed it; Enter keeps it, and it is recorded.
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n")
     assert result.exit_code == EXIT_OK, result.stderr
+    # The project's own .env, as a path the user can open, never `ROOT/.env`.
+    assert f"Model on openrouter for this project (SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead):" in result.stdout
+    assert "ROOT/" not in result.stdout
     assert f"  the measured default: {MODEL} -- fine for samt . on 2 runs; observations below the bar; 0 failed replies; listed by OpenRouter" in result.stdout
     assert load(root)[0].destination == OPENROUTER
     # Recorded now: offered first, and `list` with a number picks another; choosing pins it.

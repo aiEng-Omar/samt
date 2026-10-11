@@ -456,7 +456,8 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
     monkeypatch.setattr(samt.setup, "interactive", lambda: True)
     monkeypatch.delenv(KEY_ENV)
     result = runner.invoke(measure_app, [str(tmp_path)])
-    assert result.exit_code == EXIT_NO_REPORT and "no key for OpenRouter" in result.stderr
+    assert result.exit_code == EXIT_NO_REPORT
+    assert f"samt: no key for OpenRouter: set {KEY_ENV} in the shell or {tmp_path.resolve() / '.env'}" in result.stderr.splitlines()
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "draft"])
     assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain or observe, not draft" in result.stderr
 

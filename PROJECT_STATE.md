@@ -3016,6 +3016,14 @@ cannot be contradicted by a failing command.
   offering setup before the draft (step 11), CI on Windows, macOS and
   Linux with real stores (step 12) -- and the old steps 8-10 renumbered
   9, 10, 13.
+- 2026-10-11: setup-key-and-model step 1, the project's .env as a path in
+  place of `ROOT/.env`. src/samt/setup.py: `Offer.env_file`, named in the
+  model question. src/samt/cli.py: `model_offer` takes the root and sets
+  it; `samt measure`'s no-key refusal names the resolved path.
+  src/samt/doctor.py: `_key_check` takes the root and names it on the
+  missing-key line. tests/test_doctor.py, tests/test_setup.py,
+  tests/test_measure.py: the three lines carry `<root>/.env` resolved and
+  no `ROOT/`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

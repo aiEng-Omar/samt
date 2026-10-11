@@ -417,9 +417,12 @@ def test_an_empty_key_in_dotenv_is_a_fail(tmp_path: Path):
 
 
 def test_a_missing_key_is_a_fail_naming_both_places(tmp_path: Path):
+    # The project's own .env, as a path the user can open: "ROOT" was the
+    # argument's name in the help text, printed as written (found 2026-10-10).
     key = one(credentials(tmp_path), "key")
     assert key.status is Status.FAIL
-    assert key.detail == f"missing: set {KEY_ENV} in the shell or ROOT/{ENV_FILE}"
+    assert key.detail == f"missing: set {KEY_ENV} in the shell or {tmp_path.resolve() / ENV_FILE}"
+    assert "ROOT/" not in key.detail
 
 
 def test_an_unreadable_dotenv_is_a_warn_and_the_other_lines_still_come(tmp_path: Path):
@@ -1005,7 +1008,7 @@ def test_a_local_server_needs_no_key_and_must_name_its_model(monkeypatch, tmp_pa
 def test_the_key_line_follows_the_selected_providers_variable(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("SAMT_PROVIDER", "deepseek")
     key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
-    assert key.status is Status.FAIL and key.detail == f"missing: set DEEPSEEK_API_KEY in the shell or ROOT/{ENV_FILE}"
+    assert key.status is Status.FAIL and key.detail == f"missing: set DEEPSEEK_API_KEY in the shell or {tmp_path.resolve() / ENV_FILE}"
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
     key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
     assert key.status is Status.OK and key.detail == "DEEPSEEK_API_KEY from the environment"

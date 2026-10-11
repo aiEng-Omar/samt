@@ -136,6 +136,7 @@ from samt import ledger
 from samt import measure as measure_module
 from samt import providers
 from samt import replica
+from samt.env import ENV_FILE
 from samt.env import apply as apply_env_file
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
@@ -2379,7 +2380,7 @@ def _install_note(root: Path, name: str) -> None:
 setup_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 
 
-def model_offer(found: Resolution, current: Consent, selection: providers.Selection) -> setup_module.Offer:
+def model_offer(found: Resolution, current: Consent, selection: providers.Selection, root: Path = Path(".")) -> setup_module.Offer:
     """What the model question offers at `samt setup`, from the resolution
     for this project (`found`): the recorded model where the resolution is
     the project's choice, the measured default where the row ranks one --
@@ -2406,6 +2407,7 @@ def model_offer(found: Resolution, current: Consent, selection: providers.Select
         measured_words=measured_words or "",
         candidates=setup_module.candidates(listing, selection.provider),
         unread=why if listing is None else "",
+        env_file=str(Path(root).resolve() / ENV_FILE),
     )
 
 
@@ -2519,7 +2521,7 @@ def setup(
     model_name = found.model if provider is not None and found.kind == "environment" else None
     offer = None
     if provider is not None and selection.base_url is not None and model_name is None and setup_module.interactive():
-        offer = model_offer(found, current, selection)
+        offer = model_offer(found, current, selection, root)
     try:
         consent = resolve_setup(
             current,
@@ -2869,7 +2871,11 @@ def measure_command(
         print(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not has_key():
-        print(f"samt: no key for {selection.label}: set {selection.provider.key_env} in the shell or ROOT/.env", file=sys.stderr)
+        print(
+            f"samt: no key for {selection.label}: set {selection.provider.key_env} in the shell or "
+            f"{Path(root).resolve() / ENV_FILE}",
+            file=sys.stderr,
+        )
         raise typer.Exit(code=EXIT_NO_REPORT)
     found = resolution(None, root)
     model = found.model

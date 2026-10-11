@@ -200,7 +200,7 @@ def connection(root: Path, *, env_applied: Sequence[str], env_problem: str | Non
     return [
         _env_check(root, env_applied, env_problem, declared),
         _endpoint_check(selection),
-        _key_check(selection, env_applied, declared),
+        _key_check(root, selection, env_applied, declared),
     ]
 
 
@@ -235,9 +235,10 @@ def _env_check(
     return _check(".env", Status.OK, f"read; set nothing ({why})")
 
 
-def _key_check(selection: Selection, env_applied: Sequence[str], declared: Sequence[str]) -> Check:
+def _key_check(root: Path, selection: Selection, env_applied: Sequence[str], declared: Sequence[str]) -> Check:
     """The selected provider's key variable: present and from where, or not.
-    A local server reads none, and the line says so rather than failing."""
+    A local server reads none, and the line says so rather than failing. A
+    missing key names the project's own `.env` as a path the user can open."""
     key_env = selection.provider.key_env
     if key_env is None:
         return _check("key", Status.OK, f"none needed ({selection.provider.label} reads no key)")
@@ -251,7 +252,7 @@ def _key_check(selection: Selection, env_applied: Sequence[str], declared: Seque
         return _check("key", Status.OK, f"{key_env} from the environment{also}")
     if key_env in os.environ:
         return _check("key", Status.FAIL, f"{key_env} is exported but empty")
-    return _check("key", Status.FAIL, f"missing: set {key_env} in the shell or ROOT/{ENV_FILE}")
+    return _check("key", Status.FAIL, f"missing: set {key_env} in the shell or {Path(root).resolve() / ENV_FILE}")
 
 
 def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:

@@ -514,6 +514,9 @@ class Offer:
     measured_words: str = ""
     candidates: tuple[Candidate, ...] = ()
     unread: str = ""
+    env_file: str = ".env"
+    """The project's `.env` as a path the user can open (`cli.model_offer`
+    resolves it), named where the question says what else can name a model."""
 
 
 def candidates(listing: "Listing | None", provider: Provider) -> tuple[Candidate, ...]:
@@ -551,7 +554,7 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
     the list opens at once. Returns the model, or None for unset."""
     provider = offer.provider
     default = offer.recorded or offer.measured
-    say(f"Model on {provider.name} for this project ({MODEL_ENV} in the shell or ROOT/.env names one instead):")
+    say(f"Model on {provider.name} for this project ({MODEL_ENV} in the shell or {offer.env_file} names one instead):")
     if offer.recorded:
         say(f"  recorded: {offer.recorded} (chosen at samt setup{offer.recorded_when})")
     if offer.measured:
