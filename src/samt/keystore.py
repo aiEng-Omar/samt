@@ -24,11 +24,13 @@ user name the provider's variable -- never a blob of several, which
 Windows would cap near 1,280 characters.
 
 **Every call to the store is bounded.** It runs in a daemon thread and is
-waited for `TIMEOUT` seconds; building the backend is inside the bound
-(the Secret Service's `priority` opens the D-Bus connection). A timeout or
-an exception is "the store did not answer", with why; an unlock dialog
-nobody answers costs three seconds, not a hung hook. On Linux with no
-`DBUS_SESSION_BUS_ADDRESS` the store is unavailable without a probe.
+waited for `limit()` seconds -- `TERMINAL_TIMEOUT` at a terminal, where a
+person has to read the macOS Keychain's dialog and press Always Allow, and
+`TIMEOUT` off one, where nobody can; building the backend is inside the
+bound (the Secret Service's `priority` opens the D-Bus connection). A
+timeout or an exception is "the store did not answer", with why; an unlock
+dialog nobody answers costs a hook three seconds, not a hang. On Linux with
+no `DBUS_SESSION_BUS_ADDRESS` the store is unavailable without a probe.
 
 **The file is private from its creation.** The folder is made with mode
 0700 and every file with `os.open(..., 0o600)` under a temporary name,
@@ -83,7 +85,20 @@ BINDING = "binding.key"
 """The 32 random bytes the destination's key digest is keyed by."""
 INDEX_VERSION = 1
 TIMEOUT = 3.0
-"""Seconds a call to the store is waited for."""
+"""Seconds a call to the store is waited for off a terminal: a hook, an
+agent's shell, a pipe -- nowhere a dialog could be answered."""
+
+TERMINAL_TIMEOUT = 60.0
+"""Seconds at a terminal: the macOS Keychain's dialog has to be read and
+Always Allow pressed, and three seconds were not enough for that (found
+2026-10-11)."""
+
+
+def limit() -> float:
+    """The bound in force. stdin alone decides, the same test as
+    `setup.terminal` (not imported: this module imports `trust` and nothing
+    else of Samt)."""
+    return TERMINAL_TIMEOUT if sys.stdin.isatty() else TIMEOUT
 
 MAX_LENGTH = 1024
 """The longest key accepted: well under Windows' cap on one credential."""
@@ -234,16 +249,17 @@ class _Failed(Exception):
 
     def words(self, act: str) -> str:
         """`no D-Bus session ...`, `the Secret Service did not answer within
-        3 seconds`, `the macOS Keychain refused the write (KeyringLocked: ...)`."""
+        3 seconds`, `the macOS Keychain refused the write (KeyringLocked: ...)`.
+        A timeout's `detail` is the seconds it was given."""
         if self.kind == "unavailable":
             return self.detail
         if self.kind == "timeout":
-            return f"{self.label} did not answer within {TIMEOUT:g} seconds"
+            return f"{self.label} did not answer within {self.detail} seconds"
         return f"{self.label} refused the {act} ({self.detail})"
 
 
 def _bounded(work: Callable[[Any], Any], *, value: str | None = None) -> tuple[Any, str]:
-    """`work(store)` on the store, in a daemon thread waited for `TIMEOUT`
+    """`work(store)` on the store, in a daemon thread waited for `limit()`
     seconds: its answer and the store's name, else `_Failed`. A thread that
     does not come back is left to the dialog it waits on; the process does
     not wait for it on exit. `value`, when given, is scrubbed from any
@@ -259,11 +275,12 @@ def _bounded(work: Callable[[Any], Any], *, value: str | None = None) -> tuple[A
             box["error"] = exc
 
     thread = threading.Thread(target=run, name="samt-keystore", daemon=True)
+    seconds = limit()
     thread.start()
-    thread.join(TIMEOUT)
+    thread.join(seconds)
     label = box.get("label") or platform_store()
     if thread.is_alive():
-        raise _Failed("timeout", label)
+        raise _Failed("timeout", label, f"{seconds:g}")
     error = box.get("error")
     if isinstance(error, Unanswered):
         raise _Failed("unavailable", label, str(error))
@@ -474,7 +491,7 @@ def read(name: str) -> Found:
     except _Failed as failed:
         label = entry.where
         if failed.kind == "timeout":
-            return Found(None, "keyring", label, f"{label} did not answer within {TIMEOUT:g} seconds", ADVICE.get(label, ELSEWHERE))
+            return Found(None, "keyring", label, f"{label} did not answer within {failed.detail} seconds", ADVICE.get(label, ELSEWHERE))
         if failed.kind == "unavailable":
             return Found(None, "keyring", label, f"{label} did not answer: {failed.detail}", ELSEWHERE)
         return Found(None, "keyring", label, f"{label} refused the read ({failed.detail})", ADVICE.get(label, ELSEWHERE))

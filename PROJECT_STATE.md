@@ -3230,6 +3230,11 @@ cannot be contradicted by a failing command.
   the status line take the pair. `tests/test_hooks.py`: the macOS case, and a
   real symlink installed, replaced and removed as a pair.
   `docs/boundaries/hooks.md`, CLAUDE.md: `sealed_rules` and why.
+- 2026-10-11: the keystore's bound at a terminal. `src/samt/keystore.py`:
+  `TERMINAL_TIMEOUT` (60 s), `limit()` on stdin alone, `_bounded` and the
+  timeout's words carry the seconds given. `tests/test_keystore.py`: the two
+  limits and the message. CLAUDE.md, README.md, `docs/boundaries/consent.md`:
+  the bound.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

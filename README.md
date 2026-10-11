@@ -225,7 +225,9 @@ answers:
 | macOS | the Keychain | locked over SSH; after the Python running samt changes (a `uvx` upgrade, a new venv) it may ask "python wants to access" again | `~/Library/Application Support/samt/keys/<NAME>`, mode 600 in a folder of mode 700 |
 | Linux | the Secret Service (GNOME Keyring, KeePassXC, KWallet) | absent on headless machines, over SSH, in WSL and in containers; a locked keyring opens an unlock dialog | `~/.config/samt/keys/<NAME>`, mode 600 in a folder of mode 700 |
 
-Every call to the store is given 3 seconds; one that does not answer is
+Every call to the store is given 60 seconds at a terminal (the macOS
+Keychain's dialog has to be read and Always Allow pressed) and 3 seconds
+off one, where nobody can answer a dialog; one that does not answer is
 said, with what to do, never waited on. Where no store answers at setup the
 key goes to the file and setup says so -- never silently; `samt setup --store
 keyring` refuses instead, `--store file` skips the store. A record beside the
@@ -1276,7 +1278,7 @@ readiness and names the lines to look at; it is the same fold as the exit
 code. The key line says
 where the key came from — the shell, the project's `.env`, or the key `samt
 setup` stored and where, and which won when two hold one — and never the key;
-a store that did not answer in 3 seconds is a `FAIL` in its own words, with
+a store that did not answer in time is a `FAIL` in its own words, with
 what to do. The model line carries, as a hint, the note `samt .` prints when
 the measured default outranks the model you chose; the measured line warns
 where every reply of one layer failed on the sample projects (`samt . --deep

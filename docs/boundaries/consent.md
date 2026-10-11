@@ -185,7 +185,8 @@ is refused, never echoed), never carried by a flag, and stored at once by
 `keystore.py` in one of two places: the OS credential store, through a
 closed list of `keyring` backends (`keystore.STORES`; `get_keyring` is
 never called, so no environment variable, config file or plaintext backend
-chooses one), every call bounded by 3 seconds in a worker thread; or, where
+chooses one), every call bounded in a worker thread -- 60 seconds at a
+terminal, where a Keychain dialog has to be read, 3 off one; or, where
 no store answers, a file beside trust.json created 0600 in a 0700 folder
 and never chmodded after -- said when it happens, never silently (`--store
 auto|keyring|file`; `keyring` fails loudly). `keys/index.json` records which

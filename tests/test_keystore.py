@@ -239,6 +239,33 @@ def test_a_store_that_does_not_answer_is_abandoned_after_the_timeout_and_said_pe
     assert found.advice == advice
 
 
+def test_the_store_is_given_sixty_seconds_at_a_terminal_and_three_off_one(monkeypatch):
+    # A person at a terminal has to read the macOS Keychain's dialog and press
+    # Always Allow; a hook or an agent's shell has nobody to. stdin alone is
+    # the test, as `setup.terminal` has it.
+    class Tty:
+        def isatty(self):
+            return True
+
+    class Pipe:
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr(keystore.sys, "stdin", Tty())
+    assert keystore.limit() == keystore.TERMINAL_TIMEOUT == 60.0
+    monkeypatch.setattr(keystore.sys, "stdin", Pipe())
+    assert keystore.limit() == keystore.TIMEOUT == 3.0
+    # The bound a call was given is the one its message names.
+    blocking = Blocking("the macOS Keychain")
+    use(monkeypatch, blocking, "the macOS Keychain")
+    monkeypatch.setattr(keystore, "limit", lambda: 0.3)
+    try:
+        written = keystore.write(NAME, SECRET)
+    finally:
+        blocking.release.set()
+    assert written.fell_back == "the macOS Keychain did not answer within 0.3 seconds"
+
+
 def test_a_write_the_store_does_not_answer_falls_back_under_auto_and_fails_under_keyring(monkeypatch):
     blocking = Blocking("the Secret Service")
     use(monkeypatch, blocking)
