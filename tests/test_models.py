@@ -86,6 +86,43 @@ def test_a_claim_may_carry_several_pieces_of_evidence():
     assert len(claim.evidence) == 2
 
 
+# --- every evidence path is spelled once, by the schema ----------------------------
+#
+# Found 2026-10-11 by CI's first run off Windows: the verifier joined a path as
+# the model wrote it onto the root, and on POSIX `src\\app\\models.py` is one
+# file name -- "does not exist", CONTRADICTED, on a file that was there.
+# Windows reads both slashes, so no test here could fail there. The schema is
+# the one door every claim passes, whoever built it, so the spelling is fixed
+# there and nowhere else has to remember to.
+
+
+@pytest.mark.parametrize(
+    ("written", "spelled"),
+    [
+        ("src\\app\\models.py", "src/app/models.py"),
+        (".\\src\\app\\models.py", "src/app/models.py"),
+        ("./src/app/models.py", "src/app/models.py"),
+        ("././src/app/models.py", "src/app/models.py"),
+        ("src/app/models.py", "src/app/models.py"),
+    ],
+)
+def test_an_evidence_path_is_spelled_with_forward_slashes_and_no_dot_slash_on_admission(written, spelled):
+    assert FileExistsEvidence(type="file_exists", path=written).path == spelled
+    assert ContainsEvidence(type="contains", path=written, text="x").path == spelled
+    claim = Claim.model_validate(
+        {**CRITERION, "statement": "x", "evidence": [{"type": "contains", "path": written, "text": "x"}]}
+    )
+    assert claim.evidence[0].path == spelled
+
+
+@pytest.mark.parametrize("written", ["./", ".\\", "././"])
+def test_a_path_that_names_no_file_is_refused_by_the_schema(written):
+    with pytest.raises(ValidationError, match="names no file"):
+        FileExistsEvidence(type="file_exists", path=written)
+    with pytest.raises(ValidationError, match="names no file"):
+        ContainsEvidence(type="contains", path=written, text="x")
+
+
 # --- no claim without evidence ----------------------------------------------
 
 

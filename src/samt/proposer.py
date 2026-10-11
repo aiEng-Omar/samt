@@ -2039,13 +2039,6 @@ def _prune(
                 changed = True
             if is_quote:
                 quoted.append(evidence)
-        elif isinstance(evidence, FileExistsEvidence):
-            # Never pruned, and never compared -- but named by the join with
-            # its slashes turned, so it is checked under that spelling too.
-            path = _normalise(evidence.path)
-            if path and path != evidence.path:
-                evidence = FileExistsEvidence(type="file_exists", path=path)
-                changed = True
         elif isinstance(evidence, TestPassesEvidence):
             command = " ".join(evidence.argv)
             reason = None if run_tests else RUN_OFF

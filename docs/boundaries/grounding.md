@@ -23,8 +23,15 @@ turned and a leading `./` dropped — and the verifier is not: it searches for
 the string as written, under the path as written. So grounded evidence is
 rewritten on admission (`proposer._prune`) to the text that matched and the
 path as the listing spells it — the one listed file a slice names, when
-there is exactly one — and a `file_exists` path has its slashes turned the
-same way. Found on 2026-10-06, while making quotes safe from the same thing:
+there is exactly one. The slashes are not the gate's work: every evidence
+path is spelled once, by the schema (`models.evidence_path`: forward
+slashes, no leading `./`), so a claim built anywhere — the proposer's parse,
+`check_claim`, the chat, a test — reaches the verifier, the tree and every
+join as the listing spells it. Found on 2026-10-11 by CI's first run off
+Windows: the verifier joined `src\app\models.py` onto the root as one file
+name, "does not exist", CONTRADICTED, on a file that was there; Windows
+reads both slashes, so the gate's rewrite had hidden it. Found on
+2026-10-06, while making quotes safe from the same thing:
 `` ` def login ` `` was admitted as the head `def login`, was not found in a
 file that declares it, and contradicted a Done line naming a file that was
 fine. The match is not widened — a string that is not a head stripped or

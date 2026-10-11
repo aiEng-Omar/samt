@@ -1038,6 +1038,24 @@ def test_a_moved_path_is_matched_as_the_file_the_evidence_names(project: Path):
     assert result.checks[0].inconclusive
 
 
+def test_a_backslashed_path_is_checked_as_the_file_it_names_on_every_platform(project: Path):
+    # The POSIX half of the 2026-10-11 CI failure, pinned without a platform:
+    # the check's detail names the one spelling, so the verifier never joined
+    # the backslashed one onto the root. Windows would have found the file
+    # either way, which is why the earlier fix could not be made to fail here.
+    state = make_state(["src/samt/verifier.py verifies claims"])
+    results = verify(
+        [file_exists(".\\src\\samt\\verifier.py"), contains("src\\samt\\verifier.py", "def verify")],
+        state,
+        project,
+    )
+    assert [r.verdict for r in results] == [Verdict.VERIFIED, Verdict.VERIFIED]
+    assert [c.detail for r in results for c in r.checks] == [
+        "src/samt/verifier.py exists",
+        "src/samt/verifier.py contains 'def verify'",
+    ]
+
+
 # --- the hollow test: a probe's outcome reaches a verdict here and nowhere else ------
 #
 # `bearing.py` runs the probes and decides nothing. These pin what the verifier

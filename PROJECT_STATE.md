@@ -3215,6 +3215,14 @@ cannot be contradicted by a failing command.
   docs/boundaries/measure.md: `entry_words`, the failed-reply counts,
   `entry_of`, `offered`. docs/boundaries/init.md: setup's offer first.
   the ideas list: the six items the plan left out.
+- 2026-10-11: every evidence path spelled once, at the schema (CI's first run off
+  Windows: two false CONTRADICTED on backslashed paths). `src/samt/models.py`:
+  `evidence_path` and a `path` validator on `FileExistsEvidence` and
+  `ContainsEvidence` (forward slashes, no leading `./`, `./` alone refused).
+  `src/samt/proposer.py`: the gate's `file_exists` slash branch removed, dead now.
+  `tests/test_models.py`: the spelling and the refusal. `tests/test_verifier.py`:
+  a backslashed path checked as the file it names, the detail in the one
+  spelling. `docs/boundaries/grounding.md`: the schema sentence.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3373,16 +3381,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2059 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2064 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1000 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1000 top-level symbols)
-- `tests/` — 230 files, 2043 test functions; 2 subdirectories: fixtures, golden; 38 files here (2441 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1003 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1003 top-level symbols)
+- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2446 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

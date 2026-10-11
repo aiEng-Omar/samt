@@ -40,6 +40,25 @@ class Verdict(str, Enum):
     """PROJECT_STATE.md says done, the verifier says otherwise."""
 
 
+def evidence_path(path: str) -> str:
+    """The one spelling of an evidence path: forward slashes, no leading `./`
+    -- the shape the snapshot lists and every join compares by. Applied by
+    the schema, so a path reaches the verifier, the tree, the history and
+    the proposer's gate already in it, whoever built the claim (the
+    proposer's parse, `check_claim`, the chat, a test). Found on 2026-10-11,
+    on CI's first run off Windows: the verifier joined the path as written
+    onto the root, and on POSIX `src\\app\\models.py` is one file name --
+    "does not exist", CONTRADICTED, on a file that was there. Windows reads
+    both slashes, which is why the earlier fix could not be made to fail
+    here. A path that is nothing but `./` names no file and is refused."""
+    path = path.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    if not path:
+        raise ValueError("names no file")
+    return path
+
+
 class FileExistsEvidence(BaseModel):
     """Verifier checks: `path` exists on disk."""
 
@@ -47,6 +66,11 @@ class FileExistsEvidence(BaseModel):
 
     type: Literal["file_exists"]
     path: str = Field(min_length=1)
+
+    @field_validator("path")
+    @classmethod
+    def _spelled(cls, path: str) -> str:
+        return evidence_path(path)
 
 
 class ContainsEvidence(BaseModel):
@@ -57,6 +81,11 @@ class ContainsEvidence(BaseModel):
     type: Literal["contains"]
     path: str = Field(min_length=1)
     text: str = Field(min_length=1)
+
+    @field_validator("path")
+    @classmethod
+    def _spelled(cls, path: str) -> str:
+        return evidence_path(path)
 
 
 # --- test_passes: the only evidence that runs anything ------------------------
