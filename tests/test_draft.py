@@ -1145,8 +1145,8 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     root = scaffolded(project(tmp_path))
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    # description, its end, the review's yes, then no to setup.
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\nn\n")
+    # No to setup (offered first), then the description, its end, the review's yes.
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1
     assert price_lines(result.stderr) == [
@@ -1180,7 +1180,7 @@ def test_a_drafted_guard_is_written_and_said_in_the_users_words(tmp_path: Path, 
         {"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}},
         {"outcome": "items survive a restart", "anchor": {"kind": "file_exists", "path": "src/store.py"}},
     ]})))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert parse_final_result((root / FINAL_RESULT).read_text(encoding="utf-8"))[0].criteria == [
         "guard: `src/app.py` exists: the app has a store",
@@ -1194,7 +1194,7 @@ def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp
     root = project(tmp_path)
     use_client(monkeypatch, ScriptedClient(question(), drafted()))
     result = runner.invoke(
-        init_app, [str(root), "--write"], input="y\na todo app\n\nno, web only\n\ny\nn\n"
+        init_app, [str(root), "--write"], input="n\ny\na todo app\n\nno, web only\n\ny\n"
     )
     assert result.exit_code == EXIT_OK, result.stderr
     assert "samt asks: Is Telegram part of the goal?" in result.stdout
@@ -1208,12 +1208,13 @@ def test_the_offer_appears_at_a_terminal_with_a_key_and_defaults_to_no(tmp_path:
     root = project(tmp_path)
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED) in result.stdout
     assert client.calls == [] and price_lines(result.stderr) == []
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
-    assert result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED)) < result.stdout.index(SETUP_OFFER.strip())
+    # Setup is offered first, so a key it stores is there when the draft is offered.
+    assert result.stdout.index(SETUP_OFFER.strip()) < result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED))
     assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
     assert ledger.read(root)[0] == []
 
@@ -1222,7 +1223,7 @@ def test_a_no_at_review_keeps_the_scaffold_and_still_offers_setup(tmp_path: Path
     root = project(tmp_path)
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    result = runner.invoke(init_app, [str(root), "--write"], input="y\na todo app\n\nn\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\na todo app\n\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1 and len(price_lines(result.stderr)) == 1
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
@@ -1235,7 +1236,7 @@ def test_without_a_key_the_offer_is_one_line_that_names_the_flag(tmp_path: Path,
     root = project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"samt: no key, so no draft offered (set {KEY_ENV}, then samt init --write --draft)" in result.stderr
+    assert "samt: no key, so no draft offered: samt setup at a terminal stores one, then samt init --write --draft" in result.stderr
     assert "Draft FINAL_RESULT.md" not in result.stdout
     assert SETUP_OFFER.strip() in result.stdout
 
@@ -1253,7 +1254,7 @@ def test_off_a_terminal_nothing_about_the_draft_is_said_or_asked(tmp_path: Path,
 def test_a_provider_failure_is_exit_2_with_the_files_created_and_the_scaffold_kept(tmp_path: Path, tty, keyed, monkeypatch):
     root = project(tmp_path)
     use_client(monkeypatch, FakeClient(error=status_error(429)))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert (root / FINAL_RESULT).exists() and (root / "PROJECT_STATE.md").exists()
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
@@ -1281,7 +1282,7 @@ def test_a_scaffold_that_changes_mid_session_is_not_replaced(tmp_path: Path, tty
             return super().create(**kwargs)
 
     use_client(monkeypatch, Meddling(drafted()))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert "changed since the draft began" in result.stderr
     assert goal.read_text(encoding="utf-8").startswith("# goal\n")

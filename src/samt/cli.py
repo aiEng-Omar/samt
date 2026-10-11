@@ -2113,6 +2113,10 @@ def init(
     run updates Samt's block only, and a block you edited is reported, not
     overwritten. Off a terminal nothing is asked and no such file is touched.
 
+    At a terminal, once the files exist, init first offers samt setup -- the
+    provider and its key, the model, the mode, your tests, the hooks -- so a
+    key is there before the draft is offered.
+
     No model is called and no key is needed -- unless you say yes to the draft:
     at a terminal with a key, once the files exist, init offers to draft the
     goal from your own description (see docs/boundaries/draft.md), and
@@ -2199,13 +2203,35 @@ def init(
             file=sys.stderr,
         )
 
-    # The goal: at a terminal with a key, offer the draft (a paid action, so
-    # the default is no); with --draft, run it. Anywhere else, one line says
-    # how to get it -- nothing is ever asked of a pipe.
+    # Setup first: the provider and its key, the model, how much Samt may do
+    # on its own -- so a first-timer has a key when the draft is offered
+    # (2026-10-10: the draft came first, and the setup offered after it
+    # recorded no destination at all). At a terminal, offered (Enter is
+    # yes) and run as `samt setup` runs; anywhere else, said at the end.
+    # An entry samt cannot confirm is said only where setup will not run
+    # now; where the wizard runs, it replaces the entry, and a warning about
+    # the thing being fixed is noise on a folder seconds old.
+    current, note = load_trust(root)
+    interactive = setup_module.interactive()
+    set_up = False
+    if interactive and setup_module.offer():
+        if note is not None and not trust_unconfirmed(note):
+            print(f"samt: warning: {note}", file=sys.stderr)
+        try:
+            set_up = _setup_answers(root, current, Answers(), tty=True, store="auto")
+        finally:
+            pick(None)
+    elif note is not None:
+        print(f"samt: warning: {note}", file=sys.stderr)
+
+    # The goal: at a terminal with a key -- the one setup may just have
+    # stored -- offer the draft (a paid action, so the default is no); with
+    # --draft, run it. Anywhere else, one line says how to get it -- nothing
+    # is ever asked of a pipe.
     drafted = _draft_goal(
         root,
         draft,
-        keyed=keyed,
+        keyed=has_key(),
         scaffold=scaffold,
         expected=planned.goal if FINAL_RESULT in created else existing,
     )
@@ -2215,43 +2241,21 @@ def init(
     # here; anywhere else, one line says what a terminal would offer.
     _agent_notes(root, notes, write=True)
 
-    # The last question is how much Samt may do on its own. At a terminal,
-    # offer to ask it now (Enter is yes); anywhere else, say what to type.
     edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
     tests = f" (setup asks whether to run `{runner.command}`)" if runner is not None else ""
-    # An entry samt cannot confirm is said only where setup will not run now
-    # (the user has to go and run it); where the wizard runs, it replaces the
-    # entry, and a warning about the thing being fixed is noise on a folder
-    # seconds old. Every other note is said either way.
-    current, note = load_trust(root)
-    if not setup_module.interactive():
-        if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
+    if set_up:
+        print(f"samt: next: {edit}samt watch", file=sys.stderr)
+    elif not interactive:
         print(
             f"samt: next: {edit}samt setup (every answer a flag when not at a terminal), then samt watch{tests}",
             file=sys.stderr,
         )
-        raise typer.Exit(code=EXIT_OK)
-    if not setup_module.offer():
-        if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
+    else:
         print(f"samt: next: {edit}samt setup, then samt watch{tests}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_OK)
-    if note is not None and not trust_unconfirmed(note):
-        print(f"samt: warning: {note}", file=sys.stderr)
-    try:
-        consent = resolve_setup(current, Answers(), tty=True)
-        lines = apply_setup(root, consent)
-    except SetupError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
-        print(f"samt: next: {edit}samt setup, then samt watch", file=sys.stderr)
-        raise typer.Exit(code=EXIT_OK) from None  # the files were created; setup can be redone
-    for line in lines:
-        print(f"samt: {line}", file=sys.stderr)
-    recorded, _ = load_trust(root)
-    print(render_setup(root, recorded, None), end="")
-    print(f"samt: next: {edit}samt watch", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
+
+
+NO_KEY_NO_DRAFT = "no key, so no draft offered: samt setup at a terminal stores one, then samt init --write --draft"
 
 
 def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> bool:
@@ -2269,10 +2273,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         if not setup_module.interactive() or not scaffold:
             return False
         if not keyed:
-            print(
-                f"samt: no key, so no draft offered (set {KEY_ENV}, then samt init --write --draft)",
-                file=sys.stderr,
-            )
+            print(f"samt: {NO_KEY_NO_DRAFT}", file=sys.stderr)
             return False
     # Read, not `consent_for`: that one warns about an entry samt cannot
     # confirm, and setup, a question later, is about to replace it.
@@ -2616,15 +2617,18 @@ def setup(
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     try:
-        _setup_answers(root, current, given, tty=tty, store=store or "auto")
+        recorded = _setup_answers(root, current, given, tty=tty, store=store or "auto")
     finally:
         pick(None)  # the provider picked here is recorded, or nothing is
+    raise typer.Exit(code=EXIT_OK if recorded else EXIT_NO_REPORT)
 
 
-def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str) -> None:
+def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str) -> bool:
     """Setup's questions and what they record, after the flags are read:
     the provider and the key first at a terminal, then `setup.resolve`'s
-    questions, then the answers applied and said."""
+    questions, then the answers applied and said, then the probe's offer.
+    Returns whether the answers were recorded; a refusal is said here. The
+    one flow `samt setup` and `samt init --write` both run."""
     typed_key = False
     if tty:
         # Where calls go and what key they carry, first: the model's list
@@ -2633,7 +2637,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
             typed_key = provider_and_key(root, store)
         except SetupError as exc:
             print(f"samt: {exc}", file=sys.stderr)
-            raise typer.Exit(code=EXIT_NO_REPORT) from None
+            return False
     selection = selected(root)
     provider = None if selection.problem else selection.provider
     found = resolution(None, root)
@@ -2653,7 +2657,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
                 bound = keystore.digest(provider.key_env, in_use.value, create=True)
             except keystore.KeystoreError as exc:
                 print(f"samt: {exc}", file=sys.stderr)
-                raise typer.Exit(code=EXIT_NO_REPORT) from None
+                return False
     try:
         consent = resolve_setup(
             current,
@@ -2670,7 +2674,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
         print(f"samt: {exc}", file=sys.stderr)
         if typed_key:
             print(f"samt: {KEY_STAYS}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT) from None
+        return False
     except Exception:
         print("samt: internal error, this is a bug in Samt", file=sys.stderr)
         traceback.print_exc()
@@ -2681,7 +2685,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
     print(render_setup(root, recorded, None, key_line(root)), end="")
     if tty and recorded.destination is not None:
         offer_probe(root, recorded)
-    raise typer.Exit(code=EXIT_OK)
+    return True
 
 
 PROBE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (

@@ -552,9 +552,11 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     from samt.trust import load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() in result.stdout and "Mode --" in result.stdout
+    # The same questions as samt setup: the model too, and the destination recorded.
+    assert "Model on openrouter for this project" in result.stdout and load(root)[0].destination is not None
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert "mode        balanced" in result.stdout
@@ -566,7 +568,7 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     from samt.trust import DEFAULT, load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Mode --" not in result.stdout
     assert load(root)[0] == DEFAULT
@@ -656,7 +658,7 @@ def test_at_a_terminal_init_write_offers_the_note_for_each_agent_file_that_exist
     root = bare(tmp_path)
     agent_file(root, "CLAUDE.md")
     before = read(root, "CLAUDE.md")
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")  # Enter: yes to the note; no to setup
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")  # no to setup; Enter: yes to the note
     assert result.exit_code == EXIT_OK, result.stderr
     assert offer_line(inspect(root, "CLAUDE.md")).strip() in result.stdout
     assert "Claude Code" in result.stdout
@@ -675,7 +677,7 @@ def test_each_existing_file_is_its_own_question_and_a_no_leaves_that_file_alone(
     agent_file(root, "CLAUDE.md")
     gemini = agent_file(root, "GEMINI.md", "# gemini\n")
     before = gemini.read_bytes()
-    result = runner.invoke(init_app, [str(root), "--write"], input="y\nn\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stdout.count("note for your coding agent to") == 2
     assert "GEMINI.md (Gemini CLI)" in result.stdout
@@ -692,7 +694,7 @@ def test_the_first_match_trap_is_offered_on_agents_md_with_the_reason(tty, tmp_p
     root = bare(tmp_path)
     agent_file(root, "CLAUDE.md", "\n".join(block()) + "\n")
     agent_file(root, "AGENTS.md", "# rules\n")
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")  # Enter: yes to AGENTS.md
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")  # no to setup; Enter: yes to AGENTS.md
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Add the note for your coding agent to AGENTS.md (" in result.stdout
     assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md." in result.stdout
@@ -722,7 +724,7 @@ def test_another_agent_prints_the_note_to_paste_and_writes_no_file(tty, tmp_path
 
     root = bare(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="4\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n4\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "The note, to paste into that agent's own rules file" in result.stdout
     assert "\n".join(NOTE) in result.stdout and BEGIN not in result.stdout
@@ -735,7 +737,7 @@ def test_another_agent_beside_a_file_prints_the_note_and_still_creates_the_file(
     from samt.notes import NOTE, inspect
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="1 4\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1 4\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "\n".join(NOTE) in result.stdout
     assert "Create CLAUDE.md with the note" in result.stdout
@@ -747,7 +749,7 @@ def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_pat
     from samt.notes import CHOOSE, NAMES, choices_lines
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     for line in choices_lines():
         assert line in result.stdout
@@ -765,7 +767,7 @@ def test_a_claude_code_user_gets_claude_md_and_only_on_a_typed_yes(tty, tmp_path
 
     root = bare(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="1\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert create_line(["CLAUDE.md"]).strip() in result.stdout
     assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE, "CLAUDE.md"}
@@ -778,7 +780,7 @@ def test_several_agents_are_several_files_in_one_typed_yes(tty, tmp_path):
     from samt.notes import create_line, inspect
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="3 1\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n3 1\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert create_line(["CLAUDE.md", "GEMINI.md"]).strip() in result.stdout  # NAMES order, whatever was typed
     assert inspect(root, "CLAUDE.md").status == "current" and inspect(root, "GEMINI.md").status == "current"
@@ -789,7 +791,7 @@ def test_a_choice_without_the_typed_yes_creates_nothing(tty, tmp_path):
     from samt.notes import NAMES
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="2\n\nn\n")  # Enter at Create is no
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n2\n\n")  # Enter at Create is no
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Create AGENTS.md with the note" in result.stdout
     assert not any((root / name).exists() for name in NAMES)
@@ -797,7 +799,7 @@ def test_a_choice_without_the_typed_yes_creates_nothing(tty, tmp_path):
 
 def test_a_wrong_answer_at_the_choice_is_said_and_asked_again(tty, tmp_path):
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="claude\n7\n1\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\nclaude\n7\n1\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stdout.count("numbers 1 to 4, or Enter for none") == 2
     assert (root / "CLAUDE.md").exists()
@@ -878,7 +880,7 @@ def test_an_older_block_off_a_terminal_is_said_and_left(tmp_path):
 def test_a_current_block_is_nothing_to_do_and_asks_nothing(tty, tmp_path):
     root = bare(tmp_path)
     agent_file(root, "CLAUDE.md")
-    assert runner.invoke(init_app, [str(root), "--write"], input="\nn\n").exit_code == EXIT_OK
+    assert runner.invoke(init_app, [str(root), "--write"], input="n\n\n").exit_code == EXIT_OK
     before = listing(root)
     result = runner.invoke(init_app, [str(root), "--write"], input="y\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
@@ -915,17 +917,46 @@ def test_a_marker_without_its_partner_is_reported_and_left(tty, tmp_path):
     assert read(root, "AGENTS.md") == text.encode()
 
 
-def test_the_note_is_asked_before_setup_and_moves_no_exit_code(tty, tmp_path):
+def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_exit_code(tty, tmp_path, monkeypatch):
+    # Setup first (2026-10-11), so a first-timer has a key when the draft is
+    # offered; the note for the coding agent last, as before.
+    from samt.draft import offer_line as draft_offer
     from samt.notes import inspect, offer_line
     from samt.setup import OFFER
 
     root = pytest_project(tmp_path)
     agent_file(root, "CLAUDE.md")
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\nn\n")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    note = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
-    assert note < result.stdout.index(OFFER.strip())
+    setup_at = result.stdout.index(OFFER.strip())
+    draft_at = result.stdout.index("Draft FINAL_RESULT.md with ")
+    note_at = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
+    assert setup_at < draft_at < note_at
     assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+
+
+def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, tmp_path, monkeypatch):
+    import samt.setup
+
+    from samt import keystore
+    from samt.cli import NO_KEY_NO_DRAFT
+
+    root = pytest_project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(samt.setup, "read_secret", lambda prompt: "sk-or-typed-at-init")
+    # Setup: Enter; mode balanced; no tests; no hooks; the model kept; no to the probe.
+    # Then the draft is offered (Enter is no), then the agent's choice (none).
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\nn\nn\n\n\n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert keystore.read("OPENROUTER_API_KEY").value == "sk-or-typed-at-init"
+    assert "Draft FINAL_RESULT.md with " in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
+    assert "sk-or-typed-at-init" not in result.output
+    # Declined, with no key anywhere: one line names setup as the way to store one.
+    other = pytest_project(tmp_path / "other")
+    keystore.forget(("OPENROUTER_API_KEY",))
+    result = runner.invoke(init_app, [str(other), "--write"], input="n\n")
+    assert f"samt: {NO_KEY_NO_DRAFT}" in result.stderr.splitlines()
 
 
 def test_end_of_input_at_the_note_question_is_a_no_never_a_hang(tty, tmp_path):
@@ -969,7 +1000,7 @@ def test_at_a_terminal_init_write_does_not_warn_about_the_entry_setup_replaces(t
 
     root = bare(tmp_path)
     stale_entry(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "warning" not in result.stderr and "cannot confirm" not in result.stderr
     consent, note = load(root)
@@ -979,7 +1010,7 @@ def test_at_a_terminal_init_write_does_not_warn_about_the_entry_setup_replaces(t
 def test_declining_setup_says_the_entry_once_in_a_new_users_words(tty, tmp_path):
     root = bare(tmp_path)
     stale_entry(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stderr.count("cannot confirm it wrote") == 1
     assert "holds earlier answers for" in result.stderr

@@ -3178,6 +3178,18 @@ cannot be contradicted by a failing command.
   nothing, the call and its ledger line, each FAIL's hint, no offer off a
   terminal, without a destination or where the list lacks the model; the
   local row's no-confirmation check narrowed to the confirmation's words.
+- 2026-10-11: setup-key-and-model step 11, `samt init` offers setup before
+  the draft. src/samt/cli.py: `init` offers setup first at a terminal and
+  runs the same flow as `samt setup` (`_setup_answers`, which now returns
+  whether it recorded: the provider and its key, the mode, the tests, the
+  hooks, the model, the price, the probe -- the setup offered after the
+  draft recorded no destination at all), then the draft with the key setup
+  may have stored, then the note for the coding agent; `NO_KEY_NO_DRAFT`
+  names samt setup. src/samt/setup.py: `OFFER` names the provider, its key
+  and the model. tests/test_init.py, tests/test_draft.py: every scripted
+  init reordered for setup first; the order setup, draft, note; a key
+  typed at init's setup is the one the draft is offered with; the no-key
+  line.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3317,7 +3329,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2057 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2058 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3326,7 +3338,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1000 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1000 top-level symbols)
-- `tests/` — 230 files, 2041 test functions; 2 subdirectories: fixtures, golden; 38 files here (2439 top-level symbols)
+- `tests/` — 230 files, 2042 test functions; 2 subdirectories: fixtures, golden; 38 files here (2440 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

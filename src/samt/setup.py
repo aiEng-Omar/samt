@@ -425,9 +425,10 @@ def resolve(
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None
 
 
-OFFER = "Run samt setup now -- the mode, your tests, the hooks? [Y/n] "
-"""What `samt init --write` asks at a terminal once the files exist, so a new
-user types two commands: `samt init --write`, then `samt watch`."""
+OFFER = "Run samt setup now -- the provider and its key, the model, the mode, your tests, the hooks? [Y/n] "
+"""What `samt init --write` asks at a terminal once the files exist -- first,
+before the draft, so a first-timer has a key when the draft is offered --
+so a new user types two commands: `samt init --write`, then `samt watch`."""
 
 
 def offer(ask: Callable[[str], str] = input) -> bool:
