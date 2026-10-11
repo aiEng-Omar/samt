@@ -32,6 +32,7 @@ from rich.color import ColorType
 from rich.console import Console
 from rich.style import Style
 from rich.text import Text
+from textual.geometry import Region
 from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
@@ -710,14 +711,18 @@ async def reached(app, pilot, until, *, timeout: float = SETTLE_TIMEOUT) -> None
 async def _wait(app, pilot, until, *, quiet_too: bool, timeout: float) -> None:
     # A plain sleep between looks: `pilot.pause` refreshes the screen each
     # time, and that work on the loop's thread slowed the check's own thread
-    # sevenfold. One pause at the end lays the screen out for the assertions.
+    # sevenfold. One pause at the end lays the screen out for the assertions,
+    # and the condition is asked again after it: the loop ran meanwhile, and a
+    # blink can have turned the cursor off.
     deadline = time.monotonic() + timeout
     error: Exception | None = None
+    holds = lambda: (quiet(app) or not quiet_too) and until()  # noqa: E731
     while True:
         try:
-            if (quiet(app) or not quiet_too) and until():
+            if holds():
                 await pilot.pause()
-                return
+                if holds():
+                    return
         except Exception as exc:  # read before it exists: not there yet
             error = exc
         if time.monotonic() >= deadline:
@@ -1305,15 +1310,40 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
 
 
 def cursor_cells(field) -> list[int]:
-    """The cells of the field's one line that wear the cursor style."""
+    """The cells of the field's one line that wear the cursor style, as the
+    field draws it now."""
     cells: list[int] = []
     x = 0
-    for segment in field.render_line(0)._segments:
+    for segment in field.render_line(0):
         style = segment.style
         if style is not None and style.underline and BRIGHT in colours_of(style):
             cells.append(x)
         x += len(segment.text)
     return cells
+
+
+def drawn(app) -> dict:
+    """Every widget's lines as it draws them now, text and style, by widget:
+    its whole outer region, border included -- the content region alone is
+    the top border's row for a bordered field, which never blinks."""
+    return {
+        widget: [list(strip) for strip in widget.render_lines(Region(0, 0, *widget.outer_size))]
+        for widget in app.screen.walk_children(with_self=True)
+        if widget.display and widget.outer_size.area
+    }
+
+
+async def blinks(app, pilot, field, cell: int) -> list[dict]:
+    """Wait until the field's cursor is seen drawn bright on `cell`, then
+    hidden, then drawn again: it blinks. What is drawn is the observable; the
+    blink timer's own state is Textual's private business, and it starts only
+    after the first refresh (`AskField.on_mount`), not with the launch check.
+    Returns the screen as drawn at each of the three."""
+    frames = []
+    for expected in ([cell], [], [cell]):
+        await reached(app, pilot, lambda: cursor_cells(field) == expected)
+        frames.append(drawn(app))
+    return frames
 
 
 @pytest.mark.anyio
@@ -1326,12 +1356,7 @@ async def test_the_fields_cursor_blinks_bright_from_the_first_frame_focused_or_n
         # and the cursor blinks anyway, on the placeholder's first cell.
         assert app.focused is app.query_one("#lines") and not field.has_focus
         assert field.cursor_blink is True
-        timer = field._blink_timer
-        assert timer is not None and timer._active.is_set()
-        assert cursor_cells(field) == [0]
-        field._cursor_visible = False
-        assert cursor_cells(field) == []
-        field._cursor_visible = True
+        await blinks(app, pilot, field, 0)
         # The cursor: the bright tone, bold and underlined, over the terminal's
         # own background — never a reverse block, which is CONTRADICTED's.
         style = field.get_component_rich_style("input--cursor")
@@ -1340,18 +1365,22 @@ async def test_the_fields_cursor_blinks_bright_from_the_first_frame_focused_or_n
         assert style.bgcolor is None or style.bgcolor.type is ColorType.DEFAULT
         # Focused, Textual's own cursor; a draft left behind keeps it too.
         await pilot.press("slash")
-        await pilot.pause()
-        assert field.has_focus and timer._active.is_set() and cursor_cells(field) == [0]
+        await reached(app, pilot, lambda: field.has_focus)
+        await blinks(app, pilot, field, 0)
         await pilot.press("h", "i")
-        await pilot.pause()
-        assert cursor_cells(field) == [2]
+        await reached(app, pilot, lambda: field.value == "hi")
+        await blinks(app, pilot, field, 2)
         await pilot.press("escape")
-        await pilot.pause()
-        assert not field.has_focus and timer._active.is_set()
-        assert field.value == "hi" and cursor_cells(field) == [2]
-        # The only blink timer on the screen is the field's.
-        blinking = [w for w in app.query("*") if getattr(w, "_blink_timer", None) is not None]
-        assert blinking == [field]
+        await reached(app, pilot, lambda: not field.has_focus)
+        frames = await blinks(app, pilot, field, 2)
+        assert field.value == "hi"
+        # Nothing else on the screen blinks: through the cursor's on, off and
+        # on again, every other widget draws the same lines.
+        others = [
+            widget for widget in frames[0]
+            if widget is not field and any(frame.get(widget) != frames[0][widget] for frame in frames[1:])
+        ]
+        assert others == []
 
 
 @pytest.mark.anyio
@@ -1857,9 +1886,10 @@ async def test_the_status_cell_is_one_column_and_a_long_line_ends_in_an_ellipsis
         rows = [line for line in rendered(app, 200).split("\n") if "▸" in line]
         assert {row.index("▸") for row in rows} == {STATUS_WIDTH}
         assert all(row.endswith("…") and len(row) <= 36 for row in rows), rows
-        await pilot.press("down")
-        await pilot.pause()
         (accused,) = [r.contradicted_item for r in app.session.report.contradictions]
+        await pilot.press("down")
+        # The peek is set after the refresh that follows the highlight.
+        await reached(app, pilot, lambda: shown(app, "#peek").endswith(accused))
         assert shown(app, "#peek").endswith(accused)
         assert not any("…" in line for line in rendered(app, 200).split("\n") if "▸" not in line)
 
@@ -1903,7 +1933,7 @@ async def test_bang_shows_each_contradiction_with_its_gap(planted: Path):
         styles = set()
         for renderable in content.renderables:
             for column in getattr(renderable, "columns", []):
-                for cell in column._cells:
+                for cell in column.cells:
                     styles |= {str(span.style) for span in getattr(cell, "spans", [])}
         assert _ALARM in styles and "done" not in _PART_STYLE
         await pilot.press("T")
@@ -1965,28 +1995,30 @@ def test_every_style_table_the_css_and_the_theme_use_the_three_tones_only():
     assert len(PALETTE) == 3
 
 
-def screen_colours(app) -> set[str]:
-    """Every colour on the screen as the terminal would receive it: the
-    compositor's full render, recorded through the same console
-    `App.export_screenshot` renders into."""
+def frame(app) -> tuple[str, set[str]]:
+    """The screen as the terminal would receive it, its text and every colour
+    in it: the compositor's full render, the one `App.export_screenshot`
+    draws. Read through the private compositor because Textual's only public
+    frame is that screenshot's SVG, whose window chrome draws red, amber and
+    green buttons: a no-red test cannot read it."""
+    update = app.screen._compositor.render_update(full=True, screen_stack=app._background_screens)
     console = Console(
         width=app.size.width,
         height=app.size.height,
         file=io.StringIO(),
         force_terminal=True,
         color_system="truecolor",
-        record=True,
         legacy_windows=False,
     )
-    console.print(
-        app.screen._compositor.render_update(full=True, screen_stack=app._background_screens)
-    )
-    found: set[str] = set()
-    with console._record_buffer_lock:
-        for segment in console._record_buffer:
-            if segment.style is not None:
-                found |= colours_of(segment.style)
-    return found
+    text: list[str] = []
+    colours: set[str] = set()
+    for segment in console.render(update):
+        if segment.control:
+            continue
+        text.append(segment.text)
+        if segment.style is not None:
+            colours |= colours_of(segment.style)
+    return "".join(text), colours
 
 
 @pytest.mark.anyio
@@ -2002,11 +2034,14 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
     app, _, _ = make_app(planted)
     async with app.run_test(size=(100, 40)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        seen = {"report before a run": screen_colours(app)}
+        seen = {"report before a run": frame(app)[1]}
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.session.report.contradicted == 1
-        seen["report"] = screen_colours(app)
+        # The frame catches up with the session on a refresh: wait for the
+        # report's every colour, the banner's among them.
+        await reached(app, pilot, lambda: PALETTE <= frame(app)[1])
+        report, seen["report"] = frame(app)
         for key, screen in (
             ("T", "tree"),
             ("D", "distance"),
@@ -2014,14 +2049,13 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
             ("exclamation_mark", "contradictions"),
         ):
             await pilot.press(key)
-            await pilot.pause()
-            assert app.session.screen == screen
-            seen[screen] = screen_colours(app)
+            await reached(app, pilot, lambda: app.session.screen == screen and frame(app)[0] != report)
+            seen[screen] = frame(app)[1]
             await pilot.press("escape")
-            await pilot.pause()
+            await reached(app, pilot, lambda: frame(app)[0] == report)
         await pilot.press("slash")
-        await pilot.pause()
-        seen["ask"] = screen_colours(app)
+        await reached(app, pilot, lambda: app.query_one("#ask", Input).has_focus)
+        seen["ask"] = frame(app)[1]
     for screen, colours in seen.items():
         assert colours <= PALETTE, (screen, sorted(colours - PALETTE))
     assert seen["report"] == PALETTE
@@ -2196,18 +2230,22 @@ async def test_a_trimmed_line_shows_in_full_under_the_body_while_highlighted(pla
         await pilot.press("down")
         await pilot.press("down")
         await pilot.press("down")
-        await pilot.pause()
-        node = app.query_one("#lines", Outline).cursor_node
+        # The peek is set after the refresh that follows the highlight.
+        outline = app.query_one("#lines", Outline)
+        await reached(
+            app, pilot,
+            lambda: app.query_one("#peek").has_class("-shown") and shown(app, "#peek") == outline.cursor_node.label.plain,
+        )
+        node = outline.cursor_node
         assert node.label.cell_len > 36, node.label.plain
         assert app.query_one("#peek").has_class("-shown")
         assert shown(app, "#peek") == node.label.plain
         await pilot.press("up")
         await pilot.press("up")
         await pilot.press("up")
-        await pilot.pause()
-        assert not app.query_one("#peek").has_class("-shown")
+        await reached(app, pilot, lambda: not app.query_one("#peek").has_class("-shown"))
         await pilot.press("slash")
-        await pilot.pause()
+        await reached(app, pilot, lambda: app.query_one("#ask", Input).has_focus)
         assert not app.query_one("#peek").has_class("-shown")
 
 

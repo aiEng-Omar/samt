@@ -3257,6 +3257,18 @@ cannot be contradicted by a failing command.
   double settles became one), and the six `pause(0.05)` in-flight reads in
   three tests became `reached` (CI on Windows failed the launch-check and
   hand-edit tests reading state the window had not handled).
+- 2026-10-11: `tests/test_watch.py`: the blink test waits for what it
+  asserts (CI on Windows, on a re-run: the blink timer read before
+  `AskField` resumed it after the first refresh). `blinks` waits until the
+  cursor is seen drawn bright on its cell, hidden, and drawn again;
+  `drawn` is every widget's lines over its outer region, and "nothing else
+  blinks" is every other widget drawing the same lines through that blink --
+  no `_blink_timer`, `Timer._active` or `_cursor_visible` left. The peek
+  (set after a refresh) is waited for in two tests; the no-red test waits
+  for the frame to show each screen (`frame`: the compositor's render, its
+  text and colours, read through `console.render`, no Rich record buffer);
+  `cursor_cells` iterates the Strip, the gap reads `Column.cells`. `_wait`
+  asks its condition again after its last pause.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3424,7 +3436,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1003 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1003 top-level symbols)
-- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2451 top-level symbols)
+- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2453 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
