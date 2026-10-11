@@ -474,6 +474,39 @@ def test_the_measured_line_says_the_destinations_standing_and_where_it_comes_fro
     assert "precision" not in line.detail and "recall" not in line.detail
 
 
+def test_the_model_line_says_when_the_measured_default_outranks_the_chosen_model(monkeypatch, tmp_path: Path, capsys):
+    # Found 2026-10-10: `samt .` said it beside the price and the doctor
+    # dropped it. The words are the resolution's, so the two cannot drift.
+    import samt.cli
+    from samt import trust
+    from samt.proposer import OPENROUTER_URL, resolution
+    from samt.trust import Consent, Destination
+
+    chosen = Destination(provider="openrouter", model="openai/gpt-4.1", base_url=OPENROUTER_URL)
+    trust.save(tmp_path, Consent(mode="balanced", destination=chosen))
+    line = one(credentials(tmp_path), "model")
+    assert line.status is Status.OK and line.detail.startswith("openai/gpt-4.1 (chosen at samt setup on ")
+    found = resolution(None, tmp_path)
+    assert line.hint == found.note and found.note.startswith(f"the measured default on openrouter is {MODEL} (")
+    # The same words `samt .` prints beside its price, for the same project.
+    samt.cli.announce_price(tmp_path, trust.load(tmp_path)[0], "openai/gpt-4.1")
+    noted = [each for each in capsys.readouterr().err.splitlines() if each.startswith("samt: note: ")]
+    assert noted == [f"samt: note: {line.hint}"]
+    # Text and JSON carry it; the probe still goes to the chosen model.
+    result = runner.invoke(doctor_app, [str(tmp_path), "--offline", "--json"])
+    [model] = [check for check in json.loads(result.stdout)["checks"] if check["name"] == "model"]
+    assert model["status"] == "ok" and model["hint"] == found.note
+    text = runner.invoke(doctor_app, [str(tmp_path), "--offline"]).stdout
+    assert doctor.render_hint(found.note)[0] in text.splitlines()
+    # Chosen the measured default itself, derived, or named by the environment: no hint.
+    trust.save(tmp_path, Consent(mode="balanced", destination=Destination(provider="openrouter", model=MODEL, base_url=OPENROUTER_URL)))
+    assert one(credentials(tmp_path), "model").hint is None
+    (tmp_path / "other").mkdir()
+    assert one(credentials(tmp_path / "other"), "model").hint is None
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    assert one(credentials(tmp_path), "model").hint is None
+
+
 def test_the_measured_line_warns_where_every_investigator_reply_failed_and_counts_the_rest(monkeypatch, tmp_path: Path):
     # Found 2026-10-10: xiaomi/mimo-v2.6-flash read "ok ... below the bar"
     # while its investigator failed every turn, 36 of 36. The count is the

@@ -260,7 +260,10 @@ def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:
     (`proposer.resolution`): `SAMT_MODEL` from the shell or from `.env`;
     chosen at `samt setup`; the measured default, and whether the provider's
     list confirmed it. `FAIL` when nothing names one, with the refusal every
-    paid door prints (`proposer.no_model`)."""
+    paid door prints (`proposer.no_model`). Where the measured default
+    outranks the model chosen at setup, the resolution's note is the hint
+    -- the words `samt .` prints beside its price -- and the status stays
+    `ok`: a statement about rank, not a fault (found 2026-10-10)."""
     if found.model == UNNAMED:
         return _check("model", Status.FAIL, no_model(found))
     if found.kind == "environment":
@@ -269,7 +272,7 @@ def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:
         source = found.source
         if MODEL_ENV in os.environ and not os.environ.get(MODEL_ENV):
             source += f"; {MODEL_ENV} is set but empty"
-    return _check("model", Status.OK, f"{found.model} ({source})")
+    return _check("model", Status.OK, f"{found.model} ({source})", hint=found.note)
 
 
 LISTED_HINT = f"set {MODEL_ENV} to one of them, or pick one at samt setup"

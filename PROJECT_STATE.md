@@ -3047,6 +3047,13 @@ cannot be contradicted by a failing command.
   warn, the partial rate, today's line. tests/test_cli_deep.py: the source
   pin covers `--deep` in doctor.py. tests/test_proposer.py,
   tests/test_setup.py: "0 failed replies" became "no failed replies".
+- 2026-10-11: setup-key-and-model step 4, the doctor says when the measured
+  default outranks the chosen model. src/samt/doctor.py: `model_line` puts
+  the resolution's note in the `model` check's hint, status ok.
+  tests/test_doctor.py: the hint equals the `samt: note:` line
+  `announce_price` prints for the same project, in text and JSON, and is
+  absent where the chosen model is the default, derived or named by the
+  environment.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3186,7 +3193,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 434 files in 87 directories; 1982 test functions by name (`test_*`, Go `Test*`)
+- 434 files in 87 directories; 1983 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 154 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3195,7 +3202,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (933 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (933 top-level symbols)
-- `tests/` — 229 files, 1966 test functions; 2 subdirectories: fixtures, golden; 37 files here (2348 top-level symbols)
+- `tests/` — 229 files, 1967 test functions; 2 subdirectories: fixtures, golden; 37 files here (2349 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
