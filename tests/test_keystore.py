@@ -460,9 +460,11 @@ def test_ci_runs_the_suite_on_every_os_and_the_keystore_against_a_real_store_on_
     from samt import providers
 
     workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "os: [ubuntu-latest, macos-latest, windows-latest]" in workflow and "fail-fast: false" in workflow
-    # Linux: a real Secret Service, unlocked from stdin under its own session bus (keyring's headless recipe).
+    assert "os: [ubuntu-latest, ubuntu-26.04, macos-latest, windows-latest]" in workflow and "fail-fast: false" in workflow
+    # Linux: a real Secret Service, unlocked from stdin under its own session bus (keyring's headless recipe),
+    # on both Ubuntu rows: the step is keyed on the OS, never on one runner label.
     assert "gnome-keyring" in workflow and "dbus-run-session" in workflow and "gnome-keyring-daemon --unlock" in workflow
+    assert "if: runner.os == 'Linux'" in workflow
     # macOS: a temporary keychain, never the runner's login keychain.
     assert "security create-keychain" in workflow and "security default-keychain" in workflow
     # Each OS runs the realstore tests, which nothing else runs.

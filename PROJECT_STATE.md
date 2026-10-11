@@ -3243,6 +3243,10 @@ cannot be contradicted by a failing command.
 - 2026-10-11: `.github/workflows/ci.yml`: `actions/checkout@v7` and
   `astral-sh/setup-uv@v10.3.0`, both Node 24 (CI's Node 20 annotations);
   setup-uv publishes no major tag after v7, so its pin is the full version.
+- 2026-10-11: `.github/workflows/ci.yml`: `ubuntu-26.04` in the matrix beside
+  `ubuntu-latest` (which moves to Ubuntu 26 from 2026-10-19), so the real
+  Secret Service step runs there first. `tests/test_keystore.py`: the four
+  rows pinned, and the Linux step keyed on `runner.os`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
