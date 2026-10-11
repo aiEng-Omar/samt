@@ -750,16 +750,31 @@ NO_KEY = "no key"
 OFFLINE = "--offline"
 
 
+class KeyRefused(Exception):
+    """The provider's list answered 401: the key it was read with is not one
+    the provider takes. Raised by `listed_models` alone, and turned into
+    words by `listing_once` (`refused_key`)."""
+
+
+def refused_key(selection: Selection) -> str:
+    """`OpenAI refused the key (401)`: why a list was not read, for setup's
+    question to type it again and the doctor's `listed` skip."""
+    return f"{selection.label} refused the key (401)"
+
+
 def listed_models(client: Any, provider: Provider) -> measure.Listing | None:
     """One `GET /models` through the SDK client, as `measure.Listing`: the
     ids the provider serves and, on OpenRouter -- the one list that says so
     -- which take a forced tool call (`supported_parameters` naming `tools`
     and `tool_choice`) and what each costs per million tokens. None for a
     list that could not be read or holds nothing: no evidence against any
-    model, never an error. Not a model call: no prompt, no project text, no
-    price, no ledger line."""
+    model, never an error -- except a 401, which says the key is wrong and
+    is told apart (`KeyRefused`). Not a model call: no prompt, no project
+    text, no price, no ledger line."""
     try:
         models = list(client.models.list())
+    except openai.AuthenticationError:
+        raise KeyRefused from None
     except (openai.OpenAIError, OSError, ValueError, TypeError, AttributeError):
         return None
     return parse_listing(models, provider)
@@ -818,7 +833,10 @@ def listing_once(selection: Selection) -> tuple[measure.Listing | None, str]:
         client = make_client()  # no argument, so a test may stand a zero-argument fake where the SDK would be
     except ProposerError:
         return None, NO_KEY
-    listing = listed_models(client, selection.provider)
+    try:
+        listing = listed_models(client, selection.provider)
+    except KeyRefused:
+        return None, refused_key(selection)  # not kept: a key typed again is read again
     found = (listing, "" if listing is not None else f"{selection.label} did not answer the list")
     _LISTINGS[url] = found
     return found
@@ -847,17 +865,34 @@ def bound() -> Path:
     return _BOUND if _BOUND is not None else Path(".")
 
 
+_PICKED: Chosen | None = None
+"""The provider picked at the provider question of a `samt setup` running
+in this process, before it is recorded (`pick`): what this process selects
+from then on, so the key, the list and the model are asked of the row the
+person picked."""
+
+
+def pick(chosen: Chosen | None) -> None:
+    """Make `chosen` this process's choice -- setup's provider question,
+    answered at a terminal and recorded with the destination at the end --
+    or, with None, hand the choice back to the trust file."""
+    global _PICKED
+    _PICKED = chosen
+
+
 def selected(root: Path | None = None, environ: Mapping[str, str] | None = None) -> Selection:
     """`providers.select` for a project: the one place that fills in the
     provider chosen at `samt setup` (the sealed destination's row, read
     fresh from the trust file -- an entry samt cannot confirm chooses
-    nothing) and the keys stored (`keystore.held`, the record alone, never
-    the store). `root` None is the bound project (`bind`)."""
-    consent, _ = trust.load(root if root is not None else bound())
-    chosen = None
-    if consent.destination is not None:
-        when = f" on {consent.set_at[:10]}" if consent.set_at else ""
-        chosen = Chosen(consent.destination.provider, consent.destination.base_url, when)
+    nothing; or the one picked at this setup, `pick`) and the keys stored
+    (`keystore.held`, the record alone, never the store). `root` None is the
+    bound project (`bind`)."""
+    chosen = _PICKED
+    if chosen is None:
+        consent, _ = trust.load(root if root is not None else bound())
+        if consent.destination is not None:
+            when = f" on {consent.set_at[:10]}" if consent.set_at else ""
+            chosen = Chosen(consent.destination.provider, consent.destination.base_url, when)
     return providers.select(environ, chosen=chosen, stored=tuple(keystore.held()))
 
 

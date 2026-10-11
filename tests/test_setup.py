@@ -427,8 +427,12 @@ def test_setup_declares_exactly_its_flags():
         "--price-in": True,
         "--price-out": True,
         "--show": True,
+        "--store": True,
+        "--forget-key": True,
     }
     assert declared_options(pause_app) == {"--all": True} == declared_options(resume_app)
+    # No flag carries a key: argv is visible to every process and lands in shell history.
+    assert not any("key" in flag and flag != "--forget-key" for flag in declared_options(setup_app))
 
 
 def test_setup_help_names_the_modes_and_says_nothing_is_asked_without_a_terminal(monkeypatch, capsys):
@@ -917,6 +921,429 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
     result = runner.invoke(setup_app, [str(root), "--no-hooks"])
     assert result.exit_code == EXIT_OK and load(root)[0].destination.model == "openai/gpt-4.1"
+
+
+# --- the provider and the key: asked first, at a terminal --------------------------------------
+#
+# Every other test in the suite is a person who keeps the provider and types
+# no key (tests/conftest.py); these put the real questions back.
+
+from conftest import FakeStore  # noqa: E402
+from samt import keystore  # noqa: E402
+from samt.setup import (  # noqa: E402
+    HONEST,
+    KeyState,
+    RowFacts,
+    Unhidden,
+    ask_address,
+    ask_key,
+    ask_provider,
+    row_words,
+    stored_words,
+)
+
+REAL_ASK_PROVIDER = samt_setup.ask_provider
+SENTINEL = "sk-test-SENTINEL-0123456789abcdef"
+
+
+@pytest.fixture
+def real_questions(monkeypatch):
+    """The provider question as it is, and a key typed at the hidden prompt
+    from `typed` (a list a test fills; end of input once it is empty)."""
+    monkeypatch.setattr(samt_setup, "ask_provider", REAL_ASK_PROVIDER)
+    typed: list[str] = []
+
+    def secret(prompt):
+        if not typed:
+            raise EOFError
+        return typed.pop(0)
+
+    monkeypatch.setattr(samt_setup, "read_secret", secret)
+    return typed
+
+
+def facts() -> list[RowFacts]:
+    return [RowFacts(PROVIDERS[name], MODEL if name == "openrouter" else None, 2 if name == "openrouter" else 0) for name in PROVIDERS]
+
+
+def test_the_provider_screen_is_built_from_facts_and_recommends_the_default_for_true_reasons():
+    assert row_words(RowFacts(PROVIDERS["openrouter"], MODEL, 2)) == (
+        "OpenRouter -- recommended: it prices every response, so the daily limit counts in its own figure; "
+        f"the measured default there is {MODEL}; 2 models measured here"
+    )
+    # Only the reasons true now: nothing measured, no measured default named.
+    assert row_words(RowFacts(PROVIDERS["openrouter"])) == (
+        "OpenRouter -- recommended: it prices every response, so the daily limit counts in its own figure"
+    )
+    assert row_words(RowFacts(PROVIDERS["openai"])) == (
+        "OpenAI -- no measured default: you pick from its list; it sends no price, so setup asks for one"
+    )
+    assert row_words(RowFacts(PROVIDERS["gemini"], None, 1)) == (
+        "Google Gemini -- no measured default: you pick from its list; it sends no price, so setup asks for one; "
+        "a run may end in prose; 1 model measured here"
+    )
+    assert row_words(RowFacts(PROVIDERS["local"])) == (
+        "the local server: a server you run (Ollama, LM Studio, vLLM) -- no key; setup asks its address"
+    )
+    # No row of the table names a model: the words do, from the rank.
+    assert all(MODEL not in each.note for each in PROVIDERS.values())
+
+
+def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
+    said = Scripted("")
+    assert ask_provider(said.ask, said.say, facts(), "openrouter", env_file="/shop/.env").name == "openrouter"
+    assert said.said[0] == "Provider -- where model calls go (SAMT_PROVIDER in the shell or /shop/.env names one instead):"
+    assert said.said[1].startswith("   1  openrouter  OpenRouter -- recommended: ")
+    assert said.prompts == ["provider [Enter keeps openrouter; a number or a name]: "]
+    assert ask_provider(Scripted("2").ask, lambda line: None, facts(), "openrouter").name == "openai"
+    assert ask_provider(Scripted("DeepSeek").ask, lambda line: None, facts(), "openrouter").name == "deepseek"
+    wrong = Scripted("nope", "12", "local")
+    assert ask_provider(wrong.ask, wrong.say, facts(), "openrouter").name == "local"
+    assert wrong.said[-2:] == [f"  a number from 1 to {len(PROVIDERS)}, or one of: {', '.join(PROVIDERS)}"] * 2
+    assert ask_provider(Scripted(end=True).ask, lambda line: None, facts(), "xai").name == "xai"
+    other = Scripted("")
+    ask_provider(other.ask, other.say, facts(), "openrouter", other_keys="OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it")
+    assert "  OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it" in other.said
+
+
+def test_the_local_row_asks_its_address_in_place_of_a_key():
+    asked = Scripted("", "ftp://x", "http://10.0.0.5:8000/v1")
+    assert ask_address(asked.ask, asked.say, "http://localhost:11434/v1") == "http://localhost:11434/v1"
+    assert asked.prompts == ["Key: none needed. Address [http://localhost:11434/v1]: "]
+    assert ask_address(asked.ask, asked.say, "http://localhost:11434/v1") == "http://10.0.0.5:8000/v1"
+    assert asked.said == ["  an address starting with http:// or https://"]
+
+
+def keeper():
+    kept: list[str] = []
+
+    def keep(value):
+        kept.append(value)
+        return "keyring", "the test store", None
+
+    return kept, keep
+
+
+def no_secret(prompt):
+    raise AssertionError("a key was asked for")
+
+
+def test_the_key_question_says_the_environments_key_and_asks_nothing():
+    kept, keep = keeper()
+    said = Scripted()
+    state = KeyState("OPENROUTER_API_KEY", "OpenRouter", environment="OPENROUTER_API_KEY from /shop/.env", stored="the test store")
+    assert ask_key(said.ask, said.say, no_secret, state, keep) == "environment"
+    assert said.said == ["Key: OPENROUTER_API_KEY from /shop/.env -- used before anything stored; nothing asked."]
+    assert said.prompts == [] and kept == []
+
+
+def test_a_stored_key_is_kept_on_enter_and_new_types_another():
+    kept, keep = keeper()
+    state = KeyState("OPENROUTER_API_KEY", "OpenRouter", stored="Windows Credential Manager")
+    said = Scripted("")
+    assert ask_key(said.ask, said.say, no_secret, state, keep) == "kept"
+    assert said.prompts == ["Key: stored for OpenRouter in Windows Credential Manager [Enter keeps it; `new` to type another]: "]
+    said = Scripted("what", "new")
+    assert ask_key(said.ask, said.say, lambda prompt: "sk-new", state, keep) == "stored" and kept == ["sk-new"]
+    assert said.said[0] == "  Enter keeps it; `new` types another"
+    # `new`, then nothing typed: the stored one stays.
+    assert ask_key(Scripted("new").ask, lambda line: None, lambda prompt: "", state, keep) == "kept"
+
+
+def test_a_key_is_typed_hidden_stripped_checked_and_stored_at_once_with_the_honest_limit():
+    kept, keep = keeper()
+    state = KeyState("OPENROUTER_API_KEY", "OpenRouter", env_file="/shop/.env")
+    answers = iter(["sk with space", "x" * (samt_setup.MAX_KEY + 1), f"  {SENTINEL}\n"])
+    prompts: list[str] = []
+
+    def secret(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    said = Scripted()
+    assert ask_key(said.ask, said.say, secret, state, keep) == "stored"
+    assert prompts == ["OpenRouter's API key (input hidden; Enter skips): "] * 3
+    assert kept == [SENTINEL]
+    assert said.said == [
+        f"  {samt_setup.BAD_KEY}",
+        f"  {samt_setup.BAD_KEY}",
+        "Stored in the test store (samt / OPENROUTER_API_KEY): out of this folder and out of git.",
+        HONEST,
+    ]
+    assert SENTINEL not in " ".join(said.said)
+    # Enter skips, and says how else to give one.
+    skipped = Scripted()
+    assert ask_key(skipped.ask, skipped.say, lambda prompt: "", state, keep) == "none"
+    assert skipped.said == ["No key stored: samt setup asks again, or set OPENROUTER_API_KEY in the shell or /shop/.env."]
+
+
+def test_a_terminal_that_cannot_hide_input_is_refused_and_the_key_never_echoed():
+    kept, keep = keeper()
+
+    def unhidden(prompt):
+        raise Unhidden
+
+    said = Scripted()
+    state = KeyState("OPENROUTER_API_KEY", "OpenRouter", env_file="/shop/.env")
+    assert ask_key(said.ask, said.say, unhidden, state, keep) == "none" and kept == []
+    assert said.said == [
+        "This terminal cannot hide what you type, so samt will not read a key here. Set OPENROUTER_API_KEY in your "
+        "shell profile, or in /shop/.env (see .env.example), and run samt setup again."
+    ]
+
+
+def test_read_secret_turns_getpass_echoing_into_a_refusal(monkeypatch):
+    import getpass
+    import warnings
+
+    def echoing(prompt=""):
+        warnings.warn("Can not control echo on the terminal.", getpass.GetPassWarning, stacklevel=2)
+        return "typed in the clear"
+
+    monkeypatch.setattr(getpass, "getpass", echoing)
+    with pytest.raises(Unhidden):
+        REAL_READ_SECRET("key: ")
+
+
+REAL_READ_SECRET = samt_setup.read_secret
+
+
+def test_the_words_for_where_a_key_went_say_the_fallback_plainly():
+    import os
+
+    assert stored_words("OPENAI_API_KEY", "keyring", "the macOS Keychain", None) == (
+        "Stored in the macOS Keychain (samt / OPENAI_API_KEY): out of this folder and out of git."
+    )
+    protection = (
+        "mode 600, in a folder of mode 700"
+        if os.name == "posix"
+        else "your user profile's permissions: your account, SYSTEM and Administrators"
+    )
+    assert stored_words("OPENAI_API_KEY", "file", "/c/samt/keys/OPENAI_API_KEY", "no D-Bus session (a headless machine, SSH, WSL or a container)") == (
+        "No OS credential store answered here (no D-Bus session (a headless machine, SSH, WSL or a container)), so the "
+        f"key is kept in /c/samt/keys/OPENAI_API_KEY: a file only your account can read ({protection}), out of this "
+        "folder and out of git."
+    )
+    assert stored_words("OPENAI_API_KEY", "file", "/k", None).startswith("Kept in /k: a file only your account can read")
+
+
+def test_the_setup_constants_follow_the_keystores():
+    assert samt_setup.SERVICE == keystore.SERVICE and samt_setup.MAX_KEY == keystore.MAX_LENGTH
+
+
+def test_setup_at_a_terminal_asks_the_provider_and_the_key_first_and_stores_it(tty, real_questions, tmp_path, monkeypatch, keystore_fake):
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    real_questions.append(SENTINEL)
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    out = result.stdout
+    assert out.index("Provider -- where model calls go") < out.index("Model on openrouter")
+    assert "Stored in the test store (samt / OPENROUTER_API_KEY): out of this folder and out of git." in out
+    assert HONEST in out
+    assert keystore_fake.items == {("samt", "OPENROUTER_API_KEY"): SENTINEL}
+    assert keystore.held() == {"OPENROUTER_API_KEY": keystore.Held("keyring", "the test store")}
+    assert load(root)[0].destination == OPENROUTER
+    assert "  key         stored for OpenRouter in the test store" in out
+    assert SENTINEL not in result.output
+    # Again: the stored key is offered, Enter keeps it.
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Key: stored for OpenRouter in the test store [Enter keeps it; `new` to type another]: " in result.stdout
+    # The environment's key is used before anything stored, and nothing is asked.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-shell")
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
+    assert "Key: OPENROUTER_API_KEY from the environment -- used before anything stored; nothing asked." in result.stdout
+
+
+def test_picking_another_provider_at_setup_records_it_with_the_destination(tty, real_questions, tmp_path, monkeypatch):
+    from samt.proposer import selected
+
+    root = project(tmp_path)
+    real_questions.append("sk-openai-test")
+    # Provider 2 (OpenAI); its key typed; no measured default there, so the
+    # list opens (unread: no list in tests) and an id is typed; no price (balanced).
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="2\ngpt-5.6-luna\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    destination = load(root)[0].destination
+    assert destination == Destination(provider="openai", model="gpt-5.6-luna", base_url="https://api.openai.com/v1")
+    assert keystore.held()["OPENAI_API_KEY"].place == "keyring"
+    # The project's choice is the provider from now on, though OpenRouter's key is in the shell.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-shell")
+    assert selected(root).provider.name == "openai" and selected(root).source.startswith("chosen at samt setup on ")
+
+
+def test_the_local_row_at_setup_asks_its_address_and_seals_it(tty, real_questions, tmp_path, monkeypatch):
+    from samt.proposer import selected
+
+    root = project(tmp_path)
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="local\nhttp://localhost:1234/v1\nqwen3\n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Key: none needed. Address [http://localhost:11434/v1]: " in result.stdout
+    assert load(root)[0].destination == Destination(provider="local", model="qwen3", base_url="http://localhost:1234/v1")
+    found = selected(root)
+    assert found.provider.name == "local" and found.base_url == "http://localhost:1234/v1" and found.problem is None
+
+
+def test_store_keyring_fails_loudly_and_store_file_keeps_the_key_in_the_file(tty, real_questions, tmp_path, monkeypatch):
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    def unavailable():
+        raise keystore.Unanswered("no D-Bus session (a headless machine, SSH, WSL or a container)")
+
+    monkeypatch.setattr(keystore, "backend", unavailable)
+    real_questions.append(SENTINEL)
+    result = runner.invoke(setup_app, [str(root), *BALANCED, "--store", "keyring"], input="\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: --store keyring: no D-Bus session" in result.stderr and "nothing stored" in result.stderr
+    assert keystore.held() == {} and not load(root)[0].set_up
+    # auto: the file, said plainly.
+    real_questions.append(SENTINEL)
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "No OS credential store answered here (no D-Bus session (a headless machine, SSH, WSL or a container)), so the key is kept in " in result.stdout
+    assert keystore.held()["OPENROUTER_API_KEY"].place == "file"
+    # --store with a word it does not take, and off a terminal: refused, nothing asked.
+    assert runner.invoke(setup_app, [str(root), *BALANCED, "--store", "vault"]).exit_code == EXIT_NO_REPORT
+    monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+    result = runner.invoke(setup_app, [str(root), "--no-hooks", "--store", "file"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: --store chooses where a key typed at the key question goes; run samt setup at a terminal" in result.stderr
+
+
+def test_a_refusal_after_the_key_says_the_key_stays_stored(tty, real_questions, tmp_path, monkeypatch):
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    real_questions.append(SENTINEL)
+    result = runner.invoke(setup_app, [str(root), "--mode", "manual", "--hooks"], input="\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: the key typed above is stored; samt setup --forget-key removes it" in result.stderr.splitlines()
+    assert keystore.held() != {} and not load(root)[0].set_up
+
+
+def test_a_key_the_providers_list_refuses_is_offered_to_be_typed_again_once(tty, real_questions, tmp_path, monkeypatch):
+    import samt.cli
+    from samt import proposer
+
+    root = project(tmp_path)
+    real_questions.extend(["sk-wrong", "sk-right"])
+    reads: list[str] = []
+
+    # Each copy of the module raises its own `KeyRefused`: a boundary test may
+    # have re-imported `samt.proposer`, and another copy's class is not caught.
+    for space in {id(each): each for each in (samt.cli.resolve_model.__globals__, vars(proposer))}.values():
+
+        def listed(client, provider, refused=space["KeyRefused"]):
+            reads.append(provider.name)
+            if len(reads) == 1:
+                raise refused
+            return Listing(frozenset({"gpt-5.6-luna"}))
+
+        monkeypatch.setitem(space, "listed_models", listed)
+        monkeypatch.setitem(space, "make_client", lambda selection=None: object())
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="openai\ny\n1\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "OpenAI refused the key (401)." in result.stdout and "type it again? [Y/n] " in result.stdout
+    assert keystore.read("OPENAI_API_KEY").value == "sk-right"
+    assert load(root)[0].destination.model == "gpt-5.6-luna"
+
+
+# --- --forget-key and --show ----------------------------------------------------------------------
+
+
+def test_forget_key_removes_every_stored_key_names_each_and_says_the_shell_is_untouched(tmp_path, monkeypatch, keystore_fake, no_terminal):
+    keystore.write("OPENROUTER_API_KEY", SENTINEL)
+    keystore.write("OPENAI_API_KEY", "sk-openai", store="file")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-shell")
+    trust_before = path().read_bytes() if path().exists() else None
+    result = runner.invoke(setup_app, ["--forget-key"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert (
+        "samt: removed the OpenRouter key from the test store; every project on this machine now reads "
+        "OPENROUTER_API_KEY from the shell or a .env, or asks at the next samt setup"
+    ) in lines
+    assert any(line.startswith("samt: removed the OpenAI key from ") for line in lines)
+    assert "samt: OPENROUTER_API_KEY is still set in this shell; samt never changes the environment or a .env" in lines
+    assert keystore.held() == {} and keystore_fake.items == {}
+    assert (path().read_bytes() if path().exists() else None) == trust_before  # the trust file is never touched
+    # Nothing left: said, exit 0.
+    result = runner.invoke(setup_app, ["--forget-key"])
+    assert result.exit_code == EXIT_OK and "samt: nothing removed: no key is stored" in result.stderr.splitlines()
+    # With anything else: refused, nothing done.
+    keystore.write("OPENROUTER_API_KEY", SENTINEL)
+    result = runner.invoke(setup_app, ["--forget-key", "--mode", "manual"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "samt: --forget-key changes nothing else; run it alone (also given: --mode)" in result.stderr.splitlines()
+    assert keystore.read("OPENROUTER_API_KEY").value == SENTINEL
+
+
+def test_show_says_where_the_key_comes_from_and_never_reads_the_store(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "  key         none -- samt setup at a terminal stores one" in shown.splitlines()
+    keystore.write("OPENROUTER_API_KEY", SENTINEL)
+
+    class Untouchable:
+        def __getattr__(self, name):
+            raise AssertionError("the store was read")
+
+    monkeypatch.setattr(keystore, "backend", lambda: (Untouchable(), "x"))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "  key         stored for OpenRouter in the test store" in shown.splitlines()
+    (root / ".env").write_text("OPENROUTER_API_KEY=sk-or-dotenv\n", encoding="utf-8")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert f"  key         OPENROUTER_API_KEY from {root.resolve() / '.env'}" in shown.splitlines()
+    assert SENTINEL not in shown and "sk-or-dotenv" not in shown
+
+
+# --- the sentinel: a key typed through a whole setup is in nothing samt writes or says -------------
+
+
+def test_a_typed_key_is_in_no_output_no_file_and_no_exception(tty, real_questions, tmp_path, monkeypatch):
+    import samt.cli
+    from samt import trust
+    from samt.cli import doctor_app, measure_app
+
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    outputs: list[str] = []
+    # Typed into the store, then typed again (`new`) into the file.
+    for store, answers in (("auto", "\n\n"), ("file", "\nnew\n\n")):
+        real_questions.append(SENTINEL)
+        result = runner.invoke(setup_app, [str(root), *BALANCED, "--store", store], input=answers)
+        assert result.exit_code == EXIT_OK, result.stderr
+        outputs.append(result.output)
+        doctor = runner.invoke(doctor_app, [str(root), "--offline"])
+        outputs.append(doctor.output + repr(doctor.exception))
+        monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+        measured = runner.invoke(measure_app, [str(root)])
+        outputs.append(measured.output + repr(measured.exception))
+        monkeypatch.setattr(samt_setup, "interactive", lambda: True)
+    assert all(SENTINEL not in each for each in outputs)
+    fallback = keystore.file_of("OPENROUTER_API_KEY")
+    for each in trust.config_dir().rglob("*"):
+        if each.is_file() and each != fallback:
+            assert SENTINEL.encode() not in each.read_bytes(), each
+    for each in root.rglob("*"):
+        if each.is_file():
+            assert SENTINEL.encode() not in each.read_bytes(), each
+    assert fallback.read_bytes() == SENTINEL.encode()
+
+
+def test_every_command_keeps_locals_out_of_its_tracebacks():
+    # Typer's pretty tracebacks would print a frame's locals -- a key among them.
+    import typer
+
+    import samt.cli
+
+    apps = [value for value in vars(samt.cli).values() if isinstance(value, typer.Typer)]
+    assert len(apps) >= 13
+    assert all(app.pretty_exceptions_show_locals is False for app in apps)
 
 
 # --- the guardrail ----------------------------------------------------------------------------

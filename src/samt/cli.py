@@ -137,8 +137,10 @@ from samt import ledger
 from samt import measure as measure_module
 from samt import providers
 from samt import replica
+from samt import keystore
 from samt.env import ENV_FILE
 from samt.env import apply as _apply_env
+from samt.env import origin as env_origin
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
@@ -195,6 +197,7 @@ from samt.proposer import (
     bind,
     cost_of,
     credential,
+    forget_listings,
     has_key,
     listed_price,
     nothing_to_check,
@@ -202,6 +205,8 @@ from samt.proposer import (
     propose,
     listing_once,
     missing_key,
+    pick,
+    refused_key,
     no_model,
     resolution,
     resolve_model,
@@ -2490,40 +2495,84 @@ def setup(
     show: Annotated[
         bool, typer.Option("--show", help="Print the answers as they stand and exit; asks nothing.")
     ] = False,
+    store: Annotated[
+        str | None,
+        typer.Option(
+            "--store",
+            metavar="auto|keyring|file",
+            help=(
+                "Where a key typed at the key question goes: auto (the default) keeps it in the OS "
+                "credential store and, where none answers, in a file only you can read, said when it "
+                "happens; keyring fails instead of falling back; file never touches the store. At a terminal."
+            ),
+        ),
+    ] = None,
+    forget_key: Annotated[
+        bool,
+        typer.Option(
+            "--forget-key",
+            help=(
+                "Remove every key samt setup stored, for every project on this machine, and nothing "
+                "else. Works without a terminal; run it alone."
+            ),
+        ),
+    ] = False,
 ) -> None:
-    """Choose, once per project, how much Samt does on its own.
+    """Choose, once per project, where model calls go and how much Samt does on its own.
 
-    Asks four questions at a terminal -- the mode, whether to run the
-    project's tests, whether to install the hooks, and a daily spend limit
-    (required for automatic) -- and a fifth on a provider that sends no price
-    with its responses: what the selected model costs, per million input and
-    output tokens (--price-in, --price-out), so the limit has something to
-    count; required for automatic there, free by default on a local server.
-    Records the answers outside the project, in your config directory, keyed
-    by this folder's path. Re-run it to change them. Without a terminal
-    nothing is asked, and a flag may only lower an answer -- a lower mode, a
-    lower limit, --no-run-tests, --no-hooks; a flag left out keeps the
-    current answer. Raising anything, a price included, needs a terminal.
-    A folder never set up is manual.
+    At a terminal it asks first the provider (OpenRouter recommended) and
+    its key -- typed with the input hidden and kept in the OS credential
+    store, or where none answers in a file only you can read (--store) --
+    unless the environment holds one, which is used before anything
+    stored. Then four questions -- the mode, whether to run the project's
+    tests, whether to install the hooks, and a daily spend limit (required
+    for automatic) -- the model, and on a provider that sends no price with
+    its responses what that model costs, per million input and output tokens
+    (--price-in, --price-out), so the limit has something to count; required
+    for automatic there, free by default on a local server. Records the
+    answers outside the project, in your config directory, keyed by this
+    folder's path. Re-run it to change them. Without a terminal nothing is
+    asked, and a flag may only lower an answer -- a lower mode, a lower
+    limit, --no-run-tests, --no-hooks; a flag left out keeps the current
+    answer. Raising anything, a price included, needs a terminal. A folder
+    never set up is manual. No flag carries a key. --forget-key removes
+    every stored key.
 
-    Exit codes: 0 recorded (or shown). 2 refused -- a raise with no terminal,
-    no flag at all with no terminal, --hooks with manual, automatic without
-    --limit, automatic on a provider that sends no price without a price,
-    a hooks plan that refused, a trust file that could not be written -- and
-    then nothing changed.
+    Exit codes: 0 recorded (or shown, or forgotten). 2 refused -- a raise
+    with no terminal, no flag at all with no terminal, --hooks with manual,
+    automatic without --limit, automatic on a provider that sends no price
+    without a price, --store keyring where no store answers, --store off a
+    terminal, --forget-key with another flag, a hooks plan that refused, a
+    trust file that could not be written -- and then nothing changed but a
+    key already typed, which is said.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    if forget_key:
+        _forget_keys(
+            mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, price_in=price_in,
+            price_out=price_out, show=show, store=store,
+        )
     if not Path(root).is_dir():
         print(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if mode is not None and mode not in MODES:
         print(f"samt: --mode must be one of {', '.join(MODES)}; got {mode!r}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    if store is not None and store not in keystore.CHOICES:
+        print(f"samt: --store must be one of {', '.join(keystore.CHOICES)}; got {store!r}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     current, note = load_trust(root)
     if show:
-        print(render_setup(root, current, note), end="")
+        # The project's .env as every run reads it, for the key line: names
+        # and places, never a value, and the store is not asked.
+        apply_env_file(root)
+        print(render_setup(root, current, note, key_line(root)), end="")
         raise typer.Exit(code=EXIT_OK)
+    tty = setup_module.interactive()
+    if store is not None and not tty:
+        print(f"samt: {STORE_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     if note is not None and not trust_unconfirmed(note):
         # Setup is about to write a fresh entry and its fingerprint: the note
         # about the one it replaces is not a warning, --show still says it.
@@ -2536,6 +2585,25 @@ def setup(
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
+    try:
+        _setup_answers(root, current, given, tty=tty, store=store or "auto")
+    finally:
+        pick(None)  # the provider picked here is recorded, or nothing is
+
+
+def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str) -> None:
+    """Setup's questions and what they record, after the flags are read:
+    the provider and the key first at a terminal, then `setup.resolve`'s
+    questions, then the answers applied and said."""
+    typed_key = False
+    if tty:
+        # Where calls go and what key they carry, first: the model's list
+        # needs the key.
+        try:
+            typed_key = provider_and_key(root, store)
+        except SetupError as exc:
+            print(f"samt: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
     selection = selected(root)
     provider = None if selection.problem else selection.provider
     found = resolution(None, root)
@@ -2544,13 +2612,13 @@ def setup(
     # and the provider's list (`setup.ask_model`); off one nothing is asked.
     model_name = found.model if provider is not None and found.kind == "environment" else None
     offer = None
-    if provider is not None and selection.base_url is not None and model_name is None and setup_module.interactive():
+    if provider is not None and selection.base_url is not None and model_name is None and tty:
         offer = model_offer(found, current, selection, root)
     try:
         consent = resolve_setup(
             current,
             given,
-            tty=setup_module.interactive(),
+            tty=tty,
             provider=provider,
             model=model_name,
             base_url=None if provider is None else selection.base_url,
@@ -2559,6 +2627,8 @@ def setup(
         lines = apply_setup(root, consent)
     except SetupError as exc:
         print(f"samt: {exc}", file=sys.stderr)
+        if typed_key:
+            print(f"samt: {KEY_STAYS}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
         print("samt: internal error, this is a bug in Samt", file=sys.stderr)
@@ -2567,8 +2637,149 @@ def setup(
     for line in lines:
         print(f"samt: {line}", file=sys.stderr)
     recorded, _ = load_trust(root)
-    print(render_setup(root, recorded, None), end="")
+    print(render_setup(root, recorded, None, key_line(root)), end="")
     raise typer.Exit(code=EXIT_OK)
+
+
+STORE_NEEDS_TERMINAL = "--store chooses where a key typed at the key question goes; run samt setup at a terminal"
+KEY_STAYS = "the key typed above is stored; samt setup --forget-key removes it"
+FORGET_ALONE = "--forget-key changes nothing else; run it alone"
+
+
+def _forget_keys(**others: Any) -> None:
+    """`samt setup --forget-key`: every key samt setup stored, removed from
+    the place the record names, and named; off a terminal too -- it only
+    removes. Alone: with any other flag nothing is done, exit 2. The
+    environment and every `.env` are left as they are, and said."""
+    given = [f"--{name.replace('_', '-')}" for name, value in others.items() if value not in (None, False)]
+    if given:
+        print(f"samt: {FORGET_ALONE} (also given: {', '.join(given)})", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    labels = {row.key_env: row.label for row in providers.PROVIDERS.values() if row.key_env}
+    forgotten = keystore.forget(providers.KEY_NAMES)
+    for name, where in forgotten.removed:
+        print(
+            f"samt: removed the {labels.get(name, name)} key from {where}; every project on this machine now "
+            f"reads {name} from the shell or a .env, or asks at the next samt setup",
+            file=sys.stderr,
+        )
+    for name in dict.fromkeys(name for name, _ in forgotten.removed):
+        if os.environ.get(name):
+            print(f"samt: {name} is still set in this shell; samt never changes the environment or a .env", file=sys.stderr)
+    for problem in forgotten.problems:
+        print(f"samt: {problem}", file=sys.stderr)
+    if not forgotten.removed and not forgotten.problems:
+        print("samt: nothing removed: no key is stored", file=sys.stderr)
+    raise typer.Exit(code=EXIT_NO_REPORT if forgotten.problems else EXIT_OK)
+
+
+def key_line(root: Path) -> str:
+    """`--show`'s key line, in the doctor's words: where the selected row's
+    key comes from. Presence only: the record and the environment are read,
+    never a value, and never the store."""
+    selection = selected(root)
+    provider = selection.provider
+    name = provider.key_env
+    if name is None:
+        return f"none needed ({provider.label} reads no key)"
+    if os.environ.get(name):
+        origin = env_origin(name)
+        return f"{name} from {origin}" if origin is not None else f"{name} from the environment"
+    held = keystore.held().get(name)
+    if held is not None:
+        return f"stored for {provider.label} in {held.where}"
+    return "none -- samt setup at a terminal stores one"
+
+
+def provider_rows() -> list[setup_module.RowFacts]:
+    """The facts the provider screen is built from, one row each: the
+    measured default where the row ranks one, and how many destinations on
+    the row were measured here (the entries Samt can confirm)."""
+    measured, _ = measure_module.read()
+    here: dict[str, int] = {}
+    for each in measured.destinations.values():
+        entry, _ = measure_module.load(each.destination)
+        if entry is not None:
+            row = each.destination.provider.lower()
+            here[row] = here.get(row, 0) + 1
+    rows = []
+    for row in providers.PROVIDERS.values():
+        ranked = measure_module.ranked(row.name, row.base_url) if row.base_url else ()
+        rows.append(setup_module.RowFacts(row, ranked[0].destination.model if ranked else None, here.get(row.name, 0)))
+    return rows
+
+
+def provider_and_key(root: Path, store: str) -> bool:
+    """Setup's first two questions, at a terminal: the provider (skipped
+    when SAMT_PROVIDER names one, and said), and -- for a row that reads a
+    key -- the key, or for the local row its address. The row picked is
+    this process's from here on (`proposer.pick`), so the key, the list and
+    the model are asked of it; it is recorded with the destination. A key
+    typed is stored at once, in the place `store` says. Where the
+    provider's list refuses the key (401), typing it again is offered once.
+    Returns whether a key was stored, so a later refusal can say it
+    stays."""
+    selection = selected(root)
+    env_file = str(Path(root).resolve() / ENV_FILE)
+    named = (os.environ.get(providers.PROVIDER_ENV) or "").strip()
+    if named:
+        where = env_origin(providers.PROVIDER_ENV)
+        print(f"Provider: {selection.provider.name} -- {providers.PROVIDER_ENV} names it in {where or 'the shell'}.")
+        provider = selection.provider
+    else:
+        others = [
+            f"{key} is exported; {providers.PROVIDER_ENV}={row.name} uses it"
+            for row in providers.PROVIDERS.values()
+            for key in (row.key_env,)
+            if key and key in os.environ and row is not selection.provider
+        ]
+        provider = setup_module.ask_provider(
+            input, print, provider_rows(), selection.provider.name, env_file=env_file, other_keys="; ".join(others) or None
+        )
+        base_url = provider.base_url
+        if base_url is None:
+            url = (os.environ.get(providers.BASE_URL_ENV) or "").strip()
+            if url:
+                print(f"Key: none needed. Address: {providers.BASE_URL_ENV} names {url}.")
+                base_url = url
+            else:
+                start = selection.base_url if selection.provider is provider and selection.base_url else setup_module.LOCAL_ADDRESS
+                base_url = setup_module.ask_address(input, print, start)
+        pick(providers.Chosen(provider.name, base_url or ""))
+        selection = selected(root)
+    name = provider.key_env
+    if name is None:
+        if named:
+            print("Key: none needed.")
+        return False
+    found = credential(selection)
+    held = keystore.held().get(name)
+    state = setup_module.KeyState(
+        name=name,
+        label=provider.label,
+        environment=found.words if found.source in ("environment", "env_file") else None,
+        stored=held.where if held is not None else None,
+        env_file=env_file,
+    )
+
+    def keep(value: str) -> tuple[str, str, str | None]:
+        try:
+            written = keystore.write(name, value, store=store)  # type: ignore[arg-type]
+        except keystore.KeystoreError as exc:
+            raise SetupError(str(exc)) from None
+        return written.place, written.where, written.fell_back
+
+    outcome = setup_module.ask_key(input, print, setup_module.read_secret, state, keep)
+    typed = outcome == "stored"
+    if outcome in ("stored", "kept") and provider.name != providers.DEFAULT:
+        # OpenRouter's list is public, so a key is checked there by the
+        # probe; every other row's list is read with the key.
+        forget_listings()
+        _, why = listing_once(selection)
+        if why == refused_key(selection) and setup_module.ask_again(input, print, selection.label):
+            typed = setup_module.ask_key(input, print, setup_module.read_secret, state, keep, again=True) == "stored" or typed
+            forget_listings()
+    return typed
 
 
 pause_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)

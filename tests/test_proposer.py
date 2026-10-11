@@ -1564,6 +1564,35 @@ def test_no_module_selects_a_provider_but_through_selected():
         assert len(calls) == allowed, path.name
 
 
+def test_a_list_that_answers_401_is_told_apart_and_read_again_next_time(monkeypatch):
+    # setup offers to type the key again, and the doctor's `listed` skip
+    # says why; a refusal is not kept, so a key typed again is read again.
+    # The module as it is now, and its own SDK: a boundary test may have
+    # re-imported both, and an error class from another copy is not caught.
+    import samt.proposer as current
+
+    request = httpx2.Request("GET", "https://api.openai.com/v1/models")
+
+    class Refusing:
+        lists_models = True
+
+        def __init__(self):
+            self.reads = 0
+            self.models = self
+
+        def list(self):
+            self.reads += 1
+            raise current.openai.AuthenticationError("error", response=httpx2.Response(401, request=request), body=None)
+
+    client = Refusing()
+    monkeypatch.setitem(vars(current), "make_client", lambda selection=None: client)
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-wrong")
+    selection = providers.select()
+    assert current.listing_once(selection) == (None, "OpenAI refused the key (401)")
+    assert current.listing_once(selection) == (None, "OpenAI refused the key (401)") and client.reads == 2
+
+
 # --- the key's three sources: the shell, the project's .env, the key samt setup stored ------------
 
 

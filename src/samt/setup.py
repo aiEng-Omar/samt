@@ -45,13 +45,22 @@ destination (`NEEDS_DESTINATION`) and, on a row that sends no price,
 without a price (`needs_price`): protection 4's shape, "no Automatic
 without a limit", with "and a way to count toward it".
 
+**Where calls go and what key they carry are asked first, at a terminal.**
+The provider (`ask_provider`: a screen built from facts the caller
+gathers, the default recommended for reasons that are true now) and the
+key (`ask_key`: the environment's key is said and nothing asked; a stored
+one is kept on Enter; otherwise it is typed with the input hidden,
+`read_secret`, and handed to the caller to store). A terminal that cannot
+hide input is refused, never echoed. No flag carries a key.
+
 No LLM anywhere in this module: it asks, records, and hands the hooks half to
 `hooks.py`. `providers` is imported for the row's name and whether it sends a
 price -- a table of strings, nothing of the wire.
 """
 
+import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
@@ -59,7 +68,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from samt import hooks, trust
-from samt.providers import PROVIDERS, Provider
+from samt.providers import DEFAULT, PROVIDERS, Provider
 from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Destination, Mode, Price
 
 if TYPE_CHECKING:
@@ -433,8 +442,10 @@ def apply(root: Path, consent: Consent) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def render(root: Path, consent: Consent, note: str | None) -> str:
-    """`--show`: the answers as they stand, one line each, and where they live."""
+def render(root: Path, consent: Consent, note: str | None, key: str | None = None) -> str:
+    """`--show`: the answers as they stand, one line each, and where they
+    live. `key` is the key line's words, from the caller: where the key
+    comes from, never its value."""
     root = Path(root)
     lines = []
     if not consent.set_up:
@@ -463,6 +474,8 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
             f"  price       ${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
             "per million tokens, typed for the destination"
         )
+    if key is not None:
+        lines.append(f"  key         {key}")
     if consent.paused:
         lines.append("  paused      yes -- nothing automatic until `samt resume`")
     if note is not None:
@@ -483,8 +496,9 @@ def render(root: Path, consent: Consent, note: str | None) -> str:
 # measured. Off a terminal nothing is chosen, never a guess.
 
 NO_MODEL_CHOSEN = (
-    "No model chosen for this project: a typed run uses the measured default where the row has one, "
-    "else refuses until `samt setup` picks one or SAMT_MODEL names one; automatic work has nowhere to go."
+    "No model chosen for this project, and so no provider recorded either: a typed run uses the measured "
+    "default where the row has one, else refuses until `samt setup` picks one or SAMT_MODEL names one; "
+    "automatic work has nowhere to go."
 )
 PAGE = 20
 """Candidates a screen of the list shows; `more` turns the page."""
@@ -612,6 +626,231 @@ def _read_or_end(ask: Callable[[str], str], prompt: str) -> str:
         return ask(prompt)
     except EOFError:
         return ""
+
+
+# --- the provider and the key: where calls go, and what they carry -------------------
+#
+# Asked first at a terminal, because the model's list needs the key. The
+# screen is built from facts the caller gathers (`RowFacts`): whether a row
+# prices its responses, whether it has a measured default and which, whether
+# a forced tool call is documented there, how many destinations on it were
+# measured here. "Recommended" sits on the default row, with only the reasons
+# that are true now. The key is never on a flag and never echoed.
+
+SERVICE = "samt"
+"""The service name a stored key is under (`keystore.SERVICE`; a test pins them equal)."""
+
+MAX_KEY = 1024
+"""The longest key accepted (`keystore.MAX_LENGTH`; pinned equal)."""
+
+BAD_KEY = f"a key is one line of up to {MAX_KEY} characters with no space or control character in it"
+HONEST = (
+    "Not out of reach: any program running as you -- a coding agent included -- can read it there, as it can "
+    "read your shell's environment. samt setup --forget-key removes it."
+)
+"""The honest limit, said whenever a key is stored: the store and the file
+keep a key out of the project and out of git, not away from a program
+running as the user."""
+
+
+@dataclass(frozen=True)
+class RowFacts:
+    """What the provider screen says about one row, gathered by the caller."""
+
+    provider: Provider
+    measured_default: str | None = None
+    measured_here: int = 0
+
+
+def row_words(facts: RowFacts) -> str:
+    """One row of the provider screen, from facts alone."""
+    provider = facts.provider
+    if provider.key_env is None:
+        return f"{provider.label}: a server you run (Ollama, LM Studio, vLLM) -- no key; setup asks its address"
+    parts: list[str] = []
+    if provider.name == DEFAULT:
+        reasons = []
+        if provider.priced:
+            reasons.append("it prices every response, so the daily limit counts in its own figure")
+        if facts.measured_default:
+            reasons.append(f"the measured default there is {facts.measured_default}")
+        parts.append("recommended" + (f": {'; '.join(reasons)}" if reasons else ""))
+    else:
+        if facts.measured_default:
+            parts.append(f"the measured default there is {facts.measured_default}")
+        else:
+            parts.append("no measured default: you pick from its list")
+        if not provider.priced:
+            parts.append("it sends no price, so setup asks for one")
+    if provider.forcing != "documented":
+        parts.append("a run may end in prose")
+    if facts.measured_here:
+        parts.append(f"{facts.measured_here} model{'s' if facts.measured_here != 1 else ''} measured here")
+    return f"{provider.label} -- {'; '.join(parts)}"
+
+
+def ask_provider(
+    ask: Callable[[str], str],
+    say: Callable[[str], None],
+    rows: Sequence[RowFacts],
+    current: str,
+    *,
+    env_file: str = ".env",
+    other_keys: str | None = None,
+) -> Provider:
+    """The provider question, at a terminal: Enter (or end of input) keeps
+    `current`, a number or a name picks a row, anything else is asked again."""
+    say(f"Provider -- where model calls go (SAMT_PROVIDER in the shell or {env_file} names one instead):")
+    for number, facts in enumerate(rows, 1):
+        say(f"  {number:>2}  {facts.provider.name:<10}  {row_words(facts)}")
+    if other_keys:
+        say(f"  {other_keys}")
+    names = [facts.provider.name for facts in rows]
+    while True:
+        answer = _read_or_end(ask, f"provider [Enter keeps {current}; a number or a name]: ").strip().lower()
+        if not answer:
+            return PROVIDERS[current]
+        if answer.isdigit() and 1 <= int(answer) <= len(rows):
+            return rows[int(answer) - 1].provider
+        if answer in names:
+            return PROVIDERS[answer]
+        say(f"  a number from 1 to {len(rows)}, or one of: {', '.join(names)}")
+
+
+LOCAL_ADDRESS = "http://localhost:11434/v1"
+"""The address offered for a server on this machine: Ollama's."""
+
+
+def ask_address(ask: Callable[[str], str], say: Callable[[str], None], default: str) -> str:
+    """The local row's question in place of a key: the server's address,
+    `http://` or `https://`, sealed in the destination."""
+    while True:
+        answer = _read_or_end(ask, f"Key: none needed. Address [{default}]: ").strip()
+        if not answer:
+            return default
+        if answer.startswith(("http://", "https://")) and urlsplit(answer).hostname:
+            return answer
+        say("  an address starting with http:// or https://")
+
+
+class Unhidden(Exception):
+    """The terminal cannot hide what is typed: no key is read here."""
+
+
+def read_secret(prompt: str) -> str:
+    """A line read with the input hidden (`getpass`). Where it cannot be
+    hidden, `getpass` would warn and read it echoed; here the warning is
+    `Unhidden`, raised before anything is read."""
+    import getpass
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt)
+        except getpass.GetPassWarning:
+            raise Unhidden from None
+
+
+@dataclass(frozen=True)
+class KeyState:
+    """What the key question starts from, gathered by the caller: the
+    variable, the provider's label, the environment's words when it holds a
+    key (`OPENROUTER_API_KEY from the environment`), where a stored key is
+    when the record names one, and the project's `.env` as a path."""
+
+    name: str
+    label: str
+    environment: str | None = None
+    stored: str | None = None
+    env_file: str = ".env"
+
+
+Keep = Callable[[str], tuple[str, str, str | None]]
+"""Stores a typed key and says where it went: (place, where, why the store
+was not used). Raises `SetupError` when it was asked for one place and
+that place refused."""
+
+
+def stored_words(name: str, place: str, where: str, fell_back: str | None) -> str:
+    """Where a key just went, plainly; the fallback said, never silently."""
+    if place == "keyring":
+        return f"Stored in {where} ({SERVICE} / {name}): out of this folder and out of git."
+    protection = (
+        "mode 600, in a folder of mode 700"
+        if os.name == "posix"
+        else "your user profile's permissions: your account, SYSTEM and Administrators"
+    )
+    if fell_back:
+        head = f"No OS credential store answered here ({fell_back}), so the key is kept in {where}"
+    else:
+        head = f"Kept in {where}"
+    return f"{head}: a file only your account can read ({protection}), out of this folder and out of git."
+
+
+def ask_key(
+    ask: Callable[[str], str],
+    say: Callable[[str], None],
+    ask_secret: Callable[[str], str],
+    state: KeyState,
+    keep: Keep,
+    *,
+    again: bool = False,
+) -> str:
+    """The key question, at a terminal. The environment's key is said and
+    nothing asked (it is used before anything stored); a stored key is kept
+    on Enter, `new` types another; else the key is typed with the input
+    hidden -- stripped, refused and asked again with whitespace or a control
+    character inside or over `MAX_KEY` -- and handed to `keep` at once.
+    `again` types one whatever is there (the list refused the key). Returns
+    `environment`, `kept`, `stored` or `none`."""
+    if state.environment and not again:
+        say(f"Key: {state.environment} -- used before anything stored; nothing asked.")
+        return "environment"
+    if state.stored and not again:
+        prompt = f"Key: stored for {state.label} in {state.stored} [Enter keeps it; `new` to type another]: "
+        while True:
+            answer = _read_or_end(ask, prompt).strip().lower()
+            if not answer:
+                return "kept"
+            if answer == "new":
+                break
+            say("  Enter keeps it; `new` types another")
+    while True:
+        try:
+            value = ask_secret(f"{state.label}'s API key (input hidden; Enter skips): ")
+        except Unhidden:
+            say(
+                f"This terminal cannot hide what you type, so samt will not read a key here. Set {state.name} "
+                f"in your shell profile, or in {state.env_file} (see .env.example), and run samt setup again."
+            )
+            return "kept" if state.stored else "none"
+        except EOFError:
+            value = ""
+        value = value.strip()
+        if not value:
+            if state.stored:
+                return "kept"
+            say(f"No key stored: samt setup asks again, or set {state.name} in the shell or {state.env_file}.")
+            return "none"
+        if len(value) > MAX_KEY or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            say(f"  {BAD_KEY}")
+            continue
+        place, where, fell_back = keep(value)
+        say(stored_words(state.name, place, where, fell_back))
+        say(HONEST)
+        return "stored"
+
+
+def ask_again(ask: Callable[[str], str], say: Callable[[str], None], label: str) -> bool:
+    """Asked once when the provider's list refused the key just typed or
+    kept: type another? Enter is yes; end of input is no."""
+    say(f"{label} refused the key (401).")
+    try:
+        answer = ask("type it again? [Y/n] ").strip().lower()
+    except EOFError:
+        return False
+    return answer in ("", "y", "yes")
 
 
 # --- the questions --------------------------------------------------------------

@@ -3104,6 +3104,35 @@ cannot be contradicted by a failing command.
   client from the `openai` copy sys.modules holds now (a boundary test's
   eviction had left `samt.proposer` on an older copy, and a retried call
   mixed the two).
+- 2026-10-11: setup-key-and-model step 7, the provider and key questions,
+  `--store`, `--forget-key`, `--show`. src/samt/setup.py: `RowFacts`,
+  `row_words` (the provider screen from facts: priced, the measured
+  default, forcing, how many measured here; "recommended" on the default
+  for the reasons true now), `ask_provider`, `ask_address` (the local
+  row's server, sealed in the destination), `read_secret` (getpass, a
+  `GetPassWarning` refused as `Unhidden`), `KeyState`, `ask_key` (the
+  environment's key said and nothing asked, a stored key kept on Enter,
+  else typed hidden, checked and stored at once), `stored_words` (the
+  fallback said plainly, the file's protection per OS), `HONEST`,
+  `ask_again`; `render` takes the key line; `NO_MODEL_CHOSEN` says no
+  provider is recorded either. src/samt/proposer.py: `pick` (the provider
+  picked at setup, this process's choice until recorded), `KeyRefused` and
+  `refused_key` (a 401 on the list told apart, never kept).
+  src/samt/cli.py: `--store auto|keyring|file` (refused off a terminal),
+  `--forget-key` (`_forget_keys`: alone, off a terminal too, each removal
+  named, the shell's variable said untouched), `key_line` for `--show` and
+  after setup (the record and the environment, never the store),
+  `provider_rows`, `provider_and_key` (the provider or SAMT_PROVIDER said,
+  the address or the key, the list's 401 offered once to type again), a
+  refusal after a typed key saying the key stays stored, the pick cleared
+  when setup ends. tests/conftest.py: every test keeps the provider and
+  types no key unless it asks for the real questions. tests/test_setup.py:
+  the screen's words, the questions' branches, the CLI flow to each place,
+  the local address, `--store keyring` failing loudly and `auto` falling
+  back, the 401, `--forget-key` and `--show`, the sentinel key in no output
+  and no file but the fallback, every Typer app without locals in its
+  tracebacks, no flag carrying a key. tests/test_proposer.py: the 401 on
+  the list.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3243,16 +3272,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2023 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2044 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (972 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (972 top-level symbols)
-- `tests/` — 230 files, 2007 test functions; 2 subdirectories: fixtures, golden; 38 files here (2398 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (990 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (990 top-level symbols)
+- `tests/` — 230 files, 2028 test functions; 2 subdirectories: fixtures, golden; 38 files here (2426 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

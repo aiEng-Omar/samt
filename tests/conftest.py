@@ -231,11 +231,36 @@ def keystore_fake(request, monkeypatch):
 
     for module in {id(each): each for each in (ORIGINAL_PROPOSER, samt.proposer)}.values():
         monkeypatch.setattr(module, "_BOUND", None)
+        monkeypatch.setattr(module, "_PICKED", None)
     if "realstore" in request.keywords:
         return None
     store = FakeStore()
     monkeypatch.setattr(keystore, "backend", lambda: (store, store.label))
     return store
+
+
+def _no_key_typed(prompt):
+    raise EOFError
+
+
+def _keep_the_provider(ask, say, rows, current, **_):
+    from samt.providers import PROVIDERS
+
+    return PROVIDERS[current]
+
+
+@pytest.fixture(autouse=True)
+def _setup_keeps_the_provider_and_types_no_key(monkeypatch):
+    """At a terminal `samt setup` now asks the provider and, with no key
+    anywhere, the key -- before every question the rest of the suite
+    scripts. Every test is a person who presses Enter at the provider
+    question without a line of input and types no key at the hidden prompt
+    (end of input), so the suite's scripted answers stay the ones they were
+    written for, and no test ever reaches `getpass` on the real console.
+    The two questions' own tests (`test_setup.py`, `real_questions`) put
+    the real ones back."""
+    monkeypatch.setattr(setup, "ask_provider", _keep_the_provider)
+    monkeypatch.setattr(setup, "read_secret", _no_key_typed)
 
 
 @pytest.fixture
