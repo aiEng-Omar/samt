@@ -111,8 +111,9 @@ commands may run (and prunes them otherwise), the verifier is handed a
 `CommandRunner` (and has none otherwise), the report is told how to label
 command criteria. See docs/boundaries/commands.md. That includes
 `ROOT/.env`, which is read before anything needs a credential: it may set the
-two names in `env.ALLOWED` and nothing else, so it can spare the user an
-`export` without gaining a say in what Samt runs.
+names in `env.ALLOWED` -- a key per provider, the model, the provider, a local
+server's address -- and nothing else, so it can spare the user an `export`
+without gaining a say in what Samt runs.
 """
 
 import json
@@ -332,9 +333,10 @@ def run(
     ANTHROPIC_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPSEEK_API_KEY,
     MISTRAL_API_KEY, GROQ_API_KEY), or the one SAMT_PROVIDER names;
     SAMT_PROVIDER=local with SAMT_BASE_URL for an OpenAI-compatible server.
-    SAMT_MODEL picks the model. Only OpenRouter prices its responses, so
-    Automatic mode runs on its own only there; `samt doctor` says which
-    provider won.
+    SAMT_MODEL picks the model; unset, the model chosen at `samt setup`, else
+    the measured default. OpenRouter prices its responses; on any other
+    provider Automatic mode counts at the price typed at `samt setup`.
+    `samt doctor` says which provider won.
 
     Exit codes: 0 no contradiction. 1 at least one claim CONTRADICTED by the
     disk. 2 no report could be produced.

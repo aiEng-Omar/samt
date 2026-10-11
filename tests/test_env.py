@@ -310,23 +310,46 @@ def test_dot_env_is_gitignored():
     assert ENV_FILE in ignored
 
 
-def test_the_example_names_every_allowed_variable_and_no_others():
-    # Every allowed name is shown as a line a person can uncomment; only the
-    # OpenRouter pair is live, because a copied example that set every
-    # provider's key would make `providers.select` see eight keys exported.
+def test_the_example_shows_every_allowed_variable_and_sets_none():
+    # Every allowed name is a line a person can uncomment, and none is live
+    # (decided 2026-10-10): a placeholder left uncommented is a bad key that
+    # wins over every other source, and a live SAMT_MODEL pins a model the
+    # rank does not pick.
     example = (REPO / ".env.example").read_text(encoding="utf-8")
-    assert set(parse(example)) == {KEY, MODEL}
+    assert parse(example) == {}
     for name in ALLOWED:
-        assert f"{name}=" in example
+        assert any(line.startswith(f"# {name}=") for line in example.splitlines()), name
     shown = {line.lstrip("# ").partition("=")[0] for line in example.splitlines() if "=" in line}
     assert shown == set(ALLOWED)
 
 
-def test_the_example_holds_placeholders_not_a_real_looking_key():
-    # The values, not the file: naming the `sk-or-v1-` shape in a comment helps
-    # a user confirm they pasted the right thing. A value wearing it would not.
+def test_the_example_names_no_model_and_no_key_and_no_comment_after_a_value():
+    # No row of the table names a default model any more, and neither does
+    # the example (the plan). Every key line is empty.
+    # And no line carries a `#` after a value: `parse` would keep it as part
+    # of the value, so the example must not teach the habit.
     example = (REPO / ".env.example").read_text(encoding="utf-8")
-    assert not parse(example)[KEY].startswith("sk-or")
+    values = {}
+    for line in example.splitlines():
+        if "=" not in line:
+            continue
+        name, _, value = line.lstrip("# ").partition("=")
+        values.setdefault(name, set()).add(value)
+        assert "#" not in value, line
+    assert values.pop("SAMT_BASE_URL") == {"http://localhost:11434/v1"}
+    assert values.pop("SAMT_PROVIDER") == {"", "local"}
+    assert all(each == {""} for each in values.values()), values
+
+
+def test_the_example_says_what_is_true_now():
+    # The three things the example said that stopped being true: that only
+    # OpenRouter can be counted under a limit, that a provider has a default
+    # model, and that a key line is to be pasted into as it stands.
+    example = (REPO / ".env.example").read_text(encoding="utf-8")
+    assert "gpt-4.1-mini" not in example
+    assert "only one Automatic mode can count" not in example
+    assert "paste-your" not in example
+    assert "measured default" in example and "samt setup" in example
 
 
 def test_the_reader_imports_no_llm_sdk_and_no_other_stage():

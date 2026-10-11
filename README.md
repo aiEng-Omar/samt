@@ -184,7 +184,7 @@ Export them, or put them in a **`.env`** in the project root so a key is set onc
 instead of in every shell:
 
 ```sh
-cp .env.example .env    # then paste your key into .env
+cp .env.example .env    # then uncomment your provider's key line and paste the key after `=`
 ```
 
 - A variable already exported in your shell **always wins** over `.env`.

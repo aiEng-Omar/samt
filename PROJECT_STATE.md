@@ -3024,6 +3024,15 @@ cannot be contradicted by a failing command.
   missing-key line. tests/test_doctor.py, tests/test_setup.py,
   tests/test_measure.py: the three lines carry `<root>/.env` resolved and
   no `ROOT/`.
+- 2026-10-11: setup-key-and-model step 2, .env.example for the providers
+  table and the derived default. .env.example: rewritten -- every one of
+  the eleven names a commented line, nothing live, no model named, the
+  measured default and the typed price said. src/samt/cli.py: the module
+  docstring's "two names" and `samt --help`'s "Automatic mode runs on its
+  own only there" rewritten. README.md: the `cp .env.example .env` line
+  says to uncomment the key line. tests/test_env.py: the two example tests
+  replaced by three -- nothing live, every name shown, no model or key
+  value and no `#` after a value, none of the three stale statements.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3158,12 +3167,12 @@ Linux: the two symlink tests and the POSIX branch of the tree kill
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-10 -->
+<!-- samt:derived begin 2026-10-11 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 434 files in 87 directories; 1977 test functions by name (`test_*`, Go `Test*`)
+- 434 files in 87 directories; 1978 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 154 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3172,7 +3181,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (924 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (924 top-level symbols)
-- `tests/` — 229 files, 1961 test functions; 2 subdirectories: fixtures, golden; 37 files here (2343 top-level symbols)
+- `tests/` — 229 files, 1962 test functions; 2 subdirectories: fixtures, golden; 37 files here (2344 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
