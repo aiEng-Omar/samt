@@ -2,49 +2,12 @@ name: tests
 
 on:
   push:
-  # TEMPORARY (2026-10-11): `stress-watch` below, started by hand. Reverted
-  # once its run is clean.
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # TEMPORARY (2026-10-11): tests/test_watch.py ten times on windows-latest,
-  # where its waits have failed; one line per run, every failure by name.
-  stress-watch:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          python-version: "3.12"
-      - run: uv sync --locked
-      - name: tests/test_watch.py, ten times
-        run: |
-          failed=0
-          : > failures.txt
-          for i in $(seq 1 10); do
-            if uv run pytest tests/test_watch.py -q -p no:cacheprovider -rf > run.txt 2>&1; then
-              status=passed
-            else
-              status=FAILED; failed=$((failed + 1))
-            fi
-            echo "::group::run $i ($status)"; cat run.txt; echo "::endgroup::"
-            echo "run $i: $status -- $(tail -1 run.txt)"
-            grep '^FAILED' run.txt | sed "s/^/run $i: /" >> failures.txt || true
-          done
-          echo "$failed of 10 runs failed"
-          cat failures.txt
-          [ "$failed" -eq 0 ]
-
   test:
-    if: github.event_name == 'push'  # TEMPORARY, with the trigger above
     # Every OS a user runs samt on (decided 2026-10-10): the credential store
     # differs on each -- Windows Credential Manager, the macOS Keychain, the
     # Secret Service -- and so do file modes and paths. One OS failing must

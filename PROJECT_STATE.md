@@ -3269,6 +3269,10 @@ cannot be contradicted by a failing command.
   text and colours, read through `console.render`, no Rich record buffer);
   `cursor_cells` iterates the Strip, the gap reads `Column.cells`. `_wait`
   asks its condition again after its last pause.
+- 2026-10-11: `.github/workflows/ci.yml`: the temporary `stress-watch` job
+  (3d74229, `workflow_dispatch`: tests/test_watch.py ten times on
+  windows-latest, the four-OS job gated to pushes) reverted after two
+  dispatched runs, 38180779025 and 38184000531.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
