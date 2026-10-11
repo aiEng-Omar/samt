@@ -16,16 +16,18 @@ are and where you are heading.
 ## Install and run
 
 ```sh
-uvx samt init --write # the two files below; an offer to draft the goal; a note for your coding agent; then four questions
+uvx samt init --write # the two files below; samt setup (the provider, its key, the model, four questions); an offer to draft the goal; a note for your coding agent
 uvx samt watch        # the report on a full screen, kept current as you work
 ```
 
 That is the whole first minute. `samt init --write` creates the goal and state
-files (existing ones are never touched), offers -- at a terminal, with a key --
-to draft the goal from your own description (see "Drafting the goal"), offers
-to add a short note for your coding agent to the file it reads its rules from
-(see "Working with a coding agent"), and offers to run `samt setup` right
-there -- Enter keeps each default. Then
+files (existing ones are never touched), then offers to run `samt setup` right
+there -- the provider and its key (typed with the input hidden and kept out of
+the project; see "Configuration"), the model, how much Samt does on its own --
+then offers, at a terminal with a key, to draft the goal from your own
+description (see "Drafting the goal"), and to add a short note for your coding
+agent to the file it reads its rules from (see "Working with a coding agent")
+-- Enter keeps each default. Then
 `samt watch` opens the report beside your editor. Everything else is optional:
 
 ```sh
@@ -105,9 +107,12 @@ project, so you type it once.
 
 ## Configuration
 
-One key, for whichever provider you use. With exactly one of these exported,
-Samt uses that provider; `SAMT_PROVIDER` names one when several are set.
-`samt doctor` says which won.
+One key, for whichever provider you use: `samt setup` asks for it at a
+terminal and keeps it out of the project (below), or you export it. The
+provider is, in order: the one `SAMT_PROVIDER` names; the one you chose at
+`samt setup` for the project; the one whose key is the single key exported;
+the one whose key is the single key stored; OpenRouter. `samt doctor` says
+which won and why.
 
 | Provider (`SAMT_PROVIDER`) | Key | Forced tool call | `strict` on the wire | Price in the response |
 |---|---|---|---|---|
@@ -124,7 +129,7 @@ Samt uses that provider; `SAMT_PROVIDER` names one when several are set.
 | Variable | |
 |---|---|
 | `SAMT_MODEL` | Optional. The model on that provider. Unset, the model you chose at `samt setup` for this project; else the measured default (below); else a refusal that names `samt setup`. |
-| `SAMT_PROVIDER` | Optional. One of the names above; unset, the single exported key decides, OpenRouter when none or several are. |
+| `SAMT_PROVIDER` | Optional. One of the names above; unset, the provider chosen at `samt setup`, else the single exported key's, else the single stored key's, else OpenRouter. |
 | `SAMT_BASE_URL` | With `SAMT_PROVIDER=local`: the server, `http://localhost:11434/v1` for Ollama, `http://localhost:1234/v1` for LM Studio. Ignored beside any other provider, and the doctor says so. |
 
 **Which model.** No row names a default model: five of eight that once
@@ -202,6 +207,33 @@ cp .env.example .env    # then uncomment your provider's key line and paste the 
 - `.env` is gitignored — never commit it. `.env.example` is the committed template.
 - No `.env` can make Samt run commands: that needs `--run-tests` typed, or the
   answer you gave `samt setup` -- both yours, neither the repo's.
+
+**Where the key comes from.** In order: the provider's variable in your shell;
+the same variable in the project's `.env` (it fills only what the shell left
+unset); the key `samt setup` stored. A set but empty variable counts as none.
+The store is not read at all while the environment holds a key, so a key you
+export is used and the keychain is never asked; a key in the shell or in
+`.env` wins over the stored one, and `samt doctor`'s `key` line says which is
+in use -- never the key. `samt setup` at a terminal asks for the key with the
+input hidden (never on a flag, never echoed) and keeps it, one key per
+provider for every project on this machine, in the first of these that
+answers:
+
+| | the store | where it fails | the fallback file |
+|---|---|---|---|
+| Windows | Windows Credential Manager | rarely | `%LOCALAPPDATA%\samt\keys\<NAME>`, kept to you by your profile's access list (your account, SYSTEM, Administrators) |
+| macOS | the Keychain | locked over SSH; after the Python running samt changes (a `uvx` upgrade, a new venv) it may ask "python wants to access" again | `~/Library/Application Support/samt/keys/<NAME>`, mode 600 in a folder of mode 700 |
+| Linux | the Secret Service (GNOME Keyring, KeePassXC, KWallet) | absent on headless machines, over SSH, in WSL and in containers; a locked keyring opens an unlock dialog | `~/.config/samt/keys/<NAME>`, mode 600 in a folder of mode 700 |
+
+Every call to the store is given 3 seconds; one that does not answer is
+said, with what to do, never waited on. Where no store answers at setup the
+key goes to the file and setup says so -- never silently; `samt setup --store
+keyring` refuses instead, `--store file` skips the store. A record beside the
+files says which place holds each key, and the key is read from that place
+only: a Keychain that stops answering is said, never a reason to read
+somewhere else. `samt setup --forget-key` removes every stored key. Neither
+place hides the key from a program running as you -- see "Samt and an agent
+determined to cheat".
 
 ## Verdicts
 
@@ -708,7 +740,7 @@ way is to ask for less, by editing the goal, and that is a change to a file
 you can diff; a run after it says which criterion was reworded since it was
 last met.
 
-**What an agent running as you can still reach.** Samt keeps four things on
+**What an agent running as you can still reach.** Samt keeps six things on
 your machine, and a program running under your account can open every one of
 them. What Samt does there is notice, not prevent:
 
@@ -718,6 +750,8 @@ them. What Samt does there is notice, not prevent:
 | consent, `<config>/samt/trust.json` | raise its own mode or spend limit | each entry has a fingerprint in a second file; an entry edited on its own reads as Manual, with a line that says why. An agent that rewrites both files is not noticed |
 | the spend ledger, `<config>/samt/spend/` | delete lines so the day's limit starts over | nothing. Your provider's own usage page is the record |
 | run history, `.samt/history/` | delete or rewrite past runs | no verdict ever reads it, so nothing false can be planted; the notices that compare against it simply go quiet |
+| the key `samt setup` stored, in the OS credential store or `<config>/samt/keys/` | read it, with the same OS call Samt makes or by opening the file | nothing: the store and the file keep the key out of the project and out of git, not away from a program running as you -- as your shell's environment is not |
+| the key automatic work sends with | write its own key into the project's `.env`, so your project's text goes through its account | a keyed digest of the key in use at setup (never the key) is sealed with the destination; another key off a terminal is refused, and a typed run's price line says where its key came from. An agent that rewrites the trust file, its fingerprints and the binding key together is not noticed |
 
 The hooks' `permissions.deny` rule and the terminal checks are in the same
 family: they stop an agent that behaves, and say so.
@@ -952,8 +986,9 @@ something weaker than it says.
 How much Samt does on its own is one decision per project, made once:
 
 ```sh
-samt setup            # asks four questions at a terminal; re-run to change the answers
-samt setup --show     # the answers as they stand; asks nothing
+samt setup            # the provider and its key, then four questions, at a terminal; re-run to change them
+samt setup --show     # the answers as they stand, and where the key comes from; asks nothing
+samt setup --forget-key  # remove every key samt setup stored, for every project on this machine
 samt pause            # nothing automatic until `samt resume` (--all: every project)
 samt resume
 ```
@@ -978,6 +1013,25 @@ the provider's list through Samt's filters, cheapest first and every entry
 labelled not measured, and `none` leaves it unset. Choosing pins it: Samt
 never switches a model you chose, and says once beside the price when the
 measured default outranks it. The price is for that destination.
+
+At a terminal setup first asks the provider -- a list built from what Samt
+knows about each row (whether it prices its responses, whether it has a
+measured default, whether a run there may end in prose), OpenRouter
+recommended -- and then its key: one exported is said and used, one stored
+is kept on Enter, otherwise you type it with the input hidden (Enter skips;
+a terminal that cannot hide input is refused, never echoed). The local row
+asks the server's address instead, sealed with the destination. The model
+question then lists the measured default and every model measured on this
+machine on that row, best first, each with how it did on the sample
+projects -- failed replies included -- before `list`. The key in use is
+bound to the destination: a keyed digest of it, never the key, is sealed
+beside your answers, and automatic work with another key -- one an agent
+wrote into the project's `.env`, say -- is refused off a terminal (Automatic
+on a provider that reads a key needs one bound); a run you type goes, and
+its price line says where its key came from. Last, setup offers one cheap
+probe of the key and the model -- the doctor's own fixed call, no project
+content, priced on the line that asks, sent only on `y` -- and exits 0
+either way.
 
 The answers live outside the project, in your config directory
 (`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
@@ -1190,7 +1244,7 @@ samt doctor --json       # the same checks as data
 connection
   ok    .env        read; set OPENROUTER_API_KEY
   ok    endpoint    openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)
-  ok    key         OPENROUTER_API_KEY from .env
+  ok    key         OPENROUTER_API_KEY from /home/me/shop/.env
   ok    model       openai/gpt-6-luna (the measured default on openrouter, listed)
   ok    listed      openai/gpt-6-luna is on OpenRouter's list (458 models); tool_choice supported
                     calling it once: a fixed probe, no project content is sent
@@ -1220,8 +1274,13 @@ count until `--verbose`; nothing depends on the terminal's width, so the text
 is the same from one run to the next. The last line is about Samt's own
 readiness and names the lines to look at; it is the same fold as the exit
 code. The key line says
-where the key came from — the shell or `.env`, and which won when both name
-it — and never the key. The provider line is one fixed probe: a few hundred
+where the key came from — the shell, the project's `.env`, or the key `samt
+setup` stored and where, and which won when two hold one — and never the key;
+a store that did not answer in 3 seconds is a `FAIL` in its own words, with
+what to do. The model line carries, as a hint, the note `samt .` prints when
+the measured default outranks the model you chose; the measured line warns
+where every reply of one layer failed on the sample projects (`samt . --deep
+will not work with it`) and counts failed replies otherwise. The provider line is one fixed probe: a few hundred
 tokens, no project content, the same `strict` function, forced `tool_choice`
 and provider routing a real run sends. It makes one minimal model call
 (a fixed probe of a few hundred tokens; no project content is sent);

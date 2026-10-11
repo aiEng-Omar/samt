@@ -52,7 +52,16 @@ destination, scored by code. Seven rules:
   provider's free list still shows (`Listing`; on OpenRouter, served with
   `tool_choice`), or the first ranked on trust when no list could be read.
   No number from the rank is printed beside an observation or a claim;
-  what is said about the chosen one is `Ranked.words`. Where it is read:
+  what is said about the chosen one is `Ranked.words` -- `entry_words`
+  (2026-10-10), the one sentence the price line, setup's list and the doctor
+  share: per layer how the runs went, then the replies that failed, counted
+  (`failed_of`: plain over each run's projects, observe as runs times
+  `MEASURED_ON`, pinned to the shipped transcripts); a layer whose every
+  reply failed is said in place of its word, `samt . --deep will not work
+  with it`, because "below the bar" was never the reason. `entry_of` is the
+  one shipped-and-here merge the rank and `failed_on` read; `offered` lists a
+  row's measured default and every confirmed entry here for setup's model
+  question, an unconfirmed one counted and never offered. Where it is read:
   `proposer.resolution`, after `SAMT_MODEL` and after the destination the
   user chose at `samt setup` -- the rule is that Samt proposes and the user
   switches, so a chosen model is never moved and one note beside the price

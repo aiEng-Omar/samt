@@ -34,10 +34,14 @@ Seven rules:
   a file that appears between plan and write stops the write. No `--force`.
   Bare `samt init` prints each file as a diff from nothing and exits 1 when
   there is something to create, like `samt sync`.
-- **The last question is setup's.** Once the files exist, `--write` at a
+- **The first question is setup's.** Once the files exist, `--write` at a
   terminal offers `samt setup` (`setup.offer`; Enter is yes, end of input is
-  no) and runs the wizard in-process, so a new user types two commands:
-  `samt init --write`, then `samt watch`. Off a terminal nothing is asked and
+  no) and runs the same flow as `samt setup` in-process -- the provider and
+  its key, the mode, the tests, the hooks, the model, the price, the probe --
+  before the draft is offered, so a first-timer has a key when it is
+  (2026-10-11: the draft came first, and the setup offered after it recorded
+  no destination); a new user types two commands: `samt init --write`, then
+  `samt watch`. Off a terminal nothing is asked and
   the next line names the flags (the consent boundary's rule). A setup that
   refuses leaves the created files and exits 0; init writes no consent of
   its own.
@@ -57,8 +61,8 @@ Seven rules:
   files it touched, that Samt checks every one against the disk — and
   nothing that helps an agent pass a check without the work: no verdict
   word, no word on how a check is made beyond "against the disk"; a test
-  pins both. With `--write` at a terminal, after the draft's offer and
-  before setup's, init asks once per rules file that exists (Enter is yes:
+  pins both. With `--write` at a terminal, after setup's offer and the
+  draft's, init asks once per rules file that exists (Enter is yes:
   one appended section, free) or, when none of the three is here, *which
   coding agent reads this project* — a numbered list of the three, a fourth
   for *another agent* (Cline, Windsurf, Kiro and others keep their own rules

@@ -3200,6 +3200,21 @@ cannot be contradicted by a failing command.
   Manager on Windows. tests/test_keystore.py: the workflow's shape pinned.
   PROJECT_STATE.md: the next step names what still needs a real Mac and a
   real desktop Linux.
+- 2026-10-11: setup-key-and-model step 13, the documents. README.md: the
+  first minute with setup first; the provider's order; "Where the key comes
+  from" (the three sources, the store and the fallback file per OS, the
+  3-second bound, `--store`, the record, `--forget-key`); setup's provider
+  and key questions, the measured models, the key binding and the probe;
+  the doctor's key, model and measured lines; two rows for the stored key
+  and the bound key in "Samt and an agent determined to cheat".
+  .env.example: a key here wins over the stored one. CLAUDE.md: the
+  provider's order, a Keys bullet, the `keystore.py` and `setup.py` lines,
+  protection 4's key digest, setup's probe in the never-run list.
+  docs/boundaries/consent.md: "The stored key". docs/boundaries/doctor.md:
+  the `--deep` pin, the measured warning, the model note, the key line.
+  docs/boundaries/measure.md: `entry_words`, the failed-reply counts,
+  `entry_of`, `offered`. docs/boundaries/init.md: setup's offer first.
+  the ideas list: the six items the plan left out.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

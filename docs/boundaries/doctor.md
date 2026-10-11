@@ -104,7 +104,20 @@ Samt ships one or `samt measure` recorded one here, with the hint that
 observations are off by default for it when they are; `warn` where nothing
 measured it, the hint naming `samt measure`. Doctor imports `measure`,
 which reaches no model, and still does not know the investigation's flags:
-a test pins that neither `--deep` nor `--observe` is in its source. The report's own line for the same fact (`report.NO_DONE`) names
+a test pins that neither `--deep` nor `--observe` is in its source (the
+`--deep` half since 2026-10-10, when the pin was found to hold `--observe`
+alone). Since 2026-10-10 the `measured` line also `warn`s where a layer's
+every reply failed on the sample projects and counts failed replies
+otherwise, in the measure's words (`measure.failed_words`), so the flag
+that will not work is named by `measure`, not here; and the `model` line
+carries the resolution's note -- the measured default outranking the model
+chosen at setup -- as its hint, status `ok`. The `key` line (2026-10-11)
+says the key's source in `proposer.credential`'s order -- the shell, the
+project's `.env` as a path, the key `samt setup` stored and where -- which
+won when two hold one, a store that did not answer as a `FAIL` with what to
+do, and the key bound to the destination: the same key said, another a hint
+(a `warn` in Automatic), an Automatic entry bound to none a `warn`. Never a
+value. The report's own line for the same fact (`report.NO_DONE`) names
 the verdict that cannot fire; doctor's does not, and the no-verdict-word test
 runs over the fresh golden, whose Done is empty, to hold it there. Doctor
 reads the rules files and quotes nothing from them.

@@ -177,3 +177,34 @@ flag were retired with this boundary: `samt sync --report` (its fences are
 still stripped by the loader forever and removed by the next `samt sync
 --write`) and `samt hooks --install --verify` (the pre-commit is one script
 in every mode, `samt hooks --pre-commit`, and the mode decides).
+
+**The stored key** (2026-10-11, the plan). At a
+terminal `samt setup` asks the provider and then its key; the key is typed
+with the input hidden (`setup.read_secret`: a terminal that cannot hide it
+is refused, never echoed), never carried by a flag, and stored at once by
+`keystore.py` in one of two places: the OS credential store, through a
+closed list of `keyring` backends (`keystore.STORES`; `get_keyring` is
+never called, so no environment variable, config file or plaintext backend
+chooses one), every call bounded by 3 seconds in a worker thread; or, where
+no store answers, a file beside trust.json created 0600 in a 0700 folder
+and never chmodded after -- said when it happens, never silently (`--store
+auto|keyring|file`; `keyring` fails loudly). `keys/index.json` records which
+place holds each key, and a read comes from that place only: a store that
+does not answer is said with what to do, never a reason to read elsewhere.
+The key's sources, in order: the shell, the project's `.env`, the stored key
+(`proposer.credential`, the one function that reads a key); the store is
+not read while the environment holds one, and a stored value never enters
+`os.environ` or a child process -- it goes to `build_client` for its own
+row's base URL only. Off a terminal nothing is asked or stored; `samt setup
+--forget-key` removes every stored key from anywhere (it only lowers),
+alone. **The key is bound to the destination**: setup seals a keyed digest
+of the key in use (`keystore.digest`, HMAC over the variable and the key
+under `keys/binding.key`; never the value) as `Consent.key_digest`, left out
+of the fingerprint while unset so no earlier entry is lowered; automatic
+work whose key is another is refused before the call (`ledger.refusal`), a
+typed run's price line says where its key came from, and Automatic on a row
+that reads a key is refused at setup without one (`setup.needs_key`). The
+honest limit, for both places: neither hides the key from a program running
+as the user, which can read it with the OS call Samt makes or by opening the
+file, as it can read the shell's environment; both keep it out of the
+project and out of git. What stops that agent is isolation.
