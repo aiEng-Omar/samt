@@ -3247,6 +3247,16 @@ cannot be contradicted by a failing command.
   `ubuntu-latest` (which moves to Ubuntu 26 from 2026-10-19), so the real
   Secret Service step runs there first. `tests/test_keystore.py`: the four
   rows pinned, and the Linux step keyed on `runner.os`.
+- 2026-10-11: `tests/test_watch.py`: `settle` waits for a condition -- the one
+  the next assertion reads -- with the window quiet (`quiet`: nothing busy, no
+  change pending), polling with a plain sleep, and fails after 30 s naming the
+  condition and what the window held; `finished` counts the tiers the window
+  has handled (`make_app` wraps `Session.after`), `reached` waits on a state
+  held while a run is in flight, `only_quiet` is for a key that must start
+  nothing. All 105 settles in the 45 app tests rewritten (102 now: three
+  double settles became one), and the six `pause(0.05)` in-flight reads in
+  three tests became `reached` (CI on Windows failed the launch-check and
+  hand-edit tests reading state the window had not handled).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3414,7 +3424,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1003 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1003 top-level symbols)
-- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2446 top-level symbols)
+- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2451 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
