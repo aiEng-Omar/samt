@@ -3165,6 +3165,19 @@ cannot be contradicted by a failing command.
   on the list said. tests/test_measure.py, tests/test_setup.py: the rows,
   their order and words, a number picking, Enter keeping, `list`, the
   unconfirmed entry counted and never offered.
+- 2026-10-11: setup-key-and-model step 10, a cheap probe after setup.
+  src/samt/setup.py: `probe_question` (the model, the provider and base
+  URL, one call, a ceiling where a price is known -- "under a cent" below
+  half a cent -- how it is priced, today so far) and `ask_probe` (only y or
+  yes sends it). src/samt/cli.py: `offer_probe`, last at a terminal once a
+  destination is recorded, not without a key or where the list refused
+  the key or lacks the model; `permit_call`, `doctor.live`, one ledger line
+  with `source="setup"`, `PROBE_HINTS` after a FAIL; setup exits 0 either
+  way. src/samt/ledger.py: `Source` gains "setup". tests/test_setup.py:
+  the question's words and ceilings, Enter and end of input sending
+  nothing, the call and its ledger line, each FAIL's hint, no offer off a
+  terminal, without a destination or where the list lacks the model; the
+  local row's no-confirmation check narrowed to the confirmation's words.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3304,16 +3317,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2053 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2057 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (997 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (997 top-level symbols)
-- `tests/` — 230 files, 2037 test functions; 2 subdirectories: fixtures, golden; 38 files here (2435 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1000 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1000 top-level symbols)
+- `tests/` — 230 files, 2041 test functions; 2 subdirectories: fixtures, golden; 38 files here (2439 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

@@ -206,6 +206,8 @@ from samt.proposer import (
     listing_once,
     missing_key,
     pick,
+    probe_request,
+    PROBE_MAX_TOKENS,
     refused_key,
     no_model,
     resolution,
@@ -2677,7 +2679,86 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
         print(f"samt: {line}", file=sys.stderr)
     recorded, _ = load_trust(root)
     print(render_setup(root, recorded, None, key_line(root)), end="")
+    if tty and recorded.destination is not None:
+        offer_probe(root, recorded)
     raise typer.Exit(code=EXIT_OK)
+
+
+PROBE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("rejected the credentials",), "samt setup again types a new key"),
+    (("insufficient credits", "lack of credit"), "add credit to the account the key belongs to, then samt doctor"),
+    (
+        ("supports tools", "has no endpoint for", "offers tools and tool_choice", "has no model named"),
+        "pick another model: samt setup again",
+    ),
+)
+"""What to do after a probe at setup that failed, by what the failure said."""
+
+
+def offer_probe(root: Path, consent: Consent) -> None:
+    """Setup's last question, at a terminal, once a destination is recorded:
+    one fixed probe to it -- the doctor's own (`doctor.live`), no project
+    content -- priced before it is asked (`setup.probe_question`), sent only
+    on a typed yes, gated like every paid call (`permit_call`), and put in
+    the ledger as `source="setup"`. Not offered without a key, or where the
+    provider's list refused the key or does not list the model. A failure
+    is said with what to do; setup's exit code is not the probe's."""
+    destination = consent.destination
+    assert destination is not None
+    selection = selected(root)
+    provider = selection.provider
+    if selection.problem or not destination.covers(provider.name, destination.model, selection.base_url) or not has_key():
+        return
+    listing, why = listing_once(selection)
+    model = destination.model
+    if why == refused_key(selection) or (listing is not None and not listing.shows(model)):
+        return
+    if provider.priced:
+        price, source = listed_price(model, provider), f"{provider.label}'s listed price"
+    else:
+        price, source = ledger.typed(consent, provider.name, model, selection.base_url), "the price you typed"
+    question = setup_module.probe_question(
+        model,
+        selection.wire,
+        tokens_in=measure_module.tokens_of(len(json.dumps(probe_request(model)))),
+        tokens_out=PROBE_MAX_TOKENS,
+        price=price,
+        price_source=source,
+        priced=ledger.price_words(wire(root), consent),
+        spent=ledger.dollars(ledger.today(root).spent),
+    )
+    if not setup_module.ask_probe(input, question):
+        return
+    try:
+        permit_call(root, consent)
+    except Held as exc:
+        print(f"samt: no probe: {exc}", file=sys.stderr)
+        return
+    checked = doctor.live(model, selection=selection)
+    for line in doctor.render_check(checked):
+        print(line, flush=True)
+    if checked.retries:
+        print(f"samt: {retried_line(model, checked.retries)}", file=sys.stderr)
+    note = ledger.append(
+        root,
+        ledger.call(
+            root,
+            "probe",
+            source="setup",
+            model=model,
+            tokens=checked.tokens,
+            cost=checked.cost,
+            retries=checked.retries or 0,
+            price=typed_price(consent, model, root),
+        ),
+    )
+    if note:
+        print(f"samt: warning: {note}", file=sys.stderr)
+    if checked.status is doctor.Status.FAIL:
+        for words, hint in PROBE_HINTS:
+            if any(each in checked.detail for each in words):
+                print(f"samt: {hint}", file=sys.stderr)
+                break
 
 
 STORE_NEEDS_TERMINAL = "--store chooses where a key typed at the key question goes; run samt setup at a terminal"

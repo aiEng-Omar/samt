@@ -898,6 +898,42 @@ def ask_key(
         return "stored"
 
 
+def probe_question(
+    model: str,
+    wire: str,
+    *,
+    tokens_in: int,
+    tokens_out: int,
+    price: Price | None,
+    price_source: str,
+    priced: str,
+    spent: str,
+) -> str:
+    """Setup's last question, the probe's price line before it is sent (the
+    agent layer's rule 5): the model, the provider and base URL (`wire`),
+    one call, what it may cost at most where a price is known -- `under a
+    cent` below half a cent -- how it is priced, and today so far."""
+    if price is None:
+        ceiling = "unpriced"
+    else:
+        cost = tokens_in / 1_000_000 * price.input_per_million + tokens_out / 1_000_000 * price.output_per_million
+        amount = "under a cent" if cost < 0.005 else f"at most ${cost:.2f}"
+        ceiling = f"{amount} at {price_source} ({price_words(price)} per million tokens)"
+    return (
+        f"Check the key and the model now? One call to {model} via {wire}: a fixed probe -- no project content "
+        f"is sent -- at most {tokens_out} tokens out, {ceiling}; {priced}; today so far ${spent} [y/N] "
+    )
+
+
+def ask_probe(ask: Callable[[str], str], question: str) -> bool:
+    """Only `y` or `yes` sends the probe; Enter and end of input are no."""
+    try:
+        answer = ask(question).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("y", "yes")
+
+
 def ask_again(ask: Callable[[str], str], say: Callable[[str], None], label: str) -> bool:
     """Asked once when the provider's list refused the key just typed or
     kept: type another? Enter is yes; end of input is no."""

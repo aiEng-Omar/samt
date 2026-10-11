@@ -616,7 +616,7 @@ def test_the_local_row_is_priced_free_by_default_and_says_so(tty, local, tmp_pat
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert LOCAL_FREE in result.stdout and "counts nothing" not in result.stdout  # no confirmation on local
+    assert LOCAL_FREE in result.stdout and "A price of 0 means the daily limit counts nothing" not in result.stdout  # no confirmation on local
     assert load(root)[0].price == FREE and load(root)[0].destination == LOCAL_DEST
     # Typed otherwise, the numbers are the user's.
     priced = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0.1", "--price-out", "0.2"])
@@ -1290,6 +1290,104 @@ def test_a_key_the_providers_list_refuses_is_offered_to_be_typed_again_once(tty,
     assert "OpenAI refused the key (401)." in result.stdout and "type it again? [Y/n] " in result.stdout
     assert keystore.read("OPENAI_API_KEY").value == "sk-right"
     assert load(root)[0].destination.model == "gpt-5.6-luna"
+
+
+# --- a cheap probe after setup: priced before, sent on a typed yes ------------------------------
+
+
+def test_the_probe_question_says_the_price_line_and_a_ceiling_before_anything_is_sent():
+    listed = Price(input_per_million=0.1, output_per_million=0.5)
+    question = samt_setup.probe_question(
+        MODEL, "openrouter at https://openrouter.ai/api/v1", tokens_in=120, tokens_out=256, price=listed,
+        price_source="OpenRouter's listed price", priced="priced by the provider", spent="0.0042",
+    )
+    assert question == (
+        f"Check the key and the model now? One call to {MODEL} via openrouter at https://openrouter.ai/api/v1: "
+        "a fixed probe -- no project content is sent -- at most 256 tokens out, under a cent at OpenRouter's "
+        "listed price ($0.1 in / $0.5 out per million tokens); priced by the provider; today so far $0.0042 [y/N] "
+    )
+    dear = Price(input_per_million=30000, output_per_million=60000)
+    assert "at most $18.96 at the price you typed ($30000.00 in / $60000.00 out per million tokens)" in samt_setup.probe_question(
+        "m", "openai at https://api.openai.com/v1", tokens_in=120, tokens_out=256, price=dear,
+        price_source="the price you typed", priced="priced by you", spent="0.00",
+    )
+    assert ", unpriced; " in samt_setup.probe_question(
+        "m", "x", tokens_in=1, tokens_out=256, price=None, price_source="", priced="unpriced: ...", spent="0.00"
+    )
+    # Enter is no, end of input is no; only y or yes sends it.
+    assert not samt_setup.ask_probe(Scripted("").ask, "q ")
+    assert not samt_setup.ask_probe(Scripted(end=True).ask, "q ")
+    assert not samt_setup.ask_probe(Scripted("n").ask, "q ")
+    assert samt_setup.ask_probe(Scripted("y").ask, "q ") and samt_setup.ask_probe(Scripted("YES").ask, "q ")
+
+
+def test_setup_offers_the_probe_last_and_sends_it_on_a_typed_yes_with_its_ledger_line(tty, tmp_path, monkeypatch):
+    from test_cli import use_client
+    from test_doctor import probe_answer
+    from test_proposer import FakeClient
+
+    from samt import ledger
+
+    root = project(tmp_path)
+    client = FakeClient(probe_answer(cost=0.000021))
+    use_client(monkeypatch, client)
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\ny\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    out = result.stdout
+    question = f"Check the key and the model now? One call to {MODEL} via openrouter at https://openrouter.ai/api/v1: "
+    assert question in out and out.index("  file        ") < out.index(question)
+    assert len(client.calls) == 1 and client.calls[0]["tool_choice"]["function"]["name"] == "confirm_channel"
+    # (Piped input: the line after the [y/N] prompt follows it on the same line.)
+    assert "  ok    provider    forced tool call honoured" in out
+    [line] = [each for each in ledger.read(root)[0] if each.kind == "probe"]
+    assert line.source == "setup" and line.cost == 0.000021 and line.model == MODEL
+    # Enter, or nothing more to read: no call, no line.
+    for answers in ("\n\n", "\n"):
+        result = runner.invoke(setup_app, [str(root), *BALANCED], input=answers)
+        assert result.exit_code == EXIT_OK, result.stderr
+    assert len(client.calls) == 1 and len([each for each in ledger.read(root)[0] if each.kind == "probe"]) == 1
+
+
+def test_a_probe_that_fails_says_what_to_do_and_setup_still_exits_0(tty, tmp_path, monkeypatch):
+    from test_cli import use_client
+    from test_proposer import FakeClient, status_error
+
+    root = project(tmp_path)
+    for error, hint in (
+        (status_error(401), "samt: samt setup again types a new key"),
+        (status_error(402), "samt: add credit to the account the key belongs to, then samt doctor"),
+        (status_error(404, "No endpoints found that support tool use"), "samt: pick another model: samt setup again"),
+    ):
+        use_client(monkeypatch, FakeClient(error=error))
+        result = runner.invoke(setup_app, [str(root), *BALANCED], input="\ny\n")
+        assert result.exit_code == EXIT_OK, result.stderr
+        assert "  FAIL  provider" in result.stdout
+        assert hint in result.stderr.splitlines()
+
+
+def test_no_probe_is_offered_off_a_terminal_without_a_destination_or_where_the_list_lacks_the_model(tty, tmp_path, monkeypatch):
+    import samt.cli
+    from test_cli import use_client
+    from test_doctor import probe_answer
+    from test_proposer import FakeClient
+
+    root = project(tmp_path)
+    client = FakeClient(probe_answer())
+    use_client(monkeypatch, client)
+    # No model chosen: no destination, nothing to probe.
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="none\ny\n")
+    assert result.exit_code == EXIT_OK and "Check the key and the model now?" not in result.stdout
+    # The provider's list says it does not have the model.
+    space = samt.cli.resolve_model.__globals__
+    space["_LISTINGS"].clear()  # read once per process: a new process reads it again
+    monkeypatch.setitem(space, "listed_models", lambda client, provider: Listing(frozenset({"other/model"}), {"other/model": True}))
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input=f"{MODEL}\ny\n")
+    assert result.exit_code == EXIT_OK and "Check the key and the model now?" not in result.stdout
+    # Off a terminal nothing is asked or sent.
+    monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+    result = runner.invoke(setup_app, [str(root), "--no-hooks"], input="y\n")
+    assert result.exit_code == EXIT_OK and "Check the key and the model now?" not in result.stdout
+    assert client.calls == []
 
 
 # --- the key bound to the destination ----------------------------------------------------------

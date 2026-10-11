@@ -71,7 +71,7 @@ FREE = ("command", "read")
 """The kinds that are not model calls: a command Samt ran, a file tool call
 an investigation made. Neither has a price, so neither may ever read as an
 unpriced model call -- one of those stops automatic paid work for the day."""
-Source = Literal["cli", "watch", "mcp", "doctor", "hook"]
+Source = Literal["cli", "watch", "mcp", "doctor", "hook", "setup"]
 
 Priced = Literal["provider", "user", "none"]
 """Where a model call's `cost` came from: the figure on the response, the
