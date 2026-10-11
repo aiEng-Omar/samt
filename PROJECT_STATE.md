@@ -2994,6 +2994,28 @@ cannot be contradicted by a failing command.
   listed line and the model line's sources), measure.md (where the rank is
   read); the plan marked shipped; the ideas list -- the
   three items the plan left out.
+- 2026-10-10: the provider, the key and the model in samt setup, planned.
+  the plan (new): four findings first, each a step
+  (the project's .env path printed in place of `ROOT/.env`; .env.example
+  rewritten for the providers table and the derived default, nothing live;
+  the failed-reply rate in measure's words and a doctor warn where every
+  investigator reply failed; the measured-default note under the doctor's
+  model line); then keystore.py over a closed list of keyring backends,
+  the key's three sources and the provider's five in order, the provider
+  and hidden key questions at a terminal, --forget-key, the measured models
+  before `list`, a probe priced before and sent on a typed yes, and six
+  decisions left for review. No code touched.
+- 2026-10-11: the setup-key-and-model plan updated after review, on the
+  branch setup-key-and-model. the plan: the six
+  decisions recorded as approved; decision 1 changed to the OS store
+  through keyring with every call bounded by 3 seconds and a 0600 file in
+  the config directory as the fallback, the place recorded per key and
+  read from nowhere else, `--store auto|keyring|file`; a per-OS table of
+  the stores, their failures and the fallback paths; three steps added --
+  the key bound to the destination by a keyed digest (step 8), init
+  offering setup before the draft (step 11), CI on Windows, macOS and
+  Linux with real stores (step 12) -- and the old steps 8-10 renumbered
+  9, 10, 13.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3133,12 +3155,12 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 433 files in 87 directories; 1977 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 165 .json, 154 .py, 81 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 434 files in 87 directories; 1977 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 165 .json, 154 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 23 files; 2 subdirectories: boundaries
+- `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
 - `src/` — 170 files, 16 test functions; 1 subdirectory: samt (924 top-level symbols)
 - `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (924 top-level symbols)
