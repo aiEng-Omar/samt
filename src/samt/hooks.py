@@ -440,12 +440,22 @@ def _plan_settings_install(root: Path, artifacts: list[Artifact], refusals: list
     )
 
 
-def sealed_rule() -> str:
-    """The `permissions.deny` rule that keeps Claude Code's file tools out of
+def sealed_rules() -> tuple[str, ...]:
+    """The `permissions.deny` rules that keep Claude Code's file tools out of
     Samt's sealed directory, as Claude Code writes an absolute path: a double
     leading slash, forward slashes, and on Windows the drive as a lower-case
     first component -- `Read(//c/Users/me/AppData/Local/samt/sealed/**)`,
     `Read(//home/me/.config/samt/sealed/**)`.
+
+    One rule, or two where the directory sits behind a symlink: the path as
+    the platform rule spells it, and the one it resolves to. Claude Code's
+    permissions page says a deny rule matches when either the requested path
+    or the file it resolves to matches, and that a rule written through a
+    symlinked directory reaches the real location only from v2.1.268 -- so
+    both spellings, and the deny holds on every build whichever it compares.
+    Found on 2026-10-11 by CI on macOS, where `/home` is a symlink to
+    `/System/Volumes/Data/home` and a rule resolved alone named a path no
+    user ever typed.
 
     What it is worth, said exactly: while the rule stands Claude Code will not
     read a sealed test with its file tools or with the file commands it
@@ -453,7 +463,16 @@ def sealed_rule() -> str:
     harness, a script that opens the file itself, or an agent that edits this
     settings file first. A lock on the door a well-behaved agent would use.
     """
-    posix = (trust.config_dir() / SEALED_DIRECTORY).resolve().as_posix()
+    directory = trust.config_dir() / SEALED_DIRECTORY
+    rules: list[str] = []
+    for form in (directory.absolute(), directory.resolve()):
+        rule = _read_rule(form.as_posix())
+        if rule not in rules:
+            rules.append(rule)
+    return tuple(rules)
+
+
+def _read_rule(posix: str) -> str:
     drive, colon, rest = posix.partition(":/")
     if colon and len(drive) == 1:
         posix = f"/{drive.lower()}/{rest}"
@@ -461,25 +480,25 @@ def sealed_rule() -> str:
 
 
 def _deny_sealed(data: dict, permissions: dict) -> bool:
-    """Put the current rule in `permissions.deny`, in place of any older one
-    of Samt's. True when the file's content changes. Foreign entries keep
-    their place and their order."""
-    rule = sealed_rule()
+    """Put the current rules in `permissions.deny`, in place of any older
+    ones of Samt's. True when the file's content changes. Foreign entries
+    keep their place and their order."""
+    rules = list(sealed_rules())
     deny = permissions.get("deny", [])
     ours = [each for each in deny if _is_sealed_rule(each)]
-    if ours == [rule]:
+    if ours == rules:
         return False
-    permissions["deny"] = [each for each in deny if not _is_sealed_rule(each)] + [rule]
+    permissions["deny"] = [each for each in deny if not _is_sealed_rule(each)] + rules
     data["permissions"] = permissions
     return True
 
 
 def _is_sealed_rule(entry: object) -> bool:
-    """Is this deny entry one Samt wrote? The current rule, or one of its
+    """Is this deny entry one Samt wrote? A current rule, or one of its
     shape -- a Read rule for a directory ending `samt/sealed` -- so a rule
     written for a config directory that has since moved is still recognised,
     updated and removed. Nothing else in `deny` is ever touched."""
-    return isinstance(entry, str) and (entry == sealed_rule() or _SEALED_RULE.match(entry) is not None)
+    return isinstance(entry, str) and (entry in sealed_rules() or _SEALED_RULE.match(entry) is not None)
 
 
 def _plan_settings_uninstall(
@@ -608,7 +627,7 @@ def status(root: Path = Path(".")) -> str:
             else:
                 claude = "installed (runs the free sync check)"
     deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
-    sealed = "installed" if isinstance(deny, list) and sealed_rule() in deny else "not installed"
+    sealed = "installed" if isinstance(deny, list) and all(rule in deny for rule in sealed_rules()) else "not installed"
     return (
         f"git pre-commit    {git} at {PRE_COMMIT}\n"
         f"claude stop hook  {claude} at {SETTINGS}\n"

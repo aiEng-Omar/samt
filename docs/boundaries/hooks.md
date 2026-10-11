@@ -44,7 +44,7 @@ consent boundary" and "The sealed boundary"). Six rules:
   the Stop entry is installed — `--install`, or setup's "yes" — the plan also
   adds one `permissions.deny` read rule for Samt's sealed directory to
   `.claude/settings.local.json`, and `--uninstall` (or a later "no") removes
-  exactly that rule and no other (`hooks.sealed_rule`). It is the same file,
+  exactly that rule and no other (`hooks.sealed_rules`). It is the same file,
   the same JSON round-trip, the same refusal on anything unrecognisable; a
   foreign deny entry is never touched and keeps its place, and "ours" is the
   current rule or one of its shape — a Read rule for a directory ending
@@ -52,7 +52,15 @@ consent boundary" and "The sealed boundary"). Six rules:
   moved is replaced, never duplicated. The rule is written the way Claude
   Code reads an absolute path: a double leading slash, forward slashes, and
   on Windows the drive as a lower-case first component
-  (`Read(//c/Users/me/AppData/Local/samt/sealed/**)`). What it is worth,
+  (`Read(//c/Users/me/AppData/Local/samt/sealed/**)`). Two rules where the
+  directory sits behind a symlink (macOS's `/home`, a linked `~/.config`):
+  the path as the platform rule spells it and the one it resolves to.
+  Claude Code's permissions page says a deny rule matches when either the
+  requested path or the file it resolves to matches, and that a rule
+  written through a symlinked directory reaches the real location only
+  from v2.1.268 — both spellings, so the deny holds on every build
+  whichever it compares (found 2026-10-11 by CI on macOS, where a rule
+  resolved alone named `/System/Volumes/Data/home/...`). What it is worth,
   said exactly: while the rule stands Claude Code will not read a sealed
   test with its file tools (Read, Grep, Glob, an `@` mention) or with the
   file commands it recognises in a shell (`cat`, `head`). It does not bind

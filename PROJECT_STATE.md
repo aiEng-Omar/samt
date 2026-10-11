@@ -3223,6 +3223,13 @@ cannot be contradicted by a failing command.
   `tests/test_models.py`: the spelling and the refusal. `tests/test_verifier.py`:
   a backslashed path checked as the file it names, the detail in the one
   spelling. `docs/boundaries/grounding.md`: the schema sentence.
+- 2026-10-11: the deny rule under both spellings (CI on macOS: `/home` resolves
+  to `/System/Volumes/Data/home`). `src/samt/hooks.py`: `sealed_rules` -- the
+  sealed directory as the platform rule spells it, and where it resolves to
+  when that differs -- and `_read_rule`; `_deny_sealed`, `_is_sealed_rule` and
+  the status line take the pair. `tests/test_hooks.py`: the macOS case, and a
+  real symlink installed, replaced and removed as a pair.
+  `docs/boundaries/hooks.md`, CLAUDE.md: `sealed_rules` and why.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
