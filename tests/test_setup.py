@@ -864,6 +864,44 @@ def test_the_model_question_offers_the_recorded_then_the_measured_default_and_en
     assert listed.prompts[-1] == "Type a number or an id (`none` to leave it unset): "
 
 
+def test_the_measured_models_are_listed_before_the_list_and_a_number_picks_one():
+    from samt.setup import MeasuredRow
+
+    rows = (
+        MeasuredRow("openai/gpt-6-luna", "the measured default; listed -- fine for samt . on 2 runs"),
+        MeasuredRow("deepseek/deepseek-v4.1-flash", "measured here -- fine for samt . on 2 runs"),
+    )
+    offer = Offer(
+        OPENROUTER_ROW, recorded="deepseek/deepseek-v4.1-flash", recorded_when=" on 2026-10-10", measured=MODEL,
+        measured_words="w", candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows,
+        uncounted="1 entry measured here is not counted (x); samt measure records fresh ones", env_file="/shop/.env",
+    )
+    asked = Scripted("2")
+    assert ask_model(asked.ask, asked.say, offer) == "deepseek/deepseek-v4.1-flash"
+    assert asked.said == [
+        "Model on openrouter for this project (SAMT_MODEL in the shell or /shop/.env names one instead):",
+        "  recorded: deepseek/deepseek-v4.1-flash (chosen at samt setup on 2026-10-10)",
+        "  measured on openrouter, best first:",
+        "     1  openai/gpt-6-luna             the measured default; listed -- fine for samt . on 2 runs",
+        "     2  deepseek/deepseek-v4.1-flash  measured here -- fine for samt . on 2 runs",
+        "  1 entry measured here is not counted (x); samt measure records fresh ones",
+    ]
+    assert asked.prompts == [
+        "model [Enter keeps deepseek/deepseek-v4.1-flash; a number; an id; `list` for OpenRouter's list through "
+        "samt's filters, cheapest first; `none` to leave it unset]: "
+    ]
+    assert ask_model(Scripted("1").ask, lambda line: None, offer) == "openai/gpt-6-luna"
+    assert ask_model(Scripted("").ask, lambda line: None, offer) == "deepseek/deepseek-v4.1-flash"
+    assert ask_model(Scripted("list", "1").ask, lambda line: None, offer) == "openai/gpt-5-nano"
+    # A number beyond the rows is an id as typed, as on the list screen.
+    assert ask_model(Scripted("9").ask, lambda line: None, offer) == "9"
+    # Nothing to keep, models measured here: the rows still come first, and Enter leaves it unset.
+    bare = Offer(OPENROUTER_ROW, measured_rows=rows[1:], candidates=candidates(LISTING, OPENROUTER_ROW))
+    asked = Scripted("")
+    assert ask_model(asked.ask, asked.say, bare) is None
+    assert "  measured on openrouter, best first:" in asked.said
+
+
 def test_a_row_with_no_standing_opens_the_list_at_once_and_pages_it():
     many = Listing(frozenset(f"v/m{number:02d}" for number in range(45)), {f"v/m{number:02d}": True for number in range(45)}, {f"v/m{number:02d}": (number / 100, number / 100) for number in range(45)})
     offer = Offer(OPENROUTER_ROW, candidates=candidates(many, OPENROUTER_ROW))
@@ -903,7 +941,8 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     # The project's own .env, as a path the user can open, never `ROOT/.env`.
     assert f"Model on openrouter for this project (SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead):" in result.stdout
     assert "ROOT/" not in result.stdout
-    assert f"  the measured default: {MODEL} -- fine for samt . on 2 runs; observations below the bar; no failed replies; listed by OpenRouter" in result.stdout
+    assert "  measured on openrouter, best first:" in result.stdout
+    assert f"     1  {MODEL}  the measured default; listed by OpenRouter -- fine for samt . on 2 runs; observations below the bar; no failed replies" in result.stdout
     assert load(root)[0].destination == OPENROUTER
     # Recorded now: offered first, and `list` with a number picks another; choosing pins it.
     space["_LISTINGS"].clear()

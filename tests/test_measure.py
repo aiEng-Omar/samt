@@ -229,6 +229,37 @@ def test_failed_on_merges_the_shipped_runs_with_the_ones_measured_here():
     assert measure.failed_on(luna).observe_of == 36
 
 
+def test_offered_is_the_measured_default_and_every_model_measured_here_ranked_first_then_by_date():
+    luna = measure.openrouter("openai/gpt-6-luna")
+    deep = measure.openrouter("deepseek/deepseek-v4.1-flash")
+    mimo = measure.openrouter("xiaomi/mimo-v2.6-flash")
+    young = measure.openrouter("z/one-run-only")
+    # Nothing measured here: the default alone.
+    rows, uncounted = measure.offered("openrouter", URL, luna.model)
+    assert [each.destination.model for each in rows] == [luna.model] and uncounted is None
+    assert rows[0].here is False and rows[0].ranked and rows[0].words == measure.entry_words(measure.MEASURED[luna])
+    # Measured here: ranked by the rule, then the unrankable by date.
+    measure.save(full(deep, observe=[run(1, hits=2), run(2, hits=2, failed={"stub": "x"})]))  # below luna's lowest run
+    measure.save(full(mimo, observe=[run(1, admitted=0, hits=0, found=0, failed=ALL_FAILED), run(2, admitted=0, hits=0, found=0, failed=ALL_FAILED)]))
+    measure.save(Entry(destination=young, goldens=measure.digest(), plain=(plain_run(1, at="2026-10-01T00:00:00Z"),)))
+    rows, uncounted = measure.offered("openrouter", URL, luna.model)
+    assert [each.destination.model for each in rows] == [luna.model, deep.model, mimo.model, young.model]
+    assert [each.here for each in rows] == [False, True, True, True]
+    assert [each.ranked for each in rows] == [True, True, True, False]
+    assert rows[3].missing == "2 runs of each layer needed"
+    assert rows[2].words.endswith("investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it")
+    # Another row, another endpoint: not offered here.
+    measure.save(full(OPENAI))
+    assert all(each.destination.provider == "openrouter" for each in measure.offered("openrouter", URL, luna.model)[0])
+    # An entry samt cannot confirm is counted in one line and never offered: a model id an agent wrote is no pick.
+    where = measure.path()
+    where.write_text(where.read_text(encoding="utf-8").replace("z/one-run-only", "z/agent-wrote-this"), encoding="utf-8")
+    rows, uncounted = measure.offered("openrouter", URL, luna.model)
+    assert "z/agent-wrote-this" not in [each.destination.model for each in rows]
+    assert uncounted is not None and uncounted.startswith("1 entry measured here is not counted (")
+    assert uncounted.endswith("; samt measure records fresh ones")
+
+
 def test_ranked_is_by_row_and_endpoint_shipped_first_then_here_and_one_destination_on_both_sides_is_one_entry():
     found = measure.ranked("openrouter", URL)
     assert [each.destination.model for each in found] == ["openai/gpt-6-luna"] and found[0].source == "shipped"

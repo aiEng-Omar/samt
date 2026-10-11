@@ -544,6 +544,15 @@ class Candidate:
 
 
 @dataclass(frozen=True)
+class MeasuredRow:
+    """One measured model on the model question: its id and what is said
+    of it (`the measured default; listed -- fine for samt . on 2 runs; ...`)."""
+
+    model: str
+    words: str
+
+
+@dataclass(frozen=True)
 class Offer:
     """What the model question offers: the model recorded for this project
     on the selected row (and when it was chosen), the measured default and
@@ -560,6 +569,12 @@ class Offer:
     env_file: str = ".env"
     """The project's `.env` as a path the user can open (`cli.model_offer`
     resolves it), named where the question says what else can name a model."""
+    measured_rows: tuple[MeasuredRow, ...] = ()
+    """The measured default and every model measured here on the row, best
+    first (`measure.offered`), each with its words; a number picks one."""
+    uncounted: str = ""
+    """One line counting the entries measured here that Samt cannot
+    confirm: said, never offered."""
 
 
 def candidates(listing: "Listing | None", provider: Provider) -> tuple[Candidate, ...]:
@@ -597,16 +612,26 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
     the list opens at once. Returns the model, or None for unset."""
     provider = offer.provider
     default = offer.recorded or offer.measured
+    rows = offer.measured_rows
     say(f"Model on {provider.name} for this project ({MODEL_ENV} in the shell or {offer.env_file} names one instead):")
     if offer.recorded:
         say(f"  recorded: {offer.recorded} (chosen at samt setup{offer.recorded_when})")
-    if offer.measured:
+    if rows:
+        say(f"  measured on {provider.name}, best first:")
+        width = max(len(row.model) for row in rows)
+        for number, row in enumerate(rows, 1):
+            say(f"  {number:>4}  {row.model:<{width}}  {row.words}")
+    elif offer.measured:
         say(f"  the measured default: {offer.measured} -- {offer.measured_words}")
-    if default is None:
+    if offer.uncounted:
+        say(f"  {offer.uncounted}")
+    if default is None and not rows:
         say(f"  nothing is chosen for this project, and nothing measured on {provider.name} names a default.")
         return _pick(ask, say, offer)
+    keep = f"Enter keeps {default}; " if default else ""
+    number = "a number; " if rows else ""
     prompt = (
-        f"model [Enter keeps {default}; an id; `list` for {provider.label}'s list through samt's filters, "
+        f"model [{keep}{number}an id; `list` for {provider.label}'s list through samt's filters, "
         "cheapest first; `none` to leave it unset]: "
     )
     answer = _read_or_end(ask, prompt).strip()
@@ -616,6 +641,8 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
         return None
     if answer.lower() == "list":
         return _pick(ask, say, offer)
+    if answer.isdigit() and 1 <= int(answer) <= len(rows):
+        return rows[int(answer) - 1].model
     return answer
 
 

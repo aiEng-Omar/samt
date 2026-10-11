@@ -2425,13 +2425,16 @@ def model_offer(found: Resolution, current: Consent, selection: providers.Select
     """What the model question offers at `samt setup`, from the resolution
     for this project (`found`): the recorded model where the resolution is
     the project's choice, the measured default where the row ranks one --
-    said with its words and whether the provider's list shows it -- and the
-    list itself through the filters (`setup.candidates`), read once for the
-    process and never kept."""
+    said with its words and whether the provider's list shows it -- every
+    model measured on this machine on the row, with its standing
+    (`measure.offered`, best first, a number picks one), and the list itself
+    through the filters (`setup.candidates`), read once for the process and
+    never kept."""
     listing, why = listing_once(selection)
     recorded = found.model if found.kind == "chosen" else None
     when = found.source.removeprefix("chosen at samt setup") if found.kind == "chosen" else ""
     measured = measured_words = None
+    listed = ""
     top = found.derived.chosen if found.derived is not None else None
     if top is not None:
         measured = top.destination.model
@@ -2440,6 +2443,17 @@ def model_offer(found: Resolution, current: Consent, selection: providers.Select
         measured_words = f"{top.words}; {listed}"
         if shown is False:
             measured = None
+    offered, uncounted = measure_module.offered(selection.provider.name, selection.base_url, measured)
+    rows = []
+    for each in offered:
+        model = each.destination.model
+        if model == measured:
+            head = f"the measured default; {listed}"
+        else:
+            head = "measured here" + ("" if each.ranked else f"; not ranked: {each.missing}")
+            if listing is not None and not listing.shows(model):
+                head += f"; not on {selection.label}'s list today"
+        rows.append(setup_module.MeasuredRow(model, f"{head} -- {each.words}"))
     return setup_module.Offer(
         provider=selection.provider,
         recorded=recorded,
@@ -2449,6 +2463,8 @@ def model_offer(found: Resolution, current: Consent, selection: providers.Select
         candidates=setup_module.candidates(listing, selection.provider),
         unread=why if listing is None else "",
         env_file=str(Path(root).resolve() / ENV_FILE),
+        measured_rows=tuple(rows),
+        uncounted=uncounted or "",
     )
 
 

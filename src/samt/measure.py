@@ -709,6 +709,69 @@ def ranked(provider: str, base_url: str | None) -> tuple[Ranked, ...]:
     return tuple(sorted(candidates, key=lambda each: rank_key(each.entry)))
 
 
+@dataclass(frozen=True)
+class Offered:
+    """One model setup's question offers before the provider's list: a
+    destination measured here that Samt can confirm, or the row's measured
+    default; its words (`entry_words`), whether it is measured on this
+    machine, whether it ranks, and what it lacks when it does not."""
+
+    destination: Destination
+    words: str
+    here: bool
+    ranked: bool
+    missing: str = ""
+
+
+def offered(provider: str, base_url: str | None, default: str | None = None) -> tuple[tuple[Offered, ...], str | None]:
+    """The measured models on a row at an endpoint, for setup's model
+    question: the measured default (`default`, the model the rank derived)
+    and every destination measured here that `load` confirms, ranked or
+    not -- `rank_key` order for the rankable, then the rest by their first
+    recording -- and one line counting the entries here Samt cannot
+    confirm, which are never offered: a model id an agent could have written
+    into measured.json is no pick. Shipped entries not measured here are
+    not offered unless they are the default."""
+    if base_url is None:
+        return (), None
+    picked: dict[str, Destination] = {}
+    notes: list[str] = []
+    measured, _ = read()
+    for name in sorted(measured.destinations):
+        destination = measured.destinations[name].destination
+        if not destination.covers(provider, destination.model, base_url):
+            continue
+        entry, note = load(destination)
+        if entry is None:
+            notes.append(note or UNCONFIRMED)
+            continue
+        picked[name] = destination
+    if default:
+        for destination in MEASURED:
+            if destination.covers(provider, default, base_url):
+                picked.setdefault(key(destination), destination)
+    rows: list[tuple[Offered, Entry]] = []
+    for name, destination in picked.items():
+        merged = entry_of(destination)
+        if merged is None:
+            continue
+        entry, source = merged
+        ranks = rankable(entry)
+        missing = "" if ranks else f"{RUNS} runs of each layer needed"
+        rows.append((Offered(destination, entry_words(entry), "here" in source, ranks, missing), entry))
+    ranked_rows = sorted((each for each in rows if each[0].ranked), key=lambda each: rank_key(each[1]))
+    others = sorted(
+        (each for each in rows if not each[0].ranked),
+        key=lambda each: min((run.at for run in (*each[1].plain, *each[1].observe)), default=""),
+    )
+    uncounted = None
+    if notes:
+        count = len(notes)
+        what = "1 entry measured here is" if count == 1 else f"{count} entries measured here are"
+        uncounted = f"{what} not counted ({notes[0]}); samt measure records fresh ones"
+    return tuple(each for each, _ in (*ranked_rows, *others)), uncounted
+
+
 def entry_of(destination: Destination) -> tuple[Entry, str] | None:
     """Every run Samt can see for one destination, as one entry, and where
     they come from (`shipped`, `here`, `shipped and here`): the entry Samt
