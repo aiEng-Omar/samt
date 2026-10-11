@@ -314,19 +314,32 @@ def measured(selection: Selection, model: str | None = None) -> Check:
     endpoint -- did on the sample projects, in the measure's own words
     (`measure.said`): the standing Samt ships, the one `samt measure`
     recorded on this machine, the stricter where both answer and disagree
-    (said with why), else that it is not measured. `warn` only for
-    the last, and for an entry here that does not count: a model never
-    measured is not a fault of the environment, but the user should know
-    the observation default rests on nothing. No metric on the line. Said
-    after the provider line, so the calling line stays under `model`."""
+    (said with why), else that it is not measured. `warn` for the last, for
+    an entry here that does not count, and for a destination whose every
+    reply on one layer failed -- a mode of Samt that will not work with it
+    (found 2026-10-10: "below the bar" for an investigator that failed all
+    36 of its turns). Replies that failed are counted in the hint, in the
+    measure's words (`measure.failed_words`), so this module names no flag
+    of the investigation. No metric on the line. Said after the provider
+    line, so the calling line stays under `model`."""
     destination = Destination(provider=selection.provider.name, model=model or resolve_model(), base_url=selection.base_url or "")
     found = measure.standing_of(destination)
     detail = measure.said(found, destination)
+    failed = measure.failed_on(destination)
+    rate = measure.failed_words(failed, every=True) if failed is not None and not failed.none else None
+    if failed is not None and failed.any_all:
+        return _check("measured", Status.WARN, detail, hint=rate)
     if found.word is None:
-        return _check("measured", Status.WARN, detail, hint=NOT_MEASURED_HINT)
+        return _check("measured", Status.WARN, detail, hint=_joined(NOT_MEASURED_HINT, rate))
     if found.word != measure.CLEARED:
-        return _check("measured", Status.OK, detail, hint=OFF_BY_DEFAULT_HINT)
-    return _check("measured", Status.OK, detail)
+        return _check("measured", Status.OK, detail, hint=_joined(OFF_BY_DEFAULT_HINT, rate))
+    return _check("measured", Status.OK, detail, hint=rate)
+
+
+def _joined(*parts: str | None) -> str | None:
+    """Hint clauses, the ones present, in order."""
+    present = [part for part in parts if part]
+    return "; ".join(present) or None
 
 
 # --- the provider -------------------------------------------------------------

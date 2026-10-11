@@ -571,16 +571,116 @@ class Ranked:
 
     @property
     def words(self) -> str:
-        """`fine for samt . on 2 runs; observations below the bar; 0 failed
+        """`fine for samt . on 2 runs; observations below the bar; no failed
         replies`: what the price line says beside a derived default."""
-        plain = self.entry.plain
+        return entry_words(self.entry)
+
+
+@dataclass(frozen=True)
+class Failed:
+    """Replies that failed, per layer, over every run of an entry: how many
+    of the projects visited ended on a reply that produced nothing. Counts
+    of replies, never a quality number."""
+
+    plain: int
+    """Projects whose plain reply produced no report, over the runs."""
+    plain_of: int
+    """Projects the plain runs visited: the sum of each run's `accused`."""
+    observe: int
+    """Projects whose investigation ended on a failed reply, over the runs."""
+    observe_of: int
+    """Projects the observe runs visited: runs x `MEASURED_ON`, since a
+    complete run visits the whole open set (pinned by a test on every
+    shipped observe run's transcripts)."""
+
+    @property
+    def none(self) -> bool:
+        return self.plain == 0 and self.observe == 0
+
+    @property
+    def plain_all(self) -> bool:
+        """Every plain reply failed: `samt .` will not work with it."""
+        return self.plain_of > 0 and self.plain == self.plain_of
+
+    @property
+    def observe_all(self) -> bool:
+        """Every investigator reply failed: `samt . --deep` will not work with it."""
+        return self.observe_of > 0 and self.observe == self.observe_of
+
+    @property
+    def any_all(self) -> bool:
+        return self.plain_all or self.observe_all
+
+
+def failed_of(entry: Entry) -> Failed:
+    """The failed replies of one entry, per layer."""
+    return Failed(
+        plain=sum(len(each.failed) for each in entry.plain),
+        plain_of=sum(len(each.accused) for each in entry.plain),
+        observe=sum(len(run.failed) for run in entry.observe),
+        observe_of=len(entry.observe) * len(MEASURED_ON),
+    )
+
+
+PLAIN_DEAD = "samt . will not work with it"
+DEEP_DEAD = "samt . --deep will not work with it"
+
+
+def _plain_failed(failed: Failed) -> str:
+    clause = f"samt . replies failed on {failed.plain} of {failed.plain_of} sample projects"
+    return f"{clause}: {PLAIN_DEAD}" if failed.plain_all else clause
+
+
+def _observe_failed(failed: Failed) -> str:
+    clause = f"investigator replies failed on {failed.observe} of {failed.observe_of} sample projects"
+    return f"{clause}: {DEEP_DEAD}" if failed.observe_all else clause
+
+
+def failed_words(failed: Failed, *, every: bool = False) -> str:
+    """The failed replies as clauses, a layer whose every reply failed
+    first: `investigator replies failed on 36 of 36 sample projects: samt .
+    --deep will not work with it`. A layer with none is left out unless
+    `every` (the doctor's hint, where the contrast is the point); a layer
+    never measured is always left out."""
+    layers = []
+    if failed.plain_of and (failed.plain or every):
+        layers.append((not failed.plain_all, 1, _plain_failed(failed)))
+    if failed.observe_of and (failed.observe or every):
+        layers.append((not failed.observe_all, 0, _observe_failed(failed)))
+    return "; ".join(clause for *_, clause in sorted(layers))
+
+
+def entry_words(entry: Entry) -> str:
+    """What is said about an entry wherever it is named -- the price line's
+    tag, setup's list, the doctor: per layer, how the runs went, and the
+    replies that failed. A layer whose every reply failed is said as that,
+    in place of its word: "below the bar" was never the reason (found
+    2026-10-10, an investigator that failed all 36 of its turns). No
+    metric: replies are counted, quality is not scored."""
+    failed = failed_of(entry)
+    parts: list[str] = []
+    plain = entry.plain
+    if failed.plain_all:
+        parts.append(_plain_failed(failed))
+    elif plain:
         off = sum(1 for each in plain if not each.matched)
         runs = f"{len(plain)} run{'s' if len(plain) != 1 else ''}"
-        first = f"fine for samt . on {runs}" if not off else f"not fine for samt . on {off} of {runs}"
-        standing_ = self.entry.standing
-        word = {CLEARED: "cleared the bar", BELOW: "below the bar", ONCE: "not measured enough"}.get(standing_ or "", "not measured")
-        failed = sum(len(each.failed) for each in plain) + sum(len(run.failed) for run in self.entry.observe)
-        return f"{first}; observations {word}; {failed} failed {'reply' if failed == 1 else 'replies'}"
+        parts.append(f"fine for samt . on {runs}" if not off else f"not fine for samt . on {off} of {runs}")
+    else:
+        parts.append("samt . not measured")
+    if failed.observe_all:
+        parts.append(_observe_failed(failed))
+    else:
+        word = {CLEARED: "cleared the bar", BELOW: "below the bar", ONCE: "not measured enough"}.get(entry.standing or "", "not measured")
+        parts.append(f"observations {word}")
+    if failed.none:
+        parts.append("no failed replies")
+    # A layer whose every reply failed was said in place of its word above.
+    if failed.plain and not failed.plain_all:
+        parts.append(_plain_failed(failed))
+    if failed.observe and not failed.observe_all:
+        parts.append(_observe_failed(failed))
+    return "; ".join(parts)
 
 
 def ranked(provider: str, base_url: str | None) -> tuple[Ranked, ...]:
@@ -592,26 +692,47 @@ def ranked(provider: str, base_url: str | None) -> tuple[Ranked, ...]:
     endpoint (the local row with no server named) has no candidates."""
     if base_url is None:
         return ()
-    found: dict[str, tuple[Destination, Entry, str]] = {}
-    for destination, entry in MEASURED.items():
+    found: dict[str, Destination] = {}
+    for destination in MEASURED:
         if destination.covers(provider, destination.model, base_url):
-            found[key(destination)] = (destination, entry, "shipped")
+            found[key(destination)] = destination
     measured, _ = read()
     for name in sorted(measured.destinations):
         destination = measured.destinations[name].destination
-        if not destination.covers(provider, destination.model, base_url):
-            continue
-        entry, _ = load(destination)
-        if entry is None:
-            continue
-        if name in found:
-            table = found[name][1]
-            entry = entry.model_copy(update={"observe": (*table.observe, *entry.observe), "plain": (*table.plain, *entry.plain)})
-            found[name] = (destination, entry, "shipped and here")
-        else:
-            found[name] = (destination, entry, "here")
-    candidates = [Ranked(destination, entry, source) for destination, entry, source in found.values() if rankable(entry)]
+        if destination.covers(provider, destination.model, base_url):
+            found.setdefault(name, destination)
+    candidates = []
+    for destination in found.values():
+        merged = entry_of(destination)
+        if merged is not None and rankable(merged[0]):
+            candidates.append(Ranked(destination, *merged))
     return tuple(sorted(candidates, key=lambda each: rank_key(each.entry)))
+
+
+def entry_of(destination: Destination) -> tuple[Entry, str] | None:
+    """Every run Samt can see for one destination, as one entry, and where
+    they come from (`shipped`, `here`, `shipped and here`): the entry Samt
+    ships and the one `samt measure` recorded here and Samt can confirm
+    (`load`), merged run for run. None when neither answers. The one merge
+    the rank and the failed-reply count both read."""
+    table = next((entry for each, entry in MEASURED.items() if each.covers(destination.provider, destination.model, destination.base_url)), None)
+    here, _ = load(destination)
+    if table is None and here is None:
+        return None
+    if here is None:
+        assert table is not None
+        return table, "shipped"
+    if table is None:
+        return here, "here"
+    merged = here.model_copy(update={"observe": (*table.observe, *here.observe), "plain": (*table.plain, *here.plain)})
+    return merged, "shipped and here"
+
+
+def failed_on(destination: Destination) -> Failed | None:
+    """The failed replies over every run Samt can see for the destination
+    (`entry_of`), or None when it was never measured."""
+    merged = entry_of(destination)
+    return None if merged is None else failed_of(merged[0])
 
 
 @dataclass(frozen=True)

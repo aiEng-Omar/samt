@@ -161,9 +161,72 @@ def test_the_rank_key_is_the_decision_rule_in_order():
     # The shipped winner says itself in words, and no number is among them.
     [luna] = [entry_ for each, entry_ in measure.MEASURED.items() if each.model == "openai/gpt-6-luna"]
     said = measure.Ranked(luna.destination, luna, "shipped").words
-    assert said == "fine for samt . on 2 runs; observations below the bar; 0 failed replies"
-    assert measure.Ranked(OPENAI, off, "here").words == "not fine for samt . on 1 of 2 runs; observations cleared the bar; 0 failed replies"
-    assert measure.Ranked(OPENAI, failed, "here").words.endswith("; 1 failed reply")
+    assert said == "fine for samt . on 2 runs; observations below the bar; no failed replies"
+    assert measure.Ranked(OPENAI, off, "here").words == "not fine for samt . on 1 of 2 runs; observations cleared the bar; no failed replies"
+    assert measure.Ranked(OPENAI, failed, "here").words.endswith("; investigator replies failed on 1 of 36 sample projects")
+
+
+ALL_FAILED = dict.fromkeys(measure.MEASURED_ON, "a reply that fit nothing")
+
+
+def test_the_words_say_failed_replies_per_layer_and_where_a_layer_cannot_work():
+    # Found 2026-10-10: a model whose investigator failed every turn read as
+    # "below the bar", which is true and tells the user nothing -- `samt .
+    # --deep` will not work with it at all. One function says it, for the
+    # rank, setup's list and the doctor.
+    words = measure.entry_words
+    assert words(full()) == "fine for samt . on 2 runs; observations cleared the bar; no failed replies"
+    # Some failed on each layer: a clause each, counted over every run's projects.
+    some = full(plain=[plain_run(1, failed=("stub",)), plain_run(2)], observe=[run(1, failed={"stub": "x", "web": "y"}), run(2)])
+    assert words(some) == (
+        "not fine for samt . on 1 of 2 runs; observations cleared the bar; "
+        "samt . replies failed on 1 of 36 sample projects; investigator replies failed on 2 of 36 sample projects"
+    )
+    # Every investigator reply failed: the observation word is dropped -- "below the bar" was never the reason.
+    deep_dead = full(observe=[run(1, admitted=0, hits=0, found=0, failed=ALL_FAILED), run(2, admitted=0, hits=0, found=0, failed=ALL_FAILED)])
+    assert words(deep_dead) == (
+        "fine for samt . on 2 runs; investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it"
+    )
+    # Every plain reply failed: the same for samt . itself.
+    plain_dead = full(plain=[plain_run(1, failed=measure.MEASURED_ON), plain_run(2, failed=measure.MEASURED_ON)])
+    assert words(plain_dead) == (
+        "samt . replies failed on 36 of 36 sample projects: samt . will not work with it; observations cleared the bar"
+    )
+    # A layer never measured is said as such, and has no failure clause.
+    assert words(entry(OPENAI, run(1), run(2))) == "samt . not measured; observations cleared the bar; no failed replies"
+    assert words(Entry(destination=OPENAI, goldens="x", plain=(plain_run(1),))) == "fine for samt . on 1 run; observations not measured; no failed replies"
+    # No metric among the words: replies are counted, quality is not scored.
+    assert "precision" not in words(some) and "recall" not in words(some)
+
+
+def test_an_observe_run_visits_every_measured_project_so_its_count_is_runs_times_the_set():
+    # The observe layer's n is runs x len(MEASURED_ON): a complete run visits
+    # the whole open set (the measure boundary), and every shipped observe
+    # run under tests/fixtures/observe/ holds exactly one transcript per
+    # project of it -- no field in the schema has to carry the count.
+    fixtures = Path(__file__).resolve().parent / "fixtures" / "observe"
+    for slug_dir in sorted(fixtures.iterdir()):
+        for run_dir in sorted(slug_dir.iterdir()):
+            assert sorted(each.stem for each in run_dir.glob("*.json")) == list(measure.MEASURED_ON), run_dir
+    failed = measure.failed_of(full(observe=[run(1, failed={"stub": "x"}), run(2)]))
+    assert (failed.observe, failed.observe_of, failed.plain, failed.plain_of) == (1, 36, 0, 36)
+
+
+def test_failed_on_merges_the_shipped_runs_with_the_ones_measured_here():
+    luna = measure.openrouter("openai/gpt-6-luna")
+    shipped = measure.failed_on(luna)
+    assert shipped is not None and (shipped.observe, shipped.observe_of, shipped.plain, shipped.plain_of) == (0, 36, 0, 36)
+    assert measure.failed_on(OPENAI) is None  # nothing shipped, nothing here
+    # Measured here too: every run of both sides is counted, as the rank merges them.
+    here = full(luna, observe=[run(1, failed={"stub": "x"}), run(2)])
+    measure.save(here)
+    merged = measure.failed_on(luna)
+    assert (merged.observe, merged.observe_of, merged.plain, merged.plain_of) == (1, 72, 0, 72)
+    found, source = measure.entry_of(luna)
+    assert source == "shipped and here" and len(found.observe) == 4
+    # An entry here that samt cannot confirm is not counted.
+    measure.path().write_text(measure.path().read_text(encoding="utf-8").replace('"x"', '"edited"'), encoding="utf-8")
+    assert measure.failed_on(luna).observe_of == 36
 
 
 def test_ranked_is_by_row_and_endpoint_shipped_first_then_here_and_one_destination_on_both_sides_is_one_entry():

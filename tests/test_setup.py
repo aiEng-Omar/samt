@@ -893,7 +893,7 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     # The project's own .env, as a path the user can open, never `ROOT/.env`.
     assert f"Model on openrouter for this project (SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead):" in result.stdout
     assert "ROOT/" not in result.stdout
-    assert f"  the measured default: {MODEL} -- fine for samt . on 2 runs; observations below the bar; 0 failed replies; listed by OpenRouter" in result.stdout
+    assert f"  the measured default: {MODEL} -- fine for samt . on 2 runs; observations below the bar; no failed replies; listed by OpenRouter" in result.stdout
     assert load(root)[0].destination == OPENROUTER
     # Recorded now: offered first, and `list` with a number picks another; choosing pins it.
     space["_LISTINGS"].clear()

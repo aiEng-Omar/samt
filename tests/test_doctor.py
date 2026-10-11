@@ -474,6 +474,40 @@ def test_the_measured_line_says_the_destinations_standing_and_where_it_comes_fro
     assert "precision" not in line.detail and "recall" not in line.detail
 
 
+def test_the_measured_line_warns_where_every_investigator_reply_failed_and_counts_the_rest(monkeypatch, tmp_path: Path):
+    # Found 2026-10-10: xiaomi/mimo-v2.6-flash read "ok ... below the bar"
+    # while its investigator failed every turn, 36 of 36. The count is the
+    # measure's words (`measure.failed_words`), so this module never names
+    # the investigation's flags.
+    from samt import measure, providers
+    from samt.trust import Destination
+
+    every = dict.fromkeys(measure.MEASURED_ON, "a reply that fit nothing")
+    mine = Destination(provider="openrouter", model="x/fails-deep", base_url=measure.OPENROUTER_URL)
+    dead = measure.Run(at="2026-10-09T10:00:00Z", run="run1", admitted=0, hits=0, planted=4, found=0, calls=36, cost=0.01, failed=every)
+    fine = measure.Plain(at="2026-10-09T10:00:00Z", run="run1", accused=dict.fromkeys(measure.MEASURED_ON, ""), calls=18, cost=0.01)
+    measure.save(measure.Entry(destination=mine, goldens=measure.digest(), observe=(dead, dead.model_copy(update={"run": "run2"})), plain=(fine, fine.model_copy(update={"run": "run2"}))))
+    monkeypatch.setenv(MODEL_ENV, "x/fails-deep")
+    line = doctor.measured(providers.select())
+    assert line.status is Status.WARN
+    assert line.detail == "x/fails-deep on openrouter measured below the bar on your recorded runs"
+    assert line.hint == (
+        "investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it; "
+        "samt . replies failed on 0 of 36 sample projects"
+    )
+    # Some failed, not all: the status is today's, and the rate joins the hint.
+    some = dict.fromkeys(("stub", "web", "fresh"), "a reply that fit nothing")
+    partial = dead.model_copy(update={"admitted": 4, "hits": 2, "found": 2, "failed": some})
+    measure.save(measure.Entry(destination=mine, goldens=measure.digest(), observe=(partial, partial.model_copy(update={"run": "run2", "failed": {}})), plain=(fine, fine.model_copy(update={"run": "run2"}))))
+    line = doctor.measured(providers.select())
+    assert line.status is Status.OK
+    assert line.hint == f"{doctor.OFF_BY_DEFAULT_HINT}; investigator replies failed on 3 of 36 sample projects; samt . replies failed on 0 of 36 sample projects"
+    # None failed: today's line, unchanged (the shipped default).
+    monkeypatch.delenv(MODEL_ENV)
+    line = doctor.measured(providers.select())
+    assert line.status is Status.OK and line.hint == doctor.OFF_BY_DEFAULT_HINT
+
+
 # --- the two input files -----------------------------------------------------------
 
 

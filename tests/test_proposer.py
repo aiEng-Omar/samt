@@ -1553,7 +1553,7 @@ def test_the_destination_chosen_at_setup_pins_the_model_and_the_measured_default
     # The measured default outranks the choice: one note, and nothing moves.
     assert found.note == (
         f"the measured default on openrouter is {MODEL} (fine for samt . on 2 runs; observations below the bar; "
-        f"0 failed replies); this project uses openai/gpt-4.1, chosen at samt setup on {when}; samt setup changes it"
+        f"no failed replies); this project uses openai/gpt-4.1, chosen at samt setup on {when}; samt setup changes it"
     )
     assert resolve_model(root=tmp_path) == "openai/gpt-4.1"
     # Chosen the measured default itself: no note.

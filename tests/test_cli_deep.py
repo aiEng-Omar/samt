@@ -691,6 +691,9 @@ def test_the_observe_flags_are_on_the_one_command_and_nowhere_else():
         source = (src / name).read_text(encoding="utf-8")
         assert "--observe" not in source and "observation_lines" not in source, name
         assert "import Observation" not in source and "Observation(" not in source and ".observations" not in source, name
+    # The doctor boundary says neither flag is in doctor.py's source; its
+    # measured line's failure words come from `measure` (2026-10-10).
+    assert "--deep" not in (src / "doctor.py").read_text(encoding="utf-8")
 
 
 def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(monkeypatch, planted: Path):
