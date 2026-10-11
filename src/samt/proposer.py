@@ -19,8 +19,10 @@ Boundaries this module keeps, each asserted by a test:
   untouched and fails downstream, in the verifier, where failing is a verdict
   rather than a guess;
 - the API key — whichever provider's, `providers.select` says which — is read
-  in exactly one place (`make_client`), handed to the SDK, and never logged,
-  chained into an exception, or written anywhere.
+  in exactly one place (`credential`: the shell, then the project's `.env`,
+  then the key `samt setup` stored, `keystore.py`), handed to the SDK by
+  `make_client`, and never logged, chained into an exception, put in
+  `os.environ`, or written anywhere.
 
 Statements are gated for verdict words. A statement is display-only, but a
 model that writes "x is VERIFIED" has tried to decide, and the report would
@@ -97,7 +99,7 @@ from samt.models import (
     quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
-from samt import measure, providers, trust
+from samt import env, keystore, measure, providers, trust
 from samt.trust import Price
 from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Provider, Selection
 
@@ -931,19 +933,78 @@ def no_model(found: Resolution, selection: Selection | None = None) -> str:
     )
 
 
-def has_key() -> bool:
-    """Whether `make_client` would find what it needs: the selected provider's
-    key is set and not empty — or, for a local server, its address is.
+KeySource = Literal["environment", "env_file", "store", ""]
 
-    Presence only; the value never leaves `os.environ`. `samt doctor` asks
-    this before deciding whether a probe can be made at all.
+
+@dataclass(frozen=True)
+class Credential:
+    """The selected row's key and where it came from: `environment` (the
+    shell), `env_file` (the project's `.env`, `env.origin`), `store` (what
+    `samt setup` stored, `keystore.read`), or nowhere. `words` say the
+    source and never the value, which is kept out of the repr too.
+    `problem` and `advice` are the store's, when the key is recorded there
+    and it gave nothing; `empty` is a variable set but empty."""
+
+    value: str | None = field(repr=False)
+    source: KeySource
+    words: str
+    problem: str | None = None
+    advice: str = ""
+    empty: bool = False
+
+
+def credential(selection: Selection | None = None) -> Credential:
+    """The one function that reads a key: the row's variable in the shell,
+    then in the project's `.env` (`env.apply` filled only what the shell
+    left unset, so both are in `os.environ`), then the key `samt setup`
+    stored for the row. A set but empty value is no key. The store is not
+    read at all while the environment holds a value, so a user who exports
+    a key never meets a keychain dialog; the local row reads no key from
+    anywhere. A stored value never enters `os.environ`: it goes from here to
+    `build_client`, and a child process has nothing to inherit."""
+    if selection is None:
+        selection = providers.select()
+    provider = selection.provider
+    name = provider.key_env
+    if name is None:
+        return Credential(None, "", f"none needed ({provider.label} reads no key)")
+    value = os.environ.get(name)
+    if value:
+        origin = env.origin(name)
+        if origin is not None:
+            return Credential(value, "env_file", f"{name} from {origin}")
+        return Credential(value, "environment", f"{name} from the environment")
+    empty = name in os.environ
+    found = keystore.read(name)
+    if found.value:
+        return Credential(found.value, "store", f"stored for {provider.label} in {found.where}", empty=empty)
+    return Credential(None, "", "", problem=found.problem, advice=found.advice, empty=empty)
+
+
+def missing_key(selection: Selection, found: Credential | None = None) -> str:
+    """Why no client can be built for want of a key: the store's own words
+    when the key is recorded there and it gave nothing, else
+    `no_credentials`."""
+    found = found if found is not None else credential(selection)
+    if found.problem:
+        return f"the key stored for {selection.provider.label}: {found.problem} -- {found.advice}"
+    return no_credentials(selection)
+
+
+def has_key() -> bool:
+    """Whether `make_client` would find what it needs: the selected
+    provider's key in the environment or stored by `samt setup` -- or, for
+    a local server, its address.
+
+    Presence only; the value is dropped here. `samt doctor` asks this before
+    deciding whether a probe can be made at all.
     """
     selection = providers.select()
     if selection.problem:
         return False
     if selection.provider.key_env is None:
         return True
-    return bool(os.environ.get(selection.provider.key_env))
+    return credential(selection).value is not None
 
 
 class Attempts:
@@ -1015,13 +1076,14 @@ def retries_of(completion: Any) -> int:
 
 
 def make_client(selection: Selection | None = None) -> openai.OpenAI:
-    """The SDK client for the selected provider, keyed from its variable.
+    """The SDK client for the selected provider, keyed through `credential`.
 
-    The only line in Samt that reads a key. A missing key is refused here,
-    before any client exists, so nothing can reach the network without one;
-    a selection with a problem (a provider name Samt does not know, a local
-    server with no address) is refused the same way. A local server reads no
-    key; the SDK insists on a string, so it is handed a word that is not one.
+    A missing key is refused here, before any client exists, so nothing can
+    reach the network without one; a selection with a problem (a provider
+    name Samt does not know, a local server with no address) is refused the
+    same way. The client is built on the row's own base URL, so a stored key
+    goes nowhere a `.env` names. A local server reads no key; the SDK
+    insists on a string, so it is handed a word that is not one.
     """
     if selection is None:
         selection = providers.select()
@@ -1030,19 +1092,22 @@ def make_client(selection: Selection | None = None) -> openai.OpenAI:
     provider = selection.provider
     if provider.key_env is None:
         return build_client(selection.base_url, "none")
-    key = os.environ.get(provider.key_env)
-    if not key:
-        raise ProposerError(no_credentials(selection))
-    return build_client(selection.base_url, key)
+    found = credential(selection)
+    if found.value is None:
+        raise ProposerError(missing_key(selection, found))
+    return build_client(selection.base_url, found.value)
 
 
 def no_credentials(selection: Selection) -> str:
-    """The message for a missing key: the provider's name and its variable,
-    and — when nothing chose the provider but the default — the other ways
-    in, so a user holding a different vendor's key is not told only about
-    OpenRouter's."""
+    """The message for a missing key: the provider's name, that `samt setup`
+    stores one, its variable, and — when nothing chose the provider but the
+    default — the other ways in, so a user holding a different vendor's key
+    is not told only about OpenRouter's."""
     provider = selection.provider
-    message = f"No {provider.label} credentials found. Set the {provider.key_env} environment variable."
+    message = (
+        f"No {provider.label} credentials found. Run samt setup at a terminal to store one, "
+        f"or set {provider.key_env}."
+    )
     if selection.source == "default; no key exported":
         others = ", ".join(name for name in providers.KEY_NAMES if name != provider.key_env)
         message += (
@@ -1185,7 +1250,10 @@ def complete(
             limit=float(limit) if isinstance(limit, (int, float)) else CALL_SECONDS,
         ) from None
     except openai.AuthenticationError:
-        check = f" Check {key_env}." if key_env else ""
+        if key_env and credential(selection).source == "store":
+            check = " Check the key samt setup stored (samt setup replaces it)."
+        else:
+            check = f" Check {key_env}." if key_env else ""
         raise ProposerError(f"{who} rejected the credentials.{check}") from None
     except openai.RateLimitError:
         raise ProposerError(f"{who} rate limit reached. Wait, then retry.") from None

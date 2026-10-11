@@ -3054,6 +3054,33 @@ cannot be contradicted by a failing command.
   `announce_price` prints for the same project, in text and JSON, and is
   absent where the chosen model is the default, derived or named by the
   environment.
+- 2026-10-11: setup-key-and-model step 5, the store and where the key comes
+  from. src/samt/keystore.py (new): the closed `STORES` list of keyring
+  backends (never `get_keyring`), every call in a daemon thread bounded by
+  `TIMEOUT` (3 s), no probe on Linux without a D-Bus session, a private
+  fallback file per key under `<config>/samt/keys/` (folder 0700, files
+  created 0600 and replaced into place, refused when open to others, owned
+  by another user or a link), `index.json` recording the place of each key
+  and reads from that place only, `available`, `read`, `write` (`auto`,
+  `keyring`, `file`), `forget`, `held`, per-store words for a store that
+  does not answer. pyproject.toml, uv.lock: `keyring>=25`; the `realstore`
+  marker. src/samt/env.py: `origin`, the `.env` a name was set from in this
+  process, by a digest of the value. src/samt/proposer.py: `Credential`,
+  `credential` (the shell, the `.env`, the store; empty is none; the store
+  untouched while the environment holds a value), `missing_key`;
+  `make_client`, `has_key` and the rejected-key message read through it;
+  `no_credentials` names samt setup. src/samt/doctor.py: the `key` line's
+  sources -- the `.env` as a path, a stored key and its place, the
+  environment winning over a stored one, an empty variable falling through,
+  a store that did not answer as a FAIL with what to do. src/samt/cli.py:
+  `transcript_secrets` (measure's transcript check sees a stored key), the
+  measure and `init --draft` refusals. tests/conftest.py: `FakeStore` and
+  the autouse `keystore_fake`, `--realstore`, `env.origin` reset per test.
+  tests/test_keystore.py (new); tests/test_proposer.py, tests/test_doctor.py,
+  tests/test_measure.py: the three sources, the store never read while the
+  environment holds a key, a stored key never in `os.environ` and only to
+  its row's URL, the new words. tests/test_draft.py: the `--draft` no-key
+  refusal's words.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3193,16 +3220,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 434 files in 87 directories; 1983 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 165 .json, 154 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 436 files in 87 directories; 2017 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 170 files, 16 test functions; 1 subdirectory: samt (933 top-level symbols)
-- `src/samt/` — 170 files, 16 test functions; 1 subdirectory: goldens; 34 files here (933 top-level symbols)
-- `tests/` — 229 files, 1967 test functions; 2 subdirectories: fixtures, golden; 37 files here (2349 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (967 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (967 top-level symbols)
+- `tests/` — 230 files, 2001 test functions; 2 subdirectories: fixtures, golden; 38 files here (2391 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

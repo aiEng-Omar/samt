@@ -38,9 +38,14 @@ name in the table and every `SAMT_*` from the child.
 
 No value read here is ever returned, logged or put in a message. `apply` hands
 back the *names* it set, and `names` the names the file declares — which is
-all a caller needs and all that is safe to print.
+all a caller needs and all that is safe to print. `origin` says which `.env`
+a name was set from in this process, so a line can name that file
+rather than "the environment"; it keeps a digest
+of the value, never the value, so a name the shell changed since is not
+misattributed.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -89,8 +94,28 @@ def apply(root: Path = Path(".")) -> tuple[list[str], str | None]:
         if name in os.environ:
             continue  # the shell wins
         os.environ[name] = value
+        _ORIGINS[name] = (path.resolve(), _digest(value))
         applied.append(name)
     return applied, None
+
+
+_ORIGINS: dict[str, tuple[Path, str]] = {}
+"""name -> (the `.env` that set it, a digest of the value it set), for
+this process."""
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def origin(name: str) -> Path | None:
+    """The `.env` that set `name` in this process, while the environment
+    still holds the value it set; None for a name the shell exported, or
+    one changed since."""
+    found = _ORIGINS.get(name)
+    if found is None or name not in os.environ or _digest(os.environ[name]) != found[1]:
+        return None
+    return found[0]
 
 
 def names(root: Path = Path(".")) -> list[str]:

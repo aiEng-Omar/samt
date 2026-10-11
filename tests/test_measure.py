@@ -510,6 +510,20 @@ class Listing(_Untouchable):
         self.models = SimpleNamespace(list=lambda: list(models))
 
 
+def test_the_transcript_check_holds_the_key_wherever_it_came_from(monkeypatch):
+    # A transcript holding the key's value is never written; the key may be
+    # one samt setup stored, which is in no environment variable.
+    import samt.cli
+    from samt import keystore, providers
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    assert samt.cli.transcript_secrets(providers.select()) == []
+    keystore.write(KEY_ENV, "sk-or-stored-secret")
+    assert samt.cli.transcript_secrets(providers.select()) == ["sk-or-stored-secret"]
+    monkeypatch.setenv(KEY_ENV, "sk-or-shell-secret")
+    assert samt.cli.transcript_secrets(providers.select()) == ["sk-or-shell-secret"]
+
+
 def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_path: Path, monkeypatch, no_terminal, keyed):
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path)])
@@ -520,7 +534,10 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
     monkeypatch.delenv(KEY_ENV)
     result = runner.invoke(measure_app, [str(tmp_path)])
     assert result.exit_code == EXIT_NO_REPORT
-    assert f"samt: no key for OpenRouter: set {KEY_ENV} in the shell or {tmp_path.resolve() / '.env'}" in result.stderr.splitlines()
+    assert (
+        f"samt: no key for OpenRouter: samt setup at a terminal stores one, or set {KEY_ENV} in the shell or "
+        f"{tmp_path.resolve() / '.env'}"
+    ) in result.stderr.splitlines()
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "draft"])
     assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain or observe, not draft" in result.stderr
 

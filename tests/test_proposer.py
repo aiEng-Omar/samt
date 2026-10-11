@@ -1493,7 +1493,7 @@ def test_a_missing_key_names_the_selected_providers_variable_and_never_a_value(m
     with pytest.raises(ProposerError) as exc_info:
         make_client()
     message = str(exc_info.value)
-    assert message.startswith("No Mistral credentials found. Set the MISTRAL_API_KEY environment variable.")
+    assert message.startswith("No Mistral credentials found. Run samt setup at a terminal to store one, or set MISTRAL_API_KEY.")
     assert "OPENROUTER" not in message  # a named provider is told about its own key only
 
 
@@ -1502,8 +1502,114 @@ def test_the_default_providers_missing_key_names_the_other_ways_in(monkeypatch):
     with pytest.raises(ProposerError) as exc_info:
         make_client()
     message = str(exc_info.value)
-    assert message.startswith(f"No OpenRouter credentials found. Set the {KEY_ENV} environment variable.")
+    assert message.startswith(f"No OpenRouter credentials found. Run samt setup at a terminal to store one, or set {KEY_ENV}.")
     assert "OPENAI_API_KEY" in message and "SAMT_PROVIDER=local" in message
+
+
+# --- the key's three sources: the shell, the project's .env, the key samt setup stored ------------
+
+
+class Untouchable:
+    label = "the untouchable store"
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the store was consulted ({name})")
+
+
+def test_the_key_comes_from_the_shell_then_the_dotenv_then_the_store(tmp_path, monkeypatch, keystore_fake):
+    from samt import env, keystore
+    from samt.proposer import credential
+
+    # `env.apply` below writes `os.environ` itself: set first so monkeypatch
+    # records the shell as it was and puts it back.
+    monkeypatch.setenv(KEY_ENV, "")
+    monkeypatch.delenv(KEY_ENV)
+    selection = providers.select()
+    nothing = credential(selection)
+    assert nothing.value is None and nothing.source == "" and nothing.problem is None
+    keystore.write(KEY_ENV, "sk-stored")
+    found = credential(selection)
+    assert (found.value, found.source, found.words) == ("sk-stored", "store", "stored for OpenRouter in the test store")
+    (tmp_path / ".env").write_text(f"{KEY_ENV}=sk-dotenv\n", encoding="utf-8")
+    env.apply(tmp_path)
+    found = credential(selection)
+    assert (found.value, found.source) == ("sk-dotenv", "env_file")
+    assert found.words == f"{KEY_ENV} from {tmp_path.resolve() / '.env'}"
+    monkeypatch.setenv(KEY_ENV, "sk-shell")
+    found = credential(selection)
+    assert (found.value, found.source, found.words) == ("sk-shell", "environment", f"{KEY_ENV} from the environment")
+    # Set but empty is no key: the next source is used, and that it was empty is kept.
+    monkeypatch.setenv(KEY_ENV, "")
+    found = credential(selection)
+    assert found.value == "sk-stored" and found.source == "store" and found.empty
+    # The value is never in its words or its repr.
+    assert "sk-stored" not in repr(found) and "sk-stored" not in found.words
+
+
+def test_the_store_is_not_read_while_the_environment_holds_a_key(monkeypatch):
+    from samt import keystore
+    from samt.proposer import credential
+
+    keystore.write(KEY_ENV, "sk-stored")
+    monkeypatch.setattr(keystore, "backend", lambda: (Untouchable(), "the untouchable store"))
+    monkeypatch.setenv(KEY_ENV, "sk-shell")
+    assert credential().value == "sk-shell" and has_key()
+    make_client()
+
+
+def test_a_stored_key_never_enters_the_environment_and_goes_only_to_its_rows_own_url(monkeypatch):
+    import os
+
+    from samt import keystore
+
+    for row in providers.PROVIDERS.values():
+        if row.key_env is None:
+            continue
+        secret = f"sk-stored-for-{row.name}"
+        keystore.write(row.key_env, secret)
+        monkeypatch.delenv(row.key_env, raising=False)
+        monkeypatch.setenv("SAMT_PROVIDER", row.name)
+        monkeypatch.setenv("SAMT_BASE_URL", "http://elsewhere.example/v1")  # ignored beside a fixed row
+        assert has_key()
+        client = make_client()
+        assert str(client.base_url).rstrip("/") == row.base_url.rstrip("/"), row.name
+        assert client.api_key == secret
+        assert row.key_env not in os.environ and secret not in os.environ.values()
+    # The local row reads no key from anywhere: the store is never asked.
+    monkeypatch.setattr(keystore, "backend", lambda: (Untouchable(), "the untouchable store"))
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    monkeypatch.setenv("SAMT_BASE_URL", "http://localhost:11434/v1")
+    assert make_client().api_key == "none" and has_key()
+
+
+def test_a_store_that_does_not_answer_is_said_in_place_of_missing(monkeypatch):
+    from samt import keystore
+
+    keystore.write(KEY_ENV, "sk-stored")
+    monkeypatch.delenv(KEY_ENV, raising=False)
+
+    def refuse():
+        raise keystore.Unanswered("the Secret Service is neither running nor activatable")
+
+    monkeypatch.setattr(keystore, "backend", refuse)
+    assert not has_key()
+    with pytest.raises(ProposerError) as exc_info:
+        make_client()
+    assert str(exc_info.value) == (
+        "the key stored for OpenRouter: the test store did not answer: the Secret Service is neither running "
+        f"nor activatable -- {keystore.ELSEWHERE}"
+    )
+
+
+def test_a_rejected_stored_key_says_samt_setup_replaces_it(project, monkeypatch):
+    from samt import keystore
+
+    _, inputs, text = project
+    keystore.write(KEY_ENV, "sk-stored")
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    with pytest.raises(ProposerError) as exc_info:
+        propose(text, inputs, client=FakeClient(error=status_error(401)), model=MODEL)
+    assert str(exc_info.value) == "OpenRouter rejected the credentials. Check the key samt setup stored (samt setup replaces it)."
 
 
 def test_the_default_model_is_the_best_entry_samt_ships_for_the_row_and_no_row_names_one(monkeypatch):

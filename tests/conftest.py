@@ -20,6 +20,15 @@ guard does.
 whose platform config variables all point at a temporary directory, so even an
 accidental write in the child lands there.
 
+`keystore_fake` stands an in-memory credential store where the OS store
+would be (`keystore.backend`, the seam), for every test: the suite never
+reads or writes this machine's Credential Manager, Keychain or Secret
+Service. The tests marked `realstore` are the exception, and run only with
+`--realstore`: CI passes it where a real store is set up for them (a
+Secret Service under dbus-run-session on Linux, a temporary keychain on
+macOS, the runner's Credential Manager on Windows), under a throwaway
+service name.
+
 One option lives here too: `--runslow`. A test marked `slow` (the runner parity
 test, which runs this repo's own Phase 12 suite twice over) is skipped without
 it, so a local run stays short; CI passes it. A flag, not an environment
@@ -36,7 +45,7 @@ import pytest
 
 import samt.cli as ORIGINAL_CLI
 from samt import proposer as ORIGINAL_PROPOSER
-from samt import setup, trust
+from samt import env, keystore, setup, trust
 
 REAL_CONFIG_DIR = trust.platform_dir(sys.platform, os.environ, Path.home())
 """Where Samt keeps the developer's own trust file and ledger on this machine.
@@ -45,15 +54,22 @@ Read once, before any fixture redirects anything."""
 
 def pytest_addoption(parser):
     parser.addoption("--runslow", action="store_true", default=False, help="run the tests marked slow")
+    parser.addoption(
+        "--realstore",
+        action="store_true",
+        default=False,
+        help="run the tests marked realstore against this machine's OS credential store",
+    )
 
 
 def pytest_collection_modifyitems(config, items):
-    if config.getoption("--runslow"):
-        return
-    skip = pytest.mark.skip(reason="needs --runslow")
-    for item in items:
-        if "slow" in item.keywords:
-            item.add_marker(skip)
+    for option, marker in (("--runslow", "slow"), ("--realstore", "realstore")):
+        if config.getoption(option):
+            continue
+        skip = pytest.mark.skip(reason=f"needs {option}")
+        for item in items:
+            if marker in item.keywords:
+                item.add_marker(skip)
 
 
 def _fingerprint(root: Path) -> dict[str, str]:
@@ -176,6 +192,44 @@ def _no_provider_list(monkeypatch):
             return real(client, provider)
 
         monkeypatch.setitem(space, "listed_models", guarded)
+
+
+class FakeStore:
+    """An OS credential store in memory: what `keystore.backend` builds in
+    every test. `items` is (service, name) -> value; `reads` counts reads."""
+
+    label = "the test store"
+
+    def __init__(self):
+        self.items = {}
+        self.reads = 0
+
+    def get_password(self, service, name):
+        self.reads += 1
+        return self.items.get((service, name))
+
+    def set_password(self, service, name, value):
+        self.items[(service, name)] = value
+
+    def delete_password(self, service, name):
+        from keyring.errors import PasswordDeleteError
+
+        if (service, name) not in self.items:
+            raise PasswordDeleteError("No such password!")
+        del self.items[(service, name)]
+
+
+@pytest.fixture(autouse=True)
+def keystore_fake(request, monkeypatch):
+    """The in-memory store, for every test but the `realstore` ones. Also
+    forgets which names this process set from a `.env` (`env.origin`): a
+    test's `.env` must not attribute another test's key."""
+    monkeypatch.setattr(env, "_ORIGINS", {})
+    if "realstore" in request.keywords:
+        return None
+    store = FakeStore()
+    monkeypatch.setattr(keystore, "backend", lambda: (store, store.label))
+    return store
 
 
 @pytest.fixture

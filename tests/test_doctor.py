@@ -379,7 +379,7 @@ def test_a_key_from_dotenv_is_reported_as_from_dotenv(tmp_path: Path):
     checks = credentials(tmp_path)
     assert one(checks, ".env").detail == f"read; set {KEY_ENV}"
     key = one(checks, "key")
-    assert key.status is Status.OK and key.detail == f"{KEY_ENV} from {ENV_FILE}"
+    assert key.status is Status.OK and key.detail == f"{KEY_ENV} from {tmp_path.resolve() / ENV_FILE}"
 
 
 def test_a_key_from_the_shell_is_reported_as_from_the_environment(monkeypatch, tmp_path: Path):
@@ -413,7 +413,7 @@ def test_an_exported_empty_key_is_a_fail(monkeypatch, tmp_path: Path):
 def test_an_empty_key_in_dotenv_is_a_fail(tmp_path: Path):
     write(tmp_path, ENV_FILE, f"{KEY_ENV}=\n")
     key = one(credentials(tmp_path), "key")
-    assert key.status is Status.FAIL and key.detail == f"{KEY_ENV} in {ENV_FILE} is empty"
+    assert key.status is Status.FAIL and key.detail == f"{KEY_ENV} in {tmp_path.resolve() / ENV_FILE} is empty"
 
 
 def test_a_missing_key_is_a_fail_naming_both_places(tmp_path: Path):
@@ -421,8 +421,49 @@ def test_a_missing_key_is_a_fail_naming_both_places(tmp_path: Path):
     # argument's name in the help text, printed as written (found 2026-10-10).
     key = one(credentials(tmp_path), "key")
     assert key.status is Status.FAIL
-    assert key.detail == f"missing: set {KEY_ENV} in the shell or {tmp_path.resolve() / ENV_FILE}"
+    assert key.detail == f"missing: samt setup at a terminal stores one, or set {KEY_ENV} in the shell or {tmp_path.resolve() / ENV_FILE}"
     assert "ROOT/" not in key.detail
+
+
+def test_the_key_line_says_a_stored_key_and_never_its_value(monkeypatch, tmp_path: Path):
+    from samt import keystore
+
+    keystore.write(KEY_ENV, SECRET)
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.OK
+    assert key.detail == "stored for OpenRouter in the test store (samt setup --forget-key removes it)"
+    # The environment wins, and the line says the stored one is there, unused.
+    monkeypatch.setenv(KEY_ENV, "sk-or-shell")
+    key = one(credentials(tmp_path), "key")
+    assert key.detail == f"{KEY_ENV} from the environment; a key is stored too, unused: the environment wins"
+    # Exported but empty: the stored key is used, and said.
+    monkeypatch.setenv(KEY_ENV, "")
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.OK
+    assert key.detail == f"stored for OpenRouter in the test store (samt setup --forget-key removes it); {KEY_ENV} is exported but empty, so the stored key is used"
+    # Kept in the file: the path, which holds no secret.
+    monkeypatch.delenv(KEY_ENV)
+    written = keystore.write(KEY_ENV, SECRET, store="file")
+    key = one(credentials(tmp_path), "key")
+    assert key.detail == f"stored for OpenRouter in {written.where} (samt setup --forget-key removes it)"
+    for check in credentials(tmp_path):
+        assert SECRET not in check.detail and SECRET not in (check.hint or "")
+
+
+def test_the_key_line_fails_with_the_stores_words_when_it_does_not_answer(monkeypatch, tmp_path: Path):
+    from samt import keystore
+
+    keystore.write(KEY_ENV, SECRET)
+    keystore._record(KEY_ENV, "keyring", "the macOS Keychain")
+
+    def refuse():
+        raise keystore.Unanswered("the macOS Keychain is not available here (RuntimeError: locked)")
+
+    monkeypatch.setattr(keystore, "backend", refuse)
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.FAIL
+    assert key.detail == "stored for OpenRouter: the macOS Keychain did not answer: the macOS Keychain is not available here (RuntimeError: locked)"
+    assert key.hint == keystore.ELSEWHERE
 
 
 def test_an_unreadable_dotenv_is_a_warn_and_the_other_lines_still_come(tmp_path: Path):
@@ -1075,7 +1116,7 @@ def test_a_local_server_needs_no_key_and_must_name_its_model(monkeypatch, tmp_pa
 def test_the_key_line_follows_the_selected_providers_variable(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("SAMT_PROVIDER", "deepseek")
     key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
-    assert key.status is Status.FAIL and key.detail == f"missing: set DEEPSEEK_API_KEY in the shell or {tmp_path.resolve() / ENV_FILE}"
+    assert key.status is Status.FAIL and key.detail == f"missing: samt setup at a terminal stores one, or set DEEPSEEK_API_KEY in the shell or {tmp_path.resolve() / ENV_FILE}"
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
     key = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "key")
     assert key.status is Status.OK and key.detail == "DEEPSEEK_API_KEY from the environment"

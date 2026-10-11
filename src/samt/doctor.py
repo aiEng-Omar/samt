@@ -80,7 +80,7 @@ from samt.loader import (
     read_input,
 )
 from samt.models import FileEntry, anchored, command_shaped, placeholder
-from samt import measure, notes, providers
+from samt import keystore, measure, notes, providers
 from samt.providers import Selection
 from samt.proposer import (
     KEY_ENV,
@@ -90,6 +90,7 @@ from samt.proposer import (
     ProbeFailed,
     ProposerError,
     Resolution,
+    credential,
     has_key,
     no_model,
     probe,
@@ -236,23 +237,38 @@ def _env_check(
 
 
 def _key_check(root: Path, selection: Selection, env_applied: Sequence[str], declared: Sequence[str]) -> Check:
-    """The selected provider's key variable: present and from where, or not.
-    A local server reads none, and the line says so rather than failing. A
-    missing key names the project's own `.env` as a path the user can open."""
-    key_env = selection.provider.key_env
+    """The selected provider's key: present and from where -- the shell, the
+    project's `.env`, the key `samt setup` stored (`proposer.credential`'s
+    order) -- or not, and never its value. A local server reads none, and
+    the line says so rather than failing. A store that holds the key but did
+    not answer is a FAIL in its own words, with what to do. A missing key
+    names `samt setup` and the project's own `.env` as a path."""
+    provider = selection.provider
+    key_env = provider.key_env
     if key_env is None:
-        return _check("key", Status.OK, f"none needed ({selection.provider.label} reads no key)")
-    present = bool(os.environ.get(key_env))
-    if key_env in env_applied:
-        if present:
-            return _check("key", Status.OK, f"{key_env} from {ENV_FILE}")
-        return _check("key", Status.FAIL, f"{key_env} in {ENV_FILE} is empty")
-    if present:
+        return _check("key", Status.OK, f"none needed ({provider.label} reads no key)")
+    env_file = Path(root).resolve() / ENV_FILE
+    stored = key_env in keystore.held()
+    if os.environ.get(key_env):
+        unused = "; a key is stored too, unused: the environment wins" if stored else ""
+        if key_env in env_applied:
+            return _check("key", Status.OK, f"{key_env} from {env_file}{unused}")
         also = f" ({ENV_FILE} also names it; the shell wins)" if key_env in declared else ""
-        return _check("key", Status.OK, f"{key_env} from the environment{also}")
-    if key_env in os.environ:
-        return _check("key", Status.FAIL, f"{key_env} is exported but empty")
-    return _check("key", Status.FAIL, f"missing: set {key_env} in the shell or {Path(root).resolve() / ENV_FILE}")
+        return _check("key", Status.OK, f"{key_env} from the environment{also}{unused}")
+    empty = None
+    if key_env in env_applied:
+        empty = f"{key_env} in {env_file} is empty"
+    elif key_env in os.environ:
+        empty = f"{key_env} is exported but empty"
+    found = credential(selection)
+    if found.source == "store":
+        detail = f"{found.words} (samt setup --forget-key removes it)"
+        return _check("key", Status.OK, detail + (f"; {empty}, so the stored key is used" if empty else ""))
+    if found.problem:
+        return _check("key", Status.FAIL, f"stored for {provider.label}: {found.problem}", hint=found.advice or None)
+    if empty:
+        return _check("key", Status.FAIL, empty)
+    return _check("key", Status.FAIL, f"missing: samt setup at a terminal stores one, or set {key_env} in the shell or {env_file}")
 
 
 def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:

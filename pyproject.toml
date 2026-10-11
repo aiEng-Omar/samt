@@ -16,6 +16,7 @@ dependencies = [
     "typer>=0.27.1",
     "textual>=8,<9",
     "watchdog>=6,<7",
+    "keyring>=25",
 ]
 
 [project.scripts]
@@ -34,4 +35,5 @@ dev = [
 testpaths = ["tests"]
 markers = [
     "slow: takes minutes (a real nested run of this repo's suite); skipped unless --runslow is passed",
+    "realstore: uses this machine's OS credential store under a throwaway service name; skipped unless --realstore is passed",
 ]

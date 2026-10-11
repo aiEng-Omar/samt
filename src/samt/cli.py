@@ -193,12 +193,14 @@ from samt.proposer import (
     askable,
     build_request,
     cost_of,
+    credential,
     has_key,
     listed_price,
     nothing_to_check,
     output_cap,
     propose,
     listing_once,
+    missing_key,
     no_model,
     resolution,
     resolve_model,
@@ -2130,7 +2132,7 @@ def init(
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     keyed = has_key()
     if draft and not keyed:
-        print(f"samt: No OpenRouter credentials found. Set the {KEY_ENV} environment variable.", file=sys.stderr)
+        print(f"samt: {missing_key(providers.select())}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     notes = notes_module.plan(root)
@@ -2380,6 +2382,14 @@ def _install_note(root: Path, name: str) -> None:
 # --- samt setup / pause / resume ---------------------------------------------------
 
 setup_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+
+def transcript_secrets(selection: providers.Selection) -> list[str]:
+    """What no transcript `samt measure` writes may hold: the key a call
+    goes with, wherever it came from (`proposer.credential`) -- a key
+    `samt setup` stored is in no environment variable."""
+    found = credential(selection)
+    return [found.value] if found.value else []
 
 
 def model_offer(found: Resolution, current: Consent, selection: providers.Selection, root: Path = Path(".")) -> setup_module.Offer:
@@ -2873,11 +2883,15 @@ def measure_command(
         print(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not has_key():
-        print(
-            f"samt: no key for {selection.label}: set {selection.provider.key_env} in the shell or "
-            f"{Path(root).resolve() / ENV_FILE}",
-            file=sys.stderr,
-        )
+        found_key = credential(selection)
+        if found_key.problem:
+            print(f"samt: {missing_key(selection, found_key)}", file=sys.stderr)
+        else:
+            print(
+                f"samt: no key for {selection.label}: samt setup at a terminal stores one, or set "
+                f"{selection.provider.key_env} in the shell or {Path(root).resolve() / ENV_FILE}",
+                file=sys.stderr,
+            )
         raise typer.Exit(code=EXIT_NO_REPORT)
     found = resolution(None, root)
     model = found.model
@@ -2885,7 +2899,7 @@ def measure_command(
         print(f"samt: {no_model(found, selection)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
-    secrets = [os.environ.get(selection.provider.key_env, "")] if selection.provider.key_env else []
+    secrets = transcript_secrets(selection)
 
     copies: dict[str, Path] = {}
     try:
