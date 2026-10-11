@@ -3240,6 +3240,9 @@ cannot be contradicted by a failing command.
 - 2026-10-11: CLAUDE.md, "Working with the developer": merge to main only on
   green CI on every OS for the branch's last commit; after every push, wait
   for CI and report each OS.
+- 2026-10-11: `.github/workflows/ci.yml`: `actions/checkout@v7` and
+  `astral-sh/setup-uv@v10.3.0`, both Node 24 (CI's Node 20 annotations);
+  setup-uv publishes no major tag after v7, so its pin is the full version.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
