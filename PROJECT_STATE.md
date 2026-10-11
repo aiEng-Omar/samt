@@ -3081,6 +3081,29 @@ cannot be contradicted by a failing command.
   environment holds a key, a stored key never in `os.environ` and only to
   its row's URL, the new words. tests/test_draft.py: the `--draft` no-key
   refusal's words.
+- 2026-10-11: setup-key-and-model step 6, which provider, said plainly.
+  src/samt/providers.py: `Chosen`; `select(environ, *, chosen, stored)` in
+  five steps -- SAMT_PROVIDER, the provider chosen at samt setup (the local
+  row bringing its address where SAMT_BASE_URL is unset), the one key
+  exported, the one key stored, OpenRouter -- with "chosen at samt setup on
+  <date>", "the one key stored, <NAME>", "default; no key exported or
+  stored", and a note naming a key exported for another row beside a
+  choice. src/samt/proposer.py: `bind`, `bound`, `selected(root)` (the
+  sealed destination's row and `keystore.held`, read fresh); every other
+  call reads through it, `resolution` included. src/samt/cli.py:
+  `apply_env_file` also binds the project, at every entry point; every
+  call site reads `selected(root)`. src/samt/server.py: binds after
+  applying the `.env`. src/samt/doctor.py, src/samt/chat.py: through
+  `selected`. tests/conftest.py: no project bound across tests.
+  tests/test_providers.py, tests/test_proposer.py, tests/test_doctor.py:
+  each step decisive in turn, an unconfirmed entry choosing nothing, the
+  bound project, the endpoint words and the other key's hint, the pin that
+  no module but proposer calls `providers.select`. tests/test_setup.py: a
+  project that chose OpenAI moves to OpenRouter by SAMT_PROVIDER, not by
+  unexporting the key. tests/test_proposer.py: `mock_client` builds the SDK
+  client from the `openai` copy sys.modules holds now (a boundary test's
+  eviction had left `samt.proposer` on an older copy, and a retried call
+  mixed the two).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3220,16 +3243,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2017 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2023 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (967 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (967 top-level symbols)
-- `tests/` — 230 files, 2001 test functions; 2 subdirectories: fixtures, golden; 38 files here (2391 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (972 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (972 top-level symbols)
+- `tests/` — 230 files, 2007 test functions; 2 subdirectories: fixtures, golden; 38 files here (2398 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

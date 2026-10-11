@@ -96,6 +96,7 @@ from samt.proposer import (
     probe,
     resolution,
     resolve_model,
+    selected,
 )
 from samt.snapshot import COUNT_LIMITS, take
 from samt.trust import Destination
@@ -192,12 +193,12 @@ def connection(root: Path, *, env_applied: Sequence[str], env_problem: str | Non
     `env_applied` and `env_problem` are what `env.apply` returned when the CLI
     read `ROOT/.env` at startup — the names it set, never a value. Nothing
     here reads a value either: presence is asked, names are printed. The
-    provider is `providers.select()`'s answer, read here once so the lines
+    provider is `proposer.selected(root)`'s answer, read here once so the lines
     describe one selection.
     """
     root = Path(root)
     declared = env_names(root)
-    selection = providers.select()
+    selection = selected(root)
     return [
         _env_check(root, env_applied, env_problem, declared),
         _endpoint_check(selection),
@@ -403,7 +404,7 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     can stand a fake where the SDK would be; `selection` likewise.
     """
     if selection is None:
-        selection = providers.select()
+        selection = selected()
     try:
         result = probe(model, client)
     except ProbeFailed as exc:

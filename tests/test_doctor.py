@@ -515,6 +515,26 @@ def test_the_measured_line_says_the_destinations_standing_and_where_it_comes_fro
     assert "precision" not in line.detail and "recall" not in line.detail
 
 
+def test_the_endpoint_line_says_the_provider_was_chosen_at_setup_and_names_another_exported_key(monkeypatch, tmp_path: Path):
+    from samt import keystore, trust
+    from samt.proposer import OPENROUTER_URL
+    from samt.trust import Consent, Destination
+
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    trust.save(tmp_path, Consent(mode="balanced", destination=Destination(provider="openrouter", model=MODEL, base_url=OPENROUTER_URL)))
+    endpoint = one(credentials(tmp_path), "endpoint")
+    assert endpoint.status is Status.OK
+    assert endpoint.detail.startswith("openrouter at https://openrouter.ai/api/v1 (chosen at samt setup on 20")
+    assert endpoint.hint == "OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it"
+    # Another project, nothing exported: the one key stored.
+    (tmp_path / "other").mkdir()
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    keystore.write("DEEPSEEK_API_KEY", "sk-deep")
+    endpoint = one(credentials(tmp_path / "other"), "endpoint")
+    assert endpoint.detail == "deepseek at https://api.deepseek.com/beta (the one key stored, DEEPSEEK_API_KEY)"
+
+
 def test_the_model_line_says_when_the_measured_default_outranks_the_chosen_model(monkeypatch, tmp_path: Path, capsys):
     # Found 2026-10-10: `samt .` said it beside the price and the doctor
     # dropped it. The words are the resolution's, so the two cannot drift.
@@ -1057,7 +1077,7 @@ def test_the_endpoint_line_says_which_provider_won_and_from_what(monkeypatch, tm
     assert [check.name for check in checks] == [".env", "endpoint", "key", "model"]
     endpoint = one(checks, "endpoint")
     assert endpoint.status is Status.OK
-    assert endpoint.detail == "openrouter at https://openrouter.ai/api/v1 (default; no key exported)"
+    assert endpoint.detail == "openrouter at https://openrouter.ai/api/v1 (default; no key exported or stored)"
     assert endpoint.hint is None
 
     monkeypatch.setenv("OPENAI_API_KEY", "k")

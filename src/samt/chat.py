@@ -55,6 +55,7 @@ from samt.proposer import (
     embedded_error,
     extra_body,
     resolve_model,
+    selected,
     strict_schema,
 )
 from samt.report import command_shaped, render_text
@@ -454,7 +455,7 @@ def chat_body(
     reason: an upstream that ignores `tools` would silently strip the
     lookups; nothing for any other row, which would reject them)."""
     if provider is None:
-        provider = providers.select().provider
+        provider = selected().provider
     body = {
         "model": model,
         "max_tokens": MAX_TOKENS,

@@ -138,7 +138,7 @@ from samt import measure as measure_module
 from samt import providers
 from samt import replica
 from samt.env import ENV_FILE
-from samt.env import apply as apply_env_file
+from samt.env import apply as _apply_env
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
 from samt.hooks import status as hooks_status
@@ -192,6 +192,7 @@ from samt.proposer import (
     Replaying,
     askable,
     build_request,
+    bind,
     cost_of,
     credential,
     has_key,
@@ -205,6 +206,7 @@ from samt.proposer import (
     resolution,
     resolve_model,
     retries_of,
+    selected,
     statement_of,
     usage_of,
 )
@@ -479,6 +481,16 @@ class Held(Exception):
     a pause says no (protection 8). The message says why and how to allow it."""
 
 
+def apply_env_file(root: Path) -> tuple[list[str], str | None]:
+    """`ROOT/.env` applied (`env.apply`), and the process bound to `root`'s
+    choice of provider (`proposer.bind`): both once, at startup, at every
+    entry point, so a call with no root in hand -- `make_client`, `has_key`,
+    the chat -- goes where this project chose."""
+    found = _apply_env(root)
+    bind(root)
+    return found
+
+
 def wire(root: Path = Path("."), *, listing: bool = True) -> ledger.Wire:
     """The call about to be made, as the environment names it now -- the
     shell and the project's `.env`: the row, the model, the endpoint, and
@@ -486,7 +498,7 @@ def wire(root: Path = Path("."), *, listing: bool = True) -> ledger.Wire:
     against the destination the user confirmed at a terminal, and against
     the typed price on a row that sends none. Read fresh each time, like
     the trust file, so a `.env` rewritten since launch is seen."""
-    selection = providers.select()
+    selection = selected(root)
     return ledger.Wire(selection.provider.name, resolution(None, root, listing=listing).model, selection.base_url, selection.provider.priced)
 
 
@@ -505,7 +517,7 @@ def typed_price(consent: Consent, model: str | None = None, root: Path = Path(".
     model-call ledger line is handed, so a response the provider did not
     price is counted in the user's numbers and marked as an estimate
     (`ledger.call`)."""
-    selection = providers.select()
+    selection = selected(root)
     return ledger.typed(consent, selection.provider.name, model or resolve_model(root=root), selection.base_url)
 
 
@@ -579,7 +591,7 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
         consent,
         calls=calls,
         up_to=up_to,
-        via=providers.select().wire,
+        via=selected(root).wire,
         priced=ledger.price_words(wire(root), consent),
     )
     print(f"samt: {line}", file=sys.stderr, flush=True)
@@ -1997,7 +2009,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
                 model,
                 ledger.today(root),
                 consent,
-                via=providers.select().wire,
+                via=selected(root).wire,
                 priced=ledger.price_words(wire(root), consent),
             )
             print(f"samt: pre-commit: {line}", file=sys.stderr)
@@ -2132,7 +2144,7 @@ def init(
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     keyed = has_key()
     if draft and not keyed:
-        print(f"samt: {missing_key(providers.select())}", file=sys.stderr)
+        print(f"samt: {missing_key(selected(root))}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     notes = notes_module.plan(root)
@@ -2247,7 +2259,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     # confirm, and setup, a question later, is about to replace it.
     consent, _ = load_trust(root)
     model = resolve_model(root=root)
-    selection = providers.select()
+    selection = selected(root)
     if not wanted and not draft_module.offer(
         input,
         model,
@@ -2524,7 +2536,7 @@ def setup(
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
-    selection = providers.select()
+    selection = selected(root)
     provider = None if selection.problem else selection.provider
     found = resolution(None, root)
     # The environment names the model, or the person does: at a terminal the
@@ -2878,7 +2890,7 @@ def measure_command(
     if not setup_module.interactive():
         print(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    selection = providers.select()
+    selection = selected(root)
     if selection.problem:
         print(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
@@ -3605,7 +3617,7 @@ def doctor_command(
         permitted, held = ledger.permit(
             consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root, listing=False)
         )
-        selection = providers.select()
+        selection = selected(root)
         if offline:
             not_probing: str | None = "--offline"
         elif selection.problem:

@@ -101,7 +101,7 @@ from samt.models import (
 from samt.snapshot import symbols_by_path
 from samt import env, keystore, measure, providers, trust
 from samt.trust import Price
-from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Provider, Selection
+from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Chosen, Provider, Selection
 
 _OPENROUTER = providers.PROVIDERS[providers.DEFAULT]
 OPENROUTER_URL = _OPENROUTER.base_url
@@ -690,7 +690,7 @@ def chat_completion_body(request: dict[str, Any], provider: Provider | None = No
     """The neutral request in chat-completions shape: one strict function,
     forced by `tool_choice`, plus the request keys only this provider takes.
 
-    `provider` is the row the call goes to, `providers.select()`'s when not
+    `provider` is the row the call goes to, `selected()`'s when not
     given. OpenRouter's row carries two keys of its own: `usage.include`
     puts the call's cost (USD) on `usage`, where the ledger reads it and the
     daily limit is counted; `provider.require_parameters` is best-effort
@@ -699,7 +699,7 @@ def chat_completion_body(request: dict[str, Any], provider: Provider | None = No
     exactly what that provider accepts.
     """
     if provider is None:
-        provider = providers.select().provider
+        provider = selected().provider
     body = {
         "model": request["model"],
         "max_tokens": request["max_tokens"],
@@ -829,6 +829,38 @@ def forget_listings() -> None:
     _LISTINGS.clear()
 
 
+_BOUND: Path | None = None
+"""The project this process works on, bound at startup beside `env.apply`
+(`bind`): what `selected` reads the choice of when a caller has no root to
+hand it -- `make_client`, `has_key`, `complete`, the chat."""
+
+
+def bind(root: Path) -> None:
+    """Bind the process to `root`'s choice, as `env.apply` binds it to
+    `root`'s `.env`. Every entry point calls it once, beside `env.apply`."""
+    global _BOUND
+    _BOUND = Path(root)
+
+
+def bound() -> Path:
+    """The project bound at startup, else the working directory."""
+    return _BOUND if _BOUND is not None else Path(".")
+
+
+def selected(root: Path | None = None, environ: Mapping[str, str] | None = None) -> Selection:
+    """`providers.select` for a project: the one place that fills in the
+    provider chosen at `samt setup` (the sealed destination's row, read
+    fresh from the trust file -- an entry samt cannot confirm chooses
+    nothing) and the keys stored (`keystore.held`, the record alone, never
+    the store). `root` None is the bound project (`bind`)."""
+    consent, _ = trust.load(root if root is not None else bound())
+    chosen = None
+    if consent.destination is not None:
+        when = f" on {consent.set_at[:10]}" if consent.set_at else ""
+        chosen = Chosen(consent.destination.provider, consent.destination.base_url, when)
+    return providers.select(environ, chosen=chosen, stored=tuple(keystore.held()))
+
+
 Kind = Literal["argument", "environment", "chosen", "derived", "unnamed"]
 
 
@@ -882,9 +914,10 @@ def resolution(model: str | None = None, root: Path | None = None, *, listing: b
     named = os.environ.get(MODEL_ENV)
     if named:
         return Resolution(named, "environment", f"{MODEL_ENV} from the environment")
-    selection = providers.select()
+    project = root if root is not None else bound()
+    selection = selected(project)
     row, url = selection.provider.name, selection.base_url
-    consent, _ = trust.load(root if root is not None else Path("."))
+    consent, _ = trust.load(project)
     chosen = consent.destination
     if chosen is not None and url is not None and chosen.provider.lower() == row and chosen.base_url.rstrip("/") == url.rstrip("/"):
         when = f" on {consent.set_at[:10]}" if consent.set_at else ""
@@ -926,7 +959,7 @@ def no_model(found: Resolution, selection: Selection | None = None) -> str:
     """The refusal every paid door prints when nothing names a model: why,
     and the two ways to name one. Never a guess."""
     if selection is None:
-        selection = providers.select()
+        selection = selected()
     return (
         f"no model: {found.source}; run `samt setup` at a terminal to pick one from "
         f"{selection.label}'s list, or set {MODEL_ENV}"
@@ -963,7 +996,7 @@ def credential(selection: Selection | None = None) -> Credential:
     anywhere. A stored value never enters `os.environ`: it goes from here to
     `build_client`, and a child process has nothing to inherit."""
     if selection is None:
-        selection = providers.select()
+        selection = selected()
     provider = selection.provider
     name = provider.key_env
     if name is None:
@@ -999,7 +1032,7 @@ def has_key() -> bool:
     Presence only; the value is dropped here. `samt doctor` asks this before
     deciding whether a probe can be made at all.
     """
-    selection = providers.select()
+    selection = selected()
     if selection.problem:
         return False
     if selection.provider.key_env is None:
@@ -1086,7 +1119,7 @@ def make_client(selection: Selection | None = None) -> openai.OpenAI:
     insists on a string, so it is handed a word that is not one.
     """
     if selection is None:
-        selection = providers.select()
+        selection = selected()
     if selection.problem:
         raise ProposerError(selection.problem)
     provider = selection.provider
@@ -1108,7 +1141,7 @@ def no_credentials(selection: Selection) -> str:
         f"No {provider.label} credentials found. Run samt setup at a terminal to store one, "
         f"or set {provider.key_env}."
     )
-    if selection.source == "default; no key exported":
+    if selection.source == "default; no key exported or stored":
         others = ", ".join(name for name in providers.KEY_NAMES if name != provider.key_env)
         message += (
             f" Or export another provider's key ({others}) and it is used, "
@@ -1175,7 +1208,7 @@ def listed_price(model: str, provider: Provider, client: Any = None) -> Price | 
     if client is not None:
         listing = listed_models(client, provider)
     else:
-        listing, _ = listing_once(providers.select())
+        listing, _ = listing_once(selected())
     if listing is None or listing.prices is None or model not in listing.prices:
         return None
     try:
@@ -1227,7 +1260,7 @@ def complete(
     caller reads out of a choice is its own business.
     """
     if selection is None:
-        selection = providers.select()
+        selection = selected()
     if body.get("model") == UNNAMED:
         raise ProposerError(no_model(resolution(), selection))
     if client is None:

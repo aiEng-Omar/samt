@@ -65,7 +65,7 @@ from samt.cli import full_run, spend, spend_commands, wire, warning_lines
 from samt.env import apply as apply_env_file
 from samt.loader import LoaderError, load
 from samt.models import ClaimResult, Evidence, Inputs, ProjectState, Report, Snapshot, Verdict
-from samt.proposer import ProposerError, admit_claim
+from samt.proposer import ProposerError, admit_claim, bind
 from samt.report import command_shaped, render_text
 from samt.snapshot import SnapshotError, render, take
 from samt.verifier import COMMAND_TIMEOUT, CommandRunner, verify_claim
@@ -175,6 +175,7 @@ def build(root: Path, *, run_tests: bool = False, timeout: float = COMMAND_TIMEO
     """
     root = root.resolve()
     _, env_problem = apply_env_file(root)
+    bind(root)  # the project's choice of provider, as the CLI binds it
     if env_problem:
         log.warning(env_problem)
 

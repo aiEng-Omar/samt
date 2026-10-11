@@ -225,6 +225,12 @@ def keystore_fake(request, monkeypatch):
     forgets which names this process set from a `.env` (`env.origin`): a
     test's `.env` must not attribute another test's key."""
     monkeypatch.setattr(env, "_ORIGINS", {})
+    # No project is bound across tests (`proposer.bind`): every copy of the
+    # module a boundary test may have re-imported starts unbound.
+    import samt.proposer
+
+    for module in {id(each): each for each in (ORIGINAL_PROPOSER, samt.proposer)}.values():
+        monkeypatch.setattr(module, "_BOUND", None)
     if "realstore" in request.keywords:
         return None
     store = FakeStore()

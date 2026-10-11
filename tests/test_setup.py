@@ -770,9 +770,11 @@ def test_the_destination_comes_from_the_project_s_env_as_every_run_reads_it(tty,
 def test_moving_to_a_priced_row_drops_a_price_typed_for_another_destination(tty, openai, tmp_path, monkeypatch):
     root = project(tmp_path)
     save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
-    monkeypatch.delenv("SAMT_PROVIDER")
-    monkeypatch.delenv("OPENAI_API_KEY")  # back to OpenRouter, the default row
-    monkeypatch.delenv("SAMT_MODEL")  # and its measured default
+    # The row chosen at setup stays chosen when its key leaves the shell
+    # (decided 2026-10-10); SAMT_PROVIDER is the switch.
+    monkeypatch.setenv("SAMT_PROVIDER", "openrouter")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.delenv("SAMT_MODEL")  # and OpenRouter's measured default
     result = runner.invoke(setup_app, [str(root), *BALANCED])
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None

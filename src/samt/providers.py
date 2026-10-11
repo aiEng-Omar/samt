@@ -19,11 +19,18 @@ key's value, opens a socket or imports the SDK — this module is a table and
 a lookup, so `env.py`, `verifier.py` and `ledger.py` may know what it says
 without touching anything that talks to a model.
 
-Selection (`select`) is one rule, written once: `SAMT_PROVIDER` names an
-entry; when it is unset, the provider is the one whose key is the single key
-exported, and OpenRouter — the default — when none or several are. A `local`
-entry covers any OpenAI-compatible server (Ollama, LM Studio, vLLM); it needs
-no key and takes its endpoint from `SAMT_BASE_URL`. The names in `KEY_NAMES`,
+Selection (`select`) is one rule, written once, in five steps:
+`SAMT_PROVIDER` names an entry; else the provider chosen at `samt setup`
+for the project (the sealed destination's row, `chosen`); else the one
+whose key is the single key exported; else the one whose key is the single
+key stored (`stored`, the names `keystore.held` records); else OpenRouter,
+the default. The choice made at a terminal ranks above the inference from
+whichever key is in the shell (decided 2026-10-10): Samt never switches
+what the user chose. `proposer.selected` fills in the two arguments for a
+project; this module stays a table and a lookup. A `local` entry covers
+any OpenAI-compatible server (Ollama, LM Studio, vLLM); it needs no key and
+takes its endpoint from `SAMT_BASE_URL`, else from the address chosen at
+setup. The names in `KEY_NAMES`,
 plus `SAMT_MODEL`, `SAMT_PROVIDER` and `SAMT_BASE_URL`, are exactly what a
 project's `.env` may set (`env.ALLOWED`): each is a lever a cloned repository
 holds, on purpose — a `.env` can point Samt at a different *server* — which is
@@ -242,6 +249,17 @@ line until one exists."""
 
 
 @dataclass(frozen=True)
+class Chosen:
+    """The provider the user chose at `samt setup` for a project -- the row
+    of the sealed destination -- with its endpoint and when (` on
+    2026-10-10`), as `proposer.selected` reads it from the trust file."""
+
+    provider: str
+    base_url: str
+    when: str = ""
+
+
+@dataclass(frozen=True)
 class Selection:
     """What `select` decided: the row, its endpoint, and how it was chosen —
     for the doctor's line and for every message that names the provider."""
@@ -249,8 +267,9 @@ class Selection:
     provider: Provider
     base_url: str | None
     source: str
-    """How the row was chosen, in words: `SAMT_PROVIDER`, `the one key
-    exported, OPENAI_API_KEY`, `default; no key exported`."""
+    """How the row was chosen, in words: `SAMT_PROVIDER`, `chosen at samt
+    setup on 2026-10-10`, `the one key exported, OPENAI_API_KEY`, `the one
+    key stored, OPENAI_API_KEY`, `default; no key exported or stored`."""
     problem: str | None = None
     """Why no call can be made with this selection, or None."""
     note: str | None = None
@@ -270,22 +289,33 @@ class Selection:
         return f"{self.provider.name} at {self.base_url or '(no base URL)'}"
 
 
-def select(environ: Mapping[str, str] | None = None) -> Selection:
+def select(
+    environ: Mapping[str, str] | None = None,
+    *,
+    chosen: Chosen | None = None,
+    stored: Collection[str] = (),
+) -> Selection:
     """The one rule for which provider a call goes to.
 
     `SAMT_PROVIDER` names a row (a name outside the table is a problem, not a
-    fallback: a typo must not quietly send the call to OpenRouter). Unset, the
-    row is the one whose key is the single key present in the environment;
-    none or several present is the default, and the words say which keys
-    were seen so the doctor can print them. `local` is never inferred — it
-    has no key to infer from — and needs `SAMT_BASE_URL`, an `http://` or
-    `https://` address. `SAMT_BASE_URL` beside any other row is ignored and
+    fallback: a typo must not quietly send the call to OpenRouter). Unset,
+    the row chosen at `samt setup` for the project (`chosen`); else the one
+    whose key is the single key present in the environment; else the one
+    whose key is the single key stored (`stored`); none or several is the
+    default, and the words say which keys were seen so the doctor can print
+    them. Beside a choice, a key exported for another row is said
+    (`note`). `local` is never inferred -- it has no key to infer from --
+    and needs an `http://` or `https://` address: `SAMT_BASE_URL`, else the
+    one chosen at setup. `SAMT_BASE_URL` beside any other row is ignored and
     said. Presence decides, as in `env.apply`: an exported empty key is still
     the user's choice of provider, and the key line says it is empty.
     """
     env = os.environ if environ is None else environ
     named = (env.get(PROVIDER_ENV) or "").strip()
     exported = [name for name in KEY_NAMES if name in env]
+    held = [name for name in KEY_NAMES if name in stored]
+    picked = PROVIDERS.get(chosen.provider.lower()) if chosen is not None else None
+    notes: list[str] = []
     if named:
         provider = PROVIDERS.get(named.lower())
         if provider is None:
@@ -299,6 +329,13 @@ def select(environ: Mapping[str, str] | None = None) -> Selection:
                 ),
             )
         source = PROVIDER_ENV
+    elif picked is not None:
+        provider = picked
+        source = f"chosen at samt setup{chosen.when if chosen else ''}"
+        for key in exported:
+            if key != provider.key_env:
+                row = next(each for each in PROVIDERS.values() if each.key_env == key)
+                notes.append(f"{key} is exported; {PROVIDER_ENV}={row.name} uses it")
     elif len(exported) == 1:
         (key,) = exported
         provider = next(row for row in PROVIDERS.values() if row.key_env == key)
@@ -306,12 +343,21 @@ def select(environ: Mapping[str, str] | None = None) -> Selection:
     elif exported:
         provider = PROVIDERS[DEFAULT]
         source = f"default; {len(exported)} keys exported ({', '.join(exported)}) and {PROVIDER_ENV} unset"
+    elif len(held) == 1:
+        (key,) = held
+        provider = next(row for row in PROVIDERS.values() if row.key_env == key)
+        source = f"the one key stored, {key}"
+    elif held:
+        provider = PROVIDERS[DEFAULT]
+        source = f"default; {len(held)} keys stored ({', '.join(held)}) and {PROVIDER_ENV} unset"
     else:
         provider = PROVIDERS[DEFAULT]
-        source = "default; no key exported"
+        source = "default; no key exported or stored"
 
     url = (env.get(BASE_URL_ENV) or "").strip()
     if provider.base_url is None:
+        if not url and picked is provider and chosen is not None:
+            url = chosen.base_url
         if not url:
             return Selection(
                 provider,
@@ -329,14 +375,13 @@ def select(environ: Mapping[str, str] | None = None) -> Selection:
                 source,
                 problem=f"{BASE_URL_ENV} must start with http:// or https://",
             )
-        return Selection(provider, url, source)
-    note = None
+        return Selection(provider, url, source, note="; ".join(notes) or None)
     if url:
-        note = (
-            f"{BASE_URL_ENV} is ignored: {provider.name} has its own base URL; "
-            f"{PROVIDER_ENV}=local uses it"
+        notes.insert(
+            0,
+            f"{BASE_URL_ENV} is ignored: {provider.name} has its own base URL; {PROVIDER_ENV}=local uses it",
         )
-    return Selection(provider, provider.base_url, source, note=note)
+    return Selection(provider, provider.base_url, source, note="; ".join(notes) or None)
 
 
 def closest(model: str, ids: Collection[str], limit: int = 3) -> tuple[str, ...]:

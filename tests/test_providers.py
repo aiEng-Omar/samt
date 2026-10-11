@@ -161,7 +161,7 @@ def test_no_key_and_no_name_is_openrouter_by_default():
     chosen = select({})
     assert chosen.provider is PROVIDERS["openrouter"]
     assert chosen.base_url == "https://openrouter.ai/api/v1"
-    assert chosen.source == "default; no key exported"
+    assert chosen.source == "default; no key exported or stored"
     assert chosen.problem is None and chosen.note is None
 
 
@@ -248,6 +248,45 @@ def test_the_label_and_the_wire_name_the_provider_and_its_endpoint():
     assert chosen.label == "OpenRouter"
     assert chosen.wire == "openrouter at https://openrouter.ai/api/v1"
     assert select({"XAI_API_KEY": "k"}).wire == "xai at https://api.x.ai/v1"
+
+
+def test_the_provider_chosen_at_setup_ranks_between_samt_provider_and_an_exported_key():
+    from samt.providers import Chosen
+
+    chosen = Chosen("openrouter", "https://openrouter.ai/api/v1", " on 2026-10-10")
+    # The choice made at a terminal beats an inference from whichever key is
+    # in the shell (decided 2026-10-10), and the other key is said.
+    found = select({"OPENAI_API_KEY": "k"}, chosen=chosen)
+    assert found.provider.name == "openrouter" and found.base_url == "https://openrouter.ai/api/v1"
+    assert found.source == "chosen at samt setup on 2026-10-10"
+    assert found.note == "OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it"
+    assert select({"OPENROUTER_API_KEY": "k"}, chosen=chosen).note is None
+    # SAMT_PROVIDER beats the choice.
+    assert select({PROVIDER_ENV: "openai"}, chosen=chosen).provider.name == "openai"
+    # A row Samt does not know chooses nothing.
+    assert select({"OPENAI_API_KEY": "k"}, chosen=Chosen("gone", "https://x/v1", "")).provider.name == "openai"
+
+
+def test_the_one_key_stored_ranks_below_an_exported_key_and_above_the_default():
+    found = select({}, stored=("OPENAI_API_KEY",))
+    assert found.provider.name == "openai" and found.source == "the one key stored, OPENAI_API_KEY"
+    assert select({"XAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).provider.name == "xai"
+    assert select({}).source == "default; no key exported or stored"
+    several = select({}, stored=("OPENAI_API_KEY", "XAI_API_KEY"))
+    assert several.provider.name == "openrouter"
+    assert several.source == "default; 2 keys stored (OPENAI_API_KEY, XAI_API_KEY) and SAMT_PROVIDER unset"
+    # A name outside the table is not a stored key of any row.
+    assert select({}, stored=("SAMT_MODEL",)).source == "default; no key exported or stored"
+
+
+def test_a_local_server_chosen_at_setup_brings_its_address():
+    from samt.providers import Chosen
+
+    local = Chosen("local", "http://localhost:11434/v1", "")
+    found = select({}, chosen=local)
+    assert found.provider.name == "local" and found.base_url == "http://localhost:11434/v1" and found.problem is None
+    # SAMT_BASE_URL still names the server when set (and automatic work is held to the destination).
+    assert select({BASE_URL_ENV: "http://localhost:1234/v1"}, chosen=local).base_url == "http://localhost:1234/v1"
 
 
 def test_select_reads_the_process_environment_when_given_none(monkeypatch):

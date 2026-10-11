@@ -1506,6 +1506,64 @@ def test_the_default_providers_missing_key_names_the_other_ways_in(monkeypatch):
     assert "OPENAI_API_KEY" in message and "SAMT_PROVIDER=local" in message
 
 
+# --- which provider: the project's choice and the stored keys, read fresh ---------------------------
+
+
+def test_selected_reads_the_projects_choice_and_the_stored_keys_fresh(tmp_path, monkeypatch):
+    import json
+
+    from samt import keystore, trust
+    from samt.proposer import bind, selected
+    from samt.trust import Consent, Destination
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    assert selected(tmp_path).provider.name == "openai"
+    trust.save(tmp_path, Consent(mode="balanced", destination=Destination(provider="openrouter", model=MODEL, base_url=OPENROUTER_URL)))
+    found = selected(tmp_path)
+    assert found.provider.name == "openrouter" and found.source.startswith("chosen at samt setup on 20")
+    # With no root, the project the process was bound to at startup.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert selected().provider.name == "openai"
+    bind(tmp_path)
+    assert selected().provider.name == "openrouter" and providers_of_complete_and_client() == "openrouter"
+    # An entry samt cannot confirm chooses nothing: a mismatch only lowers.
+    where = trust.path()
+    document = json.loads(where.read_text(encoding="utf-8"))
+    for entry in document["projects"].values():
+        entry["run_tests"] = True
+    where.write_text(json.dumps(document), encoding="utf-8")
+    assert selected(tmp_path).provider.name == "openai"
+    # Nothing exported: the one key stored decides, for every project on the machine.
+    monkeypatch.delenv("OPENAI_API_KEY")
+    keystore.write("XAI_API_KEY", "sk-xai")
+    assert selected(elsewhere).provider.name == "xai"
+    assert selected(elsewhere).source == "the one key stored, XAI_API_KEY"
+
+
+def providers_of_complete_and_client() -> str:
+    """The row the zero-argument paths reach: has_key's, make_client's."""
+    from samt.proposer import selected
+
+    return selected().provider.name
+
+
+def test_no_module_selects_a_provider_but_through_selected():
+    # One place fills in the project's choice and the stored keys; a call to
+    # `providers.select` anywhere else would quietly ignore both.
+    import re
+
+    src = Path(make_client.__code__.co_filename).resolve().parent
+    for path in sorted(src.glob("*.py")):
+        if path.name == "providers.py":
+            continue
+        calls = re.findall(r"providers\.select\(", path.read_text(encoding="utf-8"))
+        allowed = 1 if path.name == "proposer.py" else 0  # `selected` itself
+        assert len(calls) == allowed, path.name
+
+
 # --- the key's three sources: the shell, the project's .env, the key samt setup stored ------------
 
 
@@ -2625,14 +2683,24 @@ def mock_client(*answers: Any) -> Any:
             raise item
         return httpx2.Response(200, json=item.model_dump(mode="json"))
 
-    # The module as it is *now*: a boundary test drops `openai` from
-    # sys.modules and re-imports it, after which only a client built from the
-    # current SDK modules can parse a response. The functions under test are
-    # the collection-time ones, which read the client's counter and the
+    # The SDK as it is *now*: a boundary test drops `openai` from sys.modules
+    # and re-imports it, after which only a client built from the current SDK
+    # modules can parse a response -- the client's classes and the resource
+    # modules it imports lazily must be one copy. `samt.proposer`'s own
+    # `openai` can be an older copy than sys.modules holds (found
+    # 2026-10-11), so the client is built here, as `build_client` builds it,
+    # from the copy imported now. The functions under test are the
+    # collection-time ones, which read the client's counter and the
     # completion's attributes alone.
+    import openai as sdk
+
     import samt.proposer as current
 
-    return current.build_client("https://mock.example/v1", "sk-test", transport=httpx2.MockTransport(handler))
+    attempts = current.Attempts()
+    http = sdk.DefaultHttpx2Client(event_hooks={"request": [attempts]}, transport=httpx2.MockTransport(handler))
+    client = sdk.OpenAI(base_url="https://mock.example/v1", api_key="sk-test", http_client=http, timeout=current.CALL_SECONDS)
+    client.attempts = attempts
+    return client
 
 
 def test_every_attempt_the_sdk_makes_is_counted_on_the_completion():
