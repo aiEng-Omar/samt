@@ -3237,6 +3237,9 @@ cannot be contradicted by a failing command.
   the bound.
 - 2026-10-11: `tests/test_watch.py`: the hand-edit test says what the window
   held when the note is missing (CI on Windows failed it once, with no word why).
+- 2026-10-11: CLAUDE.md, "Working with the developer": merge to main only on
+  green CI on every OS for the branch's last commit; after every push, wait
+  for CI and report each OS.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
