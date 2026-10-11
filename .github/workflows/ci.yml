@@ -8,8 +8,20 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Every OS a user runs samt on (decided 2026-10-10): the credential store
+    # differs on each -- Windows Credential Manager, the macOS Keychain, the
+    # Secret Service -- and so do file modes and paths. One OS failing must
+    # not hide another's result.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
     steps:
       - uses: actions/checkout@v4
 
@@ -18,11 +30,13 @@ jobs:
           python-version: "3.12"
 
       # Offline by construction: no `secrets` context appears in this file.
-      # This step makes that a checked fact rather than a reading of it.
+      # This step makes that a checked fact rather than a reading of it --
+      # every provider's key, and the recording switches.
       - name: Refuse to run with a key or a recording switch in the environment
         run: |
           set -u
-          for name in OPENROUTER_API_KEY SAMT_RECORD SAMT_GOLDEN_UPDATE; do
+          for name in OPENROUTER_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY XAI_API_KEY \
+                      DEEPSEEK_API_KEY MISTRAL_API_KEY GROQ_API_KEY SAMT_RECORD SAMT_GOLDEN_UPDATE; do
             if [ -n "${!name:-}" ]; then
               echo "::error::$name is set; this workflow must be offline"; exit 1
             fi
@@ -35,5 +49,38 @@ jobs:
 
       # `uv run`, not `.venv/bin/pytest`: the tests spawn the literal token
       # `python`, which only exists on PATH inside the venv on Linux.
-      # `--runslow`: the runner parity test is skipped locally and runs here.
-      - run: uv run pytest tests -ra --runslow
+      # `--runslow` on Linux alone: the runner parity test runs this repo's
+      # own suite twice over, and three of those would not fit the job.
+      - name: The suite
+        run: uv run pytest tests -ra ${{ matrix.os == 'ubuntu-latest' && '--runslow' || '' }}
+
+      # The keystore against each OS's real store, under a throwaway service
+      # name (`samt-test-<random>`), removed by the test: the suite above
+      # stands an in-memory store where the OS's would be.
+      - name: The keystore against a real Secret Service (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gnome-keyring
+          # keyring's own recipe for a headless machine: a session bus, and
+          # the login keyring created and unlocked from stdin.
+          dbus-run-session -- bash -c '
+            echo -n "samt-ci-not-a-secret" | gnome-keyring-daemon --unlock > /dev/null
+            uv run pytest tests/test_keystore.py -m realstore --realstore -ra
+          '
+
+      - name: The keystore against a temporary keychain (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # Its own keychain, first in the search list and the default, so the
+          # runner's login keychain is never touched; no auto-lock.
+          security create-keychain -p samt-ci-not-a-secret samt-ci.keychain
+          security set-keychain-settings samt-ci.keychain
+          security unlock-keychain -p samt-ci-not-a-secret samt-ci.keychain
+          security list-keychains -d user -s samt-ci.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s samt-ci.keychain
+          uv run pytest tests/test_keystore.py -m realstore --realstore -ra
+
+      - name: The keystore against the runner's Credential Manager (Windows)
+        if: runner.os == 'Windows'
+        run: uv run pytest tests/test_keystore.py -m realstore --realstore -ra

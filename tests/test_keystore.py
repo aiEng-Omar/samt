@@ -426,6 +426,26 @@ def test_the_config_directory_is_the_one_platformdirs_names_on_this_os():
     assert REAL_CONFIG_DIR == Path(platformdirs.user_config_dir("samt", appauthor=False, roaming=False))
 
 
+# --- every OS in CI ----------------------------------------------------------------------------
+
+
+def test_ci_runs_the_suite_on_every_os_and_the_keystore_against_a_real_store_on_each():
+    from samt import providers
+
+    workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "os: [ubuntu-latest, macos-latest, windows-latest]" in workflow and "fail-fast: false" in workflow
+    # Linux: a real Secret Service, unlocked from stdin under its own session bus (keyring's headless recipe).
+    assert "gnome-keyring" in workflow and "dbus-run-session" in workflow and "gnome-keyring-daemon --unlock" in workflow
+    # macOS: a temporary keychain, never the runner's login keychain.
+    assert "security create-keychain" in workflow and "security default-keychain" in workflow
+    # Each OS runs the realstore tests, which nothing else runs.
+    assert workflow.count("-m realstore --realstore") == 3
+    # Still offline by construction: no secret, and every provider's key refused.
+    assert "secrets." not in workflow
+    for name in providers.KEY_NAMES:
+        assert name in workflow, name
+
+
 # --- the real stores (CI: --realstore) ---------------------------------------------------------
 
 

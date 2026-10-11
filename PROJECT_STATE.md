@@ -3190,6 +3190,16 @@ cannot be contradicted by a failing command.
   init reordered for setup first; the order setup, draft, note; a key
   typed at init's setup is the one the draft is offered with; the no-key
   line.
+- 2026-10-11: setup-key-and-model step 12, every OS in CI.
+  .github/workflows/ci.yml: the suite on ubuntu-latest, macos-latest and
+  windows-latest (fail-fast off, bash on each, `--runslow` on Linux
+  alone); the offline guard refuses every provider's key; the keystore's
+  `realstore` tests against a real Secret Service on Linux (gnome-keyring
+  unlocked from stdin under dbus-run-session), a temporary keychain on
+  macOS (created, unlocked, made the default), and the runner's Credential
+  Manager on Windows. tests/test_keystore.py: the workflow's shape pinned.
+  PROJECT_STATE.md: the next step names what still needs a real Mac and a
+  real desktop Linux.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3320,6 +3330,25 @@ prefix is `SYSTEM + RUN_TESTS`). Before the PyPI release, run the suite on
 Linux: the two symlink tests and the POSIX branch of the tree kill
 (`start_new_session` + `killpg`) have never executed on this machine.
 
+The provider, the key and the model in `samt setup` (branch
+setup-key-and-model): push the branch and read the first CI run on all
+three OSes -- the suite has never run on macOS, and the `realstore` steps
+(a Secret Service under dbus-run-session, a temporary keychain, the
+runner's Credential Manager) have run only on this Windows machine; the
+POSIX file-mode tests passed under WSL Ubuntu. Before release, on a real
+Mac: whether the Keychain asks again after the interpreter changes (a `uvx`
+upgrade, a new venv), whether that dialog can be answered with Always Allow
+inside the 3-second bound or stays up to be answered after it, the Keychain
+locked over SSH (an error or a hang), and the fallback file's modes under
+macOS's umask. On a real desktop Linux: a locked GNOME keyring's unlock
+dialog meeting the bound and the words said, KDE through KWallet's Secret
+Service, SSH into a desktop session (no DBUS_SESSION_BUS_ADDRESS, so the
+file), and WSL with its own session bus. Then the whole first minute by
+hand in a real terminal: `samt init --write` on a scratch project with no
+key exported -- the provider, the hidden key, the model, the probe -- then
+the draft offered with that key, `samt doctor`, `samt setup --show`,
+`samt setup --forget-key`.
+
 ## Protected rules
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
@@ -3329,7 +3358,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2058 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2059 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3338,7 +3367,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1000 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1000 top-level symbols)
-- `tests/` — 230 files, 2042 test functions; 2 subdirectories: fixtures, golden; 38 files here (2440 top-level symbols)
+- `tests/` — 230 files, 2043 test functions; 2 subdirectories: fixtures, golden; 38 files here (2441 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
