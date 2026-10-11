@@ -2433,7 +2433,9 @@ async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(
         app._changed()
         await settle(app, pilot)
         assert app.session.consent.mode == "manual"
-        assert any("cannot confirm it wrote" in note for note in app.session.notes)
+        assert any("cannot confirm it wrote" in note for note in app.session.notes), (
+            app.session.notes, app.session.note, load(planted)[1],
+        )
         assert calls == ran
         # Said once, however many changes follow.
         app._changed()

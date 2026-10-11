@@ -3235,6 +3235,8 @@ cannot be contradicted by a failing command.
   timeout's words carry the seconds given. `tests/test_keystore.py`: the two
   limits and the message. CLAUDE.md, README.md, `docs/boundaries/consent.md`:
   the bound.
+- 2026-10-11: `tests/test_watch.py`: the hand-edit test says what the window
+  held when the note is missing (CI on Windows failed it once, with no word why).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
