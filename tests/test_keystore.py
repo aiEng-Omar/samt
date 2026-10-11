@@ -68,7 +68,7 @@ def test_the_stores_are_a_closed_table_and_keyrings_own_choice_is_never_asked():
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names} | {
         node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
     }
-    assert imported <= {"importlib", "json", "os", "re", "secrets", "stat", "sys", "threading", "collections.abc", "dataclasses", "pathlib", "typing", "samt", "keyring.errors"}, imported
+    assert imported <= {"hashlib", "hmac", "importlib", "json", "os", "re", "secrets", "stat", "sys", "threading", "collections.abc", "dataclasses", "pathlib", "typing", "samt", "keyring.errors"}, imported
 
 
 # --- writing and reading ----------------------------------------------------------------
@@ -385,6 +385,32 @@ def test_forget_stops_asking_a_store_that_does_not_answer(monkeypatch):
     forgotten = keystore.forget((NAME, OTHER, "GROQ_API_KEY"))
     assert forgotten.removed == ((OTHER, str(trust.config_dir() / keystore.DIRECTORY / OTHER)),)
     assert len(calls) == 1 and keystore.held() == {}
+
+
+# --- the digest a destination is bound by ----------------------------------------------------------
+
+
+def test_the_digest_is_keyed_stable_per_row_and_never_the_value(monkeypatch):
+    # HMAC over the variable and the value, keyed by 32 random bytes made once
+    # beside the keys: not reversible, and meaningless on another machine.
+    assert keystore.digest(NAME, SECRET) is None  # no binding key yet, and none made by a check
+    first = keystore.digest(NAME, SECRET, create=True)
+    assert first is not None and len(first) == 64 and SECRET not in first
+    assert keystore.digest(NAME, SECRET) == first
+    assert keystore.digest(OTHER, SECRET) != first and keystore.digest(NAME, "sk-another") != first
+    binding = trust.config_dir() / keystore.DIRECTORY / keystore.BINDING
+    assert len(binding.read_bytes()) == 32
+    if os.name == "posix":
+        assert stat.S_IMODE(binding.stat().st_mode) == 0o600
+    # Made once: another create keeps it.
+    assert keystore.digest(NAME, SECRET, create=True) == first
+    # Another binding key, another digest: a digest copied from another machine binds nothing.
+    binding.write_bytes(b"x" * 32)
+    assert keystore.digest(NAME, SECRET) != first
+    # Forgetting the keys keeps the binding key: what was bound to an exported key stays bound.
+    keystore.write(NAME, SECRET)
+    keystore.forget((NAME,))
+    assert binding.exists()
 
 
 # --- the directory -----------------------------------------------------------------------------

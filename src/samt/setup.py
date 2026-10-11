@@ -132,6 +132,20 @@ def needs_price(provider: Provider) -> str:
     )
 
 
+def needs_key(provider: Provider) -> str:
+    """Why Automatic cannot be recorded on a row that reads a key when no key is in use to bind."""
+    return (
+        f"Automatic mode on {provider.name} needs the key it may send with bound to the destination, and no "
+        f"key is in use: type it at the key question, or set {provider.key_env}, then samt setup again"
+    )
+
+
+KEY_BOUND = (
+    "Key: bound to this destination -- automatic work goes only with the key in use now; another one off a "
+    "terminal is refused."
+)
+
+
 NEEDS_DESTINATION = (
     "Automatic mode needs a destination -- the model, provider and endpoint automatic work may go to -- "
     "and none is recorded; `samt setup` at a terminal, with the provider selected, records it"
@@ -240,6 +254,7 @@ def resolve(
     model: str | None = None,
     base_url: str | None = None,
     offer: "Offer | None" = None,
+    key_digest: str | None = None,
 ) -> Consent:
     """Turn flags plus, at a terminal, questions into the `Consent` to save.
 
@@ -257,6 +272,12 @@ def resolve(
     only on a row that sends none, for that provider and model, and in
     Automatic it is required; Enter with no price to keep is none. Off a
     terminal the recorded price is kept as it is, whatever the row.
+
+    `key_digest` is the digest of the key in use as setup runs at a
+    terminal (`keystore.digest`, computed by the caller); it is sealed with
+    a destination recorded here, and Automatic on a row that reads a key is
+    refused without one (`needs_key`). Off a terminal the recorded one is
+    kept with the recorded destination.
     """
     if not tty and not given.any:
         raise SetupError(LOWER_ONLY)
@@ -338,6 +359,11 @@ def resolve(
         if model is not None:
             destination = Destination(provider=provider.name, model=model, base_url=base_url)
             say(f"Destination: automatic work goes to {destination.where}; a .env or shell naming another is refused off a terminal.")
+            if key_digest is not None:
+                say(KEY_BOUND)
+    bound = current.key_digest if destination is not None and destination == current.destination else None
+    if tty and destination is not None:
+        bound = key_digest
     same = destination is not None and destination == current.destination
     price = current.price if same else None
     typed: Price | None = None
@@ -382,6 +408,8 @@ def resolve(
         row = PROVIDERS.get(destination.provider.lower())
         if row is not None and not row.priced and price is None:
             raise SetupError(f"{needs_price(row)}; `samt setup {FLAGS['price']}` at a terminal, or choose balanced")
+        if row is not None and row.key_env is not None and bound is None:
+            raise SetupError(needs_key(row))
     try:
         return Consent(
             mode=mode,
@@ -391,6 +419,7 @@ def resolve(
             paused=current.paused,
             destination=destination,
             price=price,
+            key_digest=bound,
         )
     except ValueError as exc:
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None

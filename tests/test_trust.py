@@ -257,6 +257,35 @@ OPENROUTER = Destination(provider="openrouter", model=MODEL, base_url="https://o
 row: the measured default at its endpoint (`conftest` unsets
 `SAMT_MODEL`, so that is what a call would go to)."""
 OPENAI_DEST = Destination(**DESTINATION)
+
+
+def test_an_entry_sealed_before_the_key_binding_keeps_its_fingerprint():
+    # Fingerprints computed by trust.fingerprint as it was before
+    # `key_digest` existed (2026-10-11): the new field, while None, is left
+    # out of the hash, so no project set up earlier is lowered to Manual.
+    luna = Destination(provider="openrouter", model="openai/gpt-6-luna", base_url="https://openrouter.ai/api/v1")
+    automatic = Consent(mode="automatic", daily_limit_usd=2.0, destination=luna, set_at="2026-10-10T09:00:00Z")
+    assert fingerprint("/home/me/shop", automatic) == "ea656fbc1cb3caf439ff061d22a072bbe52bb3eeec920f647ba1473963774619"
+    balanced = Consent(mode="balanced", set_at="2026-10-10T09:00:00Z")
+    assert fingerprint("/home/me/shop", balanced) == "9ae89ad8f7e6adfaad19e01b8dcc5d9b045c2122f68d09ad4ecfa875a06b4466"
+    # A digest, once set, is in the hash.
+    assert fingerprint("/home/me/shop", automatic.model_copy(update={"key_digest": "ab" * 32})) != fingerprint("/home/me/shop", automatic)
+
+
+def test_a_key_digest_removed_by_hand_lowers_the_entry_to_manual(tmp_path):
+    import json
+
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER_DEST_FOR_BINDING, key_digest="ab" * 32))
+    assert load(tmp_path)[0].key_digest == "ab" * 32
+    document = json.loads(path().read_text(encoding="utf-8"))
+    for entry in document["projects"].values():
+        entry["key_digest"] = None
+    path().write_text(json.dumps(document), encoding="utf-8")
+    consent, note = load(tmp_path)
+    assert consent.mode == "manual" and consent.key_digest is None and note is not None
+
+
+OPENROUTER_DEST_FOR_BINDING = Destination(provider="openrouter", model="openai/gpt-6-luna", base_url="https://openrouter.ai/api/v1")
 LOCAL_DEST = Destination(provider="local", model="llama3", base_url="http://localhost:11434/v1")
 
 
@@ -450,12 +479,13 @@ def test_an_entry_written_before_the_price_field_still_matches_its_fingerprint(t
     # Found 2026-10-08 on this machine's own entry: adding `price` to the
     # model changed the dump of every entry without one, so every project
     # set up before the field read as Manual on upgrade. The fingerprint
-    # leaves a None price (and a None destination, added the same day) out,
-    # so the digest an older Samt wrote still matches; one that is set is in.
+    # leaves a None price (and a None destination, added the same day, and a
+    # None key digest, added 2026-10-11) out, so the digest an older Samt
+    # wrote still matches; one that is set is in.
     before = json.dumps(
         {
             "project": key(tmp_path),
-            "entry": {**AUTOMATIC.model_dump(exclude={"price", "destination"}), "set_at": "2026-09-25T12:00:00Z"},
+            "entry": {**AUTOMATIC.model_dump(exclude={"price", "destination", "key_digest"}), "set_at": "2026-09-25T12:00:00Z"},
         },
         sort_keys=True,
         separators=(",", ":"),

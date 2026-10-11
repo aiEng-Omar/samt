@@ -504,7 +504,17 @@ def wire(root: Path = Path("."), *, listing: bool = True) -> ledger.Wire:
     the typed price on a row that sends none. Read fresh each time, like
     the trust file, so a `.env` rewritten since launch is seen."""
     selection = selected(root)
-    return ledger.Wire(selection.provider.name, resolution(None, root, listing=listing).model, selection.base_url, selection.provider.priced)
+    key, key_from = None, ""
+    consent, _ = load_trust(root)
+    if consent.key_digest is not None and selection.provider.key_env is not None:
+        # Bound: the key the call would carry is read and held against the
+        # one confirmed at setup -- its digest, never its value.
+        found = credential(selection)
+        key_from = found.words
+        if found.value is not None:
+            key = keystore.digest(selection.provider.key_env, found.value)
+    model = resolution(None, root, listing=listing).model
+    return ledger.Wire(selection.provider.name, model, selection.base_url, selection.provider.priced, key=key, key_from=key_from)
 
 
 def destination(root: Path = Path(".")) -> Destination:
@@ -590,6 +600,7 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
     day = ledger.today(root)
     found = resolution(None, root)
     named = f"{model} ({found.tag})" if found.model == model and found.tag else model
+    now = wire(root)
     line = ledger.price_line(
         named,
         day,
@@ -597,7 +608,8 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
         calls=calls,
         up_to=up_to,
         via=selected(root).wire,
-        priced=ledger.price_words(wire(root), consent),
+        priced=ledger.price_words(now, consent),
+        key=ledger.key_words(now, consent),
     )
     print(f"samt: {line}", file=sys.stderr, flush=True)
     if found.model == model and found.note:
@@ -2614,6 +2626,16 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
     offer = None
     if provider is not None and selection.base_url is not None and model_name is None and tty:
         offer = model_offer(found, current, selection, root)
+    bound = None
+    if tty and provider is not None and provider.key_env is not None:
+        # The key in use as setup runs, bound with the destination recorded here.
+        in_use = credential(selection)
+        if in_use.value is not None:
+            try:
+                bound = keystore.digest(provider.key_env, in_use.value, create=True)
+            except keystore.KeystoreError as exc:
+                print(f"samt: {exc}", file=sys.stderr)
+                raise typer.Exit(code=EXIT_NO_REPORT) from None
     try:
         consent = resolve_setup(
             current,
@@ -2623,6 +2645,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
             model=model_name,
             base_url=None if provider is None else selection.base_url,
             offer=offer,
+            key_digest=bound,
         )
         lines = apply_setup(root, consent)
     except SetupError as exc:

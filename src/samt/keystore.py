@@ -47,8 +47,17 @@ shell's environment. Both keep the key out of the project and out of git.
 
 No value is ever returned in words, logged or put in an exception: errors
 are said by kind, with any value scrubbed from a message that carried it.
+
+**The digest a destination is bound by** (`digest`) is the one other thing
+kept here: HMAC-SHA256 over a provider's variable and a key, keyed by 32
+random bytes made once beside the keys (`binding.key`, written like the
+fallback file). `samt setup` seals it beside the destination, so automatic
+work goes only with the key confirmed at a terminal. Never the value; not
+reversible; meaningless on another machine.
 """
 
+import hashlib
+import hmac
 import importlib
 import json
 import os
@@ -70,6 +79,8 @@ provider's variable (`OPENROUTER_API_KEY`), the name the docs already use."""
 
 DIRECTORY = "keys"
 INDEX = "index.json"
+BINDING = "binding.key"
+"""The 32 random bytes the destination's key digest is keyed by."""
 INDEX_VERSION = 1
 TIMEOUT = 3.0
 """Seconds a call to the store is waited for."""
@@ -520,6 +531,31 @@ def _remove_file(name: str) -> bool:
     except FileNotFoundError:
         return False
     return True
+
+
+def digest(name: str, value: str, *, create: bool = False) -> str | None:
+    """HMAC-SHA256 of `name` and `value`, keyed by `binding.key`, as hex:
+    what `samt setup` seals beside the destination and what a call's key is
+    held against. `create` makes the binding key when there is none (setup,
+    at a terminal); a check never does, and with none -- or one that cannot
+    be read safely -- there is no digest, which matches nothing: a mismatch
+    only lowers."""
+    where = folder() / BINDING
+    try:
+        secret = _read_private(where)
+    except FileNotFoundError:
+        if not create:
+            return None
+        _made_folder()
+        _write_private(where, secrets.token_bytes(32))
+        secret = _read_private(where)
+    except (KeystoreError, OSError):
+        if create:
+            raise KeystoreError(f"{where} could not be read safely; samt setup binds no key without it") from None
+        return None
+    if len(secret) != 32:
+        return None
+    return hmac.new(secret, f"{name}\0{value}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def forget(names: Sequence[str]) -> Forgotten:

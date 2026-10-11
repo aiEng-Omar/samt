@@ -259,6 +259,36 @@ def test_the_destination_is_held_on_every_row_openrouter_included():
     assert "paused" in allowed(automatic(destination=OPENROUTER, paused=True), day(), wire=moved)[1]
 
 
+def test_automatic_work_goes_only_with_the_key_confirmed_at_setup():
+    # The destination names the row, the model and the endpoint -- not the
+    # account. A key an agent wrote into the project's .env would send the
+    # project's text through its account: refused off a terminal, said on a
+    # typed run's price line.
+    bound = automatic(destination=OPENROUTER, key_digest="d" * 64)
+    same = Wire("openrouter", MODEL, "https://openrouter.ai/api/v1", True, key="d" * 64, key_from="OPENROUTER_API_KEY from the environment")
+    assert allowed(bound, day(0.0), wire=same) == (True, None)
+    other = Wire("openrouter", MODEL, "https://openrouter.ai/api/v1", True, key="e" * 64, key_from="OPENROUTER_API_KEY from /shop/.env")
+    ok, why = allowed(bound, day(0.0), wire=other)
+    assert not ok and why == (
+        "automatic work is confirmed with the key in use at samt setup; the key in use now (OPENROUTER_API_KEY from "
+        f"/shop/.env) is another, so the call is refused until you confirm it: `{CONFIRM_DESTINATION}` at a terminal -- "
+        "a run typed at a terminal still goes"
+    )
+    none = Wire("openrouter", MODEL, "https://openrouter.ai/api/v1", True)
+    ok, why = allowed(bound, day(0.0), wire=none)
+    assert not ok and "no key is in use now" in why
+    # An entry recorded before the binding (or without a key) is not checked: never lowered by the new field.
+    assert allowed(automatic(destination=OPENROUTER), day(0.0), wire=other) == (True, None)
+    # The destination is still said first.
+    moved = Wire("openrouter", "a/b", "https://openrouter.ai/api/v1", True, key="d" * 64)
+    assert "automatic work is confirmed for" in allowed(bound, day(0.0), wire=moved)[1]
+    # A typed run goes, and its price line says where the key came from.
+    assert ledger.key_words(other, bound) == "key: OPENROUTER_API_KEY from /shop/.env, not the key confirmed at samt setup"
+    assert ledger.key_words(same, bound) is None and ledger.key_words(other, automatic(destination=OPENROUTER)) is None
+    line = price_line(MODEL, day(0.0), bound, key=ledger.key_words(other, bound))
+    assert line.endswith("; key: OPENROUTER_API_KEY from /shop/.env, not the key confirmed at samt setup")
+
+
 def test_the_destination_covers_the_endpoint_it_was_confirmed_at_and_no_other_host():
     # Found 2026-10-08: a free price for the local row covered any host a
     # project's .env pointed SAMT_BASE_URL at. The endpoint is part of the

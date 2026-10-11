@@ -426,6 +426,13 @@ class Wire:
     local row (None when it names none)."""
     priced: bool
     """Whether the row sends a price with its responses (the table's word)."""
+    key: str | None = None
+    """The digest of the key the call would carry (`keystore.digest`), read
+    where the entry is bound to one; None where it is not, or no key is in
+    use."""
+    key_from: str = ""
+    """Where that key comes from, in words: `OPENROUTER_API_KEY from the
+    environment`, `... from <the project>/.env`, `stored for OpenRouter in ...`."""
 
     def where(self, *, endpoint: bool) -> str:
         """`llama3 on local at http://...`: the endpoint when asked for."""
@@ -475,6 +482,12 @@ def refusal(wire: Wire, consent: Consent) -> str | None:
             f"automatic work is confirmed for {confirmed}, not {wire.where(endpoint=endpoint)}, which the shell "
             f"or the project's .env names now; refused until you confirm it: `{CONFIRM_DESTINATION}` at a "
             f"terminal -- {STILL_GOES}"
+        )
+    if consent.key_digest is not None and wire.key != consent.key_digest:
+        now = f"the key in use now ({wire.key_from}) is another" if wire.key else "no key is in use now"
+        return (
+            f"automatic work is confirmed with the key in use at samt setup; {now}, so the call is refused "
+            f"until you confirm it: `{CONFIRM_DESTINATION}` at a terminal -- {STILL_GOES}"
         )
     if not wire.priced and consent.price is None:
         return (
@@ -575,6 +588,15 @@ def price_words(wire: Wire, consent: Consent) -> str:
     return f"unpriced: {wire.provider} sends no price and none is typed for {what}"
 
 
+def key_words(wire: Wire, consent: Consent) -> str | None:
+    """What a typed run's price line says when its key is not the one
+    confirmed at setup -- the run goes, and the line says where its key
+    came from; None when the entry is not bound or the key is the one."""
+    if consent.key_digest is None or wire.key == consent.key_digest:
+        return None
+    return f"key: {wire.key_from or 'none'}, not the key confirmed at samt setup"
+
+
 def price_line(
     model: str,
     day: Day,
@@ -584,6 +606,7 @@ def price_line(
     up_to: bool = False,
     via: str | None = None,
     priced: str | None = None,
+    key: str | None = None,
 ) -> str:
     """What to say before a model call: the model, where it goes (`via`: the
     provider and its base URL, `providers.Selection.wire`), how many calls,
@@ -601,6 +624,8 @@ def price_line(
         line += f" ({day.unknown} unpriced{unpriced_words(day)})"
     if priced:
         line += f"; {priced}"
+    if key:
+        line += f"; {key}"
     return line
 
 

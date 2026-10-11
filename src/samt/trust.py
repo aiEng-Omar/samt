@@ -189,6 +189,16 @@ class Consent(BaseModel):
     counted in on a provider that sends none. None is "unpriced" there, and
     automatic paid work is refused before the call (`ledger.allowed`)."""
 
+    key_digest: str | None = None
+    """The key automatic work may send with: a keyed digest of the key in
+    use when `samt setup` recorded the destination at a terminal
+    (`keystore.digest`), never the value. The destination names the row,
+    the model and the endpoint, not the account -- a key an agent wrote into
+    the project's `.env` would send the text through its account -- so a
+    call off a terminal with another key is refused (`ledger.refusal`).
+    None for an entry recorded before the field, or without a key: not
+    checked, as before."""
+
     set_at: str | None = None
     """UTC instant of the `samt setup` that wrote this; None for a folder never set up."""
 
@@ -341,12 +351,13 @@ def fingerprint(project: str, consent: Consent) -> str:
     another project is not that project's.
 
     A field added after fingerprints existed (`price` and `destination`,
-    2026-10-08) is left out while it is None: otherwise every entry written
-    before the field would stop matching on upgrade, and every project
-    would read as Manual until its user ran `samt setup` again. One that is
-    set is in."""
+    2026-10-08; `key_digest`, 2026-10-11) is left out while it is None:
+    otherwise every entry written before the field would stop matching on
+    upgrade, and every project would read as Manual until its user ran
+    `samt setup` again. One that is set is in, so a digest removed by hand
+    is a mismatch."""
     entry = consent.model_dump()
-    for added in ("price", "destination"):
+    for added in ("price", "destination", "key_digest"):
         if entry.get(added) is None:
             entry.pop(added, None)
     payload = json.dumps({"project": project, "entry": entry}, sort_keys=True, separators=(",", ":"))

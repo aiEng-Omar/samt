@@ -49,7 +49,11 @@ runner = CliRunner()
 
 @pytest.fixture
 def tty(monkeypatch):
+    """A person at a terminal with an OpenRouter key exported, as most are:
+    Automatic binds the key in use to the destination and is refused
+    without one (2026-10-11). A test of the key question removes it."""
     monkeypatch.setattr(samt_setup, "interactive", lambda: True)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-at-a-terminal")
 
 
 @pytest.fixture
@@ -1247,6 +1251,58 @@ def test_a_key_the_providers_list_refuses_is_offered_to_be_typed_again_once(tty,
     assert "OpenAI refused the key (401)." in result.stdout and "type it again? [Y/n] " in result.stdout
     assert keystore.read("OPENAI_API_KEY").value == "sk-right"
     assert load(root)[0].destination.model == "gpt-5.6-luna"
+
+
+# --- the key bound to the destination ----------------------------------------------------------
+
+
+def test_setup_binds_the_key_in_use_to_the_destination_and_keeps_the_binding_off_a_terminal(tty, tmp_path, monkeypatch):
+    root = project(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-bound")
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    digest = load(root)[0].key_digest
+    assert digest is not None and digest == keystore.digest("OPENROUTER_API_KEY", "sk-or-bound")
+    assert samt_setup.KEY_BOUND in result.stdout
+    assert "sk-or-bound" not in path().read_text(encoding="utf-8")
+    # Off a terminal the binding is kept, whatever key the environment holds now.
+    monkeypatch.setattr(samt_setup, "interactive", lambda: False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-other")
+    assert runner.invoke(setup_app, [str(root), "--no-hooks"]).exit_code == EXIT_OK
+    assert load(root)[0].key_digest == digest
+    # Automatic on a row that reads a key, with no key in use: refused at setup.
+    monkeypatch.setattr(samt_setup, "interactive", lambda: True)
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "2", "--no-run-tests", "--no-hooks"], input="\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert samt_setup.needs_key(PROVIDERS["openrouter"]) in result.stderr
+    assert load(root)[0].mode == "balanced"
+
+
+def test_the_wire_carries_the_key_in_use_where_the_entry_is_bound_and_a_typed_run_says_another(tmp_path, monkeypatch, capsys):
+    import samt.cli
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-bound")
+    save(tmp_path, Consent(mode="balanced", destination=OPENROUTER))
+    assert samt.cli.wire(tmp_path).key is None  # not bound: the key is not even read
+    digest = keystore.digest("OPENROUTER_API_KEY", "sk-or-bound", create=True)
+    save(tmp_path, Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER, key_digest=digest))
+    found = samt.cli.wire(tmp_path)
+    assert found.key == digest and found.key_from == "OPENROUTER_API_KEY from the environment"
+    consent = load(tmp_path)[0]
+    samt.cli.announce_price(tmp_path, consent, MODEL)
+    assert "not the key confirmed at samt setup" not in capsys.readouterr().err
+    # Another key in the environment: a typed run goes and says so; off a terminal it is refused.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-agent")
+    samt.cli.announce_price(tmp_path, consent, MODEL)
+    [line] = [each for each in capsys.readouterr().err.splitlines() if each.startswith("samt: calling ")]
+    assert line.endswith("; key: OPENROUTER_API_KEY from the environment, not the key confirmed at samt setup")
+    monkeypatch.setattr(samt_setup, "terminal", lambda: False)
+    with pytest.raises(samt.cli.Held) as held:
+        samt.cli.permit_call(tmp_path, consent)
+    assert "the key in use now (OPENROUTER_API_KEY from the environment) is another" in str(held.value)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-bound")
+    samt.cli.permit_call(tmp_path, consent)
 
 
 # --- --forget-key and --show ----------------------------------------------------------------------

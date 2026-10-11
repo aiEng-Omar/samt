@@ -3133,6 +3133,26 @@ cannot be contradicted by a failing command.
   and no file but the fallback, every Typer app without locals in its
   tracebacks, no flag carrying a key. tests/test_proposer.py: the 401 on
   the list.
+- 2026-10-11: setup-key-and-model step 8, the key bound to the destination.
+  src/samt/keystore.py: `digest` (HMAC-SHA256 over the variable and the
+  key, keyed by `binding.key`, 32 random bytes made once and kept like the
+  fallback file; none without it, so a check only lowers).
+  src/samt/trust.py: `Consent.key_digest`, left out of the fingerprint
+  while None like `price` and `destination`, so no earlier entry is
+  lowered. src/samt/ledger.py: `Wire.key` and `key_from`; `refusal`
+  refuses automatic work whose key is not the one confirmed at setup;
+  `key_words` and `price_line(key=)` say it on a typed run's price line.
+  src/samt/setup.py: `resolve(key_digest=)` seals the digest with a
+  destination recorded at a terminal and keeps it off one; `needs_key`
+  refuses Automatic on a row that reads a key with none in use;
+  `KEY_BOUND` said back. src/samt/cli.py: `wire` reads the key's digest
+  where the entry is bound; setup computes the digest of the key in use;
+  `announce_price` says another key. src/samt/doctor.py: the `key` line
+  says the confirmed key, hints at another (a warn in Automatic), and
+  warns an Automatic entry bound to no key. tests/test_keystore.py,
+  tests/test_trust.py (fingerprints pinned as computed before the field),
+  tests/test_ledger.py, tests/test_setup.py, tests/test_doctor.py: the
+  binding end to end; the setup tests' `tty` exports a test key.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3272,16 +3292,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2044 test functions by name (`test_*`, Go `Test*`)
+- 436 files in 87 directories; 2051 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (990 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (990 top-level symbols)
-- `tests/` — 230 files, 2028 test functions; 2 subdirectories: fixtures, golden; 38 files here (2426 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (994 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (994 top-level symbols)
+- `tests/` — 230 files, 2035 test functions; 2 subdirectories: fixtures, golden; 38 files here (2433 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

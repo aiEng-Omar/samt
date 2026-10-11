@@ -450,6 +450,32 @@ def test_the_key_line_says_a_stored_key_and_never_its_value(monkeypatch, tmp_pat
         assert SECRET not in check.detail and SECRET not in (check.hint or "")
 
 
+def test_the_key_line_warns_where_automatic_work_is_not_bound_and_says_another_key(monkeypatch, tmp_path: Path):
+    from samt import keystore, trust
+    from samt.proposer import OPENROUTER_URL
+    from samt.trust import Consent, Destination
+
+    luna = Destination(provider="openrouter", model=MODEL, base_url=OPENROUTER_URL)
+    monkeypatch.setenv(KEY_ENV, "sk-or-a")
+    trust.save(tmp_path, Consent(mode="automatic", daily_limit_usd=2.0, destination=luna))
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.WARN and key.detail == f"{KEY_ENV} from the environment"
+    assert key.hint == "automatic work here is not bound to a key; samt setup at a terminal binds it"
+    digest = keystore.digest(KEY_ENV, "sk-or-a", create=True)
+    trust.save(tmp_path, Consent(mode="automatic", daily_limit_usd=2.0, destination=luna, key_digest=digest))
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.OK and key.detail == f"{KEY_ENV} from the environment; the key confirmed at samt setup"
+    assert key.hint is None
+    monkeypatch.setenv(KEY_ENV, "sk-or-b")
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.WARN
+    assert key.hint == "not the key confirmed at samt setup: automatic work with it is refused until samt setup at a terminal confirms it"
+    # Not Automatic: said, not warned.
+    trust.save(tmp_path, Consent(mode="balanced", destination=luna, key_digest=digest))
+    key = one(credentials(tmp_path), "key")
+    assert key.status is Status.OK and key.hint.startswith("not the key confirmed at samt setup")
+
+
 def test_the_key_line_fails_with_the_stores_words_when_it_does_not_answer(monkeypatch, tmp_path: Path):
     from samt import keystore
 
