@@ -1673,7 +1673,7 @@ def test_an_entry_raised_by_hand_is_shown_as_manual_and_cannot_be_raised_off_a_t
     raise_by_hand(root)
     shown = runner.invoke(setup_app, [str(root), "--show"])
     assert shown.exit_code == EXIT_OK
-    assert "mode        manual" in shown.stdout and "cannot confirm it wrote" in shown.stdout
+    assert "mode        manual" in shown.stdout and "cannot confirm it wrote" in flat(shown.stdout)
     # What the hand wrote is not a baseline: keeping it would be a raise.
     kept = runner.invoke(setup_app, [str(root), "--limit", "100"])
     assert kept.exit_code == EXIT_NO_REPORT and "limit none -> 100.00" in kept.stderr
@@ -1695,7 +1695,8 @@ def test_setup_at_a_terminal_restores_an_entry_edited_by_hand(tty, tmp_path):
     # not warn about the thing it is fixing (a trial on a folder seconds old
     # met that warning twice, 2026-10-08).
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
-    assert "holds earlier answers for" in shown and "cannot confirm it wrote" in shown
+    # The note row wraps at 80, and where the line breaks depends on the path's length.
+    assert "holds earlier answers for" in flat(shown) and "cannot confirm it wrote" in flat(shown)
     assert "an older samt wrote them, or the file was edited by hand" in flat(shown)
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
