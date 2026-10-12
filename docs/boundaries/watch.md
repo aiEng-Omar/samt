@@ -113,7 +113,14 @@ second judge or a quiet spender:
   same tokens against every path the claim's evidence names), `path_tokens`,
   `paths_of`, `evidence_paths`, `same_tail` — the same trailing-slice match
   `_contradicted_item` applies, which stays private and stays the only
-  place the join becomes a verdict. A test over every golden `--json` pins
+  place the join becomes a verdict. The join's case rule is the disk's
+  (`loader.casefolds`, see "Command execution"): the window reads it for
+  the session's root and hands it to `views.state`, `views.contradictions`
+  and `tree.build` as `casefold`, so a placement, a gap and a mark on the
+  tree fall where the verifier's join put them, and a mark whose path is
+  spelled in another case than the walk's lands on the walked file, never
+  on a ghost beside it. The views and the tree take it as a flag and read
+  no disk. A test over every golden `--json` pins
   the agreement: the first Done line `joins` ties a contradicted result to
   is the line the report accused; non-contradicted claims are laid beside
   every line that `names` one of their files, and the gap a contradiction

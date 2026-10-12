@@ -3374,6 +3374,27 @@ cannot be contradicted by a failing command.
   the key's, any warn, or a language with no symbols; and
   `keystore.available()` from the install, Linux under a session bus
   and gnome-keyring as in the test job. No upload, no version change.
+- 2026-10-12: piece 10 of the plan, case on
+  folding file systems. `src/samt/loader.py`: `casefolds(root)`, the
+  disk's answer read from the root's name or its first lettered entry
+  against its case-swapped twin. `src/samt/models.py`: `same_tail` takes
+  `casefold`. `src/samt/verifier.py`: `verify` reads the fact once and
+  hands it to `verify_claim`, `_judge`, `_contradicted_item`, `joins`,
+  `names`; `settle` and `discount` take `root`; `settle` matches a moved
+  path under the fold. `src/samt/snapshot.py`: `changed` takes
+  `casefold`, so a path spelled in another case is the walked file, not
+  one that appeared. `src/samt/cli.py`: `_moved`, `settle` and `discount`
+  given the root. `src/samt/reads.py`: `Shelf.casefold`, `listed`,
+  `directory`; the three tools serve the listed spelling. `src/samt/views.py`:
+  `done_lines`, `state`, `gaps_of`, `evidence_parts`, `Contradiction`,
+  `contradictions` take `casefold`. `src/samt/tree.py`: `build` takes
+  `casefold` and lands a case-different mark on the walked file.
+  `src/samt/watch.py`: the window reads the fact for the session's root
+  and hands it to the views and the tree. `tests/test_casefold.py`: the
+  rule stated, every expectation keyed on the disk under `tmp_path`.
+  `tests/test_reads.py`: `SRC/PRICING.PY` moved out of the always-unlisted
+  list. `docs/boundaries/commands.md`, `watch.md`, `investigation.md`,
+  `CLAUDE.md` (the loader's line), the plan's piece 10 marked shipped.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3532,16 +3553,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 437 files in 87 directories; 2073 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 165 .json, 157 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 438 files in 87 directories; 2093 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 165 .json, 158 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1014 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1014 top-level symbols)
-- `tests/` — 231 files, 2057 test functions; 2 subdirectories: fixtures, golden; 39 files here (2466 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1017 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1017 top-level symbols)
+- `tests/` — 232 files, 2077 test functions; 2 subdirectories: fixtures, golden; 40 files here (2492 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

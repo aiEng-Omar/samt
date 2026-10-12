@@ -46,7 +46,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from samt import trust
-from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.loader import FINAL_RESULT, PROJECT_STATE, casefolds
 from samt.models import Snapshot
 from samt.snapshot import skipped
 
@@ -164,10 +164,33 @@ class Shelf:
     directories: frozenset[str]
     """Every directory the listing implies or names."""
 
+    casefold: bool = False
+    """Whether the disk under `root` folds case (`loader.casefolds`): then
+    a lookup folds it too, and only then."""
+
     _known: frozenset[str] = field(default=frozenset(), repr=False)
+    _folded: Mapping[str, str] = field(default_factory=dict, repr=False)
+    _folded_directories: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def has(self, path: str) -> bool:
-        return path in self._known
+        return self.listed(path) is not None
+
+    def listed(self, path: str) -> str | None:
+        """The listed spelling of `path`, or None when the walk listed no such
+        file. Exact first; where the disk folds case, the listed file the
+        spelling reaches by `str.lower` (the rule `models.same_tail` folds
+        by), so a model's `src/Auth.py` opens the listed `src/auth.py` and
+        is served, recorded and quoted under that spelling. Never a path
+        joined onto the root: the listing stays the universe."""
+        if path in self._known:
+            return path
+        return self._folded.get(path.lower()) if self.casefold else None
+
+    def directory(self, path: str) -> str | None:
+        """The listed spelling of a directory, by the same rule."""
+        if path in self.directories:
+            return path
+        return self._folded_directories.get(path.lower()) if self.casefold else None
 
 
 def shelf(root: Path, snapshot: Snapshot) -> Shelf:
@@ -185,7 +208,16 @@ def shelf(root: Path, snapshot: Snapshot) -> Shelf:
         parts = path.split("/")
         for index in range(1, len(parts)):
             directories.add("/".join(parts[:index]))
-    return Shelf(root=Path(root), files=files, directories=frozenset(directories), _known=frozenset(files))
+    casefold = casefolds(Path(root))
+    return Shelf(
+        root=Path(root),
+        files=files,
+        directories=frozenset(directories),
+        casefold=casefold,
+        _known=frozenset(files),
+        _folded={path.lower(): path for path in files} if casefold else {},
+        _folded_directories={name.lower(): name for name in directories} if casefold else {},
+    )
 
 
 @dataclass(frozen=True)
@@ -243,9 +275,12 @@ def list_dir(shelf: Shelf, path: str, *, room: int = READ_BYTES) -> Result:
     where, why = _lexical(path)
     if why:
         return _refusal("list_dir", target, why)
-    if where and where not in shelf.directories:
-        why = "a file: read it instead" if shelf.has(where) else UNLISTED
-        return _refusal("list_dir", target, why)
+    if where:
+        listed = shelf.directory(where)
+        if listed is None:
+            why = "a file: read it instead" if shelf.has(where) else UNLISTED
+            return _refusal("list_dir", target, why)
+        where = listed
     prefix = f"{where}/" if where else ""
     directories = sorted(
         d[len(prefix) :] for d in shelf.directories if d.startswith(prefix) and "/" not in d[len(prefix) :]
@@ -272,12 +307,12 @@ def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES
     numbered gutter, in at most `room` bytes."""
     target = neutral(path)
     where, why = _lexical(path)
-    if not why and not where:
-        why = A_DIRECTORY
-    if not why and not shelf.has(where):
-        why = A_DIRECTORY if where in shelf.directories else UNLISTED
-    if why:
-        return _refusal("read_file", target, why)
+    listed = shelf.listed(where) if not why else None
+    if not why and listed is None:
+        why = A_DIRECTORY if not where or shelf.directory(where) is not None else UNLISTED
+    if why or listed is None:
+        return _refusal("read_file", target, why or UNLISTED)
+    where = listed
     text, why = _text(shelf, where)
     if text is None:
         return _refusal("read_file", where, why or UNREADABLE)
@@ -342,8 +377,12 @@ def search(
     if not isinstance(text, str) or not MIN_PATTERN <= len(text.strip()) <= MAX_PATTERN or "\n" in text or "\r" in text:
         return _refusal("search", target, BAD_PATTERN)
     where, why = _lexical(under)
-    if not why and where and where not in shelf.directories and not shelf.has(where):
-        why = UNLISTED
+    if not why and where:
+        listed = shelf.directory(where) or shelf.listed(where)
+        if listed is None:
+            why = UNLISTED
+        else:
+            where = listed
     if why:
         return _refusal("search", f"{target} under {neutral(under)}", why)
     prefix = f"{where}/" if where else ""

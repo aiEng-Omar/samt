@@ -157,7 +157,7 @@ from samt.cli import (
     retried_line, typed_price,
     wire,
 )
-from samt.loader import PROJECT_STATE, LoaderError, load
+from samt.loader import PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
 from samt.report import (
@@ -2003,6 +2003,9 @@ class WatchApp(App[None]):
         lists an open fold's lines after it)."""
         session = self.session
         judged = None if session.run is None else session.run.inputs
+        # The join's case rule is the disk's (`loader.casefolds`), read as
+        # the verifier reads it, so a placement on screen is the verifier's.
+        casefold = casefolds(session.root)
         if session.screen == "state":
             return state(
                 session.report,
@@ -2011,8 +2014,9 @@ class WatchApp(App[None]):
                 fold=True,
                 opened=frozenset(self._opened),
                 price=run_price(session),
+                casefold=casefold,
             )
-        return contradictions(session.report, judged or session.inputs, run_price(session))
+        return contradictions(session.report, judged or session.inputs, run_price(session), casefold=casefold)
 
     def _render_rows(self, rows: list[Item], width: int) -> None:
         """The items as list items — a two-sided row, a fold, a heading, an
@@ -2098,7 +2102,12 @@ class WatchApp(App[None]):
     # or closed by hand carried over, so a refresh keeps their place.
 
     def _render_tree(self) -> None:
-        built = build_tree(self.session.snapshot, self.session.report, run_price(self.session))
+        built = build_tree(
+            self.session.snapshot,
+            self.session.report,
+            run_price(self.session),
+            casefold=casefolds(self.session.root),
+        )
         if built == self._built:
             return
         widget = self.query_one("#tree", Outline)

@@ -306,14 +306,32 @@ def _place(result: ClaimResult, placed: dict[str, list[Mark]]) -> set[str]:
     return set(order)
 
 
-def build(snapshot: Snapshot | None, report: Report | None, price: str = "1 model call") -> Built:
+def _folded_onto(marks: dict[str, tuple[Mark, ...]], walked: set[str]) -> dict[str, tuple[Mark, ...]]:
+    """The marks re-keyed by the walked spelling of each path, where one
+    matches by `str.lower`; a path the walk did not list in any case keeps its
+    own spelling (a ghost, as before)."""
+    listed = {path.lower(): path for path in walked}
+    placed: dict[str, list[Mark]] = defaultdict(list)
+    for path, found in marks.items():
+        placed[path if path in walked else listed.get(path.lower(), path)].extend(found)
+    return {path: tuple(found) for path, found in placed.items()}
+
+
+def build(
+    snapshot: Snapshot | None, report: Report | None, price: str = "1 model call", *, casefold: bool = False
+) -> Built:
     """The tree: the snapshot's files and directories, the report's marks on
     them, and every marked path the walk did not find. `price` is what
-    `shift+r` costs, said on the legend before any run."""
+    `shift+r` costs, said on the legend before any run. `casefold` is the
+    disk's answer (`loader.casefolds`): where it folds case, a mark whose
+    path is spelled in another case than the walk's lands on the walked file,
+    as the verifier's check did, and never on a ghost beside it."""
     marks, unplaced = marks_by_path(report) if report is not None else ({}, 0)
     on_disk_files = {normalise(entry.path) for entry in snapshot.files} if snapshot else set()
     on_disk_dirs = {normalise(d).rstrip("/") for d in snapshot.directories} if snapshot else set()
     on_disk_dirs.discard("")
+    if casefold:
+        marks = _folded_onto(marks, on_disk_files | on_disk_dirs)
 
     files: dict[str, File] = {}
     for path in on_disk_files:

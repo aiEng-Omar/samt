@@ -161,7 +161,7 @@ from samt.trust import load as load_trust
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
-from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, load
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from pydantic import ValidationError
 
 from samt.models import (
@@ -916,7 +916,7 @@ def full_run(
             for line in sealed_runner.close():
                 note(line)
     moved = _moved(root, before, claims, truncated=snapshot.truncated)
-    results = settle(results, moved, inputs.state)
+    results = settle(results, moved, inputs.state, root)
     results = _lapsed(results, proposed, inputs, root)
     # Only where commands may run, only for a command that passed on a line
     # that pairs it with a symbol: does the test depend on that symbol? The
@@ -939,7 +939,7 @@ def full_run(
             for each in probing.outcomes:
                 if each.outcome == "not probed":
                     note(f"{each.phase}.{each.criterion}: {each.detail}")
-            results = discount(results, probing.outcomes, inputs.state)
+            results = discount(results, probing.outcomes, inputs.state, root)
     sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
     commands = runner.ran if runner is not None else ()
     report = build(
@@ -1039,14 +1039,14 @@ def recheck(run: Run, root: Path, *, run_tests: bool, timeout: float, rerun_comm
         if sealed_runner is not None:
             sealed_runner.close()
     moved = _moved(root, before, claims, truncated=False)
-    results = settle(results, moved, inputs.state)
+    results = settle(results, moved, inputs.state, root)
     # Read from the proposal, which every look carries unchanged, so the
     # second re-check after a quoted line is gone still knows it was a quote.
     results = _lapsed(results, run.proposed, inputs, root)
     # No probe runs here: the last full run's outcomes are carried, as
     # `ReplayRunner` carries commands. A carried finding can under-report
     # until the next full run; it never over-reports.
-    results = discount(results, run.probes, inputs.state)
+    results = discount(results, run.probes, inputs.state, root)
     sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
     commands = runner.ran if runner is not None else ()
     # What this look answered with: what it ran, or what it replayed.
@@ -1409,7 +1409,7 @@ def _moved(
     have appeared since (unless the walk was `truncated`: then it is unknown,
     not new)."""
     after = fingerprint(root, [*before, *_named(claims)])
-    return changed(before, after, truncated=truncated)
+    return changed(before, after, truncated=truncated, casefold=casefolds(root))
 
 
 def pipeline(

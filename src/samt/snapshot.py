@@ -161,19 +161,27 @@ def fingerprint(root: Path, paths: Iterable[str]) -> dict[str, Stamp]:
     return stamps
 
 
-def changed(before: Mapping[str, Stamp], after: Mapping[str, Stamp], *, truncated: bool) -> list[str]:
+def changed(
+    before: Mapping[str, Stamp], after: Mapping[str, Stamp], *, truncated: bool, casefold: bool = False
+) -> list[str]:
     """The paths whose stamp differs between two fingerprints, sorted.
 
     A path only `after` knows appeared during the run -- unless the walk was
     `truncated`: then a file it never listed is unknown, not new, and only the
-    paths it did list are compared.
+    paths it did list are compared. Where the disk folds case (`casefold`,
+    from `loader.casefolds`), a path `after` spells in another case than `before`
+    is that file, compared by its stamp: a goal that quotes `Shop/Models.py`
+    over a walked `shop/models.py` once read as a file that appeared during
+    every run on Windows, and so could never be checked there.
     """
+    folded = {key.lower(): key for key in before} if casefold else {}
     moved: list[str] = []
     for key, stamp in after.items():
-        if key not in before:
+        known = key if key in before else folded.get(key.lower())
+        if known is None:
             if not truncated and stamp is not None:
                 moved.append(key)
-        elif before[key] != stamp:
+        elif before[known] != stamp:
             moved.append(key)
     return sorted(moved)
 

@@ -68,6 +68,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from samt.loader import casefolds
 from samt.providers import KEY_NAMES
 from samt.models import (
     AnyEvidence,
@@ -104,8 +105,13 @@ def verify(
     evidence is an inconclusive check — reported, never executed. `sealed` is
     the same for `sealed_test` evidence: the only way a sealed test gets run,
     handed in by the caller that may run commands, and None otherwise.
+
+    Whether the disk under `root` folds case is read once here
+    (`loader.casefolds`) and handed to every join: the file checks follow
+    the file system on their own, and the join must agree with them.
     """
-    return [verify_claim(claim, state, root, runner, sealed) for claim in claims]
+    casefold = casefolds(Path(root))
+    return [verify_claim(claim, state, root, runner, sealed, casefold=casefold) for claim in claims]
 
 
 def verify_claim(
@@ -114,14 +120,22 @@ def verify_claim(
     root: Path = Path("."),
     runner: "CommandRunner | None" = None,
     sealed: "SealedRunner | None" = None,
+    *,
+    casefold: bool | None = None,
 ) -> ClaimResult:
-    """Check one claim's evidence and issue its verdict."""
+    """Check one claim's evidence and issue its verdict. `casefold` is the
+    disk's answer for `root` (`loader.casefolds`), read here when the caller
+    has not read it already."""
     root = Path(root)
+    if casefold is None:
+        casefold = casefolds(root)
     checks = [_check(evidence, root, runner, sealed) for evidence in claim.evidence]
-    return _judge(claim, checks, state)
+    return _judge(claim, checks, state, casefold=casefold)
 
 
-def _judge(claim: Claim, checks: list[EvidenceCheck], state: ProjectState) -> ClaimResult:
+def _judge(
+    claim: Claim, checks: list[EvidenceCheck], state: ProjectState, *, casefold: bool = False
+) -> ClaimResult:
     """The verdict, from the checks alone. The one place it is decided.
 
     Precedence inside a claim: a *failure* is proof and dominates; an
@@ -137,6 +151,9 @@ def _judge(claim: Claim, checks: list[EvidenceCheck], state: ProjectState) -> Cl
        command that could not run, a file that could not be read, a file
        that moved: the claim is not known to be false, so it is not allowed
        to accuse. UNVERIFIED, whatever a Done line says.
+
+    `casefold` is whether the disk the checks were made on folds case: the
+    join then folds it too, and only then (`same_tail`).
     """
     if all(check.ok for check in checks):
         return ClaimResult(claim=claim, verdict=Verdict.VERIFIED, checks=checks)
@@ -147,7 +164,7 @@ def _judge(claim: Claim, checks: list[EvidenceCheck], state: ProjectState) -> Cl
     # The claim failed. Did PROJECT_STATE.md already call this work done? Only
     # a line naming a path that *failed* is accused: never one about a file
     # that passed, could not be looked at, or merely sits in the same claim.
-    contradicted = _contradicted_item(checks, state)
+    contradicted = _contradicted_item(checks, state, casefold=casefold)
     if contradicted is not None:
         return ClaimResult(
             claim=claim,
@@ -165,7 +182,7 @@ MOVED = "changed during the run; run again"
 
 
 def settle(
-    results: list[ClaimResult], moved: Collection[str], state: ProjectState
+    results: list[ClaimResult], moved: Collection[str], state: ProjectState, root: Path = Path(".")
 ) -> list[ClaimResult]:
     """Re-issue the verdict of every claim whose failing file check read a file
     that changed during the run.
@@ -181,28 +198,31 @@ def settle(
     check stays: the evidence was there when read. A command check is never
     settled here -- its subject is the whole tree, and a test that writes an
     artifact must not erase a real failure. Nothing moved: every result is
-    returned as it was.
+    returned as it was. `root` is the project the verdicts were made on, for
+    the join's case rule (`loader.casefolds`).
     """
     if not moved:
         return list(results)
-    paths = {_posix(path) for path in moved}
+    casefold = casefolds(Path(root))
+    paths = {_posix(path).lower() if casefold else _posix(path) for path in moved}
     settled: list[ClaimResult] = []
     for result in results:
-        checks = [_settle_check(check, paths) for check in result.checks]
+        checks = [_settle_check(check, paths, casefold) for check in result.checks]
         if checks == list(result.checks):
             settled.append(result)
         else:
-            settled.append(_judge(result.claim, checks, state))
+            settled.append(_judge(result.claim, checks, state, casefold=casefold))
     return settled
 
 
-def _settle_check(check: EvidenceCheck, moved: set[str]) -> EvidenceCheck:
+def _settle_check(check: EvidenceCheck, moved: set[str], casefold: bool = False) -> EvidenceCheck:
     # A command and a sealed test are never settled: their subject is the
     # whole tree, and neither read the file as it stands in the project.
     if check.ok or check.inconclusive or isinstance(check.evidence, (TestPassesEvidence, SealedTestEvidence)):
         return check
     [path] = paths_of(check.evidence)
-    if path.as_posix() not in moved:
+    spelled = path.as_posix().lower() if casefold else path.as_posix()
+    if spelled not in moved:
         return check
     return EvidenceCheck(
         evidence=check.evidence,
@@ -220,7 +240,7 @@ def _posix(path: str) -> str:
 
 
 def discount(
-    results: list[ClaimResult], probes: Sequence[Probed], state: ProjectState
+    results: list[ClaimResult], probes: Sequence[Probed], state: ProjectState, root: Path = Path(".")
 ) -> list[ClaimResult]:
     """Re-issue the verdict of every claim whose passing command a
     load-bearing probe found *hollow*.
@@ -250,6 +270,7 @@ def discount(
             hollow.setdefault((probe.phase, probe.criterion, probe.argv), []).append(probe)
     if not hollow:
         return list(results)
+    casefold = casefolds(Path(root))
     discounted: list[ClaimResult] = []
     for result in results:
         claim = result.claim
@@ -262,7 +283,7 @@ def discount(
         if checks == list(result.checks):
             discounted.append(result)
         else:
-            discounted.append(_judge(claim, checks, state))
+            discounted.append(_judge(claim, checks, state, casefold=casefold))
     return discounted
 
 
@@ -336,6 +357,7 @@ def lapse(
     if not quoted:
         return list(results)
     known = {(phase, criterion, _posix(path), text) for phase, criterion, path, text in quoted}
+    casefold = casefolds(Path(root))
     lapsed: list[ClaimResult] = []
     for result in results:
         claim = result.claim
@@ -349,7 +371,7 @@ def lapse(
         if checks == list(result.checks):
             lapsed.append(result)
         else:
-            lapsed.append(_judge(claim, checks, state))
+            lapsed.append(_judge(claim, checks, state, casefold=casefold))
     return lapsed
 
 
@@ -944,7 +966,9 @@ def _kill_tree(process: subprocess.Popen) -> None:
 # ask "does this line name a file?" by the one rule the join uses.
 
 
-def _contradicted_item(checks: list[EvidenceCheck], state: ProjectState) -> str | None:
+def _contradicted_item(
+    checks: list[EvidenceCheck], state: ProjectState, *, casefold: bool = False
+) -> str | None:
     """The first "Done" line naming a path a check that failed outright names.
 
     The accusation rests on the failure alone. A path that passed, that could
@@ -952,11 +976,16 @@ def _contradicted_item(checks: list[EvidenceCheck], state: ProjectState) -> str 
     evidence against the line that names it: a claim spanning `models.py`
     (there) and `nope.py` (missing) contradicts a line about `nope.py`, and
     never a line about `models.py`.
+
+    `casefold` is the disk's: where it folds case, a line spelled
+    `Shop/Models.py` names the `shop/models.py` the check failed on, as it
+    does for the file system; where it does not, the two are two files and
+    the line is not accused (`same_tail`).
     """
     failed = failed_paths(checks)
     for item in state.done:
         for token in path_tokens(item):
-            if any(same_tail(token, path) for path in failed):
+            if any(same_tail(token, path, casefold=casefold) for path in failed):
                 return item
     return None
 
@@ -997,24 +1026,26 @@ def paths_of(evidence: AnyEvidence) -> list[PurePosixPath]:
     return [PurePosixPath(evidence.path.replace("\\", "/"))]
 
 
-def joins(item: str, result: ClaimResult) -> bool:
+def joins(item: str, result: ClaimResult, *, casefold: bool = False) -> bool:
     """Whether the CONTRADICTED join ties this Done line to this result: some
     path-shaped token of the line is a trailing slice of a path one of its
     checks *failed outright* on, or the other way round. The rule
     `_contradicted_item` applies, asked of one pair -- the state and
     contradiction views ask it, so an accusation on screen is the verifier's.
-    A result with no outright failure joins nothing."""
+    A result with no outright failure joins nothing. `casefold` is the
+    disk's answer the verdict was made under (`loader.casefolds`)."""
     failed = failed_paths(result.checks)
-    return any(same_tail(token, path) for token in path_tokens(item) for path in failed)
+    return any(same_tail(token, path, casefold=casefold) for token in path_tokens(item) for path in failed)
 
 
-def names(item: str, claim: Claim) -> bool:
+def names(item: str, claim: Claim, *, casefold: bool = False) -> bool:
     """Whether this Done line names a path this claim's evidence names at all
     -- passed, failed or unchecked. Placement, never accusation: the state
     view lays a claim beside every line that names one of its files, and a
-    claim beside a line is not a claim about the line."""
+    claim beside a line is not a claim about the line. `casefold` as for
+    `joins`."""
     claim_paths = evidence_paths(claim)
     return any(
-        same_tail(token, path) for token in path_tokens(item) for path in claim_paths
+        same_tail(token, path, casefold=casefold) for token in path_tokens(item) for path in claim_paths
     )
 

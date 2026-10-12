@@ -26,6 +26,8 @@ that matters.
 No LLM anywhere in this module: it reads disk and returns data.
 """
 
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from samt.models import Inputs, Phase, ProjectState
@@ -66,6 +68,42 @@ _STATE_SECTIONS_BY_LOWER = {h.lower(): field for h, field in _STATE_SECTIONS.ite
 
 class LoaderError(Exception):
     """An input file is missing, empty, or does not match the documented format."""
+
+
+def casefolds(root: Path) -> bool:
+    """True when the disk under `root` folds case: a name spelled in another
+    case reaches the same file. Asked of the disk, never of the OS's name --
+    a Windows drive mounted under WSL folds, a case-sensitive volume on macOS
+    does not. The root's own name is tried first, then the entries under it,
+    the first with a letter in its name against its case-swapped twin
+    (`os.path.samefile`); with no letter anywhere, `os.path.normcase`'s rule.
+    Never raises: a root that cannot be looked at does not fold.
+
+    The one fact the verifier's CONTRADICTED join and the investigator's
+    lookup take from the disk (`models.same_tail`, `reads.Shelf.listed`):
+    where the file system says two spellings are one file, Samt's two string
+    comparisons say so too, and where it tells them apart, so does Samt.
+    """
+    try:
+        resolved = Path(root).resolve(strict=True)
+        if not resolved.is_dir():
+            return False
+        for candidate in _lettered(resolved):
+            return os.path.samefile(candidate, candidate.with_name(candidate.name.swapcase()))
+    except OSError:
+        return False
+    return os.path.normcase("A") != "A"
+
+
+def _lettered(root: Path) -> Iterator[Path]:
+    """The root, then its entries, each only if its name has a letter whose
+    case can be swapped."""
+    if root.name.swapcase() != root.name:
+        yield root
+    with os.scandir(root) as entries:
+        for entry in entries:
+            if entry.name.swapcase() != entry.name:
+                yield Path(entry.path)
 
 
 def load(root: Path = Path(".")) -> Inputs:

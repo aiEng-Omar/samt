@@ -99,6 +99,25 @@ names — CONTRADICTED, both details in the banner; a cp1252 file under its
 Done line beside a missing template nobody claimed — UNVERIFIED, nothing
 accused; exit 1 for the second alone.
 
+**The join spells a path the way the file system does.** Where the disk
+under the root folds case — Windows, macOS as shipped, a Windows drive under
+WSL — `Shop/Models.py` and `shop/models.py` are one file, and the join says
+so: a Done line spelled in either case is accused by a check that failed on
+the other (`same_tail(..., casefold=True)`, by `str.lower`, the rule
+`os.path.normcase` folds by on Windows). Where it does not — Linux — they
+are two files, the line about one says nothing about the other, and the join
+keeps them apart, as the verifier's own `file_exists` does there. The fact is
+read from the disk once per run (`loader.casefolds`: the root's name or its
+first lettered entry against its case-swapped twin, `samefile`), never from
+the OS's name, and handed to every place the join is asked — `verify`,
+`settle`, `discount`, `lapse`, `joins`, `names` — so the views place lines
+by the rule the verdict used. The verifier's file checks never needed it:
+they go to the file system. Found by the audit of 2026-10-08 (piece 10,
+shipped 2026-10-12): until then the join compared exact strings on every OS,
+so a case-different Done line on Windows was a missed accusation — never a
+false one. `tests/test_casefold.py` keys every expectation on the disk's
+answer, so one file says what each runner of the matrix does.
+
 A command that ran and failed names the failing tests in its detail
 (`verifier.failed_tests`: the runner's own line per test from a closed table,
 `FAILED_LINES`; names only, never the message; at most `FAILED_NAMED`, then a
@@ -126,7 +145,12 @@ stamps the walked files (`snapshot.fingerprint`: size and mtime, stat only,
 never a read) right after the walk and again after the verifier's last read,
 plus every file the claims name (`cli._moved`; a path the walk did not list
 may have appeared since, unless the walk was truncated — then it is unknown,
-not new). A file whose stamp differs *moved* (`snapshot.changed`). A failing
+not new). A file whose stamp differs *moved* (`snapshot.changed`). A stamp is
+keyed by spelling, so where the disk folds case the comparison folds it too
+(`casefold`, from `loader.casefolds`, in `changed` and in `settle`'s match):
+found on 2026-10-12 by the case tests, a goal that quoted `Shop/Models.py`
+over a walked `shop/models.py` read on Windows as a file that appeared
+during every run, and could never be checked there. A failing
 `file_exists` or `contains` check on a moved file is a read from a moving
 tree, not knowledge: `verifier.settle` makes it *inconclusive* — UNVERIFIED,
 never CONTRADICTED, detail `changed during the run; run again` — by the same

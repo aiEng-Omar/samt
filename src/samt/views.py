@@ -707,7 +707,7 @@ def subject_of(claim: Claim) -> str:
     return ""
 
 
-def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
+def done_lines(done: list[str], report: Report | None, *, casefold: bool = False) -> list[DoneLine]:
     """Every Done line with the claims the verifier's join ties to it.
 
     A CONTRADICTED claim lands on the line the report named — the first with
@@ -715,7 +715,9 @@ def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
     else: the accusation is the report's, and it accused one line. Any other
     claim lands on every line that `names` one of its files — placement,
     not accusation: a claim beside a line is not a claim about the line.
-    Marks are sorted worst first, the tree's order.
+    Marks are sorted worst first, the tree's order. `casefold` is the disk's
+    answer the report was made under (`loader.casefolds`), so a placement
+    here is one the verifier's join would make.
     """
     placed: dict[int, list[Mark]] = defaultdict(list)
     for result in results_of(report) if report is not None else ():
@@ -728,7 +730,7 @@ def done_lines(done: list[str], report: Report | None) -> list[DoneLine]:
                 placed[accused].append(mark)
             continue
         for i, item in enumerate(done):
-            if names(item, result.claim):
+            if names(item, result.claim, casefold=casefold):
                 placed[i].append(mark)
     lines: list[DoneLine] = []
     for i, item in enumerate(done):
@@ -984,10 +986,15 @@ def state(
     fold: bool = False,
     opened: frozenset[OpenKey] = frozenset(),
     price: str = MODEL_CALL,
+    *,
+    casefold: bool = False,
 ) -> tuple[list[Line], list[Item]]:
     """The Done section beside what the report found. `judged` is the inputs
     the verdicts were made against (`Run.inputs`); `now` is the file as last
     read, and a difference between their Done lists is said, not reconciled.
+    `casefold` is the disk's answer for the project (`loader.casefolds`),
+    handed to the join as the verifier had it; `fold` is the screen's own
+    folding of long runs of lines, nothing to do with case.
 
     Before any run the lines are laid out as rows with no claim beside them
     and, with `fold`, long runs of same-tag lines come back as `Fold` entries
@@ -1039,7 +1046,7 @@ def state(
             (("Done is empty -- nothing to lay out, and nothing can be contradicted yet", "note"),)
         )
         return header, []
-    lines = done_lines(done, report)
+    lines = done_lines(done, report, casefold=casefold)
     if report is not None:
         header.insert(0, summary_line(lines))
         return header, state_items(lines, opened)
@@ -1068,6 +1075,9 @@ class Contradiction:
     gaps: tuple[str, ...]
     """The line's path tokens the claim's evidence paths join on: the gap."""
 
+    casefold: bool = False
+    """Whether the join folded case, as the verifier did on this disk."""
+
     @property
     def item(self) -> str:
         return self.result.contradicted_item or ""
@@ -1093,7 +1103,7 @@ class Contradiction:
         for check in self.result.checks:
             if check.ok:
                 continue
-            lines.append(evidence_parts(check.evidence, self.gaps))
+            lines.append(evidence_parts(check.evidence, self.gaps, casefold=self.casefold))
             lines.append((("  - ", "sep"), (check.detail, "detail")))
         lines.append((("claim: ", "note"), (self.result.claim.statement, "statement")))
         return tuple(lines)
@@ -1102,19 +1112,20 @@ class Contradiction:
         return self.left(), self.right()
 
 
-def gaps_of(item: str, result: ClaimResult) -> tuple[str, ...]:
+def gaps_of(item: str, result: ClaimResult, *, casefold: bool = False) -> tuple[str, ...]:
     """The line's path tokens that the join matched against the paths the
     claim's checks failed outright on — `failed_paths` and `same_tail`, the
-    verifier's rule, so the gap shown is the one the accusation rests on."""
+    verifier's rule, so the gap shown is the one the accusation rests on.
+    `casefold` is the disk's answer the verdict was made under."""
     failed = failed_paths(result.checks)
     return tuple(
         str(token)
         for token in path_tokens(item)
-        if any(same_tail(token, path) for path in failed)
+        if any(same_tail(token, path, casefold=casefold) for path in failed)
     )
 
 
-def evidence_parts(evidence: AnyEvidence, gaps: tuple[str, ...]) -> Line:
+def evidence_parts(evidence: AnyEvidence, gaps: tuple[str, ...], *, casefold: bool = False) -> Line:
     """One piece of evidence in words, its path styled as the gap when the
     join matched it: `file src/x.py`, `src/x.py contains 'def f'`,
     `command pytest tests/x.py`."""
@@ -1122,7 +1133,7 @@ def evidence_parts(evidence: AnyEvidence, gaps: tuple[str, ...]) -> Line:
 
     def path_part(path: str) -> Part:
         posix = PurePosixPath(path.replace("\\", "/"))
-        return (path, "gap" if any(same_tail(posix, gap) for gap in matched) else "statement")
+        return (path, "gap" if any(same_tail(posix, gap, casefold=casefold) for gap in matched) else "statement")
 
     if isinstance(evidence, TestPassesEvidence):
         runs: list[Part] = [("command ", "note")]
@@ -1169,14 +1180,15 @@ def highlight(text: str, gaps: tuple[str, ...]) -> Line:
 
 
 def contradictions(
-    report: Report | None, inputs: Inputs | None, price: str = MODEL_CALL
+    report: Report | None, inputs: Inputs | None, price: str = MODEL_CALL, *, casefold: bool = False
 ) -> tuple[list[Line], list[Row]]:
     """Every CONTRADICTED result as a row, in the report's order; with none, a
-    line saying so and how many Done lines the join could have reached."""
+    line saying so and how many Done lines the join could have reached.
+    `casefold` is the disk's answer the report was made under."""
     if report is None:
         return [((no_run(price), "note"),)], []
     found = [
-        Contradiction(result, gaps_of(result.contradicted_item or "", result))
+        Contradiction(result, gaps_of(result.contradicted_item or "", result, casefold=casefold), casefold)
         for result in report.contradictions
     ]
     count = len(found)

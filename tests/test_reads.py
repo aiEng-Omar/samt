@@ -247,7 +247,6 @@ OUTSIDE_PATHS = [
 
 UNLISTED_PATHS = [
     "src/missing.py",
-    "SRC/PRICING.PY",
     "src/pricing.py:stream",
     "src/pricing.py::$DATA",
     "NUL",

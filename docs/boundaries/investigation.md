@@ -34,7 +34,14 @@ for the answer key. Thirteen rules:
   model-written regular expression is code with unbounded running time).
   The universe is the walk's listing (`Snapshot.files`): a path the model
   writes is *looked up* there and the listed entry is opened, never the
-  model's string joined onto the root. Refused at the tool, each with a
+  model's string joined onto the root. The lookup spells a path the way the
+  file system does (`reads.Shelf.listed`, `directory`): exact first, and
+  where the disk under the root folds case (`loader.casefolds`, the fact
+  the verifier's join takes too) the listed file the spelling reaches by
+  `str.lower` — so a model's `src/Auth.py` opens the listed `src/auth.py`
+  and is served, recorded in the ledger and quoted under that spelling;
+  where the disk tells case apart, a spelling the walk did not list is
+  refused as before. The listing stays the universe either way. Refused at the tool, each with a
   fixed reason, never by the prompt: an absolute path or a `..`; anything
   not in the listing — so `.git`, `.samt` (no past verdict can be read) and
   every `snapshot.SKIP_DIRS` entry; anything that is not a regular file, or

@@ -379,7 +379,7 @@ def path_tokens(text: str) -> list[PurePosixPath]:
     return tokens
 
 
-def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
+def same_tail(a: PurePosixPath, b: PurePosixPath, *, casefold: bool = False) -> bool:
     """True when one path's components are a trailing slice of the other's.
 
     Component-wise, so `models.py` matches `src/samt/models.py` but never
@@ -388,8 +388,18 @@ def same_tail(a: PurePosixPath, b: PurePosixPath) -> bool:
     function); it lives here so the proposer's gate can ask "is this the file
     the criterion names?" by the join's own rule without importing the
     verifier.
+
+    `casefold` is the disk's answer (`loader.casefolds`), never a caller's
+    taste: where the file system folds case, `Shop/Models.py` and
+    `shop/models.py` are one file and the join says so too, by `str.lower`,
+    the rule `os.path.normcase` folds by on Windows. Where it does not, they
+    are two names and the join keeps them apart, as the verifier's own
+    `file_exists` does there.
     """
     short, long = sorted((a.parts, b.parts), key=len)
+    if casefold:
+        short = tuple(part.lower() for part in short)
+        long = tuple(part.lower() for part in long)
     return bool(short) and long[-len(short) :] == short
 
 
