@@ -66,6 +66,12 @@ UV_PYTEST = (*WRAPPER, *PYTEST)
 runner = CliRunner()
 
 
+def flat_stderr(text: str) -> str:
+    """The `samt:` lines as one line of words: a long line is said on several
+    (2026-10-12), and an assertion on its words should not care where."""
+    return " ".join(line[len("samt: "):] if line.startswith("samt: ") else line for line in text.splitlines())
+
+
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch):
     monkeypatch.delenv(KEY_ENV, raising=False)
@@ -137,13 +143,15 @@ def test_the_stderr_says_done_is_empty_on_purpose_and_what_comes_next(tmp_path):
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace" in result.stderr
-    assert f"samt: {PROJECT_STATE} created: five sections empty, derived block current" in result.stderr
+    assert f"samt: {PROJECT_STATE} created: five sections for you, and one block samt keeps" in result.stderr
     assert "Done is empty on purpose" in result.stderr
-    assert "Samt never writes a Done line" in result.stderr
-    assert (
-        f"samt: next: edit {FINAL_RESULT}, then samt setup (every answer a flag when not at a terminal), "
-        "then samt watch (setup asks whether to run `pytest`)"
-    ) in result.stderr
+    assert "only a Done line you write can be checked" in result.stderr
+    # One idea a line (2026-10-12): the next command, what setup will ask, and
+    # -- off a terminal -- that setup takes flags there.
+    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+    assert "samt: setup asks whether to run `pytest`" in result.stderr
+    assert "samt: not at a terminal: samt setup takes every answer as a flag there" in result.stderr
+    assert all(len(line) <= 80 for line in result.stderr.splitlines())
 
 
 def test_the_goal_file_is_lf_only_utf8(tmp_path):
@@ -218,7 +226,8 @@ def test_an_existing_goal_file_keeps_every_byte_and_the_state_is_still_created(t
     assert (root / PROJECT_STATE).is_file()
     assert f"samt: {FINAL_RESULT} exists; left as it is" in result.stderr
     assert f"{FINAL_RESULT} created" not in result.stderr
-    assert "samt: next: samt setup (every answer a flag when not at a terminal), then samt watch" in result.stderr
+    assert "samt: next: samt setup, then samt watch" in result.stderr
+    assert "samt: not at a terminal: samt setup takes every answer as a flag there" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -554,9 +563,9 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     root = pytest_project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert OFFER.strip() in result.stdout and "Mode --" in result.stdout
+    assert OFFER.strip() in result.stdout and "How much samt does on its own" in result.stdout
     # The same questions as samt setup: the model too, and the destination recorded.
-    assert "Model on OpenRouter for this project:" in result.stdout and load(root)[0].destination is not None
+    assert "Which model on OpenRouter" in result.stdout and load(root)[0].destination is not None
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert "mode        balanced" in result.stdout
@@ -570,9 +579,10 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     root = pytest_project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Mode --" not in result.stdout
+    assert "How much samt does on its own" not in result.stdout
     assert load(root)[0] == DEFAULT
-    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch (setup asks whether to run `pytest`)" in result.stderr
+    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+    assert "samt: setup asks whether to run `pytest`" in result.stderr
 
 
 def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is_declined(tty, tmp_path, monkeypatch):
@@ -632,8 +642,8 @@ def test_off_a_terminal_nothing_is_asked_and_the_flags_are_named(tmp_path):
     root = bare(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="y\nbalanced\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert OFFER.strip() not in result.stdout and "Mode --" not in result.stdout
-    assert "every answer a flag when not at a terminal" in result.stderr
+    assert OFFER.strip() not in result.stdout and "How much samt does on its own" not in result.stdout
+    assert "samt setup takes every answer as a flag there" in result.stderr
     assert load(root)[0] == DEFAULT
 
 
@@ -705,8 +715,8 @@ def test_each_existing_file_is_its_own_question_and_a_no_leaves_that_file_alone(
     before = gemini.read_bytes()
     result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert result.stdout.count("note for your coding agent to") == 2
-    assert "GEMINI.md (Gemini CLI)" in result.stdout
+    assert result.stdout.count("has no note for your coding agent (") == 2
+    assert "GEMINI.md has no note for your coding agent (Gemini CLI)." in result.stdout
     assert inspect(root, "CLAUDE.md").status == "current"
     assert inspect(root, "GEMINI.md").status == "none" and gemini.read_bytes() == before
     assert not (root / "AGENTS.md").exists()
@@ -722,8 +732,8 @@ def test_the_first_match_trap_is_offered_on_agents_md_with_the_reason(tty, tmp_p
     agent_file(root, "AGENTS.md", "# rules\n")
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")  # no to setup; Enter: yes to AGENTS.md
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Add the note for your coding agent to AGENTS.md (" in result.stdout
-    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md." in result.stdout
+    assert "AGENTS.md has no note for your coding agent (" in result.stdout
+    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md." in " ".join(result.stdout.split())
     assert inspect(root, "AGENTS.md").status == "current"
     assert TRAP not in result.stderr
 
@@ -737,9 +747,10 @@ def test_off_a_terminal_the_first_match_trap_is_one_line_naming_the_file(tmp_pat
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert (
-        "samt: AGENTS.md has no note for your coding agent, and agents that read AGENTS.md first "
+        "AGENTS.md has no note for your coding agent, and agents that read AGENTS.md first "
         "(OpenCode and others) never see the note in CLAUDE.md; samt init --write at a terminal offers to add it there"
-    ) in result.stderr
+    ) in flat_stderr(result.stderr)
+    assert all(len(line) <= 80 for line in result.stderr.splitlines())
     assert read(root, "AGENTS.md") == before
 
 
@@ -752,7 +763,7 @@ def test_another_agent_prints_the_note_to_paste_and_writes_no_file(tty, tmp_path
     before = listing(root)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n4\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "The note, to paste into that agent's own rules file" in result.stdout
+    assert "The note, to paste into your agent's own rules file" in result.stdout
     assert "\n".join(NOTE) in result.stdout and BEGIN not in result.stdout
     assert "Create " not in result.stdout  # nothing to confirm: no file was chosen
     assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE}
@@ -779,8 +790,8 @@ def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_pat
     assert result.exit_code == EXIT_OK, result.stderr
     for line in choices_lines():
         assert line in result.stdout
-    assert "Claude Code" in result.stdout and "-> CLAUDE.md" in result.stdout
-    assert "Gemini CLI" in result.stdout and "-> GEMINI.md" in result.stdout
+    assert "Claude Code" in result.stdout and "  CLAUDE.md" in result.stdout
+    assert "Gemini CLI" in result.stdout and "  GEMINI.md" in result.stdout
     assert CHOOSE.strip() in result.stdout
     assert "Create " not in result.stdout  # nothing chosen, nothing to confirm
     assert not any((root / name).exists() for name in NAMES)
@@ -841,7 +852,7 @@ def test_off_a_terminal_nothing_is_asked_and_no_agent_file_is_touched(tmp_path):
     assert result.exit_code == EXIT_OK, result.stderr
     assert "note for your coding agent to" not in result.stdout
     assert read(root, "CLAUDE.md") == before
-    assert "samt: CLAUDE.md has no note for your coding agent; samt init --write at a terminal offers one" in result.stderr
+    assert "CLAUDE.md has no note for your coding agent; samt init --write at a terminal offers one" in flat_stderr(result.stderr)
     assert not any((root / name).exists() for name in NAMES if name != "CLAUDE.md")
 
 
@@ -850,9 +861,10 @@ def test_off_a_terminal_with_no_agent_file_one_line_says_what_init_would_offer(t
     result = runner.invoke(init_app, [str(root), "--write"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert (
-        "samt: no CLAUDE.md, AGENTS.md or GEMINI.md here; samt init --write at a terminal "
+        "no CLAUDE.md, AGENTS.md or GEMINI.md here; samt init --write at a terminal "
         "asks which coding agent reads this project and offers to create its file with the note"
-    ) in result.stderr
+    ) in flat_stderr(result.stderr)
+    assert all(len(line) <= 80 for line in result.stderr.splitlines())
     assert not (root / "AGENTS.md").exists()
 
 
@@ -899,7 +911,7 @@ def test_an_older_block_off_a_terminal_is_said_and_left(tmp_path):
     before = older_file(root)
     result = runner.invoke(init_app, [str(root), "--write"], input="")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: CLAUDE.md holds an older Samt note; samt init --write at a terminal updates it" in result.stderr
+    assert "CLAUDE.md holds an older Samt note; samt init --write at a terminal updates it" in flat_stderr(result.stderr)
     assert read(root, "CLAUDE.md") == before
 
 
@@ -956,7 +968,7 @@ def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_
     result = runner.invoke(init_app, [str(root), "--write"], input="n\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     setup_at = result.stdout.index(OFFER.strip())
-    draft_at = result.stdout.index("Draft FINAL_RESULT.md with ")
+    draft_at = result.stdout.index("Draft the goal file from your own words")
     note_at = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
     assert setup_at < draft_at < note_at
     assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
@@ -976,7 +988,7 @@ def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, t
     result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\nn\nn\n\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert keystore.read("OPENROUTER_API_KEY").value == "sk-or-typed-at-init"
-    assert "Draft FINAL_RESULT.md with " in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
+    assert "Draft the goal file from your own words" in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
     assert "sk-or-typed-at-init" not in result.output
     # Declined, with no key anywhere: one line names setup as the way to store one.
     other = pytest_project(tmp_path / "other")

@@ -933,12 +933,27 @@ from what you say you are building; `samt init --write --draft` asks for it
 outright:
 
 ```
-Draft FINAL_RESULT.md with openai/gpt-6-luna? Up to 3 questions, then a draft; each call is priced before it is made; today $0.00 so far [y/N] y
-What are you building, and what must be true when it is finished? (your own words; end with an empty line)
+Draft the goal file from your own words
+  A model writes FINAL_RESULT.md from a description you type. It may ask
+  up to 3 questions first. You see the draft and say yes, no or what
+  to change; nothing is written without your yes.
+  Model: openai/gpt-6-luna via openrouter at https://openrouter.ai/api/v1
+    (the measured default)
+  Sent: your description and the project's file names and symbol names,
+    never file contents.
+  Cost: each call is priced before it is made (priced by the provider); today
+    $0.00 so far.
+Draft FINAL_RESULT.md now? Enter is no [y/N] y
+What are you building, and what must be true when it is finished?
+  A sentence or two in your own words, for example:
+    A Python CLI that converts temperatures, with tests that pass and a README.
+  Type it after the >, then press Enter twice.
 > a chatbot template a client can set up in an afternoon
 >
 samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far; priced by the provider
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
+  Answer in your own words, for example: "No, it is a CLI only."
+  Press Enter twice when done; Enter alone means: draft now.
 > no, and a client should need three values in .env, not fourteen
 >
 samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.0031 so far; priced by the provider
@@ -950,10 +965,11 @@ samt: calling openai/gpt-6-luna (the measured default) via openrouter at https:/
 - `.env.example` exists: a new client sets exactly three values
 - `uv run pytest tests/test_setup.py` passes: the template starts with only those three set
 
-1 thing in your goal already works today — samt will watch that it stays working:
+1 thing in your goal already works today; samt will keep watching it:
   - a client can talk to the bot on WhatsApp
 remove any of them by editing FINAL_RESULT.md
-Write this to FINAL_RESULT.md? [y/N, or type what to change] y
+Write this to FINAL_RESULT.md? y writes it; or type what to change, for
+  example "drop phase 3". Enter is no [y/N] y
 samt: FINAL_RESULT.md written: 2 phases, 4 criteria, 1 guard, from your description
 ```
 

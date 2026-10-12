@@ -60,6 +60,7 @@ price -- a table of strings, nothing of the wire.
 
 import os
 import sys
+import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -92,11 +93,30 @@ NO_WIRE = (
     "(and SAMT_MODEL for a local server), then type the price again"
 )
 FREE_NOT_CONFIRMED = "a price of 0 was not confirmed; nothing recorded"
-LOCAL_FREE = "a local server is priced free; --price-in and --price-out to say otherwise"
+LOCAL_FREE = "a local server is free; --price-in and --price-out to say otherwise"
 OFF_MACHINE = (
     "a server off this machine is priced like any other provider: type what it costs, "
     "or 0 to have the limit count nothing there"
 )
+
+WIDTH = 80
+"""The widest line any screen of the first minute prints (2026-10-12): a
+beginner reads one idea per line, wrapped between words, never past the
+right edge of a plain terminal."""
+
+
+def wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
+    """`text` as lines no wider than `WIDTH`, broken between words only: the
+    first line starts with `first` (`indent` when None), the rest with
+    `indent`. A path or a model id longer than the width stays whole."""
+    return textwrap.fill(
+        text,
+        width=WIDTH,
+        initial_indent=indent if first is None else first,
+        subsequent_indent=indent,
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
 
 
 def loopback(base_url: str) -> bool:
@@ -140,10 +160,10 @@ def needs_key(provider: Provider) -> str:
     )
 
 
-KEY_BOUND = (
-    "Key: bound to this destination -- automatic work goes only with the key in use now; another one off a "
-    "terminal is refused."
-)
+KEY_BOUND = "Key: the one in use now. Another key off a terminal is refused too."
+"""Said under the recorded destination when a key is bound to it: automatic
+work goes only with this key; another, from a shell or a .env with no
+terminal, is refused before the call (`ledger.refusal`)."""
 
 
 NEEDS_DESTINATION = (
@@ -312,22 +332,20 @@ def resolve(
     if given.mode is not None:
         mode = given.mode
     elif tty:
-        say("Mode -- how much Samt does on its own:")
+        say("How much samt does on its own")
         for candidate in MODES:
-            say(f"  {candidate:<10} {MODE_MEANING[candidate]}")
-        mode = _ask_choice(ask, say, "mode", MODES, current.mode)
+            say(wrap(MODE_MEANING[candidate], indent=" " * 13, first=f"  {candidate:<10} "))
+        mode = _ask_choice(ask, say, "Mode", MODES, current.mode)
     else:
         mode = current.mode
 
     if given.run_tests is not None:
         run_tests = given.run_tests
     elif tty:
-        run_tests = _ask_yes_no(
-            ask,
-            say,
-            "Run the project's tests when Samt checks? (the test commands FINAL_RESULT.md quotes run on this machine)",
-            current.run_tests,
-        )
+        say("Your tests")
+        say("  The test commands FINAL_RESULT.md quotes would run on this machine")
+        say("  each time samt checks.")
+        run_tests = _ask_yes_no(ask, say, "Run them?", current.run_tests)
     else:
         run_tests = current.run_tests
 
@@ -337,12 +355,14 @@ def resolve(
         installed_hooks = given.hooks and mode != "manual"
     elif mode == "manual":
         if tty:
-            say("Hooks: not asked in Manual mode -- a hook is an automatic check.")
+            say("Hooks: not asked in manual mode; a hook is an automatic check.")
         installed_hooks = False
     elif tty:
-        installed_hooks = _ask_yes_no(
-            ask, say, "Install the git pre-commit and Claude Code Stop hooks (free checks)?", current.hooks
-        )
+        say("Free checks when you commit and when your coding agent stops")
+        say("  A git pre-commit hook and a Claude Code Stop hook, both samt's own.")
+        say("  They run samt's free check (in automatic mode, a full run too), and")
+        say("  they warn or block; they never write to your files.")
+        installed_hooks = _ask_yes_no(ask, say, "Install them?", current.hooks)
     else:
         installed_hooks = current.hooks
 
@@ -351,6 +371,9 @@ def resolve(
         if given.limit is not None:
             limit = given.limit
         elif tty:
+            say("Daily spend limit")
+            say("  The most automatic work may spend per day, in USD. Automatic mode")
+            say("  needs one. Work you type at a terminal is never blocked by it.")
             limit = _ask_limit(ask, say, current.daily_limit_usd)
         else:
             limit = current.daily_limit_usd
@@ -374,7 +397,9 @@ def resolve(
                 say(NO_MODEL_CHOSEN)
         if model is not None:
             destination = Destination(provider=provider.name, model=model, base_url=base_url)
-            say(f"Destination: automatic work goes to {destination.where}; a .env or shell naming another is refused off a terminal.")
+            say(wrap(f"Automatic work goes to {destination.where}.", first=""))
+            say("  A .env or shell naming another model or server is refused off a")
+            say("  terminal.")
             if key_digest is not None:
                 say(KEY_BOUND)
     bound = current.key_digest if destination is not None and destination == current.destination else None
@@ -411,8 +436,8 @@ def resolve(
     ):
         # Typed at a terminal, in words: a price of 0 is a limit that counts
         # nothing. Only a server on this machine is spared the question.
-        question = f"A price of 0 means the daily limit counts nothing on {destination.where}. Keep it?"
-        if not _ask_yes_no(ask, say, question, False):
+        say(wrap(f"A price of 0 means the daily limit counts nothing on {destination.where}.", first=""))
+        if not _ask_yes_no(ask, say, "Keep it?", False):
             raise SetupError(FREE_NOT_CONFIRMED)
 
     if mode == "automatic" and tty:
@@ -441,15 +466,26 @@ def resolve(
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None
 
 
-OFFER = "Run samt setup now -- the provider and its key, the model, the mode, your tests, the hooks? [Y/n] "
+OFFER_LINES = (
+    "samt setup asks, once for this project:",
+    "  where model calls go, and the key for it",
+    "  which model to use",
+    "  how much samt does on its own",
+    "  whether to run your tests",
+    "  whether to install the free git and Claude Code checks",
+)
+OFFER = "Run samt setup now? Enter is yes [Y/n] "
 """What `samt init --write` asks at a terminal once the files exist -- first,
 before the draft, so a first-timer has a key when the draft is offered --
-so a new user types two commands: `samt init --write`, then `samt watch`."""
+so a new user types two commands: `samt init --write`, then `samt watch`.
+`OFFER_LINES` say what it asks, one question a line, before `OFFER`."""
 
 
-def offer(ask: Callable[[str], str] = read_line) -> bool:
+def offer(ask: Callable[[str], str] = read_line, say: Callable[[str], None] = print) -> bool:
     """`samt init`'s closing question, at a terminal only (the caller checks).
     Enter means yes; end of input means no, never a hang."""
+    for line in OFFER_LINES:
+        say(line)
     try:
         answer = ask(OFFER).strip().lower()
     except EOFError:
@@ -495,38 +531,48 @@ def render(root: Path, consent: Consent, note: str | None, key: str | None = Non
     root = Path(root)
     lines = []
     if not consent.set_up:
-        lines.append(f"{root.resolve()}: never set up -- Manual until `samt setup` is run here")
+        lines.append(f"{root.resolve()}: never set up")
+        lines.append("  manual until `samt setup` is run here")
     else:
         lines.append(f"{root.resolve()}: set up {consent.set_at}")
-    lines.append(f"  mode        {consent.mode} -- {MODE_MEANING[consent.mode]}")
-    lines.append(f"  run tests   {'yes' if consent.run_tests else 'no'}")
-    lines.append(f"  hooks       {'yes' if consent.hooks else 'no'}")
+
+    def row(label: str, words: str, *, whole: bool = False) -> None:
+        # Prose wraps; a row that is a path (`key`, `file`) stays one line.
+        if whole:
+            lines.append(f"  {label:<12}{words}")
+        else:
+            lines.append(wrap(words, indent=" " * 14, first=f"  {label:<12}"))
+
+    row("mode", f"{consent.mode} -- {MODE_MEANING[consent.mode]}")
+    row("run tests", "yes" if consent.run_tests else "no")
+    row("hooks", "yes" if consent.hooks else "no")
     limit = f"${consent.daily_limit_usd:.2f} per day" if consent.daily_limit_usd is not None else "none"
-    lines.append(f"  spend limit {limit}")
+    row("spend limit", limit)
     if consent.destination is None and consent.mode == "manual":
         # Nothing runs on its own in Manual, so there is nowhere for it to
         # go: a typed run's price line names its destination each time.
-        lines.append("  destination none -- not needed in Manual: every run is one you type, and its price line says where it goes")
+        row("model", "none; not needed in manual mode: every run is one you type, and its price line says where it goes")
     elif consent.destination is None:
-        lines.append("  destination none -- automatic work goes nowhere until `samt setup` at a terminal records one")
+        row("model", "none; automatic work goes nowhere until `samt setup` at a terminal records one")
     else:
-        lines.append(f"  destination {consent.destination.where} -- where automatic work may go")
+        row("model", f"{consent.destination.where} -- where automatic work goes")
     if consent.price is None:
-        lines.append("  price       none -- the provider's figure, where it sends one")
+        row("price", "none typed; the provider's own figure counts, where it sends one")
     elif consent.price.free:
-        lines.append("  price       free ($0 in / $0 out), typed for the destination")
+        row("price", "free ($0 in / $0 out), typed for that model")
     else:
-        lines.append(
-            f"  price       ${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
-            "per million tokens, typed for the destination"
+        row(
+            "price",
+            f"${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
+            "per million tokens, typed for that model",
         )
     if key is not None:
-        lines.append(f"  key         {key}")
+        row("key", key, whole=True)
     if consent.paused:
-        lines.append("  paused      yes -- nothing automatic until `samt resume`")
+        row("paused", "yes -- nothing automatic until `samt resume`")
     if note is not None:
-        lines.append(f"  note        {note}")
-    lines.append(f"  file        {trust.path()}")
+        row("note", note)
+    row("file", str(trust.path()), whole=True)
     return "\n".join(lines) + "\n"
 
 
@@ -542,9 +588,10 @@ def render(root: Path, consent: Consent, note: str | None, key: str | None = Non
 # measured. Off a terminal nothing is chosen, never a guess.
 
 NO_MODEL_CHOSEN = (
-    "No model chosen for this project, and so no provider recorded either: a typed run uses the measured "
-    "default where the row has one, else refuses until `samt setup` picks one or SAMT_MODEL names one; "
-    "automatic work has nowhere to go."
+    "No model chosen for this project, and so no provider recorded either.\n"
+    "  A run you type uses samt's measured default where the provider has one,\n"
+    "  else refuses until `samt setup` picks a model or SAMT_MODEL names one.\n"
+    "  Automatic work has nowhere to go."
 )
 PAGE = 20
 """Candidates a screen of the list shows; `more` turns the page."""
@@ -626,7 +673,11 @@ PICK_ALL = "pick from all {label} models"
 """The screen's first row of its own: the provider's list through the filters."""
 TYPE_NAME = "type a model name"
 """The screen's second row of its own: a name typed, as the provider lists it."""
-NAME_PROMPT = "model name, as {label} lists it: "
+NAME_PROMPT = "Model name, as {label} lists it (for example {example}): "
+NAME_EXAMPLES = {"openrouter": "openai/gpt-4.1-mini"}
+"""The example a typed name is shown: OpenRouter's ids carry the vendor;
+every other row's are the vendor's own, so its first measured or listed
+id is the example there, else a generic one."""
 
 
 def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offer) -> str | None:
@@ -645,12 +696,15 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
     provider = offer.provider
     default = offer.recorded or offer.measured
     rows = offer.measured_rows
-    say(f"Model on {provider.label} for this project:")
+    say(f"Which model on {provider.label}")
     if offer.recorded:
-        say(f"  recorded: {offer.recorded} (chosen at samt setup{offer.recorded_when})")
+        say(wrap(f"chosen at samt setup{offer.recorded_when}: {offer.recorded}", indent="    "))
     if default is None and not rows:
-        say(f"  nothing is chosen for this project, and nothing measured on {provider.name} names a default.")
+        say(f"  Nothing is chosen for this project, and nothing measured on {provider.name}")
+        say("  names a default.")
         return _pick(ask, say, offer)
+    if rows:
+        say('  Measured means samt was run on it; "works" means every run passed.')
     width = max((len(row.model) for row in rows), default=0)
     for number, row in enumerate(rows, 1):
         say(f"  {number:>4}  {row.model:<{width}}  {row.words}")
@@ -661,7 +715,7 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
         say(f"  {offer.uncounted}")
     say(f"  {MODEL_ENV} in the shell or {offer.env_file} names one instead.")
     keep = f"Enter keeps {default}" if default else "Enter leaves it unset"
-    answer = _read_or_end(ask, f"model [{keep}; a number]: ").strip()
+    answer = _read_or_end(ask, f"Model? {keep}; or a number: ").strip()
     if not answer:
         return default
     if answer.lower() == "none":
@@ -669,11 +723,22 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
     if answer.lower() == "list" or answer == str(pick_all):
         return _pick(ask, say, offer)
     if answer == str(type_name):
-        typed = _read_or_end(ask, NAME_PROMPT.format(label=provider.label)).strip()
+        typed = _read_or_end(ask, NAME_PROMPT.format(label=provider.label, example=name_example(offer))).strip()
         return None if not typed or typed.lower() == "none" else typed
     if answer.isdigit() and 1 <= int(answer) <= len(rows):
         return rows[int(answer) - 1].model
     return answer
+
+
+def name_example(offer: Offer) -> str:
+    """The example beside `NAME_PROMPT`: the row's own id shape, from what
+    the screen already showed (a measured row, else the list's first id),
+    else `NAME_EXAMPLES`' for the row, else a generic one."""
+    if offer.measured_rows:
+        return offer.measured_rows[0].model
+    if offer.candidates:
+        return offer.candidates[0].model
+    return NAME_EXAMPLES.get(offer.provider.name, "gpt-4.1-mini")
 
 
 def _pick(ask, say, offer: Offer) -> str | None:
@@ -682,18 +747,23 @@ def _pick(ask, say, offer: Offer) -> str | None:
     label = offer.provider.label
     if not offer.candidates:
         why = f"could not be read ({offer.unread})" if offer.unread else "holds nothing samt's filters admit"
-        say(f"  {label}'s list {why}.")
-        answer = _read_or_end(ask, "model [an id; `none` to leave it unset]: ").strip()
+        say(wrap(f"{label}'s list {why}."))
+        prompt = f"Model name, as {label} lists it (for example {name_example(offer)}); `none` leaves it unset: "
+        answer = _read_or_end(ask, prompt).strip()
         return None if not answer or answer.lower() == "none" else answer
     priced = offer.candidates[0].price != ""
-    tail = "" if priced else f"; {label} lists no price, so samt setup asks for one where the ledger needs it"
-    say(f"  {label}'s list today, through samt's filters, {'cheapest first' if priced else 'by name'} -- none is measured{tail}:")
+    say(f"All {label} models samt can use, {'cheapest first' if priced else 'by name'}")
+    say("  None of these is measured: samt has not been run on them.")
+    if priced:
+        say("  Prices are in USD per million tokens, in / out.")
+    else:
+        say(f"  {label} lists no price, so setup asks you for one where samt needs it.")
     start = 0
     while True:
         for number, candidate in enumerate(offer.candidates[start : start + PAGE], start + 1):
             say(f"  {number:>4}  {candidate.model:<44} {candidate.price}".rstrip())
         more = start + PAGE < len(offer.candidates)
-        prompt = "Type a number or an id (" + (f"`more` for the next {PAGE}, " if more else "") + "`none` to leave it unset): "
+        prompt = "Model? a number or a name; " + (f"`more` shows the next {PAGE}; " if more else "") + "`none` leaves it unset: "
         answer = _read_or_end(ask, prompt).strip()
         if not answer or answer.lower() == "none":
             return None
@@ -731,10 +801,11 @@ SERVICE = "samt"
 MAX_KEY = 1024
 """The longest key accepted (`keystore.MAX_LENGTH`; pinned equal)."""
 
-BAD_KEY = f"a key is one line of up to {MAX_KEY} characters with no space or control character in it"
+BAD_KEY = f"a key is one line, up to {MAX_KEY} characters, no spaces or control characters"
 HONEST = (
-    "Not out of reach: any program running as you -- a coding agent included -- can read it there, as it can "
-    "read your shell's environment. samt setup --forget-key removes it."
+    "  Not out of reach: any program running as you, a coding agent included,\n"
+    "  can read it there, as it can read your shell's environment.\n"
+    "  samt setup --forget-key removes it."
 )
 """The honest limit, said whenever a key is stored: the store and the file
 keep a key out of the project and out of git, not away from a program
@@ -750,27 +821,42 @@ class RowFacts:
 
 
 def row_words(facts: RowFacts) -> str:
-    """One row of the provider screen, from facts alone, in plain words."""
+    """The words column of one provider row, from facts alone, in plain
+    words and short enough for the row to stay one line: what the row is
+    recommended for, or the model measured to work there, or that the
+    model is picked from its list. The key, the price and the prose
+    warning are said once under the rows (`row_notes`)."""
     provider = facts.provider
     if provider.key_env is None:
-        return f"{provider.label}: a server you run (Ollama, LM Studio, vLLM) -- no key; setup asks its address"
-    parts: list[str] = []
+        return "a server you run (Ollama, LM Studio, vLLM)"
     if provider.name == DEFAULT:
-        reasons = ["one key for hundreds of models"]
-        if provider.priced:
-            reasons.append("samt knows what each call costs")
-        parts.append("recommended: " + ", and ".join(reasons))
-    else:
-        parts.append("its own key")
-        if facts.measured_default:
-            parts.append(f"a model measured to work there: {facts.measured_default}")
-        else:
-            parts.append("you pick the model from its list")
-        if not provider.priced:
-            parts.append("setup asks what a call costs")
-    if provider.forcing != "documented":
-        parts.append("some replies may come back as prose samt cannot read")
-    return f"{provider.label} -- {'; '.join(parts)}"
+        return "recommended: one key, hundreds of models"
+    if facts.measured_default:
+        return f"measured to work there: {facts.measured_default}"
+    return "you pick the model from its list"
+
+
+def row_notes(rows: Sequence[RowFacts]) -> list[str]:
+    """What is said once under the provider rows, each line from the facts
+    of every row: each row needs its own key; which rows tell samt what a
+    call costs and that setup asks the price on the others; which rows may
+    answer in prose samt cannot read. A fact true of no row is not said."""
+    lines: list[str] = []
+    keyed = [facts.provider for facts in rows if facts.provider.key_env is not None]
+    if keyed:
+        lines.append("  Each needs its own key" + ("; local needs none." if len(keyed) < len(rows) else "."))
+    priced = [facts.provider.label for facts in rows if facts.provider.priced]
+    if priced and len(priced) < len(rows):
+        lines.append(wrap(f"Only {_and(priced)} tells samt what a call costs; on the others, setup asks you for the price."))
+    prose = [facts.provider.label for facts in rows if facts.provider.forcing != "documented"]
+    if prose:
+        lines.append(wrap(f"{_and(prose)} may answer in prose samt cannot read."))
+    return lines
+
+
+def _and(words: Sequence[str]) -> str:
+    words = list(words)
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def ask_provider(
@@ -784,17 +870,22 @@ def ask_provider(
 ) -> Provider:
     """The provider question, at a terminal: Enter (or end of input) keeps
     `current`, a number or a name picks a row, anything else is asked again.
-    The rows first, in plain words; what else can name a provider after
-    them."""
-    say("Provider -- where model calls go:")
+    The rows first, in plain words, one line each (`row_words`); the facts
+    shared by rows once under them (`row_notes`); what else can name a
+    provider after that."""
+    say("Where model calls go")
+    labels = {facts.provider.name: "" if facts.provider.key_env is None else facts.provider.label for facts in rows}
+    width = max(len(label) for label in labels.values())
     for number, facts in enumerate(rows, 1):
-        say(f"  {number:>2}  {facts.provider.name:<10}  {row_words(facts)}")
+        say(f"  {number:>2}  {facts.provider.name:<10}  {labels[facts.provider.name]:<{width}}  {row_words(facts)}")
+    for line in row_notes(rows):
+        say(line)
     say(f"  SAMT_PROVIDER in the shell or {env_file} names one instead.")
     if other_keys:
-        say(f"  {other_keys}")
+        say(wrap(other_keys))
     names = [facts.provider.name for facts in rows]
     while True:
-        answer = _read_or_end(ask, f"provider [Enter keeps {current}; a number or a name]: ").strip().lower()
+        answer = _read_or_end(ask, f"Provider? Enter keeps {current}; or a number or a name: ").strip().lower()
         if not answer:
             return PROVIDERS[current]
         if answer.isdigit() and 1 <= int(answer) <= len(rows):
@@ -811,8 +902,9 @@ LOCAL_ADDRESS = "http://localhost:11434/v1"
 def ask_address(ask: Callable[[str], str], say: Callable[[str], None], default: str) -> str:
     """The local row's question in place of a key: the server's address,
     `http://` or `https://`, sealed in the destination."""
+    say("Key: none needed for a server you run.")
     while True:
-        answer = _read_or_end(ask, f"Key: none needed. Address [{default}]: ").strip()
+        answer = _read_or_end(ask, f"Server address? Enter keeps {default}: ").strip()
         if not answer:
             return default
         if answer.startswith(("http://", "https://")) and urlsplit(answer).hostname:
@@ -862,7 +954,7 @@ that place refused."""
 def stored_words(name: str, place: str, where: str, fell_back: str | None) -> str:
     """Where a key just went, plainly; the fallback said, never silently."""
     if place == "keyring":
-        return f"Stored in {where} ({SERVICE} / {name}): out of this folder and out of git."
+        return f"Stored in {where} ({SERVICE} / {name}),\n  out of this folder and out of git."
     protection = (
         "mode 600, in a folder of mode 700"
         if os.name == "posix"
@@ -872,7 +964,7 @@ def stored_words(name: str, place: str, where: str, fell_back: str | None) -> st
         head = f"No OS credential store answered here ({fell_back}), so the key is kept in {where}"
     else:
         head = f"Kept in {where}"
-    return f"{head}: a file only your account can read ({protection}), out of this folder and out of git."
+    return wrap(f"{head}: a file only your account can read ({protection}), out of this folder and out of git.", first="")
 
 
 def ask_key(
@@ -892,10 +984,12 @@ def ask_key(
     `again` types one whatever is there (the list refused the key). Returns
     `environment`, `kept`, `stored` or `none`."""
     if state.environment and not again:
-        say(f"Key: {state.environment} -- used before anything stored; nothing asked.")
+        say(wrap(f"Key: {state.environment}. It is used before anything stored, so nothing is asked.", first=""))
         return "environment"
     if state.stored and not again:
-        prompt = f"Key: stored for {state.label} in {state.stored} [Enter keeps it; `new` to type another]: "
+        say("Key")
+        say(wrap(f"One is stored for {state.label} in {state.stored}."))
+        prompt = "Keep it? Enter keeps it; `new` types another: "
         while True:
             answer = _read_or_end(ask, prompt).strip().lower()
             if not answer:
@@ -903,14 +997,16 @@ def ask_key(
             if answer == "new":
                 break
             say("  Enter keeps it; `new` types another")
+    else:
+        say("Key")
+        say(wrap(f"Your {state.label} API key, kept outside this project and out of git."))
+        say("  Nothing shows as you type it.")
     while True:
         try:
-            value = ask_secret(f"{state.label}'s API key (input hidden; Enter skips): ")
+            value = ask_secret(f"{state.label} API key? Enter skips: ")
         except Unhidden:
-            say(
-                f"This terminal cannot hide what you type, so samt will not read a key here. Set {state.name} "
-                f"in your shell profile, or in {state.env_file} (see .env.example), and run samt setup again."
-            )
+            say("This terminal cannot hide what you type, so samt will not read a key here.")
+            say(wrap(f"Set {state.name} in your shell profile, or in {state.env_file} (see .env.example), and run samt setup again."))
             return "kept" if state.stored else "none"
         except EOFError:
             value = ""
@@ -918,7 +1014,7 @@ def ask_key(
         if not value:
             if state.stored:
                 return "kept"
-            say(f"No key stored: samt setup asks again, or set {state.name} in the shell or {state.env_file}.")
+            say(wrap(f"No key stored: samt setup asks again, or set {state.name} in the shell or in {state.env_file}.", first=""))
             return "none"
         if len(value) > MAX_KEY or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
             say(f"  {BAD_KEY}")
@@ -941,18 +1037,27 @@ def probe_question(
     spent: str,
 ) -> str:
     """Setup's last question, the probe's price line before it is sent (the
-    agent layer's rule 5): the model, the provider and base URL (`wire`),
-    one call, what it may cost at most where a price is known -- `under a
-    cent` below half a cent -- how it is priced, and today so far."""
+    agent layer's rule 5), as one screen: the model, the provider and base
+    URL (`wire`), one call with a fixed message and nothing from the
+    project, what it may cost at most where a price is known -- `under a
+    cent` below half a cent -- how it is priced, today so far, and the
+    question last. One string, so `ask_probe` prints it as the prompt."""
     if price is None:
-        ceiling = "unpriced"
+        cost_line = f"Cost: {priced}."
     else:
         cost = tokens_in / 1_000_000 * price.input_per_million + tokens_out / 1_000_000 * price.output_per_million
         amount = "under a cent" if cost < 0.005 else f"at most ${cost:.2f}"
-        ceiling = f"{amount} at {price_source} ({price_words(price)} per million tokens)"
-    return (
-        f"Check the key and the model now? One call to {model} via {wire}: a fixed probe -- no project content "
-        f"is sent -- at most {tokens_out} tokens out, {ceiling}; {priced}; today so far ${spent} [y/N] "
+        cost_line = f"Cost: {amount} at {price_source} ({price_words(price)} per million tokens); {priced}."
+    return "\n".join(
+        (
+            "Check the key and the model now",
+            wrap(f"One short call to {model} via {wire},"),
+            "  with a fixed message: nothing from this project is sent.",
+            f"  At most {tokens_out} tokens back.",
+            wrap(cost_line, indent="    ", first="  "),
+            f"  Today so far: ${spent}.",
+            "Send it? Enter is no [y/N] ",
+        )
     )
 
 
@@ -970,7 +1075,7 @@ def ask_again(ask: Callable[[str], str], say: Callable[[str], None], label: str)
     kept: type another? Enter is yes; end of input is no."""
     say(f"{label} refused the key (401).")
     try:
-        answer = ask("type it again? [Y/n] ").strip().lower()
+        answer = ask("Type it again? Enter is yes [Y/n] ").strip().lower()
     except EOFError:
         return False
     return answer in ("", "y", "yes")
@@ -981,7 +1086,7 @@ def ask_again(ask: Callable[[str], str], say: Callable[[str], None], label: str)
 
 def _ask_choice(ask, say, name: str, choices: tuple[str, ...], default: str) -> str:
     while True:
-        answer = _read(ask, f"{name} [{'/'.join(choices)}] ({default}): ").strip().lower()
+        answer = _read(ask, f"{name}? Enter keeps {default}; or {_or(choices)}: ").strip().lower()
         if not answer:
             return default
         if answer in choices:
@@ -989,8 +1094,15 @@ def _ask_choice(ask, say, name: str, choices: tuple[str, ...], default: str) -> 
         say(f"  one of: {', '.join(choices)}")
 
 
+def _or(words: Sequence[str]) -> str:
+    words = list(words)
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
+
+
 def _ask_yes_no(ask, say, question: str, default: bool) -> bool:
-    hint = "[Y/n]" if default else "[y/N]"
+    """`question`, then what Enter does, then the convention: `[Y/n]` when
+    Enter is yes, `[y/N]` when Enter is no."""
+    hint = "Enter is yes [Y/n]" if default else "Enter is no [y/N]"
     while True:
         answer = _read(ask, f"{question} {hint} ").strip().lower()
         if not answer:
@@ -1003,9 +1115,9 @@ def _ask_yes_no(ask, say, question: str, default: bool) -> bool:
 
 
 def _ask_limit(ask, say, default: float | None) -> float:
-    shown = f" ({default:.2f})" if default is not None else ""
+    shown = f"Enter keeps {default:.2f}; or a number" if default is not None else "a number, for example 5"
     while True:
-        answer = _read(ask, f"Daily spend limit in USD, required for Automatic{shown}: ").strip().lstrip("$")
+        answer = _read(ask, f"Limit in USD per day? {shown}: ").strip().lstrip("$")
         if not answer and default is not None:
             return default
         try:
@@ -1030,31 +1142,34 @@ def _ask_price(
     if current is not None:
         defaults: tuple[float | None, float | None] = (current.input_per_million, current.output_per_million)
     elif provider.name == "local" and loopback(destination.base_url):
-        say(f"Price: {LOCAL_FREE}.")
+        say(wrap(f"Price: {LOCAL_FREE}.", first=""))
         defaults = (0.0, 0.0)
     elif provider.name == "local":
-        say(f"Price: {OFF_MACHINE}.")
+        say(wrap(f"Price: {OFF_MACHINE}.", first=""))
         defaults = (None, None)
     else:
         defaults = (None, None)
     where = f"{provider.label} at {destination.base_url}" if provider.key_env is None else provider.label
-    need = ", required for Automatic" if required else ""
-    say(
-        f"Price of {destination.model} on {where}, in USD per million tokens "
-        f"({provider.label} sends none with its responses{need}):"
-    )
-    value_in = _ask_number(ask, say, "  input", defaults[0], required)
+    say("What a call costs")
+    say(wrap(f"{provider.label} does not tell samt the price of a call, so you type it here,"))
+    say("  and samt counts each call against your limit with it.")
+    say(wrap(f"Find the price of {destination.model} on {where}, in USD per million tokens."))
+    if required:
+        say("  Automatic mode needs it.")
+    elif defaults[0] is None:
+        say("  Enter leaves it untyped: samt then cannot count what a call costs.")
+    value_in = _ask_number(ask, say, "  input price", defaults[0], required, "0.40")
     if value_in is None:
         return current
-    value_out = _ask_number(ask, say, "  output", defaults[1], True)
+    value_out = _ask_number(ask, say, "  output price", defaults[1], True, "1.60")
     assert value_out is not None
     return Price(input_per_million=value_in, output_per_million=value_out)
 
 
-def _ask_number(ask, say, label: str, default: float | None, required: bool) -> float | None:
-    shown = f" ({default:.2f})" if default is not None else ""
+def _ask_number(ask, say, label: str, default: float | None, required: bool, example: str) -> float | None:
+    shown = f"Enter keeps {default:.2f}" if default is not None else f"for example {example}"
     while True:
-        answer = _read(ask, f"{label}{shown}: ").strip().lstrip("$")
+        answer = _read(ask, f"{label}? {shown}: ").strip().lstrip("$")
         if not answer:
             if default is not None:
                 return default

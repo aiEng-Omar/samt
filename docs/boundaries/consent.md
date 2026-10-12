@@ -39,7 +39,13 @@ measured; *type a model name* asks for one. An id typed at the question,
 Choosing pins the model: `proposer.resolution` reads the chosen
 destination before the measured default, Samt never switches it, and one
 note beside the price says when the measured default outranks it. Off a
-terminal nothing is asked and nothing chosen, never a guess. The price is
+terminal nothing is asked and nothing chosen, never a guess. Every screen
+setup shows reads by the init boundary's rule (2026-10-12): a title, the
+options in columns, the question last saying what Enter does, no line
+wider than 80, and no internal term -- the destination is said as
+"automatic work goes to <model> on <provider>", on the screen and on the
+summary's `model` line; the word stays in this document, the doctor and
+the code. The price is
 for that destination. It is required for Automatic on
 a row that sends none, free by default for a server on this machine
 (`setup.loopback`: `localhost`, a 127.x address, `::1`; said), and a price

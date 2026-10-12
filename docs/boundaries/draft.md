@@ -135,8 +135,10 @@ or discards. It draws the agent layer's rules into code:
   Typed text was read and drafted. So the protection is in the description
   itself: an empty first line is said (`draft.AGAIN`) and asked once more
   (`draft.describe`), and only the second empty line, or end of input,
-  ends the draft. A question's answer is not asked again: there an empty
-  line means draft now. `tests/test_console.py` types the keys at a real
+  ends the draft -- and the prompt says what to type, with one example
+  (`draft.EXAMPLE`), as every free-text prompt of the first minute does
+  (the init boundary's rule on how a screen reads). A question's answer is
+  not asked again: there an empty line means draft now. `tests/test_console.py` types the keys at a real
   console -- a pseudo-terminal on POSIX, a ConPTY on Windows through
   pywinpty, a dev dependency there alone -- and pins that each prompt gets
   its own line, typed after the prompt or ahead of it.

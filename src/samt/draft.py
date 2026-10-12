@@ -49,6 +49,7 @@ imported by `cli.py` alone — `init.py` still imports no model.
 import os
 import re
 import tempfile
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -684,21 +685,53 @@ def write(root: Path, text: str, expected: bytes | None) -> None:
 
 # --- the session -------------------------------------------------------------------
 
+def wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
+    """`text` as lines of at most 80 columns, broken between words only
+    (`setup.wrap`'s rule, kept here so the draft imports no more than it
+    does): the first line starts with `first` (`indent` when None), the
+    rest with `indent`."""
+    return textwrap.fill(
+        text,
+        width=80,
+        initial_indent=indent if first is None else first,
+        subsequent_indent=indent,
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
+
+
+EXAMPLE = "A Python CLI that converts temperatures, with tests that pass and a README."
+"""The one example every free-text prompt of the draft shows (2026-10-12:
+three trials ended at `>` because the prompt did not say what to write)."""
 DESCRIBE = (
-    "What are you building, and what must be true when it is finished? "
-    "(your own words; end with an empty line)"
+    "What are you building, and what must be true when it is finished?",
+    "  A sentence or two in your own words, for example:",
+    f"    {EXAMPLE}",
+    "  Type it after the >, then press Enter twice.",
 )
-AGAIN = "Nothing typed. Once more: a sentence or two, then an empty line (an empty line now ends it)"
+AGAIN = (
+    "Nothing typed. Type a sentence or two after the >, for example:",
+    f"    {EXAMPLE}",
+    "  Press Enter twice when done; Enter alone now ends the draft.",
+)
 """Said when the description's first line is empty, before the one more
 try: Enter pressed at `>` without typing, because the prompt did not say
 what to write there, ended three trials of 2026-10-12 in silence."""
-ANSWER = "(end with an empty line; an empty answer means: draft now)"
-REVIEW = f"Write this to {FINAL_RESULT}? [y/N, or type what to change] "
-REVIEW_LAST = f"Write this to {FINAL_RESULT}? [y/N] "
-REVISE = "Type what to change, or Enter to stop: "
+ANSWER = (
+    '  Answer in your own words, for example: "No, it is a CLI only."',
+    "  Press Enter twice when done; Enter alone means: draft now.",
+)
+CHANGE_EXAMPLE = '"drop phase 3"'
+REVIEW = (
+    f"Write this to {FINAL_RESULT}? y writes it; or type what to change, for\n"
+    f"  example {CHANGE_EXAMPLE}. Enter is no [y/N] "
+)
+REVIEW_LAST = f"Write this to {FINAL_RESULT}? Enter is no [y/N] "
+REVISE = f"Type what to change, for example {CHANGE_EXAMPLE}; Enter stops: "
 NOTHING_SURVIVED = "Nothing survived the checks."
 ALL_GUARDS = (
-    "Everything in this draft already works today; a goal with nothing left to reach checks nothing."
+    "Everything in this draft already works today.\n"
+    "A goal with nothing left to reach checks nothing."
 )
 GUARDS_TAIL = f"remove any of them by editing {FINAL_RESULT}"
 DRAFT_NOW = "No answer. Draft now with what you have."
@@ -707,8 +740,8 @@ DRAFT_NOW = "No answer. Draft now with what you have."
 def guards_head(count: int) -> str:
     """The first line of the guard summary at review, in plain words."""
     if count == 1:
-        return "1 thing in your goal already works today — samt will watch that it stays working:"
-    return f"{count} things in your goal already work today — samt will watch that they stay working:"
+        return "1 thing in your goal already works today; samt will keep watching it:"
+    return f"{count} things in your goal already work today; samt will keep watching them:"
 
 
 def guard_lines(admitted: Admitted) -> list[str]:
@@ -755,9 +788,19 @@ def offer_line(model: str, spent: str, wire: str, source: str, priced: str) -> s
     provider was missing until a trial of 2026-10-08: the line named the
     model alone, and a key exported for one provider chose the destination
     without saying so."""
-    return (
-        f"Draft {FINAL_RESULT} with {model} via {wire} ({source})? Up to {MAX_QUESTIONS} questions, "
-        f"then a draft; {priced_words(priced)}; today {spent} so far [y/N] "
+    return "\n".join(
+        (
+            "Draft the goal file from your own words",
+            f"  A model writes {FINAL_RESULT} from a description you type. It may ask",
+            f"  up to {MAX_QUESTIONS} questions first. You see the draft and say yes, no or what",
+            "  to change; nothing is written without your yes.",
+            wrap(f"Model: {model} via {wire}", indent="    ", first="  "),
+            f"    ({source})",
+            "  Sent: your description and the project's file names and symbol names,",
+            "    never file contents.",
+            wrap(f"Cost: {priced_words(priced)}; today {spent} so far.", indent="    ", first="  "),
+            f"Draft {FINAL_RESULT} now? Enter is no [y/N] ",
+        )
     )
 
 
@@ -824,7 +867,8 @@ def run(
         if isinstance(reply.turn, Question):
             questions += 1
             say(f"samt asks: {reply.turn.text}")
-            say(ANSWER)
+            for line in ANSWER:
+                say(line)
             answer = _paragraph(ask)
             if not answer:
                 answer = DRAFT_NOW
@@ -883,10 +927,12 @@ def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
     empty line is most often a person who did not know what to type. The
     second empty line, or end of input, is the end: a person who typed
     nothing twice has answered."""
-    say(DESCRIBE)
+    for line in DESCRIBE:
+        say(line)
     description = _paragraph(ask)
     if not description:
-        say(AGAIN)
+        for line in AGAIN:
+            say(line)
         description = _paragraph(ask)
     return description
 

@@ -368,7 +368,7 @@ def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_pat
     at = terminal.said.index(guards_head(2))
     summary = terminal.said[at : at + 4]
     assert summary == [
-        "2 things in your goal already work today — samt will watch that they stay working:",
+        "2 things in your goal already work today; samt will keep watching them:",
         "  - the app has a store",
         "  - an item can be saved",
         GUARDS_TAIL,
@@ -378,7 +378,7 @@ def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_pat
     shown = next(i for i, line in enumerate(terminal.said) if line.startswith("# FINAL_RESULT"))
     assert shown < at and terminal.prompts[-1] == draft.REVIEW
     assert "- guard: `src/app.py` exists: the app has a store" in terminal.said[shown]
-    assert guards_head(1) == "1 thing in your goal already works today — samt will watch that it stays working:"
+    assert guards_head(1) == "1 thing in your goal already works today; samt will keep watching it:"
 
 
 def test_the_same_anchors_on_what_is_not_there_survive(tmp_path: Path):
@@ -873,18 +873,18 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
     client = ScriptedClient(drafted())
     approved, terminal = session(root, client, "", "a todo app", "", "y")
     assert approved is not None
-    assert terminal.said.count(draft.AGAIN) == 1
+    assert terminal.said.count(draft.AGAIN[0]) == 1
     assert terminal.prompts[:3] == ["> ", "> ", "  "]
     assert client.calls[0]["messages"][1]["content"].startswith("# what you described\na todo app\n")
     # The second empty line is the answer: nothing to draft from, no call.
     client = ScriptedClient(drafted())
     approved, terminal = session(root, client, "", "")
     assert approved is None and client.calls == []
-    assert terminal.said[-2:] == [draft.AGAIN, "Nothing to draft from; the scaffold stays."]
+    assert terminal.said[-4:] == [*draft.AGAIN, "Nothing to draft from; the scaffold stays."]
     # A question's answer is not asked again: an empty answer means draft now.
     client = ScriptedClient(question(), drafted())
     approved, terminal = session(root, client, "a todo app", "", "", "y")
-    assert approved is not None and terminal.said.count(draft.AGAIN) == 0
+    assert approved is not None and terminal.said.count(draft.AGAIN[0]) == 0
 
 
 def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
@@ -943,10 +943,16 @@ def test_the_offer_names_the_model_the_provider_and_why_and_defaults_to_no():
     # The provider and the reason it was chosen, in the doctor's words: a key
     # exported for one provider chooses where the project's text goes, and
     # the offer said only the model (trial, 2026-10-08).
-    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED) == (
-        f"Draft FINAL_RESULT.md with {MODEL} via {WIRE} ({SOURCE})? Up to 3 questions, then a draft; "
-        "each call is priced before it is made (priced by the provider); today $0.00 so far [y/N] "
-    )
+    line = draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED)
+    # One screen (2026-10-12): what happens, the model and where it goes, what
+    # is sent, the cost, and the question last.
+    assert line.startswith("Draft the goal file from your own words\n")
+    assert "It may ask\n  up to 3 questions first." in line
+    assert f"  Model: {MODEL} via {WIRE}\n    ({SOURCE})\n" in line
+    assert "  Sent: your description and the project's file names and symbol names,\n    never file contents.\n" in line
+    assert "Cost: each call is priced before it is made (priced by the provider); today $0.00 so far." in " ".join(line.split())
+    assert line.endswith("Draft FINAL_RESULT.md now? Enter is no [y/N] ")
+    assert all(len(each) <= 80 for each in line.splitlines())
     assert offer(lambda prompt: "y", MODEL, "$0.00", WIRE, SOURCE, PRICED) is True
     assert offer(lambda prompt: "", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
     assert offer(lambda prompt: "maybe", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
@@ -972,7 +978,7 @@ def test_the_offer_says_what_an_unpriced_call_means_instead_of_promising_a_price
         "and is not counted against any limit"
     )
     line = draft.offer_line("gpt-5", "$0.00", "openai at https://api.openai.com/v1", "SAMT_PROVIDER", UNPRICED)
-    assert "priced before" not in line and draft.priced_words(UNPRICED) in line
+    assert "priced before" not in line and draft.priced_words(UNPRICED) in " ".join(line.split())
 
 
 # --- the write -------------------------------------------------------------------------
@@ -1257,7 +1263,7 @@ def test_without_a_key_the_offer_is_one_line_that_names_the_flag(tmp_path: Path,
     root = project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: no key, so no draft offered: samt setup at a terminal stores one, then samt init --write --draft" in result.stderr
+    assert "samt: no key, so no draft; samt setup stores one, then samt init --write --draft" in result.stderr.splitlines()
     assert "Draft FINAL_RESULT.md" not in result.stdout
     assert SETUP_OFFER.strip() in result.stdout
 

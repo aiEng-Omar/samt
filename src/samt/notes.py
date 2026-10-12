@@ -40,6 +40,7 @@ imports nothing that reaches one, and a test pins it.
 """
 
 import hashlib
+import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -241,29 +242,59 @@ def offer_line(note: Note, trapped: bool = False) -> str:
     the block is one appended section, free, and the whole point of the first
     minute -- unlike the draft's paid offer. `trapped` adds why this file in
     particular: `shadowed` found the first-match trap on it."""
-    why = f"{TRAP[0].upper()}{TRAP[1:]}. " if trapped else ""
-    return (
-        f"Add the note for your coding agent to {note.name} ({note.readers})? "
-        f"{why}One marked block at the end; your text is untouched [Y/n] "
+    lines = [_wrap(f"{note.name} has no note for your coding agent ({note.readers}).", first="")]
+    if trapped:
+        lines.append(_wrap(f"{TRAP[0].upper()}{TRAP[1:]}."))
+    lines.append("  samt adds one marked block at the end; your text is untouched.")
+    lines.append("Add it? Enter is yes [Y/n] ")
+    return "\n".join(lines)
+
+
+def _wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
+    """`text` as lines of at most 80 columns, broken between words only
+    (`setup.wrap`'s rule, kept here so notes imports nothing more)."""
+    return textwrap.fill(
+        text,
+        width=80,
+        initial_indent=indent if first is None else first,
+        subsequent_indent=indent,
+        break_long_words=False,
+        break_on_hyphens=False,
     )
+
+
+SHORT_READERS: dict[str, str] = {
+    "CLAUDE.md": "Claude Code",
+    "AGENTS.md": "Codex, Cursor, Copilot, OpenCode",
+    "GEMINI.md": "Gemini CLI",
+}
+"""The readers column of `choices_lines`, short enough for one row each;
+`READERS` keeps the full phrase for the questions that name one file."""
 
 
 def choices_lines() -> list[str]:
     """What is said before `choose`'s question when none of the three files
-    exists: one numbered line per agent and the file it reads. Found on
-    2026-10-08 by a trial run: offering AGENTS.md alone meant a Claude Code
-    user said yes, CLAUDE.md was never written, and the agent never read the
-    note -- the silent failure the note exists to end."""
-    lines = [f"No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. Which coding agent reads this project?"]
-    choices = [*FILES, (OTHER_WRITES, f"{OTHER} ({OTHER_READERS})")]
-    width = max(len(readers) for _, readers in choices)  # one column for the arrows, however long a name
+    exists: the question first, what the note is for, then one numbered
+    row per agent and the file it reads, aligned. Found on 2026-10-08 by a
+    trial run: offering AGENTS.md alone meant a Claude Code user said yes,
+    CLAUDE.md was never written, and the agent never read the note -- the
+    silent failure the note exists to end."""
+    lines = [
+        "Which coding agent works on this project?",
+        f"  No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. samt adds a short note to",
+        "  the file your agent reads, telling it to record its work so that samt",
+        "  can check it.",
+    ]
+    choices = [*((name, SHORT_READERS[name]) for name in NAMES), (OTHER_WRITES, OTHER)]
+    width = max(len(readers) for _, readers in choices)
     for number, (target, readers) in enumerate(choices, start=1):
-        lines.append(f"  {number}  {readers:<{width}} -> {target}")
+        lines.append(f"  {number}  {readers:<{width}}  {target}")
+    lines.append(f"  ({OTHER_READERS}: choice 4.)")
     return lines
 
 
-OTHER_WRITES = "the note printed, nothing written"
-"""What the fourth choice does, in the arrow column."""
+OTHER_WRITES = "the note is printed to paste"
+"""What the fourth choice does, in the file column."""
 
 
 OTHER = "another agent"
@@ -274,14 +305,15 @@ OTHER_READERS = "Cline, Windsurf, Kiro and others keep their own rules file"
 
 CHOICES: tuple[str, ...] = (*NAMES, OTHER)
 
-CHOOSE = "Numbers, several allowed (1 3); `none` for no file: "
+CHOOSE = "Agent? one or more numbers, for example 1 3; Enter or `none` skips the note: "
 
 NONE = "none"
 """The typed answer that skips the note without a second question."""
 
 ENTER_AGAIN = (
-    "  Without the note, your coding agent is never told to write a Done line, and samt cannot catch",
-    "  a false \"done\". A number adds the note; Enter again, or `none`, skips it.",
+    "  Without the note, your coding agent is never told to write a Done line,",
+    "  and samt cannot catch a false \"done\".",
+    "  A number adds the note; Enter again, or `none`, skips it.",
 )
 """Said once when Enter answers the choice, before the one more try: the
 owner pressed Enter here by habit on 2026-10-12 and no CLAUDE.md was
@@ -325,7 +357,7 @@ def paste_lines() -> list[str]:
     """What is said for `OTHER`: the note itself, without Samt's markers (a
     file Samt will never read needs none), and where it goes."""
     return [
-        f"The note, to paste into that agent's own rules file ({OTHER_READERS}); nothing is written:",
+        "The note, to paste into your agent's own rules file; nothing is written:",
         "",
         *NOTE,
         "",
@@ -335,7 +367,7 @@ def paste_lines() -> list[str]:
 def create_line(names: Sequence[str]) -> str:
     """The question that creates: the files chosen, by name. Only a typed yes
     creates a file: Samt never creates one the user did not choose."""
-    return f"Create {_and(names)} with the note for your coding agent? [y/N] "
+    return f"Create {_and(names)} with the note for your coding agent? Enter is no [y/N] "
 
 
 def _and(names: Sequence[str]) -> str:

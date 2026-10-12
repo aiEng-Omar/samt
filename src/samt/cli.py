@@ -1764,6 +1764,16 @@ def _tell(line: str) -> None:
     print(f"samt: {line}", file=sys.stderr, flush=True)
 
 
+def _tell_wrapped(text: str) -> None:
+    """`text` on stderr as `samt:` lines no wider than 80 columns, broken
+    between words (2026-10-12: the first minute's lines, a terminal or not,
+    are read by a beginner at a plain terminal's width)."""
+    import textwrap
+
+    for line in textwrap.wrap(text, width=74, break_long_words=False, break_on_hyphens=False):
+        print(f"samt: {line}", file=sys.stderr)
+
+
 def _utf8(stream: TextIO) -> None:
     """Make `stream` UTF-8 where it can be reconfigured; leave anything else alone.
 
@@ -2197,11 +2207,8 @@ def init(
     if FINAL_RESULT in created:
         print(f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace", file=sys.stderr)
     if PROJECT_STATE in created:
-        print(f"samt: {PROJECT_STATE} created: five sections empty, derived block current", file=sys.stderr)
-        print(
-            "samt: Done is empty on purpose -- Samt never writes a Done line; only yours can be checked",
-            file=sys.stderr,
-        )
+        print(f"samt: {PROJECT_STATE} created: five sections for you, and one block samt keeps", file=sys.stderr)
+        print("samt: Done is empty on purpose: only a Done line you write can be checked", file=sys.stderr)
 
     # Setup first: the provider and its key, the model, how much Samt may do
     # on its own -- so a first-timer has a key when the draft is offered
@@ -2242,24 +2249,22 @@ def init(
     _agent_notes(root, notes, write=True)
 
     edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
-    tests = f" (setup asks whether to run `{runner.command}`)" if runner is not None else ""
     # A setup on record -- this run's, or an earlier one's (`current` is
     # `load`'s lowered view, so an entry Samt cannot confirm does not
     # count) -- is not asked for again: the next command is `samt watch`.
     # Until 2026-10-12 declining the offer named setup though one was recorded.
     if set_up or current.set_up:
         print(f"samt: next: {edit}samt watch", file=sys.stderr)
-    elif not interactive:
-        print(
-            f"samt: next: {edit}samt setup (every answer a flag when not at a terminal), then samt watch{tests}",
-            file=sys.stderr,
-        )
     else:
-        print(f"samt: next: {edit}samt setup, then samt watch{tests}", file=sys.stderr)
+        print(f"samt: next: {edit}samt setup, then samt watch", file=sys.stderr)
+        if runner is not None:
+            print(f"samt: setup asks whether to run `{runner.command}`", file=sys.stderr)
+        if not interactive:
+            print("samt: not at a terminal: samt setup takes every answer as a flag there", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
 
-NO_KEY_NO_DRAFT = "no key, so no draft offered: samt setup at a terminal stores one, then samt init --write --draft"
+NO_KEY_NO_DRAFT = "no key, so no draft; samt setup stores one, then samt init --write --draft"
 
 
 def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> bool:
@@ -2361,10 +2366,9 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
                     _install_note(root, name)
         else:
             names = notes_module.NAMES
-            print(
-                f"samt: no {', '.join(names[:-1])} or {names[-1]} here; samt init --write at a terminal "
-                "asks which coding agent reads this project and offers to create its file with the note",
-                file=sys.stderr,
+            _tell_wrapped(
+                f"no {', '.join(names[:-1])} or {names[-1]} here; samt init --write at a terminal asks which "
+                "coding agent reads this project and offers to create its file with the note"
             )
         return
     trapped = notes_module.shadowed(notes)
@@ -2378,10 +2382,9 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
                 if notes_module.offer(read_line, note, trapped=True):
                     _install_note(root, note.name)
             else:
-                print(
-                    f"samt: {note.name} has no note for your coding agent, and {notes_module.TRAP}; "
-                    "samt init --write at a terminal offers to add it there",
-                    file=sys.stderr,
+                _tell_wrapped(
+                    f"{note.name} has no note for your coding agent, and {notes_module.TRAP}; "
+                    "samt init --write at a terminal offers to add it there"
                 )
             continue
         if note.status == "edited":
@@ -2392,18 +2395,12 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             if asking:
                 _install_note(root, note.name)
             else:
-                print(
-                    f"samt: {note.name} holds an older Samt note; samt init --write at a terminal updates it",
-                    file=sys.stderr,
-                )
+                _tell_wrapped(f"{note.name} holds an older Samt note; samt init --write at a terminal updates it")
         elif asking:
             if notes_module.offer(read_line, note):
                 _install_note(root, note.name)
         else:
-            print(
-                f"samt: {note.name} has no note for your coding agent; samt init --write at a terminal offers one",
-                file=sys.stderr,
-            )
+            _tell_wrapped(f"{note.name} has no note for your coding agent; samt init --write at a terminal offers one")
 
 
 def _install_note(root: Path, name: str) -> None:
@@ -2839,7 +2836,7 @@ def provider_and_key(root: Path, store: str) -> bool:
     named = (os.environ.get(providers.PROVIDER_ENV) or "").strip()
     if named:
         where = env_origin(providers.PROVIDER_ENV)
-        print(f"Provider: {selection.provider.name} -- {providers.PROVIDER_ENV} names it in {where or 'the shell'}.")
+        print(f"Provider: {selection.provider.name}; {providers.PROVIDER_ENV} names it in {where or 'the shell'}.")
         provider = selection.provider
     else:
         others = [
@@ -2855,7 +2852,7 @@ def provider_and_key(root: Path, store: str) -> bool:
         if base_url is None:
             url = (os.environ.get(providers.BASE_URL_ENV) or "").strip()
             if url:
-                print(f"Key: none needed. Address: {providers.BASE_URL_ENV} names {url}.")
+                print(f"Key: none needed for a server you run. {providers.BASE_URL_ENV} names {url}.")
                 base_url = url
             else:
                 start = selection.base_url if selection.provider is provider and selection.base_url else setup_module.LOCAL_ADDRESS

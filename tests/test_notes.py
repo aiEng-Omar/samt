@@ -116,17 +116,22 @@ def scripted(*answers: str):
 def test_the_choice_lists_every_agent_with_the_file_it_reads():
     from samt.notes import choices_lines
 
+    from samt.notes import OTHER_WRITES
+
     lines = choices_lines()
-    assert lines[0].startswith("No CLAUDE.md, AGENTS.md or GEMINI.md here. Which coding agent")
-    assert [line.split("->")[-1].strip() for line in lines[1:4]] == list(NAMES)
-    assert "Claude Code" in lines[1] and "Gemini CLI" in lines[3]
-    assert [line.strip()[0] for line in lines[1:]] == ["1", "2", "3", "4"]
-    assert lines[4].strip().startswith("4  another agent (Cline, Windsurf, Kiro and others keep their own rules file)")
-    assert lines[4].endswith("-> the note printed, nothing written")
-    # One column for the arrows: a second trial (2026-10-09) read the long
-    # lines 2 and 4 with their arrows pushed out past the others.
-    assert len({line.index("->") for line in lines[1:]}) == 1
-    assert all(line[line.index("->") - 1] == " " for line in lines[1:])
+    # The question first, then what the note is for, then the rows (2026-10-12).
+    assert lines[0] == "Which coding agent works on this project?"
+    assert lines[1].startswith("  No CLAUDE.md, AGENTS.md or GEMINI.md here.")
+    rows = lines[4:8]
+    assert [line.split()[-1] for line in rows[:3]] == list(NAMES)
+    assert "Claude Code" in rows[0] and "Gemini CLI" in rows[2]
+    assert [line.strip()[0] for line in rows] == ["1", "2", "3", "4"]
+    assert rows[3].strip().startswith("4  another agent") and rows[3].endswith(OTHER_WRITES)
+    assert lines[8] == "  (Cline, Windsurf, Kiro and others keep their own rules file: choice 4.)"
+    # One column for the files: a second trial (2026-10-09) read the long
+    # lines 2 and 4 with their file names pushed out past the others.
+    assert len({line.index(target) for line, target in zip(rows, [*NAMES, OTHER_WRITES])}) == 1
+    assert all(len(line) <= 80 for line in lines)
 
 
 def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme():
@@ -135,7 +140,7 @@ def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme
     from samt.notes import READERS, choices_lines
 
     assert "OpenCode" in READERS["AGENTS.md"]
-    assert "OpenCode" in choices_lines()[2] and "-> AGENTS.md" in choices_lines()[2]
+    assert "OpenCode" in choices_lines()[5] and choices_lines()[5].endswith("  AGENTS.md")
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     assert "| `AGENTS.md` | Codex, Cursor, Copilot, OpenCode and the others that read it" in readme
 
@@ -199,7 +204,7 @@ def test_end_of_input_at_the_choice_is_none():
 def test_create_line_names_the_chosen_files_and_offer_create_needs_a_typed_yes():
     from samt.notes import create_line, offer_create
 
-    assert create_line(["CLAUDE.md"]) == "Create CLAUDE.md with the note for your coding agent? [y/N] "
+    assert create_line(["CLAUDE.md"]) == "Create CLAUDE.md with the note for your coding agent? Enter is no [y/N] "
     assert create_line(["CLAUDE.md", "GEMINI.md"]).startswith("Create CLAUDE.md and GEMINI.md with")
     assert create_line(NAMES).startswith("Create CLAUDE.md, AGENTS.md and GEMINI.md with")
     assert offer_create(scripted("y"), ["CLAUDE.md"]) is True
@@ -405,8 +410,7 @@ def test_paste_lines_are_the_note_without_markers_and_say_where_it_goes():
     from samt.notes import paste_lines
 
     lines = paste_lines()
-    assert lines[0].startswith("The note, to paste into that agent's own rules file (Cline, Windsurf, Kiro")
-    assert lines[0].endswith("nothing is written:")
+    assert lines[0] == "The note, to paste into your agent's own rules file; nothing is written:"
     assert lines[2 : 2 + len(NOTE)] == list(NOTE)
     assert not any(BEGIN in line or END in line for line in lines)  # markers are for files Samt reads back
 
@@ -463,9 +467,10 @@ def test_the_trapped_offer_says_why_this_file(tmp_path):
     plain = offer_line(note)
     trapped = offer_line(note, trapped=True)
     assert TRAP not in plain and "never see" not in plain  # the readers list names OpenCode either way
-    assert trapped.startswith("Add the note for your coding agent to AGENTS.md (")
-    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md. " in trapped
-    assert trapped.endswith("One marked block at the end; your text is untouched [Y/n] ")
+    assert trapped.startswith("AGENTS.md has no note for your coding agent (")
+    assert "Agents that read AGENTS.md first (OpenCode and others) never see the note in CLAUDE.md." in " ".join(trapped.split())
+    assert trapped.endswith("  samt adds one marked block at the end; your text is untouched.\nAdd it? Enter is yes [Y/n] ")
+    assert all(len(line) <= 80 for line in trapped.splitlines())
     assert offer(lambda prompt: "", note, trapped=True) is True  # Enter is still yes
 
 

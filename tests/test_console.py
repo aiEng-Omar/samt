@@ -27,7 +27,11 @@ from pathlib import Path
 
 import pytest
 
-from samt.draft import AGAIN, DESCRIBE
+from samt.draft import AGAIN as AGAIN_LINES
+from samt.draft import DESCRIBE as DESCRIBE_LINES
+
+AGAIN, DESCRIBE = AGAIN_LINES[0], DESCRIBE_LINES[0]
+"""The first line of each: what the console is waited on."""
 
 CHILD = """\
 from samt.draft import describe

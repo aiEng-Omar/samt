@@ -3324,6 +3324,40 @@ cannot be contradicted by a failing command.
   `src/samt/setup.py` (`read_line`'s docstring), `src/samt/draft.py`
   (`AGAIN` and `describe`), `tests/test_console.py`, `tests/test_draft.py`
   and the Done line above say so; no code changed.
+- 2026-10-12: every screen of the first minute rewritten for a beginner:
+  one idea a line, none wider than 80 columns, a title, the options in
+  columns, the question last saying what Enter does, one example on every
+  free-text prompt, no internal term. `src/samt/setup.py`: `WIDTH`, `wrap`;
+  the mode, tests, hooks and limit screens in `resolve` with a title and
+  plain lines; the destination said as "Automatic work goes to ..." and
+  `KEY_BOUND` shortened; `OFFER_LINES` before `OFFER`, `offer` takes `say`;
+  `render` with a `model` row in place of `destination`, prose rows
+  wrapped, `key` and `file` whole; `NO_MODEL_CHOSEN` on four lines;
+  `ask_model` titled "Which model on ...", the recorded line "chosen at
+  samt setup ...", a "Measured means ..." line, `NAME_PROMPT` with an
+  example (`name_example`, `NAME_EXAMPLES`); `_pick` titled "All ...
+  models samt can use"; `row_words` one short phrase per row and
+  `row_notes` (the key, the price and the prose warning said once under the
+  rows), `ask_provider` with a label column; `ask_address`, `ask_key`
+  (a "Key" title and two plain lines, "OpenRouter API key? Enter skips"),
+  `stored_words` on two lines, `HONEST` on three, `BAD_KEY` shorter;
+  `probe_question` as one screen ending in "Send it? Enter is no [y/N]";
+  `ask_again`, `_ask_choice`, `_ask_yes_no` ("Enter is yes [Y/n]"),
+  `_ask_limit`, `_ask_price` (a "What a call costs" screen), `_ask_number`
+  with an example. `src/samt/draft.py`: `wrap`, `EXAMPLE`, `DESCRIBE`,
+  `AGAIN` and `ANSWER` as line tuples with the example, `REVIEW`,
+  `REVIEW_LAST`, `REVISE` with `CHANGE_EXAMPLE`, `ALL_GUARDS` on two lines,
+  `guards_head` shorter, `offer_line` as one screen that says what is sent.
+  `src/samt/notes.py`: `offer_line` as a screen, `SHORT_READERS`,
+  `choices_lines` with the question first and a file column, `CHOOSE`,
+  `ENTER_AGAIN` on three lines, `paste_lines`' first line, `create_line`,
+  `_wrap`. `src/samt/cli.py`: `_tell_wrapped`; the created and `next:`
+  lines of `init` one idea each; the off-terminal note lines wrapped;
+  `NO_KEY_NO_DRAFT` shorter. `README.md`: the draft transcript.
+  `tests/test_setup.py`, `tests/test_init.py`, `tests/test_notes.py`,
+  `tests/test_draft.py`, `tests/test_console.py`: the new words and the
+  width. `docs/boundaries/init.md`: the rule; `docs/boundaries/draft.md`,
+  `docs/boundaries/consent.md`: one line each pointing at it.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3489,9 +3523,9 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1006 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1006 top-level symbols)
-- `tests/` — 231 files, 2057 test functions; 2 subdirectories: fixtures, golden; 39 files here (2464 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1014 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1014 top-level symbols)
+- `tests/` — 231 files, 2057 test functions; 2 subdirectories: fixtures, golden; 39 files here (2466 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

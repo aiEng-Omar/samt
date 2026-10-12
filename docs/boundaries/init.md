@@ -4,7 +4,30 @@ The first minute: a project that is half built and has neither input file.
 `samt init --write` creates whichever is missing so the first real run says
 something true. The Done rule that shaped `samt sync` decides everything here
 — a Done line is the assertion the verifier judges, so init never writes one.
-Seven rules:
+Seven rules, and one on how every screen of the first minute reads:
+
+- **Written for a beginner, still exact for an expert** (2026-10-12, after
+  three trials ended at a prompt that did not say what to type). Every
+  screen `samt init --write` shows -- setup's offer, the provider, the key,
+  the mode, the tests, the hooks, the limit, the model, the price, the
+  summary, the probe, the draft's prompts, the note's questions -- and
+  every `samt:` line it prints off a terminal keeps to five rules. One
+  idea per line, no line wider than 80 columns, broken between words
+  (`setup.wrap`, `cli._tell_wrapped`; a path or a model id longer than the
+  width stays whole). Each screen is a short title line, then the options
+  aligned in columns, then the question last, saying what Enter does
+  (`Enter keeps openrouter`, `Enter is no`) with the `[Y/n]` / `[y/N]`
+  convention kept as it is. Plain words first: destination, sealed,
+  evidence, probe and standing are not shown to a first-time user; the
+  screen says what they mean instead, and the exact word stays in `samt
+  doctor` and `samt setup --show`'s file line. Every question that asks for
+  free text shows one short example (`draft.EXAMPLE`, `setup.NAME_PROMPT`,
+  the price's `for example 0.40`), and so does its "Nothing typed" line.
+  No wording change may weaken what a line says about money, keys, or
+  where project text goes: the draft's offer now says what is sent (file
+  names and symbol names, never file contents), the probe's that nothing
+  from the project is sent, and the key's honest limit is unchanged. The
+  tests pin the width (`len(line) <= 80` over each screen) and the words.
 
 - **The state half is `samt sync --write` on a missing file**, byte for byte:
   `sync.SKELETON` with every human line blank plus the derived block, planned
