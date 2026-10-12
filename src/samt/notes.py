@@ -274,29 +274,51 @@ OTHER_READERS = "Cline, Windsurf, Kiro and others keep their own rules file"
 
 CHOICES: tuple[str, ...] = (*NAMES, OTHER)
 
-CHOOSE = "Numbers, several allowed (1 3); Enter for none: "
+CHOOSE = "Numbers, several allowed (1 3); `none` for no file: "
+
+NONE = "none"
+"""The typed answer that skips the note without a second question."""
+
+ENTER_AGAIN = (
+    "  Without the note, your coding agent is never told to write a Done line, and samt cannot catch",
+    "  a false \"done\". A number adds the note; Enter again, or `none`, skips it.",
+)
+"""Said once when Enter answers the choice, before the one more try: the
+owner pressed Enter here by habit on 2026-10-12 and no CLAUDE.md was
+written, so CONTRADICTED could never fire; a beginner will do the same.
+A second Enter is an answer. `none` typed skips without this."""
 
 
 def choose(ask: Callable[[str], str], say: Callable[[str], None]) -> tuple[str, ...]:
     """Which files to create, from the numbers typed: `1 3` is CLAUDE.md and
     GEMINI.md, in `NAMES` order and never twice; the last number is `OTHER`,
-    which creates nothing (`paste_lines` is said instead). Enter and end of
-    input are none; anything that is not a number from the list is said and
-    asked again. Choosing is not yet creating: `offer_create` asks that."""
+    which creates nothing (`paste_lines` is said instead). `none` and end
+    of input are none; Enter is asked once more with what the note is for
+    (`ENTER_AGAIN`), and a second Enter is none; anything that is not a
+    number from the list is said and asked again. Choosing is not yet
+    creating: `offer_create` asks that."""
     for line in choices_lines():
         say(line)
+    asked_again = False
     while True:
         try:
             answer = ask(CHOOSE).strip()
         except EOFError:
             return ()
-        if not answer:
+        if answer.lower() == NONE:
             return ()
+        if not answer:
+            if asked_again:
+                return ()
+            asked_again = True
+            for line in ENTER_AGAIN:
+                say(line)
+            continue
         tokens = answer.replace(",", " ").split()
         if all(token.isdigit() and 1 <= int(token) <= len(CHOICES) for token in tokens):
             picked = {int(token) - 1 for token in tokens}
             return tuple(name for index, name in enumerate(CHOICES) if index in picked)
-        say(f"  numbers 1 to {len(CHOICES)}, or Enter for none")
+        say(f"  numbers 1 to {len(CHOICES)}, or `none` for no file")
 
 
 def paste_lines() -> list[str]:

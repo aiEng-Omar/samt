@@ -801,7 +801,7 @@ def test_a_wrong_answer_at_the_choice_is_said_and_asked_again(tty, tmp_path):
     root = bare(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\nclaude\n7\n1\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert result.stdout.count("numbers 1 to 4, or Enter for none") == 2
+    assert result.stdout.count("numbers 1 to 4, or `none` for no file") == 2
     assert (root / "CLAUDE.md").exists()
 
 

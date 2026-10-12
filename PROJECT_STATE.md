@@ -3285,6 +3285,13 @@ cannot be contradicted by a failing command.
   reader's tests and the count of `input` names in the package;
   `tests/test_draft.py`: the second chance; `docs/boundaries/draft.md`: the
   rule, and that the reported Enter leak was not reproduced.
+- 2026-10-12: `src/samt/notes.py`: `choose` asks once more on Enter, saying
+  what the note is for (`ENTER_AGAIN`: without it the agent is never told
+  to write a Done line and samt cannot catch a false "done"), a second
+  Enter is none, `none` typed (`NONE`) skips without the question; the
+  prompt and the wrong-answer line say `none` for no file;
+  `tests/test_notes.py`, `tests/test_init.py`: the new question and the
+  words; `docs/boundaries/init.md`: the rule.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3443,7 +3450,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 437 files in 87 directories; 2070 test functions by name (`test_*`, Go `Test*`)
+- 437 files in 87 directories; 2071 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 157 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3452,7 +3459,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1005 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1005 top-level symbols)
-- `tests/` — 231 files, 2054 test functions; 2 subdirectories: fixtures, golden; 39 files here (2461 top-level symbols)
+- `tests/` — 231 files, 2055 test functions; 2 subdirectories: fixtures, golden; 39 files here (2462 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

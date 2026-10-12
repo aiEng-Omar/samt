@@ -67,7 +67,11 @@ Seven rules:
   coding agent reads this project* — a numbered list of the three, a fourth
   for *another agent* (Cline, Windsurf, Kiro and others keep their own rules
   file: the note is printed to paste, `notes.paste_lines`, and no file Samt
-  does not know is written), several allowed, Enter for none — and then
+  does not know is written), several allowed, `none` for no file; Enter is
+  asked once more with what the note is for (`notes.ENTER_AGAIN`: without
+  it the agent is never told to write a Done line and Samt cannot catch a
+  false "done"; the owner pressed Enter here by habit on 2026-10-12 and no
+  CLAUDE.md was written), and a second Enter is none — and then
   whether to create the files chosen (a typed yes only: Samt never creates a
   file the user did not choose). Found
   by a trial run on 2026-10-08: offered AGENTS.md alone, a Claude Code user

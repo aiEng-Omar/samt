@@ -147,11 +147,11 @@ def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme
         ("3 1", ("CLAUDE.md", "GEMINI.md")),  # NAMES order, never the typed order
         ("1,2,3", NAMES),
         ("2 2", ("AGENTS.md",)),  # never twice
-        ("", ()),
-        ("   ", ()),
+        ("none", ()),
+        ("  NONE ", ()),
     ],
 )
-def test_choose_reads_numbers_in_names_order_and_enter_is_none(typed, expected):
+def test_choose_reads_numbers_in_names_order_and_none_is_none(typed, expected):
     from samt.notes import choices_lines, choose
 
     said: list[str] = []
@@ -164,7 +164,30 @@ def test_choose_says_and_asks_again_on_anything_that_is_not_a_listed_number():
 
     said: list[str] = []
     assert choose(scripted("claude", "0", "5", "1"), said.append) == ("CLAUDE.md",)
-    assert said.count("  numbers 1 to 4, or Enter for none") == 3
+    assert said.count("  numbers 1 to 4, or `none` for no file") == 3
+
+
+def test_enter_at_the_choice_is_asked_once_more_with_the_reason_and_a_second_enter_is_none():
+    # The owner pressed Enter here by habit (2026-10-12) and no CLAUDE.md was
+    # written, so CONTRADICTED could never fire. Enter is not a silent skip.
+    from samt.notes import ENTER_AGAIN, choices_lines, choose
+
+    said: list[str] = []
+    assert choose(scripted("", ""), said.append) == ()
+    assert said == [*choices_lines(), *ENTER_AGAIN]
+    assert "never told to write a Done line" in ENTER_AGAIN[0] and 'a false "done"' in ENTER_AGAIN[1]
+    # The second try takes a number as the first would have.
+    said = []
+    assert choose(scripted("   ", "1"), said.append) == ("CLAUDE.md",)
+    assert said.count(ENTER_AGAIN[0]) == 1
+    # Enter, then end of input: none, the reason said once.
+    said = []
+    assert choose(scripted(""), said.append) == ()
+    assert said.count(ENTER_AGAIN[0]) == 1
+    # `none` typed skips without the question.
+    said = []
+    assert choose(scripted("none"), said.append) == ()
+    assert said == choices_lines()
 
 
 def test_end_of_input_at_the_choice_is_none():
