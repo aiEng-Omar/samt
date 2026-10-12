@@ -556,7 +556,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() in result.stdout and "Mode --" in result.stdout
     # The same questions as samt setup: the model too, and the destination recorded.
-    assert "Model on openrouter for this project" in result.stdout and load(root)[0].destination is not None
+    assert "Model on OpenRouter for this project:" in result.stdout and load(root)[0].destination is not None
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert "mode        balanced" in result.stdout

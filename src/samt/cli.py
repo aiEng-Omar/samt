@@ -2427,42 +2427,36 @@ def transcript_secrets(selection: providers.Selection) -> list[str]:
 def model_offer(found: Resolution, current: Consent, selection: providers.Selection, root: Path = Path(".")) -> setup_module.Offer:
     """What the model question offers at `samt setup`, from the resolution
     for this project (`found`): the recorded model where the resolution is
-    the project's choice, the measured default where the row ranks one --
-    said with its words and whether the provider's list shows it -- every
-    model measured on this machine on the row, with its standing
-    (`measure.offered`, best first, a number picks one), and the list itself
+    the project's choice, the measured default where the row ranks one and
+    the provider's list still shows it, every model measured on this
+    machine on the row with one plain sentence (`measure.offered`, best
+    first, a number picks one; the counts are the doctor's), and the list itself
     through the filters (`setup.candidates`), read once for the process and
     never kept."""
     listing, why = listing_once(selection)
     recorded = found.model if found.kind == "chosen" else None
     when = found.source.removeprefix("chosen at samt setup") if found.kind == "chosen" else ""
-    measured = measured_words = None
-    listed = ""
+    measured = None
     top = found.derived.chosen if found.derived is not None else None
-    if top is not None:
+    if top is not None and (listing is None or listing.shows(top.destination.model)):
+        # A default the list no longer shows is no default here; a list
+        # that could not be read leaves it standing (`Offer.unread` says).
         measured = top.destination.model
-        shown = listing.shows(measured) if listing is not None else None
-        listed = f"listed by {selection.label}" if shown else (f"not confirmed listed: {why}" if shown is None else f"no longer listed by {selection.label}")
-        measured_words = f"{top.words}; {listed}"
-        if shown is False:
-            measured = None
     offered, uncounted = measure_module.offered(selection.provider.name, selection.base_url, measured)
     rows = []
     for each in offered:
+        # One plain sentence each (`measure.short_words`); the counts -- runs,
+        # failed replies, the bar, whether it ranks -- are `samt doctor`'s.
         model = each.destination.model
-        if model == measured:
-            head = f"the measured default; {listed}"
-        else:
-            head = "measured here" + ("" if each.ranked else f"; not ranked: {each.missing}")
-            if listing is not None and not listing.shows(model):
-                head += f"; not on {selection.label}'s list today"
-        rows.append(setup_module.MeasuredRow(model, f"{head} -- {each.words}"))
+        tags = ["the measured default"] if model == measured else []
+        if listing is not None and not listing.shows(model):
+            tags.append(f"not on {selection.label}'s list today")
+        rows.append(setup_module.MeasuredRow(model, each.sentence + (f" ({'; '.join(tags)})" if tags else "")))
     return setup_module.Offer(
         provider=selection.provider,
         recorded=recorded,
         recorded_when=when,
         measured=measured,
-        measured_words=measured_words or "",
         candidates=setup_module.candidates(listing, selection.provider),
         unread=why if listing is None else "",
         env_file=str(Path(root).resolve() / ENV_FILE),

@@ -24,12 +24,18 @@ model (the plan), so where `SAMT_MODEL` names none
 setup at a terminal asks the model question (`setup.ask_model`, offered
 by `cli.model_offer`): Enter keeps the model recorded for this project,
 else takes the measured default -- the best standing on the row that the
-provider's list still shows, said with its words -- an id names one,
-`list` opens the provider's list through Samt's hard filters
-(`setup.candidates`: on OpenRouter only ids served with `tool_choice` and
-no variant suffix, cheapest first at Samt's own mix; elsewhere by name),
-twenty a screen, every entry labelled not measured, and `none` leaves it
-unset (`setup.NO_MODEL_CHOSEN`); end of input keeps what Samt would use.
+provider's list still shows. Every measured model is one numbered row
+with one plain sentence (`measure.short_words`: `works`, `works; samt .
+--deep sometimes fails`, `samt . --deep will not work with it`; the
+counts behind it -- runs, failed replies, the bar, whether it ranks -- are
+`samt doctor`'s, since 2026-10-12), then two rows of the screen's own:
+*pick from all <provider> models* opens the provider's list through
+Samt's hard filters (`setup.candidates`: on OpenRouter only ids served
+with `tool_choice` and no variant suffix, cheapest first at Samt's own
+mix; elsewhere by name), twenty a screen, every entry labelled not
+measured; *type a model name* asks for one. An id typed at the question,
+`list` and `none` are still read, unadvertised; `none` leaves it unset
+(`setup.NO_MODEL_CHOSEN`); end of input keeps what Samt would use.
 Choosing pins the model: `proposer.resolution` reads the chosen
 destination before the measured default, Samt never switches it, and one
 note beside the price says when the measured default outranks it. Off a

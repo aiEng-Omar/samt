@@ -683,6 +683,29 @@ def entry_words(entry: Entry) -> str:
     return "; ".join(parts)
 
 
+def short_words(entry: Entry) -> str:
+    """One plain sentence for setup's model question -- `works`, `works;
+    samt . --deep sometimes fails`, `works; samt . --deep will not work
+    with it`, `samt . sometimes fails`, `samt . will not work with it` --
+    from the replies that failed and the plain runs that matched, with no
+    count in it: the counts are the doctor's (`entry_words`). The screen
+    was dense for a beginner until 2026-10-12."""
+    failed = failed_of(entry)
+    if failed.plain_all:
+        return PLAIN_DEAD
+    if not entry.plain:
+        head = "samt . not measured"
+    elif failed.plain or any(not each.matched for each in entry.plain):
+        head = "samt . sometimes fails"
+    else:
+        head = "works"
+    if failed.observe_all:
+        return f"{head}; {DEEP_DEAD}"
+    if failed.observe:
+        return f"{head}; samt . --deep sometimes fails"
+    return head
+
+
 def ranked(provider: str, base_url: str | None) -> tuple[Ranked, ...]:
     """The candidates for one row's default, best first: every rankable
     entry whose destination is on this row at this endpoint -- the shipped
@@ -721,6 +744,8 @@ class Offered:
     here: bool
     ranked: bool
     missing: str = ""
+    sentence: str = ""
+    """The one plain sentence setup's screen shows (`short_words`)."""
 
 
 def offered(provider: str, base_url: str | None, default: str | None = None) -> tuple[tuple[Offered, ...], str | None]:
@@ -758,7 +783,7 @@ def offered(provider: str, base_url: str | None, default: str | None = None) -> 
         entry, source = merged
         ranks = rankable(entry)
         missing = "" if ranks else f"{RUNS} runs of each layer needed"
-        rows.append((Offered(destination, entry_words(entry), "here" in source, ranks, missing), entry))
+        rows.append((Offered(destination, entry_words(entry), "here" in source, ranks, missing, short_words(entry)), entry))
     ranked_rows = sorted((each for each in rows if each[0].ranked), key=lambda each: rank_key(each[1]))
     others = sorted(
         (each for each in rows if not each[0].ranked),

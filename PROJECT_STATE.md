@@ -3292,6 +3292,17 @@ cannot be contradicted by a failing command.
   prompt and the wrong-answer line say `none` for no file;
   `tests/test_notes.py`, `tests/test_init.py`: the new question and the
   words; `docs/boundaries/init.md`: the rule.
+- 2026-10-12: `src/samt/measure.py`: `short_words`, one plain sentence per
+  entry with no count in it (`works`, `works; samt . --deep sometimes
+  fails`, `samt . --deep will not work with it`), carried as
+  `Offered.sentence`; `src/samt/setup.py`: `ask_model` rewritten -- a
+  numbered row per measured model with its sentence, then `PICK_ALL` and
+  `TYPE_NAME` as rows of its own, the `SAMT_MODEL` line after the rows, the
+  prompt `model [Enter keeps X; a number]`, `Offer.measured_words`
+  removed; `src/samt/cli.py`: `model_offer` tags a row `the measured
+  default` or `not on <label>'s list today` and nothing else;
+  `tests/test_setup.py`, `tests/test_measure.py`, `tests/test_init.py`: the
+  new screen and the sentence; `docs/boundaries/consent.md`: the rule.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3450,16 +3461,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 437 files in 87 directories; 2071 test functions by name (`test_*`, Go `Test*`)
+- 437 files in 87 directories; 2072 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 157 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1005 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1005 top-level symbols)
-- `tests/` — 231 files, 2055 test functions; 2 subdirectories: fixtures, golden; 39 files here (2462 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1006 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1006 top-level symbols)
+- `tests/` — 231 files, 2056 test functions; 2 subdirectories: fixtures, golden; 39 files here (2463 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

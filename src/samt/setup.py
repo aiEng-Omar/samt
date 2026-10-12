@@ -580,7 +580,6 @@ class Offer:
     recorded: str | None = None
     recorded_when: str = ""
     measured: str | None = None
-    measured_words: str = ""
     candidates: tuple[Candidate, ...] = ()
     unread: str = ""
     env_file: str = ".env"
@@ -588,7 +587,9 @@ class Offer:
     resolves it), named where the question says what else can name a model."""
     measured_rows: tuple[MeasuredRow, ...] = ()
     """The measured default and every model measured here on the row, best
-    first (`measure.offered`), each with its words; a number picks one."""
+    first (`measure.offered`), each with one plain sentence
+    (`measure.short_words`, tagged by `cli.model_offer`); a number picks
+    one."""
     uncounted: str = ""
     """One line counting the entries measured here that Samt cannot
     confirm: said, never offered."""
@@ -621,43 +622,55 @@ def candidates(listing: "Listing | None", provider: Provider) -> tuple[Candidate
     return tuple(sorted(found, key=cost))
 
 
+PICK_ALL = "pick from all {label} models"
+"""The screen's first row of its own: the provider's list through the filters."""
+TYPE_NAME = "type a model name"
+"""The screen's second row of its own: a name typed, as the provider lists it."""
+NAME_PROMPT = "model name, as {label} lists it: "
+
+
 def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offer) -> str | None:
-    """The model question, at a terminal. With something to keep -- the
-    recorded model, else the measured default -- Enter keeps it (end of
-    input too: a non-answer keeps what Samt would use anyway), an id names
-    one, `list` opens the list, `none` leaves it unset. With nothing to keep,
-    the list opens at once. Returns the model, or None for unset."""
+    """The model question, at a terminal: one numbered row per measured
+    model with one plain sentence (`measure.short_words`; the counts are
+    the doctor's), then two rows of the screen's own -- the provider's
+    whole list through Samt's filters (`_pick`), and a name typed -- and
+    one line saying what else can name a model. With something to keep --
+    the recorded model, else the measured default -- Enter keeps it (end
+    of input too: a non-answer keeps what Samt would use anyway). An id
+    typed at the question, `list` and `none` are still read, unadvertised.
+    With nothing to keep and nothing measured, the list opens at once.
+    Returns the model, or None for unset. Until 2026-10-12 the rows
+    carried the counts and choosing one's own model hid in the prompt
+    line: dense for a beginner."""
     provider = offer.provider
     default = offer.recorded or offer.measured
     rows = offer.measured_rows
-    say(f"Model on {provider.name} for this project ({MODEL_ENV} in the shell or {offer.env_file} names one instead):")
+    say(f"Model on {provider.label} for this project:")
     if offer.recorded:
         say(f"  recorded: {offer.recorded} (chosen at samt setup{offer.recorded_when})")
-    if rows:
-        say(f"  measured on {provider.name}, best first:")
-        width = max(len(row.model) for row in rows)
-        for number, row in enumerate(rows, 1):
-            say(f"  {number:>4}  {row.model:<{width}}  {row.words}")
-    elif offer.measured:
-        say(f"  the measured default: {offer.measured} -- {offer.measured_words}")
-    if offer.uncounted:
-        say(f"  {offer.uncounted}")
     if default is None and not rows:
         say(f"  nothing is chosen for this project, and nothing measured on {provider.name} names a default.")
         return _pick(ask, say, offer)
-    keep = f"Enter keeps {default}; " if default else ""
-    number = "a number; " if rows else ""
-    prompt = (
-        f"model [{keep}{number}an id; `list` for {provider.label}'s list through samt's filters, "
-        "cheapest first; `none` to leave it unset]: "
-    )
-    answer = _read_or_end(ask, prompt).strip()
+    width = max((len(row.model) for row in rows), default=0)
+    for number, row in enumerate(rows, 1):
+        say(f"  {number:>4}  {row.model:<{width}}  {row.words}")
+    pick_all, type_name = len(rows) + 1, len(rows) + 2
+    say(f"  {pick_all:>4}  {PICK_ALL.format(label=provider.label)}")
+    say(f"  {type_name:>4}  {TYPE_NAME}")
+    if offer.uncounted:
+        say(f"  {offer.uncounted}")
+    say(f"  {MODEL_ENV} in the shell or {offer.env_file} names one instead.")
+    keep = f"Enter keeps {default}" if default else "Enter leaves it unset"
+    answer = _read_or_end(ask, f"model [{keep}; a number]: ").strip()
     if not answer:
         return default
     if answer.lower() == "none":
         return None
-    if answer.lower() == "list":
+    if answer.lower() == "list" or answer == str(pick_all):
         return _pick(ask, say, offer)
+    if answer == str(type_name):
+        typed = _read_or_end(ask, NAME_PROMPT.format(label=provider.label)).strip()
+        return None if not typed or typed.lower() == "none" else typed
     if answer.isdigit() and 1 <= int(answer) <= len(rows):
         return rows[int(answer) - 1].model
     return answer

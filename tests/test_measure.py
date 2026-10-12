@@ -229,6 +229,16 @@ def test_failed_on_merges_the_shipped_runs_with_the_ones_measured_here():
     assert measure.failed_on(luna).observe_of == 36
 
 
+def test_short_words_is_one_plain_sentence_per_model_without_counts():
+    luna = measure.openrouter("openai/gpt-6-luna")
+    assert measure.short_words(measure.MEASURED[luna]) == "works"
+    for destination, entry in measure.MEASURED.items():
+        sentence = measure.short_words(entry)
+        assert not any(ch.isdigit() for ch in sentence), (destination, sentence)
+        assert sentence.split(";")[0] in ("works", "samt . sometimes fails", "samt . not measured", measure.PLAIN_DEAD), (destination, sentence)
+        assert "; samt . --deep" in sentence or ";" not in sentence, (destination, sentence)
+
+
 def test_offered_is_the_measured_default_and_every_model_measured_here_ranked_first_then_by_date():
     luna = measure.openrouter("openai/gpt-6-luna")
     deep = measure.openrouter("deepseek/deepseek-v4.1-flash")
@@ -248,6 +258,9 @@ def test_offered_is_the_measured_default_and_every_model_measured_here_ranked_fi
     assert [each.ranked for each in rows] == [True, True, True, False]
     assert rows[3].missing == "2 runs of each layer needed"
     assert rows[2].words.endswith("investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it")
+    # One plain sentence each for setup's screen, no count in it: the counts are the doctor's.
+    assert rows[0].sentence == "works"
+    assert rows[2].sentence.endswith(measure.DEEP_DEAD) and not any(ch.isdigit() for ch in rows[2].sentence)
     # Another row, another endpoint: not offered here.
     measure.save(full(OPENAI))
     assert all(each.destination.provider == "openrouter" for each in measure.offered("openrouter", URL, luna.model)[0])

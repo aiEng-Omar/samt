@@ -878,68 +878,82 @@ def test_every_prompt_in_the_package_reads_through_read_line():
 
 
 def test_the_model_question_offers_the_recorded_then_the_measured_default_and_enter_keeps_it():
+    from samt.setup import MeasuredRow
+
     env_file = str(Path("shop").resolve() / ".env")
-    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, measured_words="fine for samt . on 2 runs; listed by OpenRouter", candidates=candidates(LISTING, OPENROUTER_ROW), env_file=env_file)
+    rows = (MeasuredRow(MODEL, "works (the measured default)"),)
+    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, candidates=candidates(LISTING, OPENROUTER_ROW), env_file=env_file, measured_rows=rows)
     kept = Scripted("")
     assert ask_model(kept.ask, kept.say, offer) == "openai/gpt-4.1"
-    assert kept.said[:3] == [
-        f"Model on openrouter for this project (SAMT_MODEL in the shell or {env_file} names one instead):",
+    assert kept.said == [
+        "Model on OpenRouter for this project:",
         "  recorded: openai/gpt-4.1 (chosen at samt setup on 2026-10-10)",
-        f"  the measured default: {MODEL} -- fine for samt . on 2 runs; listed by OpenRouter",
+        f"     1  {MODEL}  works (the measured default)",
+        "     2  pick from all OpenRouter models",
+        "     3  type a model name",
+        f"  SAMT_MODEL in the shell or {env_file} names one instead.",
     ]
-    assert kept.prompts == ["model [Enter keeps openai/gpt-4.1; an id; `list` for OpenRouter's list through samt's filters, cheapest first; `none` to leave it unset]: "]
+    assert kept.prompts == ["model [Enter keeps openai/gpt-4.1; a number]: "]
     # End of input keeps it too: a non-answer keeps what samt would use anyway.
     ended = Scripted(end=True)
     assert ask_model(ended.ask, ended.say, offer) == "openai/gpt-4.1"
-    # Nothing recorded: Enter takes the measured default. An id names one. `none` leaves it unset.
-    measured = Offer(OPENROUTER_ROW, measured=MODEL, measured_words="w", candidates=candidates(LISTING, OPENROUTER_ROW))
+    # Nothing recorded: Enter takes the measured default, and so does its number.
+    measured = Offer(OPENROUTER_ROW, measured=MODEL, candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows)
     assert ask_model(Scripted("").ask, lambda line: None, measured) == MODEL
-    assert ask_model(Scripted("a/b").ask, lambda line: None, measured) == "a/b"
-    assert ask_model(Scripted("none").ask, lambda line: None, measured) is None
-    # `list` opens the list: a number picks, `more` pages, an id is taken as typed.
-    listed = Scripted("list", "2")
+    assert ask_model(Scripted("1").ask, lambda line: None, measured) == MODEL
+    # The two rows of the screen's own: the list (a number picks, `more` pages), a name typed.
+    listed = Scripted("2", "2")
     assert ask_model(listed.ask, listed.say, measured) == "anthropic/claude-haiku-5.5"
     assert "  OpenRouter's list today, through samt's filters, cheapest first -- none is measured:" in listed.said
     assert "     1  openai/gpt-5-nano                            $0.05 in / $0.4 out" in listed.said
     assert listed.prompts[-1] == "Type a number or an id (`none` to leave it unset): "
+    typed = Scripted("3", "a/b")
+    assert ask_model(typed.ask, typed.say, measured) == "a/b"
+    assert typed.prompts[-1] == "model name, as OpenRouter lists it: "
+    assert ask_model(Scripted("3", "").ask, lambda line: None, measured) is None
+    # Unadvertised, still read: an id typed at the question, `list`, `none`.
+    assert ask_model(Scripted("a/b").ask, lambda line: None, measured) == "a/b"
+    assert ask_model(Scripted("list", "2").ask, lambda line: None, measured) == "anthropic/claude-haiku-5.5"
+    assert ask_model(Scripted("none").ask, lambda line: None, measured) is None
 
 
-def test_the_measured_models_are_listed_before_the_list_and_a_number_picks_one():
+def test_the_measured_models_are_one_plain_sentence_each_and_a_number_picks_one():
     from samt.setup import MeasuredRow
 
     rows = (
-        MeasuredRow("openai/gpt-6-luna", "the measured default; listed -- fine for samt . on 2 runs"),
-        MeasuredRow("deepseek/deepseek-v4.1-flash", "measured here -- fine for samt . on 2 runs"),
+        MeasuredRow("openai/gpt-6-luna", "works (the measured default)"),
+        MeasuredRow("deepseek/deepseek-v4.1-flash", "works; samt . --deep sometimes fails"),
     )
     offer = Offer(
         OPENROUTER_ROW, recorded="deepseek/deepseek-v4.1-flash", recorded_when=" on 2026-10-10", measured=MODEL,
-        measured_words="w", candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows,
+        candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows,
         uncounted="1 entry measured here is not counted (x); samt measure records fresh ones", env_file="/shop/.env",
     )
     asked = Scripted("2")
     assert ask_model(asked.ask, asked.say, offer) == "deepseek/deepseek-v4.1-flash"
     assert asked.said == [
-        "Model on openrouter for this project (SAMT_MODEL in the shell or /shop/.env names one instead):",
+        "Model on OpenRouter for this project:",
         "  recorded: deepseek/deepseek-v4.1-flash (chosen at samt setup on 2026-10-10)",
-        "  measured on openrouter, best first:",
-        "     1  openai/gpt-6-luna             the measured default; listed -- fine for samt . on 2 runs",
-        "     2  deepseek/deepseek-v4.1-flash  measured here -- fine for samt . on 2 runs",
+        "     1  openai/gpt-6-luna             works (the measured default)",
+        "     2  deepseek/deepseek-v4.1-flash  works; samt . --deep sometimes fails",
+        "     3  pick from all OpenRouter models",
+        "     4  type a model name",
         "  1 entry measured here is not counted (x); samt measure records fresh ones",
+        "  SAMT_MODEL in the shell or /shop/.env names one instead.",
     ]
-    assert asked.prompts == [
-        "model [Enter keeps deepseek/deepseek-v4.1-flash; a number; an id; `list` for OpenRouter's list through "
-        "samt's filters, cheapest first; `none` to leave it unset]: "
-    ]
+    assert asked.prompts == ["model [Enter keeps deepseek/deepseek-v4.1-flash; a number]: "]
     assert ask_model(Scripted("1").ask, lambda line: None, offer) == "openai/gpt-6-luna"
     assert ask_model(Scripted("").ask, lambda line: None, offer) == "deepseek/deepseek-v4.1-flash"
-    assert ask_model(Scripted("list", "1").ask, lambda line: None, offer) == "openai/gpt-5-nano"
+    assert ask_model(Scripted("3", "1").ask, lambda line: None, offer) == "openai/gpt-5-nano"
+    assert ask_model(Scripted("4", "x/y").ask, lambda line: None, offer) == "x/y"
     # A number beyond the rows is an id as typed, as on the list screen.
     assert ask_model(Scripted("9").ask, lambda line: None, offer) == "9"
     # Nothing to keep, models measured here: the rows still come first, and Enter leaves it unset.
     bare = Offer(OPENROUTER_ROW, measured_rows=rows[1:], candidates=candidates(LISTING, OPENROUTER_ROW))
     asked = Scripted("")
     assert ask_model(asked.ask, asked.say, bare) is None
-    assert "  measured on openrouter, best first:" in asked.said
+    assert asked.prompts == ["model [Enter leaves it unset; a number]: "]
+    assert "     2  pick from all OpenRouter models" in asked.said
 
 
 def test_a_row_with_no_standing_opens_the_list_at_once_and_pages_it():
@@ -979,10 +993,13 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n")
     assert result.exit_code == EXIT_OK, result.stderr
     # The project's own .env, as a path the user can open, never `ROOT/.env`.
-    assert f"Model on openrouter for this project (SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead):" in result.stdout
+    assert "Model on OpenRouter for this project:" in result.stdout
+    assert f"  SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead." in result.stdout
     assert "ROOT/" not in result.stdout
-    assert "  measured on openrouter, best first:" in result.stdout
-    assert f"     1  {MODEL}  the measured default; listed by OpenRouter -- fine for samt . on 2 runs; observations below the bar; no failed replies" in result.stdout
+    assert f"     1  {MODEL}  works (the measured default)" in result.stdout
+    assert "     2  pick from all OpenRouter models" in result.stdout and "     3  type a model name" in result.stdout
+    # The counts -- runs, failed replies, the bar -- are the doctor's, not this screen's.
+    assert "fine for samt . on" not in result.stdout and "failed replies" not in result.stdout
     assert load(root)[0].destination == OPENROUTER
     # Recorded now: offered first, and `list` with a number picks another; choosing pins it.
     space["_LISTINGS"].clear()
@@ -998,7 +1015,7 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     # The environment naming one is never asked about.
     monkeypatch.setenv("SAMT_MODEL", "openai/gpt-4.1")
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="")
-    assert "Model on openrouter" not in result.stdout and load(root)[0].destination.model == "openai/gpt-4.1"
+    assert "Model on OpenRouter" not in result.stdout and load(root)[0].destination.model == "openai/gpt-4.1"
     # Off a terminal nothing is asked and nothing chosen: the recorded one stays.
     monkeypatch.delenv("SAMT_MODEL")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
@@ -1221,7 +1238,7 @@ def test_setup_at_a_terminal_asks_the_provider_and_the_key_first_and_stores_it(t
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     out = result.stdout
-    assert out.index("Provider -- where model calls go") < out.index("Model on openrouter")
+    assert out.index("Provider -- where model calls go") < out.index("Model on OpenRouter")
     assert "Stored in the test store (samt / OPENROUTER_API_KEY): out of this folder and out of git." in out
     assert HONEST in out
     assert keystore_fake.items == {("samt", "OPENROUTER_API_KEY"): SENTINEL}
