@@ -2811,19 +2811,12 @@ def key_line(root: Path) -> str:
 
 def provider_rows() -> list[setup_module.RowFacts]:
     """The facts the provider screen is built from, one row each: the
-    measured default where the row ranks one, and how many destinations on
-    the row were measured here (the entries Samt can confirm)."""
-    measured, _ = measure_module.read()
-    here: dict[str, int] = {}
-    for each in measured.destinations.values():
-        entry, _ = measure_module.load(each.destination)
-        if entry is not None:
-            row = each.destination.provider.lower()
-            here[row] = here.get(row, 0) + 1
+    measured default where the row ranks one. How many destinations on a
+    row were measured here is the doctor's to say (2026-10-12)."""
     rows = []
     for row in providers.PROVIDERS.values():
         ranked = measure_module.ranked(row.name, row.base_url) if row.base_url else ()
-        rows.append(setup_module.RowFacts(row, ranked[0].destination.model if ranked else None, here.get(row.name, 0)))
+        rows.append(setup_module.RowFacts(row, ranked[0].destination.model if ranked else None))
     return rows
 
 

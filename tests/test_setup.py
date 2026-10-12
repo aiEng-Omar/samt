@@ -1063,28 +1063,35 @@ def real_questions(monkeypatch):
 
 
 def facts() -> list[RowFacts]:
-    return [RowFacts(PROVIDERS[name], MODEL if name == "openrouter" else None, 2 if name == "openrouter" else 0) for name in PROVIDERS]
+    return [RowFacts(PROVIDERS[name], MODEL if name == "openrouter" else None) for name in PROVIDERS]
 
 
-def test_the_provider_screen_is_built_from_facts_and_recommends_the_default_for_true_reasons():
-    assert row_words(RowFacts(PROVIDERS["openrouter"], MODEL, 2)) == (
-        "OpenRouter -- recommended: it prices every response, so the daily limit counts in its own figure; "
-        f"the measured default there is {MODEL}; 2 models measured here"
+def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_reasons():
+    from dataclasses import replace
+
+    # Plain words per row (2026-10-12): no count, no figure -- those are the doctor's.
+    assert row_words(RowFacts(PROVIDERS["openrouter"], MODEL)) == (
+        "OpenRouter -- recommended: one key for hundreds of models, and samt knows what each call costs"
     )
-    # Only the reasons true now: nothing measured, no measured default named.
-    assert row_words(RowFacts(PROVIDERS["openrouter"])) == (
-        "OpenRouter -- recommended: it prices every response, so the daily limit counts in its own figure"
-    )
+    # Only the reasons true now: the cost clause is the priced row's.
+    assert row_words(RowFacts(PROVIDERS["openrouter"])) == row_words(RowFacts(PROVIDERS["openrouter"], MODEL))
+    assert "samt knows what each call costs" not in row_words(RowFacts(replace(PROVIDERS["openrouter"], priced=False)))
     assert row_words(RowFacts(PROVIDERS["openai"])) == (
-        "OpenAI -- no measured default: you pick from its list; it sends no price, so setup asks for one"
+        "OpenAI -- its own key; you pick the model from its list; setup asks what a call costs"
     )
-    assert row_words(RowFacts(PROVIDERS["gemini"], None, 1)) == (
-        "Google Gemini -- no measured default: you pick from its list; it sends no price, so setup asks for one; "
-        "a run may end in prose; 1 model measured here"
+    assert row_words(RowFacts(PROVIDERS["openai"], "gpt-5.6-luna")) == (
+        "OpenAI -- its own key; a model measured to work there: gpt-5.6-luna; setup asks what a call costs"
+    )
+    assert row_words(RowFacts(PROVIDERS["gemini"])) == (
+        "Google Gemini -- its own key; you pick the model from its list; setup asks what a call costs; "
+        "some replies may come back as prose samt cannot read"
     )
     assert row_words(RowFacts(PROVIDERS["local"])) == (
         "the local server: a server you run (Ollama, LM Studio, vLLM) -- no key; setup asks its address"
     )
+    for name in PROVIDERS:
+        words = row_words(RowFacts(PROVIDERS[name], MODEL))
+        assert not any(ch.isdigit() for ch in words.replace(MODEL, "")), words
     # No row of the table names a model: the words do, from the rank.
     assert all(MODEL not in each.note for each in PROVIDERS.values())
 
@@ -1092,8 +1099,10 @@ def test_the_provider_screen_is_built_from_facts_and_recommends_the_default_for_
 def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
     said = Scripted("")
     assert ask_provider(said.ask, said.say, facts(), "openrouter", env_file="/shop/.env").name == "openrouter"
-    assert said.said[0] == "Provider -- where model calls go (SAMT_PROVIDER in the shell or /shop/.env names one instead):"
+    assert said.said[0] == "Provider -- where model calls go:"
     assert said.said[1].startswith("   1  openrouter  OpenRouter -- recommended: ")
+    # What else can name a provider comes after the rows: it is for the advanced user.
+    assert said.said[len(PROVIDERS) + 1] == "  SAMT_PROVIDER in the shell or /shop/.env names one instead."
     assert said.prompts == ["provider [Enter keeps openrouter; a number or a name]: "]
     assert ask_provider(Scripted("2").ask, lambda line: None, facts(), "openrouter").name == "openai"
     assert ask_provider(Scripted("DeepSeek").ask, lambda line: None, facts(), "openrouter").name == "deepseek"

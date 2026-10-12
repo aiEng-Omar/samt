@@ -719,9 +719,11 @@ def _read_or_end(ask: Callable[[str], str], prompt: str) -> str:
 # Asked first at a terminal, because the model's list needs the key. The
 # screen is built from facts the caller gathers (`RowFacts`): whether a row
 # prices its responses, whether it has a measured default and which, whether
-# a forced tool call is documented there, how many destinations on it were
-# measured here. "Recommended" sits on the default row, with only the reasons
-# that are true now. The key is never on a flag and never echoed.
+# a forced tool call is documented there. Every row is plain words for a
+# beginner (2026-10-12; the counts are the doctor's): "recommended" sits on
+# the default row, with only the reasons that are true now, and the line on
+# what else can name a provider comes after the rows -- it is for the user
+# who has read that far. The key is never on a flag and never echoed.
 
 SERVICE = "samt"
 """The service name a stored key is under (`keystore.SERVICE`; a test pins them equal)."""
@@ -745,33 +747,29 @@ class RowFacts:
 
     provider: Provider
     measured_default: str | None = None
-    measured_here: int = 0
 
 
 def row_words(facts: RowFacts) -> str:
-    """One row of the provider screen, from facts alone."""
+    """One row of the provider screen, from facts alone, in plain words."""
     provider = facts.provider
     if provider.key_env is None:
         return f"{provider.label}: a server you run (Ollama, LM Studio, vLLM) -- no key; setup asks its address"
     parts: list[str] = []
     if provider.name == DEFAULT:
-        reasons = []
+        reasons = ["one key for hundreds of models"]
         if provider.priced:
-            reasons.append("it prices every response, so the daily limit counts in its own figure")
-        if facts.measured_default:
-            reasons.append(f"the measured default there is {facts.measured_default}")
-        parts.append("recommended" + (f": {'; '.join(reasons)}" if reasons else ""))
+            reasons.append("samt knows what each call costs")
+        parts.append("recommended: " + ", and ".join(reasons))
     else:
+        parts.append("its own key")
         if facts.measured_default:
-            parts.append(f"the measured default there is {facts.measured_default}")
+            parts.append(f"a model measured to work there: {facts.measured_default}")
         else:
-            parts.append("no measured default: you pick from its list")
+            parts.append("you pick the model from its list")
         if not provider.priced:
-            parts.append("it sends no price, so setup asks for one")
+            parts.append("setup asks what a call costs")
     if provider.forcing != "documented":
-        parts.append("a run may end in prose")
-    if facts.measured_here:
-        parts.append(f"{facts.measured_here} model{'s' if facts.measured_here != 1 else ''} measured here")
+        parts.append("some replies may come back as prose samt cannot read")
     return f"{provider.label} -- {'; '.join(parts)}"
 
 
@@ -785,10 +783,13 @@ def ask_provider(
     other_keys: str | None = None,
 ) -> Provider:
     """The provider question, at a terminal: Enter (or end of input) keeps
-    `current`, a number or a name picks a row, anything else is asked again."""
-    say(f"Provider -- where model calls go (SAMT_PROVIDER in the shell or {env_file} names one instead):")
+    `current`, a number or a name picks a row, anything else is asked again.
+    The rows first, in plain words; what else can name a provider after
+    them."""
+    say("Provider -- where model calls go:")
     for number, facts in enumerate(rows, 1):
         say(f"  {number:>2}  {facts.provider.name:<10}  {row_words(facts)}")
+    say(f"  SAMT_PROVIDER in the shell or {env_file} names one instead.")
     if other_keys:
         say(f"  {other_keys}")
     names = [facts.provider.name for facts in rows]

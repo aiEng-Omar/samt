@@ -3303,6 +3303,14 @@ cannot be contradicted by a failing command.
   default` or `not on <label>'s list today` and nothing else;
   `tests/test_setup.py`, `tests/test_measure.py`, `tests/test_init.py`: the
   new screen and the sentence; `docs/boundaries/consent.md`: the rule.
+- 2026-10-12: `src/samt/setup.py`: `row_words` in plain words (the
+  recommended row: one key for hundreds of models, and samt knows what each
+  call costs; the others: its own key, the model measured there or picked
+  from its list, setup asks what a call costs, prose replies), no count;
+  `ask_provider` says the `SAMT_PROVIDER` line after the rows;
+  `RowFacts.measured_here` removed; `src/samt/cli.py`: `provider_rows` no
+  longer counts the entries measured here; `tests/test_setup.py`: the
+  words and the order.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
