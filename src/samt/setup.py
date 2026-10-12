@@ -221,14 +221,14 @@ def read_line(prompt: str) -> str:
     init's, the draft's, the note's, seal's, measure's -- so every prompt
     reads the same stream the same way: `input`, the line ending gone. Two
     readers with their own buffers or their own idea of a line ending is
-    how one Enter answers two questions. Reported on 2026-10-12 from a
-    Windows trial of `samt init --write`: the description prompt got an
-    empty line at once after a y/N answer. Not reproduced through a
-    pseudo-console, a console window or Windows Terminal with the keys
-    typed, so the one reader is a rule, pinned by a test that counts the
-    package's uses of `input`, and the description's second chance
-    (`draft.describe`) is the protection. End of input is `EOFError`, as
-    from `input`: every caller decides what a non-answer means."""
+    how one Enter answers two questions, so the one reader is a rule,
+    pinned by a test that counts the package's uses of `input`. The three
+    Windows trials of 2026-10-12 that ended the draft in silence were first
+    read as that leak; they were an empty answer -- Enter pressed at the
+    description prompt without typing, because the prompt did not say what
+    to write -- and the description's second chance (`draft.describe`) is
+    the protection. End of input is `EOFError`, as from `input`: every
+    caller decides what a non-answer means."""
     return input(prompt).rstrip("\r\n")
 
 

@@ -3284,7 +3284,8 @@ cannot be contradicted by a failing command.
   pywinpty as a Windows-only dev dependency; `tests/test_setup.py`: the
   reader's tests and the count of `input` names in the package;
   `tests/test_draft.py`: the second chance; `docs/boundaries/draft.md`: the
-  rule, and that the reported Enter leak was not reproduced.
+  rule. (Corrected the same day: there was no Enter leak; the trigger was
+  an empty answer at the description prompt.)
 - 2026-10-12: `src/samt/notes.py`: `choose` asks once more on Enter, saying
   what the note is for (`ENTER_AGAIN`: without it the agent is never told
   to write a Done line and samt cannot catch a false "done"), a second
@@ -3316,6 +3317,13 @@ cannot be contradicted by a failing command.
   or not the offer was declined this run; `tests/test_init.py`: the line
   with a recorded setup, at a terminal and off one;
   `docs/boundaries/init.md`: the rule.
+- 2026-10-12: the record corrected: the three silent drafts of 2026-10-12
+  were an empty answer (Enter pressed at `>` without typing, because the
+  prompt did not say what to write), not an Enter leaked from the y/N
+  answer; typed text was read and drafted. `docs/boundaries/draft.md`,
+  `src/samt/setup.py` (`read_line`'s docstring), `src/samt/draft.py`
+  (`AGAIN` and `describe`), `tests/test_console.py`, `tests/test_draft.py`
+  and the Done line above say so; no code changed.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

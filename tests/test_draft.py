@@ -867,7 +867,7 @@ def test_a_pasted_paragraph_is_read_until_the_empty_line(tmp_path: Path):
 
 
 def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Path):
-    # An Enter that answered the offer and arrived here too ended three
+    # Enter pressed at the description prompt without typing ended three
     # trials of 2026-10-12 in silence: now it is said and asked once more.
     root = project(tmp_path)
     client = ScriptedClient(drafted())

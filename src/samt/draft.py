@@ -690,8 +690,8 @@ DESCRIBE = (
 )
 AGAIN = "Nothing typed. Once more: a sentence or two, then an empty line (an empty line now ends it)"
 """Said when the description's first line is empty, before the one more
-try: an Enter that answered the offer and arrived here too ended three
-trials of 2026-10-12 in silence (`setup.read_line`)."""
+try: Enter pressed at `>` without typing, because the prompt did not say
+what to write there, ended three trials of 2026-10-12 in silence."""
 ANSWER = "(end with an empty line; an empty answer means: draft now)"
 REVIEW = f"Write this to {FINAL_RESULT}? [y/N, or type what to change] "
 REVIEW_LAST = f"Write this to {FINAL_RESULT}? [y/N] "
@@ -880,7 +880,7 @@ def run(
 def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
     """`DESCRIBE`, then the description as a paragraph; an empty first line
     is said (`AGAIN`) and asked once more before it ends the draft -- an
-    empty line can be an Enter that was never meant for this prompt. The
+    empty line is most often a person who did not know what to type. The
     second empty line, or end of input, is the end: a person who typed
     nothing twice has answered."""
     say(DESCRIBE)

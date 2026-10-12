@@ -2,9 +2,11 @@
 
 A scripted `ask` cannot show an Enter that answers two questions: that
 happens between the console and the reader, where no unit test of the
-reader's callers can see it (reported 2026-10-12, a Windows trial of
-`samt init --write`: the description prompt got an empty line at once
-after a y/N answer, three times out of three). Here one child process
+reader's callers can see it. The three Windows trials of 2026-10-12 that
+ended `samt init --write`'s draft in silence were first read as that; they
+were Enter pressed at the description prompt without typing, and typed
+text was read. The console test stays, for the leak it would catch, and
+the empty answer is pinned below. Here one child process
 runs the real reader (`setup.read_line`) and the real description
 (`draft.describe`) with a real console on stdin -- a pseudo-terminal on
 POSIX, a ConPTY on Windows through pywinpty -- and the test types what a
@@ -134,7 +136,7 @@ def console(tmp_path: Path):
 
 
 def test_each_prompt_gets_its_own_line(console):
-    # The reported shape: y and Enter at the offer, then the description.
+    # y and Enter at the offer, then the description typed: each its own line.
     child = console()
     child.wait_for("Draft? [y/N] ")
     child.type("y\r")
@@ -175,7 +177,7 @@ def test_an_empty_first_line_is_asked_again_once_and_the_second_ends_it(console)
 
 def test_keys_typed_ahead_of_the_prompts_still_land_one_line_each(console):
     # Every Enter already in the console's buffer when the next read starts:
-    # the harshest shape of "the Enter of the previous answer leaks".
+    # the harshest shape of the leak the one reader exists to rule out.
     child = console()
     child.wait_for("Draft? [y/N] ")
     child.type("y\ra todo app\r\r")
