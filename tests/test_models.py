@@ -554,8 +554,14 @@ def test_a_keyword_of_the_files_language_and_a_name_is_a_definition_head(path: s
         ("docs/a.md", "def login"),
         ("docs/a.md", "class Store"),
         # A file in a language samt does not outline declares nothing it can read.
-        ("src/a.rb", "def login"),
-        ("src/a.java", "class Store"),
+        ("src/a.scala", "def login"),
+        ("src/a.dart", "class Store"),
+        # A keyword of one of the six languages added on 2026-10-12, beside
+        # another of them or beside Python: still scoped by the file.
+        ("src/a.rb", "fun login"),
+        ("src/a.java", "def login"),
+        ("src/a.py", "fun login"),
+        ("src/a.swift", "fn new"),
         ("config/app.yml", "type checker"),
         ("notes.txt", "## Usage"),
     ],

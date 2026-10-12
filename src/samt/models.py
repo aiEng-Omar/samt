@@ -435,6 +435,17 @@ _JAVASCRIPT = frozenset({"function", "function*", "class", "const", "let", "var"
 _TYPESCRIPT = _JAVASCRIPT | {"interface", "type", "enum", "namespace", "module"}
 _GO = frozenset({"func", "type"})
 _RUST = frozenset({"fn", "struct", "enum", "trait", "impl", "mod", "type", "macro_rules!"})
+# `void` is a keyword in Java and C#, a `void` method is the common test
+# subject, and without it no method at all could be anchored there: a method
+# with any other return type (`public Session login`) is still a head the
+# outline shows and a claim grounds on, and `class Auth` is the anchor to
+# write beside it.
+_JAVA = frozenset({"class", "interface", "enum", "record", "@interface", "void"})
+_CSHARP = frozenset({"class", "interface", "struct", "enum", "record", "delegate", "namespace", "void"})
+_PHP = frozenset({"function", "class", "interface", "trait", "enum"})
+_RUBY = frozenset({"def", "class", "module"})
+_KOTLIN = frozenset({"fun", "class", "object", "interface", "typealias"})
+_SWIFT = frozenset({"func", "class", "struct", "enum", "protocol", "extension", "actor", "typealias"})
 
 HEAD_KEYWORDS: dict[str, frozenset[str]] = {
     ".py": _PYTHON,
@@ -448,6 +459,13 @@ HEAD_KEYWORDS: dict[str, frozenset[str]] = {
     ".tsx": _TYPESCRIPT,
     ".go": _GO,
     ".rs": _RUST,
+    ".java": _JAVA,
+    ".cs": _CSHARP,
+    ".php": _PHP,
+    ".rb": _RUBY,
+    ".kt": _KOTLIN,
+    ".kts": _KOTLIN,
+    ".swift": _SWIFT,
 }
 """By file extension: the words that declare a name in that file's language,
 for every language Samt outlines (`languages.py`). A closed table, like

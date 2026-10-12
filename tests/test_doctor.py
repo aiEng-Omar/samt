@@ -704,6 +704,17 @@ def test_files_the_outline_does_not_read_are_folded_to_the_top_kinds(project: Pa
     assert other.items == ["3 .md", "1 (no extension)", "1 .csv", "1 .txt"]
 
 
+def test_a_source_kind_with_no_outline_is_counted_on_the_other_line_and_is_never_a_warning(project: Path):
+    # The snapshot notes such a file under its line and once per kind; the
+    # doctor already counts the kind on `other`, so neither note is a line
+    # of its own here, and neither is a warning.
+    write(project, "src/Main.scala", "object Main\n")
+    checks = doctor.outline(project)
+    assert "1 .scala" in labelled(checks, "other").items
+    assert not [check for check in checks if check.label == "note"]
+    assert not [check for check in checks if "scala" in check.detail and check.label != "other"]
+
+
 def test_a_typescript_project_gets_its_own_lines():
     labels = [check.label for check in doctor.outline(GOLDENS / "web")]
     assert "TypeScript" in labels and "TSX" in labels

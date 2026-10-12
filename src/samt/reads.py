@@ -130,6 +130,13 @@ COMMENTS: dict[str, tuple[str, ...]] = {
     ".cts": ("//", "/*", "* ", "*/"),
     ".go": ("//", "/*", "* ", "*/"),
     ".rs": ("//", "/*", "* ", "*/"),
+    ".java": ("//", "/*", "* ", "*/"),
+    ".cs": ("//", "/*", "* ", "*/"),
+    ".kt": ("//", "/*", "* ", "*/"),
+    ".kts": ("//", "/*", "* ", "*/"),
+    ".swift": ("//", "/*", "* ", "*/"),
+    ".php": ("//", "#", "/*", "* ", "*/"),
+    ".rb": ("#", "=begin", "=end"),
 }
 """How a comment-only line starts, by extension, for every language the
 outline covers. Such a line is shown and is not a quote: a comment is the

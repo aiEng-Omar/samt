@@ -24,7 +24,10 @@ so in a note — rather than an error. Not being able to look is never allowed t
 read as "nothing is there".
 
 Adding a language is one `Language` entry below (its extensions and its node
-table) plus the grammar wheel in `pyproject.toml`. Nothing else changes.
+table; a namespace node that must not spend a level is one more word in it)
+plus the grammar wheel in `pyproject.toml`, a row of declaring words in
+`models.HEAD_KEYWORDS` and a row of comment prefixes in `reads.COMMENTS` --
+three closed tables a test pins to the same extensions. Nothing else changes.
 
 No LLM anywhere in this module: it reads text and returns names.
 """
@@ -55,7 +58,14 @@ class Grammar:
     function: a `const` holding an arrow function is a function, a `const`
     holding a number is a constant, and constants are not outlined in any
     language. `receiver` names the field whose first type identifier is the
-    owner of a method declared outside its type (Go).
+    owner of a method declared outside its type (Go). `namespaces` are the
+    definition types that are recorded *and* do not spend a level: a Ruby
+    `module`, a C# or PHP block `namespace` wraps a whole file's classes, and
+    under the two-level rule alone every method inside would be three deep
+    and dropped, so what a namespace holds is collected at the level the
+    namespace sits on. `bodies` names the child node types that hold a
+    container's members where the grammar gives the body no field name
+    (Kotlin).
     """
 
     module: str
@@ -65,6 +75,8 @@ class Grammar:
     wrappers: frozenset[str] = frozenset()
     valued: frozenset[str] = frozenset()
     receiver: str | None = None
+    namespaces: frozenset[str] = frozenset()
+    bodies: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -183,6 +195,150 @@ LANGUAGES: tuple[Language, ...] = (
             containers=frozenset({"trait_item", "impl_item", "mod_item"}),
         ),
     ),
+    Language(
+        name="Java",
+        extensions=(".java",),
+        grammar=Grammar(
+            module="tree_sitter_java",
+            attribute="language",
+            definitions={
+                "class_declaration": ("class", "name"),
+                "interface_declaration": ("class", "name"),
+                "enum_declaration": ("class", "name"),
+                "record_declaration": ("class", "name"),
+                "annotation_type_declaration": ("class", "name"),
+                "method_declaration": ("function", "name"),
+                "constructor_declaration": ("function", "name"),
+            },
+            containers=frozenset(
+                {
+                    "class_declaration",
+                    "interface_declaration",
+                    "enum_declaration",
+                    "record_declaration",
+                    "annotation_type_declaration",
+                }
+            ),
+        ),
+    ),
+    Language(
+        name="C#",
+        extensions=(".cs",),
+        grammar=Grammar(
+            module="tree_sitter_c_sharp",
+            attribute="language",
+            definitions={
+                "class_declaration": ("class", "name"),
+                "interface_declaration": ("class", "name"),
+                "struct_declaration": ("class", "name"),
+                "enum_declaration": ("class", "name"),
+                "record_declaration": ("class", "name"),
+                "namespace_declaration": ("class", "name"),
+                "delegate_declaration": ("type", "name"),
+                "method_declaration": ("function", "name"),
+                "constructor_declaration": ("function", "name"),
+                "local_function_statement": ("function", "name"),
+            },
+            containers=frozenset(
+                {
+                    "class_declaration",
+                    "interface_declaration",
+                    "struct_declaration",
+                    "enum_declaration",
+                    "record_declaration",
+                }
+            ),
+            # A top-level-statements `Program.cs` holds its functions in
+            # global statements; a file-scoped `namespace App;` is a sibling
+            # of the declarations and needs nothing.
+            wrappers=frozenset({"global_statement"}),
+            namespaces=frozenset({"namespace_declaration"}),
+        ),
+    ),
+    Language(
+        name="PHP",
+        extensions=(".php",),
+        grammar=Grammar(
+            # `language_php` reads a file from its `<?php` tag; `language_php_only`
+            # is for code already cut out of its HTML and is not used.
+            module="tree_sitter_php",
+            attribute="language_php",
+            definitions={
+                "function_definition": ("function", "name"),
+                "class_declaration": ("class", "name"),
+                "interface_declaration": ("class", "name"),
+                "trait_declaration": ("class", "name"),
+                "enum_declaration": ("class", "name"),
+                "namespace_definition": ("class", "name"),
+                "method_declaration": ("function", "name"),
+            },
+            containers=frozenset(
+                {"class_declaration", "interface_declaration", "trait_declaration", "enum_declaration"}
+            ),
+            # The block form, `namespace App { ... }`; the common `namespace
+            # App;` has no body and leaves the declarations at the top level.
+            namespaces=frozenset({"namespace_definition"}),
+        ),
+    ),
+    Language(
+        name="Ruby",
+        extensions=(".rb",),
+        grammar=Grammar(
+            module="tree_sitter_ruby",
+            attribute="language",
+            definitions={
+                "class": ("class", "name"),
+                "module": ("class", "name"),
+                "method": ("function", "name"),
+                "singleton_method": ("function", "name"),
+            },
+            containers=frozenset({"class"}),
+            # `class << self` holds the class's own methods: its `def`s are
+            # members of the enclosing class. Its statements sit in a
+            # `body_statement`, which only a class, a module or a method has.
+            wrappers=frozenset({"singleton_class", "body_statement"}),
+            namespaces=frozenset({"module"}),
+        ),
+    ),
+    Language(
+        name="Kotlin",
+        extensions=(".kt", ".kts"),
+        grammar=Grammar(
+            module="tree_sitter_kotlin",
+            attribute="language",
+            definitions={
+                # One node for `class`, `data class`, `sealed class`, `enum
+                # class`, `interface` and `abstract class`.
+                "class_declaration": ("class", "name"),
+                "object_declaration": ("class", "name"),
+                "function_declaration": ("function", "name"),
+                "type_alias": ("type", "type"),
+            },
+            containers=frozenset({"class_declaration", "object_declaration"}),
+            bodies=frozenset({"class_body", "enum_class_body"}),
+        ),
+    ),
+    Language(
+        name="Swift",
+        extensions=(".swift",),
+        grammar=Grammar(
+            module="tree_sitter_swift",
+            attribute="language",
+            definitions={
+                # One node for `class`, `struct`, `enum`, `extension` and
+                # `actor`; the name of an extension is the type it extends.
+                "class_declaration": ("class", "name"),
+                "protocol_declaration": ("class", "name"),
+                "function_declaration": ("function", "name"),
+                "protocol_function_declaration": ("function", "name"),
+                # The name field is the literal `init`, so the head takes the
+                # `(` suffix rule below, as a JavaScript `constructor(` does.
+                "init_declaration": ("function", "name"),
+                "typealias_declaration": ("type", "name"),
+            },
+            containers=frozenset({"class_declaration", "protocol_declaration"}),
+        ),
+    ),
 )
 
 _BY_EXTENSION = {
@@ -198,18 +354,34 @@ def for_path(path: str) -> Language | None:
     return _BY_EXTENSION.get("." + name.rsplit(".", 1)[-1].lower())
 
 
+TEST_PREFIX_LANGUAGES = frozenset({".java", ".cs", ".php", ".kt", ".kts", ".swift"})
+"""The extensions whose tests are named with a `test` prefix in either case
+-- `testLogin` (JUnit, PHPUnit, XCTest, kotlin.test), `TestLogin` (xUnit,
+NUnit), `test_login` -- so that prefix counts there. A test found by
+annotation alone (`@Test void login()`, `[Fact]`) is not counted: the count
+is a stamp for noticing change, not a verdict, and under-counting costs a
+duller notice."""
+
+
 def count_tests(path: str, symbols: Iterable[Symbol]) -> int:
     """Functions a test runner would collect by name: pytest's and unittest's
-    `test_*`, Go's `Test*`. Other conventions (`it(...)`, `#[test]`) are calls
+    `test_*`, Go's `Test*`, and `test*` in the languages of
+    `TEST_PREFIX_LANGUAGES`. Other conventions (`it(...)`, `#[test]`) are calls
     or attributes, not declarations, and are not counted. One rule, stated in
     `samt sync`'s block and used again by `samt history`'s stamps, so the two
     numbers a reader may compare were counted the same way."""
-    go = path.endswith(".go")
+    suffix = "." + path.rsplit(".", 1)[-1].lower() if "." in path.rsplit("/", 1)[-1] else ""
+    go = suffix == ".go"
+    prefixed = suffix in TEST_PREFIX_LANGUAGES
     return sum(
         1
         for symbol in symbols
         if symbol.kind in ("function", "method")
-        and (symbol.name.startswith("test_") or (go and symbol.name.startswith("Test")))
+        and (
+            symbol.name.startswith("test_")
+            or (go and symbol.name.startswith("Test"))
+            or (prefixed and symbol.name[:4].lower() == "test")
+        )
     )
 
 
@@ -351,7 +523,9 @@ def _collect(
         value = node.child_by_field_name("value")
         if value is None or value.type not in _FUNCTION_VALUES:
             return
-    body = node.child_by_field_name("body") if node.type in grammar.containers else None
+    body = _body(node, grammar) if node.type in grammar.containers | grammar.namespaces else None
+    if node.type in grammar.namespaces and body is None:
+        return  # `namespace App;` names no scope the outline could show
     if node.type in grammar.containers and body is None:
         kind = "type"  # `mod tests;` — a name with nothing beneath it
     if parent is not None and kind == "function":
@@ -364,12 +538,29 @@ def _collect(
     if head == label and source[name.end_byte : name.end_byte + 1] == b"(":
         # A JavaScript method has no keyword: `constructor(` is the literal
         # form, and a bare `constructor` would match half the files on disk.
+        # A Swift `init(` is the same case.
         head += "("
     symbols.append(Symbol(kind=kind, name=label, text=head, parent=owner))
-    if body is not None and parent is None:
-        member_of = _text(source, name.start_byte, name.end_byte)
+    if body is None:
+        return
+    if node.type in grammar.namespaces:
+        # A namespace is recorded and spends no level: what it holds is
+        # collected as if it sat where the namespace sits, so `module App`,
+        # `class Auth`, `def login` is still a class with its methods.
         for child in body.named_children:
-            _collect(child, grammar, source, child.start_byte, member_of, symbols)
+            _collect(child, grammar, source, child.start_byte, parent, symbols)
+    elif parent is None:
+        for child in body.named_children:
+            _collect(child, grammar, source, child.start_byte, label, symbols)
+
+
+def _body(node: Any, grammar: Grammar) -> Any:
+    """The node holding a container's members: its `body` field, or, where
+    the grammar names none, its first child of a type in `bodies`."""
+    body = node.child_by_field_name("body")
+    if body is None and grammar.bodies:
+        body = next((child for child in node.named_children if child.type in grammar.bodies), None)
+    return body
 
 
 def _head(source: bytes, start: int, end: int) -> str:

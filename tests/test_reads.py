@@ -648,6 +648,10 @@ def test_a_directory_is_cut_at_the_room_left_too(project: Path):
     [
         ("a.py", "    return reduced * (1 + RATE)", "return reduced * (1 + RATE)"),
         ("a.py", "    return x", None),  # too short to mean anything
+        ("a.rb", "    # a ruby comment long enough to quote", None),
+        ("a.php", "    # a php comment is a hash line too", None),
+        ("a.java", "    // a java comment long enough to quote", None),
+        ("a.swift", "    /// a swift doc comment long enough", None),
         ("a.py", "    pass", None),
         ("a.py", "    # a comment long enough to quote", None),
         ("a.py", "    x = compute()  # trailing comment", "x = compute()  # trailing comment"),

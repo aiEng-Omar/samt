@@ -120,7 +120,7 @@ def test_derive_counts_files_directories_and_test_functions_by_name(tmp_path):
     assert lines[0] == HEADING
     assert lines[1:3] == list(PROSE)
     assert lines[3] == ""
-    assert lines[4] == "- 7 files in 4 directories; 4 test functions by name (`test_*`, Go `Test*`)"
+    assert lines[4] == "- 7 files in 4 directories; 4 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)"
     assert lines[5] == "- languages by extension: 3 .md, 3 .py, 1 .go"
     assert "- `./` — 3 files here: FINAL_RESULT.md, PROJECT_STATE.md, README.md" in lines
     assert "- `pkg/` — 1 file, 1 test function: server_test.go (2 top-level symbols)" in lines

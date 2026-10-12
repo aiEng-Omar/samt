@@ -35,7 +35,7 @@ never a requirement (rule 5), and a plain folder has no `.gitignore` to read.
 No LLM anywhere in this module: it reads disk and returns data.
 """
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
@@ -105,6 +105,53 @@ LINK = "not outlined: a symlink, listed but not read"
 """The note under a symlinked source file: it exists, and Samt did not look
 through it."""
 
+SOURCE = frozenset(
+    {
+        ".scala",
+        ".sc",
+        ".dart",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cc",
+        ".cxx",
+        ".hpp",
+        ".hh",
+        ".m",
+        ".mm",
+        ".lua",
+        ".pl",
+        ".pm",
+        ".r",
+        ".ex",
+        ".exs",
+        ".hs",
+        ".clj",
+        ".cljs",
+        ".erl",
+        ".zig",
+        ".nim",
+        ".jl",
+        ".sh",
+        ".ps1",
+    }
+)
+"""Extensions of source languages Samt does not outline: a closed list, so
+the note is finite. A file of one of these kinds is listed with
+`NO_OUTLINE` under it and counted once per kind in the notes, because a
+goal can name a symbol in such a file and nothing can be checked but
+`file_exists` and a quoted command -- the model reading the listing must
+see "could not be read" where it would otherwise see "declares nothing".
+Every other kind (`.md`, `.json`, `.yaml`, `.html`, `.css`, `.sql`, a lock
+file) keeps its bare listing: it declares nothing an outline would show."""
+
+NO_OUTLINE = "not outlined: no outline for "
+"""The note under a `SOURCE` file, followed by its extension."""
+
+NO_OUTLINE_KIND = "not outlined: no outline for that language"
+"""The end of the one note per `SOURCE` kind: `3 .scala files not outlined:
+no outline for that language`."""
+
 
 class SnapshotError(Exception):
     """The project root is missing, or is not a directory."""
@@ -125,13 +172,28 @@ def take(root: Path = Path("."), limits: Limits = DEFAULT_LIMITS) -> Snapshot:
     notes: list[str] = []
     directories, found = _walk(root, limits, notes)
     files = _outline(found, limits, notes)
+    # A language Samt never outlines is the table, not this walk cut short:
+    # its notes are said after `truncated` is decided, and do not move it.
+    truncated = bool(notes) or any(entry.note and not entry.note.startswith(NO_OUTLINE) for entry in files)
+    notes.extend(_unoutlined_kinds(files))
     return Snapshot(
         root=_name(root),
         directories=directories,
         files=files,
-        truncated=bool(notes) or any(entry.note for entry in files),
+        truncated=truncated,
         notes=notes,
     )
+
+
+def _unoutlined_kinds(files: list[FileEntry]) -> list[str]:
+    """One note per `SOURCE` kind present, most common first."""
+    kinds: Counter[str] = Counter(
+        entry.note[len(NO_OUTLINE) :] for entry in files if entry.note and entry.note.startswith(NO_OUTLINE)
+    )
+    return [
+        f"{count} {kind} file{'s' if count != 1 else ''} {NO_OUTLINE_KIND}"
+        for kind, count in sorted(kinds.items(), key=lambda pair: (-pair[1], pair[0]))
+    ]
 
 
 Stamp = tuple[int, int] | None
@@ -359,7 +421,10 @@ def _outline(
     for path, location in found:
         language = languages.for_path(path)
         if language is None:
-            entries.append(FileEntry(path=path))
+            name = path.rsplit("/", 1)[-1]
+            suffix = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+            note = f"{NO_OUTLINE}{suffix}" if suffix in SOURCE else None
+            entries.append(FileEntry(path=path, note=note))
             continue
         if path.rsplit("/", 1)[-1].rsplit(".", 1)[0].endswith(_MINIFIED):
             entries.append(FileEntry(path=path, note="not outlined: minified"))

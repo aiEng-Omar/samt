@@ -3395,6 +3395,31 @@ cannot be contradicted by a failing command.
   `tests/test_reads.py`: `SRC/PRICING.PY` moved out of the always-unlisted
   list. `docs/boundaries/commands.md`, `watch.md`, `investigation.md`,
   `CLAUDE.md` (the loader's line), the plan's piece 10 marked shipped.
+- 2026-10-12 -- plan for six languages (piece 4 of the general-user audit),
+  no code, no model call: the plan written on the branch
+  `six-languages-plan` -- the six grammar wheels (license, size, platforms,
+  loading under tree-sitter 0.26), the node tables and heads per language,
+  the anchor words, the runner and manifest rows, probes and sealed tests
+  parked with the traps written down, the goldens and what CI has, and five
+  decisions for the user.
+- 2026-10-12 -- six languages, commit 1 of 6 (the plan, the
+  outline): `pyproject.toml` and `uv.lock` take the six grammar wheels
+  (tree-sitter-java, -c-sharp, -php, -ruby, -kotlin, -swift);
+  `src/samt/languages.py` gains six `Language` entries, the `namespaces` and
+  `bodies` fields of `Grammar` (a Ruby `module`, a C# or PHP block namespace
+  is recorded and spends no level), Swift's `init(` and a `test` prefix in
+  `count_tests` for the five languages that name tests that way;
+  `src/samt/models.py` the six `HEAD_KEYWORDS` rows (`void` in Java's and
+  C#'s); `src/samt/reads.py` the six comment rows; `src/samt/snapshot.py` the
+  `SOURCE` list and the two notes for a source kind with no outline (`not
+  outlined: no outline for .scala` under the file, once per kind in the notes,
+  neither moving `truncated`); `src/samt/doctor.py` keeps such a kind on the
+  `other` line; `src/samt/sync.py`'s `TEST_RULE` names the prefix. Tests:
+  `tests/test_languages.py` (a fixture per language, every head a literal
+  substring and an anchor where it carries a keyword, the namespace rule, the
+  companion, the one-line Kotlin note, Swift's two `name` fields and `init(`,
+  the `.scala` notes, the count), `tests/test_models.py`,
+  `tests/test_reads.py`, `tests/test_doctor.py`, `tests/test_sync.py`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3553,16 +3578,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 438 files in 87 directories; 2093 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 165 .json, 158 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 439 files in 87 directories; 2106 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 165 .json, 158 .py, 83 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 24 files; 2 subdirectories: boundaries
+- `docs/` — 25 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1017 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1017 top-level symbols)
-- `tests/` — 232 files, 2077 test functions; 2 subdirectories: fixtures, golden; 40 files here (2492 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1019 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1019 top-level symbols)
+- `tests/` — 232 files, 2090 test functions; 2 subdirectories: fixtures, golden; 40 files here (2505 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

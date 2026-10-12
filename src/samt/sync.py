@@ -61,7 +61,7 @@ PROSE = (
     "Written by `samt sync --write`; edits inside this block are overwritten.",
     "Observations, not claims: nothing here says an acceptance criterion is met.",
 )
-TEST_RULE = "test functions by name (`test_*`, Go `Test*`)"
+TEST_RULE = "test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)"
 NO_EXTENSION = "(no extension)"
 
 RETIRED = f"{PROJECT_STATE}: retired report block removed (samt sync --report no longer exists)"
@@ -323,10 +323,12 @@ def _language_line(files: list[FileEntry]) -> str:
 
 def _test_functions(entry: FileEntry) -> int:
     """Functions a test runner would collect by name: pytest's and unittest's
-    `test_*`, Go's `Test*`. Other conventions (`it(...)`, `#[test]`) are calls
-    or attributes, not declarations, and are not counted — the rule is
-    stated in the block so a reader knows what the number is. The rule itself
-    is `languages.count_tests`, which `samt history`'s stamps share."""
+    `test_*`, Go's `Test*`, and a `test` prefix in either case in Java, C#,
+    PHP, Kotlin and Swift. Other conventions (`it(...)`, `#[test]`, `@Test`)
+    are calls or attributes, not declarations, and are not counted — the
+    rule is stated in the block so a reader knows what the number is. The
+    rule itself is `languages.count_tests`, which `samt history`'s stamps
+    share."""
     return count_tests(entry.path, entry.symbols)
 
 

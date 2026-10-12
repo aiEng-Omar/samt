@@ -1,4 +1,5 @@
-"""The symbol outline beyond Python: TypeScript, TSX, JavaScript, Go, Rust.
+"""The symbol outline beyond Python: TypeScript, TSX, JavaScript, Go, Rust,
+and since 2026-10-12 Java, C#, PHP, Ruby, Kotlin and Swift.
 
 One contract, whatever the language: every head the outline shows is a literal
 substring of the file it came from, so the proposer can quote it as `contains`
@@ -133,13 +134,160 @@ mod other;
 macro_rules! vec2 { () => {} }
 '''
 
+JAVA = '''\
+package app;
+
+import java.util.List;
+
+@Service
+public class Auth implements Gate {
+    private final Store store;
+    public Auth(Store s) { store = s; }
+    public Session login(String u, String p) { return null; }
+    @Override
+    public boolean check() { return true; }
+    static int count() { return 0; }
+    void testLogin() {}
+}
+
+public interface Gate { boolean check(); }
+public record Session(String id) {}
+public enum Role { ADMIN, USER; void m() {} }
+public @interface Ann { int v(); }
+'''
+
+CSHARP = '''\
+using System;
+namespace App.Auth;
+
+public class Auth : IGate
+{
+    private readonly Store _store;
+    public Auth(Store s) { _store = s; }
+    public Session Login(string u, string p) => null;
+    public bool Check() => true;
+    public string Name { get; }
+    public void TestLogin() {}
+}
+public interface IGate { bool Check(); }
+public struct Point { public int X; public void Move() {} }
+public record Session(string Id);
+public enum Role { Admin, User }
+public delegate void Handler(int x);
+namespace Old { public class Legacy { void M() {} } }
+'''
+
+PHP = r'''<?php
+namespace App\Auth;
+
+final class Auth implements Gate
+{
+    public function __construct(private Store $store) {}
+    public function login(string $u, string $p): ?Session { return null; }
+    public static function check(): bool { return true; }
+    public function testLogin(): void {}
+}
+interface Gate { public function check(): bool; }
+trait Loggable { protected function log(string $m): void {} }
+enum Role: string { case Admin = 'a'; public function label(): string { return ''; } }
+#[Attribute]
+final class Attr {}
+function helper(): void {}
+$f = function () {};
+'''
+
+RUBY = '''\
+module App
+  class Auth
+    def initialize(store) = @store = store
+    def login(u, p)
+      nil
+    end
+    def self.check = true
+    class << self
+      def meta; end
+    end
+    def test_total; end
+  end
+  module Util
+    def self.round(x) = x
+  end
+end
+
+class Session < Base
+  attr_reader :id
+  def initialize(id) = @id = id
+end
+
+def helper; end
+Alias = Shop::Cart
+'''
+
+KOTLIN = '''\
+package app.auth
+
+class Auth(private val store: Store) : Gate {
+    fun login(u: String, p: String): Session? = null
+    override fun check(): Boolean = true
+    fun testLogin() {}
+    companion object {
+        fun make(): Auth = Auth(Store())
+    }
+}
+interface Gate {
+    fun check(): Boolean
+}
+data class Session(val id: String)
+object Clock {
+    fun now(): Long = 0
+}
+enum class Role { ADMIN, USER }
+typealias Handler = (Int) -> Unit
+fun Session.describe(): String = id
+suspend fun fetch() {}
+@Composable
+fun Screen() {}
+'''
+
+SWIFT = '''\
+import Foundation
+
+final class Auth: Gate {
+    private let store: Store
+    init(store: Store) { self.store = store }
+    func login(_ u: String, _ p: String) -> Session? { nil }
+    static func check() -> Bool { true }
+    func testLogin() {}
+}
+protocol Gate {
+    func check() -> Bool
+}
+struct Session { let id: String; subscript(i: Int) -> Int { 0 } }
+enum Role { case admin, user }
+extension Session {
+    func describe() -> String { id }
+}
+actor Counter { func inc() {} }
+typealias Handler = (Int) -> Void
+func helper() {}
+'''
+
 SOURCES = {
     "app.js": JAVASCRIPT,
     "app.ts": TYPESCRIPT,
     "App.tsx": TSX,
     "server.go": GO,
     "lib.rs": RUST,
+    "Auth.java": JAVA,
+    "Auth.cs": CSHARP,
+    "auth.php": PHP,
+    "auth.rb": RUBY,
+    "Auth.kt": KOTLIN,
+    "Auth.swift": SWIFT,
 }
+
+NEW = ("Auth.java", "Auth.cs", "auth.php", "auth.rb", "Auth.kt", "Auth.swift")
+"""The six languages added on 2026-10-12 (the plan)."""
 
 # (kind, parent, name, head) per file, in source order. The head column is the
 # whole point: it is what the model sees and what the verifier looks for.
@@ -202,6 +350,98 @@ EXPECTED = {
         ("method", "tests", "it_works", "fn it_works"),
         ("type", None, "other", "mod other"),
         ("function", None, "vec2", "macro_rules! vec2"),
+    ],
+    "Auth.java": [
+        ("class", None, "Auth", "public class Auth"),
+        ("method", "Auth", "Auth", "public Auth"),
+        ("method", "Auth", "login", "public Session login"),
+        ("method", "Auth", "check", "public boolean check"),
+        ("method", "Auth", "count", "static int count"),
+        ("method", "Auth", "testLogin", "void testLogin"),
+        ("class", None, "Gate", "public interface Gate"),
+        ("method", "Gate", "check", "boolean check"),
+        ("class", None, "Session", "public record Session"),
+        ("class", None, "Role", "public enum Role"),
+        ("class", None, "Ann", "public @interface Ann"),
+    ],
+    "Auth.cs": [
+        ("class", None, "Auth", "public class Auth"),
+        ("method", "Auth", "Auth", "public Auth"),
+        ("method", "Auth", "Login", "public Session Login"),
+        ("method", "Auth", "Check", "public bool Check"),
+        ("method", "Auth", "TestLogin", "public void TestLogin"),
+        ("class", None, "IGate", "public interface IGate"),
+        ("method", "IGate", "Check", "bool Check"),
+        ("class", None, "Point", "public struct Point"),
+        ("method", "Point", "Move", "public void Move"),
+        ("type", None, "Session", "public record Session"),
+        ("class", None, "Role", "public enum Role"),
+        ("type", None, "Handler", "public delegate void Handler"),
+        ("class", None, "Old", "namespace Old"),
+        ("class", None, "Legacy", "public class Legacy"),
+        ("method", "Legacy", "M", "void M"),
+    ],
+    "auth.php": [
+        ("class", None, "Auth", "final class Auth"),
+        ("method", "Auth", "__construct", "public function __construct"),
+        ("method", "Auth", "login", "public function login"),
+        ("method", "Auth", "check", "public static function check"),
+        ("method", "Auth", "testLogin", "public function testLogin"),
+        ("class", None, "Gate", "interface Gate"),
+        ("method", "Gate", "check", "public function check"),
+        ("class", None, "Loggable", "trait Loggable"),
+        ("method", "Loggable", "log", "protected function log"),
+        ("class", None, "Role", "enum Role"),
+        ("method", "Role", "label", "public function label"),
+        ("class", None, "Attr", "final class Attr"),
+        ("function", None, "helper", "function helper"),
+    ],
+    "auth.rb": [
+        ("class", None, "App", "module App"),
+        ("class", None, "Auth", "class Auth"),
+        ("method", "Auth", "initialize", "def initialize"),
+        ("method", "Auth", "login", "def login"),
+        ("method", "Auth", "check", "def self.check"),
+        ("method", "Auth", "meta", "def meta"),
+        ("method", "Auth", "test_total", "def test_total"),
+        ("class", None, "Util", "module Util"),
+        ("function", None, "round", "def self.round"),
+        ("class", None, "Session", "class Session"),
+        ("method", "Session", "initialize", "def initialize"),
+        ("function", None, "helper", "def helper"),
+    ],
+    "Auth.kt": [
+        ("class", None, "Auth", "class Auth"),
+        ("method", "Auth", "login", "fun login"),
+        ("method", "Auth", "check", "override fun check"),
+        ("method", "Auth", "testLogin", "fun testLogin"),
+        ("class", None, "Gate", "interface Gate"),
+        ("method", "Gate", "check", "fun check"),
+        ("type", None, "Session", "data class Session"),
+        ("class", None, "Clock", "object Clock"),
+        ("method", "Clock", "now", "fun now"),
+        ("class", None, "Role", "enum class Role"),
+        ("type", None, "Handler", "typealias Handler"),
+        ("function", None, "describe", "fun Session.describe"),
+        ("function", None, "fetch", "suspend fun fetch"),
+        ("function", None, "Screen", "fun Screen"),
+    ],
+    "Auth.swift": [
+        ("class", None, "Auth", "final class Auth"),
+        ("method", "Auth", "init", "init("),
+        ("method", "Auth", "login", "func login"),
+        ("method", "Auth", "check", "static func check"),
+        ("method", "Auth", "testLogin", "func testLogin"),
+        ("class", None, "Gate", "protocol Gate"),
+        ("method", "Gate", "check", "func check"),
+        ("class", None, "Session", "struct Session"),
+        ("class", None, "Role", "enum Role"),
+        ("class", None, "Session", "extension Session"),
+        ("method", "Session", "describe", "func describe"),
+        ("class", None, "Counter", "actor Counter"),
+        ("method", "Counter", "inc", "func inc"),
+        ("type", None, "Handler", "typealias Handler"),
+        ("function", None, "helper", "func helper"),
     ],
 }
 
@@ -267,6 +507,18 @@ NO_KEYWORD = {
     "B",
     # A head that spans lines falls back to the name's own line.
     "> Sync for Wrapper<T>",
+    # A Java or C# constructor, and a method whose return type is not `void`:
+    # the head is the file's words and carries no declaring keyword.
+    "public Auth",
+    "public Session login",
+    "public boolean check",
+    "static int count",
+    "boolean check",
+    "public Session Login",
+    "public bool Check",
+    "bool Check",
+    # A Swift `init(` has no keyword, as a JavaScript `constructor(` has none.
+    "init(",
 }
 """The heads the outline produces that `models.definition_head` does not take
 for one. A criterion cannot anchor these by quoting them -- a claim can still
@@ -393,13 +645,20 @@ def test_anonymous_exports_and_re_exports_are_skipped(project: Path):
         ("a.rs", "Rust"),
         ("a.py", "Python"),
         ("src/deep/A.GO", "Go"),
+        ("Auth.java", "Java"),
+        ("Auth.cs", "C#"),
+        ("auth.php", "PHP"),
+        ("auth.rb", "Ruby"),
+        ("Auth.kt", "Kotlin"),
+        ("build.gradle.kts", "Kotlin"),
+        ("Auth.swift", "Swift"),
     ],
 )
 def test_an_extension_maps_to_its_language(path: str, name: str):
     assert languages.for_path(path).name == name
 
 
-@pytest.mark.parametrize("path", ["README.md", "Makefile", ".gitignore", "a.tar.gz", "a.json"])
+@pytest.mark.parametrize("path", ["README.md", "Makefile", ".gitignore", "a.tar.gz", "a.json", "a.scala", "a.c"])
 def test_other_files_are_not_outlined(path: str):
     assert languages.for_path(path) is None
 
@@ -498,6 +757,162 @@ def test_a_wide_typescript_project_renders_a_fraction_of_its_own_size(tmp_path: 
     text = render(take(tmp_path))
     assert len(text) * 20 < len(body) * 300
     assert "const value" not in text
+
+
+# --- the six languages of 2026-10-12 --------------------------------------------
+
+
+def test_the_six_new_fixtures_parse_cleanly(project: Path):
+    snapshot = take(project)
+    for path in NEW:
+        assert entry(snapshot, path).note is None, path
+
+
+def test_a_namespace_is_recorded_and_spends_no_level(tmp_path: Path):
+    # Ruby's convention is `module` -> `class` -> `def`, three deep; a C# or
+    # PHP block `namespace` the same. Under the two-level rule alone not one
+    # method would be outlined, so a namespace is recorded and what it holds
+    # is collected at the level the namespace sits on -- nested modules too.
+    write(tmp_path, "nested.rb", "module A\n  module B\n    class C\n      def m; end\n    end\n  end\nend\n")
+    write(tmp_path, "Old.cs", "namespace Old {\n    public class Legacy {\n        void M() {}\n    }\n}\n")
+    write(tmp_path, "block.php", "<?php\nnamespace App {\n    class Inside { public function m() {} }\n    function f() {}\n}\n")
+    snapshot = take(tmp_path)
+    assert [(s.kind, s.parent, s.text) for s in entry(snapshot, "nested.rb").symbols] == [
+        ("class", None, "module A"),
+        ("class", None, "module B"),
+        ("class", None, "class C"),
+        ("method", "C", "def m"),
+    ]
+    assert [(s.kind, s.parent, s.text) for s in entry(snapshot, "Old.cs").symbols] == [
+        ("class", None, "namespace Old"),
+        ("class", None, "public class Legacy"),
+        ("method", "Legacy", "void M"),
+    ]
+    assert [(s.kind, s.parent, s.text) for s in entry(snapshot, "block.php").symbols] == [
+        ("class", None, "namespace App"),
+        ("class", None, "class Inside"),
+        ("method", "Inside", "public function m"),
+        ("function", None, "function f"),
+    ]
+
+
+def test_a_namespace_without_a_body_is_not_recorded(tmp_path: Path):
+    # `namespace App;` and C#'s file-scoped form name no scope the outline
+    # could show; the declarations beside them are at the top level already.
+    write(tmp_path, "plain.php", "<?php\nnamespace App;\nclass Inside {}\n")
+    write(tmp_path, "Scoped.cs", "namespace App.Auth;\npublic class Auth {}\n")
+    snapshot = take(tmp_path)
+    assert [s.text for s in entry(snapshot, "plain.php").symbols] == ["class Inside"]
+    assert [s.text for s in entry(snapshot, "Scoped.cs").symbols] == ["public class Auth"]
+
+
+def test_a_rust_mod_still_spends_a_level(tmp_path: Path):
+    # Unchanged on purpose: making `mod` a namespace would change every Rust
+    # outline, the recordings and the measured transcripts for no reported
+    # problem (the plan).
+    write(tmp_path, "lib.rs", "mod a {\n    mod b {\n        fn f() {}\n    }\n}\n")
+    assert [(s.parent, s.text) for s in entry(take(tmp_path), "lib.rs").symbols] == [(None, "mod a"), ("a", "mod b")]
+
+
+def test_a_class_method_under_class_shift_self_is_a_member_of_the_class(project: Path):
+    by_name = {(s.parent, s.name): s for s in entry(take(project), "auth.rb").symbols}
+    assert by_name[("Auth", "meta")].text == "def meta"
+    assert by_name[("Auth", "check")].text == "def self.check"
+
+
+def test_a_dotted_last_word_binds_to_the_file_on_the_line():
+    # `fun Session.describe` and `def self.check` end in a dotted word that
+    # `file_shaped` would read as a file if it ever reached the path regex;
+    # the span is consumed first, and the anchor is on the file named.
+    assert symbol_anchors("`Auth.kt` defines `fun Session.describe`") == [(PurePosixPath("Auth.kt"), "fun Session.describe")]
+    assert symbol_anchors("`auth.rb` defines `def self.check`") == [(PurePosixPath("auth.rb"), "def self.check")]
+
+
+def test_a_kotlin_one_line_body_is_noted_and_loses_nothing_at_the_top_level(tmp_path: Path):
+    # The grammar sets has_error on a class body written on one line and not
+    # on the same code across lines; the outline records what it read and
+    # says so, as it does for any file with syntax errors (the ideas list).
+    write(tmp_path, "oneline.kt", "object Singleton { fun f() {} }\n")
+    write(tmp_path, "lines.kt", "object Singleton {\n    fun f() {}\n}\n")
+    snapshot = take(tmp_path)
+    assert [s.text for s in entry(snapshot, "oneline.kt").symbols] == ["object Singleton"]
+    assert entry(snapshot, "oneline.kt").note == "outlined with syntax errors; symbols may be missing"
+    assert [s.text for s in entry(snapshot, "lines.kt").symbols] == ["object Singleton", "fun f"]
+    assert entry(snapshot, "lines.kt").note is None
+
+
+def test_a_kotlin_companion_member_is_not_outlined(project: Path):
+    # Three levels down (class -> companion object -> fun): not reached.
+    assert "make" not in [s.name for s in entry(take(project), "Auth.kt").symbols]
+
+
+def test_a_swift_function_declares_two_name_fields_and_the_first_is_its_name(project: Path):
+    # The grammar gives a function's identifier and its return type the same
+    # field name; `child_by_field_name` returns the first. Pinned against the
+    # grammar itself so a release that reorders them is caught here.
+    import importlib
+
+    from tree_sitter import Language as TSLanguage
+    from tree_sitter import Parser
+
+    source = b"func login() -> Session { Session() }\n"
+    root = Parser(TSLanguage(importlib.import_module("tree_sitter_swift").language())).parse(source).root_node
+    function = next(node for node in root.named_children if node.type == "function_declaration")
+    named = [function.children[i].type for i in range(function.child_count) if function.field_name_for_child(i) == "name"]
+    assert named == ["simple_identifier", "user_type"]
+    by_name = {s.name: s for s in entry(take(project), "Auth.swift").symbols}
+    assert by_name["login"].text == "func login"
+
+
+def test_a_swift_init_keeps_its_parenthesis(project: Path):
+    by_name = {(s.parent, s.name): s for s in entry(take(project), "Auth.swift").symbols}
+    assert by_name[("Auth", "init")].text == "init("
+
+
+def test_a_source_language_without_an_outline_is_said_under_the_file_and_once_per_kind(tmp_path: Path):
+    # The difference finding 4 of the audit found missing: "declares nothing"
+    # and "could not be read" looked the same to the model. A source kind
+    # outside the table is said; a markdown or JSON file keeps its bare line.
+    write(tmp_path, "a.scala", "object A\n")
+    write(tmp_path, "b.scala", "object B\n")
+    write(tmp_path, "c.dart", "class C {}\n")
+    write(tmp_path, "README.md", "# A\n")
+    write(tmp_path, "x.json", "{}\n")
+    snapshot = take(tmp_path)
+    assert entry(snapshot, "a.scala").note == "not outlined: no outline for .scala"
+    assert entry(snapshot, "c.dart").note == "not outlined: no outline for .dart"
+    assert entry(snapshot, "README.md").note is None
+    assert entry(snapshot, "x.json").note is None
+    assert snapshot.notes == [
+        "2 .scala files not outlined: no outline for that language",
+        "1 .dart file not outlined: no outline for that language",
+    ]
+    # The table, not this walk cut short: a path the walk did not list is
+    # still new, and a quoted path is still bound by the listing.
+    assert snapshot.truncated is False
+    assert "  (not outlined: no outline for .scala)" in render(snapshot)
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "expected"),
+    [
+        ("Auth.java", JAVA, 1),
+        ("Auth.cs", CSHARP, 1),
+        ("auth.php", PHP, 1),
+        ("auth.rb", RUBY, 1),
+        ("Auth.kt", KOTLIN, 1),
+        ("Auth.swift", SWIFT, 1),
+        ("tests/AuthTest.java", "public class AuthTest {\n    void testLogin() {}\n    void TestOther() {}\n    void login() {}\n}\n", 2),
+        ("a.py", "def testLogin():\n    pass\n", 0),
+        ("a.go", "package a\n\nfunc testLogin() {}\n", 0),
+    ],
+)
+def test_a_test_prefix_counts_in_the_languages_that_name_tests_that_way(tmp_path: Path, path: str, source: str, expected: int):
+    # `testLogin`, `TestLogin` and `test_login` are what JUnit, xUnit,
+    # PHPUnit, kotlin.test and XCTest collect; Python keeps `test_` and Go
+    # keeps `Test`. A test found by annotation alone is not counted.
+    write(tmp_path, path, source)
+    assert languages.count_tests(path, entry(take(tmp_path), path).symbols) == expected
 
 
 # --- reading the render back ---------------------------------------------------

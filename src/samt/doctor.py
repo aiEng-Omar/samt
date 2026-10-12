@@ -98,7 +98,7 @@ from samt.proposer import (
     resolve_model,
     selected,
 )
-from samt.snapshot import COUNT_LIMITS, take
+from samt.snapshot import COUNT_LIMITS, NO_OUTLINE, NO_OUTLINE_KIND, take
 from samt.trust import Destination
 
 _NO_EXTENSION = "(no extension)"
@@ -698,8 +698,8 @@ def outline(root: Path) -> list[Check]:
 
     noted: Counter[tuple[str, str]] = Counter()
     for entry in files:
-        if entry.note is None or "parser unavailable" in entry.note:
-            continue  # a dark language has its own line above
+        if entry.note is None or "parser unavailable" in entry.note or entry.note.startswith(NO_OUTLINE):
+            continue  # a dark language has its own line above; a kind with no outline is on `other`
         noted[_bucket(entry.note)] += 1
     for (label, description), count in sorted(noted.items(), key=lambda pair: (-pair[1], pair[0])):
         checks.append(_check("outline", Status.OK, f"{_n(count, 'file')}, {description}", label=label))
@@ -707,6 +707,8 @@ def outline(root: Path) -> list[Check]:
     for note in snapshot.notes:
         if any(note.startswith(f"{name} files not outlined") for name in dark):
             continue  # the reason is already on that language's line
+        if note.endswith(NO_OUTLINE_KIND):
+            continue  # a kind with no outline is counted on the `other` line
         checks.append(_check("outline", Status.WARN, note, label="note"))
     return checks
 
