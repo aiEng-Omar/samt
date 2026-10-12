@@ -3364,6 +3364,16 @@ cannot be contradicted by a failing command.
   until 1665c32). `tests/test_setup.py`: the never-set-up summary's second
   line pinned byte for byte (`  manual until `samt setup` is run here`);
   the screen had its spaces, a report had dropped one.
+- 2026-10-12: `.github/workflows/ci.yml`: a `package` job on the test
+  job's four OSes. `uv build` (the sdist, then the wheel from it); the
+  wheel into a fresh venv with its dependencies from PyPI, not the lock;
+  every file `git ls-files src/samt` names (the goldens included) looked
+  up in the wheel; `samt --help` and `samt doctor --offline` from a
+  throwaway folder holding the `web` sample project copied out of the
+  install plus one file per outlined language, failing on any FAIL but
+  the key's, any warn, or a language with no symbols; and
+  `keystore.available()` from the install, Linux under a session bus
+  and gnome-keyring as in the test job. No upload, no version change.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

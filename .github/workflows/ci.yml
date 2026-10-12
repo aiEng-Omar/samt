@@ -88,3 +88,98 @@ jobs:
       - name: The keystore against the runner's Credential Manager (Windows)
         if: runner.os == 'Windows'
         run: uv run pytest tests/test_keystore.py -m realstore --realstore -ra
+
+  package:
+    # The package a user installs, on the test job's OSes. `uv build` makes
+    # the sdist and builds the wheel from it; the wheel goes into a fresh
+    # venv with its dependencies resolved as `uvx samt` resolves them -- from
+    # PyPI, not uv.lock -- and samt runs from a folder outside the checkout.
+    # The suite imports the source tree, so a file the wheel leaves out, or a
+    # dependency that will not install on one OS, never reaches it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-26.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          python-version: "3.12"
+
+      - run: uv build
+
+      - name: Install the wheel into a fresh venv
+        run: |
+          uv venv "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv" dist/*.whl
+          if [ "$RUNNER_OS" = Windows ]; then bin="$RUNNER_TEMP/venv/Scripts"; else bin="$RUNNER_TEMP/venv/bin"; fi
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+
+      # The sample projects under src/samt/goldens are data only `samt
+      # measure` reads, and doctor below never opens them; this list is what
+      # notices one left out. The wheel is built from the sdist, so a file
+      # the sdist drops is missing here too.
+      - name: Every tracked file under src/samt is in the wheel
+        run: |
+          git ls-files src/samt | "$BIN/python" -I -c '
+          import glob, sys, zipfile
+          shipped = set(zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist())
+          tracked = sys.stdin.read().split()
+          missing = [path for path in tracked if "samt/" + path.removeprefix("src/samt/") not in shipped]
+          print(f"{len(tracked)} tracked files under src/samt; {len(missing)} not in the wheel")
+          for path in missing:
+              print("::error::not in the wheel:", path)
+          sys.exit(1 if missing else 0)
+          '
+
+      # `-I` keeps the working directory off sys.path: samt is imported from
+      # the venv or not at all. One sample project copied out of the install,
+      # and a file in each outlined language it lacks: doctor outlines only
+      # the languages present, and a grammar wheel that will not load is a
+      # warn there. The key is the one FAIL a machine with none must show
+      # (doctor exits 1 for it); any other FAIL or warn is the package's.
+      - name: samt --help and samt doctor --offline from a throwaway folder
+        run: |
+          mkdir "$RUNNER_TEMP/throwaway"
+          cd "$RUNNER_TEMP/throwaway"
+          "$BIN/samt" --help
+          "$BIN/python" -I -c 'import shutil; from samt import measure; shutil.copytree(measure.GOLDENS / "web", "project")'
+          printf 'def hello():\n    pass\n' > project/hello.py
+          printf 'export function hello() {}\n' > project/hello.js
+          printf 'package project\n\nfunc Hello() {}\n' > project/hello.go
+          printf 'pub fn hello() {}\n' > project/hello.rs
+          "$BIN/samt" doctor --offline project || true
+          "$BIN/samt" doctor --offline --json project > doctor.json || true
+          "$BIN/python" -I -c '
+          import json, sys
+          checks = json.load(open("doctor.json", encoding="utf-8"))["checks"]
+          wrong = [c for c in checks if c["status"] not in ("ok", "skip") and c["name"] != "key"]
+          outlined = {c["label"] for c in checks if c["name"] == "outline" and c["status"] == "ok" and "nothing declared" not in c["detail"]}
+          dark = sorted({"Python", "JavaScript", "TypeScript", "TSX", "Go", "Rust"} - outlined)
+          for c in wrong:
+              print("::error::doctor", c["label"], c["status"], c["detail"])
+          for name in dark:
+              print("::error::no symbols outlined for", name)
+          sys.exit(1 if wrong or dark else 0)
+          '
+
+      # The store `keystore.STORES` names for this OS, asked from the install
+      # whether it is there; nothing is read or written. Linux needs a session
+      # bus and a Secret Service, set up as in the test job.
+      - name: The OS credential store answers the install
+        run: |
+          check='from samt import keystore; name, why = keystore.available(); print(name or why); raise SystemExit(name is None)'
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q gnome-keyring
+            dbus-run-session -- bash -c 'echo -n samt-ci-not-a-secret | gnome-keyring-daemon --unlock > /dev/null; "$0" -I -c "$1"' "$BIN/python" "$check"
+          else
+            "$BIN/python" -I -c "$check"
+          fi
