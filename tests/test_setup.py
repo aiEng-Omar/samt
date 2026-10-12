@@ -224,7 +224,9 @@ def test_show_prints_the_answers_asks_nothing_and_writes_nothing(no_tty, tmp_pat
     root = project(tmp_path)
     fresh = runner.invoke(setup_app, [str(root), "--show"])
     assert fresh.exit_code == EXIT_OK
-    assert "never set up" in fresh.stdout and "manual until `samt setup`" in fresh.stdout
+    assert "never set up" in fresh.stdout
+    # The exact line, spaces included: a report once showed it as "untilsamt".
+    assert "  manual until `samt setup` is run here" in fresh.stdout.splitlines()
     assert "mode        manual" in fresh.stdout
     assert not path().exists()
     save(root, Consent(mode="balanced", run_tests=True))

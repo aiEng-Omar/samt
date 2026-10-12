@@ -3358,6 +3358,12 @@ cannot be contradicted by a failing command.
   `tests/test_draft.py`, `tests/test_console.py`: the new words and the
   width. `docs/boundaries/init.md`: the rule; `docs/boundaries/draft.md`,
   `docs/boundaries/consent.md`: one line each pointing at it.
+- 2026-10-12: `CLAUDE.md`: the CI rule is "never commit to main": every
+  change on a branch, merged only when CI is green on every OS for its
+  last commit (61de2f8 went straight to main and left it red on Ubuntu
+  until 1665c32). `tests/test_setup.py`: the never-set-up summary's second
+  line pinned byte for byte (`  manual until `samt setup` is run here`);
+  the screen had its spaces, a report had dropped one.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
