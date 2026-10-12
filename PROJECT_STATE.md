@@ -3273,6 +3273,18 @@ cannot be contradicted by a failing command.
   (3d74229, `workflow_dispatch`: tests/test_watch.py ten times on
   windows-latest, the four-OS job gated to pushes) reverted after two
   dispatched runs, 38180779025 and 38184000531.
+- 2026-10-12: `src/samt/setup.py`: `read_line`, the one reader every
+  question at a terminal goes through (`input`, the line ending gone), the
+  default `ask` of `offer` and `resolve`; `src/samt/cli.py`: every prompt
+  passes `read_line`, never `input`; `src/samt/draft.py`: `describe` and
+  `AGAIN` (an empty first line of the description is said and asked once
+  more; the second ends it), `run` reads through it; `tests/test_console.py`
+  (new): the reader and the description at a real console, keys typed into
+  a pty on POSIX and a ConPTY on Windows; `pyproject.toml`, `uv.lock`:
+  pywinpty as a Windows-only dev dependency; `tests/test_setup.py`: the
+  reader's tests and the count of `input` names in the package;
+  `tests/test_draft.py`: the second chance; `docs/boundaries/draft.md`: the
+  rule, and that the reported Enter leak was not reproduced.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3426,21 +3438,21 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-11 -->
+<!-- samt:derived begin 2026-10-12 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 436 files in 87 directories; 2064 test functions by name (`test_*`, Go `Test*`)
-- languages by extension: 165 .json, 156 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 437 files in 87 directories; 2070 test functions by name (`test_*`, Go `Test*`)
+- languages by extension: 165 .json, 157 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 24 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1003 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1003 top-level symbols)
-- `tests/` — 230 files, 2048 test functions; 2 subdirectories: fixtures, golden; 38 files here (2453 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1005 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1005 top-level symbols)
+- `tests/` — 231 files, 2054 test functions; 2 subdirectories: fixtures, golden; 39 files here (2461 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

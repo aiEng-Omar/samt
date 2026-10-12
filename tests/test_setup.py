@@ -837,6 +837,46 @@ def test_the_candidates_are_the_list_through_the_filters_cheapest_first():
     assert candidates(None, OPENROUTER_ROW) == ()
 
 
+def test_read_line_is_input_with_the_line_ending_gone_and_end_of_input_kept(monkeypatch):
+    import builtins
+
+    from samt.setup import read_line
+
+    typed: list[str] = []
+
+    def fake_input(prompt: str) -> str:
+        typed.append(prompt)
+        return "y\r"
+
+    monkeypatch.setattr(builtins, "input", fake_input)
+    assert read_line("Draft? [y/N] ") == "y"
+    assert typed == ["Draft? [y/N] "]
+
+    def ended(prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr(builtins, "input", ended)
+    with pytest.raises(EOFError):
+        read_line("> ")
+
+
+def test_every_prompt_in_the_package_reads_through_read_line():
+    # One reader for every question: `input` is named once in the package,
+    # inside `setup.read_line`. A second reader with its own buffer or its
+    # own idea of a line ending is how one Enter answers two questions.
+    import ast
+
+    import samt
+
+    uses: dict[str, int] = {}
+    for path in sorted(Path(samt.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        count = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "input")
+        if count:
+            uses[path.name] = count
+    assert uses == {"setup.py": 1}
+
+
 def test_the_model_question_offers_the_recorded_then_the_measured_default_and_enter_keeps_it():
     env_file = str(Path("shop").resolve() / ".env")
     offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, measured_words="fine for samt . on 2 runs; listed by OpenRouter", candidates=candidates(LISTING, OPENROUTER_ROW), env_file=env_file)

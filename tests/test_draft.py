@@ -866,6 +866,27 @@ def test_a_pasted_paragraph_is_read_until_the_empty_line(tmp_path: Path):
     assert client.calls[0]["messages"][1]["content"].startswith("# what you described\nline one\nline two\n")
 
 
+def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Path):
+    # An Enter that answered the offer and arrived here too ended three
+    # trials of 2026-10-12 in silence: now it is said and asked once more.
+    root = project(tmp_path)
+    client = ScriptedClient(drafted())
+    approved, terminal = session(root, client, "", "a todo app", "", "y")
+    assert approved is not None
+    assert terminal.said.count(draft.AGAIN) == 1
+    assert terminal.prompts[:3] == ["> ", "> ", "  "]
+    assert client.calls[0]["messages"][1]["content"].startswith("# what you described\na todo app\n")
+    # The second empty line is the answer: nothing to draft from, no call.
+    client = ScriptedClient(drafted())
+    approved, terminal = session(root, client, "", "")
+    assert approved is None and client.calls == []
+    assert terminal.said[-2:] == [draft.AGAIN, "Nothing to draft from; the scaffold stays."]
+    # A question's answer is not asked again: an empty answer means draft now.
+    client = ScriptedClient(question(), drafted())
+    approved, terminal = session(root, client, "a todo app", "", "", "y")
+    assert approved is not None and terminal.said.count(draft.AGAIN) == 0
+
+
 def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(*([drafted()] * MAX_CALLS))

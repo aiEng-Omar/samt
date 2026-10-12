@@ -152,7 +152,7 @@ from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt import setup as setup_module
-from samt.setup import Answers, SetupError
+from samt.setup import Answers, SetupError, read_line
 from samt.setup import apply as apply_setup
 from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
@@ -2281,7 +2281,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     model = resolve_model(root=root)
     selection = selected(root)
     if not wanted and not draft_module.offer(
-        input,
+        read_line,
         model,
         f"${ledger.dollars(ledger.today(root).spent)}",
         selection.wire,
@@ -2305,7 +2305,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
 
     try:
         approved = draft_module.run(
-            root, ask=input, say=print, announce=announce, record=record, model=model
+            root, ask=read_line, say=print, announce=announce, record=record, model=model
         )
     except (ProposerError, SnapshotError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
@@ -2345,14 +2345,14 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
         if asking:
             # Which agent, then whether to create: a Claude Code user offered
             # AGENTS.md alone said yes and was never read (trial, 2026-10-08).
-            chosen = notes_module.choose(input, print)
+            chosen = notes_module.choose(read_line, print)
             if notes_module.OTHER in chosen:
                 # An agent with its own rules file: the note to paste, and
                 # no file Samt does not know written.
                 for line in notes_module.paste_lines():
                     print(line)
             files = [name for name in chosen if name != notes_module.OTHER]
-            if files and notes_module.offer_create(input, files):
+            if files and notes_module.offer_create(read_line, files):
                 for name in files:
                     _install_note(root, name)
         else:
@@ -2371,7 +2371,7 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             # The first-match trap: AGENTS.md without the note beside a
             # CLAUDE.md that holds it. Offered there, with the reason.
             if asking:
-                if notes_module.offer(input, note, trapped=True):
+                if notes_module.offer(read_line, note, trapped=True):
                     _install_note(root, note.name)
             else:
                 print(
@@ -2393,7 +2393,7 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
                     file=sys.stderr,
                 )
         elif asking:
-            if notes_module.offer(input, note):
+            if notes_module.offer(read_line, note):
                 _install_note(root, note.name)
         else:
             print(
@@ -2731,7 +2731,7 @@ def offer_probe(root: Path, consent: Consent) -> None:
         priced=ledger.price_words(wire(root), consent),
         spent=ledger.dollars(ledger.today(root).spent),
     )
-    if not setup_module.ask_probe(input, question):
+    if not setup_module.ask_probe(read_line, question):
         return
     try:
         permit_call(root, consent)
@@ -2858,7 +2858,7 @@ def provider_and_key(root: Path, store: str) -> bool:
             if key and key in os.environ and row is not selection.provider
         ]
         provider = setup_module.ask_provider(
-            input, print, provider_rows(), selection.provider.name, env_file=env_file, other_keys="; ".join(others) or None
+            read_line, print, provider_rows(), selection.provider.name, env_file=env_file, other_keys="; ".join(others) or None
         )
         base_url = provider.base_url
         if base_url is None:
@@ -2868,7 +2868,7 @@ def provider_and_key(root: Path, store: str) -> bool:
                 base_url = url
             else:
                 start = selection.base_url if selection.provider is provider and selection.base_url else setup_module.LOCAL_ADDRESS
-                base_url = setup_module.ask_address(input, print, start)
+                base_url = setup_module.ask_address(read_line, print, start)
         pick(providers.Chosen(provider.name, base_url or ""))
         selection = selected(root)
     name = provider.key_env
@@ -2893,15 +2893,15 @@ def provider_and_key(root: Path, store: str) -> bool:
             raise SetupError(str(exc)) from None
         return written.place, written.where, written.fell_back
 
-    outcome = setup_module.ask_key(input, print, setup_module.read_secret, state, keep)
+    outcome = setup_module.ask_key(read_line, print, setup_module.read_secret, state, keep)
     typed = outcome == "stored"
     if outcome in ("stored", "kept") and provider.name != providers.DEFAULT:
         # OpenRouter's list is public, so a key is checked there by the
         # probe; every other row's list is read with the key.
         forget_listings()
         _, why = listing_once(selection)
-        if why == refused_key(selection) and setup_module.ask_again(input, print, selection.label):
-            typed = setup_module.ask_key(input, print, setup_module.read_secret, state, keep, again=True) == "stored" or typed
+        if why == refused_key(selection) and setup_module.ask_again(read_line, print, selection.label):
+            typed = setup_module.ask_key(read_line, print, setup_module.read_secret, state, keep, again=True) == "stored" or typed
             forget_listings()
     return typed
 
@@ -3370,7 +3370,7 @@ def measure_command(
         permit_call(root, consent)
         announce_price(root, consent, model, calls=most, up_to=True)
         try:
-            answer = input(f"Run it? At most {most} model calls [y/N] ").strip().lower()
+            answer = read_line(f"Run it? At most {most} model calls [y/N] ").strip().lower()
         except EOFError:
             answer = ""
         if answer not in ("y", "yes"):
@@ -3788,7 +3788,7 @@ def _seal_run(root: Path, index: vault.Index, chosen: list[tuple[str, vault.Seal
 
 def _seal_remove(root: Path, label: str, sealed: vault.Sealed) -> None:
     try:
-        answer = input(f"Remove the sealed test for {label}? It cannot be brought back. [y/N] ").strip().lower()
+        answer = read_line(f"Remove the sealed test for {label}? It cannot be brought back. [y/N] ").strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
@@ -3841,7 +3841,7 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
             root,
             label,
             text,
-            ask=input,
+            ask=read_line,
             say=print,
             announce=announce,
             record=record,

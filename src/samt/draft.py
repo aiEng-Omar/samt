@@ -688,6 +688,10 @@ DESCRIBE = (
     "What are you building, and what must be true when it is finished? "
     "(your own words; end with an empty line)"
 )
+AGAIN = "Nothing typed. Once more: a sentence or two, then an empty line (an empty line now ends it)"
+"""Said when the description's first line is empty, before the one more
+try: an Enter that answered the offer and arrived here too ended three
+trials of 2026-10-12 in silence (`setup.read_line`)."""
 ANSWER = "(end with an empty line; an empty answer means: draft now)"
 REVIEW = f"Write this to {FINAL_RESULT}? [y/N, or type what to change] "
 REVIEW_LAST = f"Write this to {FINAL_RESULT}? [y/N] "
@@ -793,8 +797,7 @@ def run(
     snapshot_text = render_snapshot(take(root))
     name = root.resolve().name or "project"
 
-    say(DESCRIBE)
-    description = _paragraph(ask)
+    description = describe(ask, say)
     if not description:
         say("Nothing to draft from; the scaffold stays.")
         return None
@@ -872,6 +875,20 @@ def run(
         ]
         told = shown + "\n".join(notes)
         exchanges.append((told or f"({NOTHING_SURVIVED.lower().rstrip('.')})", feedback))
+
+
+def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
+    """`DESCRIBE`, then the description as a paragraph; an empty first line
+    is said (`AGAIN`) and asked once more before it ends the draft -- an
+    empty line can be an Enter that was never meant for this prompt. The
+    second empty line, or end of input, is the end: a person who typed
+    nothing twice has answered."""
+    say(DESCRIBE)
+    description = _paragraph(ask)
+    if not description:
+        say(AGAIN)
+        description = _paragraph(ask)
+    return description
 
 
 def _paragraph(ask: Callable[[str], str]) -> str:

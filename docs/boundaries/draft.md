@@ -121,6 +121,24 @@ or discards. It draws the agent layer's rules into code:
   it, as for `samt .`); `--draft` off a tty, without `--write`, without a
   key or over a human's goal exits 2 before anything is written. A provider
   or model failure after the files exist is exit 2 with the scaffold kept.
+- **One reader, and the description gets a second chance.** Every question
+  at a terminal -- setup's, init's, the draft's, the note's, seal's -- reads
+  through `setup.read_line`, `input` with the line ending gone; a test
+  counts the package's uses of `input` and allows that one. Two readers
+  with their own buffers or their own idea of a line ending is how one
+  Enter answers two questions, and on 2026-10-12 a Windows trial of `samt
+  init --write` saw exactly that shape three times out of three: the
+  description prompt got an empty line at once after the y/N answer before
+  it, and the draft ended in silence. The leak was not reproduced -- a
+  pseudo-console, a console window with key events, and Windows Terminal
+  with keys typed all gave the prompt its own line -- so the protection is
+  in the description itself: an empty first line is said (`draft.AGAIN`)
+  and asked once more (`draft.describe`), and only the second empty line,
+  or end of input, ends the draft. A question's answer is not asked again:
+  there an empty line means draft now. `tests/test_console.py` types the
+  keys at a real console -- a pseudo-terminal on POSIX, a ConPTY on Windows
+  through pywinpty, a dev dependency there alone -- and pins that each
+  prompt gets its own line, typed after the prompt or ahead of it.
 - **Project text is data.** The model sees the outline (paths and symbol
   heads), never file contents; the prompt names the listing and the
   description as data to reason about; the assistant has no tool that reads,

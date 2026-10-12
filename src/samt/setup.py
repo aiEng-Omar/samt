@@ -216,6 +216,22 @@ def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
+def read_line(prompt: str) -> str:
+    """The one reader every question at a terminal goes through -- setup's,
+    init's, the draft's, the note's, seal's, measure's -- so every prompt
+    reads the same stream the same way: `input`, the line ending gone. Two
+    readers with their own buffers or their own idea of a line ending is
+    how one Enter answers two questions. Reported on 2026-10-12 from a
+    Windows trial of `samt init --write`: the description prompt got an
+    empty line at once after a y/N answer. Not reproduced through a
+    pseudo-console, a console window or Windows Terminal with the keys
+    typed, so the one reader is a rule, pinned by a test that counts the
+    package's uses of `input`, and the description's second chance
+    (`draft.describe`) is the protection. End of input is `EOFError`, as
+    from `input`: every caller decides what a non-answer means."""
+    return input(prompt).rstrip("\r\n")
+
+
 def terminal() -> bool:
     """Did a person type this command? stdin alone, on purpose: `samt . --json
     > out.json` at a terminal is still a person's act, and a coding agent's
@@ -248,7 +264,7 @@ def resolve(
     given: Answers,
     *,
     tty: bool,
-    ask: Callable[[str], str] = input,
+    ask: Callable[[str], str] = read_line,
     say: Callable[[str], None] = print,
     provider: Provider | None = None,
     model: str | None = None,
@@ -431,7 +447,7 @@ before the draft, so a first-timer has a key when the draft is offered --
 so a new user types two commands: `samt init --write`, then `samt watch`."""
 
 
-def offer(ask: Callable[[str], str] = input) -> bool:
+def offer(ask: Callable[[str], str] = read_line) -> bool:
     """`samt init`'s closing question, at a terminal only (the caller checks).
     Enter means yes; end of input means no, never a hang."""
     try:

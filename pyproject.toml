@@ -29,6 +29,9 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    # The console test (tests/test_console.py) types keys into a ConPTY on
+    # Windows; POSIX has `pty` in the standard library.
+    "pywinpty>=2.0; sys_platform == 'win32'",
 ]
 
 [tool.pytest.ini_options]
