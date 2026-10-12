@@ -3311,6 +3311,11 @@ cannot be contradicted by a failing command.
   `RowFacts.measured_here` removed; `src/samt/cli.py`: `provider_rows` no
   longer counts the entries measured here; `tests/test_setup.py`: the
   words and the order.
+- 2026-10-12: `src/samt/cli.py`: `init`'s closing line says `samt watch`
+  when a setup is on record (`current.set_up`, the lowered view), whether
+  or not the offer was declined this run; `tests/test_init.py`: the line
+  with a recorded setup, at a terminal and off one;
+  `docs/boundaries/init.md`: the rule.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3469,7 +3474,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 437 files in 87 directories; 2072 test functions by name (`test_*`, Go `Test*`)
+- 437 files in 87 directories; 2073 test functions by name (`test_*`, Go `Test*`)
 - languages by extension: 165 .json, 157 .py, 82 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3478,7 +3483,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1006 top-level symbols)
 - `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1006 top-level symbols)
-- `tests/` — 231 files, 2056 test functions; 2 subdirectories: fixtures, golden; 39 files here (2463 top-level symbols)
+- `tests/` — 231 files, 2057 test functions; 2 subdirectories: fixtures, golden; 39 files here (2464 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

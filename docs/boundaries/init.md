@@ -44,7 +44,11 @@ Seven rules:
   `samt watch`. Off a terminal nothing is asked and
   the next line names the flags (the consent boundary's rule). A setup that
   refuses leaves the created files and exits 0; init writes no consent of
-  its own.
+  its own. The closing line names `samt watch` alone whenever a setup is
+  on record -- this run's or an earlier one's, read through `trust.load`'s
+  lowered view -- and `samt setup, then samt watch` only when none is:
+  until 2026-10-12 declining the offer in a later init named setup though
+  one was recorded.
 - **The note for the agent is offered, never imposed, and goes where the
   agent already reads.** CONTRADICTED is a Done line the disk disproves, and
   nothing in Samt writes one — so a new user's agent that was never told to

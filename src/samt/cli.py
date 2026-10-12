@@ -2243,7 +2243,11 @@ def init(
 
     edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
     tests = f" (setup asks whether to run `{runner.command}`)" if runner is not None else ""
-    if set_up:
+    # A setup on record -- this run's, or an earlier one's (`current` is
+    # `load`'s lowered view, so an entry Samt cannot confirm does not
+    # count) -- is not asked for again: the next command is `samt watch`.
+    # Until 2026-10-12 declining the offer named setup though one was recorded.
+    if set_up or current.set_up:
         print(f"samt: next: {edit}samt watch", file=sys.stderr)
     elif not interactive:
         print(

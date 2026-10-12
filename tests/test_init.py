@@ -575,6 +575,32 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch (setup asks whether to run `pytest`)" in result.stderr
 
 
+def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is_declined(tty, tmp_path, monkeypatch):
+    # Declining the offer in a later init said "samt setup, then samt watch"
+    # though a setup was recorded (trial, 2026-10-12).
+    import samt.setup
+
+    from samt.trust import Consent, save
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    root = pytest_project(tmp_path)
+    first = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
+    assert first.exit_code == EXIT_OK, first.stderr
+    assert "then samt setup, then samt watch" in first.stderr
+    save(root, Consent(mode="balanced", run_tests=True, set_at="2026-10-12T09:00:00Z"))
+    (root / PROJECT_STATE).unlink()  # something to create, so the closing line is printed
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt: next: samt watch" in result.stderr.splitlines()
+    assert "samt setup" not in result.stderr.split("samt: next:")[-1]
+    # Off a terminal the same: a setup on record is never asked for again.
+    monkeypatch.setattr(samt.setup, "interactive", lambda: False)
+    (root / PROJECT_STATE).unlink()
+    piped = runner.invoke(init_app, [str(root), "--write"])
+    assert piped.exit_code == EXIT_OK, piped.stderr
+    assert "samt: next: samt watch" in piped.stderr.splitlines()
+
+
 def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
     from samt.trust import DEFAULT, load
 
