@@ -77,13 +77,45 @@ NPM = ("npm", "test")
 PNPM = ("pnpm", "test")
 YARN = ("yarn", "test")
 PYTEST = ("pytest",)
-COMMANDS: tuple[tuple[str, ...], ...] = (CARGO, GO, NPM, PNPM, YARN, PYTEST, (*WRAPPER, *PYTEST))
+MVN = ("mvn", "test")
+GRADLEW = ("./gradlew", "test")
+GRADLE = ("gradle", "test")
+DOTNET = ("dotnet", "test")
+SWIFT = ("swift", "test")
+COMPOSER = ("composer", "test")
+VENDOR_PHPUNIT = ("vendor/bin/phpunit",)
+PHPUNIT = ("phpunit",)
+BUNDLE_RSPEC = ("bundle", "exec", "rspec")
+BUNDLE_RAKE = ("bundle", "exec", "rake", "test")
+RAKE = ("rake", "test")
+COMMANDS: tuple[tuple[str, ...], ...] = (
+    CARGO,
+    GO,
+    NPM,
+    PNPM,
+    YARN,
+    MVN,
+    GRADLEW,
+    GRADLE,
+    DOTNET,
+    SWIFT,
+    COMPOSER,
+    VENDOR_PHPUNIT,
+    PHPUNIT,
+    BUNDLE_RSPEC,
+    BUNDLE_RAKE,
+    RAKE,
+    PYTEST,
+    (*WRAPPER, *PYTEST),
+)
 """Every argv `detect_runner` can return. Closed: a test constructs
 `TestPassesEvidence` from each, so the table cannot drift from `models.RUNNERS`."""
 
 _PYTEST_MANIFESTS = ("pyproject.toml", "setup.cfg", "tox.ini")
 _NPM_STUB = "no test specified"
 """What `npm init` puts in `scripts.test`; a project that kept it has no tests."""
+_GRADLE_MANIFESTS = ("build.gradle.kts", "build.gradle")
+_PHPUNIT_MANIFESTS = ("phpunit.xml", "phpunit.xml.dist")
 
 
 class InitError(Exception):
@@ -270,8 +302,11 @@ def _name(root: Path) -> str:
 
 def detect_runner(root: Path) -> Runner | None:
     """The project's test command, from root-level manifests; None when no
-    manifest names one. First match wins, in this order: Cargo, Go, npm-family,
-    pytest. Reads nothing below the root but `tests/` (for `test_*.py`)."""
+    manifest names one. First match wins, in this order: Cargo, Go,
+    npm-family, Maven, Gradle, dotnet, Swift, Composer, PHPUnit, RSpec, Rake,
+    pytest. The manifest decides, not the language: a Kotlin project is a
+    Gradle one. Reads nothing below the root but `tests/` (for `test_*.py`),
+    `spec/` and `test/` (that they exist)."""
     root = Path(root)
     if (root / "Cargo.toml").is_file():
         return Runner(CARGO, "Cargo.toml is here")
@@ -280,11 +315,65 @@ def detect_runner(root: Path) -> Runner | None:
     npm = _npm_runner(root)
     if npm is not None:
         return npm
+    if (root / "pom.xml").is_file():
+        return Runner(MVN, "pom.xml is here")
+    for manifest in _GRADLE_MANIFESTS:
+        if (root / manifest).is_file():
+            if (root / "gradlew").is_file():
+                return Runner(GRADLEW, f"{manifest} and gradlew are here")
+            return Runner(GRADLE, f"{manifest} is here")
+    dotnet = _dotnet_manifest(root)
+    if dotnet is not None:
+        return Runner(DOTNET, f"{dotnet} is here")
+    if (root / "Package.swift").is_file():
+        return Runner(SWIFT, "Package.swift is here")
+    if _composer_tests(root):
+        return Runner(COMPOSER, "composer.json has a scripts.test")
+    for manifest in _PHPUNIT_MANIFESTS:
+        if (root / manifest).is_file():
+            if (root / "vendor" / "bin" / "phpunit").is_file():
+                return Runner(VENDOR_PHPUNIT, f"{manifest} and vendor/bin/phpunit are here")
+            return Runner(PHPUNIT, f"{manifest} is here")
+    if (root / "Gemfile").is_file() and (root / "spec").is_dir():
+        return Runner(BUNDLE_RSPEC, "Gemfile and spec/ are here")
+    if (root / "Rakefile").is_file() and (root / "test").is_dir():
+        if (root / "Gemfile.lock").is_file():
+            return Runner(BUNDLE_RAKE, "Rakefile, test/ and Gemfile.lock are here")
+        return Runner(RAKE, "Rakefile and test/ are here")
     pytest_source = _pytest_signal(root)
     if pytest_source is not None:
         argv = (*WRAPPER, *PYTEST) if (root / "uv.lock").is_file() else PYTEST
         return Runner(argv, pytest_source)
     return None
+
+
+def _dotnet_manifest(root: Path) -> str | None:
+    """The first `*.sln` or `*.csproj` in the root's own listing, by name."""
+    try:
+        names = sorted(entry.name for entry in root.iterdir() if entry.is_file())
+    except OSError:
+        return None
+    for suffix in (".sln", ".csproj"):
+        for name in names:
+            if name.lower().endswith(suffix):
+                return name
+    return None
+
+
+def _composer_tests(root: Path) -> bool:
+    """`composer.json` with a real `scripts.test`: the npm rule, same stub check."""
+    manifest = root / "composer.json"
+    if not manifest.is_file():
+        return False
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    script = scripts.get("test") if isinstance(scripts, dict) else None
+    if isinstance(script, list):
+        script = " ".join(part for part in script if isinstance(part, str))
+    return isinstance(script, str) and bool(script.strip()) and _NPM_STUB not in script
 
 
 def _npm_runner(root: Path) -> Runner | None:

@@ -259,11 +259,47 @@ def test_out_of_shape_tokens_are_rejected(argv, why):
         ("sh", "-c", "pytest"),
         ("make",),
         ("make", "deploy"),
+        # The six languages' rows are literal too: not `bundle exec` of
+        # anything, not `composer run`, not a bare `gradlew`, not `swift run`.
+        ("bundle", "exec", "rm", "-rf", "."),
+        ("bundle", "exec", "rake", "deploy"),
+        ("composer", "install"),
+        ("composer", "run", "test"),
+        ("rake", "deploy"),
+        ("gradlew", "test"),
+        ("gradlew.bat", "test"),
+        ("./vendor/bin/phpunit",),
+        ("vendor/bin/anything",),
+        ("swift", "run"),
     ],
 )
 def test_commands_outside_the_allowlist_are_rejected(argv):
     with pytest.raises(ValidationError, match="allowed test runner"):
         _test_passes(*argv)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("rake", "test"),
+        ("bundle", "exec", "rake", "test"),
+        ("rspec",),
+        ("rspec", "spec/cart_spec.rb"),
+        ("bundle", "exec", "rspec"),
+        ("composer", "test"),
+        ("phpunit",),
+        ("phpunit", "tests/CartTest.php"),
+        ("swift", "test"),
+        ("./gradlew", "test"),
+        ("vendor/bin/phpunit",),
+        ("uv", "run", "rake", "test"),
+    ],
+)
+def test_the_six_languages_rows_construct(argv):
+    # Added 2026-10-12 (the plan). The two path-shaped
+    # rows pass the token rules as written: relative, inside, no `..`.
+    assert _test_passes(*argv).argv == argv
+    assert runner_of(argv) is not None
 
 
 def test_runner_of_strips_only_a_literal_uv_run():

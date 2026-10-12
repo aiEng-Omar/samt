@@ -10,6 +10,7 @@ merely looks similar does *not*.
 """
 
 import re
+import os
 import shutil
 import subprocess
 import sys
@@ -654,6 +655,23 @@ def test_failed_tests_reads_each_runners_own_line_names_only_once_and_capped():
     assert failed_tests("--- FAIL: TestSum (0.00s)\n    sum_test.go:9: got 3\n", ("go", "test", "./...")) == "TestSum"
     assert failed_tests("test adds ... FAILED\ntest subs ... ok\n", ("cargo", "test")) == "adds"
     assert FAILED_NAMED == 3
+    # The six languages' runners (2026-10-12): each framework's own line.
+    minitest_out = (
+        "Run options: --seed 1\n\n  1) Failure:\nCartTest#test_total [test/cart_test.rb:5]:\n"
+        "Expected: 3\n  Actual: 2\n\n2 runs, 2 assertions, 1 failures, 0 errors, 0 skips\n"
+    )
+    assert failed_tests(minitest_out, ("rake", "test")) == "CartTest#test_total"
+    assert failed_tests(minitest_out, ("bundle", "exec", "rake", "test")) == "CartTest#test_total"
+    rspec_out = "Failures:\n\n  1) Cart totals\n\nFailed examples:\n\nrspec ./spec/cart_spec.rb:12 # Cart totals\n"
+    assert failed_tests(rspec_out, ("rspec",)) == "./spec/cart_spec.rb:12"
+    assert failed_tests(rspec_out, ("bundle", "exec", "rspec")) == "./spec/cart_spec.rb:12"
+    phpunit_out = "There was 1 failure:\n\n1) CartTest::testTotal\nFailed asserting that 2 matches expected 3.\n\nFAILURES!\n"
+    assert failed_tests(phpunit_out, ("phpunit",)) == "CartTest::testTotal"
+    assert failed_tests(phpunit_out, ("vendor/bin/phpunit",)) == "CartTest::testTotal"
+    assert failed_tests(phpunit_out, ("composer", "test")) == "CartTest::testTotal"
+    xctest_out = "Test Case '-[CartTests.CartTests testTotal]' failed (0.001 seconds).\n"
+    assert failed_tests(xctest_out, ("swift", "test")) == "CartTests.CartTests testTotal"
+    assert failed_tests("FAIL: 1 test failed\n", ("mvn", "test")) == ""  # no row: names nothing
 
 
 def test_failed_tests_names_nothing_for_a_runner_without_a_row_or_output_without_a_line():
@@ -722,6 +740,26 @@ def test_a_runner_not_on_path_is_inconclusive(tmp_path: Path, monkeypatch):
     assert result.checks[0].inconclusive
     assert "gradle is not on PATH" in result.checks[0].detail
     assert runner.ran[0].retry is None  # never started: nothing to run again
+
+
+def test_a_path_shaped_runner_is_the_projects_own_file_resolved_under_the_root(tmp_path: Path):
+    # `./gradlew test` and `vendor/bin/phpunit` (2026-10-12) name a file
+    # inside the project: resolved under the root -- never on PATH, never
+    # against the process's own working directory -- and missing is
+    # inconclusive, said in the project's terms.
+    missing = verify_claim(command("./gradlew", "test"), EMPTY, tmp_path, CommandRunner(tmp_path))
+    assert missing.checks[0].inconclusive
+    assert "./gradlew is not in the project" in missing.checks[0].detail
+    if os.name == "nt":
+        (tmp_path / "gradlew.bat").write_text("@echo off\r\necho BUILD SUCCESSFUL\r\nexit /b 0\r\n", encoding="utf-8")
+    else:
+        script = tmp_path / "gradlew"
+        script.write_text("#!/bin/sh\necho BUILD SUCCESSFUL\nexit 0\n", encoding="utf-8")
+        script.chmod(0o755)
+    runner = CommandRunner(tmp_path)
+    result = verify_claim(command("./gradlew", "test"), EMPTY, tmp_path, runner)
+    assert result.checks[0].ok, result.checks[0].detail
+    assert "BUILD SUCCESSFUL" in runner.ran[0].output
 
 
 def test_a_command_built_around_the_schema_is_refused_before_it_spawns(

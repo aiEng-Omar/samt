@@ -128,10 +128,24 @@ RUNNERS: tuple[tuple[str, ...], ...] = (
     ("dotnet", "test"),
     ("mvn", "test"),
     ("gradle", "test"),
+    # Added 2026-10-12 with the six languages (the plan).
+    ("rake", "test"),
+    ("bundle", "exec", "rake", "test"),
+    ("rspec",),
+    ("bundle", "exec", "rspec"),
+    ("composer", "test"),
+    ("phpunit",),
+    ("swift", "test"),
+    # Two path-shaped rows: a runner the ecosystem installs inside the
+    # project, which is what a Gradle or a Composer user actually types. Each
+    # is resolved under the project root by the verifier, never on PATH.
+    ("./gradlew", "test"),
+    ("vendor/bin/phpunit",),
 )
 """What argv may start with, after `WRAPPER`. Absent on purpose: `npx` (installs
-and runs a package by name), `npm run <x>`, `cargo run`, `python -c`, `python
-<file>`, and every `uv` subcommand but `run`."""
+and runs a package by name), `npm run <x>`, `composer run <x>`, `cargo run`,
+`python -c`, `python <file>`, `bundle exec <anything else>`, `gradlew.bat`,
+and every `uv` subcommand but `run`."""
 
 WRAPPER: tuple[str, ...] = ("uv", "run")
 """The one prefix stripped before the allowlist applies. Literal: the token after
@@ -341,6 +355,13 @@ _COMMAND_PHRASES = (
     "dotnet test",
     "mvn test",
     "gradle test",
+    "gradlew",
+    "rake test",
+    "bundle exec",
+    "rspec",
+    "composer test",
+    "phpunit",
+    "swift test",
     "exit code",
     "exit status",
 )

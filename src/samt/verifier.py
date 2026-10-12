@@ -685,16 +685,36 @@ _PYTEST_FAILED = re.compile(r"^FAILED ([^\s(]\S*)")
 excludes unittest's own tally line, `FAILED (failures=1)`, which is a count."""
 _UNITTEST_FAILED = re.compile(r"^(?:FAIL|ERROR): (\S+)")
 
+_MINITEST_FAILED = re.compile(r"^(\S+#test\S*) \[")
+"""minitest's `CartTest#test_total [test/cart_test.rb:5]:` under `1) Failure:`."""
+_RSPEC_FAILED = re.compile(r"^rspec (\S+) #")
+"""RSpec's `rspec ./spec/cart_spec.rb:12 # description` in its rerun list."""
+_PHPUNIT_FAILED = re.compile(r"^\d+\) (\S+::\S+)$")
+"""PHPUnit's `1) CartTest::testTotal` heading."""
+_XCTEST_FAILED = re.compile(r"^Test Case '-\[(\S+ \S+)\]' failed")
+"""XCTest's `Test Case '-[CartTests.CartTests testTotal]' failed (0.001 seconds).`"""
+
 FAILED_LINES: dict[str, tuple[re.Pattern[str], ...]] = {
     "pytest": (_PYTEST_FAILED,),
     "python": (_PYTEST_FAILED, _UNITTEST_FAILED),
     "python3": (_PYTEST_FAILED, _UNITTEST_FAILED),
     "go": (re.compile(r"^--- FAIL: (\S+)"),),
     "cargo": (re.compile(r"^test (\S+) \.\.\. FAILED$"),),
+    "rake": (_MINITEST_FAILED,),
+    "bundle": (_MINITEST_FAILED, _RSPEC_FAILED),
+    "rspec": (_RSPEC_FAILED,),
+    "phpunit": (_PHPUNIT_FAILED,),
+    "vendor/bin/phpunit": (_PHPUNIT_FAILED,),
+    "composer": (_PHPUNIT_FAILED,),
+    "swift": (_XCTEST_FAILED,),
 }
 """pytest's short summary (`-rfE`, on by default), unittest's `FAIL:`/`ERROR:`
 headings (`python -m unittest`; `python -m pytest` prints pytest's), go's
-`--- FAIL:` and cargo's `test x ... FAILED`."""
+`--- FAIL:`, cargo's `test x ... FAILED`, minitest's and RSpec's lines under
+`rake` and `bundle exec`, PHPUnit's heading (under `composer test` too, which
+usually dispatches to it), XCTest's under `swift test`. Maven, Gradle and
+dotnet have no row: each prints its failing tests in a shape of the test
+framework beneath it, not its own."""
 
 FAILED_NAMED = 3
 """How many failing tests a detail names before `(+N more)`: enough to diagnose
@@ -873,9 +893,17 @@ def run_command(
     is laid over the parent's environment *before* the scrub, so nothing in
     it can hand the child the credential or a `SAMT_` switch.
     """
-    binary = shutil.which(argv[0])
-    if binary is None:
-        return Run(argv=argv, problem=f"{argv[0]} is not on PATH")
+    if "/" in argv[0]:
+        # A path-shaped runner (`./gradlew`, `vendor/bin/phpunit`) is the
+        # project's own file: resolved under the root, never on PATH. The
+        # token rules already keep it relative and inside (`token_problem`).
+        binary = shutil.which(str(root / argv[0]))
+        if binary is None:
+            return Run(argv=argv, problem=f"{argv[0]} is not in the project")
+    else:
+        binary = shutil.which(argv[0])
+        if binary is None:
+            return Run(argv=argv, problem=f"{argv[0]} is not on PATH")
 
     env = {
         name: value

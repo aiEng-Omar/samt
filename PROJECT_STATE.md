@@ -3420,6 +3420,23 @@ cannot be contradicted by a failing command.
   companion, the one-line Kotlin note, Swift's two `name` fields and `init(`,
   the `.scala` notes, the count), `tests/test_models.py`,
   `tests/test_reads.py`, `tests/test_doctor.py`, `tests/test_sync.py`.
+- 2026-10-12 -- six languages, commit 2 of 6 (runners and manifests):
+  `src/samt/models.py` `RUNNERS` gains `rake test`, `bundle exec rake test`,
+  `rspec`, `bundle exec rspec`, `composer test`, `phpunit`, `swift test` and
+  the two path-shaped rows `./gradlew test` and `vendor/bin/phpunit` (Decision
+  1), and `_COMMAND_PHRASES` the words that make such a line command-shaped;
+  `src/samt/verifier.py` resolves a path-shaped runner under the project root,
+  never on PATH (`not in the project` when missing), and `FAILED_LINES` reads
+  minitest's, RSpec's, PHPUnit's and XCTest's own failing-test lines;
+  `src/samt/init.py` `detect_runner` reads `pom.xml`, `build.gradle(.kts)`
+  (with `gradlew` beside it or not), a root `*.sln`/`*.csproj`,
+  `Package.swift`, `composer.json`'s `scripts.test`, `phpunit.xml(.dist)`
+  (with `vendor/bin/phpunit` or not), `Gemfile` with `spec/`, `Rakefile` with
+  `test/` (with `Gemfile.lock` or not), each a row of `COMMANDS`. Tests:
+  `tests/test_models.py` (every row constructs, the near misses are refused),
+  `tests/test_init.py` (a manifest per row from a temporary root, the order),
+  `tests/test_verifier.py` (a path-shaped runner spawned from the root on both
+  OS families, missing is inconclusive; each framework's failing line).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3578,16 +3595,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 439 files in 87 directories; 2106 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 439 files in 87 directories; 2108 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 165 .json, 158 .py, 83 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 25 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1019 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1019 top-level symbols)
-- `tests/` — 232 files, 2090 test functions; 2 subdirectories: fixtures, golden; 40 files here (2505 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1021 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1021 top-level symbols)
+- `tests/` — 232 files, 2092 test functions; 2 subdirectories: fixtures, golden; 40 files here (2507 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

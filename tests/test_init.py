@@ -18,15 +18,26 @@ from typer.testing import CliRunner
 
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, EXIT_WOULD_CHANGE, app, init_app, main
 from samt.init import (
+    BUNDLE_RAKE,
+    BUNDLE_RSPEC,
     CARGO,
     COMMANDS,
+    COMPOSER,
     CRITERION,
+    DOTNET,
     GO,
+    GRADLE,
+    GRADLEW,
+    MVN,
     NPM,
+    PHPUNIT,
     PNPM,
     PYTEST,
+    RAKE,
     SCAFFOLD_MARK,
+    SWIFT,
     TODO,
+    VENDOR_PHPUNIT,
     YARN,
     InitError,
     Runner,
@@ -319,6 +330,31 @@ NPM_STUB = json.dumps({"name": "app", "scripts": {"test": 'echo "Error: no test 
         ({"pyproject.toml": "[tool.pytest.ini_options]\n", "uv.lock": ""}, UV_PYTEST),
         ({"Cargo.toml": "", "pyproject.toml": "pytest\n"}, CARGO),  # first match wins
         ({}, None),
+        # The six languages (2026-10-12): the manifest decides, not the language.
+        ({"pom.xml": "<project/>\n"}, MVN),
+        ({"build.gradle.kts": "plugins {}\n"}, GRADLE),
+        ({"build.gradle": "apply plugin: 'java'\n"}, GRADLE),
+        ({"build.gradle.kts": "", "gradlew": "#!/bin/sh\n"}, GRADLEW),
+        ({"App.sln": ""}, DOTNET),
+        ({"src/App.csproj": ""}, None),  # the root's own listing, not a walk
+        ({"App.csproj": ""}, DOTNET),
+        ({"Package.swift": "// swift-tools-version:5.9\n"}, SWIFT),
+        ({"composer.json": json.dumps({"scripts": {"test": "phpunit"}})}, COMPOSER),
+        ({"composer.json": json.dumps({"scripts": {"test": ["@clear", "phpunit"]}})}, COMPOSER),
+        ({"composer.json": json.dumps({"name": "app/app"})}, None),
+        ({"composer.json": json.dumps({"scripts": {"test": "echo no test specified"}})}, None),
+        ({"phpunit.xml": "<phpunit/>\n"}, PHPUNIT),
+        ({"phpunit.xml.dist": "<phpunit/>\n"}, PHPUNIT),
+        ({"phpunit.xml": "", "vendor/bin/phpunit": "#!/usr/bin/env php\n"}, VENDOR_PHPUNIT),
+        ({"composer.json": json.dumps({"scripts": {"test": "phpunit"}}), "phpunit.xml": ""}, COMPOSER),
+        ({"Gemfile": "source 'https://rubygems.org'\n", "spec/cart_spec.rb": ""}, BUNDLE_RSPEC),
+        ({"Gemfile": ""}, None),  # no spec/: nothing says RSpec
+        ({"Rakefile": "", "test/cart_test.rb": ""}, RAKE),
+        ({"Rakefile": "", "test/cart_test.rb": "", "Gemfile.lock": ""}, BUNDLE_RAKE),
+        ({"Rakefile": ""}, None),  # no test/: nothing says minitest
+        ({"Gemfile": "", "spec/a.rb": "", "Rakefile": "", "test/a.rb": ""}, BUNDLE_RSPEC),
+        ({"package.json": NPM_TESTED, "pom.xml": ""}, NPM),  # the order holds
+        ({"pom.xml": "", "pyproject.toml": "pytest\n"}, MVN),
     ],
 )
 def test_detect_runner_reads_root_manifests_only(tmp_path, files, expected):
