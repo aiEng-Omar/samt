@@ -696,13 +696,28 @@ def test_samt_hooks_help_names_the_flags_and_when_a_model_runs(monkeypatch, caps
 
 
 def test_importing_hooks_pulls_in_no_llm_sdk_and_not_the_proposer():
-    for module in list(sys.modules):
-        if module in ("openai", "samt.hooks", "samt.proposer") or module.startswith("openai."):
-            del sys.modules[module]
-    import samt.hooks  # noqa: F401
+    import samt
 
-    assert "openai" not in sys.modules
-    assert "samt.proposer" not in sys.modules
+    evicted = {
+        name: sys.modules.pop(name)
+        for name in list(sys.modules)
+        if name in ("openai", "samt.hooks", "samt.proposer") or name.startswith("openai.")
+    }
+    try:
+        import samt.hooks  # noqa: F401
+
+        assert "openai" not in sys.modules
+        assert "samt.proposer" not in sys.modules
+    finally:
+        # One copy of each module again. Without this, `samt.hooks` would be a
+        # second copy from here on: the CLI's `plan_install` would keep the
+        # first copy's `home`, the conftest fixture would patch the second's,
+        # and detection would read the real home directory -- which is why
+        # the suite passed on a machine with ~/.claude and failed in WSL.
+        for name in [name for name in sys.modules if name in evicted or name.startswith("openai.")]:
+            del sys.modules[name]
+        sys.modules.update(evicted)
+        samt.hooks = evicted["samt.hooks"]
 
 
 def test_the_installed_artifacts_never_run_write_or_carry_a_key_name(tmp_path):
