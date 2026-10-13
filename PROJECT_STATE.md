@@ -3540,6 +3540,7 @@ cannot be contradicted by a failing command.
 - 2026-10-13 -- agent hooks, commit 2 of 5 (decisions 1 and 5): `hooks.stop_hook_check` answers every agent in one shape -- exit 0 and `{"decision":"block","reason":...}` on stdout, nothing else there, `BLOCK_REASON`, `STOP_ANSWER_KEYS`; the root is `hooks.project_root` of the payload's `cwd`, the nearest PROJECT_STATE.md upward; `cli.py` prints the answer to stdout. Four recorded payloads under `tests/fixtures/hooks/stop_<agent>.json` (source URL and the day read in each); `tests/test_hooks.py` runs the check on each, pins the answer's keys to the documented set and the exit-2 shape is gone.
 - 2026-10-13 -- agent hooks, commit 3 of 5 (decisions 2, 3, 4 and 6 -- 4 changed while building, see the plan): `hooks.AGENTS`, one `Agent` per dialect (Claude Code `.claude/settings.local.json` Stop; Codex CLI `.codex/hooks.json` Stop with a `commandWindows` PowerShell line; Gemini CLI `.gemini/settings.json` AfterAgent; GitHub Copilot CLI `.github/copilot/settings.local.json` agentStop with `bash` and `powershell` fields, `version: 1`); `hooks.detect` by home directory or project directory; `plan_install(root, agents)` and `--agent NAME` / `--agent none` in `cli.py`; the Codex and Gemini files kept personal through a marked block in `.git/info/exclude` (`hooks.EXCLUDE`); the status one line per agent; `.codex/config.toml` named, never read. `tests/conftest.py`: the suite's home holds `.claude` alone. `tests/test_hooks.py`: per agent the entry, a foreign file, idempotence, an older entry, an unparseable file, uninstall; the exclude block; the detection matrix; the Codex Windows line under cmd and PowerShell; Copilot's exit 2.
 - 2026-10-13 -- agent hooks, commit 4 of 5: `hooks.question_words` words `samt setup`'s hooks question from the agents found (`setup.resolve(found=...)`, handed in by `cli.py` from `hooks.detect`); the `--hooks` and `--install` help and the CLI's module docstring name the four agents and `--agent`; `tests/test_hooks.py` and `tests/test_setup.py` pin the wording.
+- 2026-10-13 -- agent hooks, commit 5 of 5, the documents: `docs/boundaries/hooks.md` rewritten (ten rules -- the resolution order, one answer shape, detection, personal or excluded, the deny rule Claude Code's alone -- and the four dialects' table with its sources); `CLAUDE.md`'s line for `hooks.py` and the Phase 7 sentence; `docs/boundaries/consent.md` on the setup question; `README.md` "Hooks" (the four agents' table, how a hook finds samt, the Aider and Gemini notes, the stale uv-run paragraph gone); the plan piece 6 and piece 8's hook-path half marked shipped; the ideas list (Cursor's follow-up form, TOML and user-level files, the deny-rule note); the plan "Changed while building"; a test pins that the boundary and the README name every agent of `hooks.AGENTS`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3698,7 +3699,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 481 files in 108 directories; 2141 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 481 files in 108 directories; 2142 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 175 .json, 158 .py, 96 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3707,7 +3708,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1076 top-level symbols)
 - `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1076 top-level symbols)
-- `tests/` — 248 files, 2125 test functions; 2 subdirectories: fixtures, golden; 40 files here (2550 top-level symbols)
+- `tests/` — 248 files, 2126 test functions; 2 subdirectories: fixtures, golden; 40 files here (2551 top-level symbols)
 - `tests/fixtures/` — 145 files; 6 subdirectories: deep, draft, golden, hooks, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 63 files, 81 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (134 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

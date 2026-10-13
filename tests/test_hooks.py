@@ -1467,3 +1467,13 @@ def test_setup_s_question_is_worded_from_the_agents_found():
         "A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found here), both samt's own."
     )
     assert "Claude Code, Codex CLI, Gemini CLI and GitHub Copilot CLI" in hooks.question_words(AGENTS)
+
+
+def test_the_hooks_boundary_names_every_agent_of_the_table():
+    boundary = (Path(__file__).resolve().parents[1] / "docs" / "boundaries" / "hooks.md").read_text(encoding="utf-8")
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for agent in AGENTS:
+        assert agent.title in boundary and agent.file.as_posix() in boundary, agent.name
+        assert agent.title in readme and agent.file.as_posix() in readme, agent.name
+        assert f"`{agent.event}`" in boundary, agent.event
+    assert "RESOLVE_ORDER" in boundary and "STOP_ANSWER_KEYS" in boundary and "EXCLUDE" in boundary

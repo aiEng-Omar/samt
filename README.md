@@ -1133,52 +1133,82 @@ the provider may have billed any of them, so the day's total is a floor.
 Have Samt asked automatically instead of remembering to ask:
 
 ```sh
-samt hooks                      # what is installed; writes nothing
-samt hooks --install            # both hooks
+samt hooks                      # what is installed, and which samt each hook would run; writes nothing
+samt hooks --install            # the pre-commit, and a stop hook per coding agent found here
+samt hooks --install --agent codex   # one agent's stop hook, found here or not (claude, codex, gemini, copilot; none = the pre-commit alone)
 samt hooks --uninstall          # removes exactly what --install wrote
 ```
 
-`--install` writes two small files, and only when you type it (or answer
-"yes" to hooks in `samt setup`):
+`--install` writes small files, and only when you type it (or answer "yes" to
+hooks in `samt setup`):
 
-- **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit` through the
-  absolute path of the Python that installed it (`python -m samt`), so it
-  resolves whether or not `samt` is on PATH: the free state check, which
-  refuses the commit while `PROJECT_STATE.md` is behind the disk.
-  The message names the fix (`samt sync --write && git add PROJECT_STATE.md`)
-  and the escape (`git commit --no-verify`). Only for a project `samt setup`
-  put in Automatic mode does it also run the full pipeline and refuse on
-  `CONTRADICTED` — one model call per commit, within that mode's daily limit.
-  The script is the same in every mode; the mode is read at commit time, never
-  from a file in the repo. Skipped with a note on a plain folder: git is never
-  assumed. (`--install --verify`, which used to add the model call, is
-  retired; a script it wrote is updated by the next `--install`.)
-- **`.claude/settings.local.json`** — a Claude Code Stop hook: when the agent
-  finishes a turn with the derived block behind the disk, the agent is told to
-  run `samt sync --write` and update Done before stopping — visibly, in the
-  transcript. Never a model call. The file is personal and untracked; each
-  developer installs their own. The same file gets one `permissions.deny`
-  rule — a Read rule for the directory where Samt keeps your sealed tests —
-  so Claude Code's file tools stay out of it. It stops the ordinary agent,
-  not a determined one: another tool, or a script that opens the file itself,
-  is not bound by it. `--uninstall` removes exactly that rule and leaves any
-  deny rule of yours where it was.
+- **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit`: the free
+  state check, which refuses the commit while `PROJECT_STATE.md` is behind
+  the disk. The message names the fix (`samt sync --write && git add
+  PROJECT_STATE.md`) and the escape (`git commit --no-verify`). Only for a
+  project `samt setup` put in Automatic mode does it also run the full
+  pipeline and refuse on `CONTRADICTED` — one model call per commit, within
+  that mode's daily limit. The script is the same in every mode; the mode is
+  read at commit time, never from a file in the repo. Skipped with a note on
+  a plain folder: git is never assumed. (`--install --verify`, which used to
+  add the model call, is retired; a script it wrote is updated by the next
+  `--install`.)
+- **A stop hook for each coding agent found here** — when the agent finishes
+  a turn with the derived block behind the disk, it is told to run `samt
+  sync --write` and update Done before stopping — visibly, in its own
+  transcript, as a new instruction. Never a model call. An agent is *found*
+  when its directory is in your home (`~/.claude`, `~/.codex`, `~/.gemini`,
+  `~/.copilot`) or in the project; nothing is written for one that is not,
+  and `--agent NAME` writes one regardless. Where each goes, from each tool's
+  own documentation:
 
-Both hooks fail open, never silently: an interpreter that is gone, no key, a
-broken state file — one line on stderr saying the check did not run, and pass.
-Bare `samt hooks` reports a hook whose interpreter no longer exists as BROKEN,
-and `--install` from the samt you use now rewrites it. Only a definite finding
-blocks: the state is behind, or a Done line is contradicted. Not knowing is
-not proof of a lie. Neither hook ever
-writes a file, and neither can be enabled by anything but the flags you type
-or the answers you give `samt setup`.
-A pre-commit Samt did not write is refused, never overwritten; `--uninstall`
-removes only Samt's own entries and leaves everything else byte for byte.
+  | agent | file | kept personal by |
+  |---|---|---|
+  | Claude Code | `.claude/settings.local.json`, a `Stop` hook | the file itself (Claude Code documents it as gitignored) |
+  | Codex CLI | `.codex/hooks.json`, a `Stop` hook with a Windows line | a marked block Samt adds to `.git/info/exclude` |
+  | Gemini CLI | `.gemini/settings.json`, an `AfterAgent` hook | the same block |
+  | GitHub Copilot CLI | `.github/copilot/settings.local.json`, an `agentStop` hook with a `bash` and a `powershell` line | the file itself (documented as user specific) |
 
-If your project only runs Samt via `uv run`, the hook will not find `samt` on
-PATH and will skip with a warning on every commit — `uv tool install samt` (or
-an activated venv) fixes that. A project directory literally named `hooks` is
-reached as `samt ./hooks`.
+  Codex asks you to trust a new hook through `/hooks` before it runs, and
+  Gemini CLI warns the first time it sees one; Samt does not and cannot
+  pre-trust its own hook. Copilot CLI also reads `.claude/settings.local.json`,
+  so a project with both files runs the check twice per turn and gets the
+  same line twice. Gemini CLI's documentation says the tool was replaced by
+  Antigravity CLI for some tiers on 2026-06-18; the hook is built against the
+  documentation that exists for Gemini CLI. Aider auto-commits with
+  `--no-verify` unless `--git-commit-verify` is set, so an Aider user gets
+  neither hook by default. Cursor and Windsurf cannot block a turn and have
+  no hook here yet.
+- Claude Code's file also gets one `permissions.deny` rule — a Read rule for
+  the directory where Samt keeps your sealed tests — so Claude Code's file
+  tools stay out of it. It stops the ordinary agent, not a determined one:
+  another tool, or a script that opens the file itself, is not bound by it.
+  `--uninstall` removes exactly that rule and leaves any deny rule of yours
+  where it was. The other agents get no such rule.
+
+**How a hook finds `samt`.** No hook bakes the path of a Python: a `uvx`
+environment is gone on the next release, and a hook that remembered one
+skipped silently on every commit after. Each hook carries at most one
+launcher path — the `samt` on your PATH when you installed, or the one beside
+the installing interpreter (a clone's `.venv`) — and never one under uv's or
+pipx's cache. When it runs it tries that launcher, then `samt` on PATH, then
+`uvx --from samt samt` if the install itself was a `uvx` run (the install
+says so, and suggests `uv tool install samt` for a fixed path). Nothing
+found is one line naming what was tried, and the commit or the turn goes
+through: never a block, never silence. Bare `samt hooks` names the samt each
+hook would run and whether it is the one printing — a hook installed from an
+old clone is not broken, it is old, and `--install` from the samt you use now
+rewrites it.
+
+Both kinds of hook fail open, never silently: no samt found, no key, a broken
+state file — one line saying the check did not run, and pass. Only a definite
+finding blocks: the state is behind, or a Done line is contradicted. Not
+knowing is not proof of a lie. No hook ever writes a file, and none can be
+enabled by anything but the flags you type or the answers you give `samt
+setup`. A pre-commit Samt did not write is refused, never overwritten;
+`--uninstall` removes only Samt's own entries and leaves everything else byte
+for byte. A project directory literally named `hooks` is reached as `samt
+./hooks`.
 
 ## History
 

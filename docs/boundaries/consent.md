@@ -11,7 +11,9 @@ command reads it. Three modes, chosen once and changed by re-running setup:
 - **Automatic** — everything runs on its own, within a daily spend limit.
 
 Setup asks the mode, whether to run the project's tests, whether to install
-the hooks (not asked in Manual — a hook is an automatic check), a daily
+the hooks (not asked in Manual — a hook is an automatic check; the question
+names the coding agents found here, `hooks.question_words` over
+`hooks.detect`, or says how to add a stop hook later when none is), a daily
 spend limit (required for Automatic), and — on a provider whose row sends
 no price with its responses — the price: what the selected model costs per
 million input and output tokens (`--price-in`, `--price-out`). At a

@@ -2,8 +2,9 @@
 
 `samt hooks --install` puts a check where drift actually appears: a git
 pre-commit hook (the commit is refused while PROJECT_STATE.md is behind the
-disk) and a Claude Code Stop hook (the agent is told to fix the state file
-before it stops). `--uninstall` removes exactly what `--install` wrote. Bare
+disk) and a stop hook for each coding agent found here -- Claude Code, Codex
+CLI, Gemini CLI, GitHub Copilot CLI (`AGENTS`) -- so the agent is told to fix
+the state file before it stops. `--uninstall` removes exactly what `--install` wrote. Bare
 `samt hooks` prints what is installed and writes nothing.
 
 Three rules, in code rather than in a prompt:
