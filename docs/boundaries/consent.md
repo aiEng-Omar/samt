@@ -69,7 +69,114 @@ resume`. What each mode does:
 | a new proposal in watch without a keypress | never | never | once after the launch check, then after a check that followed a change, at most once per `watch.AUTO_INTERVAL`, when the ledger allows |
 | paused | — | nothing automatic; the footer and stderr say `samt resume` | same |
 
-The nine protections that hold in every mode are in CLAUDE.md, "The consent boundary's nine protections".
+## The nine protections
+
+Nine protections hold in every mode, Automatic included:
+
+1. **Samt never writes FINAL_RESULT.md or the Done section.** (`samt init
+   --write` creates a goal file only where there is none.)
+2. **Samt never commits, deletes, reverts or rolls back anything.**
+3. **Commands only from the closed runner list, quoted from the goal**
+   (layers 2–5 of "Command execution", unchanged). Three things run that are
+   not a model's transcription, and none widens the list: a command the goal
+   quotes in backticks is run as quoted, whether or not a model claimed it
+   (see "Grounding"); a probe re-runs a command the goal already quoted, on a
+   copy; a sealed test runs the project's own detected runner
+   (`init.detect_runner`) on the one file the user approved at a terminal,
+   on a copy. Every such argv is built by code and validated by constructing
+   `TestPassesEvidence`.
+4. **Automatic cannot exist without a spend limit, a destination, and a
+   price to count toward it** — `trust.Consent` refuses to construct an
+   Automatic entry with no limit; `samt setup` at a terminal refuses to
+   record one without a destination (`setup.NEEDS_DESTINATION`) or, on a
+   provider that sends no price, without a typed price
+   (`setup.needs_price`); and `ledger.allowed` refuses the call itself
+   (`ledger.refusal`, on the `Wire` every door passes) when it is not to
+   the destination confirmed at a terminal — one provider, one model, one
+   endpoint, `trust.Destination`, and the key in use then as a keyed digest
+   (`Consent.key_digest`), sealed under the fingerprint — or, on a
+   row that sends no price, when no price is typed. Every row, OpenRouter
+   included: its model id decides which vendor is forwarded the project's
+   text, so a `.env` naming another model moves the text as surely as
+   another server would. Where project text goes without a typed command
+   is decided like the price: at a terminal, never by a file the agent can
+   write. "Free by default" is for a server on this machine only
+   (`setup.loopback`). Reaching the limit pauses automatic paid work and
+   says so. Typed work at a terminal is the user's act and is never
+   blocked: the price line naming the model, provider and endpoint is its
+   protection.
+5. **Consent lives outside the repo**, in the user's config directory, keyed
+   by project path: `%LOCALAPPDATA%\samt\trust.json` on Windows,
+   `~/Library/Application Support/samt/trust.json` on macOS,
+   `${XDG_CONFIG_HOME:-~/.config}/samt/trust.json` elsewhere (local, not
+   roaming: the keys are this machine's paths). A cloned repo can never
+   enable anything for itself; a folder seen for the first time — or moved,
+   or renamed — is Manual until the user runs setup. No environment variable
+   moves the file (one lever fewer; tests redirect `trust.config_dir`).
+6. **Every model call and every command Samt runs is recorded with its
+   cost** — the ledger, `<config>/samt/spend/`, one line per call or command,
+   read back by `samt history --spend`. A model-call line says where its
+   cost came from (`priced`): `provider`, the figure on the response;
+   `user`, the provider's token counts times the price the user typed, an
+   estimate the spend view shows in its own column; `none`, no figure and
+   no price that covered the call, which ends the automatic day as it
+   always did. An investigation's reads are there
+   too, one `read` line each — the tool, its target and the bytes returned,
+   never the text — and they are not model calls: the day's totals count
+   them apart. It sits beside the trust file, not in
+   `.samt/`, so nothing inside the repo can reset the day's spend by deleting
+   a directory. It holds no verdict, so the history boundary does not move.
+7. **`samt pause` works from anywhere and always wins.** It is a flag in the
+   trust file, read fresh before every automatic action, so a pause typed in
+   another terminal lands on the next event. `samt resume` is the raise it
+   undoes, so it needs a terminal (`setup.interactive`); off one it exits 2
+   with the flag untouched.
+8. **A model call from a process with no terminal is an automatic action.**
+   Samt cannot tell a person from a coding agent, and a typed run was never
+   blocked — so an agent once ran `samt .` on its own and spent money
+   unasked. Now `ledger.permit` answers every paid call: at a terminal it is
+   typed and goes; without one it is `allowed`'s question — Automatic mode,
+   under the limit, not paused — and otherwise the call is refused before
+   anything is sent, with the reason and how to allow it (run it at a
+   terminal, or choose Automatic with a limit there), exit 2 for `samt .`, a
+   `ToolError` for MCP `report`, a `skip` line for doctor's probe; nothing
+   spent, nothing recorded. The pre-commit already asked this. The terminal
+   test is stdin alone (`setup.terminal`), because a person's report may be
+   piped (`samt . --json > out.json`); `setup.interactive` (both streams)
+   stays the test for whether Samt may *ask*. `samt watch` always has a
+   terminal, so `shift+r`, `--run` and the chat are unchanged. Known limit:
+   a harness that allocates a pty passes as a person. Consequence, by
+   design: CI never has a terminal and can never be granted Automatic (see
+   "Non-interactive use"), so CI spends nothing; it keeps `samt sync`,
+   `samt doctor --offline` and the hooks' free half.
+9. **An entry in the trust file counts only while it carries Samt's
+   fingerprint.** `samt setup` refuses a raise off a terminal, but the file
+   is plain JSON, and an agent running as the user can edit it and hand
+   itself Automatic and a limit. So every write Samt makes there — `samt
+   setup`, `samt pause`, `samt resume` — also writes `trust.seal` beside it:
+   one sha256 per project over the project's key and its entry
+   (`trust.fingerprint`), and one over the pause-everything flag.
+   `trust.load`, the one function every reader goes through, returns an
+   entry whose fingerprint is missing or different as Manual, with one line
+   that says why and what restores it: `samt setup` at a terminal. A
+   pause-everything flag that no longer matches its fingerprint reads as
+   paused until `samt resume --all`. Three rules keep the check from
+   blessing an edit or locking anyone out. *Setup seals what it writes*:
+   what it writes was resolved from `load`'s lowered view, so off a terminal
+   it is Manual at most (`setup.raises` is unchanged), and at a terminal it
+   is the person's answer — setup at a terminal always restores. *Pause and
+   resume never bless*: they re-seal an entry only if it matched before the
+   write, `--all` included, and every other project's fingerprint is carried
+   as it was, never recomputed. *A mismatch only lowers*: a missing or
+   damaged `trust.seal` is every entry Manual, never an error, and the next
+   write replaces it. An entry written before fingerprints has none, so a
+   project set up with an older Samt is Manual until one `samt setup` — the
+   alternative, trusting an entry with no fingerprint, would let deleting
+   the fingerprint undo the check. The limit, said plainly: the fingerprint
+   is not a secret and not a signature. It catches the entry edited alone;
+   an agent that rewrites both files is not caught, and what stops that
+   agent is isolation, not a better hash (README, "Samt and an agent
+   determined to cheat").
 
 Spend is **the provider's reported cost, else the price the user typed,
 never a table Samt ships**. Three sources, in order, and every model-call

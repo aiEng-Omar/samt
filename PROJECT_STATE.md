@@ -3535,6 +3535,7 @@ cannot be contradicted by a failing command.
   trust gate, shell), the one answer shape, detection and the files, how
   every piece is tested on every OS without an agent, and six decisions
   for the user.
+- 2026-10-13 -- room in `CLAUDE.md` for the agent-hooks piece: the section "The consent boundary's nine protections" moved word for word into `docs/boundaries/consent.md` ("The nine protections"), the index row pointing there; CLAUDE.md from 39,955 to 32,415 characters under the 40,000 cap.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
