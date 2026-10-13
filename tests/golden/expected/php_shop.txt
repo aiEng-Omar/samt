@@ -1,0 +1,26 @@
+Current phase: 2 of 2 -- Display   (PROJECT_STATE.md says: "Phase 2")
+Next: 2.1 `src/helpers.php` defines `function format_price`: a price is shown with two decimals
+Criteria: 3 of 4 met   1 not met
+Verified 3   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [2.1] PROJECT_STATE.md says done:
+        > src/helpers.php -- format_price()
+        disk says:
+        - src/helpers.php does not contain 'function format_price'
+        claim: src/helpers.php contains function format_price
+
+Phase 1 -- Cart  [complete]
+  1.1 [met] `src/Cart.php` defines `final class Cart`: items are added to a cart
+        VERIFIED      src/Cart.php contains final class Cart
+  1.2 [met] `src/Cart.php` defines `public function total`: the cart totals its items
+        VERIFIED      src/Cart.php contains public function total
+  1.3 [met] `src/Priced.php` defines `interface Priced`: anything in a cart has a price
+        VERIFIED      src/Priced.php contains interface Priced
+
+Phase 2 -- Display  [current]
+  2.1 [NOT met] `src/helpers.php` defines `function format_price`: a price is shown with two decimals
+        CONTRADICTED  src/helpers.php contains function format_price
+                      - src/helpers.php does not contain 'function format_price'

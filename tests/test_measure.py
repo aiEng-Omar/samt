@@ -53,7 +53,9 @@ def entry(destination: Destination = OPENAI, *runs: Run, goldens: str | None = N
 def test_the_shipped_projects_are_inside_the_package_and_the_digest_follows_their_bytes(tmp_path: Path, monkeypatch):
     assert GOLDENS.parent.name == "samt" and GOLDENS.name == "goldens"
     assert "planted" in measure.goldens() and "moving" in measure.goldens()
-    assert measure.EXCLUDED == {"moving"} and measure.EXCLUDED < set(measure.goldens())
+    assert measure.EXCLUDED == {"moving"} | measure.SIX_LANGUAGES and measure.EXCLUDED < set(measure.goldens())
+    assert measure.SIX_LANGUAGES == {"java_auth", "csharp_auth", "php_shop", "ruby_shop", "kotlin_auth", "swift_auth"}
+    assert not measure.SIX_LANGUAGES & set(measure.MEASURED_ON)
     assert measure.RUN_TESTS < set(measure.goldens())
     before = measure.digest()
     assert before == measure.digest() and len(before) == 64
@@ -67,9 +69,22 @@ def test_the_shipped_projects_are_inside_the_package_and_the_digest_follows_thei
     (copied / "planted" / "__pycache__").mkdir()
     (copied / "planted" / "__pycache__" / "x.pyc").write_bytes(b"cache")
     assert measure.digest() == before
+    # A project the measure never visits is not a file of the set (2026-10-12):
+    # a byte under an excluded golden, or a new golden beside them, leaves
+    # every standing measured here standing.
+    (copied / "moving" / "extra.txt").write_bytes(b"not measured on")
+    (copied / "kotlin_auth" / "FINAL_RESULT.md").write_bytes(b"# changed\n\n## Phase 1 -- x\n- y\n")
+    (copied / "brand_new" ).mkdir()
+    (copied / "brand_new" / "FINAL_RESULT.md").write_bytes(b"# new\n\n## Phase 1 -- x\n- y\n")
+    assert measure.digest() == before
+    # A measured project's byte moves it, and so does membership: the paths
+    # are hashed, so a name joining MEASURED_ON is another set.
     goal = copied / "planted" / "FINAL_RESULT.md"
     goal.write_bytes(goal.read_bytes() + b"\n- one more line\n")
-    assert measure.digest() != before
+    changed = measure.digest()
+    assert changed != before
+    monkeypatch.setattr(measure, "MEASURED_ON", (*measure.MEASURED_ON, "kotlin_auth"))
+    assert measure.digest() != changed
 
 
 # --- the destination is the key ------------------------------------------------------------------

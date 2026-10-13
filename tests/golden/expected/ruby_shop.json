@@ -1,0 +1,215 @@
+{
+  "schema_version": 10,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2",
+  "done_lines": 3,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "lib/shop/receipt.rb contains class Receipt",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "lib/shop/receipt.rb",
+            "text": "class Receipt"
+          }
+        ],
+        "phase": 2,
+        "criterion": 1
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "lib/shop/receipt.rb",
+            "text": "class Receipt"
+          },
+          "ok": false,
+          "detail": "lib/shop/receipt.rb does not exist",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "lib/shop/receipt.rb -- Receipt"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Cart",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`lib/shop/cart.rb` defines `class Cart`: items are added to a cart",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "lib/shop/cart.rb contains class Cart",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "lib/shop/cart.rb",
+                    "text": "class Cart"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "lib/shop/cart.rb",
+                    "text": "class Cart"
+                  },
+                  "ok": true,
+                  "detail": "lib/shop/cart.rb contains 'class Cart'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`lib/shop/cart.rb` defines `def total`: the cart totals its items",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "lib/shop/cart.rb contains def total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "lib/shop/cart.rb",
+                    "text": "def total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "lib/shop/cart.rb",
+                    "text": "def total"
+                  },
+                  "ok": true,
+                  "detail": "lib/shop/cart.rb contains 'def total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`lib/shop/pricing.rb` defines `def self.round`: a price is rounded to cents",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "lib/shop/pricing.rb contains def self.round",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "lib/shop/pricing.rb",
+                    "text": "def self.round"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "lib/shop/pricing.rb",
+                    "text": "def self.round"
+                  },
+                  "ok": true,
+                  "detail": "lib/shop/pricing.rb contains 'def self.round'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Receipt",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`lib/shop/receipt.rb` defines `class Receipt`: a receipt lists the cart",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "lib/shop/receipt.rb contains class Receipt",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "lib/shop/receipt.rb",
+                    "text": "class Receipt"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "lib/shop/receipt.rb",
+                    "text": "class Receipt"
+                  },
+                  "ok": false,
+                  "detail": "lib/shop/receipt.rb does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "lib/shop/receipt.rb -- Receipt"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

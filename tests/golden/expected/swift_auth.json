@@ -1,0 +1,252 @@
+{
+  "schema_version": 10,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2",
+  "done_lines": 2,
+  "verified": 4,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "Sources/Auth/Session.swift contains struct Session",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "Sources/Auth/Session.swift",
+            "text": "struct Session"
+          }
+        ],
+        "phase": 2,
+        "criterion": 1
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "Sources/Auth/Session.swift",
+            "text": "struct Session"
+          },
+          "ok": false,
+          "detail": "Sources/Auth/Session.swift does not contain 'struct Session'",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "Sources/Auth/Session.swift -- Session struct and Role"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Auth",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`Sources/Auth/Auth.swift` defines `final class Auth`: a user logs in with a password",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "Sources/Auth/Auth.swift contains final class Auth",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "final class Auth"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "final class Auth"
+                  },
+                  "ok": true,
+                  "detail": "Sources/Auth/Auth.swift contains 'final class Auth'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`Sources/Auth/Auth.swift` defines `protocol Store`: sessions are kept somewhere",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "Sources/Auth/Auth.swift contains protocol Store",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "protocol Store"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "protocol Store"
+                  },
+                  "ok": true,
+                  "detail": "Sources/Auth/Auth.swift contains 'protocol Store'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`Sources/Auth/Auth.swift` defines `extension Auth`: a session is closed",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "Sources/Auth/Auth.swift contains extension Auth",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "extension Auth"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "Sources/Auth/Auth.swift",
+                    "text": "extension Auth"
+                  },
+                  "ok": true,
+                  "detail": "Sources/Auth/Auth.swift contains 'extension Auth'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Sessions",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`Sources/Auth/Session.swift` defines `struct Session`: a login opens a session",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "Sources/Auth/Session.swift contains struct Session",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "Sources/Auth/Session.swift",
+                    "text": "struct Session"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "Sources/Auth/Session.swift",
+                    "text": "struct Session"
+                  },
+                  "ok": false,
+                  "detail": "Sources/Auth/Session.swift does not contain 'struct Session'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "Sources/Auth/Session.swift -- Session struct and Role"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`Sources/Auth/Session.swift` defines `enum Role`: a session carries a role",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "Sources/Auth/Session.swift contains enum Role",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "Sources/Auth/Session.swift",
+                    "text": "enum Role"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "Sources/Auth/Session.swift",
+                    "text": "enum Role"
+                  },
+                  "ok": true,
+                  "detail": "Sources/Auth/Session.swift contains 'enum Role'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

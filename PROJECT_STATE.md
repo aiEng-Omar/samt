@@ -3457,6 +3457,28 @@ cannot be contradicted by a failing command.
   `tests/test_cli.py`, `tests/test_cli_deep.py`, `tests/test_env.py`; the
   twenty-three expected reports under `tests/golden/expected/*.json`
   regenerated for schema 10 (two empty keys; no text report moved).
+- 2026-10-12 -- six languages, commit 4 of 6 (the goldens and the measure):
+  six sample projects under `src/samt/goldens/` -- `java_auth`, `csharp_auth`,
+  `php_shop`, `ruby_shop`, `kotlin_auth`, `swift_auth` -- each a goal that
+  quotes the outline's own heads (anchored end to end, no model called), two
+  or three source files, and one planted lie (a file that is not there for
+  Java and Ruby; a declaration deleted or renamed under a Done line for C#,
+  PHP, Kotlin, Swift), with their expected reports under
+  `tests/golden/expected/`; `src/samt/measure.py` gains `SIX_LANGUAGES` (in
+  `EXCLUDED`, with the reason), six `ACCUSED` rows, and `digest` over the
+  `MEASURED_ON` projects only (Part 4 of the plan, "The digest": a golden
+  nobody measures on no longer ages a standing; the formula change itself ages
+  the three on this machine once). Tests: `tests/golden/test_golden.py` (the
+  six in `NAMES` and `EXIT`, an empty proposal each, the lie caught with no
+  model in the path, a model's `contains` on an outline head admitted in each
+  language via `replay` and `asked`, the list pinned equal to the measure's),
+  `tests/golden/test_investigated.py` (the closed set grows by six),
+  `tests/test_measure.py` (the exclusion, the digest unmoved by an excluded or
+  new golden and moved by a measured byte or a name joining the set). Not as
+  planned: `ruby_shop` and `php_shop` carry no command line, because this
+  machine has neither Ruby nor PHP and a golden's expected report is one text
+  for every OS; a CI-only live run of `rake test` and `composer test` on a
+  copy is commit 5's.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3615,17 +3637,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 439 files in 87 directories; 2114 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 165 .json, 158 .py, 83 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 476 files in 107 directories; 2117 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 171 .json, 158 .py, 95 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 25 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1026 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1026 top-level symbols)
-- `tests/` — 232 files, 2098 test functions; 2 subdirectories: fixtures, golden; 40 files here (2513 top-level symbols)
+- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1049 top-level symbols)
+- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1049 top-level symbols)
+- `tests/` — 244 files, 2101 test functions; 2 subdirectories: fixtures, golden; 40 files here (2516 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
+- `tests/golden/` — 63 files, 81 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (134 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

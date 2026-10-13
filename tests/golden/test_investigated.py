@@ -188,7 +188,9 @@ def test_a_deep_run_accuses_the_same_done_lines_and_exits_the_same(monkeypatch, 
 
 def test_the_goldens_with_nothing_open_are_the_ones_code_checks_end_to_end(tmp_path: Path):
     closed = sorted(name for name in NAMES if not opened(name, copy(tmp_path, name, name)))
-    assert closed == ["detached", "hollow", "lost", "sealed"]
+    # The six languages' projects (2026-10-12) quote every head: anchored end
+    # to end, like the four hand-built ones, and measured on by none.
+    assert closed == ["csharp_auth", "detached", "hollow", "java_auth", "kotlin_auth", "lost", "php_shop", "ruby_shop", "sealed", "swift_auth"]
 
 
 # --- 2. nothing new is accused ---------------------------------------------------------------

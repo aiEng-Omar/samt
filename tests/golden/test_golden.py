@@ -177,8 +177,14 @@ GOLDEN = GOLDENS
 the tests read them from there -- one copy, nothing to keep in step."""
 EXPECTED = TESTS / "golden" / "expected"
 FIXTURES = TESTS / "fixtures" / "golden"
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround"]
-EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1}  # the reports with a CONTRADICTED; the rest exit 0
+SIX_LANGUAGES = ["java_auth", "csharp_auth", "php_shop", "ruby_shop", "kotlin_auth", "swift_auth"]
+"""One project per language added on 2026-10-12 (the plan):
+a goal that quotes the outline's own heads, so every line is checked by code
+and no model is called, and one planted lie each -- a Done line the disk
+disproves -- so the product's acceptance test runs in every language the
+outline reads. `measure.SIX_LANGUAGES` is the same list; a test pins it."""
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround", *SIX_LANGUAGES]
+EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1, **dict.fromkeys(SIX_LANGUAGES, 1)}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
@@ -268,6 +274,10 @@ PAYLOAD = {
             }
         ],
     },
+    # The six languages' goals are anchored end to end: no model is asked, so
+    # the client built for the run is never called and an empty proposal is
+    # the honest stand-in. The gate tests put claims in its mouth on purpose.
+    **{name: {} for name in SIX_LANGUAGES},
     "unreadable": {
         "1.1": [
             {
@@ -780,6 +790,81 @@ def test_a_symbol_the_criterion_quotes_is_checked_on_the_file_the_criterion_name
     present = {**claim, "evidence": [contains("auth/session.py", "class Session")], "criterion": 2}
     data = json.loads(replay(monkeypatch, "lost", proposal(present), "--json", prepare=asked).stdout)
     assert data["phases"][0]["criteria"][1]["met"] is True
+
+
+LIES = {
+    "java_auth": ("2.2", "src/main/java/app/Store.java -- Store interface", "src/main/java/app/Store.java does not exist"),
+    "csharp_auth": ("1.2", "App/Auth.cs -- Auth and IStore", "public interface IStore"),
+    "php_shop": ("2.1", "src/helpers.php -- format_price()", "function format_price"),
+    "ruby_shop": ("2.1", "lib/shop/receipt.rb -- Receipt", "lib/shop/receipt.rb does not exist"),
+    "kotlin_auth": ("1.2", "src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock", "fun logout"),
+    "swift_auth": ("2.1", "Sources/Auth/Session.swift -- Session struct and Role", "struct Session"),
+}
+"""Per language: the criterion the lie sits under, the Done line the disk
+disproves, and what the detail must say -- a file that is not there (Java,
+Ruby), a declaration deleted or renamed in a file the Done line names (C#,
+PHP, Kotlin, Swift)."""
+
+HEADS = {
+    "java_auth": ("src/main/java/app/Auth.java", "public class Auth", "void logout"),
+    "csharp_auth": ("App/Auth.cs", "public class Auth", "public void Logout"),
+    "php_shop": ("src/Cart.php", "final class Cart", "public function total"),
+    "ruby_shop": ("lib/shop/cart.rb", "class Cart", "def self.build"),
+    "kotlin_auth": ("src/main/kotlin/app/Auth.kt", "class Auth", "fun login"),
+    "swift_auth": ("Sources/Auth/Auth.swift", "final class Auth", "init("),
+}
+"""Per language: a file, a head the goal quotes, and a head only the outline
+shows (a method with a return type, a class method, an `init(`): the model
+may claim either, because both are in the outline, and the gate admits it."""
+
+
+@pytest.mark.parametrize("name", SIX_LANGUAGES)
+def test_each_language_catches_its_planted_lie_with_no_model_in_the_path(monkeypatch, name: str):
+    # The acceptance test of the product, in each language the outline reads:
+    # a Done line the disk disproves is CONTRADICTED, exit 1, and the check
+    # that caught it was built by code from the head the criterion quotes.
+    result = run(monkeypatch, name, "--json")
+    assert result.exit_code == 1, result.stderr
+    data = json.loads(result.stdout)
+    number, done_line, detail = LIES[name]
+    accused = {each["contradicted_item"] for each in data["contradictions"]}
+    assert accused == {done_line}
+    p, c = (int(part) for part in number.split("."))
+    (verdict,) = data["phases"][p - 1]["criteria"][c - 1]["results"]
+    assert verdict["verdict"] == "CONTRADICTED"
+    assert any(detail in check["detail"] for check in verdict["checks"] if not check["ok"])
+    # Every other quoted head is there: the line is met on the check code built.
+    met = [criterion["met"] for phase in data["phases"] for criterion in phase["criteria"]]
+    assert met.count(False) == 1, met
+    assert "samt: calling" not in result.stderr  # anchored end to end: no model
+
+
+def test_the_six_languages_list_is_the_measures_list():
+    from samt import measure
+
+    assert set(SIX_LANGUAGES) == measure.SIX_LANGUAGES
+    assert all(name in measure.ACCUSED for name in SIX_LANGUAGES)
+    assert all(measure.ACCUSED[name] == (LIES[name][1],) for name in SIX_LANGUAGES)
+
+
+@pytest.mark.parametrize("name", SIX_LANGUAGES)
+def test_a_models_contains_on_an_outline_head_is_admitted_in_each_language(monkeypatch, name: str):
+    # Finding 4 of the audit: until 2026-10-12 these files had no outline, so
+    # the gate pruned every `contains` claim on them. Now a head the outline
+    # shows -- one the goal quotes, and one it does not -- is evidence.
+    path, quoted, outline_only = HEADS[name]
+    claim = {
+        "statement": f"{path} defines {quoted} and {outline_only}",
+        "evidence": [contains(path, quoted), contains(path, outline_only)],
+        "phase": 1,
+        "criterion": 1,
+    }
+    result = replay(monkeypatch, name, proposal(claim), "--json", prepare=asked)
+    assert "dropped contains evidence" not in result.stderr, result.stderr
+    data = json.loads(result.stdout)
+    (verdict,) = [each for each in data["phases"][0]["criteria"][0]["results"] if each["claim"]["statement"] == claim["statement"]]
+    assert verdict["verdict"] == "VERIFIED"
+    assert [check["ok"] for check in verdict["checks"]] == [True, True]
 
 
 def test_a_quoted_symbol_on_the_wrong_file_is_still_a_guess(monkeypatch):

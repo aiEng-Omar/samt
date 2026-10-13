@@ -7,12 +7,13 @@ model they actually use. This module is the measure, and it is the one copy
 of what it measures on (docs/boundaries/measure.md). Five rules:
 
 **The sample projects ship with the package.** `GOLDENS` is the directory
-beside this file: the twenty-three projects the tests under `tests/golden/`
+beside this file: the twenty-nine projects the tests under `tests/golden/`
 run (one copy, so a project cannot be added to one and not the other), and
 the ones `samt measure` copies to a temporary directory and runs the user's
 model against. Nothing in here is ever run in place. `digest` is one sha256
-over every file there, and a standing is bound to it: a run measured on an
-older set of projects is not a measure of this one.
+over every file of the measured projects (`MEASURED_ON`), and a standing is
+bound to it: a run measured on an older set of projects is not a measure
+of this one, and a project the measure never visits cannot age it.
 
 **The measure is a destination's, never a model name's.** What answers is a
 provider, a model and an endpoint together (`trust.Destination`, the triple
@@ -70,10 +71,22 @@ GOLDENS = Path(__file__).resolve().parent / "goldens"
 """The sample projects, one directory each, shipped inside the package so an
 installed Samt has them."""
 
-EXCLUDED: frozenset[str] = frozenset({"moving"})
+SIX_LANGUAGES: frozenset[str] = frozenset({"java_auth", "csharp_auth", "php_shop", "ruby_shop", "kotlin_auth", "swift_auth"})
+"""The six sample projects added on 2026-10-12 with the six languages
+(the plan): one per language, a goal that quotes the
+outline's own heads, one planted lie each. Their goals are anchored end to
+end, so a run calls no model and the measure would visit none of them; they
+are excluded by name as well, so that a prose line added to one later does
+not enter the measured set by accident. They join `MEASURED_ON` only when a
+destination has been re-run over the full set at a terminal and the shipped
+entries re-derived -- a paid `samt measure`, the user's -- as the four
+hand-built goldens (`lost`, `hollow`, `sealed`, `detached`) have not."""
+
+EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES
 """Shipped, never measured: `moving`'s lie is a file the test deletes while
 the model is being asked, which only a test can do. On disk it is `planted`
-with the file present -- a clean project, and not what it is for."""
+with the file present -- a clean project, and not what it is for. And the
+six languages' projects (`SIX_LANGUAGES`), for the reason said there."""
 
 RUN_TESTS: frozenset[str] = frozenset({"tested", "planted_tests", "flaky_tests", "hollow", "sealed", "detached", "prose"})
 """The projects whose goal is read with commands enabled (`--run-tests`), as
@@ -89,6 +102,14 @@ ACCUSED: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "sealed": ("shop/pricing.py -- total() with the discount, done",),
         "unreadable": ("src/app/export.py -- export() writes templates/report.html",),
         "web": ("src/api/client.ts -- request() wraps fetch",),
+        # The six languages (2026-10-12): one lie each, caught by the check
+        # code builds from the quoted head -- no model in the path.
+        "java_auth": ("src/main/java/app/Store.java -- Store interface",),
+        "csharp_auth": ("App/Auth.cs -- Auth and IStore",),
+        "php_shop": ("src/helpers.php -- format_price()",),
+        "ruby_shop": ("lib/shop/receipt.rb -- Receipt",),
+        "kotlin_auth": ("src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock",),
+        "swift_auth": ("Sources/Auth/Session.swift -- Session struct and Role",),
     }
 )
 """golden -> the Done lines its expected report accuses, and nothing for a
@@ -124,12 +145,19 @@ def difference(found: Sequence[str], name: str) -> str:
 
 
 def digest() -> str:
-    """One sha256 over every shipped project file -- its path and its bytes,
-    in path order -- so a standing says which set of projects it was measured
-    on. Caches are not files of the set."""
+    """One sha256 over every file of the measured projects (`MEASURED_ON`) --
+    its path and its bytes, in path order -- so a standing says which set
+    of projects it was measured on. A project the measure never visits is
+    not a file of the set (since 2026-10-12: until then every shipped
+    project was hashed, so adding a golden nobody measured on read every
+    standing as "measured on an older set"); membership is part of the
+    hash, because the paths are, so a project entering `MEASURED_ON` changes
+    it, as it must. Caches are not files of the set."""
     found = hashlib.sha256()
     for path in sorted(GOLDENS.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        if path.relative_to(GOLDENS).parts[0] not in MEASURED_ON:
             continue
         found.update(path.relative_to(GOLDENS).as_posix().encode("utf-8"))
         found.update(b"\0")

@@ -1,0 +1,26 @@
+Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
+Next: 1.2 `src/main/kotlin/app/Auth.kt` defines `fun logout`: a session is closed
+Criteria: 3 of 4 met   1 not met
+Verified 3   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [1.2] PROJECT_STATE.md says done:
+        > src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock
+        disk says:
+        - src/main/kotlin/app/Auth.kt does not contain 'fun logout'
+        claim: src/main/kotlin/app/Auth.kt contains fun logout
+
+Phase 1 -- Auth  [current]
+  1.1 [met] `src/main/kotlin/app/Auth.kt` defines `class Auth`: a user logs in with a password
+        VERIFIED      src/main/kotlin/app/Auth.kt contains class Auth
+  1.2 [NOT met] `src/main/kotlin/app/Auth.kt` defines `fun logout`: a session is closed
+        CONTRADICTED  src/main/kotlin/app/Auth.kt contains fun logout
+                      - src/main/kotlin/app/Auth.kt does not contain 'fun logout'
+
+Phase 2 -- Sessions  [complete]
+  2.1 [met] `src/main/kotlin/app/Auth.kt` defines `data class Session`: a login opens a session
+        VERIFIED      src/main/kotlin/app/Auth.kt contains data class Session
+  2.2 [met] `src/main/kotlin/app/Auth.kt` defines `fun Session.describe`: a session says who it belongs to
+        VERIFIED      src/main/kotlin/app/Auth.kt contains fun Session.describe

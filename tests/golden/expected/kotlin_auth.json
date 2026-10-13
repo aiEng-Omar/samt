@@ -1,0 +1,215 @@
+{
+  "schema_version": 10,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    2
+  ],
+  "state_says_current_phase": "Phase 2",
+  "done_lines": 1,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "src/main/kotlin/app/Auth.kt contains fun logout",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "src/main/kotlin/app/Auth.kt",
+            "text": "fun logout"
+          }
+        ],
+        "phase": 1,
+        "criterion": 2
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "src/main/kotlin/app/Auth.kt",
+            "text": "fun logout"
+          },
+          "ok": false,
+          "detail": "src/main/kotlin/app/Auth.kt does not contain 'fun logout'",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Auth",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/main/kotlin/app/Auth.kt` defines `class Auth`: a user logs in with a password",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/kotlin/app/Auth.kt contains class Auth",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "class Auth"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "class Auth"
+                  },
+                  "ok": true,
+                  "detail": "src/main/kotlin/app/Auth.kt contains 'class Auth'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`src/main/kotlin/app/Auth.kt` defines `fun logout`: a session is closed",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/kotlin/app/Auth.kt contains fun logout",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "fun logout"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "fun logout"
+                  },
+                  "ok": false,
+                  "detail": "src/main/kotlin/app/Auth.kt does not contain 'fun logout'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Sessions",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/main/kotlin/app/Auth.kt` defines `data class Session`: a login opens a session",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/kotlin/app/Auth.kt contains data class Session",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "data class Session"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "data class Session"
+                  },
+                  "ok": true,
+                  "detail": "src/main/kotlin/app/Auth.kt contains 'data class Session'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`src/main/kotlin/app/Auth.kt` defines `fun Session.describe`: a session says who it belongs to",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/kotlin/app/Auth.kt contains fun Session.describe",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "fun Session.describe"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/kotlin/app/Auth.kt",
+                    "text": "fun Session.describe"
+                  },
+                  "ok": true,
+                  "detail": "src/main/kotlin/app/Auth.kt contains 'fun Session.describe'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

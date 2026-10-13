@@ -1,0 +1,215 @@
+{
+  "schema_version": 10,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 2",
+  "done_lines": 3,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "src/helpers.php contains function format_price",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "src/helpers.php",
+            "text": "function format_price"
+          }
+        ],
+        "phase": 2,
+        "criterion": 1
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "src/helpers.php",
+            "text": "function format_price"
+          },
+          "ok": false,
+          "detail": "src/helpers.php does not contain 'function format_price'",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "src/helpers.php -- format_price()"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Cart",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/Cart.php` defines `final class Cart`: items are added to a cart",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/Cart.php contains final class Cart",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/Cart.php",
+                    "text": "final class Cart"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/Cart.php",
+                    "text": "final class Cart"
+                  },
+                  "ok": true,
+                  "detail": "src/Cart.php contains 'final class Cart'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`src/Cart.php` defines `public function total`: the cart totals its items",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/Cart.php contains public function total",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/Cart.php",
+                    "text": "public function total"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/Cart.php",
+                    "text": "public function total"
+                  },
+                  "ok": true,
+                  "detail": "src/Cart.php contains 'public function total'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`src/Priced.php` defines `interface Priced`: anything in a cart has a price",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/Priced.php contains interface Priced",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/Priced.php",
+                    "text": "interface Priced"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/Priced.php",
+                    "text": "interface Priced"
+                  },
+                  "ok": true,
+                  "detail": "src/Priced.php contains 'interface Priced'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Display",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/helpers.php` defines `function format_price`: a price is shown with two decimals",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/helpers.php contains function format_price",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/helpers.php",
+                    "text": "function format_price"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/helpers.php",
+                    "text": "function format_price"
+                  },
+                  "ok": false,
+                  "detail": "src/helpers.php does not contain 'function format_price'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "src/helpers.php -- format_price()"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

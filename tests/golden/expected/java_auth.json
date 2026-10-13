@@ -1,0 +1,215 @@
+{
+  "schema_version": 10,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    2
+  ],
+  "state_says_current_phase": "Phase 2",
+  "done_lines": 3,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 1,
+  "contradictions": [
+    {
+      "claim": {
+        "statement": "src/main/java/app/Store.java contains public interface Store",
+        "evidence": [
+          {
+            "type": "contains",
+            "path": "src/main/java/app/Store.java",
+            "text": "public interface Store"
+          }
+        ],
+        "phase": 2,
+        "criterion": 2
+      },
+      "verdict": "CONTRADICTED",
+      "checks": [
+        {
+          "evidence": {
+            "type": "contains",
+            "path": "src/main/java/app/Store.java",
+            "text": "public interface Store"
+          },
+          "ok": false,
+          "detail": "src/main/java/app/Store.java does not exist",
+          "inconclusive": false
+        }
+      ],
+      "contradicted_item": "src/main/java/app/Store.java -- Store interface"
+    }
+  ],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Auth",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/main/java/app/Auth.java` defines `public class Auth`: a user logs in with a password",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/java/app/Auth.java contains public class Auth",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/java/app/Auth.java",
+                    "text": "public class Auth"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/java/app/Auth.java",
+                    "text": "public class Auth"
+                  },
+                  "ok": true,
+                  "detail": "src/main/java/app/Auth.java contains 'public class Auth'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`src/main/java/app/Auth.java` defines `void logout`: a session is closed",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/java/app/Auth.java contains void logout",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/java/app/Auth.java",
+                    "text": "void logout"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/java/app/Auth.java",
+                    "text": "void logout"
+                  },
+                  "ok": true,
+                  "detail": "src/main/java/app/Auth.java contains 'void logout'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Sessions",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`src/main/java/app/Session.java` defines `public record Session`: a login opens a session",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/java/app/Session.java contains public record Session",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/java/app/Session.java",
+                    "text": "public record Session"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/java/app/Session.java",
+                    "text": "public record Session"
+                  },
+                  "ok": true,
+                  "detail": "src/main/java/app/Session.java contains 'public record Session'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`src/main/java/app/Store.java` defines `public interface Store`: sessions are kept somewhere",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "src/main/java/app/Store.java contains public interface Store",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "src/main/java/app/Store.java",
+                    "text": "public interface Store"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "CONTRADICTED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "src/main/java/app/Store.java",
+                    "text": "public interface Store"
+                  },
+                  "ok": false,
+                  "detail": "src/main/java/app/Store.java does not exist",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": "src/main/java/app/Store.java -- Store interface"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

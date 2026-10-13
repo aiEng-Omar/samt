@@ -1,0 +1,26 @@
+Current phase: 1 of 2 -- Auth   (PROJECT_STATE.md says: "Phase 2")
+Next: 1.2 `App/Auth.cs` defines `public interface IStore`: sessions are kept somewhere
+Criteria: 3 of 4 met   1 not met
+Verified 3   Unverified 0   CONTRADICTED 1
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  [1.2] PROJECT_STATE.md says done:
+        > App/Auth.cs -- Auth and IStore
+        disk says:
+        - App/Auth.cs does not contain 'public interface IStore'
+        claim: App/Auth.cs contains public interface IStore
+
+Phase 1 -- Auth  [current]
+  1.1 [met] `App/Auth.cs` defines `public class Auth`: a user logs in with a password
+        VERIFIED      App/Auth.cs contains public class Auth
+  1.2 [NOT met] `App/Auth.cs` defines `public interface IStore`: sessions are kept somewhere
+        CONTRADICTED  App/Auth.cs contains public interface IStore
+                      - App/Auth.cs does not contain 'public interface IStore'
+
+Phase 2 -- Sessions and the entry point  [complete]
+  2.1 [met] `App/Session.cs` defines `public record Session`: a login opens a session
+        VERIFIED      App/Session.cs contains public record Session
+  2.2 [met] `Program.cs` defines `void Run`: the program runs a login from the command line
+        VERIFIED      Program.cs contains void Run
