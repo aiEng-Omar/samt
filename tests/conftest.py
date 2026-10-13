@@ -117,6 +117,11 @@ def _one_agent_at_home(tmp_path_factory, monkeypatch):
     home = tmp_path_factory.mktemp("home")
     (home / ".claude").mkdir()
     monkeypatch.setattr(hooks, "home", lambda: home)
+    # `Path.home` too: several import-guard tests evict `samt.*` modules and
+    # leave a second copy behind, whose `home` a patch on this copy does not
+    # reach; `pathlib.Path` is one class, and `hooks.home` reads it. Only
+    # hooks and trust.config_dir (redirected above) ever ask for the home.
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     monkeypatch.delenv("COPILOT_HOME", raising=False)
     return home
 
