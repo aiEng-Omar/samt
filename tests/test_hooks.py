@@ -3,9 +3,12 @@ touch, and that nothing it installs writes the state or calls a model on its
 own -- the pre-commit runs `samt hooks --pre-commit`, and only a `run` handed
 to `pre_commit_check` (by the CLI, for a project in Automatic mode) is one.
 
-The stop-hook tests speak Claude Code's protocol on purpose: there, exit 2
-means "block the stop and keep working", and every failure of the check itself
-must exit 0 — a broken check never holds the agent hostage.
+The stop-hook tests speak the agents' protocol on purpose: there, exit 0 with
+`{"decision":"block","reason":...}` on stdout means "block the stop and keep
+working", nothing else may reach stdout, and every failure of the check itself
+answers nothing — a broken check never holds the agent hostage. Each agent's
+stdin is a recorded fixture under tests/fixtures/hooks/, its fields as the
+tool's documentation listed them on the day in the fixture.
 
 How a hook finds samt is tested by running the generated lines under the
 shells the agents use, against a scratch PATH holding a fake samt that records
@@ -29,12 +32,14 @@ from typer.testing import CliRunner
 from samt import hooks
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
 from samt.hooks import (
+    BLOCK_REASON,
     MARKER,
     NOT_FOUND,
     PRE_COMMIT,
     PRE_COMMIT_COMMAND,
     RESOLVE_ORDER,
     SETTINGS,
+    STOP_ANSWER_KEYS,
     STOP_COMMAND,
     Baked,
     baked,
@@ -43,6 +48,7 @@ from samt.hooks import (
     launch_line,
     launcher,
     pre_commit_check,
+    project_root,
     resolve,
     script,
     sealed_rules,
@@ -549,40 +555,89 @@ def test_the_pre_commit_command_exits_0_on_a_bug_in_samt(monkeypatch, tmp_path):
 
 # --- the stop hook --------------------------------------------------------------
 
-
-def test_stop_hook_active_true_exits_0_before_touching_the_disk(tmp_path):
-    # The root does not even exist: the loop guard answers first.
-    code, line = stop_hook_check(tmp_path / "nope", '{"stop_hook_active": true}')
-    assert (code, line) == (0, None)
+FIXTURES = Path(__file__).parent / "fixtures" / "hooks"
+AGENTS = ("claude", "codex", "gemini", "copilot")
 
 
-def test_stop_hook_exits_2_with_the_fix_when_the_block_is_behind(tmp_path):
+def stdin_for(agent: str, cwd: Path, **changes: object) -> str:
+    """The recorded payload the agent sends its stop hook, with `cwd` filled in."""
+    fixture = json.loads((FIXTURES / f"stop_{agent}.json").read_text(encoding="utf-8"))
+    payload = {key: (str(cwd) if value == "{cwd}" else value) for key, value in fixture["stdin"].items()}
+    payload.update(changes)
+    return json.dumps(payload)
+
+
+def test_every_fixture_names_its_source_and_carries_the_two_fields_the_hook_reads():
+    for agent in AGENTS:
+        fixture = json.loads((FIXTURES / f"stop_{agent}.json").read_text(encoding="utf-8"))
+        assert fixture["source"].startswith("https://") and fixture["read"] == "2026-10-13", agent
+        assert fixture["stdin"]["cwd"] == "{cwd}" and fixture["stdin"]["stop_hook_active"] is False, agent
+        assert fixture["event"] in ("Stop", "AfterAgent", "agentStop")
+
+
+def test_stop_hook_active_true_answers_nothing_before_touching_the_disk(tmp_path):
+    # The root does not even exist: the loop guard answers first, for every agent.
+    for agent in AGENTS:
+        assert stop_hook_check(tmp_path / "nope", stdin_for(agent, tmp_path / "nope", stop_hook_active=True)) == (0, None)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_stop_hook_blocks_with_json_on_stdout_and_exit_0_when_the_block_is_behind(tmp_path, agent):
     root = synced_then_stale(sampled(tmp_path))
-    result = runner.invoke(
-        hooks_app, [str(root), "--stop-hook"], input='{"stop_hook_active": false}'
-    )
-    assert result.exit_code == 2
-    assert "samt sync --write" in result.stderr
-    assert "Done section" in result.stderr
+    result = runner.invoke(hooks_app, [str(tmp_path / "elsewhere"), "--stop-hook"], input=stdin_for(agent, root))
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr == ""
+    answer = json.loads(result.stdout)  # the whole of stdout is the one JSON object
+    assert answer == {"decision": "block", "reason": BLOCK_REASON}
+    assert set(answer) <= STOP_ANSWER_KEYS
+    assert "samt sync --write" in answer["reason"] and "Done section" in answer["reason"]
 
 
-def test_stop_hook_exits_0_when_up_to_date_and_when_never_opted_in(tmp_path):
+@pytest.mark.parametrize("agent", AGENTS)
+def test_stop_hook_answers_nothing_when_up_to_date_and_when_never_opted_in(tmp_path, agent):
     root = sampled(tmp_path)
-    assert stop_hook_check(root, "{}") == (0, None)  # no block: never opted in, never nagged
+    assert stop_hook_check(root, stdin_for(agent, root)) == (0, None)  # no block: never opted in, never nagged
     write_sync(plan_sync(root, TODAY))
-    assert stop_hook_check(root, "{}") == (0, None)
+    assert stop_hook_check(root, stdin_for(agent, root)) == (0, None)
+
+
+def test_the_root_is_the_nearest_project_above_the_payload_s_cwd(tmp_path):
+    root = synced_then_stale(sampled(tmp_path / "project"))
+    deep = root / "src" / "app"
+    assert project_root(str(deep), tmp_path) == root
+    assert project_root(str(root), tmp_path) == root
+    # No PROJECT_STATE.md anywhere above: the cwd itself, where stale() is False.
+    assert project_root(str(tmp_path / "other" / "dir"), root) == tmp_path / "other" / "dir"
+    # No cwd in the payload (or not a string): the command's own root.
+    assert project_root(None, root) == root and project_root(42, root) == root and project_root("", root) == root
+    # Codex says it may be started from a subdirectory: the check still finds the project.
+    code, answer = stop_hook_check(tmp_path, stdin_for("codex", deep))
+    assert code == 0 and json.loads(answer)["decision"] == "block"
+    # A cwd outside any project answers nothing; the command's root is not consulted.
+    assert stop_hook_check(root, stdin_for("codex", tmp_path / "other")) == (0, None)
+    assert stop_hook_check(root, '{"stop_hook_active": false}')[1] is not None  # no cwd: the root argument
 
 
 def test_stop_hook_fails_open_on_garbage_stdin_and_on_a_sync_error(tmp_path):
     root = synced_then_stale(sampled(tmp_path))
     assert stop_hook_check(root, "") == (0, None)
     assert stop_hook_check(root, "not json") == (0, None)
-    assert stop_hook_check(root, '["a list"]')[0] in (0, 2)  # non-dict payload never crashes
+    assert stop_hook_check(root, '["a list"]') == (0, None)  # non-dict payload: allow
+    assert stop_hook_check(root, stdin_for("gemini", tmp_path.parent / "gone" / "away")) == (0, None)  # a cwd that is not there
     state = root / "PROJECT_STATE.md"
     state.write_bytes(state.read_bytes() + b"<!-- samt:derived end -->\n")  # unpaired fence
-    assert stop_hook_check(root, "{}") == (0, None)  # stale() error: allow, never block
+    assert stop_hook_check(root, stdin_for("claude", root)) == (0, None)  # stale() error: allow, never block
     result = runner.invoke(hooks_app, [str(root), "--stop-hook"], input="")
-    assert result.exit_code == 0
+    assert (result.exit_code, result.stdout) == (0, "")
+
+
+def test_a_bug_in_the_stop_hook_exits_0_with_nothing_on_stdout(monkeypatch, tmp_path):
+    def broken(root, stdin_text):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr("samt.cli.stop_hook_check", broken)
+    result = runner.invoke(hooks_app, [str(sampled(tmp_path)), "--stop-hook"], input=stdin_for("copilot", tmp_path))
+    assert (result.exit_code, result.stdout) == (0, "") and "RuntimeError" in result.stderr
 
 
 # --- dispatch and help ----------------------------------------------------------

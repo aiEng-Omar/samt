@@ -1,0 +1,14 @@
+{
+  "agent": "GitHub Copilot CLI",
+  "event": "agentStop",
+  "source": "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference",
+  "read": "2026-10-13",
+  "stdin": {
+    "sessionId": "3b9a1c2d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "timestamp": "2026-10-13T10:00:00.000Z",
+    "cwd": "{cwd}",
+    "transcriptPath": "/home/me/.copilot/sessions/3b9a1c2d/transcript.jsonl",
+    "stopReason": "end_turn",
+    "stop_hook_active": false
+  }
+}

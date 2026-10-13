@@ -1,0 +1,15 @@
+{
+  "agent": "Claude Code",
+  "event": "Stop",
+  "source": "https://code.claude.com/docs/en/hooks",
+  "read": "2026-10-13",
+  "stdin": {
+    "session_id": "abc123",
+    "transcript_path": "/Users/me/.claude/projects/my-project/abc123.jsonl",
+    "cwd": "{cwd}",
+    "permission_mode": "default",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "I have finished the change."
+  }
+}

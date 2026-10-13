@@ -1939,11 +1939,12 @@ def hooks(
     0 done (or nothing to do), 2 refused -- a pre-commit Samt did not write,
     or settings JSON it cannot parse, and then nothing at all was written.
 
-    The hidden stop_hook option is the command the installed Claude Code hook
-    runs; it speaks Claude Code's Stop protocol, where exit 2 means "keep
-    working" -- not samt's, where 2 means "no report". The hidden pre_commit
-    option is the installed pre-commit's command: exit 1 refuses the commit,
-    everything else passes.
+    The hidden stop_hook option is the command the installed stop hook runs;
+    it speaks the agents' protocol, where `{"decision":"block","reason":...}`
+    on stdout means "keep working" and the exit code is always 0 -- not
+    samt's, where 2 means "no report". The hidden pre_commit option is the
+    installed pre-commit's command: exit 1 refuses the commit, everything
+    else passes.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -1971,16 +1972,17 @@ def hooks(
         raise typer.Exit(code=code)
 
     if stop_hook:
-        # Claude Code's protocol inverts the house rule on purpose: exit 2
-        # blocks the agent, so a bug in Samt must exit 0 -- fail open, never
-        # hold the agent hostage.
+        # The agents' protocol: JSON on stdout blocks the stop, and nothing
+        # else may go there; the exit code is always 0, so a bug in Samt
+        # (printed to stderr, which every agent keeps for its logs) can never
+        # block by accident -- fail open, never hold the agent hostage.
         try:
-            code, line = stop_hook_check(root, sys.stdin.read())
+            code, answer = stop_hook_check(root, sys.stdin.read())
         except Exception:
             traceback.print_exc()
             raise typer.Exit(code=EXIT_OK) from None
-        if line is not None:
-            print(f"samt: {line}", file=sys.stderr)
+        if answer is not None:
+            print(answer)
         raise typer.Exit(code=code)
 
     if not install and not uninstall:

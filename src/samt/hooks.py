@@ -900,36 +900,68 @@ def runs(which: Baked) -> str:
 # --- the Stop hook itself -------------------------------------------------------
 
 
+BLOCK_REASON = (
+    f"{PROJECT_STATE} is behind the disk; run `samt sync --write`, "
+    "review the change, and update the Done section before stopping"
+)
+"""What the agent is told when its turn ends with the state behind the disk."""
+
+STOP_ANSWER_KEYS = frozenset({"decision", "reason"})
+"""The fields a stop-hook answer may carry: documented, under those names, by
+Claude Code, Codex CLI, Gemini CLI and GitHub Copilot CLI alike (the sources
+are in docs/boundaries/hooks.md). A test pins every answer to this set."""
+
+
+def project_root(cwd: object, fallback: Path) -> Path:
+    """Where the stop hook looks: from the payload's `cwd` upward to the
+    nearest directory holding PROJECT_STATE.md, else that cwd itself (where
+    `stale()` is False and the hook is silent); `fallback` when the payload
+    names no cwd. A lookup, never a judgment -- all four agents send `cwd`,
+    and Codex says it may be a subdirectory of the project."""
+    if not isinstance(cwd, str) or not cwd:
+        return Path(fallback)
+    start = Path(cwd)
+    for candidate in (start, *start.parents):
+        if (candidate / PROJECT_STATE).is_file():
+            return candidate
+    return start
+
+
 def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
-    """The installed Claude Code Stop hook: (exit code, stderr line or None).
+    """The installed stop hook, for every agent: (exit code, stdout JSON or None).
 
-    This speaks Claude Code's protocol, not samt's: exit 2 means "block the
-    stop and hand the line to the agent as its next instruction"; everything
-    else is exit 0, allow. `stop_hook_active` is Claude Code saying this hook
-    already blocked once this stop — answering 0 is the loop guard.
+    One answer shape fits all four agents: exit 0 and, to block the stop,
+    `{"decision":"block","reason":"..."}` on stdout -- Claude Code, Codex and
+    Copilot spell it so, and Gemini CLI takes `block` as the alias of its
+    `deny`. Nothing else ever goes to stdout (Codex and Gemini both refuse
+    plain text there), and the exit code is always 0: a non-zero exit is a
+    hook failure to some of them and a block to others, and the one thing the
+    check must never do is block by accident. `stop_hook_active` is the agent
+    saying this hook already blocked once this turn, spelled the same by all
+    four -- answering nothing is the loop guard.
 
-    `stale()` rather than `samt sync`'s exit code, on purpose: sync exits 1
-    for a project with no derived block yet, which at commit time is a decent
-    onboarding nudge but at every agent turn would be a nag on projects that
-    never opted in. `stale()` is False without a block. And every failure —
-    garbage stdin, unreadable files, a bug in Samt — allows the stop: a broken
-    check must never hold the agent hostage.
+    The root is `project_root` of the payload's `cwd`. `stale()` rather than
+    `samt sync`'s exit code, on purpose: sync exits 1 for a project with no
+    derived block yet, which at commit time is a decent onboarding nudge but
+    at every agent turn would be a nag on projects that never opted in.
+    `stale()` is False without a block. And every failure -- garbage stdin,
+    unreadable files, a bug in Samt -- allows the stop: a broken check must
+    never hold the agent hostage.
     """
     try:
         payload = json.loads(stdin_text)
     except ValueError:
         return 0, None
-    if isinstance(payload, dict) and payload.get("stop_hook_active"):
+    if not isinstance(payload, dict):
+        return 0, None
+    if payload.get("stop_hook_active"):
         return 0, None
     try:
-        behind = stale(Path(root))
+        behind = stale(project_root(payload.get("cwd"), Path(root)))
     except Exception:
         return 0, None
     if behind:
-        return 2, (
-            f"{PROJECT_STATE} is behind the disk; run `samt sync --write`, "
-            "review the change, and update the Done section before stopping"
-        )
+        return 0, json.dumps({"decision": "block", "reason": BLOCK_REASON}, separators=(",", ":"))
     return 0, None
 
 

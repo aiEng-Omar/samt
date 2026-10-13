@@ -3537,6 +3537,7 @@ cannot be contradicted by a failing command.
   for the user.
 - 2026-10-13 -- room in `CLAUDE.md` for the agent-hooks piece: the section "The consent boundary's nine protections" moved word for word into `docs/boundaries/consent.md` ("The nine protections"), the index row pointing there; CLAUDE.md from 39,955 to 32,415 characters under the 40,000 cap.
 - 2026-10-13 -- agent hooks, commit 1 of 5 (the plan, Part 1): `src/samt/hooks.py` no longer bakes an interpreter path -- `RESOLVE_ORDER`, `Baked`, `launcher`, `ephemeral`, `uvx_dist`, `resolve`, `launch_line` (sh and PowerShell), `baked_in`, `runs`; the pre-commit script and the Claude Code Stop line find samt by the one launcher baked at install (never a cache path), then PATH, then uvx when the install was one, else one not-found line and pass; bare `samt hooks` names the samt each hook would run and whether it is this one. `tests/test_hooks.py`: the lines run under sh and PowerShell against a fake PATH, what each install method bakes, the older shapes named and rewritten. `.github/workflows/ci.yml`: the package job installs the hooks from the venv, moves the venv away, installs from a uvx run of the wheel. `src/samt/__main__.py` docstring.
+- 2026-10-13 -- agent hooks, commit 2 of 5 (decisions 1 and 5): `hooks.stop_hook_check` answers every agent in one shape -- exit 0 and `{"decision":"block","reason":...}` on stdout, nothing else there, `BLOCK_REASON`, `STOP_ANSWER_KEYS`; the root is `hooks.project_root` of the payload's `cwd`, the nearest PROJECT_STATE.md upward; `cli.py` prints the answer to stdout. Four recorded payloads under `tests/fixtures/hooks/stop_<agent>.json` (source URL and the day read in each); `tests/test_hooks.py` runs the check on each, pins the answer's keys to the documented set and the exit-2 shape is gone.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3695,17 +3696,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 477 files in 107 directories; 2123 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 171 .json, 158 .py, 96 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 481 files in 108 directories; 2126 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 175 .json, 158 .py, 96 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 26 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1061 top-level symbols)
-- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1061 top-level symbols)
-- `tests/` — 244 files, 2107 test functions; 2 subdirectories: fixtures, golden; 40 files here (2528 top-level symbols)
-- `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
+- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1062 top-level symbols)
+- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1062 top-level symbols)
+- `tests/` — 248 files, 2110 test functions; 2 subdirectories: fixtures, golden; 40 files here (2532 top-level symbols)
+- `tests/fixtures/` — 145 files; 6 subdirectories: deep, draft, golden, hooks, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 63 files, 81 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (134 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
