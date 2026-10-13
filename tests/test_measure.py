@@ -1403,14 +1403,17 @@ def test_a_call_that_times_out_in_the_measure_is_recorded_and_the_run_goes_on(tm
 def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_run(tmp_path: Path, monkeypatch, tty):
     from openai.types.chat import ChatCompletion
 
+    from samt import deep, proposer
+
     monkeypatch.delenv(KEY_ENV, raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
     monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
     mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
+    timeout = openai.APITimeoutError(request=None)  # type: ignore[arg-type]
     script: list = []
     for path in sorted((FIXTURES / "run1").glob("*.json")):
         if path.stem == "stub":
-            script.append(openai.APITimeoutError(request=None))  # type: ignore[arg-type]
+            script.append(timeout)
         else:
             script.extend(ChatCompletion.model_validate(each) for each in json.loads(path.read_text(encoding="utf-8"))["completions"])
     client = ScriptedClient(*script)
@@ -1419,8 +1422,12 @@ def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_ru
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
     [run] = measure.load(mine)[0].observe
-    # The investigator's own, smaller timeout on its rounds is the one said.
-    assert list(run.failed) == ["stub"] and "did not answer within 120 seconds a try" in run.failed["stub"]
+    # The investigator's own, smaller timeout on its rounds is the one said:
+    # the limit that call was given, whatever the runner's clock read before
+    # it (Windows CI once spent enough to give it 119), never CALL_SECONDS.
+    given = client.calls[script.index(timeout)]["timeout"]
+    assert given == int(given) and given <= deep.DEFAULT.seconds < proposer.CALL_SECONDS
+    assert list(run.failed) == ["stub"] and f"did not answer within {given:g} seconds a try" in run.failed["stub"]
     assert run.found == 3 and run.planted == 4
     measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
     assert len(measured) == run.calls and sum(1 for each in measured if each.tokens is None) == 1  # the unanswered call counts

@@ -14,7 +14,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -821,26 +820,29 @@ class Count(unittest.TestCase):
 
 def test_a_timeout_kills_the_whole_tree_and_is_inconclusive(tmp_path: Path):
     # The child starts a grandchild that inherits the output pipe and sleeps
-    # far longer than the timeout. Without a tree kill, `communicate()` would
-    # wait for the grandchild — on Windows, indefinitely. The bound below is
-    # loose enough for a slow machine and far below the grandchild's sleep.
+    # far longer than the timeout, then leaves a mark outside the project.
+    # Without a tree kill, `communicate()` would wait for the grandchild — on
+    # Windows, indefinitely — and come back after the mark. No mark when the
+    # run returns is the order of events the kill guarantees, not a clock
+    # reading of how long a slow machine took.
+    finished = tmp_path.with_name(f"{tmp_path.name}-grandchild-finished")
     write_tests(
         tmp_path,
-        """\
+        f"""\
 import subprocess, sys, time, unittest
+
+GRANDCHILD = "import pathlib, sys, time; time.sleep(60); pathlib.Path(sys.argv[1]).touch()"
 
 class Slow(unittest.TestCase):
     def test_slow(self):
-        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        subprocess.Popen([sys.executable, "-c", GRANDCHILD, {str(finished)!r}])
         time.sleep(60)
 """,
     )
     state = make_state(["tests/test_core.py -- done"])
-    started = time.monotonic()
     runner = CommandRunner(tmp_path, timeout=1)
     result = verify_claim(command(*UNITTEST), state, tmp_path, runner)
-    elapsed = time.monotonic() - started
-    assert elapsed < 20, f"the process tree was not killed: {elapsed:.1f}s"
+    assert not finished.exists(), "the process tree was not killed: the run waited for the grandchild"
     assert result.verdict is Verdict.UNVERIFIED  # never CONTRADICTED on a timeout
     (check,) = result.checks
     assert check.inconclusive

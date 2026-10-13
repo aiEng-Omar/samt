@@ -3510,6 +3510,19 @@ cannot be contradicted by a failing command.
   later (a seventh language, return-type anchors, Kotlin companions and
   one-line bodies, `gradlew.bat`, Rust's `mod`, a recording per language, the
   re-measure, a live-command golden).
+- 2026-10-12 -- a timeout names the limit that was set, never a clock
+  reading: `src/samt/deep.py` gains `seconds_left`, the whole seconds left
+  rounded up, used by `left_line` and as each looking call's timeout (it was
+  the raw remainder, 119.4 on a slow Windows runner); `src/samt/proposer.py`'s
+  `TimedOut` says its limit with `:g`, as given; `tests/test_deep.py` gains
+  the regression test (a clock that moves before the first call, the call
+  given 120, the message naming 120); `tests/test_measure.py`'s observe-run
+  timeout test reads the limit off the request instead of expecting 120;
+  `tests/test_keystore.py` and `tests/test_verifier.py` replace their
+  elapsed-time bounds with the order of events they stood for (the store's
+  call still pending when the read returned; the grandchild's mark absent
+  when the run returned); `docs/boundaries/investigation.md` says the
+  rounding.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3668,16 +3681,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 476 files in 107 directories; 2117 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 476 files in 107 directories; 2118 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 171 .json, 158 .py, 95 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 25 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1049 top-level symbols)
-- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1049 top-level symbols)
-- `tests/` — 244 files, 2101 test functions; 2 subdirectories: fixtures, golden; 40 files here (2516 top-level symbols)
+- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1050 top-level symbols)
+- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1050 top-level symbols)
+- `tests/` — 244 files, 2102 test functions; 2 subdirectories: fixtures, golden; 40 files here (2517 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 63 files, 81 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (134 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

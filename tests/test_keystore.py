@@ -13,7 +13,6 @@ import secrets
 import stat
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -206,13 +205,17 @@ class Blocking:
     def __init__(self, label):
         self.label = label
         self.release = threading.Event()
+        self.answered = threading.Event()
+        """Set once a call came back: a caller that saw it waited for the store."""
 
     def get_password(self, service, name):
         self.release.wait(10)
+        self.answered.set()
         return SECRET
 
     def set_password(self, service, name, value):
         self.release.wait(10)
+        self.answered.set()
 
 
 @pytest.mark.parametrize(
@@ -229,12 +232,13 @@ def test_a_store_that_does_not_answer_is_abandoned_after_the_timeout_and_said_pe
     keystore.write(NAME, SECRET, store="file")  # the record first, by hand below
     keystore._record(NAME, "keyring", label)
     monkeypatch.setattr(keystore, "TIMEOUT", 0.2)
-    started = time.monotonic()
     try:
         found = keystore.read(NAME)
+        # Abandoned, not waited for: the store's call had not come back when
+        # the read did. An order of events, not a clock reading.
+        assert not blocking.answered.is_set()
     finally:
         blocking.release.set()
-    assert time.monotonic() - started < 2
     assert found.value is None and found.problem == f"{label} did not answer within 0.2 seconds"
     assert found.advice == advice
 

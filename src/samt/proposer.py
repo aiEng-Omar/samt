@@ -1102,12 +1102,17 @@ class TimedOut(ProposerError):
     """A call no attempt answered in time: how long this machine waited over
     how many attempts, for the ledger line (`seconds`, `retries`) and the
     screen. The provider may have billed any of them, so the line is an
-    unpriced call: the day's floor."""
+    unpriced call: the day's floor.
+
+    `limit` is said as it was given (`:g`, as the keystore and the verifier
+    say theirs), never rounded: it is the bound the call was set, and a
+    rounded one can name a bound nobody set. `seconds` is a measurement and
+    is rounded; nothing should assert its digits."""
 
     def __init__(self, who: str, *, seconds: float, attempts: int, limit: float) -> None:
         plural = "" if attempts == 1 else "s"
         super().__init__(
-            f"{who} did not answer within {limit:.0f} seconds a try: {seconds:.0f} seconds waited over "
+            f"{who} did not answer within {limit:g} seconds a try: {seconds:.0f} seconds waited over "
             f"{attempts} attempt{plural} (the SDK retries twice, so one call can take up to three timeouts)"
         )
         self.seconds = seconds

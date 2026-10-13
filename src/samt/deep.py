@@ -388,13 +388,22 @@ def criteria_text(inputs: Inputs, open: Collection[tuple[int, int]]) -> str:
     return "\n".join(lines)
 
 
+def seconds_left(budget: Budget, elapsed: float) -> int:
+    """The looking time left, in whole seconds rounded up: the number the
+    left line says and the timeout a looking call is given, one rounding for
+    both. A call given the raw remainder (119.4 on a slow runner) was said
+    as "119" by its timeout's message, a clock reading where a limit was
+    meant (found on Windows CI, 2026-10-12)."""
+    return max(0, math.ceil(budget.seconds - elapsed))
+
+
 def left_line(budget: Budget, spent: "Spent", elapsed: float) -> str:
     """What is left to look with, said to the model in every message."""
     return (
         f"# left: {max(0, budget.calls - spent.calls)} more calls (the proposal is one of them), "
         f"{max(0, budget.tools - spent.tools)} requests, "
         f"{max(0, budget.bytes - spent.bytes)} bytes of text, "
-        f"{max(0, math.ceil(budget.seconds - elapsed))} seconds of looking"
+        f"{seconds_left(budget, elapsed)} seconds of looking"
     )
 
 
@@ -571,8 +580,8 @@ def investigate(
             observe=observe,
         )
         body = chat_completion_body(request)
-        remaining = budget.seconds - (clock() - started)
-        body["timeout"] = max(MIN_CALL_SECONDS, remaining) if looking else CLOSING_SECONDS
+        left = float(seconds_left(budget, clock() - started))
+        body["timeout"] = max(MIN_CALL_SECONDS, left) if looking else CLOSING_SECONDS
         try:
             completion = complete(body, client)
         except ProposerError as exc:

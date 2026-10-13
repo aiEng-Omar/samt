@@ -568,6 +568,26 @@ def test_when_the_time_is_up_the_next_call_can_only_propose(project: Path):
     assert "# not run: the 120 seconds of looking are up" in last_user(third)
 
 
+def test_a_calls_timeout_is_the_whole_seconds_the_left_line_says_and_its_timeout_names_that_limit(project: Path):
+    # Found on Windows CI on 2026-10-12: a slow runner read the clock 0.6 s
+    # on before the first call, the call was given 119.4 seconds, and the
+    # message rounded that to "119". Here every reading of the clock is 0.3 s
+    # later than the last: the limit is still the 120 the left line says.
+    now = [0.0]
+
+    def clock() -> float:
+        now[0] += 0.3
+        return now[0]
+
+    client = ScriptedClient(openai.APITimeoutError(request=None))  # type: ignore[arg-type]
+    with pytest.raises(ProposerError) as timed_out:
+        run(project, client, clock=clock)
+    [first] = client.calls
+    assert first["timeout"] == 120.0
+    assert "120 seconds of looking" in last_user(first)
+    assert " did not answer within 120 seconds a try: " in str(timed_out.value)
+
+
 def test_a_call_is_never_given_less_than_a_few_seconds(project: Path):
     now = [0.0]
 

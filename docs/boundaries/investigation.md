@@ -60,7 +60,9 @@ for the answer key. Thirteen rules:
   looking — then at most `deep.CLOSING_SECONDS` for the closing call.
   Constants: no flag raises them (the ideas list). Every call carries the
   SDK's own timeout from what is left, so seconds is a bound and not a
-  hope. One forced strict tool a call, whose argument is `look` (a batch of
+  hope — in whole seconds rounded up, the number the left line says
+  (`deep.seconds_left`), so a timeout's message names a limit that was set
+  and never a clock reading. One forced strict tool a call, whose argument is `look` (a batch of
   at most `deep.MAX_BATCH` reads) or `propose`; on the last allowed call, or
   once any limit is reached, the `look` branch is cut from the schema — the
   goal assistant's rule for its last call (`draft.tool_schema`). A request
