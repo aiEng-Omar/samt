@@ -10,7 +10,7 @@ N]` is that way: the sample projects, run against the user's own
 destination, scored by code. Seven rules:
 
 - **The sample projects ship with the package, in one copy.** The
-  twenty-nine projects under `src/samt/goldens/` are what `tests/golden/`
+  thirty projects under `src/samt/goldens/` are what `tests/golden/`
   runs and what `samt measure` copies (`replica.make`) and runs; a test pins
   the shipped set equal to the names the tests use, so a project cannot be
   added to one and not the other. Nothing is ever run in place. `moving` is
@@ -20,7 +20,9 @@ destination, scored by code. Seven rules:
   their goals are anchored end to end, so a run calls no model and the
   measure would visit none of them, and they are excluded by name as well
   so a prose line added later does not enter the measured set by accident;
-  they join `MEASURED_ON` only when a destination has been re-run over the
+  and so is the Arabic one (`measure.ANY_SCRIPT`, 2026-10-13, piece 9 of
+  the plan), for the same reason; they join
+  `MEASURED_ON` only when a destination has been re-run over the
   full set at a terminal and the shipped entries re-derived. `measure.digest`
   is one sha256 over every file of the measured projects (`MEASURED_ON`),
   and every standing measured here is bound to it: a standing measured on

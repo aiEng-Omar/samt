@@ -99,9 +99,22 @@ Three limits:
   since it is not in the file, the check fails. Take the backticks off.
 
 **`PROJECT_STATE.md`** — the claimed state, in five sections: `Current phase`,
-`Done`, `Structure notes`, `Next step`, `Protected rules`.
+`Done`, `Structure notes`, `Next step`, `Protected rules`, in any letter case
+(`## done` is `## Done`). A missing one stops the run with an error that
+names it, lists all five, and names any heading it found that is none of them.
 
 Both formats are deliberately tiny — a phase should take two lines to write.
+
+**Any language.** Titles, criteria, Done lines, paths and names may be written
+in any script: `` `متجر/سلة.py` يعرّف `def حساب_المجموع` `` is a quoted
+declaration like any other, checked by code, and a Done line naming that file
+is `CONTRADICTED` when the declaration is gone. A few words are Samt's grammar,
+like `##` and backticks, and stay English: the five state headings, `guard:`,
+`TODO`, and the language's own keywords (`def`, `func`). A quoted *command*
+stays ASCII -- some Unicode letters become `|` or `"` when Windows hands a
+command line to a program that reads it in its old code page -- so
+`` `pytest tests/اختبار.py` `` is not run, and under `--run-tests` a note on
+stderr names the file to rename. Samt's own output is English.
 
 **The first run.** Most goals are written as test commands, and commands do not
 run unless you say so. So plain `samt` on such a goal makes no model call, needs

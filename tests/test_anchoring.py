@@ -14,6 +14,8 @@ No model, no command: a goal in memory, files in `tmp_path`, the real verifier.
 
 from pathlib import Path
 
+import pytest
+
 from samt import bearing
 from samt.cli import ReplayRunner, _anchoring
 from samt.models import Claim, Inputs, Phase, ProjectState, Verdict
@@ -388,3 +390,65 @@ def test_what_the_proposer_would_not_be_asked_is_not_left_for_it(tmp_path: Path)
     assert left_open(tmp_path, f"TODO {LOGIN}", "TODO: write this") == ()
     assert left_open(tmp_path, SUITE, "pytest passes", run_tests=False) == ()
     assert left_open(tmp_path, SUITE, "pytest passes", run_tests=True) == ((1, 2),)
+
+
+# --- a goal in any script (piece 9 of the plan) ---------------
+#
+# Until 2026-10-13 a head had to start with an ASCII letter: `def حساب_المجموع`
+# was prose, code built no check for it, and a Done line about a file that had
+# lost it was never accused. A name is now whatever the language allows; the
+# accusation is the same accusation in every script.
+
+TOTAL = "`متجر/سلة.py` يعرّف `def حساب_المجموع`: يُحسب مجموع السلة"
+
+
+def test_a_non_ascii_head_is_built_checked_and_met(tmp_path: Path):
+    write(tmp_path, "متجر/سلة.py", "def حساب_المجموع(أسعار):\n    return sum(أسعار)\n")
+    anchoring, report = judged(tmp_path, goal(TOTAL), [], ["متجر/سلة.py"])
+    [built] = anchoring.claims
+    assert built.statement == "متجر/سلة.py contains def حساب_المجموع"
+    assert report.phases[0].criteria[0].met and anchoring.open == ()
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "source"),
+    [
+        ("متجر/سلة.py", TOTAL, "def حساب_الضريبة(مجموع):\n    return مجموع\n"),
+        (
+            "web/receipt.ts",
+            "`web/receipt.ts` يعرّف `export function اعرض_الإيصال`: يظهر الإيصال",
+            "export function اعرض_الملخص(): string {\n  return ''\n}\n",
+        ),
+    ],
+    ids=["python", "typescript"],
+)
+def test_a_non_ascii_head_that_is_gone_still_accuses_the_done_line(tmp_path: Path, path: str, line: str, source: str):
+    # Nothing that weakens an accusation: the head is renamed on disk, the
+    # Done line names its file, and the report has it CONTRADICTED -- with no
+    # model's claim about the symbol, in Python and in a tree-sitter language.
+    write(tmp_path, path, source)
+    done = f"{path} -- كُتبت الدالة"
+    inputs = goal(line, done=(done,))
+    for proposed in ([], [claim(1, exists(path))]):
+        _, report = judged(tmp_path, inputs, proposed, [path])
+        assert tag(report.phases[0].criteria[0]) == NOT_MET
+        [accused] = report.contradictions
+        assert accused.contradicted_item == done
+        head = line.split("`")[3]
+        assert accused.checks[0].detail == f"{path} does not contain {head!r}"
+
+
+def test_a_quoted_command_the_token_rules_refuse_is_a_note_never_a_check(tmp_path: Path):
+    line = "`pytest tests/اختبار_السلة.py` ينجح و`متجر/سلة.py` يعرّف `def حساب_المجموع`"
+    write(tmp_path, "متجر/سلة.py", "def حساب_المجموع(أسعار):\n    return sum(أسعار)\n")
+    anchoring = _anchoring(tmp_path, goal(line), [], listed=["متجر/سلة.py"], run_tests=True)
+    assert [evidence.type for built in anchoring.claims for evidence in built.evidence] == ["contains"]
+    assert anchoring.notes == (
+        "1.1: `pytest tests/اختبار_السلة.py` not run: `tests/اختبار_السلة.py` holds a character "
+        "no command token may carry; rename the file or quote a command without it",
+    )
+    # The line still reads as a command result, so a model is asked about it,
+    # as for any command code could not build; without --run-tests nothing is
+    # said, because nothing would have run.
+    assert anchoring.open == ((1, 1),)
+    assert _anchoring(tmp_path, goal(line), [], listed=["متجر/سلة.py"], run_tests=False).notes == ()

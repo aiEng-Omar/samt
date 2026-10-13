@@ -132,7 +132,14 @@ def timeout_words(timeout: float | None) -> str:
 
 ARGV_TOKEN = re.compile(r"[\w./\\\-=:@,+]+", re.ASCII)
 """One command-line token. No space, quote, `& | ; < > ^ % $ !`, backtick,
-newline, or non-ASCII — the characters a shell, cmd.exe included, interprets."""
+newline, or non-ASCII — the characters a shell, cmd.exe included, interprets.
+Non-ASCII stays out when a goal is written in another script (2026-10-13,
+piece 9 of the plan): seven characters Python's `\\w`
+counts as letters (U+01C0 `ǀ`, U+01C3 `ǃ`, U+02B9, U+02BA, U+02BC, U+02C8,
+U+02CB) become `|`, `!`, `'`, `"` or a backtick under Windows' best-fit
+conversion to code page 1252, for any runner that reads its arguments as
+ANSI. A quoted command this refuses is said beside its criterion
+(`refused_commands`)."""
 
 RUNNERS: tuple[tuple[str, ...], ...] = (
     ("pytest",),
@@ -562,16 +569,28 @@ HEADING_EXTENSIONS = frozenset({".md", ".markdown"})
 """The files whose declaration is a heading: no outline covers them, so a
 quoted heading is the only way to anchor a section."""
 
-_HEAD_NAME = re.compile(r"[A-Za-z_$]")
 _HEADING = re.compile(r"#{1,6} \S")
+
+
+def _names(word: str) -> bool:
+    """True when `word` starts the way a name does, in any script: a
+    character an identifier may start with (Unicode's XID_Start, which
+    `str.isidentifier` reads, and `_`), or `$`. So `login`, `_load`,
+    `حساب_المجموع` and `Корзина` do, and `42`, `٤٢` and `«login»` do not.
+    Until 2026-10-13 only an ASCII letter did, and a name in Arabic was
+    prose (piece 9 of the plan). Only the first
+    character is asked: the head is the outline's slice of the file, and
+    which characters follow is the language's business."""
+    return word[:1] == "$" or word[:1].isidentifier()
 
 
 def definition_head(text: str, path: PurePosixPath) -> bool:
     """True when `text` has the shape of a definition head *in the language
     of `path`*: a keyword that declares something there and, as its last
-    word, a name -- `def login` or `class Store` in a `.py`, `export function
-    login` in a `.ts`, `func (s *Server) Start` in a `.go`, `pub fn new` in a
-    `.rs` -- or a heading (`## Usage`) in a markdown file.
+    word, a name in any script (`_names`) -- `def login` or `class Store` in
+    a `.py`, `export function login` in a `.ts`, `func (s *Server) Start` in
+    a `.go`, `pub fn new` in a `.rs`, `def حساب_المجموع` in a `.py` -- or a
+    heading (`## Usage`) in a markdown file.
 
     The shapes `languages.py` produces, asked of a string: it reads no file
     and proves nothing is declared anywhere. It is what separates a symbol a
@@ -602,7 +621,7 @@ def definition_head(text: str, path: PurePosixPath) -> bool:
     return (
         len(words) >= 2
         and any(word in keywords for word in words[:-1])
-        and _HEAD_NAME.match(words[-1]) is not None
+        and _names(words[-1])
     )
 
 
@@ -695,6 +714,36 @@ def quoted_commands(criterion: str) -> list[tuple[str, ...]]:
         if runner_of(argv) is not None and all(token_problem(token) is None for token in argv):
             commands.append(argv)
     return commands
+
+
+def refused_commands(criterion: str) -> list[tuple[str, str]]:
+    """The commands a criterion quotes that the token rules refuse, each with
+    why: a backticked span that starts with an allowed runner, as
+    `quoted_commands` reads one, and carries a token no command may
+    (`token_problem`) -- the spans `quoted_commands` drops. Said beside the
+    criterion (`cli._anchoring`) so that a dropped command is never silence.
+
+    The case it was written for is a goal in another script (piece 9 of
+    the plan): `pytest tests/اختبار.py`. A command
+    token stays ASCII -- layer 2 of docs/boundaries/commands.md -- because
+    Windows' best-fit conversion turns some Unicode letters into a `|` or a
+    `"` for a runner that reads its arguments as ANSI; so the fix offered is
+    the file's name, never the rule. Not a verdict: a property of the line's
+    words, like `quoted_commands`."""
+    refused: list[tuple[str, str]] = []
+    for span in _SPAN.findall(criterion):
+        argv = tuple(span.split())
+        if runner_of(argv) is None:
+            continue
+        for token in argv:
+            problem = token_problem(token)
+            if problem is None:
+                continue
+            if not token.isascii():
+                problem = "holds a character no command token may carry; rename the file or quote a command without it"
+            refused.append((" ".join(argv), f"`{token}` {problem}"))
+            break
+    return refused
 
 
 def quoted_files(criterion: str) -> list[PurePosixPath]:

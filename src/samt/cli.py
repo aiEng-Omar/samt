@@ -185,6 +185,7 @@ from samt.models import (
     placeholder,
     quoted_commands,
     quoted_files,
+    refused_commands,
     same_tail,
     symbol_anchors,
     timeout_words,
@@ -1164,7 +1165,9 @@ def _anchoring(
     carries on that criterion gets no second claim, and the runner runs one
     argv once whoever asked. Its own claim, apart from the heads': a verdict
     is a property of a claim, and a failed command must not sit on a head
-    that is there.
+    that is there. A quoted command the token rules refuse
+    (`models.refused_commands`: a non-ASCII path, an absolute one) builds
+    nothing and is a note saying which token and why.
     """
     claims: list[Claim] = []
     notes: list[str] = []
@@ -1217,6 +1220,11 @@ def _anchoring(
                     commands.append(TestPassesEvidence(type="test_passes", argv=argv))
                 except ValidationError:
                     notes.append(f"{p}.{c}: `{' '.join(argv)}` not run: it is not a command samt can build")
+            # A command the token rules refuse is said, never dropped in
+            # silence: `pytest tests/اختبار.py` in a goal written in Arabic
+            # (piece 9 of the plan).
+            for span, why in refused_commands(text):
+                notes.append(f"{p}.{c}: `{span}` not run: {why}")
             if commands:
                 claims.append(Claim(statement=statement_of(commands), evidence=commands, phase=p, criterion=c))
             if _left_for_a_model(text, anchors, True, len(notes) > said):

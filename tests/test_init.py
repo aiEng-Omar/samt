@@ -410,6 +410,16 @@ def test_the_runner_bullet_is_command_shaped_and_grounded_and_the_todo_bullet_is
     assert text.count("-->") == 1 and text.count("<!--") == 1
 
 
+def test_the_comment_says_which_words_stay_english_in_one_line():
+    # Piece 9 of the plan: a goal may be written in
+    # any script, and the few words Samt reads are its grammar, like `## `.
+    text = goal_text("app", None, TODAY)
+    [line] = [each for each in text.splitlines() if "English" in each]
+    for word in ("any language", f"`{TODO}`", "`guard:`", "five headings"):
+        assert word in line
+    assert text.count("-->") == 1 and text.count("<!--") == 1
+
+
 def test_without_a_runner_the_goal_has_the_todo_bullet_alone():
     from samt.loader import parse_final_result
 

@@ -27,10 +27,13 @@ from samt.models import (
     Observation,
     path_tokens,
     placeholder,
+    quoted_commands,
     quotes_symbol,
+    refused_commands,
     Report,
     runner_of,
     symbol_anchors,
+    token_problem,
 )
 
 
@@ -691,6 +694,102 @@ def test_bare_name_is_the_last_word_of_a_head():
     assert bare_name("def check") == "check"
     assert bare_name("func (s *Server) Start") == "Start"
     assert bare_name("constructor(") == "constructor"
+
+
+# --- a goal in any script (piece 9 of the plan) ---------------
+#
+# A name is whatever the language allows, in any script: until 2026-10-13 a
+# head had to start with an ASCII letter, so `def حساب_المجموع` -- a legal
+# Python name -- was prose, never checked, and a Done line about it was never
+# accused. A command stays ASCII: that is a safety rule, and a quoted command
+# it refuses is said beside the criterion instead of dropped in silence.
+
+
+@pytest.mark.parametrize(
+    ("path", "head"),
+    [
+        ("src/calc.py", "def حساب_المجموع"),
+        ("src/calc.py", "class سلة"),
+        ("src/calc.py", "async def _تحميل"),
+        ("src/calc.py", "class Корзина"),
+        ("متجر/فاتورة.py", "def اطبع_الفاتورة"),
+        ("src/calc.ts", "export function 計算"),
+        ("src/calc.go", "func حساب"),
+        ("src/calc.go", "func (s *متجر) افتح"),
+        ("src/calc.rs", "pub fn ضريبة"),
+        ("src/Calc.java", "class Пользователь"),
+        ("src/calc.kt", "fun حساب"),
+        ("src/calc.js", "function $حساب"),
+    ],
+)
+def test_a_name_in_any_script_is_a_definition_head(path: str, head: str):
+    assert definition_head(head, PurePosixPath(path))
+    assert anchors(f"`{path}` يعرّف `{head}`: الوصف") == [(path, head)]
+
+
+@pytest.mark.parametrize(
+    "span",
+    [
+        "def ٤٢",  # Arabic-Indic digits: a number, not a name, as `def 42` is
+        "def ²",
+        "class —",
+        "def «حساب»",  # a quotation mark starts no identifier in any language
+        "حساب",  # a bare name, in any script, is still prose
+        "def",
+    ],
+)
+def test_a_keyword_before_something_no_name_starts_with_is_still_prose(span: str):
+    assert not definition_head(span, PurePosixPath("src/calc.py"))
+    assert anchors(f"`src/calc.py` يعرّف `{span}`") == []
+
+
+def test_an_arabic_line_binds_its_heads_skips_its_command_and_is_still_a_guard():
+    line = "guard: `pytest tests/test_calc.py` ينجح و`src/calc.py` يعرّف `def حساب_المجموع`، والسلة تُجمع"
+    assert anchors(line) == [("src/calc.py", "def حساب_المجموع")]
+    assert quoted_commands(line) == [("pytest", "tests/test_calc.py")]
+    assert guard(line) and command_shaped(line) and anchored(line)
+    assert not guard("حارس: `src/calc.py` يعرّف `def حساب_المجموع`")  # the grammar's words are English
+
+
+def test_an_arabic_done_line_joins_on_its_path_whatever_its_script():
+    assert [str(path) for path in path_tokens("كُتبت الدالة اطبع_الفاتورة في متجر/فاتورة.py")] == ["متجر/فاتورة.py"]
+    assert [str(path) for path in path_tokens("كُتبت الدالة login في src/auth.py")] == ["src/auth.py"]
+
+
+# The seven characters Python's `\w` counts as letters that Windows' best-fit
+# conversion to code page 1252 turns into `|`, `!`, `'`, `"` or a backtick
+# (checked on this machine with WideCharToMultiByte, 2026-10-13): why a
+# command token is ASCII and a Unicode `\w` would be an injection path for
+# any runner that reads its arguments as ANSI.
+BEST_FIT = ("ǀ", "ǃ", "ʹ", "ʺ", "ʼ", "ˈ", "ˋ")
+
+
+@pytest.mark.parametrize("token", ["tests/اختبار.py", "tests/тест.py", "-kحساب", *(f"tests/a{c}b.py" for c in BEST_FIT)])
+def test_a_command_token_is_still_ascii_whatever_the_goal_is_written_in(token: str):
+    assert token_problem(token) == "contains a character no command token may carry"
+    span = f"pytest {token}"
+    assert quoted_commands(f"`{span}` ينجح") == []
+    with pytest.raises(ValidationError):
+        TestPassesEvidence(type="test_passes", argv=("pytest", token))
+
+
+def test_a_quoted_command_the_token_rules_refuse_is_named_with_why():
+    line = "`pytest tests/اختبار.py` ينجح و`pytest tests/test_ok.py` ينجح و`npx jest` لا"
+    assert refused_commands(line) == [
+        (
+            "pytest tests/اختبار.py",
+            "`tests/اختبار.py` holds a character no command token may carry; "
+            "rename the file or quote a command without it",
+        )
+    ]
+    # Every other refusal says the token's own problem; a span that starts
+    # with no runner is prose, not a refused command.
+    assert refused_commands("`pytest /etc/x.py` and `pytest ../up.py` and `pytest -k \"a b\"`") == [
+        ("pytest /etc/x.py", "`/etc/x.py` is an absolute path"),
+        ("pytest ../up.py", "`../up.py` climbs out of the project (..)"),
+        ('pytest -k "a b"', '`"a` contains a character no command token may carry'),
+    ]
+    assert refused_commands("`pytest tests/test_ok.py` passes and `src/a.py` defines `def حساب`") == []
 
 
 # --- observations: a model's opinion, never a verdict ---------------------------------

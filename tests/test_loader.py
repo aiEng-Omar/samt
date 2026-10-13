@@ -192,13 +192,81 @@ def test_an_unknown_section_is_ignored():
     assert state.next_step == "write the loader"
 
 
+@pytest.mark.parametrize("spell", [str.lower, str.upper, str.title, str.swapcase])
+def test_every_section_heading_matches_in_any_case(spell):
+    text = _state()
+    for heading in _HEADINGS:
+        text = text.replace(f"## {heading}\n", f"## {spell(heading)}\n")
+    state = parse_project_state(text)
+    assert state.done == ["something"] and state.next_step == "write the loader"
+    assert state.protected_rules == "see CLAUDE.md"
+
+
 @pytest.mark.parametrize("heading", list(_HEADINGS))
 def test_a_missing_section_is_an_error_naming_it(heading):
     text = _state().replace(f"## {heading}\n", "")
     with pytest.raises(LoaderError) as exc_info:
         parse_project_state(text)
-    assert heading in str(exc_info.value)
-    assert "PROJECT_STATE.md" in str(exc_info.value)
+    message = str(exc_info.value)
+    assert message.startswith(f"PROJECT_STATE.md is missing the '## {heading}' section.")
+
+
+EXPECTS = (
+    "It needs these five headings, in any letter case: '## Current phase', '## Done', "
+    "'## Structure notes', '## Next step', '## Protected rules'."
+)
+
+
+def test_the_error_lists_all_five_headings_and_names_the_one_it_could_not_place():
+    # A heading in another language, or a typo, is not one of the five: the
+    # error names it beside the five Samt reads, so the fix is in front of the
+    # person who reads it.
+    text = _state().replace("## Done\n", "## Fait\n")
+    with pytest.raises(LoaderError) as exc_info:
+        parse_project_state(text)
+    assert str(exc_info.value) == (
+        f"PROJECT_STATE.md is missing the '## Done' section. {EXPECTS} "
+        "Found a heading that is none of them: '## Fait'."
+    )
+
+
+def test_every_missing_section_is_named_in_one_error():
+    text = _state()
+    for heading, arabic in (("Done", "المنجز"), ("Next step", "الخطوة التالية")):
+        text = text.replace(f"## {heading}\n", f"## {arabic}\n")
+    text += "\n\n## Scratch\nnotes to self\n"
+    with pytest.raises(LoaderError) as exc_info:
+        parse_project_state(text)
+    assert str(exc_info.value) == (
+        f"PROJECT_STATE.md is missing the '## Done' and '## Next step' sections. {EXPECTS} "
+        "Found headings that are none of them: '## المنجز', '## الخطوة التالية', '## Scratch'."
+    )
+
+
+def test_a_missing_section_with_no_stray_heading_says_only_what_is_missing():
+    text = _state().replace("## Protected rules\n", "")
+    with pytest.raises(LoaderError) as exc_info:
+        parse_project_state(text)
+    assert str(exc_info.value) == f"PROJECT_STATE.md is missing the '## Protected rules' section. {EXPECTS}"
+
+
+def test_a_goal_written_in_arabic_parses_like_any_other():
+    # The goal's grammar is `## ` and `- `, in any script; a phase is
+    # numbered by its order, never by its title.
+    phases = parse_final_result(
+        "# الهدف\n\n"
+        "## المرحلة الأولى -- السلة\n"
+        "- `متجر/سلة.py` يعرّف `class سلة`: تُضاف المنتجات\n"
+        "  إلى السلة\n"
+        "- guard: `متجر/سلة.py` يعرّف `def أضف`\n\n"
+        "## المرحلة الثانية -- الإيصال\n"
+        "- `pytest tests/test_receipt.py` ينجح\n"
+    )
+    assert [phase.title for phase in phases] == ["المرحلة الأولى -- السلة", "المرحلة الثانية -- الإيصال"]
+    assert phases[0].criteria == [
+        "`متجر/سلة.py` يعرّف `class سلة`: تُضاف المنتجات إلى السلة",
+        "guard: `متجر/سلة.py` يعرّف `def أضف`",
+    ]
 
 
 # --- broken goal files --------------------------------------------------------

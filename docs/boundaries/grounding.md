@@ -144,7 +144,18 @@ in a `.php`; `def`, `class`, `module` in a `.rb`; `fun`, `class`,
 shapes the outline itself writes (`void` is in the Java and C# rows on
 purpose: a `void` method is the common test subject, and without it no
 method at all could be paired there); and in a markdown file, a heading
-(`## Usage`), the declaration of a file no outline covers. A key (`r`), a flag (`--run`), a
+(`## Usage`), the declaration of a file no outline covers. The name is one
+in any script (`models._names`: its first character may start an
+identifier -- Unicode's XID_Start, which `str.isidentifier` reads, or `_`
+-- or is `$`): `def حساب_المجموع` and `class Корзина` are heads, `def 42`
+and `def ٤٢` are not. Until 2026-10-13 (piece 9 of
+the plan) the first character had to be an ASCII
+letter, so a goal written in Arabic quoted heads the outline showed and
+code built no check for them, and a Done line about a file that lost one was
+never accused; every head that rule refused is now checked, so the change
+adds accusations and removes none (`test_anchoring`'s Python and
+TypeScript cases, and the `arabic_shop` golden). The keywords stay the
+language's own, which are English. A key (`r`), a flag (`--run`), a
 command (`samt watch`), a tag (`[unexamined]`) or a bare word (`pipeline`)
 in backticks is prose; so is a span beside a file in a language Samt does
 not outline; and so is a phrase that starts with *another* language's

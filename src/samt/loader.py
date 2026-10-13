@@ -53,8 +53,11 @@ _FENCES = {
 }
 _ENDS = {end: kind for _, (end, kind) in _FENCES.items()}
 
-# Heading -> field on ProjectState. All five are required; the error names the
-# missing one so a typo'd heading fails loudly instead of silently emptying a
+# Heading -> field on ProjectState. All five are required, matched in any
+# letter case; they are the grammar's words, like `## ` itself, and stay
+# English in a file written in any other language. The error names every
+# missing one, the five, and the headings found that are none of them, so a
+# typo'd or translated heading fails loudly instead of silently emptying a
 # section.
 _STATE_SECTIONS = {
     "Current phase": "current_phase",
@@ -63,7 +66,7 @@ _STATE_SECTIONS = {
     "Next step": "next_step",
     "Protected rules": "protected_rules",
 }
-_STATE_SECTIONS_BY_LOWER = {h.lower(): field for h, field in _STATE_SECTIONS.items()}
+_STATE_SECTIONS_BY_LOWER = {h.casefold(): field for h, field in _STATE_SECTIONS.items()}
 
 
 class LoaderError(Exception):
@@ -143,17 +146,40 @@ def parse_project_state(text: str) -> ProjectState:
     a `## ` heading of its own, a path — is invisible to every section below.
     """
     found: dict[str, str | list[str]] = {}
+    strays: list[str] = []
     for title, lines in _sections(strip_derived(text)):
-        field = _STATE_SECTIONS_BY_LOWER.get(title.strip().lower())
+        field = _STATE_SECTIONS_BY_LOWER.get(title.strip().casefold())
         if field is None:
-            continue  # an extra heading is the user's business, not an error
+            strays.append(title)  # the user's business, unless a section is missing
+            continue
         items, free_text = _items(lines)
         # Only `done` is a list — CONTRADICTED attaches to one item at a time.
         found[field] = items if field == "done" else free_text
-    for heading, field in _STATE_SECTIONS.items():
-        if field not in found:
-            raise LoaderError(f"{PROJECT_STATE} is missing the '## {heading}' section.")
+    missing = [heading for heading, field in _STATE_SECTIONS.items() if field not in found]
+    if missing:
+        raise LoaderError(_missing_sections(missing, strays))
     return ProjectState(**found)
+
+
+def _missing_sections(missing: list[str], strays: list[str]) -> str:
+    """Every heading that is missing, the five the file needs, and the
+    headings found that are none of them -- in another language, or a typo,
+    most often the very section that is missing. One message, so the whole
+    fix is in front of the person who reads it (2026-10-13, piece 9 of
+    the plan: until then only the first missing
+    heading was named)."""
+    named = [f"'## {heading}'" for heading in missing]
+    if len(named) == 1:
+        what = f"the {named[0]} section"
+    else:
+        what = f"the {', '.join(named[:-1])} and {named[-1]} sections"
+    expected = ", ".join(f"'## {heading}'" for heading in _STATE_SECTIONS)
+    message = f"{PROJECT_STATE} is missing {what}. It needs these five headings, in any letter case: {expected}."
+    if strays:
+        noun = "a heading that is" if len(strays) == 1 else "headings that are"
+        shown = ", ".join(f"'## {title}'" for title in strays)
+        message += f" Found {noun} none of them: {shown}."
+    return message
 
 
 def strip_derived(text: str) -> str:

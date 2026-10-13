@@ -183,8 +183,16 @@ a goal that quotes the outline's own heads, so every line is checked by code
 and no model is called, and one planted lie each -- a Done line the disk
 disproves -- so the product's acceptance test runs in every language the
 outline reads. `measure.SIX_LANGUAGES` is the same list; a test pins it."""
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround", *SIX_LANGUAGES]
-EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1, **dict.fromkeys(SIX_LANGUAGES, 1)}  # the reports with a CONTRADICTED; the rest exit 0
+ANY_SCRIPT = ["arabic_shop"]
+"""A goal written in Arabic, added on 2026-10-13 (piece 9 of
+the plan): Arabic phase titles, criteria, paths and
+names, in Python and TypeScript; the grammar's own words in English
+(`guard:`, and the five state headings -- in lower case, which the loader
+reads as well); anchored end to end, and one planted lie -- a Done line
+whose file lost the Arabic head its criterion quotes. `measure.ANY_SCRIPT`
+is the same list; a test pins it."""
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround", *SIX_LANGUAGES, *ANY_SCRIPT]
+EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1, **dict.fromkeys(SIX_LANGUAGES, 1), **dict.fromkeys(ANY_SCRIPT, 1)}  # the reports with a CONTRADICTED; the rest exit 0
 RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
@@ -277,7 +285,7 @@ PAYLOAD = {
     # The six languages' goals are anchored end to end: no model is asked, so
     # the client built for the run is never called and an empty proposal is
     # the honest stand-in. The gate tests put claims in its mouth on purpose.
-    **{name: {} for name in SIX_LANGUAGES},
+    **{name: {} for name in [*SIX_LANGUAGES, *ANY_SCRIPT]},
     "unreadable": {
         "1.1": [
             {
@@ -845,6 +853,38 @@ def test_the_six_languages_list_is_the_measures_list():
     assert set(SIX_LANGUAGES) == measure.SIX_LANGUAGES
     assert all(name in measure.ACCUSED for name in SIX_LANGUAGES)
     assert all(measure.ACCUSED[name] == (LIES[name][1],) for name in SIX_LANGUAGES)
+
+
+ARABIC_LIE = "متجر/فاتورة.py -- اطبع_الفاتورة() تطبع الفاتورة"
+
+
+def test_a_goal_in_arabic_catches_its_planted_lie_with_no_model_in_the_path(monkeypatch):
+    # The acceptance test of the product on a goal in another script: the
+    # Arabic head the criterion quotes was renamed on disk, the Done line
+    # naming its file is CONTRADICTED, exit 1, and the check that caught it
+    # was built by code from the quoted head.
+    result = run(monkeypatch, "arabic_shop", "--json")
+    assert result.exit_code == 1, result.stderr
+    data = json.loads(result.stdout)
+    assert {each["contradicted_item"] for each in data["contradictions"]} == {ARABIC_LIE}
+    (verdict,) = data["phases"][1]["criteria"][0]["results"]
+    assert verdict["verdict"] == "CONTRADICTED"
+    [failed] = [check for check in verdict["checks"] if not check["ok"]]
+    assert failed["detail"] == "متجر/فاتورة.py does not contain 'def اطبع_الفاتورة'"
+    # Every other quoted head -- Python and TypeScript, the guard's included --
+    # is there, and the lower-case state headings were read.
+    criteria = [criterion for phase in data["phases"] for criterion in phase["criteria"]]
+    assert [criterion["met"] for criterion in criteria] == [True, True, True, False, True]
+    assert criteria[0]["text"].startswith("guard: ")
+    assert data["state_says_current_phase"] == "المرحلة 2"
+    assert "samt: calling" not in result.stderr  # anchored end to end: no model
+
+
+def test_the_any_script_list_is_the_measures_list():
+    from samt import measure
+
+    assert set(ANY_SCRIPT) == measure.ANY_SCRIPT
+    assert measure.ACCUSED["arabic_shop"] == (ARABIC_LIE,)
 
 
 @pytest.mark.parametrize("name", SIX_LANGUAGES)

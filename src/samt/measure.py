@@ -7,7 +7,7 @@ model they actually use. This module is the measure, and it is the one copy
 of what it measures on (docs/boundaries/measure.md). Five rules:
 
 **The sample projects ship with the package.** `GOLDENS` is the directory
-beside this file: the twenty-nine projects the tests under `tests/golden/`
+beside this file: the thirty projects the tests under `tests/golden/`
 run (one copy, so a project cannot be added to one and not the other), and
 the ones `samt measure` copies to a temporary directory and runs the user's
 model against. Nothing in here is ever run in place. `digest` is one sha256
@@ -82,11 +82,18 @@ destination has been re-run over the full set at a terminal and the shipped
 entries re-derived -- a paid `samt measure`, the user's -- as the four
 hand-built goldens (`lost`, `hollow`, `sealed`, `detached`) have not."""
 
-EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES
+ANY_SCRIPT: frozenset[str] = frozenset({"arabic_shop"})
+"""The sample project whose goal is written in Arabic, added on 2026-10-13
+(piece 9 of the plan): Arabic titles, criteria,
+paths and names, one planted lie. Anchored end to end like the six
+languages' projects, and excluded by name for the same reason."""
+
+EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES | ANY_SCRIPT
 """Shipped, never measured: `moving`'s lie is a file the test deletes while
 the model is being asked, which only a test can do. On disk it is `planted`
 with the file present -- a clean project, and not what it is for. And the
-six languages' projects (`SIX_LANGUAGES`), for the reason said there."""
+six languages' projects (`SIX_LANGUAGES`) and the Arabic one
+(`ANY_SCRIPT`), for the reason said there."""
 
 RUN_TESTS: frozenset[str] = frozenset({"tested", "planted_tests", "flaky_tests", "hollow", "sealed", "detached", "prose"})
 """The projects whose goal is read with commands enabled (`--run-tests`), as
@@ -110,6 +117,8 @@ ACCUSED: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "ruby_shop": ("lib/shop/receipt.rb -- Receipt",),
         "kotlin_auth": ("src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock",),
         "swift_auth": ("Sources/Auth/Session.swift -- Session struct and Role",),
+        # A goal in Arabic (2026-10-13): the lie is a renamed Arabic head.
+        "arabic_shop": ("متجر/فاتورة.py -- اطبع_الفاتورة() تطبع الفاتورة",),
     }
 )
 """golden -> the Done lines its expected report accuses, and nothing for a

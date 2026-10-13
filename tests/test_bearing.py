@@ -198,6 +198,20 @@ def test_a_bare_name_finds_the_function_or_the_class():
     assert fails_when_called(lambda: run_python(neutralize(source, "core.py", "Store"))["Store"]().save())
 
 
+def test_a_name_in_any_script_is_paired_and_made_to_fail():
+    # Piece 9 of the plan: a head that is a legal
+    # Python name in Arabic is an anchor, so its line is paired, and the
+    # rewrite lands on the right bytes (`col_offset` counts UTF-8 bytes, and
+    # so does the line the statement is spliced into).
+    line = "`python -m unittest tests/test_core.py` ينجح و`core.py` يعرّف `def حساب_المجموع`"
+    assert pairs([result(1)], inputs(line)) == [Pair(1, 1, UNITTEST, "core.py", "def حساب_المجموع")]
+    source = "def حساب_المجموع(أ, ب):  # المجموع\n    return أ + ب\n\nclass سلة:\n    def أضف(self):\n        return 1\n".encode("utf-8")
+    namespace = run_python(neutralize(source, "core.py", "def حساب_المجموع"))
+    assert fails_when_called(lambda: namespace["حساب_المجموع"](1, 2))
+    assert namespace["سلة"]().أضف() == 1
+    assert fails_when_called(lambda: run_python(neutralize(source, "core.py", "class سلة"))["سلة"]().أضف())
+
+
 def test_the_other_definitions_in_the_file_are_untouched():
     source = b"def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n"
     namespace = run_python(neutralize(source, "core.py", "def add"))

@@ -252,6 +252,7 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
         "tell a deleted symbol from a guess. Anything else in backticks is just prose.",
         "Write what must be true when the phase is finished, not what is true today.",
         f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes one.",
+        f"Write in any language, but keep Samt's words in English: `{TODO}`, `guard:` and the five headings of {PROJECT_STATE}.",
     ]
     if runner is not None:
         comment.append(

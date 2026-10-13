@@ -21,7 +21,23 @@ because another seems to cover it:
 2. **argv, never a shell.** `argv` is a tuple of tokens matching an ASCII
    character class with no spaces, quotes or shell metacharacters; `shell=False`
    always. Enforced by a Pydantic validator: an out-of-shape command cannot be
-   constructed.
+   constructed. ASCII stays the rule for a goal written in any other script
+   (decided 2026-10-13, piece 9 of the plan): seven
+   characters Python's `\w` counts as letters — U+01C0 `ǀ`, U+01C3 `ǃ`,
+   U+02B9, U+02BA, U+02BC, U+02C8, U+02CB — become `|`, `!`, `'`, `"` or a
+   backtick under Windows' best-fit conversion to code page 1252 (checked
+   with `WideCharToMultiByte` that day), so a Unicode class would hand any
+   runner that reads its arguments as ANSI a metacharacter the class exists
+   to keep out; `tests/test_models.py` pins all seven as refused. What
+   changed is that a refusal is said: a backticked span that starts with an
+   allowed runner and carries a token the rules refuse
+   (`models.refused_commands`) builds no check and is a stderr note on its
+   criterion — `` `pytest tests/اختبار.py` not run: `tests/اختبار.py` holds
+   a character no command token may carry; rename the file or quote a
+   command without it `` — where until then it was dropped in silence. An
+   absolute path or a `..` gets the same note with its own reason. Only
+   where commands may run: without `--run-tests` the line is `[not run]`
+   and nothing would have run anyway.
 3. **Closed runner allowlist** (`models.RUNNERS`): test runners only, optionally
    behind a literal `uv run`. No `npx`, no `npm run <x>`, no `composer run
    <x>`, no `bundle exec <anything else>`, no `python -c`, no `uv`
