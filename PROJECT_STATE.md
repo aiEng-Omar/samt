@@ -3523,6 +3523,7 @@ cannot be contradicted by a failing command.
   call still pending when the read returned; the grandchild's mark absent
   when the run returned); `docs/boundaries/investigation.md` says the
   rounding.
+- 2026-10-13 -- the merge rule in `CLAUDE.md` reworded, on the branch `merge-rule-local`: merge when the suite is green on this Windows machine and, with `--runslow`, in WSL Linux; macOS by CI once the repo is public (Actions minutes are used up until November 1). No workflow change.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
