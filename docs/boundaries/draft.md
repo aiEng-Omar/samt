@@ -78,7 +78,12 @@ or discards. It draws the agent layer's rules into code:
   for it wherever a test is meant to show one function or class working;
   code never invents a subject, and one that fails its checks is dropped
   with the command kept and the reason said — a weaker line, never a lost
-  one. A paired line is never a guard: whether its command passes is not
+  one. Since 2026-10-12 a subject in a language with no neutralizer
+  (`languages.probeable`, the doctor's and the draft's way of asking
+  without importing the module that works on a copy) fails its checks
+  too (`draft.NOT_PROBEABLE`): a pair the probe cannot ask about would
+  read `not probed` on every run, and the command alone is the honest
+  line. A paired line is never a guard: whether its command passes is not
   something the listing can say.
 - **Commands are quoted from the manifest.** The `test_passes` anchor is on
   the wire only when `init.detect_runner` found a runner (the proposer's

@@ -10,15 +10,26 @@ N]` is that way: the sample projects, run against the user's own
 destination, scored by code. Seven rules:
 
 - **The sample projects ship with the package, in one copy.** The
-  twenty-three projects under `src/samt/goldens/` are what `tests/golden/`
+  twenty-nine projects under `src/samt/goldens/` are what `tests/golden/`
   runs and what `samt measure` copies (`replica.make`) and runs; a test pins
   the shipped set equal to the names the tests use, so a project cannot be
   added to one and not the other. Nothing is ever run in place. `moving` is
   shipped and never measured (`measure.EXCLUDED`): its lie is a file the
-  test deletes while the model is being asked. `measure.digest` is one
-  sha256 over every file there, and every standing measured here is bound
-  to it: a standing measured on another version's projects reads as not
-  measured, with the reason.
+  test deletes while the model is being asked. So are the six languages'
+  projects (`measure.SIX_LANGUAGES`, 2026-10-12, the plan):
+  their goals are anchored end to end, so a run calls no model and the
+  measure would visit none of them, and they are excluded by name as well
+  so a prose line added later does not enter the measured set by accident;
+  they join `MEASURED_ON` only when a destination has been re-run over the
+  full set at a terminal and the shipped entries re-derived. `measure.digest`
+  is one sha256 over every file of the measured projects (`MEASURED_ON`),
+  and every standing measured here is bound to it: a standing measured on
+  another version's projects reads as not measured, with the reason. Over
+  the measured projects only, since 2026-10-12: until then every shipped
+  file was hashed, so a golden nobody measured on aged every standing on
+  the machine; the paths are hashed, so a project entering `MEASURED_ON`
+  still changes it, as it must. The change of formula itself aged the
+  standings measured before it, once.
 - **The measure is a destination's, never a model name's.** What answers is
   a provider, a model and an endpoint together -- `trust.Destination`, the
   triple `samt setup` seals -- because each one moves the text and the

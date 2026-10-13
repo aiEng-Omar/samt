@@ -134,9 +134,17 @@ head in the language of the file it is bound to** (`models.definition_head`)
 when a language does), and, as its last word, a name: `def` and `class` in a
 `.py`; `function`, `class`, `const` in a `.js`, with `interface`, `type`,
 `enum` and `namespace` in a `.ts`; `func` and `type` in a `.go`; `fn`,
-`struct`, `enum`, `trait`, `impl`, `mod` in a `.rs` — the shapes the outline
-itself writes; and in a markdown file, a heading (`## Usage`), the
-declaration of a file no outline covers. A key (`r`), a flag (`--run`), a
+`struct`, `enum`, `trait`, `impl`, `mod` in a `.rs`; and since 2026-10-12
+(the plan) `class`, `interface`, `enum`, `record`,
+`@interface` and `void` in a `.java`; those with `struct`, `delegate` and
+`namespace` in a `.cs`; `function`, `class`, `interface`, `trait`, `enum`
+in a `.php`; `def`, `class`, `module` in a `.rb`; `fun`, `class`,
+`object`, `interface`, `typealias` in a `.kt`; `func`, `class`, `struct`,
+`enum`, `protocol`, `extension`, `actor`, `typealias` in a `.swift` — the
+shapes the outline itself writes (`void` is in the Java and C# rows on
+purpose: a `void` method is the common test subject, and without it no
+method at all could be paired there); and in a markdown file, a heading
+(`## Usage`), the declaration of a file no outline covers. A key (`r`), a flag (`--run`), a
 command (`samt watch`), a tag (`[unexamined]`) or a bare word (`pipeline`)
 in backticks is prose; so is a span beside a file in a language Samt does
 not outline; and so is a phrase that starts with *another* language's
@@ -155,9 +163,17 @@ phase 8 of 19 with nothing unverified, and their thirteen "symbols" filled
 the probe cap ahead of 18.1, the one real pair. Two limits, both on the side
 of saying less: a JavaScript or TypeScript method has no keyword, so it
 cannot be anchored by quoting (a claim still grounds on it from the
-outline); and a backticked phrase that starts with a keyword of the file's
-*own* language and ends in a word (`class action` beside a `.py`) still
+outline) — and the same for a Java or C# constructor (`public Auth`) and a
+method whose return type is not `void` (`public Session login`), and for a
+Swift `init(`, where `class Auth` beside it is the anchor to write; and a
+backticked phrase that starts with a keyword of the file's
+*own* language and ends in a word (`class action` beside a `.py`, `actor
+model` beside a `.swift`, `extension cord` beside a `.swift`, `record
+label` beside a `.java` or `.cs`) still
 reads as a head — and, now that code builds the check, fails and can accuse.
+A dotted last word (`fun Session.describe`, `def self.check`) is a head: the
+span is consumed before the path regex sees it, so it binds to the file on
+the line and never reads as a file itself.
 A test pins the table against every head and every extension the outline
 has, the exceptions listed by name; the `prose` golden pins a goal full of
 backticked keys, commands, flags and tags — met by its command, its one real

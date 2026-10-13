@@ -45,7 +45,14 @@ Seven rules, and one on how every screen of the first minute reads:
   drops, never in a bullet.
 - **One derived criterion, from manifests.** The project's test command
   (`init.detect_runner`: Cargo.toml, go.mod, package.json with a real
-  `scripts.test`, pytest signals; `uv run` when uv.lock is there), written as
+  `scripts.test`, and since 2026-10-12 pom.xml, build.gradle(.kts) -- with
+  `./gradlew test` when `gradlew` is beside it, else `gradle test` -- a
+  root `*.sln` or `*.csproj`, Package.swift, composer.json with a real
+  `scripts.test`, phpunit.xml(.dist) -- `vendor/bin/phpunit` when that
+  file is there, else `phpunit` -- Gemfile with `spec/`, Rakefile with
+  `test/` -- `bundle exec rake test` with a Gemfile.lock, else `rake test`
+  -- then the pytest signals; `uv run` when uv.lock is there; first match
+  wins, and the manifest decides, never the language), written as
   `` `<argv>` passes ``. The table is closed and every row constructs a valid
   `TestPassesEvidence`; the header comment names the manifest and says to
   delete the line if it is wrong. Nothing else about the goal is derived.

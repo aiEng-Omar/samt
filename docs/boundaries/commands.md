@@ -23,8 +23,23 @@ because another seems to cover it:
    always. Enforced by a Pydantic validator: an out-of-shape command cannot be
    constructed.
 3. **Closed runner allowlist** (`models.RUNNERS`): test runners only, optionally
-   behind a literal `uv run`. No `npx`, no `npm run <x>`, no `python -c`, no
-   `uv` subcommand but `run`. Extend the list on purpose, never by pattern.
+   behind a literal `uv run`. No `npx`, no `npm run <x>`, no `composer run
+   <x>`, no `bundle exec <anything else>`, no `python -c`, no `uv`
+   subcommand but `run`. Extend the list on purpose, never by pattern. Since
+   2026-10-12 (the plan) the rows for Ruby, PHP and Swift
+   are there -- `rake test`, `bundle exec rake test`, `rspec`, `bundle exec
+   rspec`, `composer test`, `phpunit`, `swift test` -- and two *path-shaped*
+   rows, `./gradlew test` and `vendor/bin/phpunit`: a runner the ecosystem
+   installs inside the project, which is what a Gradle or a Composer user
+   actually types. A path-shaped runner is the project's own file: the
+   verifier resolves it under the project root, never on PATH and never
+   against its own working directory (the token rules already keep it
+   relative, inside, and free of `..`), and a missing one is inconclusive
+   (`not in the project`). It widens nothing the honest-limit paragraph
+   below does not already say -- `--run-tests` runs the repository's code --
+   and it changes the allowlist's *shape*, which until then was a runner by
+   name; `gradlew.bat` is not a row, and on Windows `./gradlew` resolves to
+   the `gradlew.bat` beside it through `PATHEXT`, as any other name would.
 4. **Grounding.** The joined argv must appear verbatim in the acceptance
    criterion the claim is attached to. The model transcribes commands from
    FINAL_RESULT.md; it never invents one. The check code builds for a quoted

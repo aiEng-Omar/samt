@@ -3493,6 +3493,23 @@ cannot be contradicted by a failing command.
   be anchored by quoting (a Java or C# constructor or non-void method, a Swift
   `init`), what a file in a language with no outline gets, and the four places
   a Python-only probe is said.
+- 2026-10-12 -- six languages, commit 6 of 6 (the rules): `CLAUDE.md`'s
+  outline bullet names the eleven languages, the three closed tables a
+  language enters, the namespace word and the no-outline note; its Scope
+  paragraph says probes and sealing are Python only out of eleven and where
+  that is said; `docs/boundaries/grounding.md` the six keyword rows, `void`,
+  the heads quoting cannot anchor, the three new trap words and the dotted
+  last word; `docs/boundaries/commands.md` the seven rows and the two
+  path-shaped ones with their resolution rule; `docs/boundaries/init.md` the
+  manifest rows in order; `docs/boundaries/draft.md` no pair without a
+  neutralizer; `docs/boundaries/probe.md` the cost line's honest count and
+  `languages.PROBED`; `docs/boundaries/doctor.md` the `probes` line and the
+  `other` line's consequence; `docs/boundaries/measure.md` twenty-nine
+  projects, the six excluded, the digest over the measured set;
+  the ideas list the six neutralizer traps and everything this piece left for
+  later (a seventh language, return-type anchors, Kotlin companions and
+  one-line bodies, `gradlew.bat`, Rust's `mod`, a recording per language, the
+  re-measure, a live-command golden).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point

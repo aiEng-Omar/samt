@@ -111,7 +111,14 @@ again, and see whether the test notices. Eight rules:
   many more runs of the user's tests may follow, at worst, and the timeout
   each may take — on stderr for `samt .` and the pre-commit, in the status
   line of `samt watch` while the run is in flight, in the server's log for
-  MCP. Every run is a ledger line of kind `command` — never a new kind,
+  MCP. Since 2026-10-12 (the plan) it counts only the
+  symbols that will be probed — a pair whose subject's language has no
+  neutralizer runs nothing and is said apart, by kind (`2 symbols not
+  probeable (.kt): no neutralizer yet`) — so the line never promises runs
+  that will not happen; `languages.PROBED` names the languages that can be
+  probed, pinned equal to `NEUTRALIZERS`'s keys, so that `samt doctor`'s
+  `probes` line and the goal assistant can ask without importing this
+  module (the importer list below is unchanged). Every run is a ledger line of kind `command` — never a new kind,
   which the day's totals would count as an unpriced model call — carrying
   what it was probing (`Call.probe`: `baseline`, `def login in src/auth.py`,
   `src/auth.py withheld`). Pairing is the switch: a goal with no paired line

@@ -121,3 +121,19 @@ value. The report's own line for the same fact (`report.NO_DONE`) names
 the verdict that cannot fire; doctor's does not, and the no-verdict-word test
 runs over the fresh golden, whose Done is empty, to hold it there. Doctor
 reads the rules files and quotes nothing from them.
+
+Two more lines, 2026-10-12 (the plan), both in the
+project's own terms. A `probes` line in the project group, after `agent`:
+probes and sealed tests are Python only (`languages.PROBED`), and a paired
+line -- a command and a symbol on one criterion -- whose subject is in
+another language reads `not probed` on every run; `ok` when no paired line
+here names another language, `warn` naming each such line by criterion
+number and file kind (`2 paired lines in this goal name .kt and .rb files
+and will read "not probed" (1.1, 1.4)`), never by the line's text, with
+the hint that the command on each is still run and judged. A goal that
+cannot be read is the `goal` line's to say; the `probes` line then states
+the rule alone. And the outline group's `other` line, which counts the
+kinds Samt does not outline, ends with the consequence for a source kind
+among them (`; .scala: no symbol can be checked there, only that a file
+exists and a quoted command`), while the snapshot's own notes for such a
+kind are not lines of their own here: the kind is already counted.
