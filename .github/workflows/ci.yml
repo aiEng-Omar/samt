@@ -155,6 +155,12 @@ jobs:
           printf 'export function hello() {}\n' > project/hello.js
           printf 'package project\n\nfunc Hello() {}\n' > project/hello.go
           printf 'pub fn hello() {}\n' > project/hello.rs
+          printf 'public class Hello {\n    void hello() {}\n}\n' > project/Hello.java
+          printf 'public class Hello {\n    public void Run() {}\n}\n' > project/Hello.cs
+          printf '<?php\nfunction hello() {}\n' > project/hello.php
+          printf 'def hello\nend\n' > project/hello.rb
+          printf 'fun hello() {}\n' > project/Hello.kt
+          printf 'func hello() {}\n' > project/Hello.swift
           "$BIN/samt" doctor --offline project || true
           "$BIN/samt" doctor --offline --json project > doctor.json || true
           "$BIN/python" -I -c '
@@ -162,13 +168,39 @@ jobs:
           checks = json.load(open("doctor.json", encoding="utf-8"))["checks"]
           wrong = [c for c in checks if c["status"] not in ("ok", "skip") and c["name"] != "key"]
           outlined = {c["label"] for c in checks if c["name"] == "outline" and c["status"] == "ok" and "nothing declared" not in c["detail"]}
-          dark = sorted({"Python", "JavaScript", "TypeScript", "TSX", "Go", "Rust"} - outlined)
+          dark = sorted({"Python", "JavaScript", "TypeScript", "TSX", "Go", "Rust", "Java", "C#", "PHP", "Ruby", "Kotlin", "Swift"} - outlined)
           for c in wrong:
               print("::error::doctor", c["label"], c["status"], c["detail"])
           for name in dark:
               print("::error::no symbols outlined for", name)
           sys.exit(1 if wrong or dark else 0)
           '
+
+      # The two runners this machine's suite cannot run (the plan, "Changed while building"): every image has Ruby and
+      # PHP with Composer, so `rake test` and `composer test` run here for
+      # real, on a copy of the two sample projects with a quoted command line
+      # appended to the goal. The goal stays anchored end to end, so no model
+      # is called and no key is needed; `--run-tests` is the typed flag.
+      # Each project's planted lie makes the run exit 1, as its expected
+      # report says; what is checked is that the command's line reads [met].
+      - name: rake test and composer test run for real on a copy
+        run: |
+          cd "$RUNNER_TEMP/throwaway"
+          "$BIN/python" -I -c 'import shutil; from samt import measure; shutil.copytree(measure.GOLDENS / "ruby_shop", "ruby"); shutil.copytree(measure.GOLDENS / "php_shop", "php")'
+          printf '\n## Phase 3 -- Tests\n- `rake test` passes: the cart has tests\n' >> ruby/FINAL_RESULT.md
+          printf 'require "rake/testtask"\n\nRake::TestTask.new(:test) do |t|\n  t.libs << "lib"\n  t.pattern = "test/*_test.rb"\nend\n\ntask default: :test\n' > ruby/Rakefile
+          mkdir ruby/test
+          printf 'require "minitest/autorun"\nrequire "shop/pricing"\nrequire "shop/cart"\n\nclass CartTest < Minitest::Test\n  def test_total\n    item = Struct.new(:price).new(2.5)\n    assert_equal 5.0, Shop::Cart.build([item, item]).total\n  end\nend\n' > ruby/test/cart_test.rb
+          "$BIN/samt" ruby --run-tests > ruby.txt || true
+          cat ruby.txt
+          grep -E '^  3\.1 \[met\] `rake test` passes' ruby.txt
+          printf '\n## Phase 3 -- Tests\n- `composer test` passes: the cart has tests\n' >> php/FINAL_RESULT.md
+          printf '{\n  "name": "samt/php-shop",\n  "scripts": {\n    "test": "php tests/run.php"\n  }\n}\n' > php/composer.json
+          mkdir php/tests
+          printf '<?php\nrequire __DIR__ . "/../src/Priced.php";\nrequire __DIR__ . "/../src/Cart.php";\nrequire __DIR__ . "/../src/helpers.php";\n$item = new class implements Shop\\Priced { public function price(): float { return 2.5; } };\n$cart = new Shop\\Cart();\n$cart->add($item);\n$cart->add($item);\nif ($cart->total() !== 5.0) { fwrite(STDERR, "total wrong\\n"); exit(1); }\necho Shop\\money($cart->total()), "\\n";\n' > php/tests/run.php
+          "$BIN/samt" php --run-tests > php.txt || true
+          cat php.txt
+          grep -E '^  3\.1 \[met\] `composer test` passes' php.txt
 
       # The store `keystore.STORES` names for this OS, asked from the install
       # whether it is there; nothing is read or written. Linux needs a session

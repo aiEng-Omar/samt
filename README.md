@@ -65,7 +65,18 @@ claims the file is `CONTRADICTED`.
 
 The declaration has to be one in *that file's* language: `def` and `class` in
 a `.py`, `func` and `type` in a `.go`, `function`, `class`, `interface` and
-`type` in a `.ts`, `fn`, `struct`, `enum` and `trait` in a `.rs`. Anything
+`type` in a `.ts`, `fn`, `struct`, `enum` and `trait` in a `.rs`; `class`,
+`interface`, `enum`, `record` and `void` in a `.java`; those plus `struct`,
+`delegate` and `namespace` in a `.cs`; `function`, `class`, `interface`,
+`trait` and `enum` in a `.php`; `def`, `class` and `module` in a `.rb`;
+`fun`, `class`, `object`, `interface` and `typealias` in a `.kt`; `func`,
+`class`, `struct`, `enum`, `protocol`, `extension`, `actor` and `typealias`
+in a `.swift`. (Eleven languages read since 2026-10-12: Python, JavaScript,
+TypeScript, Go, Rust, Java, C#, PHP, Ruby, Kotlin and Swift. A file in
+another source language -- Scala, Dart, C, C++ and the rest -- is listed
+with `not outlined: no outline for .scala` under it, and a line that quotes
+such a file is named in the report's header: only that the file exists and
+a quoted command can be checked there.) Anything
 else in backticks is just prose, and you can use backticks freely for it: a
 key (`` `r` ``), a flag (`` `--run` ``), a command (`` `samt watch` ``), a tag
 (`` `[unexamined]` ``), a bare name (`` `login` ``), a phrase like
@@ -75,7 +86,10 @@ Three limits:
 
 - A JavaScript or TypeScript method is declared with no keyword, so quoting
   `` `login` `` does not anchor it (samt can still find it from the file's
-  outline).
+  outline). The same for a Java or C# constructor and a method whose return
+  type is not `void` (`` `public Session login` ``), and for a Swift
+  `init`: quote `` `public class Auth` `` or `` `final class Auth` ``
+  beside it instead.
 - A symbol is tied to the nearest *file* on its line — a token with an
   extension, not a directory or a version number. Write the path in full: a
   bare `models.py` that matches two files is checked on neither, and a
@@ -489,7 +503,10 @@ paired lines for you.
 What "load-bearing" means here is *the test executes the symbol*, not *the
 test asserts the right thing about it*: a test that calls `login` and checks
 nothing still counts. Python only for now; a symbol in another language reads
-`not probed: no neutralizer for .go yet`.
+`not probed: no neutralizer for .go yet`, the cost line before the first run
+counts only the symbols that will be probed and says the others apart by
+kind, `samt doctor`'s `probes` line names each such paired line by number
+before any run, and `samt init --draft` writes no pair in such a language.
 
 ### A check the agent cannot see or edit (sealed tests)
 

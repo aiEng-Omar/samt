@@ -3479,6 +3479,20 @@ cannot be contradicted by a failing command.
   machine has neither Ruby nor PHP and a golden's expected report is one text
   for every OS; a CI-only live run of `rake test` and `composer test` on a
   copy is commit 5's.
+- 2026-10-12 -- six languages, commit 5 of 6 (CI and the README):
+  `.github/workflows/ci.yml`'s package job writes one sample file per new
+  language beside the six it had and its dark set grows to twelve names, so a
+  grammar wheel that will not load on one OS fails the job that installs the
+  wheel fresh; a new step copies `ruby_shop` and `php_shop` out of the
+  install, appends a quoted `rake test` / `composer test` line to each goal
+  with a minitest file and a Rakefile, a `composer.json` and a plain PHP
+  assertion script, runs the installed `samt` with `--run-tests` (anchored end
+  to end, no model, no key) and fails unless the command's line reads `[met]`
+  on every image -- the live run the goldens cannot carry (commit 4's note);
+  `README.md` lists the six languages' declaring words, the heads that cannot
+  be anchored by quoting (a Java or C# constructor or non-void method, a Swift
+  `init`), what a file in a language with no outline gets, and the four places
+  a Python-only probe is said.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
