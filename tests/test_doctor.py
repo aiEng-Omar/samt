@@ -633,9 +633,57 @@ def test_the_measured_line_warns_where_every_investigator_reply_failed_and_count
 
 def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
     write(tmp_path, "PROJECT_STATE.md", "# state\n\n## Current phase\n1\n\n## Done\n")
-    goal, state, _agent = doctor.inputs(tmp_path)
+    goal, state, _agent, probes = doctor.inputs(tmp_path)
     assert goal.status is Status.FAIL and "FINAL_RESULT.md not found" in goal.detail
     assert state.status is Status.FAIL and "missing the" in state.detail
+    # A goal that cannot be read is the goal line's to say; the probes line
+    # states the rule and nothing about this project.
+    assert probes.status is Status.OK and probes.detail == "probes and sealed tests: Python only"
+
+
+# --- probes and sealed tests: Python only, said per paired line ----------------------
+
+
+def test_the_probes_line_says_python_only_and_names_nothing_when_no_paired_line_is_elsewhere(project: Path):
+    probes = one(doctor.inputs(project), "probes")
+    assert probes.status is Status.OK and probes.group == "project"
+    assert probes.detail == "probes and sealed tests: Python only; no paired line here names another language"
+    write(
+        project,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1 — Auth\n- `pytest tests/test_auth.py` passes and `src/auth.py` defines `def login`\n",
+    )
+    assert one(doctor.inputs(project), "probes").status is Status.OK
+
+
+def test_the_probes_line_warns_naming_each_paired_line_in_another_language_by_number_and_kind(project: Path):
+    # A Kotlin or Ruby user learns before the first run that the pair will
+    # read "not probed", by criterion number and file kind -- never the
+    # line's text (the first rule of the doctor boundary).
+    write(
+        project,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1 — Auth\n"
+        "- `gradle test` passes and `src/Auth.kt` defines `fun login`\n"
+        "- `pytest tests/test_auth.py` passes and `src/auth.py` defines `def login`\n"
+        "- `src/Auth.kt` defines `class Auth`\n"
+        "- `rake test` passes and `lib/cart.rb` defines `def total`\n"
+        "- TODO: a placeholder with `gradle test` and `src/X.kt` defines `fun x`\n",
+    )
+    probes = one(doctor.inputs(project), "probes")
+    assert probes.status is Status.WARN
+    assert probes.detail == (
+        'probes and sealed tests: Python only -- 2 paired lines in this goal name .kt and .rb files and will read "not probed" (1.1, 1.4)'
+    )
+    assert "fun login" not in probes.detail and "cart" not in probes.detail
+    assert probes.hint is not None and "still run and judged" in probes.hint
+    write(
+        project,
+        "FINAL_RESULT.md",
+        "# goal\n\n## Phase 1 — Auth\n- `swift test` passes and `Sources/Auth.swift` defines `func login`\n",
+    )
+    probes = one(doctor.inputs(project), "probes")
+    assert probes.detail.endswith('1 paired line in this goal names .swift files and will read "not probed" (1.1)')
 
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
@@ -710,7 +758,11 @@ def test_a_source_kind_with_no_outline_is_counted_on_the_other_line_and_is_never
     # of its own here, and neither is a warning.
     write(project, "src/Main.scala", "object Main\n")
     checks = doctor.outline(project)
-    assert "1 .scala" in labelled(checks, "other").items
+    other = labelled(checks, "other")
+    assert "1 .scala" in other.items
+    # The consequence rides on the `other` line, for the source kinds alone.
+    assert other.detail.endswith("; .scala: no symbol can be checked there, only that a file exists and a quoted command")
+    assert ".md:" not in other.detail
     assert not [check for check in checks if check.label == "note"]
     assert not [check for check in checks if "scala" in check.detail and check.label != "other"]
 
@@ -822,8 +874,8 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
     assert order[:7] == [".env", "endpoint", "key", "model", "listed", "provider", "measured"]
-    assert order[7:10] == ["goal", "state", "agent"]
-    assert order[10] == "files"
+    assert order[7:11] == ["goal", "state", "agent", "probes"]
+    assert order[11] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -911,8 +963,8 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:10] == [".env", "endpoint", "key", "model", "listed", "provider", "measured", "goal", "state", "agent"]
-    assert set(names[10:]) == {"outline"}
+    assert names[:11] == [".env", "endpoint", "key", "model", "listed", "provider", "measured", "goal", "state", "agent", "probes"]
+    assert set(names[11:]) == {"outline"}
     endpoint = document["checks"][1]
     assert endpoint == {
         "name": "endpoint",

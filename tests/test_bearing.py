@@ -448,6 +448,30 @@ def test_the_cost_is_stated_as_the_worst_case():
     )
 
 
+def test_the_cost_promises_only_the_runs_that_will_happen():
+    # A pair whose subject has no neutralizer runs nothing: it is said apart,
+    # by kind, and never counted (until 2026-10-12 every pair was).
+    kotlin = Pair(1, 1, ("gradle", "test"), "src/Auth.kt", "fun login")
+    ruby = Pair(1, 2, ("rake", "test"), "lib/cart.rb", "def total")
+    assert bearing.cost_line([ADD, kotlin, ruby], timeout=120) == (
+        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s"
+        "; 2 symbols not probeable (.kt, .rb): no neutralizer yet"
+    )
+    assert bearing.cost_line([kotlin], timeout=120) == (
+        "probing no symbol this run; 1 symbol not probeable (.kt): no neutralizer yet"
+    )
+
+
+def test_the_languages_that_can_be_probed_are_one_list():
+    # `languages.PROBED` is what the doctor and the goal assistant ask, since
+    # neither may import this module; it must be exactly the neutralizer table.
+    from samt import languages
+
+    assert set(bearing.NEUTRALIZERS) == languages.PROBED == {"Python"}
+    assert languages.probeable("src/auth.py") and not languages.probeable("src/Auth.kt")
+    assert not languages.probeable("Makefile")
+
+
 # --- the copy -------------------------------------------------------------------------
 
 

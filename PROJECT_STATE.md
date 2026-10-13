@@ -3437,6 +3437,26 @@ cannot be contradicted by a failing command.
   `tests/test_init.py` (a manifest per row from a temporary root, the order),
   `tests/test_verifier.py` (a path-shaped runner spawned from the root on both
   OS families, missing is inconclusive; each framework's failing line).
+- 2026-10-12 -- six languages, commit 3 of 6 (the user is told):
+  `src/samt/languages.py` gains `PROBED` and `probeable` (the languages a
+  probe or a sealed test can work in, pinned equal to `bearing.NEUTRALIZERS`);
+  `src/samt/bearing.py` `cost_line` promises only the runs that will happen
+  and says the pairs with no neutralizer apart, by kind; `src/samt/doctor.py`
+  gains the `probes` line in the project group (OK: Python only, no paired
+  line names another language; WARN naming each such line by number and kind)
+  and the `other` line's consequence for a source kind with no outline;
+  `src/samt/report.py` `build` reads `unoutlined_criteria` off the goal and
+  the header gains `Not outlined: 1.1 names .scala files -- no symbol can be
+  checked there, only that a file exists and a quoted command`;
+  `src/samt/models.py` holds `SOURCE_KINDS` (one list for the snapshot and the
+  report) and `Report.not_outlined`, `not_outlined_kinds`, schema 10;
+  `src/samt/draft.py` drops a paired subject in a language with no neutralizer
+  and keeps the command (`NOT_PROBEABLE`). Tests: `tests/test_bearing.py`,
+  `tests/test_doctor.py`, `tests/test_report.py` (and that no shipped golden
+  quotes such a kind), `tests/test_draft.py`, the schema pins in
+  `tests/test_cli.py`, `tests/test_cli_deep.py`, `tests/test_env.py`; the
+  twenty-three expected reports under `tests/golden/expected/*.json`
+  regenerated for schema 10 (two empty keys; no text report moved).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3595,16 +3615,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 439 files in 87 directories; 2108 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 439 files in 87 directories; 2114 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 165 .json, 158 .py, 83 .md, 24 .txt, 3 (no extension), 1 .example, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 25 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1021 top-level symbols)
-- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1021 top-level symbols)
-- `tests/` — 232 files, 2092 test functions; 2 subdirectories: fixtures, golden; 40 files here (2507 top-level symbols)
+- `src/` — 171 files, 16 test functions; 1 subdirectory: samt (1026 top-level symbols)
+- `src/samt/` — 171 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1026 top-level symbols)
+- `tests/` — 232 files, 2098 test functions; 2 subdirectories: fixtures, golden; 40 files here (2513 top-level symbols)
 - `tests/fixtures/` — 141 files; 5 subdirectories: deep, draft, golden, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 51 files, 78 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (131 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

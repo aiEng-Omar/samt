@@ -40,7 +40,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 
 from samt import languages
-from samt.models import FileEntry, Limits, Snapshot, Symbol
+from samt.models import SOURCE_KINDS, FileEntry, Limits, Snapshot, Symbol
 
 DEFAULT_LIMITS = Limits()
 
@@ -105,45 +105,10 @@ LINK = "not outlined: a symlink, listed but not read"
 """The note under a symlinked source file: it exists, and Samt did not look
 through it."""
 
-SOURCE = frozenset(
-    {
-        ".scala",
-        ".sc",
-        ".dart",
-        ".c",
-        ".h",
-        ".cpp",
-        ".cc",
-        ".cxx",
-        ".hpp",
-        ".hh",
-        ".m",
-        ".mm",
-        ".lua",
-        ".pl",
-        ".pm",
-        ".r",
-        ".ex",
-        ".exs",
-        ".hs",
-        ".clj",
-        ".cljs",
-        ".erl",
-        ".zig",
-        ".nim",
-        ".jl",
-        ".sh",
-        ".ps1",
-    }
-)
-"""Extensions of source languages Samt does not outline: a closed list, so
-the note is finite. A file of one of these kinds is listed with
-`NO_OUTLINE` under it and counted once per kind in the notes, because a
-goal can name a symbol in such a file and nothing can be checked but
-`file_exists` and a quoted command -- the model reading the listing must
-see "could not be read" where it would otherwise see "declares nothing".
-Every other kind (`.md`, `.json`, `.yaml`, `.html`, `.css`, `.sql`, a lock
-file) keeps its bare listing: it declares nothing an outline would show."""
+SOURCE = SOURCE_KINDS
+"""The source kinds with no outline (`models.SOURCE_KINDS`, one list shared
+with the report): a file of one of these kinds is listed with `NO_OUTLINE`
+under it and counted once per kind in the notes."""
 
 NO_OUTLINE = "not outlined: no outline for "
 """The note under a `SOURCE` file, followed by its extension."""

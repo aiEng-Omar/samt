@@ -1,5 +1,5 @@
 {
-  "schema_version": 9,
+  "schema_version": 10,
   "current_phase": 1,
   "next_criterion": [
     1,
@@ -16,6 +16,8 @@
   "changed": [],
   "timed_out": [],
   "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
   "probes": [],
   "phases": [
     {

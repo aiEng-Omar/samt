@@ -493,6 +493,48 @@ for every language Samt outlines (`languages.py`). A closed table, like
 `RUNNERS`: an extension and a keyword enter when a language does, never by
 pattern. A test pins it against the outline's own heads and extensions."""
 
+SOURCE_KINDS = frozenset(
+    {
+        ".scala",
+        ".sc",
+        ".dart",
+        ".c",
+        ".h",
+        ".cpp",
+        ".cc",
+        ".cxx",
+        ".hpp",
+        ".hh",
+        ".m",
+        ".mm",
+        ".lua",
+        ".pl",
+        ".pm",
+        ".r",
+        ".ex",
+        ".exs",
+        ".hs",
+        ".clj",
+        ".cljs",
+        ".erl",
+        ".zig",
+        ".nim",
+        ".jl",
+        ".sh",
+        ".ps1",
+    }
+)
+"""Extensions of source languages Samt does not outline: a closed list, so
+what is said about them is finite. The snapshot lists such a file with a
+note under it and one per kind (`snapshot.NO_OUTLINE`), and the report's
+header names the criteria that quote one (`report.not_outlined_line`),
+because a goal can name a symbol in such a file and nothing can be checked
+there but that the file exists and a quoted command -- the model reading
+the listing must see "could not be read" where it would otherwise see
+"declares nothing". Every other kind (`.md`, `.json`, `.yaml`, `.html`,
+`.css`, `.sql`, a lock file) keeps its bare listing: it declares nothing an
+outline would show."""
+
 HEADING_EXTENSIONS = frozenset({".md", ".markdown"})
 """The files whose declaration is a heading: no outline covers them, so a
 quoted heading is the only way to anchor a section."""
@@ -1004,7 +1046,7 @@ class Report(BaseModel):
 
     model_config = _STRICT
 
-    schema_version: int = 9
+    schema_version: int = 10
     """2: `test_passes` evidence (`argv`, no `path`) and `checks[].inconclusive`.
     3: `criteria[].proposed`, `not_proposed`, `dropped` — coverage, so a
     report can say which criteria the model never looked at.
@@ -1017,7 +1059,11 @@ class Report(BaseModel):
     8: `timed_out`, `timeout` — the criteria whose command or sealed test was
     killed at the limit, and the limit, for one header line.
     9: `done_lines` — how many Done lines PROJECT_STATE.md carries, for the
-    header line that says CONTRADICTED cannot fire while there are none."""
+    header line that says CONTRADICTED cannot fire while there are none.
+    10: `not_outlined`, `not_outlined_kinds` — the criteria that quote a file
+    in a source language Samt does not outline, and those kinds, for the
+    header line that says only the file's existence and a quoted command
+    can be checked there."""
 
     current_phase: int | None
     """1-based number of the first phase that is not complete; None when every
@@ -1068,6 +1114,16 @@ class Report(BaseModel):
     timeout: float | None = None
     """The limit those runs were killed at, in seconds; None when nothing
     timed out."""
+
+    not_outlined: list[tuple[int, int]] = []
+    """(phase, criterion) of every criterion that quotes a file in a source
+    language Samt does not outline (`SOURCE_KINDS`): no symbol can be checked
+    there, only that the file exists and a quoted command. Read off the
+    goal's own words by `report.build`; display, never a verdict: the header
+    names them and the kinds."""
+
+    not_outlined_kinds: list[str] = []
+    """The extensions those criteria quote, sorted; empty with `not_outlined`."""
 
     probes: list[Probed] = []
     """Every load-bearing probe the run made -- or, on a re-check, carried

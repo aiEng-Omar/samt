@@ -35,6 +35,7 @@ from samt.draft import (
     DECLARED,
     EXISTS,
     NOT_A_HEAD,
+    NOT_PROBEABLE,
     GUARDS_TAIL,
     MAX_CALLS,
     MAX_CRITERIA,
@@ -650,6 +651,10 @@ def test_the_proposers_gate_grounds_both_halves_of_a_paired_line(tmp_path: Path)
         # A runner's name in backticks reads back as a command.
         ({"symbol": "pytest"}, NOT_A_HEAD),
         ({"symbol": "Store"}, NOT_A_HEAD),  # a bare name is prose to the goal's reader
+        # A subject in a language with no neutralizer would read "not probed"
+        # on every run (2026-10-12): the command alone is the honest line.
+        ({"path": "src/Store.kt", "symbol": "fun save"}, NOT_PROBEABLE.format(suffix=".kt")),
+        ({"path": "lib/store.rb", "symbol": "def save"}, NOT_PROBEABLE.format(suffix=".rb")),
     ],
 )
 def test_a_subject_that_fails_its_checks_is_dropped_and_the_command_is_kept(tmp_path: Path, subject, why: str):

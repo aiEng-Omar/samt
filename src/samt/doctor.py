@@ -70,7 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from samt.env import ENV_FILE
 from samt.env import names as env_names
-from samt.languages import LANGUAGES, for_path, unavailable
+from samt.languages import LANGUAGES, PROBED, for_path, probeable, unavailable
 from samt.loader import (
     FINAL_RESULT,
     PROJECT_STATE,
@@ -79,7 +79,7 @@ from samt.loader import (
     parse_project_state,
     read_input,
 )
-from samt.models import FileEntry, anchored, command_shaped, placeholder
+from samt.models import SOURCE_KINDS, FileEntry, anchored, command_shaped, placeholder, quoted_commands, symbol_anchors
 from samt import keystore, measure, notes, providers, trust
 from samt.providers import Selection
 from samt.proposer import (
@@ -116,7 +116,7 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "endpoint", "key", "model", "listed", "measured", "provider", "goal", "state", "agent", "outline"]
+Name = Literal[".env", "endpoint", "key", "model", "listed", "measured", "provider", "goal", "state", "agent", "probes", "outline"]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -168,7 +168,7 @@ class Check(BaseModel):
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
         "connection" if name in (".env", "endpoint", "key", "model", "listed", "measured", "provider")
-        else "project" if name in ("goal", "state", "agent")
+        else "project" if name in ("goal", "state", "agent", "probes")
         else "outline"
     )
     return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
@@ -473,7 +473,51 @@ def inputs(root: Path) -> list[Check]:
     root = Path(root)
     found = notes.plan(root)
     holding = [note.name for note in found if note.status == "current"]
-    return [_goal_check(root), _state_check(root, holding), _agent_check(found)]
+    return [_goal_check(root), _state_check(root, holding), _agent_check(found), _probes_check(root)]
+
+
+def _probes_check(root: Path) -> Check:
+    """Probes and sealed tests are Python only (`languages.PROBED`), and a
+    paired line -- a command and a symbol on one criterion -- whose subject
+    is in another language reads `not probed` on every run. Said here, by
+    criterion number and file kind, never by the line's text, so a Kotlin
+    or Ruby user learns it before the first run rather than from a header
+    count (2026-10-12, the plan). A goal that cannot be
+    read is the `goal` line's to say."""
+    languages = ", ".join(sorted(PROBED))
+    try:
+        phases = parse_final_result(read_input(root / FINAL_RESULT))
+    except LoaderError:
+        return _check("probes", Status.OK, f"probes and sealed tests: {languages} only")
+    elsewhere: list[str] = []
+    kinds: set[str] = set()
+    for p, phase in enumerate(phases, start=1):
+        for c, criterion in enumerate(phase.criteria, start=1):
+            if placeholder(criterion) or not quoted_commands(criterion):
+                continue
+            for path, _symbol in symbol_anchors(criterion):
+                if not probeable(path.as_posix()):
+                    elsewhere.append(f"{p}.{c}")
+                    kinds.add(path.suffix.lower() or path.name)
+                    break
+    if not elsewhere:
+        return _check(
+            "probes",
+            Status.OK,
+            f"probes and sealed tests: {languages} only; no paired line here names another language",
+        )
+    noun = "paired line" if len(elsewhere) == 1 else "paired lines"
+    verb = "names" if len(elsewhere) == 1 else "name"
+    return _check(
+        "probes",
+        Status.WARN,
+        f"probes and sealed tests: {languages} only -- {len(elsewhere)} {noun} in this goal "
+        f"{verb} {' and '.join(sorted(kinds))} files and will read \"not probed\" ({', '.join(elsewhere)})",
+        hint=(
+            "the command on each such line is still run and judged; only whether the test "
+            "depends on the symbol cannot be asked there yet"
+        ),
+    )
 
 
 def _goal_check(root: Path) -> Check:
@@ -676,11 +720,20 @@ def outline(root: Path) -> list[Check]:
         items = [f"{count} {name}" for name, count in ranked]
         shown = ", ".join(items[:SHOWN])
         more = f" (+{_n(len(items) - SHOWN, 'kind')})" if len(items) > SHOWN else ""
+        # A source kind among them is the consequence a user must hear: no
+        # symbol can be checked in such a file, only that it exists and a
+        # quoted command (2026-10-12, the plan).
+        source = sorted(name for name in unknown if name in SOURCE_KINDS)
+        consequence = (
+            f"; {', '.join(source)}: no symbol can be checked there, only that a file exists and a quoted command"
+            if source
+            else ""
+        )
         checks.append(
             _check(
                 "outline",
                 Status.OK,
-                f"{_n(sum(unknown.values()), 'file')} in {_n(len(items), 'kind')} Samt does not outline: {shown}{more}",
+                f"{_n(sum(unknown.values()), 'file')} in {_n(len(items), 'kind')} Samt does not outline: {shown}{more}{consequence}",
                 label="other",
                 items=items,
             )

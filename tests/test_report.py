@@ -404,7 +404,7 @@ def test_two_renders_are_identical():
 
 def test_json_round_trips_and_carries_a_schema_version():
     data = json.loads(render_json(build(STORY, INPUTS)))
-    assert data["schema_version"] == 9
+    assert data["schema_version"] == 10
     assert data["current_phase"] == 2
     assert data["next_criterion"] == [2, 1]
 
@@ -619,7 +619,7 @@ def test_the_not_run_line_is_absent_when_everything_is_checkable():
 
 def test_json_carries_verifiable_and_the_schema_version():
     data = json.loads(render_json(build([], make_inputs(phases=COMMAND_PHASES))))
-    assert data["schema_version"] == 9
+    assert data["schema_version"] == 10
     assert data["phases"][0]["criteria"][0]["verifiable"] is False
     assert data["phases"][1]["criteria"][0]["verifiable"] is True
 
@@ -750,7 +750,7 @@ def test_the_changed_line_folds_after_three_files_and_names_no_verdict():
 
 def test_json_carries_changed_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, changed=["a.py"])))
-    assert data["schema_version"] == 9 and data["changed"] == ["a.py"]
+    assert data["schema_version"] == 10 and data["changed"] == ["a.py"]
     data["schema_version"] = 3
     del data["changed"]
     assert Report.model_validate(data).changed == []
@@ -803,7 +803,7 @@ def test_probes_change_no_verdict_no_count_no_phase_and_no_tag():
 
 def test_json_carries_probes_and_an_older_document_without_them_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, probes=[probe("hollow")])))
-    assert data["schema_version"] == 9
+    assert data["schema_version"] == 10
     assert data["probes"][0]["outcome"] == "hollow" and data["probes"][0]["symbol"] == "def render"
     data["schema_version"] = 4
     del data["probes"]
@@ -1171,6 +1171,42 @@ def test_timed_out_criteria_land_on_the_report_and_in_one_header_line():
     assert "Timed out" not in render_text(build(STORY, INPUTS))
 
 
+def test_a_criterion_quoting_a_source_kind_with_no_outline_is_named_in_one_header_line():
+    # Finding 4 of the audit (2026-10-08): a project in a language Samt does
+    # not outline could only be verified on files and commands, and the user
+    # was never told. Read off the goal's words; display, never a verdict.
+    phases = [
+        Phase(title="Core", criteria=["`src/Main.scala` defines `object Main`", "`README.md` documents the run"]),
+        Phase(title="More", criteria=["`lib/x.dart` exists and `lib/y.scala` exists", "`src/app.py` defines `def run`"]),
+    ]
+    report = build([], make_inputs(phases=phases))
+    assert report.not_outlined == [(1, 1), (2, 1)]
+    assert report.not_outlined_kinds == [".dart", ".scala"]
+    assert (
+        "Not outlined: 1.1, 2.1 name .dart and .scala files -- "
+        "no symbol can be checked there, only that a file exists and a quoted command"
+    ) in header_lines(report)
+    one = build([], make_inputs(phases=[Phase(title="Core", criteria=["`src/Main.scala` defines `object Main`"])]))
+    assert "Not outlined: 1.1 names .scala files -- " in "\n".join(header_lines(one))
+    plain = build([], INPUTS)
+    assert plain.not_outlined == [] and plain.not_outlined_kinds == []
+    assert "Not outlined" not in render_text(plain)
+    # An unquoted mention is prose, as it is to every other reader of a line.
+    prose = build([], make_inputs(phases=[Phase(title="Core", criteria=["src/Main.scala has a Main object"])]))
+    assert prose.not_outlined == []
+
+
+def test_no_shipped_sample_project_quotes_a_source_kind_with_no_outline():
+    # So no expected report moves for this line, and the measure's projects
+    # are all in languages the outline reads.
+    from samt import measure
+    from samt.loader import load
+    from samt.report import unoutlined_criteria
+
+    for name in measure.goldens():
+        assert unoutlined_criteria(load(measure.GOLDENS / name)) == [], name
+
+
 def test_the_timed_out_line_names_no_verdict_and_changes_nothing_else():
     for results in ([], STORY, EVERYTHING):
         plain = build(results, INPUTS)
@@ -1184,7 +1220,7 @@ def test_the_timed_out_line_names_no_verdict_and_changes_nothing_else():
 
 def test_json_carries_timed_out_and_an_older_document_without_it_still_loads():
     data = json.loads(render_json(build(STORY, INPUTS, timed_out=[(2, 1)], timeout=120)))
-    assert data["schema_version"] == 9
+    assert data["schema_version"] == 10
     assert data["timed_out"] == [[2, 1]] and data["timeout"] == 120
     data["schema_version"] = 7
     del data["timed_out"], data["timeout"]
@@ -1233,7 +1269,7 @@ def test_more_claims_on_the_same_criteria_move_the_claim_counts_and_not_the_crit
 
 def test_the_criteria_line_is_display_and_the_json_does_not_carry_it():
     report = build(STORY, INPUTS)
-    assert "Criteria" not in render_json(report) and report.schema_version == 9
+    assert "Criteria" not in render_json(report) and report.schema_version == 10
     assert not hasattr(report, "criteria")
 
 
@@ -1286,7 +1322,7 @@ def test_the_done_line_is_display_only_and_absent_when_the_state_claims_somethin
 
 def test_done_lines_is_in_the_json_and_an_older_document_reads_as_zero():
     data = json.loads(render_json(build([verified(1, 1)], empty_state())))
-    assert data["done_lines"] == 0 and data["schema_version"] == 9
+    assert data["done_lines"] == 0 and data["schema_version"] == 10
     older = {key: value for key, value in data.items() if key != "done_lines"}
     assert Report.model_validate(older).done_lines == 0
     assert json.loads(render_json(build(STORY, INPUTS)))["done_lines"] == 1

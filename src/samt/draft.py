@@ -59,6 +59,7 @@ from typing import Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt.init import Runner, detect_runner
+from samt.languages import probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import (
     GUARD,
@@ -594,7 +595,14 @@ def _subject_problem(criterion: DraftCriterion) -> str | None:
     ContainsEvidence(type="contains", path=path, text=symbol)
     if symbol_anchors(line_of(criterion)) != [(PurePosixPath(path), " ".join(symbol.split()))]:
         return NOT_A_HEAD
+    if not probeable(path):
+        # A pair the probe cannot ask about would read `not probed` on every
+        # run: the command alone is the honest line (2026-10-12).
+        return NOT_PROBEABLE.format(suffix=PurePosixPath(path).suffix or path)
     return None
+
+
+NOT_PROBEABLE = "no probe for {suffix} files yet; a paired line there would read \"not probed\" on every run"
 
 
 def _text_problem(text: str) -> str | None:

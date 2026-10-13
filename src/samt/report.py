@@ -77,6 +77,7 @@ from samt.models import (
     Inputs,
     Phase,
     PhaseReport,
+    SOURCE_KINDS,
     Probed,
     Report,
     Verdict,
@@ -84,6 +85,7 @@ from samt.models import (
     command_shaped,  # noqa: F401  re-exported: this is where its readers found it
     guard,
     placeholder,
+    quoted_files,
     symbol_anchors,
 )
 
@@ -203,6 +205,7 @@ def build(
         for criterion in phase.criteria
         if checkable(criterion) and not criterion.results
     ]
+    not_outlined = unoutlined_criteria(inputs)
     return Report(
         current_phase=None if current is None else current.number,
         next_criterion=next_criterion,
@@ -219,9 +222,25 @@ def build(
         changed=list(changed),
         timed_out=sorted(set(timed_out)),
         timeout=timeout if timed_out else None,
+        not_outlined=[(p, c) for p, c, _ in not_outlined],
+        not_outlined_kinds=sorted({kind for _, _, kinds in not_outlined for kind in kinds}),
         probes=list(probes),
         phases=phases,
     )
+
+
+def unoutlined_criteria(inputs: Inputs) -> list[tuple[int, int, list[str]]]:
+    """Every criterion that quotes a file in a source language Samt does not
+    outline (`SOURCE_KINDS`), with the kinds it quotes: `(phase, criterion,
+    ['.scala'])`, in goal order. A property of the goal's words, like
+    `quoted_files`; the header says what it means for those lines."""
+    found: list[tuple[int, int, list[str]]] = []
+    for p, phase in enumerate(inputs.phases, start=1):
+        for c, criterion in enumerate(phase.criteria, start=1):
+            kinds = sorted({path.suffix.lower() for path in quoted_files(criterion) if path.suffix.lower() in SOURCE_KINDS})
+            if kinds:
+                found.append((p, c, kinds))
+    return found
 
 
 def checkable(criterion: CriterionReport) -> bool:
@@ -459,6 +478,8 @@ def header_lines(report: Report) -> list[str]:
         lines.append(f"Not run (pass --run-tests): {', '.join(unverifiable)}")
     if report.timed_out:
         lines.append(timed_out_line(report.timed_out, report.timeout))
+    if report.not_outlined:
+        lines.append(not_outlined_line(report.not_outlined, report.not_outlined_kinds))
     return lines
 
 
@@ -488,6 +509,22 @@ def timed_out_line(criteria: Sequence[tuple[int, int]], timeout: float | None) -
     else:
         tail = "their commands did not finish; pass --timeout SECONDS to give them longer"
     return f"Timed out{limit}: {_numbers(list(criteria))} -- {tail}"
+
+
+def not_outlined_line(criteria: Sequence[tuple[int, int]], kinds: Sequence[str]) -> str:
+    """One line naming the criteria that quote a file in a source language
+    Samt does not outline, and the kinds, so a reader knows before any
+    verdict that no symbol can be checked there -- only that the file exists
+    and a quoted command. No verdict word: the tool cannot look, and says so.
+    Found by the audit of 2026-10-08 (finding 4): a project in such a
+    language could only ever be verified on files and commands, and the user
+    was never told."""
+    verb = "names" if len(criteria) == 1 else "name"
+    shown = " and ".join(kinds) if len(kinds) <= 2 else ", ".join(kinds[:-1]) + f" and {kinds[-1]}"
+    return (
+        f"Not outlined: {_numbers(list(criteria))} {verb} {shown} files -- "
+        "no symbol can be checked there, only that a file exists and a quoted command"
+    )
 
 
 def coverage_lines(report: Report) -> list[str]:

@@ -385,6 +385,21 @@ def count_tests(path: str, symbols: Iterable[Symbol]) -> int:
     )
 
 
+PROBED: frozenset[str] = frozenset({"Python"})
+"""The languages a load-bearing probe can neutralize a symbol in and `samt
+seal` can write a sealed test for: `bearing.NEUTRALIZERS`'s keys, pinned
+equal by a test, named here so that the doctor and the goal assistant can
+ask without importing the module that works on a copy. A paired line
+whose subject is in any other language reads `not probed`."""
+
+
+def probeable(path: str) -> bool:
+    """Whether a paired line naming `path` can be probed here: the file's
+    language has a neutralizer."""
+    language = for_path(path)
+    return language is not None and language.name in PROBED
+
+
 def unavailable(language: Language) -> str | None:
     """Why this language cannot be outlined in this process, or None if it can."""
     if language.grammar is None:

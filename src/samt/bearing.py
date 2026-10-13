@@ -146,15 +146,34 @@ def pairs(results: Sequence[ClaimResult], inputs: Inputs) -> list[Pair]:
 def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
     """What to say before the first probe run: how many more runs of the
     user's tests may follow, at worst -- a baseline per command, then a
-    neutralized run and a withheld one per symbol."""
-    probed = list(pairs[:MAX_PROBES])
+    neutralized run and a withheld one per symbol. Only the symbols that
+    will be probed are promised: a pair whose subject's language has no
+    neutralizer (`languages.probeable`) runs nothing and is said apart, by
+    kind, so the line never promises runs that will not happen (until
+    2026-10-12 it counted every pair)."""
+    considered = list(pairs[:MAX_PROBES])
+    probed = [pair for pair in considered if languages.probeable(pair.path)]
+    skipped = [pair for pair in considered if not languages.probeable(pair.path)]
     commands = len({pair.argv for pair in probed})
     runs = commands + 2 * len(probed)
     noun = "symbol" if len(probed) == 1 else "symbols"
-    return (
-        f"probing {len(probed)} {noun} on a copy of the project: "
-        f"up to {runs} more runs of your tests, each up to {timeout:g}s"
-    )
+    if probed:
+        line = (
+            f"probing {len(probed)} {noun} on a copy of the project: "
+            f"up to {runs} more runs of your tests, each up to {timeout:g}s"
+        )
+    else:
+        line = "probing no symbol this run"
+    if skipped:
+        kinds = sorted({_suffix(pair.path) for pair in skipped})
+        plural = "symbol" if len(skipped) == 1 else "symbols"
+        line += f"; {len(skipped)} {plural} not probeable ({', '.join(kinds)}): no neutralizer yet"
+    return line
+
+
+def _suffix(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return "." + name.rsplit(".", 1)[-1] if "." in name else name
 
 
 # --- neutralizing -----------------------------------------------------------------
