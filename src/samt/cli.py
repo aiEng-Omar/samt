@@ -79,15 +79,18 @@ files exist, `--write` at a terminal offers to run `samt setup` right there
 (Enter is yes), so a new user types two commands: `samt init --write`, then
 `samt watch`. Off a terminal it only says what to type.
 
-`samt hooks [ROOT] [--install|--uninstall]` writes the only files Samt
-touches inside a project besides the state file and its own `.samt/` — a git
-pre-commit script and a Claude Code Stop entry in `.claude/settings.local.json`
-— and only when one of those flags is typed (or `samt setup` is told to). Bare,
-it prints what is installed and writes nothing. What it installs warns or
-blocks and never writes the state file, and never calls a model unless the
-project is in Automatic mode (see hooks.py and docs/boundaries/hooks.md).
-`--stop-hook` is the installed Claude Code command itself, and
-`--pre-commit` the installed pre-commit's.
+`samt hooks [ROOT] [--install|--uninstall] [--agent NAME]` writes the only
+files Samt touches inside a project besides the state file and its own
+`.samt/` — a git pre-commit script, a stop-hook entry in the project file of
+each coding agent found here (Claude Code, Codex CLI, Gemini CLI, GitHub
+Copilot CLI; `hooks.AGENTS`), and a marked block in `.git/info/exclude` for
+the two of those files the agent does not keep personal — and only when one
+of those flags is typed (or `samt setup` is told to). Bare, it prints what is
+installed and writes nothing. What it installs warns or blocks and never
+writes the state file, and never calls a model unless the project is in
+Automatic mode (see hooks.py and docs/boundaries/hooks.md). `--stop-hook` is
+the installed stop hook's command itself, and `--pre-commit` the installed
+pre-commit's.
 
 `samt watch [ROOT] [--run-tests] [--timeout N] [--run]` keeps the same report
 on a full screen and current as the project changes (see `watch.py`).
@@ -143,6 +146,8 @@ from samt.env import apply as _apply_env
 from samt.env import origin as env_origin
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
 from samt.hooks import apply as apply_hooks
+from samt.hooks import detect as detect_agents
+from samt.hooks import home as agents_home
 from samt.hooks import status as hooks_status
 from samt import draft as draft_module
 from samt import seal as seal_module
@@ -1911,11 +1916,12 @@ def hooks(
         typer.Option(
             "--install",
             help=(
-                "Install both hooks: a git pre-commit running `samt sync` "
-                "(skipped on a plain folder), and a Claude Code Stop hook in "
-                ".claude/settings.local.json. Both warn or block; neither ever "
-                "writes PROJECT_STATE.md, and neither calls a model unless "
-                "the project is in Automatic mode (samt setup)."
+                "Install the hooks: a git pre-commit running `samt sync` "
+                "(skipped on a plain folder), and a stop hook for every coding "
+                "agent found here -- Claude Code, Codex CLI, Gemini CLI, GitHub "
+                "Copilot CLI -- in that agent's own project file. All warn or "
+                "block; none ever writes PROJECT_STATE.md, and none calls a model "
+                "unless the project is in Automatic mode (samt setup)."
             ),
         ),
     ] = False,
@@ -2509,7 +2515,7 @@ def setup(
         bool | None,
         typer.Option(
             "--hooks/--no-hooks",
-            help="Install (or remove) the git pre-commit and Claude Code Stop hooks. Not in manual mode.",
+            help="Install (or remove) the git pre-commit and a stop hook per coding agent found here. Not in manual mode.",
         ),
     ] = None,
     limit: Annotated[
@@ -2680,6 +2686,7 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
             base_url=None if provider is None else selection.base_url,
             offer=offer,
             key_digest=bound,
+            found=detect_agents(root, agents_home(), os.environ),
         )
         lines = apply_setup(root, consent)
     except SetupError as exc:

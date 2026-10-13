@@ -626,6 +626,20 @@ def choose(root: Path, agents: Sequence[str] | None) -> tuple[tuple[Agent, ...],
     return tuple(agent for agent in AGENTS if agent.name in names), None
 
 
+def question_words(found: Sequence[Agent]) -> str:
+    """`samt setup`'s hooks question, worded from what is here: the pre-commit
+    always, and a stop hook for the agents found -- or how to add one later
+    when none is."""
+    if not found:
+        return (
+            "A git pre-commit hook (no coding agent found here; "
+            "`samt hooks --agent NAME` adds a stop hook later)."
+        )
+    titles = [agent.title for agent in found]
+    named = titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " and " + titles[-1]
+    return f"A git pre-commit hook and a stop hook for {named} (found here), both samt's own."
+
+
 # --- planning -------------------------------------------------------------------
 
 

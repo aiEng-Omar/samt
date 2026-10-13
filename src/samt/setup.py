@@ -291,6 +291,7 @@ def resolve(
     base_url: str | None = None,
     offer: "Offer | None" = None,
     key_digest: str | None = None,
+    found: Sequence[hooks.Agent] | None = None,
 ) -> Consent:
     """Turn flags plus, at a terminal, questions into the `Consent` to save.
 
@@ -359,7 +360,10 @@ def resolve(
         installed_hooks = False
     elif tty:
         say("Free checks when you commit and when your coding agent stops")
-        say("  A git pre-commit hook and a Claude Code Stop hook, both samt's own.")
+        # The question names the agents found here (`found`, from the caller's
+        # root); without one, those found by their home directory alone.
+        agents = found if found is not None else hooks.detect(Path("."), hooks.home(), os.environ)
+        say(wrap(hooks.question_words(agents), indent="  ", first="  "))
         say("  They run samt's free check (in automatic mode, a full run too), and")
         say("  they warn or block; they never write to your files.")
         installed_hooks = _ask_yes_no(ask, say, "Install them?", current.hooks)

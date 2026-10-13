@@ -1455,3 +1455,15 @@ def test_codex_s_windows_line_and_copilot_s_two_fields_run_the_same_resolution(t
     # Copilot: exit 2 is a warning there, never a block, and stderr reaches the user.
     assert done.returncode == 2 and done.stdout.strip() == ""
     assert "samt: the stop hook found no samt -- tried" in done.stderr and "did NOT run" in done.stderr
+
+
+def test_setup_s_question_is_worded_from_the_agents_found():
+    claude, codex, gemini, copilot = AGENTS
+    assert hooks.question_words(()) == (
+        "A git pre-commit hook (no coding agent found here; `samt hooks --agent NAME` adds a stop hook later)."
+    )
+    assert hooks.question_words((claude,)) == "A git pre-commit hook and a stop hook for Claude Code (found here), both samt's own."
+    assert hooks.question_words((codex, claude)) == (
+        "A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found here), both samt's own."
+    )
+    assert "Claude Code, Codex CLI, Gemini CLI and GitHub Copilot CLI" in hooks.question_words(AGENTS)

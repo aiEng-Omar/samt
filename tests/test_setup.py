@@ -1715,3 +1715,26 @@ def test_pause_from_anywhere_never_restores_an_entry_edited_by_hand(no_tty, tmp_
     assert runner.invoke(pause_app, [str(root)]).exit_code == EXIT_OK
     consent, note = load(root)
     assert consent.mode == "manual" and note is not None
+
+
+def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
+    from samt import hooks
+
+    said: list[str] = []
+    answers = iter(["n"])
+    resolve(
+        DEFAULT, Answers(mode="balanced", run_tests=False), tty=True,
+        ask=lambda _: next(answers), say=said.append, found=(hooks.AGENTS[1], hooks.AGENTS[0]),
+    )
+    screen = "\n".join(said)
+    assert "  A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found\n  here), both samt's own." in screen
+    said.clear()
+    answers = iter(["n"])
+    resolve(DEFAULT, Answers(mode="balanced", run_tests=False), tty=True, ask=lambda _: next(answers), say=said.append, found=())
+    screen = " ".join("\n".join(said).split())
+    assert "A git pre-commit hook (no coding agent found here; `samt hooks --agent NAME` adds a stop hook later)." in screen
+    # The CLI hands in what it detects: the suite's home holds Claude Code's directory alone.
+    root = project(tmp_path)
+    result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "a stop hook for Claude Code (found" in result.stdout, result.stdout
