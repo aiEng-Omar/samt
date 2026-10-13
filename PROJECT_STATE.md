@@ -3524,6 +3524,17 @@ cannot be contradicted by a failing command.
   when the run returned); `docs/boundaries/investigation.md` says the
   rounding.
 - 2026-10-13 -- the merge rule in `CLAUDE.md` reworded, on the branch `merge-rule-local`: merge when the suite is green on this Windows machine and, with `--runslow`, in WSL Linux; macOS by CI once the repo is public (Actions minutes are used up until November 1). No workflow change.
+- 2026-10-13 -- plan for the other agents' stop hooks and the hook path
+  (piece 6 of the general-user audit with piece 8's hook-path finding), no
+  code, no model call: the plan written on the branch
+  `agent-hooks-plan` -- what each install method leaves on disk (uv tool,
+  uvx, pipx, uv run; two probed in the scratchpad), the resolution order a
+  hook runs samt by (one baked launcher, never a cache path, PATH, uvx, else
+  one line and pass), the four agents' stop hooks from their documentation
+  read that day (event, file, shape, stdin, block, warning, loop guard,
+  trust gate, shell), the one answer shape, detection and the files, how
+  every piece is tested on every OS without an agent, and six decisions
+  for the user.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3677,17 +3688,17 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-12 -->
+<!-- samt:derived begin 2026-10-13 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 476 files in 107 directories; 2118 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 171 .json, 158 .py, 95 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
+- 477 files in 107 directories; 2118 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 171 .json, 158 .py, 96 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 25 files; 2 subdirectories: boundaries
+- `docs/` — 26 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
 - `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1050 top-level symbols)
 - `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1050 top-level symbols)
