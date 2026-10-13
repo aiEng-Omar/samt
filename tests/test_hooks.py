@@ -32,6 +32,10 @@ from typer.testing import CliRunner
 from samt import hooks
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
 from samt.hooks import (
+    AGENTS,
+    EXCLUDE,
+    EXCLUDE_BEGIN,
+    EXCLUDE_END,
     BLOCK_REASON,
     MARKER,
     NOT_FOUND,
@@ -46,6 +50,7 @@ from samt.hooks import (
     baked_in,
     ephemeral,
     launch_line,
+    detect,
     launcher,
     pre_commit_check,
     project_root,
@@ -388,7 +393,7 @@ def test_bare_hooks_says_whether_the_rule_is_there(tmp_path):
     root = project(tmp_path)
     assert "sealed read rule  not installed" in runner.invoke(hooks_app, [str(root)]).stdout
     runner.invoke(hooks_app, [str(root), "--install"])
-    assert "sealed read rule  installed" in runner.invoke(hooks_app, [str(root)]).stdout
+    assert "sealed read rule  installed at" in runner.invoke(hooks_app, [str(root)]).stdout
 
 
 def test_uninstall_removes_both_halves_and_is_a_noop_the_second_time(tmp_path):
@@ -450,8 +455,10 @@ def test_bare_hooks_prints_status_and_writes_nothing(tmp_path):
     installed = runner.invoke(hooks_app, [str(root)])
     assert "a model only in Automatic mode" in installed.stdout
     assert "the free sync check; never a model" in installed.stdout
-    # Both lines name the samt the hook would run, and that it is this one.
-    assert installed.stdout.count("(this samt)") == 2
+    # The pre-commit names the samt it would run, and that it is this one; the
+    # stop hook, carrying the same, says so in two words.
+    assert installed.stdout.count("(this samt)") == 1
+    assert "claude stop hook  installed; runs the same" in installed.stdout
 
 
 def test_install_and_uninstall_together_are_refused(tmp_path):
@@ -556,7 +563,7 @@ def test_the_pre_commit_command_exits_0_on_a_bug_in_samt(monkeypatch, tmp_path):
 # --- the stop hook --------------------------------------------------------------
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hooks"
-AGENTS = ("claude", "codex", "gemini", "copilot")
+NAMES = tuple(agent.name for agent in AGENTS)
 
 
 def stdin_for(agent: str, cwd: Path, **changes: object) -> str:
@@ -568,7 +575,7 @@ def stdin_for(agent: str, cwd: Path, **changes: object) -> str:
 
 
 def test_every_fixture_names_its_source_and_carries_the_two_fields_the_hook_reads():
-    for agent in AGENTS:
+    for agent in NAMES:
         fixture = json.loads((FIXTURES / f"stop_{agent}.json").read_text(encoding="utf-8"))
         assert fixture["source"].startswith("https://") and fixture["read"] == "2026-10-13", agent
         assert fixture["stdin"]["cwd"] == "{cwd}" and fixture["stdin"]["stop_hook_active"] is False, agent
@@ -577,11 +584,11 @@ def test_every_fixture_names_its_source_and_carries_the_two_fields_the_hook_read
 
 def test_stop_hook_active_true_answers_nothing_before_touching_the_disk(tmp_path):
     # The root does not even exist: the loop guard answers first, for every agent.
-    for agent in AGENTS:
+    for agent in NAMES:
         assert stop_hook_check(tmp_path / "nope", stdin_for(agent, tmp_path / "nope", stop_hook_active=True)) == (0, None)
 
 
-@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("agent", NAMES)
 def test_stop_hook_blocks_with_json_on_stdout_and_exit_0_when_the_block_is_behind(tmp_path, agent):
     root = synced_then_stale(sampled(tmp_path))
     result = runner.invoke(hooks_app, [str(tmp_path / "elsewhere"), "--stop-hook"], input=stdin_for(agent, root))
@@ -593,7 +600,7 @@ def test_stop_hook_blocks_with_json_on_stdout_and_exit_0_when_the_block_is_behin
     assert "samt sync --write" in answer["reason"] and "Done section" in answer["reason"]
 
 
-@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("agent", NAMES)
 def test_stop_hook_answers_nothing_when_up_to_date_and_when_never_opted_in(tmp_path, agent):
     root = sampled(tmp_path)
     assert stop_hook_check(root, stdin_for(agent, root)) == (0, None)  # no block: never opted in, never nagged
@@ -674,7 +681,7 @@ def test_samt_hooks_help_names_the_flags_and_when_a_model_runs(monkeypatch, caps
     # As options, not as words: a flag one option's prose mentions is a
     # substring of the help, not an option of the command.
     options = declared_options(hooks_app)
-    for flag in ("--install", "--uninstall"):
+    for flag in ("--install", "--uninstall", "--agent"):
         assert options.get(flag) is True, f"{flag} is not a visible option of samt hooks"
         assert flag in out
     assert "--verify" not in options and "--verify" not in out  # retired
@@ -1069,7 +1076,7 @@ def test_a_hook_that_bakes_an_interpreter_is_older_and_rewritten_on_reinstall(tm
     assert "rewritten (updated to the current script)" in updated.stderr
     assert "Stop hook rewritten (updated to the current command)" in updated.stderr
     after = runner.invoke(hooks_app, [str(root)]).stdout
-    assert "older" not in after and after.count("(this samt)") == 2
+    assert "older" not in after and after.count("(this samt)") == 1 and "runs the same" in after
     assert (root / PRE_COMMIT).read_bytes() == script().encode()
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
     assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]
@@ -1090,17 +1097,18 @@ def test_status_names_the_samt_a_hook_would_run_and_broken_when_there_is_none(mo
         encoding="utf-8",
     )
     out = runner.invoke(hooks_app, [str(root)]).stdout
-    assert out.count(f"runs {other.as_posix()} (NOT the samt printing this; `samt hooks --install` rewrites it)") == 2
+    assert out.count(f"runs {other.as_posix()} (NOT the samt printing this; `samt hooks --install` rewrites it)") == 1
+    assert "claude stop hook  installed; runs the same" in out
     # That samt gone and none on PATH: BROKEN, with what was tried.
     other.unlink()
     monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: None)
     out = runner.invoke(hooks_app, [str(root)]).stdout
-    assert out.count(f"BROKEN: nothing to run -- tried {other.as_posix()}, PATH") == 2
+    assert out.count(f"BROKEN: nothing to run -- tried {other.as_posix()}, PATH") == 1 and "runs the same" in out
     assert "installed;" in out and "never runs" not in out
     # Gone, but a samt on PATH: that one runs, and is named as not this one.
     monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(tmp_path / "path" / "samt") if name == "samt" else None)
     out = runner.invoke(hooks_app, [str(root)]).stdout
-    assert out.count(f"runs samt on PATH, {(tmp_path / 'path' / 'samt').as_posix()} (NOT the samt printing this") == 2
+    assert out.count(f"runs samt on PATH, {(tmp_path / 'path' / 'samt').as_posix()} (NOT the samt printing this") == 1
     # A uvx install: the hook runs uvx, and says so.
     (root / PRE_COMMIT).write_text(script(Baked(None, "samt")), encoding="utf-8", newline="\n")
     monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: "/usr/bin/uvx" if name == "uvx" else None)
@@ -1109,7 +1117,7 @@ def test_status_names_the_samt_a_hook_would_run_and_broken_when_there_is_none(mo
     # --install from this samt rewrites both to this one.
     monkeypatch.undo()
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
-    assert runner.invoke(hooks_app, [str(root)]).stdout.count("(this samt)") == 2
+    assert runner.invoke(hooks_app, [str(root)]).stdout.count("(this samt)") == 1
 
 
 def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapper_is_kept(tmp_path):
@@ -1159,3 +1167,291 @@ def test_the_hook_texts_carry_nothing_sh_would_execute_inside_double_quotes():
     # in it is escaped for the string it sits in.
     irish = Baked("C:/Users/O'Brien/.local/bin/samt.exe", None)
     assert "O'\\''Brien" in launch_line("claude", "sh", irish) and "O''Brien" in launch_line("claude", "powershell", irish)
+
+
+# --- the four agents ----------------------------------------------------------------
+#
+# One table (`hooks.AGENTS`), one install: a stop hook per agent found on this
+# machine (by its home directory) or in the project (by its directory), the
+# file personal where the agent documents one and kept personal through
+# `.git/info/exclude` where it does not. Every file is planned before any is
+# written; "ours" is the entry whose command carries `samt hooks --stop-hook`.
+
+
+def by_name(name: str):
+    return next(agent for agent in AGENTS if agent.name == name)
+
+
+def entry_of(root: Path, agent) -> list:
+    data = json.loads((root / agent.file).read_text(encoding="utf-8"))
+    return data["hooks"][agent.event]
+
+
+def test_the_table_names_the_four_agents_with_their_documented_files_and_events():
+    assert [(a.name, a.file.as_posix(), a.event) for a in AGENTS] == [
+        ("claude", ".claude/settings.local.json", "Stop"),
+        ("codex", ".codex/hooks.json", "Stop"),
+        ("gemini", ".gemini/settings.json", "AfterAgent"),
+        ("copilot", ".github/copilot/settings.local.json", "agentStop"),
+    ]
+    # Personal where the agent has a personal file, excluded from git where not.
+    assert [a.name for a in AGENTS if a.excluded] == ["codex", "gemini"]
+    assert by_name("copilot").flat and by_name("copilot").versioned and by_name("copilot").home_env == "COPILOT_HOME"
+
+
+@pytest.mark.parametrize("name", ["claude", "codex", "gemini", "copilot"])
+def test_install_for_one_agent_writes_exactly_its_entry(tmp_path, name):
+    agent = by_name(name)
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", name])
+    assert result.exit_code == EXIT_OK, result.stderr
+    written = set(listing(root)) - set(before)
+    expected = {str(PRE_COMMIT), str(agent.file)} | ({str(EXCLUDE)} if agent.excluded else set())
+    assert written == expected
+    assert f"{agent.file}: Stop hook installed (runs the free sync check; never a model)" in result.stderr
+    data = json.loads((root / agent.file).read_text(encoding="utf-8"))
+    which = baked()
+    expected_data = {"hooks": {agent.event: [agent.entry(which)]}}
+    if agent.name == "claude":
+        expected_data["permissions"] = {"deny": [*sealed_rules()]}
+    if agent.versioned:
+        expected_data = {"version": 1, **expected_data}
+    assert data == expected_data
+    assert list(data)[0] == ("version" if agent.versioned else "hooks")
+    # The shape each tool documents.
+    hook = data["hooks"][agent.event][0] if agent.flat else data["hooks"][agent.event][0]["hooks"][0]
+    assert hook["type"] == "command"
+    if name == "codex":
+        assert hook["commandWindows"].startswith('powershell -NoProfile -Command "') and hook["commandWindows"].endswith('"')
+        assert '"' not in hook["commandWindows"][len('powershell -NoProfile -Command "'):-1]
+    if name == "gemini":
+        assert hook["name"] == "samt" and "commandWindows" not in hook
+    if name == "copilot":
+        assert set(hook) == {"type", "bash", "powershell", "timeoutSec"} and hook["timeoutSec"] == 30
+        assert hook["bash"] == launch_line("copilot", "sh", which) and hook["powershell"] == launch_line("copilot", "powershell", which)
+        # Copilot treats exit 2 as a warning, not a block: the not-found text goes to stderr with exit 2.
+        assert 'exit 2' in hook["bash"] and "exit 2" in hook["powershell"] and "systemMessage" not in hook["bash"]
+    else:
+        assert "systemMessage" in hook["command"] and "exit 2" not in hook["command"]
+    # Idempotent, byte for byte.
+    snapshot = listing(root)
+    again = runner.invoke(hooks_app, [str(root), "--install", "--agent", name])
+    assert again.exit_code == EXIT_OK and listing(root) == snapshot
+    assert "Stop hook already installed, unchanged" in again.stderr
+    # Uninstall reverses it exactly.
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    assert listing(root) == before
+
+
+@pytest.mark.parametrize("name", ["codex", "gemini", "copilot"])
+def test_install_merges_into_a_foreign_file_and_uninstall_leaves_it_as_found(tmp_path, name):
+    agent = by_name(name)
+    root = project(tmp_path)
+    seeded = {
+        "version": 1,
+        "disableAllHooks": False,
+        "hooks": {
+            "SessionStart": [{"type": "command", "command": "echo hi"}],
+            agent.event: [{"type": "command", "command": "my-own-check"}] if agent.flat else [{"hooks": [{"type": "command", "command": "my-own-check"}]}],
+        },
+    }
+    (root / agent.file).parent.mkdir(parents=True)
+    (root / agent.file).write_text(json.dumps(seeded), encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install", "--agent", name]).exit_code == EXIT_OK
+    data = json.loads((root / agent.file).read_text(encoding="utf-8"))
+    assert data["version"] == 1 and data["disableAllHooks"] is False
+    assert data["hooks"]["SessionStart"] == seeded["hooks"]["SessionStart"]
+    assert data["hooks"][agent.event][0] == seeded["hooks"][agent.event][0]
+    assert data["hooks"][agent.event][1] == agent.entry(baked())
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    assert json.loads((root / agent.file).read_text(encoding="utf-8")) == seeded
+
+
+@pytest.mark.parametrize("name", ["claude", "codex", "gemini", "copilot"])
+def test_an_older_entry_is_rewritten_and_a_key_the_user_added_beside_it_stays(tmp_path, name):
+    agent = by_name(name)
+    root = project(tmp_path)
+    elsewhere = tmp_path / "old" / "clone" / ".venv" / "bin" / "samt"
+    elsewhere.parent.mkdir(parents=True)
+    elsewhere.write_bytes(b"")
+    old = {**agent.fields(Baked(elsewhere.as_posix(), None)), "timeout": 5}
+    (root / agent.file).parent.mkdir(parents=True)
+    (root / agent.file).write_text(json.dumps({"hooks": {agent.event: [old if agent.flat else {"hooks": [old]}]}}), encoding="utf-8")
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert f"{name} stop hook" in out and f"runs {elsewhere.as_posix()} (NOT the samt printing this" in out
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", name])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"{agent.file}: Stop hook rewritten (updated to the current command)" in result.stderr
+    [entry] = entry_of(root, agent)
+    hook = entry if agent.flat else entry["hooks"][0]
+    assert hook == {**agent.fields(baked()), "timeout": 5}
+    # And now nothing is left to do.
+    assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install", "--agent", name]).stderr
+    assert "runs the same" in runner.invoke(hooks_app, [str(root)]).stdout
+
+
+@pytest.mark.parametrize("name", ["codex", "gemini", "copilot"])
+def test_an_unparseable_agent_file_refuses_and_nothing_anywhere_is_written(tmp_path, name):
+    agent = by_name(name)
+    root = project(tmp_path)
+    (root / agent.file).parent.mkdir(parents=True)
+    (root / agent.file).write_text("{not json", encoding="utf-8")
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", f"{name}", "--agent", "claude"])
+    assert result.exit_code == EXIT_NO_REPORT
+    assert f"{agent.file} could not be parsed as JSON" in result.stderr
+    assert listing(root) == before  # not the pre-commit, not Claude's file, not the exclude
+
+
+def test_codex_and_gemini_files_are_kept_personal_through_the_exclude_block(tmp_path):
+    root = project(tmp_path)
+    exclude = root / EXCLUDE
+    exclude.parent.mkdir()
+    exclude.write_text("# git's own lines\n*.swp\n", encoding="utf-8")
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", "codex", "--agent", "gemini", "--agent", "claude"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    text = exclude.read_text(encoding="utf-8")
+    assert text == f"# git's own lines\n*.swp\n{EXCLUDE_BEGIN}\n.codex/hooks.json\n.gemini/settings.json\n{EXCLUDE_END}\n"
+    assert ".claude" not in text  # personal by nature: nothing to exclude
+    assert f"{EXCLUDE}: keeps .codex/hooks.json, .gemini/settings.json out of git" in result.stderr
+    assert hooks.excluded(root) == (".codex/hooks.json", ".gemini/settings.json")
+    assert ".gitignore" not in {p.name for p in root.iterdir()}
+    # The status says so beside each.
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert "at .codex" in out and "(excluded from git; Codex asks for /hooks before the first run)" in out
+    assert "(excluded from git; Gemini CLI warns before the first run" in out
+    # A second install changes nothing; one more agent extends the block.
+    snapshot = listing(root)
+    assert runner.invoke(hooks_app, [str(root), "--install", "--agent", "codex"]).exit_code == EXIT_OK
+    assert listing(root) == snapshot
+    # Uninstall removes exactly the block.
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    assert exclude.read_text(encoding="utf-8") == "# git's own lines\n*.swp\n"
+    assert not (root / ".codex" / "hooks.json").exists() and not (root / ".gemini" / "settings.json").exists()
+
+
+def test_an_exclude_file_that_held_nothing_but_our_block_is_removed_and_a_plain_folder_gets_none(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install", "--agent", "codex"]).exit_code == EXIT_OK
+    assert (root / EXCLUDE).read_text(encoding="utf-8") == f"{EXCLUDE_BEGIN}\n.codex/hooks.json\n{EXCLUDE_END}\n"
+    assert runner.invoke(hooks_app, [str(root), "--uninstall"]).exit_code == EXIT_OK
+    assert not (root / EXCLUDE).exists()
+    plain = sampled(tmp_path / "plain")
+    before = listing(plain)
+    assert runner.invoke(hooks_app, [str(plain), "--install", "--agent", "gemini"]).exit_code == EXIT_OK
+    assert set(listing(plain)) - set(before) == {str(by_name("gemini").file)}  # the file is just a file
+
+
+def test_codex_s_toml_hooks_table_is_named_and_never_written(tmp_path):
+    root = project(tmp_path)
+    (root / ".codex").mkdir()
+    toml = root / ".codex" / "config.toml"
+    toml.write_text('[hooks]\nStop = [{ hooks = [{ type = "command", command = "mine" }] }]\n', encoding="utf-8")
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK  # .codex/ present: detected
+    assert (root / ".codex" / "hooks.json").exists()
+    assert toml.read_text(encoding="utf-8").startswith("[hooks]\n")
+    assert ".codex/config.toml has a [hooks] table samt does not read" in runner.invoke(hooks_app, [str(root)]).stdout
+
+
+def test_detection_is_by_home_directory_or_project_directory_and_pure(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    root = project(tmp_path / "project")
+    names = lambda found: [agent.name for agent in found]  # noqa: E731
+    assert names(detect(root, home, {})) == []
+    (home / ".codex").mkdir()
+    assert names(detect(root, home, {})) == ["codex"]
+    (root / ".gemini").mkdir()
+    assert names(detect(root, home, {})) == ["codex", "gemini"]
+    elsewhere = tmp_path / "copilot-home"
+    elsewhere.mkdir()
+    assert names(detect(root, home, {"COPILOT_HOME": str(elsewhere)})) == ["codex", "gemini", "copilot"]
+    assert names(detect(root, home, {"COPILOT_HOME": str(tmp_path / "missing")})) == ["codex", "gemini"]
+    (root / ".github").mkdir()  # a .github/ alone is workflows, not Copilot
+    assert names(detect(root, home, {})) == ["codex", "gemini"]
+    (root / ".github" / "copilot").mkdir()
+    assert names(detect(root, home, {})) == ["codex", "gemini", "copilot"]
+    (home / ".claude").mkdir()
+    assert names(detect(root, home, {})) == ["claude", "codex", "gemini", "copilot"]
+
+
+def test_install_creates_a_directory_only_for_an_agent_found_by_its_home_or_asked_for(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".codex").mkdir(parents=True)
+    monkeypatch.setattr(hooks, "home", lambda: home)
+    root = project(tmp_path / "project")
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    # Codex is on this machine: its directory is created, the project has not met it yet.
+    assert (root / ".codex" / "hooks.json").is_file()
+    # Claude Code is not: no stray .claude/, and the skip line says how to add it.
+    assert not (root / ".claude").exists()
+    assert "no Claude Code found (no ~/.claude and no .claude/ here); its stop hook skipped -- `samt hooks --agent claude` adds it" in result.stderr
+    assert not (root / ".gemini").exists() and not (root / ".github").exists()
+    # Asked for by name, an absent agent gets its file regardless.
+    assert runner.invoke(hooks_app, [str(root), "--install", "--agent", "copilot"]).exit_code == EXIT_OK
+    assert (root / ".github" / "copilot" / "settings.local.json").is_file()
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert "claude stop hook  not installed (no ~/.claude and no .claude/ here; `samt hooks --agent claude` adds it)" in out
+    assert "copilot stop hook installed; runs the same" in out
+
+
+def test_agent_none_installs_the_pre_commit_alone_and_an_unknown_name_refuses(tmp_path):
+    root = project(tmp_path)
+    before = listing(root)
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", "none"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert set(listing(root)) - set(before) == {str(PRE_COMMIT)}
+    assert "its stop hook skipped" in result.stderr
+    refused = runner.invoke(hooks_app, [str(root), "--install", "--agent", "cursor"])
+    assert refused.exit_code == EXIT_NO_REPORT
+    assert "no agent named 'cursor'; --agent takes one of claude, codex, gemini, copilot, or none" in refused.stderr
+    assert "Nothing was installed" in refused.stderr
+    without = runner.invoke(hooks_app, [str(root), "--agent", "codex"])
+    assert without.exit_code == EXIT_NO_REPORT and "takes --install" in without.stderr
+
+
+def test_status_has_one_line_per_agent_and_says_the_sealed_rule_is_claude_code_only(tmp_path):
+    root = project(tmp_path)
+    assert runner.invoke(hooks_app, [str(root), "--install", "--agent", "claude", "--agent", "copilot"]).exit_code == EXIT_OK
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    lines = out.splitlines()
+    labels = ["git pre-commit", "claude stop hook", "codex stop hook", "gemini stop hook", "copilot stop hook", "sealed read rule"]
+    assert all(line.startswith(f"{label:<18}") for line, label in zip(lines, labels, strict=False)), lines[:6]
+    assert lines[6] == ""
+    assert lines[1].startswith("claude stop hook  installed; runs the same (the free sync check; never a model) at")
+    assert "copilot stop hook installed; runs the same" in lines[4] and "(Copilot also runs the Claude Code entry when both are installed)" in lines[4]
+    assert lines[5].startswith("sealed read rule  installed at") and "(Claude Code only:" in lines[5]
+    assert "`--agent NAME` adds one agent's" in out
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_codex_s_windows_line_and_copilot_s_two_fields_run_the_same_resolution(tmp_path, shell):
+    # Codex's commandWindows is `powershell -NoProfile -Command "<line>"`: one
+    # string valid under cmd and under PowerShell, because the line inside
+    # carries no double quote and no `$`. Run it from both parents on Windows.
+    records = tmp_path / "records"
+    records.mkdir()
+    on_path = fake_bin(tmp_path / "on_path", "samt")
+    which = Baked((tmp_path / "nowhere" / "samt").as_posix(), None)
+    fields = by_name("codex").fields(which)
+    if shell == "powershell" and os.name == "nt":
+        for parent in ("cmd", "powershell"):
+            (records / "argv.txt").unlink(missing_ok=True)
+            if parent == "cmd":
+                done = _run(fields["commandWindows"], env=_env([on_path], records), shell=True)
+            else:
+                done = _run([_powershell(), "-NoProfile", "-Command", fields["commandWindows"]], env=_env([on_path], records))
+            assert done.returncode == 0, (parent, done.stderr)
+            assert recorded(records) == ("hooks --stop-hook", '{"stop_hook_active": false}'), parent
+        done = _run([_powershell(), "-NoProfile", "-Command", fields["commandWindows"]], env=_env([], records))
+        assert done.returncode == 0 and json.loads(done.stdout)["systemMessage"].startswith("samt: the stop hook found no samt")
+    copilot = by_name("copilot").fields(which)
+    if shell == "sh":
+        done = _run(["sh", "-c", copilot["bash"]], env=_env([], records))
+    else:
+        done = _run([_powershell(), "-NoProfile", "-Command", copilot["powershell"]], env=_env([], records))
+    # Copilot: exit 2 is a warning there, never a block, and stderr reaches the user.
+    assert done.returncode == 2 and done.stdout.strip() == ""
+    assert "samt: the stop hook found no samt -- tried" in done.stderr and "did NOT run" in done.stderr

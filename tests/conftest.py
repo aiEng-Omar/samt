@@ -107,6 +107,21 @@ def _trust_in_a_temporary_directory(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _one_agent_at_home(tmp_path_factory, monkeypatch):
+    """`samt hooks --install` writes a stop hook per coding agent it detects by a
+    directory in the user's home (`hooks.detect`). The suite's home holds Claude
+    Code's and no other, on every machine, so what a test installs never depends
+    on who is logged in; a detection test points `hooks.home` elsewhere."""
+    from samt import hooks
+
+    home = tmp_path_factory.mktemp("home")
+    (home / ".claude").mkdir()
+    monkeypatch.setattr(hooks, "home", lambda: home)
+    monkeypatch.delenv("COPILOT_HOME", raising=False)
+    return home
+
+
+@pytest.fixture(autouse=True)
 def _typed_at_a_terminal(monkeypatch):
     """Every test is a person at a terminal unless it says otherwise.
 

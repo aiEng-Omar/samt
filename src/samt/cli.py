@@ -1930,10 +1930,22 @@ def hooks(
             ),
         ),
     ] = False,
+    agent: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--agent",
+            help=(
+                "With --install: write the stop hook for this agent (claude, codex, "
+                "gemini, copilot; repeat for several) whether or not it is found here, "
+                "or `none` for the pre-commit alone. Without it, every agent found on "
+                "this machine or in the project gets one."
+            ),
+        ),
+    ] = None,
     stop_hook: Annotated[bool, typer.Option("--stop-hook", hidden=True)] = False,
     pre_commit: Annotated[bool, typer.Option("--pre-commit", hidden=True)] = False,
 ) -> None:
-    """Ask Samt automatically: at git commit, and when a Claude Code turn ends.
+    """Ask Samt automatically: at git commit, and when a coding agent's turn ends.
 
     Bare `samt hooks` prints what is installed; it writes nothing. Exit codes:
     0 done (or nothing to do), 2 refused -- a pre-commit Samt did not write,
@@ -1954,6 +1966,9 @@ def hooks(
         raise typer.Exit(code=EXIT_NO_REPORT)
     if install and uninstall:
         print("samt: --install and --uninstall are opposites; pick one", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if agent is not None and not install:
+        print("samt: --agent says which agents --install writes a stop hook for; it takes --install", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     if pre_commit:
@@ -1990,7 +2005,7 @@ def hooks(
         raise typer.Exit(code=EXIT_OK)
 
     try:
-        planned = plan_install(root) if install else plan_uninstall(root)
+        planned = plan_install(root, agents=agent) if install else plan_uninstall(root)
         if planned.refusals:
             for refusal in planned.refusals:
                 print(f"samt: {refusal}", file=sys.stderr)

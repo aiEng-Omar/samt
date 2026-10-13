@@ -52,7 +52,7 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -283,9 +283,12 @@ def launch_line(agent: str, shell: str, which: Baked | None = None) -> str:
     raise ValueError(f"no such shell: {shell}")
 
 
-_WARNING: dict[str, str] = {"claude": "json"}
+_WARNING: dict[str, str] = {"claude": "json", "codex": "json", "gemini": "json", "copilot": "stderr"}
 """How each agent surfaces a warning that does not block: `json` is a
-`systemMessage` field on stdout, `stderr` is text on stderr with exit 2."""
+`systemMessage` field on stdout (Claude Code, Codex and Gemini CLI all show
+it), `stderr` is text on stderr with exit 2 (Copilot CLI: "surfaced to the
+user", "the run continues"; its documented output fields are `decision` and
+`reason` alone)."""
 
 _SH_LAUNCHER = re.compile(r'\[ -x "([^"]+)" \]')
 _PS_LAUNCHER = re.compile(r"Test-Path -LiteralPath '((?:[^']|'')+)'")
@@ -478,21 +481,183 @@ def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tup
     return 0, tuple(lines)
 
 
+# --- the agents -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Agent:
+    """One coding agent's stop-hook dialect: its project file, the event, the
+    entry's shape, how it is detected. Read on 2026-10-13 from each tool's own
+    documentation; the sources and the table are in docs/boundaries/hooks.md."""
+
+    name: str
+    """The word on the command line and in the status: `claude`, `codex`, ..."""
+
+    title: str
+    """The tool's name as its documentation spells it."""
+
+    file: Path
+    """The project file the entry goes in, relative to the root."""
+
+    event: str
+    """The key under `hooks` that fires when the agent's turn ends."""
+
+    home: str
+    """The directory under the user's home whose presence says the tool is on
+    this machine: `.claude`, `.codex`, `.gemini`, `.copilot`."""
+
+    project_dir: Path
+    """The directory in the project whose presence says the project has met
+    the tool; created by an install only for an agent found by its home."""
+
+    shape: str
+    """How the hook dict is spelled: `command` (one sh line); `windows` (the
+    sh line and a `commandWindows` PowerShell line, Codex); `named` (the sh
+    line and a `name`, Gemini CLI); `split` (a `bash` and a `powershell`
+    field, Copilot CLI)."""
+
+    home_env: str | None = None
+    """An environment variable that moves the home directory (`COPILOT_HOME`)."""
+
+    excluded: bool = False
+    """The tool documents no personal project file, so Samt keeps the one it
+    writes personal through a marked block in `.git/info/exclude`."""
+
+    flat: bool = False
+    """The event's list holds hook dicts themselves (Copilot CLI) rather than
+    groups holding a `hooks` list."""
+
+    versioned: bool = False
+    """The file carries `"version": 1` (Copilot CLI); written when the file
+    is created, left as found otherwise."""
+
+    note: str = ""
+    """What the status says beside an installed entry."""
+
+    def fields(self, which: Baked) -> dict:
+        """The hook dict Samt writes for this agent -- the keys a rewrite
+        brings up to date, a user's extra keys left as they are."""
+        sh = launch_line(self.name, "sh", which)
+        if self.shape == "windows":
+            powershell = launch_line(self.name, "powershell", which)
+            return {"type": "command", "command": sh, "commandWindows": f'powershell -NoProfile -Command "{powershell}"'}
+        if self.shape == "named":
+            return {"type": "command", "name": "samt", "command": sh}
+        if self.shape == "split":
+            return {"type": "command", "bash": sh, "powershell": launch_line(self.name, "powershell", which), "timeoutSec": 30}
+        return {"type": "command", "command": sh}
+
+    def entry(self, which: Baked) -> dict:
+        """The list element Samt appends under the event."""
+        fields = self.fields(which)
+        return fields if self.flat else {"hooks": [fields]}
+
+    def absent(self) -> str:
+        return f"no ~/{self.home} and no {self.project_dir.as_posix()}/ here"
+
+
+AGENTS: tuple[Agent, ...] = (
+    Agent("claude", "Claude Code", SETTINGS, "Stop", ".claude", Path(".claude"), "command"),
+    Agent(
+        "codex", "Codex CLI", Path(".codex") / "hooks.json", "Stop", ".codex", Path(".codex"), "windows",
+        excluded=True, note="Codex asks for /hooks before the first run",
+    ),
+    Agent(
+        "gemini", "Gemini CLI", Path(".gemini") / "settings.json", "AfterAgent", ".gemini", Path(".gemini"), "named",
+        excluded=True, note="Gemini CLI warns before the first run; on Windows the line needs Git Bash",
+    ),
+    Agent(
+        "copilot", "GitHub Copilot CLI", Path(".github") / "copilot" / "settings.local.json", "agentStop",
+        ".copilot", Path(".github") / "copilot", "split", home_env="COPILOT_HOME", flat=True, versioned=True,
+        note="Copilot also runs the Claude Code entry when both are installed",
+    ),
+)
+"""Every agent `samt hooks` can write a stop hook for, in the status's order."""
+
+AGENT_NAMES = tuple(agent.name for agent in AGENTS)
+NO_AGENT = "none"
+"""`--agent none`: the pre-commit alone."""
+
+COMMAND_FIELDS = ("command", "commandWindows", "bash", "powershell")
+"""Every key a hook dict may carry a command line under, across the agents."""
+
+EXCLUDE = Path(".git") / "info" / "exclude"
+EXCLUDE_BEGIN = "# samt:hooks begin -- written by `samt hooks --install`; `samt hooks --uninstall` removes it."
+EXCLUDE_END = "# samt:hooks end"
+"""The marked block that keeps a project file personal where the agent has no
+personal file of its own: git's own place for a local ignore, never
+`.gitignore`. Ours is the pair of marker lines."""
+
+
+def home() -> Path:
+    """The user's home directory -- one function, so tests point it elsewhere."""
+    return Path.home()
+
+
+def detect(root: Path, home_dir: Path, env: Mapping[str, str]) -> tuple[Agent, ...]:
+    """The agents present: by a home directory on this machine, or by the
+    agent's directory in the project. Pure over its three inputs."""
+    root = Path(root)
+    return tuple(agent for agent in AGENTS if at_home(agent, home_dir, env) or (root / agent.project_dir).is_dir())
+
+
+def at_home(agent: Agent, home_dir: Path, env: Mapping[str, str]) -> bool:
+    if (Path(home_dir) / agent.home).is_dir():
+        return True
+    named = env.get(agent.home_env) if agent.home_env else None
+    return bool(named) and Path(named).is_dir()
+
+
+def choose(root: Path, agents: Sequence[str] | None) -> tuple[tuple[Agent, ...], str | None]:
+    """Which agents an install writes for: the detected ones, or the names
+    typed with `--agent` (`none` for the pre-commit alone). A name that is no
+    agent is a refusal line."""
+    if agents is None:
+        return detect(root, home(), os.environ), None
+    names = [name.strip().lower() for name in agents]
+    if names == [NO_AGENT]:
+        return (), None
+    unknown = [name for name in names if name not in AGENT_NAMES]
+    if unknown:
+        return (), (
+            f"no agent named {unknown[0]!r}; --agent takes one of {', '.join(AGENT_NAMES)}, "
+            f"or {NO_AGENT} for the pre-commit alone. Nothing was installed."
+        )
+    return tuple(agent for agent in AGENTS if agent.name in names), None
+
+
 # --- planning -------------------------------------------------------------------
 
 
-def plan_install(root: Path = Path(".")) -> Plan:
+def plan_install(root: Path = Path("."), agents: Sequence[str] | None = None) -> Plan:
+    """The pre-commit, a stop hook per agent present (or per `--agent` name),
+    and the exclude block for the files that have to stay personal -- every
+    file planned before any is written."""
     root = Path(root)
     artifacts: list[Artifact] = []
     skips: list[str] = []
     refusals: list[str] = []
 
-    _plan_git_install(root, artifacts, skips, refusals)
-    _plan_settings_install(root, artifacts, refusals)
+    chosen, problem = choose(root, agents)
+    if problem is not None:
+        return Plan((), (), (problem,))
+    which = baked()
+    _plan_git_install(root, artifacts, skips, refusals, which)
+    for agent in AGENTS:
+        if agent in chosen:
+            _plan_agent_install(agent, root, artifacts, refusals, which)
+        else:
+            skips.append(
+                f"no {agent.title} found ({agent.absent()}); its stop hook skipped -- "
+                f"`samt hooks --agent {agent.name}` adds it"
+            )
+    _plan_exclude_install(root, [agent.file for agent in chosen if agent.excluded], artifacts)
     return Plan(tuple(artifacts), tuple(skips), tuple(refusals))
 
 
 def plan_uninstall(root: Path = Path(".")) -> Plan:
+    """Everything of ours, from every agent's file that is here, and the
+    exclude block; nothing else."""
     root = Path(root)
     artifacts: list[Artifact] = []
     skips: list[str] = []
@@ -509,12 +674,17 @@ def plan_uninstall(root: Path = Path(".")) -> Plan:
         # to overwrite it: uninstall's promise is "ours is gone", and it is.
         skips.append(f"{PRE_COMMIT} was not written by samt; left alone")
 
-    _plan_settings_uninstall(root, artifacts, skips, refusals)
+    present = [agent for agent in AGENTS if (root / agent.file).exists()]
+    if not present:
+        skips.append("no samt stop hook here; nothing to remove")
+    for agent in present:
+        _plan_agent_uninstall(agent, root, artifacts, skips, refusals)
+    _plan_exclude_uninstall(root, artifacts)
     return Plan(tuple(artifacts), tuple(skips), tuple(refusals))
 
 
 def _plan_git_install(
-    root: Path, artifacts: list[Artifact], skips: list[str], refusals: list[str]
+    root: Path, artifacts: list[Artifact], skips: list[str], refusals: list[str], which: Baked
 ) -> None:
     git = root / ".git"
     if git.is_file():
@@ -537,7 +707,7 @@ def _plan_git_install(
 
     path = root / PRE_COMMIT
     before = _read(path)
-    after = script().encode("utf-8")
+    after = script(which).encode("utf-8")
     what = (
         f"pre-commit hook installed (runs `{PRE_COMMIT_COMMAND}`: the free state "
         "check; a model only for a project in Automatic mode)"
@@ -566,11 +736,30 @@ def _ours(raw: bytes) -> bool:
         return False
 
 
-# --- the settings file ----------------------------------------------------------
+# --- the agents' files ----------------------------------------------------------
 
 
-def _stop_entry() -> dict:
-    return {"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}
+def _hooks_of(entry: object, flat: bool) -> list[dict]:
+    """The hook dicts an event-list element holds: itself, for a flat list;
+    its `hooks`, for a group."""
+    if not isinstance(entry, dict):
+        return []
+    if flat:
+        return [entry]
+    if isinstance(entry.get("hooks"), list):
+        return [hook for hook in entry["hooks"] if isinstance(hook, dict)]
+    return []
+
+
+def _is_ours(hook: object) -> bool:
+    """Is this hook dict Samt's? Judged by a command field carrying
+    `STOP_COMMAND`, so a hand-edited wrapper still counts."""
+    return isinstance(hook, dict) and any(STOP_COMMAND in str(hook.get(key, "")) for key in COMMAND_FIELDS)
+
+
+def _recognised(entry: object, flat: bool = False) -> bool:
+    """Does this event-list element hold a hook of ours?"""
+    return any(_is_ours(hook) for hook in _hooks_of(entry, flat))
 
 
 def _written_by_samt(hook: object) -> bool:
@@ -579,26 +768,19 @@ def _written_by_samt(hook: object) -> bool:
     second, or a current line -- rather than a wrapper the user typed?"""
     if not isinstance(hook, dict):
         return False
-    command = str(hook.get("command", ""))
-    return (
-        command == STOP_COMMAND
-        or _STOP_PYTHON.search(command) is not None
-        or _CURRENT_LINE.search(command) is not None
-    )
+    for key in COMMAND_FIELDS:
+        command = str(hook.get(key, ""))
+        if command == STOP_COMMAND or _STOP_PYTHON.search(command) or _CURRENT_LINE.search(command):
+            return True
+    return False
 
 
-def _recognised(group: object) -> bool:
-    """Is this Stop group one of ours? Judged by the command carrying
-    `STOP_COMMAND`, so a hand-edited wrapper still counts."""
-    if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-        return False
-    return any(
-        isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", ""))
-        for hook in group["hooks"]
-    )
+def _behind(hook: dict, current: dict) -> bool:
+    """Does a hook Samt wrote differ, on the keys Samt writes, from today's?"""
+    return any(hook.get(key) != value for key, value in current.items())
 
 
-def _load_settings(raw: bytes | None, verb: str) -> tuple[dict | None, str | None]:
+def _load_settings(raw: bytes | None, verb: str, file: Path = SETTINGS) -> tuple[dict | None, str | None]:
     """The parsed settings object, or a refusal line. Absent file -> `{}`."""
     if raw is None:
         return {}, None
@@ -608,7 +790,7 @@ def _load_settings(raw: bytes | None, verb: str) -> tuple[dict | None, str | Non
         data = None
     if not isinstance(data, dict):
         return None, (
-            f"{SETTINGS} could not be parsed as JSON. Fix it by hand; Samt does "
+            f"{file} could not be parsed as JSON. Fix it by hand; Samt does "
             f"not guess which lines are yours, so nothing was {verb}."
         )
     return data, None
@@ -618,58 +800,64 @@ def _dump_settings(data: dict) -> bytes:
     return (json.dumps(data, indent=2) + "\n").encode("utf-8")
 
 
-def _plan_settings_install(root: Path, artifacts: list[Artifact], refusals: list[str]) -> None:
-    path = root / SETTINGS
+def _plan_agent_install(agent: Agent, root: Path, artifacts: list[Artifact], refusals: list[str], which: Baked) -> None:
+    path = root / agent.file
     before = _read(path)
-    data, refusal = _load_settings(before, "installed")
+    data, refusal = _load_settings(before, "installed", agent.file)
     if data is None:
         refusals.append(refusal or "")
         return
     hooks = data.get("hooks", {})
-    if not isinstance(hooks, dict) or not isinstance(hooks.get("Stop", []), list):
+    if not isinstance(hooks, dict) or not isinstance(hooks.get(agent.event, []), list):
         refusals.append(
-            f"{SETTINGS} has a 'hooks' section Samt does not understand. Fix it "
+            f"{agent.file} has a 'hooks' section Samt does not understand. Fix it "
             "by hand; nothing was installed."
         )
         return
-    permissions = data.get("permissions", {})
+    permissions = data.get("permissions", {}) if agent.name == "claude" else {}
     if not isinstance(permissions, dict) or not isinstance(permissions.get("deny", []), list):
         refusals.append(
-            f"{SETTINGS} has a 'permissions' section Samt does not understand. Fix it "
+            f"{agent.file} has a 'permissions' section Samt does not understand. Fix it "
             "by hand; nothing was installed."
         )
         return
-    data["hooks"] = hooks
-    stop = hooks.setdefault("Stop", [])
-    ours = [group for group in stop if _recognised(group)]
-    what = "Stop hook already installed, unchanged"
     changed = False
+    if agent.versioned and "version" not in data:
+        data = {"version": 1, **data}
+        changed = True
+    data["hooks"] = hooks
+    entries = hooks.setdefault(agent.event, [])
+    ours = [entry for entry in entries if _recognised(entry, agent.flat)]
+    current = agent.fields(which)
+    what = "Stop hook already installed, unchanged"
     if ours:
         # An entry Samt itself wrote earlier -- the bare `samt` of the first
         # Samt, the baked interpreter of the second, or a current line for
-        # another launcher -- is brought up to date. A user's own wrapper
+        # another launcher -- is brought up to date on the keys Samt writes;
+        # a key the user added beside them stays. A user's own wrapper
         # (`uv run samt hooks --stop-hook`) is respected, not replaced: the
         # string is theirs.
-        stale = [group for group in ours if any(_written_by_samt(hook) for hook in group["hooks"])]
-        if stale and not all(_stop_entry() == group for group in stale):
-            for group in stale:
-                group["hooks"] = [
-                    {**hook, "command": launch_line("claude", "sh")} if _written_by_samt(hook) else hook
-                    for hook in group["hooks"]
-                ]
+        behind = [
+            hook for entry in ours for hook in _hooks_of(entry, agent.flat)
+            if _written_by_samt(hook) and _behind(hook, current)
+        ]
+        for hook in behind:
+            hook.update(current)
+        if behind:
             what = "Stop hook rewritten (updated to the current command)"
             changed = True
     else:
-        stop.append(_stop_entry())
+        entries.append(agent.entry(which))
         what = "Stop hook installed (runs the free sync check; never a model)"
         changed = True
-    # The read rule for the sealed directory goes in with the Stop entry and
-    # comes out with it: one more thing of Samt's in the same file.
-    if _deny_sealed(data, permissions):
+    if agent.name == "claude" and _deny_sealed(data, permissions):
+        # The read rule for the sealed directory goes in with Claude Code's
+        # Stop entry and comes out with it: one more thing of Samt's in the
+        # same file, and Claude Code's permission syntax alone.
         what += "; read rule for the sealed directory added"
         changed = True
     artifacts.append(
-        Artifact(path, before, _dump_settings(data) if changed else before, f"{SETTINGS}: {what}")
+        Artifact(path, before, _dump_settings(data) if changed else before, f"{agent.file}: {what}")
     )
 
 
@@ -734,66 +922,125 @@ def _is_sealed_rule(entry: object) -> bool:
     return isinstance(entry, str) and (entry in sealed_rules() or _SEALED_RULE.match(entry) is not None)
 
 
-def _plan_settings_uninstall(
-    root: Path, artifacts: list[Artifact], skips: list[str], refusals: list[str]
+def _plan_agent_uninstall(
+    agent: Agent, root: Path, artifacts: list[Artifact], skips: list[str], refusals: list[str]
 ) -> None:
-    path = root / SETTINGS
+    path = root / agent.file
     before = _read(path)
     if before is None:
-        skips.append(f"no samt Stop hook in {SETTINGS}; nothing to remove")
+        skips.append(f"no samt Stop hook in {agent.file}; nothing to remove")
         return
-    data, refusal = _load_settings(before, "removed")
+    data, refusal = _load_settings(before, "removed", agent.file)
     if data is None:
         refusals.append(refusal or "")
         return
     hooks = data.get("hooks")
-    stop = hooks.get("Stop") if isinstance(hooks, dict) else None
-    hooked = isinstance(stop, list) and any(_recognised(group) for group in stop)
-    permissions = data.get("permissions")
+    entries = hooks.get(agent.event) if isinstance(hooks, dict) else None
+    hooked = isinstance(entries, list) and any(_recognised(entry, agent.flat) for entry in entries)
+    permissions = data.get("permissions") if agent.name == "claude" else None
     deny = permissions.get("deny") if isinstance(permissions, dict) else None
     denied = isinstance(deny, list) and any(_is_sealed_rule(each) for each in deny)
     if not hooked and not denied:
-        skips.append(f"no samt Stop hook in {SETTINGS}; nothing to remove")
+        skips.append(f"no samt Stop hook in {agent.file}; nothing to remove")
         return
 
     if hooked:
-        kept_groups = []
-        for group in stop:
-            if not _recognised(group):
-                kept_groups.append(group)
-                continue
-            inner = [
-                hook
-                for hook in group["hooks"]
-                if not (isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", "")))
-            ]
-            if inner:
-                kept_groups.append({**group, "hooks": inner})
-        if kept_groups:
-            hooks["Stop"] = kept_groups
+        kept = []
+        for entry in entries:
+            if not _recognised(entry, agent.flat):
+                kept.append(entry)
+            elif not agent.flat:
+                inner = [hook for hook in entry["hooks"] if not _is_ours(hook)]
+                if inner:
+                    kept.append({**entry, "hooks": inner})
+        if kept:
+            hooks[agent.event] = kept
         else:
-            del hooks["Stop"]
+            del hooks[agent.event]
         if not hooks:
             del data["hooks"]
     if denied:
         # Exactly Samt's rule and no other: a deny entry the user wrote stays.
-        kept = [each for each in deny if not _is_sealed_rule(each)]
-        if kept:
-            permissions["deny"] = kept
+        left = [each for each in deny if not _is_sealed_rule(each)]
+        if left:
+            permissions["deny"] = left
         else:
             del permissions["deny"]
         if not permissions:
             del data["permissions"]
-    if not data:
-        # Nothing but our entry: deleting the file reverses install exactly.
+    rest = {key: value for key, value in data.items() if not (agent.versioned and key == "version")}
+    if not rest:
+        # Nothing but our entry (and the version a new file needs): deleting
+        # the file reverses install exactly.
         artifacts.append(
-            Artifact(path, before, None, f"{SETTINGS}: removed (held nothing but Samt's entry)")
+            Artifact(path, before, None, f"{agent.file}: removed (held nothing but Samt's entry)")
         )
     else:
         what = "Stop hook removed" if hooked else "read rule for the sealed directory removed"
         if hooked and denied:
             what += "; read rule for the sealed directory removed"
-        artifacts.append(Artifact(path, before, _dump_settings(data), f"{SETTINGS}: {what}"))
+        artifacts.append(Artifact(path, before, _dump_settings(data), f"{agent.file}: {what}"))
+
+
+# --- the exclude block ----------------------------------------------------------
+
+
+def _exclude_split(text: str) -> tuple[str, list[str]]:
+    """`text` without Samt's block, and the paths the block listed."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    kept: list[str] = []
+    listed: list[str] = []
+    inside = False
+    for line in lines:
+        if line == EXCLUDE_BEGIN:
+            inside = True
+        elif inside and line == EXCLUDE_END:
+            inside = False
+        elif inside:
+            if line.strip():
+                listed.append(line.strip())
+        else:
+            kept.append(line)
+    return "\n".join(kept), listed
+
+
+def excluded(root: Path) -> tuple[str, ...]:
+    """The paths Samt's block in `.git/info/exclude` lists, if any."""
+    before = _read(Path(root) / EXCLUDE)
+    if before is None:
+        return ()
+    return tuple(_exclude_split(before.decode("utf-8", errors="replace"))[1])
+
+
+def _plan_exclude_install(root: Path, files: list[Path], artifacts: list[Artifact]) -> None:
+    if not files or not (root / ".git").is_dir():
+        return  # a plain folder has nothing to exclude: the file is just a file
+    path = root / EXCLUDE
+    before = _read(path)
+    rest, listed = _exclude_split(before.decode("utf-8", errors="replace") if before else "")
+    wanted = sorted(set(listed) | {file.as_posix() for file in files})
+    block = "\n".join([EXCLUDE_BEGIN, *wanted, EXCLUDE_END]) + "\n"
+    text = (rest.rstrip("\n") + "\n" if rest.strip() else "") + block
+    after = text.encode("utf-8")
+    names = ", ".join(wanted)
+    if before == after:
+        artifacts.append(Artifact(path, before, before, f"{EXCLUDE}: already keeps {names} out of git, unchanged"))
+    else:
+        artifacts.append(Artifact(path, before, after, f"{EXCLUDE}: keeps {names} out of git (personal, never committed)"))
+
+
+def _plan_exclude_uninstall(root: Path, artifacts: list[Artifact]) -> None:
+    path = root / EXCLUDE
+    before = _read(path)
+    if before is None:
+        return
+    rest, listed = _exclude_split(before.decode("utf-8", errors="replace"))
+    if not listed and EXCLUDE_BEGIN not in before.decode("utf-8", errors="replace"):
+        return
+    if rest.strip():
+        artifacts.append(Artifact(path, before, (rest.rstrip("\n") + "\n").encode("utf-8"), f"{EXCLUDE}: samt's block removed"))
+    else:
+        artifacts.append(Artifact(path, before, None, f"{EXCLUDE}: removed (held nothing but samt's block)"))
 
 
 # --- applying -------------------------------------------------------------------
@@ -821,55 +1068,93 @@ def apply(planned: Plan) -> None:
 
 
 def status(root: Path = Path(".")) -> str:
-    """The bare command's stdout: one line per half naming the samt the hook
-    would run and whether it is the one printing, plus how to change it."""
+    """The bare command's stdout: one line per hook naming the samt it would
+    run and whether it is the one printing, one per agent, and how to change
+    it."""
     root = Path(root)
+    rows: list[tuple[str, str]] = []
     raw = _read(root / PRE_COMMIT)
+    pre: Baked | None = None
     if raw is None:
         git = "not installed"
     elif not _ours(raw):
         git = "foreign: a pre-commit samt did not write"
     else:
         text = raw.decode("utf-8", errors="replace")
-        which = baked_in(text)
-        if which is None:
+        pre = baked_in(text)
+        if pre is None:
             git = OLDER_SCRIPT if _PYTHON_LINE.search(text) is None else OLDER_INTERPRETER.format(hook="script")
         else:
-            git = f"installed; {runs(which)}: the free state check, a model only in Automatic mode"
+            git = f"installed; {runs(pre)}: the free state check, a model only in Automatic mode"
+    rows.append(("git pre-commit", f"{git} at {PRE_COMMIT}"))
+
+    listed = excluded(root)
+    for agent in AGENTS:
+        rows.append((f"{agent.name} stop hook", _agent_status(agent, root, pre, listed)))
 
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
-    if refusal is not None:
-        claude = "unreadable: not valid JSON"
-    else:
-        stop = data.get("hooks", {}).get("Stop", []) if isinstance(data.get("hooks", {}), dict) else []
-        commands = [
-            str(hook.get("command", ""))
-            for group in (stop if isinstance(stop, list) else [])
-            if _recognised(group)
-            for hook in group["hooks"]
-            if isinstance(hook, dict) and STOP_COMMAND in str(hook.get("command", ""))
-        ]
-        if not commands:
-            claude = "not installed"
-        else:
-            carried = [baked_in(command) for command in commands]
-            if any(command == STOP_COMMAND for command in commands):
-                claude = OLDER_ENTRY
-            elif any(_STOP_PYTHON.search(command) for command in commands):
-                claude = OLDER_INTERPRETER.format(hook="entry")
-            elif any(which is None for which in carried):
-                claude = "installed; a wrapper you wrote (runs the free sync check)"
-            else:
-                claude = f"installed; {runs(carried[0])} (the free sync check; never a model)"
     deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
     sealed = "installed" if isinstance(deny, list) and all(rule in deny for rule in sealed_rules()) else "not installed"
-    return (
-        f"git pre-commit    {git} at {PRE_COMMIT}\n"
-        f"claude stop hook  {claude} at {SETTINGS}\n"
-        f"sealed read rule  {sealed} at {SETTINGS} (keeps Claude Code's file tools out of samt's sealed tests)\n"
-        "\n"
-        "`samt hooks --install` writes both; `samt hooks --uninstall` removes only ours.\n"
-    )
+    rows.append(("sealed read rule", f"{sealed} at {SETTINGS} (Claude Code only: keeps its file tools out of samt's sealed tests)"))
+
+    lines = [f"{label:<18}{words}" for label, words in rows]
+    lines += [
+        "",
+        "`samt hooks --install` writes the pre-commit and a stop hook per agent found here;",
+        "`--agent NAME` adds one agent's; `samt hooks --uninstall` removes only ours.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str, ...]) -> str:
+    path = root / agent.file
+    raw = _read(path)
+    if raw is None:
+        if at_home(agent, home(), os.environ) or (root / agent.project_dir).is_dir():
+            return f"not installed at {agent.file} (`samt hooks --install` adds it)"
+        return f"not installed ({agent.absent()}; `samt hooks --agent {agent.name}` adds it)"
+    data, refusal = _load_settings(raw, "read", agent.file)
+    if refusal is not None:
+        return f"unreadable: {agent.file} is not valid JSON"
+    hooks = data.get("hooks", {})
+    entries = hooks.get(agent.event, []) if isinstance(hooks, dict) else []
+    mine = [
+        hook
+        for entry in (entries if isinstance(entries, list) else [])
+        if _recognised(entry, agent.flat)
+        for hook in _hooks_of(entry, agent.flat)
+        if _is_ours(hook)
+    ]
+    tail = f" at {agent.file}"
+    if agent.excluded:
+        tail += f" ({'excluded from git; ' if agent.file.as_posix() in listed else ''}{agent.note})"
+    elif agent.note:
+        tail += f" ({agent.note})"
+    if agent.name == "codex" and _toml_hooks(root):
+        tail += "; .codex/config.toml has a [hooks] table samt does not read"
+    if not mine:
+        return f"not installed{tail}"
+    commands = [str(hook.get(key)) for hook in mine for key in ("command", "bash") if key in hook]
+    if any(command == STOP_COMMAND for command in commands):
+        return OLDER_ENTRY + tail
+    if any(_STOP_PYTHON.search(command) for command in commands):
+        return OLDER_INTERPRETER.format(hook="entry") + tail
+    carried = [baked_in(command) for command in commands]
+    if not carried or any(which is None for which in carried):
+        return f"installed; a wrapper you wrote (runs the free sync check){tail}"
+    words = "runs the same" if pre is not None and carried[0] == pre else runs(carried[0])
+    return f"installed; {words} (the free sync check; never a model){tail}"
+
+
+_TOML_HOOKS = re.compile(r"(?m)^\s*\[hooks\]")
+
+
+def _toml_hooks(root: Path) -> bool:
+    """Does `.codex/config.toml` carry a `[hooks]` table? Named, never read:
+    Samt writes JSON it can round-trip."""
+    raw = _read(root / ".codex" / "config.toml")
+    return raw is not None and _TOML_HOOKS.search(raw.decode("utf-8", errors="replace")) is not None
 
 
 OLDER_SCRIPT = "an older script that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
