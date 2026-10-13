@@ -1,0 +1,33 @@
+{
+  "note": "Written by hand on the generateContent reference's field names (ai.google.dev/api/generate-content, read 2026-10-13): one functionCall part answering the probe, STOP, thinking counted. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "functionCall": {
+                "name": "confirm_channel",
+                "args": {
+                  "ready": true
+                }
+              }
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 120,
+      "candidatesTokenCount": 9,
+      "thoughtsTokenCount": 40,
+      "totalTokenCount": 169
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-hand-call"
+  }
+}

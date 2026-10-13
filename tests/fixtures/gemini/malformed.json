@@ -1,0 +1,23 @@
+{
+  "note": "Written by hand: MALFORMED_FUNCTION_CALL, a reason outside the SDK's four words. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [],
+          "role": "model"
+        },
+        "finishReason": "MALFORMED_FUNCTION_CALL",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 30,
+      "candidatesTokenCount": 2,
+      "totalTokenCount": 32
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-hand-malformed"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "note": "Written by hand: a text answer where a call was forced, STOP. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "I cannot call a tool here."
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 30,
+      "candidatesTokenCount": 8,
+      "totalTokenCount": 38
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-hand-prose"
+  }
+}

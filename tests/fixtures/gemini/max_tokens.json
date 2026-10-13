@@ -1,0 +1,24 @@
+{
+  "note": "Written by hand: MAX_TOKENS with no call, the room spent thinking. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [],
+          "role": "model"
+        },
+        "finishReason": "MAX_TOKENS",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 30,
+      "candidatesTokenCount": 0,
+      "thoughtsTokenCount": 256,
+      "totalTokenCount": 286
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-hand-max"
+  }
+}

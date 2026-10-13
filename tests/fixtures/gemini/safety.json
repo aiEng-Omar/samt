@@ -1,0 +1,19 @@
+{
+  "note": "Written by hand: a candidate finished SAFETY with no parts. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "finishReason": "SAFETY",
+        "index": 0,
+        "safetyRatings": []
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 30,
+      "totalTokenCount": 30
+    },
+    "modelVersion": "gemini-2.5-flash",
+    "responseId": "resp-hand-safety"
+  }
+}

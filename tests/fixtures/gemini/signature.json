@@ -1,0 +1,36 @@
+{
+  "note": "Written by hand: a functionCall part with the id and thoughtSignature fields the reference defines, so the chat's echo can be pinned. Not a recording.",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "thought": true,
+              "text": "(a thought summary)"
+            },
+            {
+              "functionCall": {
+                "id": "fc-1",
+                "name": "goal",
+                "args": {}
+              },
+              "thoughtSignature": "c2lnbmF0dXJl"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 50,
+      "candidatesTokenCount": 3,
+      "totalTokenCount": 53
+    },
+    "modelVersion": "gemini-2.5-pro",
+    "responseId": "resp-hand-signature"
+  }
+}
