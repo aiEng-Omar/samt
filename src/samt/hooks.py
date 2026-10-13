@@ -36,12 +36,21 @@ makes with "edits inside this block are overwritten"); anything unrecognisable
 refuses with nothing written at all. Both halves are planned before either is
 written, so a refusal anywhere means no file anywhere changed.
 
+How a hook finds samt is `RESOLVE_ORDER`: at most one launcher path baked at
+install (never one under a cache -- a `uvx` environment is gone on the next
+release), then `samt` on PATH, then `uvx` when the install was one, else one
+line naming what was tried, and pass. Bare `samt hooks` resolves the same
+order and names the samt each hook would run.
+
 No LLM anywhere in this module: it writes two small files and reads answers
 (`sync.stale`, `sync.plan`) that code computed.
 """
 
+import importlib.metadata
 import json
+import os
 import re
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -75,38 +84,241 @@ PRE_COMMIT_COMMAND = "samt hooks --pre-commit"
 script carries no decision and is the same in every mode. Its presence is how
 `status` tells the current script from one an older Samt wrote."""
 
-MISSING = (
-    "is gone (the Python samt was installed from), so the check did NOT run; "
-    "run samt hooks --install from the samt you use now to rewrite the hook"
+NOT_FOUND = (
+    "samt was not found -- tried {tried}; the check did NOT run; "
+    "install samt and run samt hooks --install from it"
 )
-"""Said by an installed hook whose interpreter no longer exists. Fail-open
-stays -- the commit or the stop goes through -- but never silently. No
-backticks and no `$`: the text sits inside a double-quoted sh string, where
-either would be executed instead of printed."""
+"""Said by an installed hook that resolved no samt to run. Fail-open stays --
+the commit or the stop goes through -- but never silently. No backticks, no
+`$`, no parenthesis and no quote of either kind: the text sits inside a
+double-quoted sh string, a single-quoted PowerShell string and a JSON string,
+and each would read one of those as its own."""
 
+RESOLVE_ORDER = ("launcher", "path", "uvx")
+"""How an installed hook finds samt when it runs, in order: the one launcher
+baked at install (never a path under a cache), then `samt` on the PATH of
+whatever ran git or the agent, then `uvx --from <dist> samt` -- only when the
+install itself was a uvx run. Nothing found: one line naming what was tried,
+and pass. The pre-commit script, every stop-hook line and the status output
+are generated from this tuple, and the tests run them."""
+
+_ARCHIVE = "archive-v0"
+"""The segment under uv's cache where `uvx` keeps its disposable environments."""
+
+
+@dataclass(frozen=True)
+class Baked:
+    """What an install writes into a hook so it can find samt later: at most
+    one launcher path, and the distribution name when the install was `uvx`."""
+
+    launcher: str | None
+    """The `samt` launcher as an absolute POSIX-style path -- `~/.local/bin/
+    samt` for `uv tool` and pipx, `.venv/Scripts/samt.exe` for a clone -- or
+    None when there is none to bake: a `uvx` run, or a Python with no
+    launcher beside it."""
+
+    uvx: str | None
+    """The distribution name (`samt`, or `samt-cli` should the bare name be
+    taken) when samt was installed by `uvx`, so the hook may run `uvx --from
+    <dist> samt`; else None."""
+
+    @property
+    def tried(self) -> str:
+        """The not-found line's list: what the hook looked for."""
+        places = [self.launcher] if self.launcher else []
+        places.append("PATH")
+        if self.uvx:
+            places.append("uvx")
+        return ", ".join(places)
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """What an installed hook would run, decided the way the hook decides."""
+
+    kind: str
+    """One of `RESOLVE_ORDER`, or `none`."""
+
+    command: str | None
+    """The launcher's path, PATH's `samt`, `uvx --from <dist> samt`, or None."""
+
+
+def uv_cache_dir() -> Path:
+    """Where `uvx` keeps its environments: `UV_CACHE_DIR`, else uv's platform
+    default (`%LOCALAPPDATA%\\uv\\cache`, `~/Library/Caches/uv`,
+    `$XDG_CACHE_HOME/uv` or `~/.cache/uv`)."""
+    named = os.environ.get("UV_CACHE_DIR")
+    if named:
+        return Path(named)
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA")
+        return (Path(base) if base else Path.home() / "AppData" / "Local") / "uv" / "cache"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "uv"
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    return (Path(xdg) if xdg else Path.home() / ".cache") / "uv"
+
+
+def ephemeral(path: str | Path) -> bool:
+    """Is this path inside an environment that will not be there after the
+    next release -- `uvx`'s archive under uv's cache, or `pipx run`'s cache?
+    A hook that remembers such a path is the bug the resolution order fixes."""
+    parts = Path(path).absolute().parts
+    if _ARCHIVE in parts or (".cache" in parts and "pipx" in parts):
+        return True
+    try:
+        Path(path).absolute().relative_to(uv_cache_dir().absolute())
+    except ValueError:
+        return False
+    return True
+
+
+def launcher() -> str | None:
+    """The `samt` launcher to bake, found at install time: `samt` on PATH,
+    else `samt` beside the running interpreter (a clone's `.venv`, an
+    activated venv); never one under a cache. Symlinks are kept as spelled:
+    `~/.local/bin/samt` outlives the venv it points into."""
+    candidates: list[Path] = []
+    found = shutil.which("samt")
+    if found:
+        candidates.append(Path(found))
+    exe = Path(sys.executable)
+    candidates.append(exe.with_name("samt.exe" if exe.suffix.lower() == ".exe" else "samt"))
+    for candidate in candidates:
+        if candidate.is_file() and not ephemeral(candidate):
+            return candidate.absolute().as_posix()
+    return None
+
+
+def uvx_dist() -> str | None:
+    """The distribution name to hand `uvx --from`, when the samt installing
+    the hook is itself a `uvx` run; else None."""
+    if not ephemeral(sys.executable):
+        return None
+    try:
+        names = importlib.metadata.packages_distributions().get("samt")
+        if names:
+            return names[0]
+        return importlib.metadata.distribution("samt").metadata["Name"]
+    except Exception:
+        return "samt"
+
+
+def baked() -> Baked:
+    """What this samt's install would write into a hook."""
+    return Baked(launcher=launcher(), uvx=uvx_dist())
+
+
+def resolve(
+    which: Baked, on_path: str | None, uvx_on_path: bool, exists: Callable[[str], bool] | None = None
+) -> Resolved:
+    """What a hook written with `which` would run, in `RESOLVE_ORDER`, given
+    what PATH holds now. Pure given its inputs; `exists` is the launcher
+    check (`Path.is_file` by default)."""
+    is_there = exists or (lambda path: Path(path).is_file())
+    for kind in RESOLVE_ORDER:
+        if kind == "launcher" and which.launcher and is_there(which.launcher):
+            return Resolved("launcher", which.launcher)
+        if kind == "path" and on_path:
+            return Resolved("path", on_path)
+        if kind == "uvx" and which.uvx and uvx_on_path:
+            return Resolved("uvx", f"uvx --from {which.uvx} samt")
+    return Resolved("none", None)
+
+
+def not_found_text(which: Baked) -> str:
+    """The stop hook's own words when it resolved no samt."""
+    return f"samt: the stop hook found no samt -- tried {which.tried}; the check did NOT run; install samt and run samt hooks --install from it"
+
+
+def _single_quoted(text: str) -> str:
+    """`text` as one sh word in single quotes; a quote inside becomes `'\\''`."""
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def launch_line(agent: str, shell: str, which: Baked | None = None) -> str:
+    """One stop hook's command: find samt in `RESOLVE_ORDER` and run `samt
+    hooks --stop-hook` with stdin passed through; when nothing is found, say
+    so the way the agent surfaces a warning, and never block.
+
+    `shell` is `sh` (a POSIX line: Claude Code, Codex, Gemini CLI, Copilot's
+    `bash` field) or `powershell` (Copilot's `powershell` field, and the body
+    of Codex's `commandWindows`). The PowerShell line carries no `$` and no
+    double quote, so a parent shell that interpolates or re-quotes it passes
+    it through unchanged.
+    """
+    which = which or baked()
+    text = not_found_text(which)
+    warn = _WARNING.get(agent, "json")
+    if shell == "sh":
+        branches: list[str] = []
+        for kind in RESOLVE_ORDER:
+            if kind == "launcher" and which.launcher:
+                branches.append(f'[ -x "{which.launcher}" ]; then exec "{which.launcher}" hooks --stop-hook')
+            elif kind == "path":
+                branches.append(f"command -v samt >/dev/null 2>&1; then exec {STOP_COMMAND}")
+            elif kind == "uvx" and which.uvx:
+                branches.append(f"command -v uvx >/dev/null 2>&1; then exec uvx --from {which.uvx} {STOP_COMMAND}")
+        if warn == "stderr":
+            tail = f'echo "{text}" >&2; exit 2'
+        else:
+            tail = "echo " + _single_quoted(json.dumps({"systemMessage": text}, separators=(",", ":")))
+        return "if " + "; elif ".join(branches) + f"; else {tail}; fi"
+    if shell == "powershell":
+        branches = []
+        for kind in RESOLVE_ORDER:
+            if kind == "launcher" and which.launcher:
+                quoted = which.launcher.replace("'", "''")
+                branches.append(f"(Test-Path -LiteralPath '{quoted}') {{ & '{quoted}' hooks --stop-hook }}")
+            elif kind == "path":
+                branches.append(f"(Get-Command samt -ErrorAction SilentlyContinue) {{ {STOP_COMMAND} }}")
+            elif kind == "uvx" and which.uvx:
+                branches.append(f"(Get-Command uvx -ErrorAction SilentlyContinue) {{ uvx --from {which.uvx} {STOP_COMMAND} }}")
+        said = text.replace("'", "''")
+        if warn == "stderr":
+            tail = f"[Console]::Error.WriteLine('{said}'); exit 2"
+        else:
+            tail = f"@{{systemMessage='{said}'}} | ConvertTo-Json -Compress"
+        return "if " + " elseif ".join(branches) + f" else {{ {tail} }}"
+    raise ValueError(f"no such shell: {shell}")
+
+
+_WARNING: dict[str, str] = {"claude": "json"}
+"""How each agent surfaces a warning that does not block: `json` is a
+`systemMessage` field on stdout, `stderr` is text on stderr with exit 2."""
+
+_SH_LAUNCHER = re.compile(r'\[ -x "([^"]+)" \]')
+_PS_LAUNCHER = re.compile(r"Test-Path -LiteralPath '((?:[^']|'')+)'")
+_UVX_DIST = re.compile(r"uvx --from (\S+) samt hooks")
+_CURRENT_LINE = re.compile(
+    r"command -v samt >/dev/null 2>&1; then exec samt hooks --stop-hook"
+    r"|Get-Command samt -ErrorAction SilentlyContinue\) \{ samt hooks --stop-hook"
+)
+"""The fragment every line `launch_line` writes carries: how a current entry
+is told from a wrapper the user typed."""
 _PYTHON_LINE = re.compile(r'^SAMT_PYTHON="([^"]+)"$', re.M)
 _STOP_PYTHON = re.compile(r'"([^"]+)" -m samt hooks --stop-hook')
+"""The shape the previous Samt wrote: the installing interpreter's path,
+baked. Recognised as `older` and rewritten by `--install`."""
+_LAUNCHER_LINE = re.compile(r'^SAMT_LAUNCHER="([^"]*)"$', re.M)
+_UVX_LINE = re.compile(r'^SAMT_UVX="([^"]*)"$', re.M)
 
 
-def interpreter() -> str:
-    """The Python running Samt, as an absolute POSIX-style path.
-
-    Baked into both hooks at install, because a bare `samt` resolves only where
-    PATH says so -- under `uv run` it does not, and a hook that cannot find its
-    command fails open on every commit, silently. `C:/Users/...` is a form
-    git's sh and the shell Claude Code runs a hook with both accept, and both
-    hooks quote it, so a space in the path is fine.
-    """
-    return Path(sys.executable).resolve().as_posix()
-
-
-def stop_command(python: str | None = None) -> str:
-    """The Claude Code Stop hook's command: the interpreter's absolute path, `-m
-    samt hooks --stop-hook`, and one line out loud if the interpreter is gone."""
-    py = python or interpreter()
-    return (
-        f'if [ -x "{py}" ]; then exec "{py}" -m {STOP_COMMAND}; '
-        f'else echo "samt: stop hook: {py} {MISSING}" >&2; fi'
+def baked_in(text: str) -> Baked | None:
+    """What an installed hook carries, read back from its text: the script's
+    two variable lines, or a stop line's launcher and uvx fragments. None for
+    a text of an older shape."""
+    launcher_line = _LAUNCHER_LINE.search(text)
+    if launcher_line is not None:
+        found = _UVX_LINE.search(text)
+        return Baked(launcher=launcher_line.group(1) or None, uvx=(found.group(1) or None) if found else None)
+    if _CURRENT_LINE.search(text) is None:
+        return None
+    found = _SH_LAUNCHER.search(text) or _PS_LAUNCHER.search(text)
+    dist = _UVX_DIST.search(text)
+    return Baked(
+        launcher=found.group(1).replace("''", "'") if found else None,
+        uvx=dist.group(1) if dist else None,
     )
 
 _HOOKS_PATH = re.compile(r"(?m)^\s*hooksPath\s*=")
@@ -157,36 +369,55 @@ class Plan:
 # --- the pre-commit script ------------------------------------------------------
 
 
-def script(python: str | None = None) -> str:
+def script(which: Baked | None = None) -> str:
     """The pre-commit hook, POSIX sh, LF only, the same in every mode.
 
     git runs it with the working-tree top as cwd, so no project path is baked
-    in and the repository can be moved. The one absolute path is the
-    interpreter's (`interpreter`), so the hook resolves on the machine that
-    installed it without PATH. It hands the whole question to
+    in and the repository can be moved. It finds samt in `RESOLVE_ORDER` --
+    the one launcher baked as `SAMT_LAUNCHER`, then PATH, then `uvx` when
+    `SAMT_UVX` names a distribution -- and hands the whole question to
     `samt hooks --pre-commit` (`pre_commit_check`), whose stdout is silenced
-    and whose stderr lines — the finding, the fix, the bypass — come through.
-    Only exit 1 refuses the commit; every other outcome passes, and every
-    outcome that is not a check -- the interpreter gone, samt exiting with
+    and whose stderr lines -- the finding, the fix, the bypass -- come
+    through. Only exit 1 refuses the commit; every other outcome passes, and
+    every outcome that is not a check -- no samt found, samt exiting with
     anything but 0 or 1 -- says so on stderr. Fail-open, never silent.
     """
-    py = python or interpreter()
+    which = which or baked()
     lines = [
         "#!/bin/sh",
         f"{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.",
         f"# Refuses a commit while {PROJECT_STATE}'s derived block is behind the disk and,",
         "# only for a project `samt setup` put in Automatic mode, while a Done line is",
         "# CONTRADICTED (one model call per commit, within that mode's daily limit).",
-        "# Fail-open, out loud: a missing interpreter or a samt failure says so and never blocks.",
+        "# Finds samt by the launcher below, then PATH, then uvx when the install was one.",
+        "# Fail-open, out loud: no samt found or a samt failure says so and never blocks.",
         "",
-        f'SAMT_PYTHON="{py}"',
-        'if [ ! -x "$SAMT_PYTHON" ]; then',
-        f'    echo "samt: pre-commit: $SAMT_PYTHON {MISSING}" >&2',
+        f'SAMT_LAUNCHER="{which.launcher or ""}"',
+        f'SAMT_UVX="{which.uvx or ""}"',
+    ]
+    for index, kind in enumerate(RESOLVE_ORDER):
+        word = "if" if index == 0 else "elif"
+        if kind == "launcher":
+            lines += [
+                f'{word} [ -n "$SAMT_LAUNCHER" ] && [ -x "$SAMT_LAUNCHER" ]; then',
+                '    "$SAMT_LAUNCHER" hooks --pre-commit >/dev/null',
+            ]
+        elif kind == "path":
+            lines += [
+                f"{word} command -v samt >/dev/null 2>&1; then",
+                f"    {PRE_COMMIT_COMMAND} >/dev/null",
+            ]
+        elif kind == "uvx":
+            lines += [
+                f'{word} [ -n "$SAMT_UVX" ] && command -v uvx >/dev/null 2>&1; then',
+                f'    uvx --from "$SAMT_UVX" {PRE_COMMIT_COMMAND} >/dev/null',
+            ]
+        lines.append("    status=$?")
+    lines += [
+        "else",
+        f'    echo "samt: pre-commit: {NOT_FOUND.format(tried=which.tried)}" >&2',
         "    exit 0",
         "fi",
-        "",
-        f'"$SAMT_PYTHON" -m {PRE_COMMIT_COMMAND} >/dev/null',
-        "status=$?",
         'if [ "$status" -eq 1 ]; then',
         "    exit 1",
         "fi",
@@ -339,20 +570,21 @@ def _ours(raw: bytes) -> bool:
 
 
 def _stop_entry() -> dict:
-    return {"hooks": [{"type": "command", "command": stop_command()}]}
+    return {"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}
 
 
 def _written_by_samt(hook: object) -> bool:
     """Is this hook's command one Samt wrote -- the bare `samt hooks
-    --stop-hook` of an older install, or the current shape around any
-    interpreter -- rather than a wrapper the user typed?"""
+    --stop-hook` of the first Samt, the interpreter-baking shape of the
+    second, or a current line -- rather than a wrapper the user typed?"""
     if not isinstance(hook, dict):
         return False
     command = str(hook.get("command", ""))
-    # The bare form an older Samt wrote, or any wording of the current form:
-    # a quoted interpreter path before `-m samt hooks --stop-hook`. A user's
-    # wrapper (`uv run samt hooks --stop-hook`) has neither.
-    return command == STOP_COMMAND or _STOP_PYTHON.search(command) is not None
+    return (
+        command == STOP_COMMAND
+        or _STOP_PYTHON.search(command) is not None
+        or _CURRENT_LINE.search(command) is not None
+    )
 
 
 def _recognised(group: object) -> bool:
@@ -413,15 +645,16 @@ def _plan_settings_install(root: Path, artifacts: list[Artifact], refusals: list
     what = "Stop hook already installed, unchanged"
     changed = False
     if ours:
-        # An entry Samt itself wrote earlier -- the bare `samt` an older Samt
-        # used, or the current shape around another interpreter -- is brought
-        # up to date. A user's own wrapper (`uv run samt hooks --stop-hook`)
-        # is respected, not replaced: the string is theirs.
+        # An entry Samt itself wrote earlier -- the bare `samt` of the first
+        # Samt, the baked interpreter of the second, or a current line for
+        # another launcher -- is brought up to date. A user's own wrapper
+        # (`uv run samt hooks --stop-hook`) is respected, not replaced: the
+        # string is theirs.
         stale = [group for group in ours if any(_written_by_samt(hook) for hook in group["hooks"])]
         if stale and not all(_stop_entry() == group for group in stale):
             for group in stale:
                 group["hooks"] = [
-                    {**hook, "command": stop_command()} if _written_by_samt(hook) else hook
+                    {**hook, "command": launch_line("claude", "sh")} if _written_by_samt(hook) else hook
                     for hook in group["hooks"]
                 ]
             what = "Stop hook rewritten (updated to the current command)"
@@ -588,7 +821,8 @@ def apply(planned: Plan) -> None:
 
 
 def status(root: Path = Path(".")) -> str:
-    """The bare command's stdout: one line per half, plus how to change it."""
+    """The bare command's stdout: one line per half naming the samt the hook
+    would run and whether it is the one printing, plus how to change it."""
     root = Path(root)
     raw = _read(root / PRE_COMMIT)
     if raw is None:
@@ -596,13 +830,12 @@ def status(root: Path = Path(".")) -> str:
     elif not _ours(raw):
         git = "foreign: a pre-commit samt did not write"
     else:
-        found = _PYTHON_LINE.search(raw.decode("utf-8", errors="replace"))
-        if found is None:
-            git = "an older script that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
-        elif not Path(found.group(1)).exists():
-            git = f"BROKEN: {found.group(1)} is gone, so the check never runs; `samt hooks --install` rewrites it"
+        text = raw.decode("utf-8", errors="replace")
+        which = baked_in(text)
+        if which is None:
+            git = OLDER_SCRIPT if _PYTHON_LINE.search(text) is None else OLDER_INTERPRETER.format(hook="script")
         else:
-            git = "installed (the free state check; a model only in Automatic mode)"
+            git = f"installed; {runs(which)}: the free state check, a model only in Automatic mode"
 
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
     if refusal is not None:
@@ -619,13 +852,15 @@ def status(root: Path = Path(".")) -> str:
         if not commands:
             claude = "not installed"
         else:
-            pythons = [_STOP_PYTHON.search(command) for command in commands]
-            if any(found is None for found in pythons):
-                claude = "an older entry that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
-            elif any(not Path(found.group(1)).exists() for found in pythons if found is not None):
-                claude = "BROKEN: its Python is gone, so the check never runs; `samt hooks --install` rewrites it"
+            carried = [baked_in(command) for command in commands]
+            if any(command == STOP_COMMAND for command in commands):
+                claude = OLDER_ENTRY
+            elif any(_STOP_PYTHON.search(command) for command in commands):
+                claude = OLDER_INTERPRETER.format(hook="entry")
+            elif any(which is None for which in carried):
+                claude = "installed; a wrapper you wrote (runs the free sync check)"
             else:
-                claude = "installed (runs the free sync check)"
+                claude = f"installed; {runs(carried[0])} (the free sync check; never a model)"
     deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
     sealed = "installed" if isinstance(deny, list) and all(rule in deny for rule in sealed_rules()) else "not installed"
     return (
@@ -635,6 +870,31 @@ def status(root: Path = Path(".")) -> str:
         "\n"
         "`samt hooks --install` writes both; `samt hooks --uninstall` removes only ours.\n"
     )
+
+
+OLDER_SCRIPT = "an older script that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
+OLDER_ENTRY = "an older entry that calls a bare `samt`, which may not resolve; `samt hooks --install` updates it"
+OLDER_INTERPRETER = (
+    "an older {hook} that bakes the Python it was installed from, which breaks on an "
+    "upgrade; `samt hooks --install` updates it"
+)
+
+
+def runs(which: Baked) -> str:
+    """The status words for a hook carrying `which`: what it would run from
+    here, and whether that is the samt printing this."""
+    found = resolve(which, shutil.which("samt"), shutil.which("uvx") is not None)
+    if found.kind == "none":
+        return f"BROKEN: nothing to run -- tried {which.tried}; `samt hooks --install` rewrites it"
+    if found.kind == "uvx":
+        return f"runs {found.command}"
+    where = Path(found.command or "")
+    mine = launcher()
+    same = mine is not None and where.exists() and Path(mine).exists() and where.resolve() == Path(mine).resolve()
+    verdict = "this samt" if same else "NOT the samt printing this; `samt hooks --install` rewrites it"
+    if found.kind == "path":
+        return f"runs samt on PATH, {where.as_posix()} ({verdict})"
+    return f"runs {where.as_posix()} ({verdict})"
 
 
 # --- the Stop hook itself -------------------------------------------------------

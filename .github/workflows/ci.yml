@@ -176,6 +176,35 @@ jobs:
           sys.exit(1 if wrong or dark else 0)
           '
 
+      # The hooks find samt by the launcher baked at install, then PATH, then
+      # uvx when the install itself was one -- and say so when they cannot
+      # (hooks.RESOLVE_ORDER, the plan). The project copied
+      # above, under git: install from the venv and the pre-commit runs for
+      # real; move the venv away and the hook names what it tried and passes;
+      # install from a uvx run of the wheel and nothing under the cache is
+      # written, the status saying the hook runs uvx.
+      - name: The installed hooks find samt, and say so when they cannot
+        run: |
+          cd "$RUNNER_TEMP/throwaway"
+          git init -q project
+          "$BIN/samt" sync --write project
+          "$BIN/samt" hooks --install project
+          "$BIN/samt" hooks project
+          test "$("$BIN/samt" hooks project | grep -c '(this samt)')" = 2
+          (cd project && sh .git/hooks/pre-commit)
+          mv "$RUNNER_TEMP/venv" "$RUNNER_TEMP/venv.away"
+          (cd project && sh .git/hooks/pre-commit 2> ../hook.err; echo "exit $?" > ../hook.code)
+          cat hook.err hook.code
+          grep -q 'samt was not found' hook.err
+          grep -qx 'exit 0' hook.code
+          mv "$RUNNER_TEMP/venv.away" "$RUNNER_TEMP/venv"
+          uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks --install project
+          grep -q '^SAMT_UVX="samt"$' project/.git/hooks/pre-commit
+          grep -q '^SAMT_LAUNCHER=""$' project/.git/hooks/pre-commit
+          ! grep -q 'archive-v0' project/.git/hooks/pre-commit project/.claude/settings.local.json
+          uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks project
+          test "$(uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks project | grep -c 'runs uvx --from samt samt')" = 2
+
       # The two runners this machine's suite cannot run (the plan, "Changed while building"): every image has Ruby and
       # PHP with Composer, so `rake test` and `composer test` run here for
       # real, on a copy of the two sample projects with a quoted command line

@@ -6,11 +6,18 @@ to `pre_commit_check` (by the CLI, for a project in Automatic mode) is one.
 The stop-hook tests speak Claude Code's protocol on purpose: there, exit 2
 means "block the stop and keep working", and every failure of the check itself
 must exit 0 — a broken check never holds the agent hostage.
+
+How a hook finds samt is tested by running the generated lines under the
+shells the agents use, against a scratch PATH holding a fake samt that records
+what it got: the launcher baked at install, then PATH, then uvx when the
+install was one, and one warning line -- never a block -- when none is found.
 """
 
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -23,15 +30,22 @@ from samt import hooks
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, hooks_app, main
 from samt.hooks import (
     MARKER,
+    NOT_FOUND,
     PRE_COMMIT,
     PRE_COMMIT_COMMAND,
+    RESOLVE_ORDER,
     SETTINGS,
     STOP_COMMAND,
-    interpreter,
+    Baked,
+    baked,
+    baked_in,
+    ephemeral,
+    launch_line,
+    launcher,
     pre_commit_check,
+    resolve,
     script,
     sealed_rules,
-    stop_command,
     stop_hook_check,
 )
 from samt.proposer import KEY_ENV
@@ -185,7 +199,7 @@ def test_install_creates_settings_local_json_with_exactly_the_stop_entry(tmp_pat
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert raw.endswith(b"}\n")
     assert json.loads(raw) == {
-        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command()}]}]},
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]},
         "permissions": {"deny": [*sealed_rules()]},
     }
 
@@ -206,7 +220,7 @@ def test_install_merges_into_existing_settings_preserving_everything_else(tmp_pa
     assert data["permissions"] == {"allow": ["Bash(uv run *)"], "deny": [*sealed_rules()]}
     assert data["hooks"]["PostToolUse"] == seeded["hooks"]["PostToolUse"]
     assert data["hooks"]["Stop"][0] == seeded["hooks"]["Stop"][0]
-    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": stop_command()}]}
+    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}
 
 
 def test_install_never_duplicates_the_stop_entry(tmp_path):
@@ -429,7 +443,9 @@ def test_bare_hooks_prints_status_and_writes_nothing(tmp_path):
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     installed = runner.invoke(hooks_app, [str(root)])
     assert "a model only in Automatic mode" in installed.stdout
-    assert "installed (runs the free sync check)" in installed.stdout
+    assert "the free sync check; never a model" in installed.stdout
+    # Both lines name the samt the hook would run, and that it is this one.
+    assert installed.stdout.count("(this samt)") == 2
 
 
 def test_install_and_uninstall_together_are_refused(tmp_path):
@@ -723,62 +739,322 @@ def test_the_pre_commit_calls_no_model_in_balanced_mode_or_when_the_limit_is_rea
     assert paused.exit_code == 0 and client.calls == [] and "paused" in paused.stderr
 
 
-# --- the hooks resolve without PATH ------------------------------------------------------------
+# --- the hooks find samt: the launcher, then PATH, then uvx; never silent --------------------
+#
+# No hook bakes an interpreter path any more: a `uvx` environment is gone on
+# the next release, and a baked Python that is gone made the check silently
+# skip. Each hook carries at most one launcher path and resolves the rest when
+# it runs; the lines are tested by running them under the shells the agents
+# use, against a scratch PATH holding a fake samt that records what it got.
 
 
-def test_both_hooks_call_samt_through_the_absolute_path_of_the_installing_interpreter(tmp_path):
-    import shutil
-    import subprocess
+FAKE = r"""
+import os, pathlib, sys
+d = pathlib.Path(os.environ["FAKE_DIR"])
+(d / "argv.txt").write_text(" ".join(sys.argv[1:]), encoding="utf-8")
+(d / "stdin.txt").write_text(sys.stdin.read(), encoding="utf-8")
+sys.stdout.write(os.environ.get("FAKE_STDOUT", ""))
+raise SystemExit(int(os.environ.get("FAKE_EXIT", "0")))
+"""
 
+
+def fake_bin(where: Path, *names: str) -> Path:
+    """A directory holding a fake command per name: a POSIX script for sh and
+    a `.cmd` for PowerShell, each handing its argv and stdin to FAKE."""
+    where.mkdir(parents=True, exist_ok=True)
+    recorder = where / "fake.py"
+    recorder.write_text(FAKE, encoding="utf-8")
+    for name in names:
+        posix = where / name
+        posix.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{recorder.as_posix()}" "$@"\n', encoding="utf-8", newline="\n")
+        posix.chmod(0o755)
+        (where / f"{name}.cmd").write_text(f'@"{sys.executable}" "{recorder}" %*\r\n', encoding="utf-8", newline="")
+    return where
+
+
+def recorded(where: Path) -> tuple[str | None, str | None]:
+    argv = where / "argv.txt"
+    stdin = where / "stdin.txt"
+    return (
+        argv.read_text(encoding="utf-8") if argv.exists() else None,
+        stdin.read_text(encoding="utf-8") if stdin.exists() else None,
+    )
+
+
+def _powershell() -> str | None:
+    return shutil.which("pwsh") or shutil.which("powershell")
+
+
+def _run(args, *, env: dict, cwd: Path | None = None, shell: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(args, input='{"stop_hook_active": false}', capture_output=True, text=True, env=env, cwd=cwd, shell=shell)
+
+
+def _env(path_dirs: list[Path], records: Path, **more: str) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("FAKE_EXIT", "FAKE_STDOUT")}
+    # The PATH holds the fake directories and the system directories alone:
+    # no samt of this machine's, no uvx, so what runs is what the line chose.
+    system = [p for p in os.environ["PATH"].split(os.pathsep) if "windows" in p.lower() or p.startswith("/usr") or p.startswith("/bin")]
+    env["PATH"] = os.pathsep.join([*(str(d) for d in path_dirs), *system])
+    env["FAKE_DIR"] = str(records)
+    env.update(more)
+    return env
+
+
+def test_both_hooks_carry_the_launcher_and_never_an_interpreter_path(tmp_path):
     root = project(tmp_path)
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
-    py = interpreter()
-    assert py == Path(sys.executable).resolve().as_posix() and Path(py).exists()
+    mine = launcher()
+    assert mine is not None and Path(mine).is_file() and not ephemeral(mine)
+    assert mine.endswith(("/samt", "/samt.exe", "/samt.EXE"))
     raw = (root / PRE_COMMIT).read_text(encoding="utf-8")
-    assert f'SAMT_PYTHON="{py}"' in raw and '"$SAMT_PYTHON" -m samt hooks --pre-commit' in raw
-    assert "command -v samt" not in raw  # PATH is not consulted
-    settings = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
-    assert f'"{py}" -m samt hooks --stop-hook' in command and "did NOT run" in command
-    # And `-m samt` is the same entry point as the console script.
-    # The child's stdout encoding follows PYTHONIOENCODING, ours follows the
-    # locale; a shell that exports the one and not the other decoded Rich's
-    # UTF-8 box characters as cp1252 here. Both ends are pinned to UTF-8.
+    assert f'SAMT_LAUNCHER="{mine}"' in raw and 'SAMT_UVX=""' in raw
+    assert "command -v samt" in raw  # PATH is the second place looked
+    assert "SAMT_PYTHON" not in raw and Path(sys.executable).as_posix() not in raw and "-m samt" not in raw
+    command = json.loads((root / SETTINGS).read_text(encoding="utf-8"))["hooks"]["Stop"][0]["hooks"][0]["command"]
+    assert f'[ -x "{mine}" ]' in command and f"exec {STOP_COMMAND}" in command and "did NOT run" in command
+    assert "-m samt" not in command
+    assert baked_in(raw) == baked_in(command) == Baked(launcher=mine, uvx=None) == baked()
+    # `-m samt` stays the same entry point as the console script, for anyone
+    # who runs Samt that way. The child's stdout encoding follows
+    # PYTHONIOENCODING, ours follows the locale; both ends are pinned.
     done = subprocess.run(
         [sys.executable, "-m", "samt", "hooks", "--help"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert done.returncode == 0 and "samt hooks" in done.stdout
+
+
+def test_the_resolution_order_is_one_tuple_the_hooks_and_the_status_follow():
+    assert RESOLVE_ORDER == ("launcher", "path", "uvx")
+    which = Baked(launcher="/opt/bin/samt", uvx="samt-cli")
+    there = lambda path: path == "/opt/bin/samt"  # noqa: E731
+    gone = lambda path: False  # noqa: E731
+    assert resolve(which, "/usr/bin/samt", True, there).command == "/opt/bin/samt"
+    assert resolve(which, "/usr/bin/samt", True, gone) == resolve(which, "/usr/bin/samt", False, gone)
+    assert resolve(which, "/usr/bin/samt", False, gone).kind == "path"
+    assert resolve(which, None, True, gone).command == "uvx --from samt-cli samt"
+    assert resolve(which, None, False, gone).kind == "none"
+    assert resolve(Baked(None, None), None, True, there).kind == "none"  # no dist baked: uvx is never tried
+    assert which.tried == "/opt/bin/samt, PATH, uvx" and Baked(None, None).tried == "PATH"
+    # The script and both lines name the places in that order and no other.
+    code = "\n".join(line for line in script(which).splitlines() if not line.startswith("#"))
+    for text, places in (
+        (code, ('"$SAMT_LAUNCHER" hooks --pre-commit', "command -v samt", 'uvx --from "$SAMT_UVX" samt hooks --pre-commit')),
+        (launch_line("claude", "sh", which), ('"/opt/bin/samt" hooks --stop-hook', "command -v samt", "uvx --from samt-cli samt hooks --stop-hook")),
+        (launch_line("claude", "powershell", which), ("'/opt/bin/samt' hooks --stop-hook", "Get-Command samt", "uvx --from samt-cli samt hooks --stop-hook")),
+    ):
+        first, second, third = (text.index(word) for word in places)
+        assert first < second < third, text
+        assert "did NOT run" in text and which.tried in text
+
+
+def _shells() -> list[str]:
+    shells = []
     if shutil.which("sh"):
-        # The script itself, run by sh with the interpreter gone: one line out loud, exit 0.
-        gone = root / PRE_COMMIT
-        gone.write_text(script(python="/nowhere/python"), encoding="utf-8", newline="\n")
-        ran = subprocess.run(["sh", str(gone)], capture_output=True, text=True, cwd=root)
-        assert ran.returncode == 0
-        assert "did NOT run" in ran.stderr and "/nowhere/python" in ran.stderr
+        shells.append("sh")
+    if _powershell():
+        shells.append("powershell")
+    return shells
 
 
-def test_status_calls_a_hook_whose_interpreter_is_gone_broken_not_installed(tmp_path):
+@pytest.mark.parametrize("shell", _shells())
+def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_path, shell):
+    records = tmp_path / "records"
+    records.mkdir()
+    launchers = fake_bin(tmp_path / "launcher", "samt")
+    on_path = fake_bin(tmp_path / "on_path", "samt", "uvx")
+    uvx_only = fake_bin(tmp_path / "uvx_only", "uvx")
+    suffix = ".cmd" if shell == "powershell" else ""
+    present = (launchers / f"samt{suffix}").as_posix()
+    gone = (tmp_path / "nowhere" / f"samt{suffix}").as_posix()
+
+    def run(line: str, path_dirs: list[Path]) -> subprocess.CompletedProcess:
+        for name in ("argv.txt", "stdin.txt"):
+            (records / name).unlink(missing_ok=True)
+        env = _env(path_dirs, records)
+        if shell == "sh":
+            return _run(["sh", "-c", line], env=env)
+        return _run([_powershell(), "-NoProfile", "-Command", line], env=env)
+
+    # 1. The launcher is there: it runs, whatever PATH holds.
+    done = run(launch_line("claude", shell, Baked(present, "samt")), [on_path])
+    assert done.returncode == 0, done.stderr
+    assert recorded(records) == ("hooks --stop-hook", '{"stop_hook_active": false}')
+    # 2. The launcher is gone: PATH's samt runs.
+    done = run(launch_line("claude", shell, Baked(gone, "samt")), [on_path])
+    assert done.returncode == 0, done.stderr
+    assert recorded(records) == ("hooks --stop-hook", '{"stop_hook_active": false}')
+    # 3. Neither, and the install was a uvx run: uvx runs the distribution.
+    done = run(launch_line("claude", shell, Baked(gone, "samt-cli")), [uvx_only])
+    assert done.returncode == 0, done.stderr
+    assert recorded(records) == ("--from samt-cli samt hooks --stop-hook", '{"stop_hook_active": false}')
+    # 3b. Neither, and the install was not a uvx run: uvx on PATH is never tried.
+    done = run(launch_line("claude", shell, Baked(gone, None)), [uvx_only])
+    assert done.returncode == 0 and recorded(records) == (None, None)
+    assert json.loads(done.stdout)["systemMessage"].startswith("samt: the stop hook found no samt -- tried ")
+    # 4. Nothing: valid JSON with a systemMessage on stdout, exit 0 -- a
+    #    warning the agent shows, never a block and never silence.
+    done = run(launch_line("claude", shell, Baked(gone, "samt")), [])
+    assert done.returncode == 0, done.stderr
+    assert recorded(records) == (None, None)
+    answer = json.loads(done.stdout)
+    assert list(answer) == ["systemMessage"]
+    assert f"tried {gone}, PATH, uvx" in answer["systemMessage"] and "did NOT run" in answer["systemMessage"]
+    assert "samt hooks --install" in answer["systemMessage"]
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="no sh here")
+def test_the_pre_commit_script_resolves_the_same_way_and_only_a_1_refuses(tmp_path):
+    records = tmp_path / "records"
+    records.mkdir()
+    launchers = fake_bin(tmp_path / "launcher", "samt")
+    on_path = fake_bin(tmp_path / "on_path", "samt", "uvx")
+    uvx_only = fake_bin(tmp_path / "uvx_only", "uvx")
+    hook = tmp_path / "pre-commit"
+    present = (launchers / "samt").as_posix()
+    gone = (tmp_path / "nowhere" / "samt").as_posix()
+
+    def run(which: Baked, path_dirs: list[Path], **more: str) -> subprocess.CompletedProcess:
+        for name in ("argv.txt", "stdin.txt"):
+            (records / name).unlink(missing_ok=True)
+        hook.write_text(script(which), encoding="utf-8", newline="\n")
+        return _run(["sh", str(hook)], env=_env(path_dirs, records, **more), cwd=tmp_path)
+
+    done = run(Baked(present, None), [on_path])
+    assert (done.returncode, done.stderr) == (0, "") and recorded(records)[0] == "hooks --pre-commit"
+    done = run(Baked(gone, None), [on_path])
+    assert (done.returncode, done.stderr) == (0, "") and recorded(records)[0] == "hooks --pre-commit"
+    done = run(Baked(gone, "samt"), [uvx_only])
+    assert (done.returncode, done.stderr) == (0, "") and recorded(records)[0] == "--from samt samt hooks --pre-commit"
+    done = run(Baked(gone, None), [uvx_only])  # not a uvx install: uvx is not tried
+    assert done.returncode == 0 and recorded(records)[0] is None
+    assert done.stderr.strip() == "samt: pre-commit: " + NOT_FOUND.format(tried=f"{gone}, PATH")
+    # The fake samt's own exit code: only 1 refuses the commit; 2 is said and passes.
+    done = run(Baked(present, None), [], FAKE_EXIT="1")
+    assert done.returncode == 1
+    done = run(Baked(present, None), [], FAKE_EXIT="2")
+    assert done.returncode == 0 and "samt exited 2, so the check did NOT run" in done.stderr
+
+
+def test_what_the_install_bakes_for_each_way_samt_was_installed(monkeypatch, tmp_path):
+    from samt import hooks
+
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: None)
+    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
+    exe = "python.exe" if os.name == "nt" else "python"
+
+    def install_under(venv: Path) -> Baked:
+        (venv / "bin").mkdir(parents=True, exist_ok=True)
+        (venv / "bin" / exe).write_bytes(b"")
+        (venv / "bin" / ("samt.exe" if exe.endswith(".exe") else "samt")).write_bytes(b"")
+        monkeypatch.setattr(hooks.sys, "executable", str(venv / "bin" / exe))
+        return baked()
+
+    # `uvx`: the environment sits under uv's cache -- no launcher is baked,
+    # and the distribution name is, so the hook can run `uvx --from <dist> samt`.
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
+    which = install_under(tmp_path / "cache" / "archive-v0" / "AbCd1234")
+    assert which.launcher is None and which.uvx is not None
+    assert ephemeral(tmp_path / "cache" / "archive-v0" / "AbCd1234" / "bin" / exe)
+    # The same without UV_CACHE_DIR: the `archive-v0` segment alone says uvx.
+    monkeypatch.delenv("UV_CACHE_DIR")
+    which = install_under(tmp_path / "elsewhere" / "archive-v0" / "AbCd1234")
+    assert which.launcher is None and which.uvx is not None
+    # pipx run keeps its temporary venvs under a cache too.
+    assert ephemeral(tmp_path / ".cache" / "pipx" / "abc" / "bin" / exe)
+    assert not ephemeral(tmp_path / ".local" / "share" / "pipx" / "venvs" / "samt" / "bin" / exe)
+    # A clone's .venv, or an activated venv: the launcher beside the interpreter.
+    which = install_under(tmp_path / "clone" / ".venv")
+    assert which.uvx is None
+    assert which.launcher == (tmp_path / "clone" / ".venv" / "bin" / ("samt.exe" if exe.endswith(".exe") else "samt")).as_posix()
+    # `uv tool install` and pipx: `samt` on PATH is the launcher, wherever the
+    # venv is -- and it is kept as spelled, never resolved through its symlink.
+    on_path = tmp_path / ".local" / "bin" / ("samt.exe" if exe.endswith(".exe") else "samt")
+    on_path.parent.mkdir(parents=True)
+    on_path.write_bytes(b"")
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(on_path) if name == "samt" else None)
+    which = install_under(tmp_path / "tools" / "samt")
+    assert which == Baked(launcher=on_path.as_posix(), uvx=None)
+    # Never a path under the cache, even when PATH says so.
+    cached = tmp_path / "cache" / "archive-v0" / "Zz" / "bin" / ("samt.exe" if exe.endswith(".exe") else "samt")
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"")
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(cached) if name == "samt" else None)
+    which = install_under(tmp_path / "cache" / "archive-v0" / "Zz")
+    assert which.launcher is None and "archive-v0" not in script(which) and "archive-v0" not in launch_line("claude", "sh", which)
+
+
+OLD_INTERPRETER_SCRIPT = (
+    f"#!/bin/sh\n{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.\n"
+    'SAMT_PYTHON="/nowhere/python"\n'
+    'if [ ! -x "$SAMT_PYTHON" ]; then\n    echo "samt: pre-commit: $SAMT_PYTHON is gone" >&2\n    exit 0\nfi\n'
+    '"$SAMT_PYTHON" -m samt hooks --pre-commit >/dev/null\nexit 0\n'
+)
+OLD_INTERPRETER_COMMAND = (
+    'if [ -x "/nowhere/python" ]; then exec "/nowhere/python" -m samt hooks --stop-hook; '
+    'else echo "samt: stop hook: /nowhere/python is gone" >&2; fi'
+)
+"""The shape the previous Samt wrote: the installing interpreter's path, baked."""
+
+
+def test_a_hook_that_bakes_an_interpreter_is_older_and_rewritten_on_reinstall(tmp_path):
     root = project(tmp_path)
-    (root / PRE_COMMIT).write_text(script(python="/nowhere/python"), encoding="utf-8", newline="\n")
+    (root / PRE_COMMIT).write_text(OLD_INTERPRETER_SCRIPT, encoding="utf-8", newline="\n")
     (root / SETTINGS).parent.mkdir()
     (root / SETTINGS).write_text(
-        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop_command("/nowhere/python")}]}]}}),
+        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": OLD_INTERPRETER_COMMAND}]}]}}),
         encoding="utf-8",
     )
     out = runner.invoke(hooks_app, [str(root)]).stdout
-    assert out.count("BROKEN") == 2 and "/nowhere/python is gone" in out and "never runs" in out
-    assert "installed (" not in out
-    # --install from the samt in use rewrites both.
+    assert out.count("an older") == 2 and out.count("bakes the Python") == 2
+    assert "installed;" not in out
     updated = runner.invoke(hooks_app, [str(root), "--install"])
     assert updated.exit_code == EXIT_OK, updated.stderr
     assert "rewritten (updated to the current script)" in updated.stderr
     assert "Stop hook rewritten (updated to the current command)" in updated.stderr
     after = runner.invoke(hooks_app, [str(root)]).stdout
-    assert "BROKEN" not in after and after.count("installed (") == 2
+    assert "older" not in after and after.count("(this samt)") == 2
+    assert (root / PRE_COMMIT).read_bytes() == script().encode()
+    data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
+    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]
+
+
+def test_status_names_the_samt_a_hook_would_run_and_broken_when_there_is_none(monkeypatch, tmp_path):
+    from samt import hooks
+
+    root = project(tmp_path)
+    other = tmp_path / "other" / "bin" / "samt"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"")
+    # A hook written by another samt, still there: installed, and said not to be this one.
+    (root / PRE_COMMIT).write_text(script(Baked(other.as_posix(), None)), encoding="utf-8", newline="\n")
+    (root / SETTINGS).parent.mkdir()
+    (root / SETTINGS).write_text(
+        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": launch_line("claude", "sh", Baked(other.as_posix(), None))}]}]}}),
+        encoding="utf-8",
+    )
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert out.count(f"runs {other.as_posix()} (NOT the samt printing this; `samt hooks --install` rewrites it)") == 2
+    # That samt gone and none on PATH: BROKEN, with what was tried.
+    other.unlink()
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: None)
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert out.count(f"BROKEN: nothing to run -- tried {other.as_posix()}, PATH") == 2
+    assert "installed;" in out and "never runs" not in out
+    # Gone, but a samt on PATH: that one runs, and is named as not this one.
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(tmp_path / "path" / "samt") if name == "samt" else None)
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert out.count(f"runs samt on PATH, {(tmp_path / 'path' / 'samt').as_posix()} (NOT the samt printing this") == 2
+    # A uvx install: the hook runs uvx, and says so.
+    (root / PRE_COMMIT).write_text(script(Baked(None, "samt")), encoding="utf-8", newline="\n")
+    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: "/usr/bin/uvx" if name == "uvx" else None)
+    out = runner.invoke(hooks_app, [str(root)]).stdout
+    assert "git pre-commit    installed; runs uvx --from samt samt:" in out
+    # --install from this samt rewrites both to this one.
+    monkeypatch.undo()
+    assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
+    assert runner.invoke(hooks_app, [str(root)]).stdout.count("(this samt)") == 2
 
 
 def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapper_is_kept(tmp_path):
@@ -793,7 +1069,7 @@ def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapp
     assert out.count("older") == 2 and "bare `samt`" in out
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": stop_command()}]}]
+    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]
     wrapper = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"uv run {STOP_COMMAND}"}]}]}}
     (root / SETTINGS).write_text(json.dumps(wrapper), encoding="utf-8")
     assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install"]).stderr
@@ -804,9 +1080,27 @@ def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapp
 
 def test_the_hook_texts_carry_nothing_sh_would_execute_inside_double_quotes():
     # Found live: backticks in the "interpreter is gone" line ran `samt hooks
-    # --install` as a command substitution. Only the two variables the script
-    # means to expand may appear.
-    code = "\n".join(line for line in script(python="/x/python").splitlines() if not line.startswith("#"))
-    for text in (code, stop_command("/x/python")):
+    # --install` as a command substitution. Only the variables the script
+    # means to expand may appear, and the not-found text carries no quote of
+    # either kind, no `$`, no backtick and no parenthesis: it sits inside a
+    # double-quoted sh string, a single-quoted PowerShell string and a JSON
+    # string, and each would read one of those as its own.
+    which = Baked("/x/bin/samt", "samt-cli")
+    code = "\n".join(line for line in script(which).splitlines() if not line.startswith("#"))
+    for text in (code, launch_line("claude", "sh", which), launch_line("claude", "sh", Baked(None, None))):
         assert "`" not in text
-        assert text.replace("$SAMT_PYTHON", "").replace("$status", "").replace("$?", "").count("$") == 0
+        stripped = text
+        for allowed in ("$SAMT_LAUNCHER", "$SAMT_UVX", "$status", "$?"):
+            stripped = stripped.replace(allowed, "")
+        assert stripped.count("$") == 0, text
+    # The PowerShell line is wrapped in double quotes by Codex's Windows field
+    # and read by a shell that interpolates `$`: it carries neither.
+    for each in (which, Baked(None, None), Baked("C:/Users/O'Brien/.local/bin/samt.exe", None)):
+        powershell = launch_line("claude", "powershell", each)
+        assert "$" not in powershell and '"' not in powershell and "`" not in powershell
+    for text in (NOT_FOUND, hooks.not_found_text(which)):
+        assert not any(mark in text for mark in ("'", '"', "`", "$", "(", ")"))
+    # A launcher path is the one thing in the text Samt did not write: a quote
+    # in it is escaped for the string it sits in.
+    irish = Baked("C:/Users/O'Brien/.local/bin/samt.exe", None)
+    assert "O'\\''Brien" in launch_line("claude", "sh", irish) and "O''Brien" in launch_line("claude", "powershell", irish)
