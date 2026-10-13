@@ -1161,12 +1161,12 @@ def test_timed_out_criteria_land_on_the_report_and_in_one_header_line():
     assert report.timed_out == [(2, 1)] and report.timeout == 120
     assert (
         "Timed out at 120s: 2.1 -- its command did not finish; "
-        "pass --timeout SECONDS to give it longer"
+        "pass --timeout SECONDS to give it longer, or samt setup --timeout SECONDS to remember it"
     ) in header_lines(report)
     several = build(STORY, INPUTS, timed_out=[(1, 1), (2, 1)], timeout=7.5)
     assert (
         "Timed out at 7.5s: 1.1, 2.1 -- their commands did not finish; "
-        "pass --timeout SECONDS to give them longer"
+        "pass --timeout SECONDS to give them longer, or samt setup --timeout SECONDS to remember it"
     ) in header_lines(several)
     assert "Timed out" not in render_text(build(STORY, INPUTS))
 

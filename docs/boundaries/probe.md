@@ -118,7 +118,26 @@ again, and see whether the test notices. Eight rules:
   that will not happen; `languages.PROBED` names the languages that can be
   probed, pinned equal to `NEUTRALIZERS`'s keys, so that `samt doctor`'s
   `probes` line and the goal assistant can ask without importing this
-  module (the importer list below is unchanged). Every run is a ledger line of kind `command` — never a new kind,
+  module (the importer list below is unchanged). **Every run of one round
+  fits inside one budget** (2026-10-13, piece 7 of
+  the plan): `bearing.BUDGET_TIMEOUTS` (3) times
+  the command's timeout, the number the cost line ends with (`each up to
+  120s, 360s in all`). Until then the line promised a count of runs and
+  nothing about their total -- `MAX_PROBES` symbols at a 600 s limit was
+  thirteen runs and two hours. The rule is asked before every run of the
+  user's tests, on a clock started when the copy is ready: a run starts
+  only if, taking the whole timeout, it would still end inside the budget;
+  otherwise the symbol (or, before a baseline, every symbol of that
+  command) is `not probed: out of time -- 270s of the probes' 300s (3
+  timeouts of 100s) already spent, and one more run could take 100s`, said
+  per symbol where every `not probed` is said. Three because a baseline and
+  one symbol's two runs at the timeout fit, so a suite that takes the whole
+  limit still gets one answer. A symbol whose neutralized run passed and
+  whose withheld run no longer fits is hollow -- the neutralized pass is
+  the finding, by the rule above; the withheld run only says which kind --
+  with the unasked run named in its detail. `probe` takes the timeout and
+  a clock (`time.monotonic` by default; the tests hand in one they
+  advance), and with no timeout there is no budget. Every run is a ledger line of kind `command` — never a new kind,
   which the day's totals would count as an unpriced model call — carrying
   what it was probing (`Call.probe`: `baseline`, `def login in src/auth.py`,
   `src/auth.py withheld`). Pairing is the switch: a goal with no paired line

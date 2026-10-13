@@ -633,7 +633,7 @@ def test_the_measured_line_warns_where_every_investigator_reply_failed_and_count
 
 def test_a_missing_goal_file_does_not_hide_a_broken_state_file(tmp_path: Path):
     write(tmp_path, "PROJECT_STATE.md", "# state\n\n## Current phase\n1\n\n## Done\n")
-    goal, state, _agent, probes = doctor.inputs(tmp_path)
+    goal, state, _agent, probes, _timeout = doctor.inputs(tmp_path)
     assert goal.status is Status.FAIL and "FINAL_RESULT.md not found" in goal.detail
     assert state.status is Status.FAIL and "missing the" in state.detail
     # A goal that cannot be read is the goal line's to say; the probes line
@@ -684,6 +684,22 @@ def test_the_probes_line_warns_naming_each_paired_line_in_another_language_by_nu
     )
     probes = one(doctor.inputs(project), "probes")
     assert probes.detail.endswith('1 paired line in this goal names .swift files and will read "not probed" (1.1)')
+
+
+def test_the_timeout_line_says_the_recorded_answer_or_the_default_and_how_to_change_it(project: Path):
+    # Piece 7 of the plan (2026-10-13): the limit each
+    # test command gets here, in the project group, where a slow suite's user
+    # looks before the first run. Never a verdict: a number and its source.
+    from samt.trust import Consent, save
+
+    line = one(doctor.inputs(project), "timeout")
+    assert line.status is Status.OK and line.group == "project"
+    assert line.detail == "120s per test command, the default"
+    assert line.hint == "samt setup --timeout SECONDS remembers another for this project; --timeout SECONDS on one run"
+    save(project, Consent(mode="balanced", timeout=600))
+    line = one(doctor.inputs(project), "timeout")
+    assert line.status is Status.OK and line.detail == "600s per test command, set at samt setup"
+    assert line.hint is None
 
 
 def test_the_goal_line_counts_phases_criteria_commands_and_placeholders():
@@ -874,8 +890,8 @@ def test_the_groups_are_headed_and_ordered(monkeypatch, project: Path):
     # Each heading is followed by its own checks and nothing else.
     order = [line.split()[1] for line in lines if line.startswith(INDENT) and line[len(INDENT)] != " "]
     assert order[:7] == [".env", "endpoint", "key", "model", "listed", "provider", "measured"]
-    assert order[7:11] == ["goal", "state", "agent", "probes"]
-    assert order[11] == "files"
+    assert order[7:12] == ["goal", "state", "agent", "probes", "timeout"]
+    assert order[12] == "files"
 
 
 def test_advice_is_a_wrapped_continuation_under_its_check(project: Path):
@@ -963,8 +979,10 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
     assert document["offline"] is False
     assert isinstance(document["samt_version"], str)
     names = [check["name"] for check in document["checks"]]
-    assert names[:11] == [".env", "endpoint", "key", "model", "listed", "provider", "measured", "goal", "state", "agent", "probes"]
-    assert set(names[11:]) == {"outline"}
+    assert names[:12] == [
+        ".env", "endpoint", "key", "model", "listed", "provider", "measured", "goal", "state", "agent", "probes", "timeout"
+    ]
+    assert set(names[12:]) == {"outline"}
     endpoint = document["checks"][1]
     assert endpoint == {
         "name": "endpoint",

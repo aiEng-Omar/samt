@@ -16,7 +16,18 @@ names the coding agents found here, `hooks.question_words` over
 `hooks.detect`, or says how to add a stop hook later when none is), a daily
 spend limit (required for Automatic), and — on a provider whose row sends
 no price with its responses — the price: what the selected model costs per
-million input and output tokens (`--price-in`, `--price-out`). At a
+million input and output tokens (`--price-in`, `--price-out`). Since
+2026-10-13 (piece 7 of the plan) a yes typed at the
+tests question has one follow-up: how long each test command may take
+(`setup._ask_timeout`: Enter keeps the recorded answer, else the default,
+120, said as the default, with an example; `--timeout SECONDS` answers it
+by flag, and a tests answer given by flag has no follow-up, so every flag
+given still asks nothing). The answer is `Consent.timeout`, read by every
+door that runs a command (`setup.timeout_for`: the typed `--timeout`, else
+this, else the default -- see "Command execution"), and it is a consent
+answer because a longer limit lets a repository's code run longer
+unattended: off a terminal a longer one is a raise and a shorter one is
+not. At a
 terminal it also records the **destination**: the provider, model and
 endpoint a call would go to as setup runs, the project's `.env` applied,
 said back on screen and sealed beside the price (`trust.Destination`);
@@ -260,11 +271,12 @@ re-read only before an automatic action.
 its own question: a tty on both stdin and stdout (`setup.interactive`) says
 whether Samt may ask; a tty on stdin (`setup.terminal`) says whether a
 person typed the command (protection 8). Without the first, `samt setup`
-may only *lower* consent — a lower mode, a lower limit, run-tests off,
-hooks off — each as a flag, and a flag left out keeps the current answer;
-raising anything (a higher mode, a higher limit, a limit where there was
-none, run-tests on, hooks on, any price — lower, higher or zero, since a
-price is what the limit counts in — `samt resume`) needs a terminal, and
+may only *lower* consent — a lower mode, a lower limit, a shorter timeout,
+run-tests off, hooks off — each as a flag, and a flag left out keeps the
+current answer; raising anything (a higher mode, a higher limit, a limit
+where there was none, a timeout above the recorded one or above the default
+where none is, run-tests on, hooks on, any price — lower, higher or zero,
+since a price is what the limit counts in — `samt resume`) needs a terminal, and
 the refusal names every raise at once with nothing written
 (`setup.raises`). So an agent cannot run `samt setup . --mode automatic
 --limit 100` and grant itself a budget, nor `--price-in 0 --price-out 0`

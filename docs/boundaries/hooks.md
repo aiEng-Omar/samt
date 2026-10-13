@@ -29,7 +29,14 @@ directory (see "The consent boundary" and "The sealed boundary"). Ten rules:
   script itself never names `samt .`; the mode decides, so a cloned repo's
   hook cannot spend. (`--install --verify`, which used to add a `samt .`
   stanza, was retired with the report block.) The stop hook never calls a
-  model: it fires every agent turn.
+  model: it fires every agent turn. The full run's test commands get the
+  limit `samt setup` recorded for the project (`setup.timeout_for`; the
+  default where none is), said on stderr before the run as `samt:
+  pre-commit: timeout 600s per test command, set at samt setup` -- a hook
+  has no flag to type, and until 2026-10-13 it ran at a fixed 120 s, so a
+  slow suite timed out on every commit and, since inconclusive never
+  blocks, silently lost the command half of every check (piece 7 of
+  the plan).
 - **Fail open.** samt not found, exit 2, unparseable stdin, a bug in Samt:
   warn and pass. Not knowing is not proof of a lie, and a broken check must
   never hold a commit or an agent hostage. Only exit 1 — behind, or

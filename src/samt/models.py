@@ -107,6 +107,29 @@ class ContainsEvidence(BaseModel):
 # path component, no absolute path in any token (also after `KEY=`). The
 # verifier resolves relative tokens against the root before running.
 
+COMMAND_TIMEOUT = 120.0
+"""Seconds one command may take, where nothing else says. The typed
+`--timeout` overrides it for one run; the answer `samt setup` recorded for the
+project (`trust.Consent.timeout`) overrides it for every run there
+(`setup.timeout_for`). Here, beside the command rules, so that the verifier,
+the setup and the doctor read one number without the doctor importing the
+verifier (2026-10-13, piece 7 of the plan)."""
+
+TIMEOUT_HINT = "samt setup --timeout SECONDS remembers another for this project"
+"""Said beside the default limit wherever it is shown -- `samt setup --show`,
+the doctor, the pre-commit -- so the person who meets the timed-out header on
+every run of a slow suite learns where to say the limit once."""
+
+
+def timeout_words(timeout: float | None) -> str:
+    """`600s per test command, set at samt setup`, or the default, said so.
+    `timeout` is the project's recorded answer (`trust.Consent.timeout`),
+    None where none is."""
+    if timeout is None:
+        return f"{COMMAND_TIMEOUT:g}s per test command, the default"
+    return f"{timeout:g}s per test command, set at samt setup"
+
+
 ARGV_TOKEN = re.compile(r"[\w./\\\-=:@,+]+", re.ASCII)
 """One command-line token. No space, quote, `& | ; < > ^ % $ !`, backtick,
 newline, or non-ASCII — the characters a shell, cmd.exe included, interprets."""

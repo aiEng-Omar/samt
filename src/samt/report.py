@@ -508,7 +508,9 @@ def timed_out_line(criteria: Sequence[tuple[int, int]], timeout: float | None) -
         tail = "its command did not finish; pass --timeout SECONDS to give it longer"
     else:
         tail = "their commands did not finish; pass --timeout SECONDS to give them longer"
-    return f"Timed out{limit}: {_numbers(list(criteria))} -- {tail}"
+    # Since 2026-10-13 the limit can be remembered per project, and a reader
+    # who met this line on every run is the one to tell.
+    return f"Timed out{limit}: {_numbers(list(criteria))} -- {tail}, or samt setup --timeout SECONDS to remember it"
 
 
 def not_outlined_line(criteria: Sequence[tuple[int, int]], kinds: Sequence[str]) -> str:

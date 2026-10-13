@@ -1036,7 +1036,10 @@ def test_a_hollow_test_is_unverified_never_contradicted_and_the_load_bearing_one
 def test_the_probes_are_priced_before_they_run_and_what_was_not_probed_is_a_warning(monkeypatch):
     result = run(monkeypatch, "hollow")
     lines = result.stderr.splitlines()
-    cost = "samt: probing 3 symbols on a copy of the project: up to 9 more runs of your tests, each up to 120s"
+    cost = (
+        "samt: probing 3 symbols on a copy of the project: up to 9 more runs of your tests, "
+        "each up to 120s, 360s in all"
+    )
     assert cost in lines
     [warning] = [line for line in lines if "not probed" in line]
     assert warning == (
@@ -1192,9 +1195,10 @@ def test_backticked_keys_commands_flags_and_tags_are_prose_and_the_goal_is_reach
 
 def test_the_prose_goal_prices_one_probe_and_warns_about_nothing(monkeypatch):
     result = run(monkeypatch, "prose")
-    assert "samt: probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s" in (
-        result.stderr.splitlines()
-    )
+    assert (
+        "samt: probing 1 symbol on a copy of the project: up to 3 more runs of your tests, "
+        "each up to 120s, 360s in all"
+    ) in result.stderr.splitlines()
     assert "not probed" not in result.stderr and "warning" not in result.stderr
     assert "Goal reached" in result.stdout and "Probed: 1 load-bearing" in result.stdout
     for tag in (COMMAND_NOT_CLAIMED, SYMBOL_NOT_CLAIMED):

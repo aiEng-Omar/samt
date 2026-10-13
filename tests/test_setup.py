@@ -36,7 +36,9 @@ from samt.setup import (
     needs_price,
     raises,
     resolve,
+    timeout_for,
 )
+from samt.models import COMMAND_TIMEOUT
 from samt.trust import DEFAULT, Consent, Destination, Price, load, path, save
 from samt.measure import Listing
 from samt.setup import NO_MODEL_CHOSEN, Candidate, Offer, ask_model, candidates
@@ -240,7 +242,7 @@ def test_show_prints_the_answers_asks_nothing_and_writes_nothing(no_tty, tmp_pat
 
 def test_the_wizard_asks_the_four_questions_and_records_the_answers(tty, tmp_path):
     root = git_dir(project(tmp_path))
-    result = runner.invoke(setup_app, [str(root)], input="automatic\ny\nn\n3\n")
+    result = runner.invoke(setup_app, [str(root)], input="automatic\ny\n\nn\n3\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "How much samt does on its own" in result.stdout and "Run them?" in result.stdout
     assert "hooks" in result.stdout and "Daily spend limit" in result.stdout
@@ -271,7 +273,7 @@ def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, t
 def test_enter_keeps_the_current_answers_so_rerunning_changes_only_what_is_typed(tty, tmp_path):
     root = project(tmp_path)
     save(root, Consent(mode="balanced", run_tests=True, hooks=False))
-    result = runner.invoke(setup_app, [str(root)], input="\n\n\n")
+    result = runner.invoke(setup_app, [str(root)], input="\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks
@@ -282,7 +284,7 @@ def test_enter_keeps_the_current_answers_so_rerunning_changes_only_what_is_typed
 
 def test_flags_answer_what_they_cover_and_the_wizard_asks_the_rest(tty, tmp_path):
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root), "--mode", "balanced"], input="y\nn\n")
+    result = runner.invoke(setup_app, [str(root), "--mode", "balanced"], input="y\n\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Mode --" not in result.stdout
     consent, _ = load(root)
@@ -291,7 +293,7 @@ def test_flags_answer_what_they_cover_and_the_wizard_asks_the_rest(tty, tmp_path
 
 def test_a_wrong_answer_is_asked_again_and_end_of_input_refuses_with_nothing_written(tty, tmp_path):
     root = project(tmp_path)
-    again = runner.invoke(setup_app, [str(root)], input="sometimes\nbalanced\nmaybe\ny\nn\n")
+    again = runner.invoke(setup_app, [str(root)], input="sometimes\nbalanced\nmaybe\ny\n\nn\n")
     assert again.exit_code == EXIT_OK, again.stderr
     assert "one of: manual, balanced, automatic" in again.stdout and "y or n" in again.stdout
     assert load(root)[0].mode == "balanced"
@@ -437,6 +439,7 @@ def test_setup_declares_exactly_its_flags():
         "--hooks": True,
         "--no-hooks": True,
         "--limit": True,
+        "--timeout": True,
         "--price-in": True,
         "--price-out": True,
         "--show": True,
@@ -1738,3 +1741,82 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
     result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "a stop hook for Claude Code (found" in result.stdout, result.stdout
+
+
+# --- the timeout: remembered per project, a raise like any other ---------------------------
+#
+# Piece 7 of the plan (2026-10-13). Seconds each test
+# command may take, on the trust entry: it bounds how long a repository's code
+# runs unattended, so a longer one off a terminal is refused like any raise and
+# a shorter one is not; the default is the line where none is recorded. Every
+# door reads it (`timeout_for`); the typed `--timeout` still wins for one run.
+
+
+def test_timeout_for_is_the_flag_else_the_recorded_answer_else_the_default():
+    assert timeout_for(DEFAULT, None) == COMMAND_TIMEOUT == 120
+    assert timeout_for(Consent(timeout=600), None) == 600
+    assert timeout_for(Consent(timeout=600), 30) == 30
+    assert timeout_for(DEFAULT, 7.5) == 7.5
+
+
+def test_raises_names_a_longer_timeout_and_never_a_shorter_or_equal_one():
+    base = dict(mode="manual", run_tests=False, hooks=False, limit=None)
+    assert raises(DEFAULT, **base) == [] and raises(DEFAULT, **base, timeout=120) == []
+    assert raises(DEFAULT, **base, timeout=30) == []
+    assert raises(DEFAULT, **base, timeout=121) == ["timeout 120 (the default) -> 121"]
+    recorded = Consent(timeout=600)
+    assert raises(recorded, **base, timeout=600) == [] and raises(recorded, **base, timeout=10) == []
+    assert raises(recorded, **base, timeout=601) == ["timeout 600 -> 601"]
+
+
+def test_a_timeout_off_a_terminal_may_lower_and_a_raise_is_refused_naming_it(no_tty, tmp_path):
+    root = project(tmp_path)
+    lowered = runner.invoke(setup_app, [str(root), "--timeout", "60"])
+    assert lowered.exit_code == EXIT_OK, lowered.stderr
+    assert load(root)[0].timeout == 60
+    assert "timeout     60s per test command, set at samt setup" in lowered.stdout
+    raised = runner.invoke(setup_app, [str(root), "--timeout", "600"])
+    assert raised.exit_code == EXIT_NO_REPORT and "timeout 60 -> 600" in raised.stderr
+    assert load(root)[0].timeout == 60
+    assert "--timeout to a shorter one" in LOWER_ONLY
+    assert runner.invoke(setup_app, [str(root), "--timeout", "0.5"]).exit_code != EXIT_OK
+    assert load(root)[0].timeout == 60
+
+
+def test_the_wizard_asks_the_timeout_after_yes_to_the_tests_with_a_default_and_an_example(tty, tmp_path):
+    root = project(tmp_path)
+    result = runner.invoke(setup_app, [str(root)], input="balanced\ny\n600\nn\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "How long each test command may take" in result.stdout
+    assert "Seconds? Enter keeps 120 (the default); or a number, for example 600: " in result.stdout
+    consent, _ = load(root)
+    assert consent.run_tests and consent.timeout == 600
+    # Enter keeps the recorded one; a wrong answer is asked again.
+    again = runner.invoke(setup_app, [str(root)], input="\n\nsoon\n0\n300\n\n")
+    assert again.exit_code == EXIT_OK, again.stderr
+    assert "Seconds? Enter keeps 600; or a number: " in again.stdout
+    assert "a number of seconds, 1 or above" in again.stdout
+    assert load(root)[0].timeout == 300
+    # Not asked when the tests do not run, and the recorded answer is kept.
+    kept = runner.invoke(setup_app, [str(root)], input="\nn\n\n")
+    assert kept.exit_code == EXIT_OK, kept.stderr
+    assert "How long each test command may take" not in kept.stdout and load(root)[0].timeout == 300
+    # A flag answers it, and the wizard asks the rest.
+    flagged = runner.invoke(setup_app, [str(root), "--timeout", "45"], input="\ny\n\n")
+    assert flagged.exit_code == EXIT_OK, flagged.stderr
+    assert "How long each test command may take" not in flagged.stdout and load(root)[0].timeout == 45
+    # The tests question answered by flag is not a question, so it has no
+    # follow-up: every flag given still asks nothing, and the answer is kept.
+    by_flag = runner.invoke(setup_app, [str(root), "--run-tests"], input="\n\n")
+    assert by_flag.exit_code == EXIT_OK, by_flag.stderr
+    assert "How long each test command may take" not in by_flag.stdout and load(root)[0].timeout == 45
+
+
+def test_show_says_the_timeout_or_the_default_and_how_to_change_it(no_tty, tmp_path):
+    root = project(tmp_path)
+    save(root, Consent(mode="balanced"))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "timeout     120s per test command, the default; samt setup --timeout" in shown
+    save(root, Consent(mode="balanced", timeout=600))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "timeout     600s per test command, set at samt setup" in shown

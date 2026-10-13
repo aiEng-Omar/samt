@@ -3543,6 +3543,7 @@ cannot be contradicted by a failing command.
 - 2026-10-13 -- agent hooks, commit 5 of 5, the documents: `docs/boundaries/hooks.md` rewritten (ten rules -- the resolution order, one answer shape, detection, personal or excluded, the deny rule Claude Code's alone -- and the four dialects' table with its sources); `CLAUDE.md`'s line for `hooks.py` and the Phase 7 sentence; `docs/boundaries/consent.md` on the setup question; `README.md` "Hooks" (the four agents' table, how a hook finds samt, the Aider and Gemini notes, the stale uv-run paragraph gone); the plan piece 6 and piece 8's hook-path half marked shipped; the ideas list (Cursor's follow-up form, TOML and user-level files, the deny-rule note); the plan "Changed while building"; a test pins that the boundary and the README name every agent of `hooks.AGENTS`.
 - 2026-10-13 -- agent hooks, found by the WSL run: `tests/test_hooks.py`'s import-guard test evicted `samt.hooks` and left a second copy, so the conftest's fake home was patched on one copy and read from the other; it now puts the module back. Five tests passed here only because this machine has a real `~/.claude`.
 - 2026-10-13 -- agent hooks, found by the second WSL run: other suites' import-guard tests also leave module copies behind, so `tests/conftest.py`'s fake home now patches `Path.home` itself (one class, reached from every copy) beside `hooks.home`.
+- 2026-10-13 -- the timeout remembered, bounded and on the pre-commit (the plan piece 7): `src/samt/trust.py` `Consent.timeout` (seconds, 1 or above, left out of the fingerprint while unset); `src/samt/models.py` `COMMAND_TIMEOUT` moved here from the verifier (which re-exports it), `TIMEOUT_HINT`, `timeout_words`; `src/samt/setup.py` `--timeout` in `Answers` and `FLAGS`, `timeout_for` (the typed flag, else the recorded answer, else the default), `_ask_timeout` asked after a yes typed at the tests question, `raises` naming a longer timeout, the `--show` row, `TIMEOUT_BELOW_ONE`; `src/samt/cli.py` `TimeoutOption` unset by default and resolved through `timeout_for` on `samt .`, `samt mcp`, `samt watch` and `samt seal` (measure keeps the flag or the default), `samt setup --timeout SECONDS`, the pre-commit's run at the recorded limit with one stderr line before it; `src/samt/bearing.py` `BUDGET_TIMEOUTS`, `budget`, `_Budget` -- `probe` takes the timeout and a clock, a run starts only if it could end inside three timeouts, the rest `not probed: out of time`, a hollow symbol kept when only its withheld run no longer fits, the cost line ending `360s in all`; `src/samt/report.py` the timed-out header's second way out; `src/samt/doctor.py` the `timeout` line in the project group. Tests in `tests/test_trust.py`, `tests/test_setup.py`, `tests/test_cli.py` (every door and the flag), `tests/test_hooks.py` (the pre-commit's limit and line), `tests/test_bearing.py` (the budget on a staged clock), `tests/test_doctor.py`; the wording pins in `tests/test_report.py`, `tests/test_watch.py`, `tests/golden/test_golden.py`, `tests/test_init.py`. Documents: `docs/boundaries/commands.md` (the limit's three sources), `consent.md`, `probe.md`, `hooks.md`, `doctor.md`, `README.md`, the ideas list (the entry closed), the plan's piece 7 marked shipped, `CLAUDE.md`'s line for trust.py.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3701,16 +3702,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 481 files in 108 directories; 2142 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 481 files in 108 directories; 2157 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 175 .json, 158 .py, 96 .md, 30 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .ts, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 26 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1076 top-level symbols)
-- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1076 top-level symbols)
-- `tests/` — 248 files, 2126 test functions; 2 subdirectories: fixtures, golden; 40 files here (2551 top-level symbols)
+- `src/` — 196 files, 16 test functions; 1 subdirectory: samt (1082 top-level symbols)
+- `src/samt/` — 196 files, 16 test functions; 1 subdirectory: goldens; 35 files here (1082 top-level symbols)
+- `tests/` — 248 files, 2141 test functions; 2 subdirectories: fixtures, golden; 40 files here (2567 top-level symbols)
 - `tests/fixtures/` — 145 files; 6 subdirectories: deep, draft, golden, hooks, observe, plain; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 63 files, 81 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (134 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

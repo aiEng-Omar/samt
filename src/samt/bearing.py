@@ -51,6 +51,7 @@ No LLM anywhere in this module, and the verifier does not import it.
 """
 
 import ast
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,6 +71,24 @@ from samt.models import (
 MAX_PROBES = 6
 """Symbols probed per run. Each costs up to two more runs of the user's tests;
 beyond this a symbol is `not probed` and says so."""
+
+BUDGET_TIMEOUTS = 3
+"""The wall time every probe run of one `probe` may take together, in
+timeouts of the user's command (`budget`). A run of the user's tests starts
+only when, even if it took the whole timeout, it would end inside the budget;
+what is left is `not probed: out of time`, each symbol named. Three: a
+baseline and one symbol's two runs at the timeout, so a suite that takes the
+whole limit still gets one answer, and never the worst case the audit of
+2026-10-07 found -- `MAX_PROBES` symbols at a 600 s limit was thirteen runs
+and two hours, with no total anywhere (piece 7 of
+the plan). The budget is said before the first run
+(`cost_line`) and the clock starts after the copy is made: it bounds the
+runs, which is what the line promises."""
+
+
+def budget(timeout: float) -> float:
+    """Seconds every probe run of one round may take together."""
+    return BUDGET_TIMEOUTS * timeout
 
 STATEMENT = 'raise BaseException("samt probe: neutralized")'
 """What a neutralized Python body starts with. A `BaseException`: neither
@@ -150,7 +169,8 @@ def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
     will be probed are promised: a pair whose subject's language has no
     neutralizer (`languages.probeable`) runs nothing and is said apart, by
     kind, so the line never promises runs that will not happen (until
-    2026-10-12 it counted every pair)."""
+    2026-10-12 it counted every pair). The total is the budget (`budget`,
+    since 2026-10-13): no run starts that could end past it."""
     considered = list(pairs[:MAX_PROBES])
     probed = [pair for pair in considered if languages.probeable(pair.path)]
     skipped = [pair for pair in considered if not languages.probeable(pair.path)]
@@ -160,7 +180,7 @@ def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
     if probed:
         line = (
             f"probing {len(probed)} {noun} on a copy of the project: "
-            f"up to {runs} more runs of your tests, each up to {timeout:g}s"
+            f"up to {runs} more runs of your tests, each up to {timeout:g}s, {budget(timeout):g}s in all"
         )
     else:
         line = "probing no symbol this run"
@@ -310,6 +330,8 @@ def probe(
     run: RunFn,
     make: Callable[[Path], Path] = replica.make,
     remove: Callable[[Path], str | None] = replica.remove,
+    timeout: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Probing:
     """Probe every pair on one copy of the project and say what each found.
 
@@ -318,6 +340,12 @@ def probe(
     symbol, and the copy is removed in a `finally`. What cannot be probed
     costs nothing -- a pair is neutralized in memory first, and when none
     can be, no copy is made and nothing runs.
+
+    `timeout` is the limit each run of the user's command gets, and sets
+    the budget for all of them (`budget`): a run starts only if, taking the
+    whole timeout, it would still end inside it, measured on `clock` from
+    the moment the copy is ready. None is no budget. The caller runs the
+    command with the same limit; this module only counts.
     """
     base = Path(root)
     outcomes: dict[int, Probed] = {}
@@ -344,7 +372,7 @@ def probe(
                 outcomes[index] = _not_probed(pair, f"no copy of the project could be made ({exc})")
         else:
             try:
-                _probe_copy(base, copy, ready, run, outcomes, runs)
+                _probe_copy(base, copy, ready, run, outcomes, runs, _Budget(timeout, clock))
             finally:
                 note = remove(copy)
                 if note:
@@ -356,6 +384,34 @@ def probe(
     )
 
 
+class _Budget:
+    """The clock the runs of one round are held against: started when the
+    copy is ready, asked before every run whether one more could end inside
+    the budget. With no timeout there is no budget and every run fits."""
+
+    def __init__(self, timeout: float | None, clock: Callable[[], float]) -> None:
+        self.timeout = timeout
+        self.clock = clock
+        self.started = clock()
+
+    @property
+    def spent(self) -> float:
+        return self.clock() - self.started
+
+    def room(self) -> bool:
+        """Could one more run, taking the whole timeout, end inside the budget?"""
+        return self.timeout is None or self.spent + self.timeout <= budget(self.timeout)
+
+    def out_of_time(self) -> str:
+        """Why a run was not started, completing "not probed: ..."."""
+        assert self.timeout is not None
+        return (
+            f"out of time -- {self.spent:g}s of the probes' {budget(self.timeout):g}s "
+            f"({BUDGET_TIMEOUTS} timeouts of {self.timeout:g}s) already spent, "
+            f"and one more run could take {self.timeout:g}s"
+        )
+
+
 def _probe_copy(
     root: Path,
     copy: Path,
@@ -363,6 +419,7 @@ def _probe_copy(
     run: RunFn,
     outcomes: dict[int, Probed],
     runs: list[tuple[str, Any]],
+    held: _Budget,
 ) -> None:
     commands: list[tuple[str, ...]] = []
     for _, pair, *_ in ready:
@@ -370,6 +427,10 @@ def _probe_copy(
             commands.append(pair.argv)
     for argv in commands:
         group = [each for each in ready if each[1].argv == argv]
+        if not held.room():
+            for index, pair, *_ in group:
+                outcomes[index] = _not_probed(pair, held.out_of_time())
+            continue
         env = replica.environment(root, copy, [pair.path for _, pair, *_ in group])
 
         baseline = run(argv, copy, env)
@@ -384,9 +445,14 @@ def _probe_copy(
             continue
 
         for index, pair, original, neutralized, withheld in group:
+            if not held.room():
+                outcomes[index] = _not_probed(pair, held.out_of_time())
+                continue
             target = copy / pair.path
             try:
-                outcomes[index] = _probe_one(pair, target, neutralized, withheld, lambda: run(argv, copy, env), runs)
+                outcomes[index] = _probe_one(
+                    pair, target, neutralized, withheld, lambda: run(argv, copy, env), runs, held
+                )
             except OSError as exc:
                 outcomes[index] = _not_probed(pair, f"the copy could not be written ({exc.strerror or exc})")
             finally:
@@ -403,6 +469,7 @@ def _probe_one(
     withheld: bytes,
     run: Callable[[], Any],
     runs: list[tuple[str, Any]],
+    held: _Budget,
 ) -> Probed:
     command = " ".join(pair.argv)
     subject = f"`{pair.symbol}` in {pair.path}"
@@ -417,6 +484,17 @@ def _probe_one(
             pair, "load-bearing", f"`{command}` fails on a copy with {subject} made to fail: the test depends on it"
         )
 
+    if not held.room():
+        # The neutralized run passed, so the test does not execute the
+        # symbol: hollow, by the rule above. The withheld run only says which
+        # kind, and there is no time left to ask; the finding is kept, the
+        # unasked question said.
+        return _outcome(
+            pair,
+            "hollow",
+            f"`{command}` still exits 0 on a copy with {subject} made to fail: the test does not depend on it; "
+            f"the run with {pair.path} withheld was not made (out of time)",
+        )
     target.write_bytes(withheld)
     gone = run()
     runs.append((f"{pair.path} withheld", gone))

@@ -1355,7 +1355,8 @@ def test_the_header_names_what_timed_out_the_limit_and_how_to_raise_it(monkeypat
     result = runner.invoke(app, [str(root), "--run-tests", "--timeout", "1"])
     assert result.exit_code == 0, result.stderr
     assert (
-        "Timed out at 1s: 2.3 -- its command did not finish; pass --timeout SECONDS to give it longer"
+        "Timed out at 1s: 2.3 -- its command did not finish; pass --timeout SECONDS to give it longer, "
+        "or samt setup --timeout SECONDS to remember it"
     ) in result.stdout.splitlines()
     # A look that may not run code answers from the last run, and says it too.
     first = samt.cli.full_run(root, run_tests=True, timeout=1, warn=lambda line: None)
@@ -1408,3 +1409,59 @@ def test_a_call_that_times_out_is_exit_2_said_with_the_seconds_waited_and_in_the
     (entry,) = ledger.read(planted)[0]
     assert entry.kind == "propose" and entry.cost is None and entry.tokens is None and entry.seconds is not None
     assert ledger.today(planted).unknown == 1  # a call that may have been billed: the day's floor
+
+
+# --- the timeout: the recorded answer is every door's default; a typed one wins for one run ---
+
+
+def test_every_door_takes_the_recorded_timeout_and_a_typed_one_wins_for_one_run(monkeypatch, tmp_path: Path):
+    # Piece 7 of the plan (2026-10-13): the limit was
+    # typed on every run of a slow suite, and the pre-commit could not be given
+    # one at all. `samt setup` records it; the flag still wins for one run.
+    import samt.server
+    import samt.setup
+    import samt.watch
+    from samt.loader import LoaderError
+    from samt.models import COMMAND_TIMEOUT
+    from samt.trust import Consent, save
+
+    root, _, _ = sample_project(tmp_path)
+    save(root, Consent(mode="balanced", timeout=600))
+    seen: list[tuple[str, float]] = []
+
+    def full_run(root_, *, timeout, **kwargs):
+        seen.append(("run", timeout))
+        raise LoaderError("stopped on purpose")
+
+    class Window:
+        def __init__(self, root_, *, timeout, **kwargs):
+            seen.append(("watch", timeout))
+            self.session = type("Session", (), {"crashes": ()})()
+
+        def run(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(samt.cli, "full_run", full_run)
+    monkeypatch.setattr(samt.server, "serve", lambda root_, *, run_tests, timeout: seen.append(("mcp", timeout)))
+    monkeypatch.setattr(samt.watch, "WatchApp", Window)
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.setattr(samt.cli, "_seal_draft", lambda root_, label, text, timeout: seen.append(("seal", timeout)))
+    for flags in ([], ["--timeout", "30"]):
+        runner.invoke(app, [str(root), *flags])
+        runner.invoke(samt.cli.mcp_app, [str(root), *flags])
+        runner.invoke(samt.cli.watch_app, [str(root), *flags])
+        runner.invoke(samt.cli.seal_app, [str(root), "1.1", *flags])
+    assert seen == [
+        ("run", 600), ("mcp", 600), ("watch", 600), ("seal", 600),
+        ("run", 30), ("mcp", 30), ("watch", 30), ("seal", 30),
+    ]
+    # Nothing recorded: the default, as before.
+    other = tmp_path / "other"
+    other.mkdir()
+    sample_project(other)
+    seen.clear()
+    runner.invoke(app, [str(other)])
+    assert seen == [("run", COMMAND_TIMEOUT)] and COMMAND_TIMEOUT == 120

@@ -157,7 +157,7 @@ from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt import setup as setup_module
-from samt.setup import Answers, SetupError, read_line
+from samt.setup import Answers, SetupError, read_line, timeout_for
 from samt.setup import apply as apply_setup
 from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
@@ -170,6 +170,7 @@ from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, loa
 from pydantic import ValidationError
 
 from samt.models import (
+    TIMEOUT_HINT,
     Claim,
     ClaimResult,
     ContainsEvidence,
@@ -186,6 +187,7 @@ from samt.models import (
     quoted_files,
     same_tail,
     symbol_anchors,
+    timeout_words,
 )
 from samt.proposer import (
     KEY_ENV,
@@ -277,14 +279,16 @@ RunTestsOption = Annotated[
     ),
 ]
 TimeoutOption = Annotated[
-    float,
+    float | None,
     typer.Option(
         "--timeout",
         min=1,
+        show_default="the answer `samt setup` recorded for ROOT, else 120",
         help=(
             "Seconds each command may take under --run-tests before its whole "
-            "process tree is killed. Worst case wall time is one timeout per "
-            "distinct command."
+            "process tree is killed, for this run. Worst case wall time is one "
+            "timeout per distinct command. `samt setup --timeout` remembers one "
+            "for the project."
         ),
     ),
 ]
@@ -333,7 +337,7 @@ def run(
         typer.Option("--json", help="Print the report as JSON instead of text."),
     ] = False,
     run_tests: RunTestsOption = False,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    timeout: TimeoutOption = None,
     deep: DeepOption = False,
     observe: ObserveOption = None,
 ) -> None:
@@ -377,6 +381,7 @@ def run(
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     consent, run_tests = consent_for(root, run_tests)
+    timeout = timeout_for(consent, timeout)
 
     def announce(model: str) -> None:
         # The gate first, then the price: a refused call has no price. Then,
@@ -936,6 +941,7 @@ def full_run(
                 root,
                 paired,
                 run=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
+                timeout=timeout,
             )
             for line in probing.notes:
                 note(line)
@@ -1804,7 +1810,7 @@ mcp_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 def mcp(
     root: RootArgument = Path("."),
     run_tests: RunTestsOption = False,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    timeout: TimeoutOption = None,
 ) -> None:
     """Serve Samt to an MCP client (Claude Code, Cursor) over stdio.
 
@@ -1825,12 +1831,12 @@ def mcp(
     if not root.is_dir():
         print(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    # The launch flag, or the project's standing answer -- read here, once.
-    _, run_tests = consent_for(root, run_tests)
+    # The launch flags, or the project's standing answers -- read here, once.
+    consent, run_tests = consent_for(root, run_tests)
     # Lazy on purpose: `samt .` never loads the MCP SDK.
     from samt.server import serve
 
-    serve(root, run_tests=run_tests, timeout=timeout)
+    serve(root, run_tests=run_tests, timeout=timeout_for(consent, timeout))
 
 
 # --- samt sync ----------------------------------------------------------------
@@ -2066,9 +2072,15 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
             )
             print(f"samt: pre-commit: {line}", file=sys.stderr)
 
-        completed = full_run(
-            root, run_tests=run_tests, timeout=COMMAND_TIMEOUT, warn=_warn, announce=announce, tell=_tell
-        )
+        # The limit the project's tests get, where they run: the one `samt
+        # setup` recorded, said before the run -- a hook has no flag to type
+        # (until 2026-10-13 it was fixed at the default, and a slow suite
+        # timed out on every commit, inconclusive, never blocking).
+        timeout = timeout_for(consent, None)
+        if run_tests:
+            words = timeout_words(consent.timeout) + ("" if consent.timeout is not None else f" ({TIMEOUT_HINT})")
+            print(f"samt: pre-commit: timeout {words}", file=sys.stderr)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell)
         for line in record(root, completed, source="cli", run_tests=run_tests, ledger_source="hook"):
             print(f"samt: {line}", file=sys.stderr)
         return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK
@@ -2526,6 +2538,19 @@ def setup(
             help="Daily spend limit for automatic work, in USD. Required for --mode automatic.",
         ),
     ] = None,
+    timeout: Annotated[
+        float | None,
+        typer.Option(
+            "--timeout",
+            metavar="SECONDS",
+            min=1,
+            help=(
+                "Seconds each of the project's test commands may take, on every run here: samt ., "
+                "samt watch, samt mcp, samt seal and the pre-commit. Default 120. A longer one "
+                "needs a terminal; --timeout on a run still wins for that run."
+            ),
+        ),
+    ] = None,
     price_in: Annotated[
         float | None,
         typer.Option(
@@ -2574,18 +2599,20 @@ def setup(
     store, or where none answers in a file only you can read (--store) --
     unless the environment holds one, which is used before anything
     stored. Then four questions -- the mode, whether to run the project's
-    tests, whether to install the hooks, and a daily spend limit (required
-    for automatic) -- the model, and on a provider that sends no price with
-    its responses what that model costs, per million input and output tokens
-    (--price-in, --price-out), so the limit has something to count; required
-    for automatic there, free by default on a local server. Records the
-    answers outside the project, in your config directory, keyed by this
-    folder's path. Re-run it to change them. Without a terminal nothing is
-    asked, and a flag may only lower an answer -- a lower mode, a lower
-    limit, --no-run-tests, --no-hooks; a flag left out keeps the current
-    answer. Raising anything, a price included, needs a terminal. A folder
-    never set up is manual. No flag carries a key. --forget-key removes
-    every stored key.
+    tests (and then how long each test command may take, --timeout, which
+    every run here then uses), whether to install the hooks, and a daily
+    spend limit (required for automatic) -- the model, and on a provider
+    that sends no price with its responses what that model costs, per
+    million input and output tokens (--price-in, --price-out), so the limit
+    has something to count; required for automatic there, free by default
+    on a local server. Records the answers outside the project, in your
+    config directory, keyed by this folder's path. Re-run it to change
+    them. Without a terminal nothing is asked, and a flag may only lower an
+    answer -- a lower mode, a lower limit, a shorter timeout,
+    --no-run-tests, --no-hooks; a flag left out keeps the current answer.
+    Raising anything, a price included, needs a terminal. A folder never
+    set up is manual. No flag carries a key. --forget-key removes every
+    stored key.
 
     Exit codes: 0 recorded (or shown, or forgotten). 2 refused -- a raise
     with no terminal, no flag at all with no terminal, --hooks with manual,
@@ -2599,7 +2626,7 @@ def setup(
     _utf8(sys.stderr)
     if forget_key:
         _forget_keys(
-            mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, price_in=price_in,
+            mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, timeout=timeout, price_in=price_in,
             price_out=price_out, show=show, store=store,
         )
     if not Path(root).is_dir():
@@ -2627,7 +2654,13 @@ def setup(
         # about the one it replaces is not a warning, --show still says it.
         print(f"samt: warning: {note}", file=sys.stderr)
     given = Answers(  # type: ignore[arg-type]
-        mode=mode, run_tests=run_tests, hooks=hooks_answer, limit=limit, price_in=price_in, price_out=price_out
+        mode=mode,
+        run_tests=run_tests,
+        hooks=hooks_answer,
+        limit=limit,
+        price_in=price_in,
+        price_out=price_out,
+        timeout=timeout,
     )
     # The price is for the provider and model a call would go to now: the
     # project's .env read as every run reads it, then the one selection rule.
@@ -2980,7 +3013,7 @@ watch_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=Fals
 def watch(
     root: RootArgument = Path("."),
     run_tests: RunTestsOption = False,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    timeout: TimeoutOption = None,
     run: Annotated[
         bool,
         typer.Option(
@@ -3043,7 +3076,7 @@ def watch(
     window = WatchApp(
         root,
         run_tests=run_tests,
-        timeout=timeout,
+        timeout=timeout_for(consent, timeout),
         run_at_launch=run,
         notes=tuple(note for note in (env_problem, trust_note) if note),
         consent=consent,
@@ -3201,7 +3234,7 @@ def measure_command(
         int,
         typer.Option("--runs", min=1, help="Complete runs of each layer; two at least tell luck from skill."),
     ] = measure_module.RUNS,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    timeout: TimeoutOption = None,
 ) -> None:
     """How does your model do on Samt's sample projects? Measured by code, paid by you.
 
@@ -3234,6 +3267,10 @@ def measure_command(
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     consent, _ = consent_for(root, False)
+    # The sample projects' commands, not ROOT's: the answer `samt setup`
+    # recorded is for ROOT's tests, so the limit here is the flag or the default.
+    if timeout is None:
+        timeout = COMMAND_TIMEOUT
     if not setup_module.interactive():
         print(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
@@ -3618,7 +3655,7 @@ def seal_command(
         bool,
         typer.Option("--remove", help="Delete the sealed test for P.C, after a typed yes. Terminal only."),
     ] = False,
-    timeout: TimeoutOption = COMMAND_TIMEOUT,
+    timeout: TimeoutOption = None,
 ) -> None:
     """A check the coding agent never sees and cannot edit.
 
@@ -3649,6 +3686,10 @@ def seal_command(
     if problem is not None:
         print(f"samt: {problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    # The limit a sealed test's run gets: the project's recorded answer,
+    # unless typed for this run. The note about an entry samt cannot
+    # confirm is `samt .`'s to say; here the answer only reads as unset.
+    timeout = timeout_for(load_trust(root)[0], timeout)
     try:
         inputs: Inputs | None = load(root)
     except LoaderError as exc:

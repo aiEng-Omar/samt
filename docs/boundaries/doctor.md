@@ -137,3 +137,16 @@ kinds Samt does not outline, ends with the consequence for a source kind
 among them (`; .scala: no symbol can be checked there, only that a file
 exists and a quoted command`), while the snapshot's own notes for such a
 kind are not lines of their own here: the kind is already counted.
+
+One more line in the project group, 2026-10-13 (piece 7 of
+the plan), after `probes`: `timeout`, the limit each
+test command gets here and where it comes from, in the words every door
+uses (`models.timeout_words`) -- `600s per test command, set at samt setup`,
+or `120s per test command, the default` with the hint that `samt setup
+--timeout SECONDS` remembers another for this project and `--timeout` sets
+one for a run. `ok` either way: a number and its source, never a verdict,
+for the user of a slow suite to read before the first run rather than from
+the timed-out header on every run after. The default is read from
+`models.COMMAND_TIMEOUT`, moved there from the verifier for this line, so
+the import rule above holds: doctor still imports neither the verifier nor
+`setup.py`, whose hooks import reaches the report.

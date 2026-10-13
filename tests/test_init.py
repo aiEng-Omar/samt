@@ -597,7 +597,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     from samt.trust import load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\n\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() in result.stdout and "How much samt does on its own" in result.stdout
     # The same questions as samt setup: the model too, and the destination recorded.
@@ -1074,7 +1074,7 @@ def test_at_a_terminal_init_write_does_not_warn_about_the_entry_setup_replaces(t
 
     root = bare(tmp_path)
     stale_entry(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\nn\n\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\n\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "warning" not in result.stderr and "cannot confirm" not in result.stderr
     consent, note = load(root)

@@ -2629,7 +2629,8 @@ def test_what_timed_out_is_said_in_the_window_s_summary(planted: Path):
     timed = run.report.model_copy(update={"timed_out": [(1, 1)], "timeout": 120.0})
     s.on_run_done(replace(run, report=timed), datetime(2026, 10, 5, 15, 0))
     assert (
-        "Timed out at 120s: 1.1 -- its command did not finish; pass --timeout SECONDS to give it longer"
+        "Timed out at 120s: 1.1 -- its command did not finish; pass --timeout SECONDS to give it longer, "
+        "or samt setup --timeout SECONDS to remember it"
     ) in summary(s)
 
 

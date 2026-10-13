@@ -418,13 +418,17 @@ Off by default. With it, Samt runs the test commands your `FINAL_RESULT.md` name
 so a criterion like ``` `pytest tests/` passes ``` can actually be met:
 
 ```sh
-uvx samt --run-tests --timeout 300
+uvx samt --run-tests --timeout 300   # 300 s for this run
+uvx samt setup --timeout 300         # 300 s on every run here: samt ., watch, mcp, seal, the pre-commit
 ```
 
 The command must be quoted word for word from the criterion it belongs to, must
 start with a known test runner, is run as argv with no shell, inside the project
 root, with your credentials stripped from the child, and its whole process tree is
-killed at the timeout.
+killed at the timeout. The limit is the `--timeout` you type, else the one
+`samt setup` recorded for the project (it asks after a yes to the tests
+question; a longer one needs a terminal, like every raise), else 120 s. The
+report's header names what timed out and both ways to give it longer.
 
 Even so: **running a project's tests runs the project's code** — `conftest.py`,
 `pretest` scripts, `build.rs`, dependency installs. Those layers bound what the
@@ -489,13 +493,17 @@ symbol off the line: an unpaired command is never probed.
 
 *Not probed* is something else: Samt could not ask — no way to make a symbol
 in that language fail yet, a class with no method, a project too large to
-copy, a run that timed out. Nothing changes, and a warning on stderr says why.
+copy, a run that timed out, or no time left: every probe of a run fits inside
+three timeouts together, and a run that could end past that is not started
+(`not probed: out of time`, each symbol named). Nothing changes, and a
+warning on stderr says why.
 
 Your project is never modified: every change is made in the copy, which is
 removed afterwards. The pair is the switch — a command line that names no
 symbol is never probed, and nothing is inferred from a neighbouring line. The
 cost is stated before it starts (`samt: probing 2 symbols on a copy of the
-project: up to 5 more runs of your tests, each up to 120s`), every run lands
+project: up to 5 more runs of your tests, each up to 120s, 360s in all`),
+every run lands
 in the ledger, and it happens only on a full run with `--run-tests`; a
 re-check in `samt watch` carries the last result. `samt init --draft` writes
 paired lines for you.
@@ -1033,7 +1041,9 @@ protections are on. **Balanced**: free checks run on their own (on save, on
 commit); running your tests or spending money waits for you. **Automatic**:
 everything runs on its own, within a daily spend limit you set. Setup also asks whether to run the
 project's tests (a standing yes to `--run-tests`; the typed flag still works as
-it always did) and, outside Manual, whether to install the hooks below. On a
+it always did), after a yes how long each test command may take (`--timeout
+SECONDS`; the default is 120, and every run here then uses the answer unless
+`--timeout` is typed on it), and, outside Manual, whether to install the hooks below. On a
 provider that sends no price with its responses it asks one more thing: what
 the selected model costs per million input and output tokens (`--price-in`,
 `--price-out`), so the limit has something to count — required for
@@ -1148,7 +1158,9 @@ hooks in `samt setup`):
   PROJECT_STATE.md`) and the escape (`git commit --no-verify`). Only for a
   project `samt setup` put in Automatic mode does it also run the full
   pipeline and refuse on `CONTRADICTED` — one model call per commit, within
-  that mode's daily limit. The script is the same in every mode; the mode is
+  that mode's daily limit, the test commands at the timeout `samt setup`
+  recorded for the project (said before the run; the hook has no flag). The
+  script is the same in every mode; the mode is
   read at commit time, never from a file in the repo. Skipped with a note on
   a plain folder: git is never assumed. (`--install --verify`, which used to
   add the model call, is retired; a script it wrote is updated by the next
@@ -1322,6 +1334,8 @@ project
                     each to a path, a symbol or a command (4.2)
   ok    state       PROJECT_STATE.md: five sections present, 86 Done items
   ok    agent       CLAUDE.md holds the note for your coding agent
+  ok    probes      probes and sealed tests: Python only; no paired line here names another language
+  ok    timeout     600s per test command, set at samt setup
 outline
   ok    files       117 files, 48 with symbols
   ok    Python      57 files, 46 with symbols, 11 nothing declared

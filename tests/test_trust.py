@@ -299,6 +299,7 @@ LOCAL_DEST = Destination(provider="local", model="llama3", base_url="http://loca
         ("paused", True),
         ("price", PRICE),
         ("destination", DESTINATION),
+        ("timeout", 3600),
     ],
 )
 def test_an_entry_edited_by_hand_is_manual_with_one_line_that_says_why(tmp_path, field, value):
@@ -479,13 +480,17 @@ def test_an_entry_written_before_the_price_field_still_matches_its_fingerprint(t
     # Found 2026-10-08 on this machine's own entry: adding `price` to the
     # model changed the dump of every entry without one, so every project
     # set up before the field read as Manual on upgrade. The fingerprint
-    # leaves a None price (and a None destination, added the same day, and a
-    # None key digest, added 2026-10-11) out, so the digest an older Samt
-    # wrote still matches; one that is set is in.
+    # leaves a None price (and a None destination, added the same day, a
+    # None key digest, added 2026-10-11, and a None timeout, added
+    # 2026-10-13) out, so the digest an older Samt wrote still matches; one
+    # that is set is in.
     before = json.dumps(
         {
             "project": key(tmp_path),
-            "entry": {**AUTOMATIC.model_dump(exclude={"price", "destination", "key_digest"}), "set_at": "2026-09-25T12:00:00Z"},
+            "entry": {
+                **AUTOMATIC.model_dump(exclude={"price", "destination", "key_digest", "timeout"}),
+                "set_at": "2026-09-25T12:00:00Z",
+            },
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -581,6 +586,35 @@ def test_a_folder_with_no_entry_and_a_fresh_machine_say_nothing(tmp_path):
     assert load(tmp_path) == (DEFAULT, None)
     assert not seal_path().exists()
     assert not trust.paused_all()
+
+
+# --- the timeout: an answer on the entry, under the fingerprint -----------------------------
+#
+# Seconds each test command may take on this project (piece 7 of
+# the plan, 2026-10-13). On the entry because it bounds
+# how long a repository's code runs unattended -- the pre-commit, Automatic --
+# so a longer one is a raise; outside the repo, so a cloned repository cannot
+# lengthen its own leash. Left out of the fingerprint while unset, like the
+# price, so no entry written before the field reads as Manual on upgrade.
+
+
+def test_a_timeout_is_seconds_one_or_above_and_round_trips(tmp_path):
+    assert Consent(timeout=600).timeout == 600 and Consent().timeout is None
+    for below in (0, 0.5, -1):
+        with pytest.raises(ValidationError):
+            Consent(timeout=below)
+    save(tmp_path, Consent(mode="balanced", run_tests=True, timeout=600), now=NOW)
+    consent, note = load(tmp_path)
+    assert note is None and consent.timeout == 600
+
+
+def test_an_entry_written_before_the_timeout_field_still_matches_its_fingerprint():
+    # The digests pinned above for entries written before the field do not
+    # move: the field is left out while None. Set, it is in.
+    balanced = Consent(mode="balanced", set_at="2026-10-10T09:00:00Z")
+    assert fingerprint("/home/me/shop", balanced) == "9ae89ad8f7e6adfaad19e01b8dcc5d9b045c2122f68d09ad4ecfa875a06b4466"
+    longer = balanced.model_copy(update={"timeout": 600.0})
+    assert fingerprint("/home/me/shop", longer) != fingerprint("/home/me/shop", balanced)
 
 
 # --- the guardrail -----------------------------------------------------------------------

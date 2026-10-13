@@ -441,10 +441,12 @@ def test_no_pairs_is_no_copy_and_no_run(project: Path):
 def test_the_cost_is_stated_as_the_worst_case():
     line = bearing.cost_line([ADD, SUB], timeout=120)
     assert line == (
-        "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, each up to 120s"
+        "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, "
+        "each up to 120s, 360s in all"
     )
     assert bearing.cost_line([ADD], timeout=30.5) == (
-        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 30.5s"
+        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, "
+        "each up to 30.5s, 91.5s in all"
     )
 
 
@@ -454,12 +456,116 @@ def test_the_cost_promises_only_the_runs_that_will_happen():
     kotlin = Pair(1, 1, ("gradle", "test"), "src/Auth.kt", "fun login")
     ruby = Pair(1, 2, ("rake", "test"), "lib/cart.rb", "def total")
     assert bearing.cost_line([ADD, kotlin, ruby], timeout=120) == (
-        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s"
+        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s, 360s in all"
         "; 2 symbols not probeable (.kt, .rb): no neutralizer yet"
     )
     assert bearing.cost_line([kotlin], timeout=120) == (
         "probing no symbol this run; 1 symbol not probeable (.kt): no neutralizer yet"
     )
+
+
+# --- the budget: a run starts only if it could finish inside three timeouts -------------------
+#
+# Piece 7 of the plan (2026-10-13): six symbols at a
+# 600 s limit were thirteen runs with no total -- two hours. Now a run of the
+# user's tests starts only when, even if it took the whole timeout, it would
+# end inside `BUDGET_TIMEOUTS` timeouts of the first; what is left is `not
+# probed: out of time`, each symbol named. The budget is said before the first
+# run (`cost_line`) and measured on a clock the probe is handed.
+
+
+class Ticking:
+    """A clock the staged runner advances by a fixed number of seconds per run."""
+
+    def __init__(self, per_run: float) -> None:
+        self.now = 0.0
+        self.per_run = per_run
+
+    def __call__(self) -> float:
+        return self.now
+
+    def tick(self) -> None:
+        self.now += self.per_run
+
+
+def test_the_budget_is_three_timeouts_and_the_cost_line_says_it():
+    assert bearing.BUDGET_TIMEOUTS == 3 and bearing.budget(120) == 360
+    assert bearing.cost_line([ADD, SUB], timeout=120).endswith(", each up to 120s, 360s in all")
+
+
+def test_a_symbol_whose_run_could_not_finish_inside_the_budget_is_not_probed_and_says_so(tmp_path: Path):
+    root = tmp_path / "calc"
+    (root / "tests").mkdir(parents=True)
+    (root / "core.py").write_bytes(
+        b"def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n\ndef mul(a, b):\n    return a * b\n"
+    )
+    (root / "tests" / "__init__.py").write_bytes(b"")
+    (root / "tests" / "test_core.py").write_bytes(b"")
+    clock = Ticking(90)
+
+    def decide(state: str):
+        clock.tick()
+        return 0 if state == "untouched" else 1
+
+    run = Staged(decide)
+    mul = Pair(1, 1, UNITTEST, "core.py", "def mul")
+    [add, sub, last] = probe(root, [ADD, SUB, mul], run=run, timeout=100, clock=clock).outcomes
+    # 90 s a run against a 300 s budget: the baseline ends at 90, add's run at
+    # 180, sub's at 270; mul's could end at 370, so it does not start.
+    assert add.outcome == sub.outcome == "load-bearing" and last.outcome == "not probed"
+    assert last.detail == (
+        "`def mul` in core.py not probed: out of time -- 270s of the probes' 300s (3 timeouts of 100s) "
+        "already spent, and one more run could take 100s"
+    )
+    assert [state for *_, state in run.calls] == ["untouched", "neutralized", "neutralized"]
+
+
+def test_a_command_whose_baseline_could_not_finish_inside_the_budget_is_not_probed(project: Path):
+    clock = Ticking(90)
+
+    def decide(state: str):
+        clock.tick()
+        return 0 if state == "untouched" else 1
+
+    run = Staged(decide)
+    other = Pair(1, 2, ("python", "-m", "unittest", "tests/test_more.py"), "core.py", "def sub")
+    [add, sub, late] = probe(project, [ADD, SUB, other], run=run, timeout=100, clock=clock).outcomes
+    assert add.outcome == sub.outcome == "load-bearing"
+    assert late.outcome == "not probed" and "out of time -- 270s of the probes' 300s" in late.detail
+    assert [argv for argv, *_ in run.calls] == [UNITTEST] * 3  # the second command's baseline never ran
+
+
+def test_a_hollow_symbol_whose_withheld_run_could_not_fit_is_still_hollow_and_says_the_run_was_not_made(
+    project: Path,
+):
+    clock = Ticking(110)
+
+    def decide(state: str):
+        clock.tick()
+        return 0  # passes however the file is changed
+
+    run = Staged(decide)
+    [add] = probe(project, [ADD], run=run, timeout=100, clock=clock).outcomes
+    # The baseline ends at 110, the neutralized run at 220 -- it passed, so the
+    # test does not execute the symbol, which is hollow by the boundary's own
+    # rule; the withheld run, which only says which kind, could end at 330.
+    assert add.outcome == "hollow" and not add.unloaded
+    assert add.detail == (
+        "`python -m unittest tests/test_core.py` still exits 0 on a copy with `def add` in core.py "
+        "made to fail: the test does not depend on it; the run with core.py withheld was not made (out of time)"
+    )
+    assert [state for *_, state in run.calls] == ["untouched", "neutralized"]
+
+
+def test_without_a_timeout_there_is_no_budget(project: Path):
+    clock = Ticking(10_000)
+
+    def decide(state: str):
+        clock.tick()
+        return 0 if state == "untouched" else 1
+
+    outcomes = probe(project, [ADD, SUB], run=Staged(decide), clock=clock).outcomes
+    assert [each.outcome for each in outcomes] == ["load-bearing", "load-bearing"]
 
 
 def test_the_languages_that_can_be_probed_are_one_list():

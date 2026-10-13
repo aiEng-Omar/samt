@@ -795,6 +795,43 @@ def test_the_pre_commit_runs_the_model_for_an_automatic_project_under_its_limit(
 
 
 @pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
+def test_the_pre_commit_runs_at_the_recorded_timeout_and_says_so_before_the_run(automatic_project, monkeypatch):
+    # Piece 7 of the plan (2026-10-13): until then the
+    # pre-commit ran at a fixed 120 s, timed out on every slow suite and -- since
+    # inconclusive never blocks -- silently lost the command half of every check.
+    import samt.cli
+    from samt.loader import LoaderError
+    from samt.trust import Consent, save
+
+    root, _ = automatic_project
+    seen: list[float] = []
+
+    def stopped(root_, *, timeout, **kwargs):
+        seen.append(timeout)
+        raise LoaderError("stopped on purpose")
+
+    monkeypatch.setattr(samt.cli, "full_run", stopped)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER, run_tests=True, timeout=600))
+    result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert result.exit_code == 0 and seen == [600]
+    assert "samt: pre-commit: timeout 600s per test command, set at samt setup" in result.stderr.splitlines()
+    # Nothing recorded: the default, and how to remember another.
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER, run_tests=True))
+    seen.clear()
+    result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert seen == [120]
+    assert (
+        "samt: pre-commit: timeout 120s per test command, the default "
+        "(samt setup --timeout SECONDS remembers another for this project)"
+    ) in result.stderr.splitlines()
+    # No tests: no command runs, so nothing is said about their limit.
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER, timeout=600))
+    seen.clear()
+    result = runner.invoke(hooks_app, [str(root), "--pre-commit"])
+    assert seen == [600] and "timeout" not in result.stderr
+
+
+@pytest.mark.skipif(_fixture_missing(), reason="no recorded proposer response")
 def test_the_pre_commit_calls_no_model_in_balanced_mode_or_when_the_limit_is_reached_or_paused(automatic_project):
     from samt import ledger
     from samt.trust import Consent, pause, save

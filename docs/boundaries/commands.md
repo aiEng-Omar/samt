@@ -78,11 +78,30 @@ run the verifier killed, `cli` lists the criteria with an inconclusive
 command or sealed check whose run (or its retry) timed out, and the report
 carries them with the limit (`Report.timed_out`, `Report.timeout`, schema 8)
 for one header line beside `Not run`: `Timed out at 120s: 10.1, 15.1 --
-their commands did not finish; pass --timeout SECONDS to give them longer`.
+their commands did not finish; pass --timeout SECONDS to give them longer,
+or samt setup --timeout SECONDS to remember it`.
 No verdict word, display only: no verdict, tag, count or exit code moves. A
 re-check that replays the runs carries the flag; a probe that times out is
 `not probed` and is not listed. The window shows the line because it shows
 `report.header_lines`.
+
+**The limit comes from one of three places, in one order** (2026-10-13,
+piece 7 of the plan): the `--timeout` typed on the
+command, for that run; else the answer `samt setup` recorded for the project
+(`trust.Consent.timeout`, asked after a yes to the tests question and typed
+as `samt setup --timeout SECONDS`); else `models.COMMAND_TIMEOUT`, 120.
+`setup.timeout_for` is that rule, and every door that runs a command asks it
+once at launch -- `samt .`, `samt watch`, `samt mcp`, `samt seal`, the
+pre-commit (which has no flag to type, and says the limit before its run) --
+so a limit said once holds on each; `samt measure` runs the sample projects'
+commands, not the project's, and takes the flag or the default. The
+recorded answer lives on the consent entry, under the fingerprint, because
+a longer limit lets a repository's code run longer unattended: raising it
+off a terminal is refused like any raise, lowering it is not, and the field
+is left out of the fingerprint while unset so no entry written before it
+reads as Manual (see "The consent boundary"). The constant moved from the
+verifier to `models.py` so that the doctor, which must not import the
+verifier, can say the default beside its source.
 
 **Inside one claim, a failure dominates an inconclusive sibling**
 (`verifier._judge`, the one place a verdict is decided): every check passed

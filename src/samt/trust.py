@@ -199,6 +199,18 @@ class Consent(BaseModel):
     None for an entry recorded before the field, or without a key: not
     checked, as before."""
 
+    timeout: float | None = Field(default=None, ge=1)
+    """Seconds each test command may take on this project, recorded by `samt
+    setup` (2026-10-13, piece 7 of the plan); None is
+    the default every door falls back to (`models.COMMAND_TIMEOUT`), and a
+    typed `--timeout` wins for one run. Here, on the consent entry, because
+    it bounds how long a repository's code runs unattended -- the pre-commit
+    in Automatic mode, the window's re-check on save -- so a longer one off a
+    terminal is refused like any raise (`setup.raises`), a shorter one is
+    not, and a cloned repository cannot lengthen its own leash: the file is
+    outside the repo. Left out of the fingerprint while None, like the
+    price, so no entry written before the field reads as Manual on upgrade."""
+
     set_at: str | None = None
     """UTC instant of the `samt setup` that wrote this; None for a folder never set up."""
 
@@ -351,13 +363,13 @@ def fingerprint(project: str, consent: Consent) -> str:
     another project is not that project's.
 
     A field added after fingerprints existed (`price` and `destination`,
-    2026-10-08; `key_digest`, 2026-10-11) is left out while it is None:
-    otherwise every entry written before the field would stop matching on
-    upgrade, and every project would read as Manual until its user ran
-    `samt setup` again. One that is set is in, so a digest removed by hand
-    is a mismatch."""
+    2026-10-08; `key_digest`, 2026-10-11; `timeout`, 2026-10-13) is left out
+    while it is None: otherwise every entry written before the field would
+    stop matching on upgrade, and every project would read as Manual until
+    its user ran `samt setup` again. One that is set is in, so a digest
+    removed by hand -- or a timeout written in -- is a mismatch."""
     entry = consent.model_dump()
-    for added in ("price", "destination", "key_digest"):
+    for added in ("price", "destination", "key_digest", "timeout"):
         if entry.get(added) is None:
             entry.pop(added, None)
     payload = json.dumps({"project": project, "entry": entry}, sort_keys=True, separators=(",", ":"))

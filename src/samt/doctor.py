@@ -81,6 +81,7 @@ from samt.loader import (
 )
 from samt.models import SOURCE_KINDS, FileEntry, anchored, command_shaped, placeholder, quoted_commands, symbol_anchors
 from samt import keystore, measure, notes, providers, trust
+from samt.models import TIMEOUT_HINT, timeout_words
 from samt.providers import Selection
 from samt.proposer import (
     KEY_ENV,
@@ -116,7 +117,9 @@ class Status(str, Enum):
     SKIP = "skip"
 
 
-Name = Literal[".env", "endpoint", "key", "model", "listed", "measured", "provider", "goal", "state", "agent", "probes", "outline"]
+Name = Literal[
+    ".env", "endpoint", "key", "model", "listed", "measured", "provider", "goal", "state", "agent", "probes", "timeout", "outline"
+]
 Group = Literal["connection", "project", "outline"]
 GROUPS: tuple[str, ...] = ("connection", "project", "outline")
 
@@ -168,7 +171,7 @@ class Check(BaseModel):
 def _check(name: Name, status: Status, detail: str, **rest: Any) -> Check:
     group: Group = (
         "connection" if name in (".env", "endpoint", "key", "model", "listed", "measured", "provider")
-        else "project" if name in ("goal", "state", "agent", "probes")
+        else "project" if name in ("goal", "state", "agent", "probes", "timeout")
         else "outline"
     )
     return Check(name=name, group=group, label=rest.pop("label", name), status=status, detail=detail, **rest)
@@ -473,7 +476,27 @@ def inputs(root: Path) -> list[Check]:
     root = Path(root)
     found = notes.plan(root)
     holding = [note.name for note in found if note.status == "current"]
-    return [_goal_check(root), _state_check(root, holding), _agent_check(found), _probes_check(root)]
+    return [
+        _goal_check(root),
+        _state_check(root, holding),
+        _agent_check(found),
+        _probes_check(root),
+        _timeout_check(root),
+    ]
+
+
+def _timeout_check(root: Path) -> Check:
+    """The limit each test command gets here, and where it comes from
+    (`models.timeout_words`): the answer `samt setup` recorded for this
+    project, or the default with the way to remember another (2026-10-13,
+    piece 7 of the plan). A number and its source,
+    `ok` either way: a slow suite's user reads it before the first run
+    rather than from the timed-out header on every run after."""
+    consent, _ = trust.load(root)
+    words = timeout_words(consent.timeout)
+    if consent.timeout is None:
+        return _check("timeout", Status.OK, words, hint=f"{TIMEOUT_HINT}; --timeout SECONDS on one run")
+    return _check("timeout", Status.OK, words)
 
 
 def _probes_check(root: Path) -> Check:

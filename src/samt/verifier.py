@@ -71,6 +71,7 @@ from typing import Protocol
 from samt.loader import casefolds
 from samt.providers import KEY_NAMES
 from samt.models import (
+    COMMAND_TIMEOUT,  # noqa: F401  re-exported: the default limit, read from here by the runner's callers
     AnyEvidence,
     Claim,
     ClaimResult,
@@ -87,9 +88,6 @@ from samt.models import (
     same_tail,  # noqa: F401  re-exported: the join's rule, read from here by views.py
     token_problem,
 )
-
-COMMAND_TIMEOUT = 120.0
-"""Seconds one command may take. The CLI's `--timeout` overrides it."""
 
 
 def verify(

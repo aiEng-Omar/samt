@@ -69,6 +69,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from samt import hooks, trust
+from samt.models import COMMAND_TIMEOUT, TIMEOUT_HINT, timeout_words
 from samt.providers import DEFAULT, PROVIDERS, Provider
 from samt.trust import MODE_MEANING, MODES, NO_LIMIT, Consent, Destination, Mode, Price
 
@@ -80,9 +81,25 @@ FLAGS = {
     "run_tests": "--run-tests or --no-run-tests",
     "hooks": "--hooks or --no-hooks",
     "limit": "--limit USD",
+    "timeout": "--timeout SECONDS",
     "price": "--price-in USD --price-out USD (per million tokens)",
 }
 """How each answer is typed when there is no terminal to ask in."""
+
+TIMEOUT_BELOW_ONE = "a timeout is a number of seconds, 1 or above"
+
+
+def timeout_for(consent: Consent, typed: float | None) -> float:
+    """The limit each test command gets on one run: the typed `--timeout`,
+    else the answer `samt setup` recorded for the project, else the default.
+    Every door asks this -- `samt .`, `samt watch`, `samt mcp`, `samt seal`,
+    the pre-commit -- so the limit a person remembered once holds on each
+    (2026-10-13, piece 7 of the plan)."""
+    if typed is not None:
+        return typed
+    if consent.timeout is not None:
+        return consent.timeout
+    return COMMAND_TIMEOUT
 
 HOOKS_IN_MANUAL = "Manual mode has no hooks: a hook is an automatic check. Drop --hooks, or choose balanced or automatic"
 
@@ -184,8 +201,8 @@ def _usd(value: float) -> str:
 
 LOWER_ONLY = (
     "not a terminal, so nothing is asked and a flag may only lower an answer -- "
-    "--mode to a lower mode, --limit to a lower number, --no-run-tests, --no-hooks; "
-    "a flag left out keeps the current answer -- and none was given, so nothing changed"
+    "--mode to a lower mode, --limit to a lower number, --timeout to a shorter one, --no-run-tests, "
+    "--no-hooks; a flag left out keeps the current answer -- and none was given, so nothing changed"
 )
 NEEDS_TERMINAL = "raising consent needs a terminal (a redirected stdin or stdout counts as none)"
 
@@ -198,22 +215,28 @@ def raises(
     hooks: bool,
     limit: float | None,
     price: Price | None = None,
+    timeout: float | None = None,
 ) -> list[str]:
     """Every way the answers would raise consent over `current`, named:
     a higher mode, a limit above the recorded one (or one where there was
-    none), run-tests off -> on, hooks off -> on, and any price that is not
+    none), run-tests off -> on, hooks off -> on, any price that is not
     the recorded one -- lower, higher or zero: a price is what the limit
-    counts in, so every change to it is the limit's and needs a terminal.
-    `limit` and `price` are the flags as given -- None means not given,
-    never a lowering. Off a terminal any entry here is a refusal: a coding
-    agent's shell has no terminal and must not be able to grant itself a
-    budget, or price its row free. Equal answers are not a raise."""
+    counts in, so every change to it is the limit's and needs a terminal --
+    and a timeout above the recorded one, or above the default where none
+    is: a longer limit lets a repository's code run longer unattended.
+    `limit`, `price` and `timeout` are the flags as given -- None means not
+    given, never a lowering. Off a terminal any entry here is a refusal: a
+    coding agent's shell has no terminal and must not be able to grant
+    itself a budget, or price its row free. Equal answers are not a raise."""
     raised: list[str] = []
     if MODES.index(mode) > MODES.index(current.mode):
         raised.append(f"mode {current.mode} -> {mode}")
     if limit is not None and (current.daily_limit_usd is None or limit > current.daily_limit_usd):
         was = "none" if current.daily_limit_usd is None else f"{current.daily_limit_usd:.2f}"
         raised.append(f"limit {was} -> {limit:.2f}")
+    if timeout is not None and timeout > timeout_for(current, None):
+        was = f"{COMMAND_TIMEOUT:g} (the default)" if current.timeout is None else f"{current.timeout:g}"
+        raised.append(f"timeout {was} -> {timeout:g}")
     if run_tests and not current.run_tests:
         raised.append("run-tests off -> on")
     if hooks and not current.hooks:
@@ -270,12 +293,15 @@ class Answers:
     limit: float | None = None
     price_in: float | None = None
     price_out: float | None = None
+    timeout: float | None = None
 
     @property
     def any(self) -> bool:
         return any(
             value is not None
-            for value in (self.mode, self.run_tests, self.hooks, self.limit, self.price_in, self.price_out)
+            for value in (
+                self.mode, self.run_tests, self.hooks, self.limit, self.price_in, self.price_out, self.timeout
+            )
         )
 
 
@@ -349,6 +375,20 @@ def resolve(
         run_tests = _ask_yes_no(ask, say, "Run them?", current.run_tests)
     else:
         run_tests = current.run_tests
+
+    # The limit each test command gets: the tests question's follow-up,
+    # asked after a yes typed there (Enter keeping one included) and never
+    # after a flag -- every flag given still asks nothing. A flag answers
+    # it, Enter keeps what is recorded, and where nothing is asked the
+    # recorded answer stays.
+    if given.timeout is not None:
+        if given.timeout < 1:
+            raise SetupError(TIMEOUT_BELOW_ONE)
+        timeout: float | None = given.timeout
+    elif tty and run_tests and given.run_tests is None:
+        timeout = _ask_timeout(ask, say, current.timeout)
+    else:
+        timeout = current.timeout
 
     if given.hooks is not None:
         if mode == "manual" and given.hooks:
@@ -428,7 +468,15 @@ def resolve(
         # raise, and it hears every raise at once, on the answers as given --
         # before `Consent` can turn "automatic without a limit" into a
         # different complaint.
-        raised = raises(current, mode=mode, run_tests=run_tests, hooks=installed_hooks, limit=given.limit, price=typed)
+        raised = raises(
+            current,
+            mode=mode,
+            run_tests=run_tests,
+            hooks=installed_hooks,
+            limit=given.limit,
+            price=typed,
+            timeout=given.timeout,
+        )
         if raised:
             raise SetupError(f"{NEEDS_TERMINAL}: {', '.join(raised)}; run `samt setup` at a terminal")
     elif (
@@ -465,6 +513,7 @@ def resolve(
             destination=destination,
             price=price,
             key_digest=bound,
+            timeout=timeout,
         )
     except ValueError as exc:
         raise SetupError(NO_LIMIT if NO_LIMIT in str(exc) else str(exc)) from None
@@ -570,6 +619,7 @@ def render(root: Path, consent: Consent, note: str | None, key: str | None = Non
             f"${_usd(consent.price.input_per_million)} in / ${_usd(consent.price.output_per_million)} out "
             "per million tokens, typed for that model",
         )
+    row("timeout", timeout_words(consent.timeout) + ("" if consent.timeout is not None else f"; {TIMEOUT_HINT}"))
     if key is not None:
         row("key", key, whole=True)
     if consent.paused:
@@ -1132,6 +1182,34 @@ def _ask_limit(ask, say, default: float | None) -> float:
         if value > 0:
             return value
         say("  a number, in USD, above zero")
+
+
+def _ask_timeout(ask, say, current: float | None) -> float | None:
+    """The limit each test command gets, asked after a yes to running them:
+    Enter keeps the recorded one, or the default where none is, said as the
+    default; a number of seconds, 1 or above, is asked again until it is.
+    Returns None for "the default", never the default's number, so an entry
+    that kept it stays as it was written."""
+    say("How long each test command may take")
+    say("  Seconds before samt gives up on a test command and reports it as")
+    say("  not finished. A slow suite needs more; --timeout on one run")
+    say("  overrides it.")
+    if current is None:
+        shown = f"Enter keeps {COMMAND_TIMEOUT:g} (the default); or a number, for example 600"
+    else:
+        shown = f"Enter keeps {current:g}; or a number"
+    while True:
+        answer = _read(ask, f"Seconds? {shown}: ").strip()
+        if not answer:
+            return current
+        try:
+            value = float(answer)
+        except ValueError:
+            say(f"  {TIMEOUT_BELOW_ONE}")
+            continue
+        if value >= 1:
+            return value
+        say(f"  {TIMEOUT_BELOW_ONE}")
 
 
 def _ask_price(
