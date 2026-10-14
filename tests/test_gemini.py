@@ -496,7 +496,10 @@ def test_make_client_hands_back_the_native_client_on_the_row_and_the_sdks_elsewh
     assert SECRET not in repr(client)
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
-    assert isinstance(make_client(), openai.OpenAI)
+    # By name: a boundary test re-imports `openai`, so the class this module
+    # holds and the one `make_client`'s copy builds from can differ.
+    sdk = make_client()
+    assert type(sdk).__name__ == "OpenAI" and type(sdk).__module__.startswith("openai") and not isinstance(sdk, Client)
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.setenv("SAMT_PROVIDER", "gemini")
     with pytest.raises(ProposerError, match="No Google Gemini credentials found"):
