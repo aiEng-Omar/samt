@@ -20,7 +20,9 @@ every paid door prints when nothing names one (`proposer.no_model`). The
 provider's free list before the probe, through `proposer.listing_once`,
 only where a probe would follow and once for the process: `ok` with the
 list's size (and, on OpenRouter alone, that the list serves the model with
-`tool_choice`); `FAIL` when the provider does not list the model, naming
+`tool_choice`; on the Gemini row the native `models` list, every page,
+the models that take `generateContent` by bare name); `FAIL` when the
+provider does not list the model, naming
 the closest ids (`providers.closest`, never sent to), or lists it with no
 `tool_choice`; `skip not checked: <why>` under `--offline`, with no key, or
 when the list did not answer -- a list that cannot be read is no evidence
@@ -55,9 +57,15 @@ run, never the project's progress, and four rules keep that structural:
   it are the one case that shows it absent, a `FAIL` from the probe. The
   line ends `unrecorded` until a probe on that provider has been recorded
   into Samt's tests (`providers.RECORDED`, pinned equal to
-  `tests/fixtures/probe/`, written only by the user typing `SAMT_RECORD=1`).
-  `doctor.py` reaches the provider only through `proposer.probe`, so
-  `proposer.py` stays the one SDK module.
+  `tests/fixtures/probe/`, written only by the user typing `SAMT_RECORD=1`;
+  on the Gemini row the same typed recording also writes the response as
+  Google sent it to `tests/fixtures/gemini/probe.json`, which the
+  translator's tests read). `doctor.py` reaches the provider only through
+  `proposer.probe`, so the wire stays `proposer.py`'s and, for the one row
+  whose `wire` is `gemini`, `gemini.py`'s, handed back by `make_client`;
+  the probe on that row is the same fixed request, translated, and its
+  word for `strict` is the table's, `unknown`, since the wire has no such
+  field (the plan).
 - **The price is on screen before the call.** The call is doctor's purpose,
   so a present key at a terminal means it happens; `--offline` skips it, no
   key skips it, no terminal skips it unless the project is Automatic under

@@ -146,7 +146,7 @@ which won and why.
 | `openrouter` (default) | `OPENROUTER_API_KEY` from [openrouter.ai/keys](https://openrouter.ai/keys) | documented | forwarded; enforced only if the upstream does | **yes** — the only row that prices itself; every other row counts at the price you type |
 | `openai` | `OPENAI_API_KEY` | documented | enforced | no |
 | `anthropic` | `ANTHROPIC_API_KEY` | documented | ignored (documented; the compatibility layer) | no |
-| `gemini` | `GEMINI_API_KEY` | not documented on the compatibility layer | unknown | no |
+| `gemini` | `GEMINI_API_KEY` | documented (the native `generateContent` API: mode `ANY`, one allowed name) | unknown (no such field) | no; the price you type counts thinking tokens as output, as Google bills them |
 | `xai` | `XAI_API_KEY` | documented | unknown | no |
 | `deepseek` | `DEEPSEEK_API_KEY` | documented | enforced (the `/beta` URL) | no |
 | `mistral` | `MISTRAL_API_KEY` | documented | ignored (no such field) | no |

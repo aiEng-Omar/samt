@@ -57,7 +57,11 @@ second judge or a quiet spender:
   `--run-tests` (the launch flag is captured in the frozen `ChatView`;
   `check_claim`'s schema is `models.Claim`'s, so a smuggled key fails the
   schema), no tool writes, and no chat path reaches `propose` — a fresh
-  proposal is still only `shift+r`. History re-enters each turn as question-answer
+  proposal is still only `shift+r`. The echo of a tool-calling turn
+  (`chat._assistant_echo`) is rebuilt by hand and carries one extra key
+  when the Gemini row's wire set it, `thought_signature`, so the next call
+  can hand Google its thought back (the plan,
+  2026-10-13); no other row ever sets it, and no other row's body changes. History re-enters each turn as question-answer
   text, never as past tool payloads; a dim divider in the transcript marks
   where the report changed beneath the conversation. A queued question is
   answered after the pending check, against the fresh verdicts.
