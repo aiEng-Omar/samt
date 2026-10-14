@@ -3551,6 +3551,7 @@ cannot be contradicted by a failing command.
 - 2026-10-13 -- Gemini native, commit 4 of 4, the documents: `CLAUDE.md` (the stack paragraph's one documented exception, the `strict` word on that wire, `gemini.py` and the `wire` column in the module table); `README.md` (the `gemini` row of the provider table: forced call documented on the native API, no `strict` field, thinking counted at the typed price); `docs/boundaries/doctor.md` (the `listed` line reading the native list, the probe recording's second file, the two wire modules); `docs/boundaries/watch.md` (the echo's one key); the plan (piece 11 points at the plan); the ideas list (the Interactions API's shape as read that day, the compatibility row retired); the plan (built, commit 3 the user's).
 - 2026-10-13 -- Gemini native, after the first recording attempt: `tests/test_gemini.py` imports `test_proposer` bare, as every test file does, so it collects on its own under `uv run pytest` (`from tests.` resolved only when the repo root was on the path); `tests/test_doctor.py` `_clean_environment` pops nothing under `SAMT_RECORD`, as the conftest and the draft recording already did, so a probe recording keeps the shell's `SAMT_MODEL` and key.
 - 2026-10-13 -- Gemini native, commit 3 of 4, the recordings (typed by the user, `gemini-3.5-flash-lite`): `tests/fixtures/probe/gemini.json` (the translated probe) and `tests/fixtures/gemini/probe.json`, `proposal.json` (the responses as Google sent them, `STOP` with a `thoughtSignature` on the call; the proposal over the shipped `planted` sample, 2417 in, 256 out under a cap of 2560); `src/samt/providers.py` `RECORDED` gains `gemini`; `src/samt/gemini.py` `Client.list` keeps the last page on `raw` (the first list recording kept the proposal instead); `tests/test_gemini.py` `shaped` refuses a recording of the wrong shape or an error body by name, never by content, in the recording tests and the replay, the list recording its own free opt-in test (`record_a_gemini_list`), the wrong `list.json` removed so its replay skips naming the command.
+- 2026-10-14 -- Gemini native, the list recording (typed by the user, free): `tests/fixtures/gemini/list.json`, the one page of `GET /v1beta/models` as Google sent it on 2026-10-14, 63 models, 46 of them taking `generateContent`, the recorded model among them; its replay test in `tests/test_gemini.py` now runs instead of skipping.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3704,13 +3705,13 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-13 -->
+<!-- samt:derived begin 2026-10-14 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 502 files in 113 directories; 2214 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 186 .json, 163 .py, 99 .md, 31 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 503 files in 113 directories; 2214 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 187 .json, 163 .py, 99 .md, 31 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
@@ -3718,8 +3719,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 17 files
 - `src/` — 203 files, 16 test functions; 1 subdirectory: samt (1108 top-level symbols)
 - `src/samt/` — 203 files, 16 test functions; 1 subdirectory: goldens; 36 files here (1108 top-level symbols)
-- `tests/` — 261 files, 2198 test functions; 2 subdirectories: fixtures, golden; 41 files here (2634 top-level symbols)
-- `tests/fixtures/` — 155 files; 8 subdirectories: deep, draft, gemini, golden, hooks, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 262 files, 2198 test functions; 2 subdirectories: fixtures, golden; 41 files here (2634 top-level symbols)
+- `tests/fixtures/` — 156 files; 8 subdirectories: deep, draft, gemini, golden, hooks, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 65 files, 83 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (136 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->
