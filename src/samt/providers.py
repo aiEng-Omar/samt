@@ -251,7 +251,7 @@ KEY_NAMES: tuple[str, ...] = tuple(
 """Every key variable in the table, in table order. What `.env` may set, what
 a child process never sees."""
 
-RECORDED: frozenset[str] = frozenset()
+RECORDED: frozenset[str] = frozenset({"gemini"})
 """Providers with a recorded probe under tests/fixtures/probe/, replayed by
 the doctor's tests so a real response shape is pinned. Typed by the user
 (`SAMT_RECORD=1`), never by a test on its own; a test pins this equal to the

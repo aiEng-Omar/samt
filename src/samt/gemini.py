@@ -446,6 +446,7 @@ class Client:
             if token:
                 params["pageToken"] = token
             data = self._json(self._send("GET", f"{self.base_url}/models", params=params))
+            self.raw = data  # the last page, as Google sent it (found 2026-10-13: a list recording kept the proposal)
             for model in data.get("models") or []:
                 if not isinstance(model, Mapping):
                     continue

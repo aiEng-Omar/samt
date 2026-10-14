@@ -1,0 +1,102 @@
+{
+  "provider": "gemini",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta",
+  "model": "gemini-3.5-flash-lite",
+  "recorded": "2026-10-14",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "functionCall": {
+                "name": "propose_claims",
+                "args": {
+                  "2.2": [
+                    {
+                      "statement": "src/app/cli.py defines def main",
+                      "evidence": [
+                        {
+                          "type": "file_exists",
+                          "path": "src/app/cli.py"
+                        },
+                        {
+                          "type": "contains",
+                          "text": "def main",
+                          "path": "src/app/cli.py"
+                        }
+                      ]
+                    }
+                  ],
+                  "2.1": [
+                    {
+                      "evidence": [
+                        {
+                          "path": "src/app/report.py",
+                          "type": "file_exists"
+                        },
+                        {
+                          "path": "src/app/report.py",
+                          "text": "def render",
+                          "type": "contains"
+                        }
+                      ],
+                      "statement": "src/app/report.py exists and defines def render"
+                    }
+                  ],
+                  "1.1": [
+                    {
+                      "evidence": [
+                        {
+                          "type": "file_exists",
+                          "path": "src/app/models.py"
+                        },
+                        {
+                          "text": "class Claim",
+                          "type": "contains",
+                          "path": "src/app/models.py"
+                        }
+                      ],
+                      "statement": "src/app/models.py defines class Claim"
+                    },
+                    {
+                      "evidence": [
+                        {
+                          "text": "def check",
+                          "type": "contains",
+                          "path": "src/app/models.py"
+                        }
+                      ],
+                      "statement": "class Claim has a check method"
+                    }
+                  ]
+                },
+                "id": "call_516978"
+              },
+              "thoughtSignature": "EmAKXgFpFH0TRfOwh1tV6WRvd2I/WitHGzdcVujLX+/IpYfLI0QVbS2QF/UPhJfcOY4AXn8jtHcG08BXXHIlORxx+UojArTQsjTSs6GExtVnaNXjfzdvmP3etDypuntjx+A="
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0,
+        "finishMessage": "Model generated function call(s)."
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 2417,
+      "candidatesTokenCount": 256,
+      "totalTokenCount": 2673,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 2417
+        }
+      ],
+      "serviceTier": "standard"
+    },
+    "modelVersion": "gemini-3.5-flash-lite",
+    "responseId": "5NTOaqG9L4z6xs0Pt7TL6QI"
+  }
+}

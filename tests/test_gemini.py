@@ -10,6 +10,7 @@ never by a test on its own. Every test here is offline.
 """
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -467,6 +468,7 @@ def test_the_list_follows_every_page_and_keeps_generatecontent_models_by_bare_na
     assert seen[0].method == "GET" and seen[0].url.path == "/v1beta/models" and seen[0].url.params["pageSize"] == "1000"
     assert "pageToken" not in seen[0].url.params and seen[1].url.params["pageToken"] == "page-2"
     assert all(sent.headers[KEY_HEADER] == SECRET and "key" not in sent.url.params for sent in seen)
+    assert client.raw == second  # the last page as Google sent it, so a list recording records the list
     listing = listed_models(_listing_client(first, second), GEMINI)
     assert listing is not None and listing.ids == frozenset({"gemini-2.5-flash", "gemini-2.5-pro"})
     assert listing.tools is None and listing.prices is None  # Google's list says nothing of tools or prices
@@ -541,18 +543,42 @@ def test_a_recording_keeps_the_translated_completion_in_the_transcript_shape():
 
 RECORD_PROBE = "SAMT_PROVIDER=gemini SAMT_RECORD=1 uv run pytest tests/test_doctor.py -k record_a_probe -s"
 RECORD_PROPOSAL = "SAMT_PROVIDER=gemini SAMT_RECORD=1 uv run pytest tests/test_gemini.py -k record_a_gemini_proposal -s"
+RECORD_LIST = "SAMT_PROVIDER=gemini SAMT_RECORD=1 uv run pytest tests/test_gemini.py -k record_a_gemini_list -s"
+RECORD = {"probe": RECORD_PROBE, "proposal": RECORD_PROPOSAL, "list": RECORD_LIST}
+SHAPE = {"probe": "candidates", "proposal": "candidates", "list": "models"}
+"""The key a recording of each kind must hold: a response of another shape
+-- an error body, or the wrong call's reply -- is refused by the recording
+test and by the replay, by name, never by content (found 2026-10-13: a
+list recording held the proposal)."""
 SAMPLE = "planted"
 """The shipped sample project the proposal is recorded over: the one with
 the planted lie, so a Gemini proposal is seen against the product's own
 acceptance test. Its text leaves the machine; the user's project never does."""
 
 
+def shaped(name: str, response: Any) -> str | None:
+    """Why `response` is not a `name` recording, or None when it is: the
+    key it lacks, or an error body's status word -- never its message, which
+    could carry anything the server echoed back."""
+    if not isinstance(response, Mapping):
+        return "the response is not a JSON object"
+    if "error" in response:
+        error = response["error"] if isinstance(response["error"], Mapping) else {}
+        word = error.get("status") or error.get("code")
+        return f"the response is an error body ({word}); nothing recorded"
+    if SHAPE[name] not in response:
+        return f"the response has no `{SHAPE[name]}` key (keys: {', '.join(sorted(response))}); not a {name}"
+    return None
+
+
 def recorded(name: str) -> dict[str, Any]:
     path = FIXTURES / f"{name}.json"
     if not path.exists():
-        pytest.skip(f"no recorded {name}; run: {RECORD_PROBE if name == 'probe' else RECORD_PROPOSAL}")
+        pytest.skip(f"no recorded {name}; run: {RECORD[name]}")
     data = json.loads(path.read_text(encoding="utf-8"))
     assert "recorded" in data and data["status"] == 200, name
+    problem = shaped(name, data["response"])
+    assert problem is None, f"{path.name}: {problem}; record it again: {RECORD[name]}"
     return data
 
 
@@ -597,35 +623,65 @@ def test_the_recorded_list_names_the_recorded_model():
     assert any(gemini.model_name(m["name"]) == data["model"] for m in found), data["model"]
 
 
+def test_a_recording_of_the_wrong_shape_is_refused_by_name_never_by_content():
+    assert shaped("list", {"candidates": []}) == "the response has no `models` key (keys: candidates); not a list"
+    assert shaped("probe", {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}) == "the response is an error body (INVALID_ARGUMENT); nothing recorded"
+    assert shaped("proposal", {"error": {"code": "authentication", "message": "secret-bearing text"}}) == "the response is an error body (authentication); nothing recorded"
+    assert shaped("list", "not json") == "the response is not a JSON object"
+    assert shaped("list", {"models": []}) is None and shaped("probe", native("call")) is None
+
+
 import os  # noqa: E402
 
 
-@pytest.mark.skipif(not os.environ.get("SAMT_RECORD"), reason=f"opt-in: hits the network and spends money. Run: {RECORD_PROPOSAL}")
-def test_record_a_gemini_proposal(tmp_path: Path):
-    """Not a test of behaviour: one sanctioned live proposal over the shipped
-    sample project `planted`, and one read of the model list, written as the
-    native fixtures the replay tests above read. Typed by the user with
-    `SAMT_PROVIDER=gemini`; the sample's text goes to Google, nothing of the
-    user's project does."""
+def _write_recording(name: str, selection: Any, model: str, response: Any) -> None:
+    """One native fixture, refused when the response is not the shape the
+    replay reads (`shaped`) and when any key's value is in it."""
     from datetime import datetime, timezone
 
+    problem = shaped(name, response)
+    assert problem is None, problem
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    payload = {"provider": "gemini", "base_url": selection.base_url, "model": model, "recorded": when, "status": 200, "response": response}
+    payload_text = json.dumps(payload, indent=2) + "\n"
+    for key in providers.KEY_NAMES:
+        value = os.environ.get(key)
+        assert not value or value not in payload_text
+    (FIXTURES / f"{name}.json").write_text(payload_text, encoding="utf-8")
+    print(f"\nrecorded {FIXTURES / f'{name}.json'}")
+
+
+def _live_selection() -> tuple[Any, str, Client]:
     from samt.proposer import resolve_model
 
     selection = providers.select()
     assert selection.provider.wire == "gemini", "set SAMT_PROVIDER=gemini"
     model = resolve_model()
     client = make_client(selection)
+    assert isinstance(client, Client)
+    return selection, model, client
+
+
+@pytest.mark.skipif(not os.environ.get("SAMT_RECORD"), reason=f"opt-in: hits the network and spends money. Run: {RECORD_PROPOSAL}")
+def test_record_a_gemini_proposal(tmp_path: Path):
+    """Not a test of behaviour: one sanctioned live proposal over the shipped
+    sample project `planted`, written as the native fixture the replay test
+    above reads. Typed by the user with `SAMT_PROVIDER=gemini`; the sample's
+    text goes to Google, nothing of the user's project does."""
+    selection, model, client = _live_selection()
     _, inputs, text = _sample(tmp_path)
     body = chat_completion_body(build_request(text, inputs, model), selection.provider)
     done = complete(body, client, selection=selection)
-    when = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    for name, response in (("proposal", client.raw), ("list", (client.list(), client.raw)[1])):
-        payload = {"provider": "gemini", "base_url": selection.base_url, "model": model, "recorded": when, "status": 200, "response": response}
-        payload_text = json.dumps(payload, indent=2) + "\n"
-        for key in providers.KEY_NAMES:
-            value = os.environ.get(key)
-            assert not value or value not in payload_text
-        (FIXTURES / f"{name}.json").write_text(payload_text, encoding="utf-8")
-        print(f"\nrecorded {FIXTURES / f'{name}.json'}")
-    usage = usage_of(done)
-    print(f"proposal from {done.model}: {usage}")
+    _write_recording("proposal", selection, model, client.raw)
+    print(f"proposal from {done.model}: {usage_of(done)}; maxOutputTokens sent: {body['max_tokens']}; finish: {done.choices[0].finish_reason}")
+
+
+@pytest.mark.skipif(not os.environ.get("SAMT_RECORD"), reason=f"opt-in: hits the network. Run: {RECORD_LIST}")
+def test_record_a_gemini_list():
+    """Not a test of behaviour: one read of the model list -- no model call,
+    no prompt, nothing spent -- written as the native fixture the replay
+    test above reads."""
+    selection, model, client = _live_selection()
+    found = client.list()
+    _write_recording("list", selection, model, client.raw)
+    print(f"{len(found)} models take generateContent; the recorded model is listed: {any(each.id == model for each in found)}")

@@ -1,0 +1,45 @@
+{
+  "provider": "gemini",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta",
+  "model": "gemini-3.5-flash-lite",
+  "recorded": "2026-10-14",
+  "status": 200,
+  "response": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "functionCall": {
+                "name": "confirm_channel",
+                "args": {
+                  "ready": true
+                },
+                "id": "call_660992"
+              },
+              "thoughtSignature": "EmAKXgFpFH0TpsiRkO8UlDxoZ5f05jVpM0A2MDzuXlrwVWYRAVJR/ZuLvACgQvpO4LkM1M5rTs42IJc7W1/sSTzbV+UikHhCojE6nghA2j336fm3WAz3BQ4u9NH306AiNjY="
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP",
+        "index": 0,
+        "finishMessage": "Model generated function call(s)."
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 86,
+      "candidatesTokenCount": 14,
+      "totalTokenCount": 100,
+      "promptTokensDetails": [
+        {
+          "modality": "TEXT",
+          "tokenCount": 86
+        }
+      ],
+      "serviceTier": "standard"
+    },
+    "modelVersion": "gemini-3.5-flash-lite",
+    "responseId": "uNTOauKUIIu1xN8PtqrGKA"
+  }
+}
