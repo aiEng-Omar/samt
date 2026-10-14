@@ -68,10 +68,15 @@ VERDICT_WORDS = tuple(verdict.value for verdict in Verdict)
 @pytest.fixture(autouse=True)
 def _clean_environment():
     """No key and no model override for any test; the developer's own put back
-    afterwards, whatever a test or the CLI's `.env` read set."""
+    afterwards, whatever a test or the CLI's `.env` read set. Under
+    `SAMT_RECORD` nothing is popped: a recording is typed by the user at a
+    terminal with the key and the model they chose in the shell (as the
+    conftest and the draft recording already do; found 2026-10-13 when a
+    Gemini probe recording lost `SAMT_MODEL` here)."""
     saved = {name: os.environ.get(name) for name in (KEY_ENV, MODEL_ENV)}
-    for name in saved:
-        os.environ.pop(name, None)
+    if not os.environ.get("SAMT_RECORD"):
+        for name in saved:
+            os.environ.pop(name, None)
     try:
         yield
     finally:

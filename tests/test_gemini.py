@@ -31,7 +31,7 @@ from samt.proposer import (
 )
 from samt.providers import PROVIDERS
 
-from tests.test_proposer import sample_project
+from test_proposer import sample_project  # the tests directory is on the path, as every test file imports it
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests" / "fixtures" / "gemini"
