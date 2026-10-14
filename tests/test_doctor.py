@@ -1200,8 +1200,11 @@ def test_the_endpoint_line_says_which_provider_won_and_from_what(monkeypatch, tm
 
     monkeypatch.setenv("SAMT_PROVIDER", "gemini")
     endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
-    assert endpoint.detail.startswith("gemini at https://generativelanguage.googleapis.com/v1beta/openai/ (SAMT_PROVIDER)")
-    assert endpoint.hint == providers.PROVIDERS["gemini"].note  # a forced call is not documented there
+    assert endpoint.detail.startswith("gemini at https://generativelanguage.googleapis.com/v1beta (SAMT_PROVIDER)")
+    assert endpoint.hint is None  # the native wire documents the forced call (2026-10-13); no warning
+    monkeypatch.setenv("SAMT_PROVIDER", "local")
+    endpoint = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "endpoint")
+    assert endpoint.status is Status.FAIL  # no address: the row with a forcing not documented is now local alone
 
 
 def test_a_bad_provider_name_or_a_local_server_without_an_address_fails_the_endpoint_line(monkeypatch, tmp_path: Path):
@@ -1384,17 +1387,19 @@ def test_record_a_probe_for_the_selected_provider():
     then adds the name to `providers.RECORDED`; the pin in
     tests/test_providers.py says so if they forget."""
     from samt import providers
-    from samt.proposer import chat_completion_body, complete, probe_request
+    from samt.proposer import chat_completion_body, complete, make_client, probe_request
 
     selection = providers.select()
     assert selection.problem is None, selection.problem
     model = resolve_model()
-    completion = complete(chat_completion_body(probe_request(model), selection.provider), selection=selection)
+    client = make_client(selection)
+    completion = complete(chat_completion_body(probe_request(model), selection.provider), client, selection=selection)
+    recorded = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     payload = {
         "provider": selection.provider.name,
         "base_url": selection.base_url,
         "model": model,
-        "recorded": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "recorded": recorded,
         "completion": completion.model_dump(mode="json"),
     }
     text = json.dumps(payload, indent=2) + "\n"
@@ -1405,6 +1410,20 @@ def test_record_a_probe_for_the_selected_provider():
     target = PROBE_FIXTURES / f"{selection.provider.name}.json"
     target.write_text(text, encoding="utf-8")
     print(f"\nrecorded {target} from {completion.model}; add {selection.provider.name!r} to providers.RECORDED")
+    if selection.provider.wire == "gemini":
+        # The native wire's recording is two files: the translated completion
+        # above, which the replay test reads as every row's, and the response
+        # as Google sent it, which tests/test_gemini.py reads the translator on.
+        from test_gemini import FIXTURES as GEMINI_FIXTURES
+
+        raw = {"provider": "gemini", "base_url": selection.base_url, "model": model, "recorded": recorded, "status": 200, "response": client.raw}
+        raw_text = json.dumps(raw, indent=2) + "\n"
+        for name in providers.KEY_NAMES:
+            value = os.environ.get(name)
+            assert not value or value not in raw_text
+        GEMINI_FIXTURES.mkdir(parents=True, exist_ok=True)
+        (GEMINI_FIXTURES / "probe.json").write_text(raw_text, encoding="utf-8")
+        print(f"recorded {GEMINI_FIXTURES / 'probe.json'} as Google sent it")
 
 
 def test_off_a_terminal_the_probe_is_skipped_with_the_reason_unless_automatic(monkeypatch, project: Path, no_terminal):

@@ -42,9 +42,12 @@ What the translation decides, and what it never does:
 """
 
 import json
-from collections.abc import Mapping
+import random
+import time
+from collections.abc import Callable, Mapping
 from typing import Any
 
+import httpx2
 from openai.types.chat import ChatCompletion
 
 METHOD = "generateContent"
@@ -302,3 +305,249 @@ def _usage(meta: Any) -> dict[str, Any] | None:
     if thoughts > 0:
         usage["completion_tokens_details"] = {"reasoning_tokens": thoughts}
     return usage
+
+
+# --- the client ---------------------------------------------------------------------------
+#
+# What the SDK's client is to every other row, this is to the Gemini row:
+# `.chat.completions.create(**body)` and `.models.list()`, the two calls Samt
+# makes (`proposer.complete`, `proposer.Recording`, `proposer.listed_models`),
+# over one `httpx2.Client` -- the HTTP library the SDK itself depends on --
+# with the same timeout, the same request counter (`attempts.sent`, read by
+# `proposer.sent`) and the SDK's retry rule written out below, so
+# `retries_of` and a `TimedOut`'s attempts mean the same thing on both wires.
+
+
+class WireError(Exception):
+    """A call that failed on this wire, in the shape `proposer.complete`
+    reads beside the SDK's own: `status_code` and `message`. Never chained
+    into: an `httpx2` exception holds the request, header included."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status
+
+
+class Timeout(WireError):
+    """No attempt answered in time (the SDK's `APITimeoutError`)."""
+
+
+class Authentication(WireError):
+    """401, 403, or a 400 whose message names the API key (`AuthenticationError`)."""
+
+
+class RateLimit(WireError):
+    """429 after the retries (`RateLimitError`)."""
+
+
+class Status(WireError):
+    """Any other 4xx or 5xx, or a body that is not JSON (`APIStatusError`)."""
+
+
+class Connection(WireError):
+    """The server could not be reached (`APIConnectionError`)."""
+
+
+MAX_RETRIES = 2
+RETRIED = frozenset({408, 409, 429})
+"""The statuses retried, with every 5xx, a timeout and a connection error:
+the SDK's list (`openai._base_client._should_retry`)."""
+INITIAL_DELAY = 0.5
+MAX_DELAY = 8.0
+MAX_RETRY_AFTER = 60.0
+"""The backoff: `min(0.5 * 2**n, 8)` seconds with a quarter of jitter taken
+off, or the server's `retry-after` when it is at most a minute -- the SDK's
+`_calculate_retry_timeout`, so a retry here waits as one there would."""
+
+KEY_HEADER = "x-goog-api-key"
+"""The key goes in a header and never in the URL (ai.google.dev/gemini-api/docs/api-key)."""
+
+
+class _Counter:
+    """Every HTTP request this client sends, retries included: what the
+    request hook `proposer.Attempts` is on the SDK's client."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+
+    def __call__(self, request: Any) -> None:
+        self.sent += 1
+
+
+class Listed:
+    """One model of the list, as `proposer.parse_listing` reads the SDK's:
+    an `id`, the bare name."""
+
+    def __init__(self, ident: str) -> None:
+        self.id = ident
+
+
+class Client:
+    """The Gemini row's client. `base_url` is the row's
+    (`https://generativelanguage.googleapis.com/v1beta`); `api_key` goes
+    into `x-goog-api-key` on every request and nowhere else -- not the
+    repr, not an exception, not `raw`. `transport`, `sleep` and `clock`
+    exist so a test can run the retry loop with nothing on the network and
+    no time passing. `raw` is the last response body as Google sent it,
+    for the recording tests alone."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        *,
+        timeout: float = 300.0,
+        transport: Any = None,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.time,
+        retries: int = MAX_RETRIES,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self._timeout = timeout
+        self._sleep = sleep
+        self._clock = clock
+        self._retries = retries
+        self.attempts = _Counter()
+        extra: dict[str, Any] = {"transport": transport} if transport is not None else {}
+        self._http = httpx2.Client(timeout=timeout, event_hooks={"request": [self.attempts]}, **extra)
+        self.raw: Any = None
+        self.chat = self
+        self.completions = self
+        self.models = self
+
+    def __repr__(self) -> str:
+        return f"gemini.Client({self.base_url!r})"
+
+    # `.chat.completions.create` --------------------------------------------------------
+
+    def create(self, **body: Any) -> ChatCompletion:
+        """One `generateContent` call: the chat-completions body translated,
+        posted to `models/{model}:generateContent`, the response translated
+        back. A `timeout` in the body is this call's, as the SDK takes it."""
+        timeout = body.pop("timeout", None)
+        model = model_name(str(body["model"]))
+        payload = request(body)
+        response = self._send("POST", f"{self.base_url}/models/{model}:{METHOD}", json=payload, timeout=timeout)
+        data = self._json(response)
+        self.raw = data
+        return completion(data, model=model, created=int(self._clock()))
+
+    # `.models.list` -----------------------------------------------------------------------
+
+    def list(self) -> list[Listed]:
+        """`GET /models`, every page, as the models that take
+        `generateContent`, by bare name."""
+        found: list[Listed] = []
+        token: str | None = None
+        while True:
+            params: dict[str, Any] = {"pageSize": 1000}
+            if token:
+                params["pageToken"] = token
+            data = self._json(self._send("GET", f"{self.base_url}/models", params=params))
+            for model in data.get("models") or []:
+                if not isinstance(model, Mapping):
+                    continue
+                name = model.get("name")
+                methods = model.get("supportedGenerationMethods") or ()
+                if isinstance(name, str) and name and METHOD in methods:
+                    found.append(Listed(model_name(name)))
+            next_page = data.get("nextPageToken")
+            token = next_page if isinstance(next_page, str) and next_page else None
+            if not token:
+                return found
+
+    # the wire ------------------------------------------------------------------------------
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: Any = None,
+        params: Mapping[str, Any] | None = None,
+        timeout: Any = None,
+    ) -> httpx2.Response:
+        """One request with the SDK's retries: a timeout, a connection
+        error, a 408, 409, 429 or 5xx is tried again up to `retries` times
+        with the backoff above; the last failure is raised in this module's
+        words, never the library's."""
+        headers = {KEY_HEADER: self.api_key, "content-type": "application/json"}
+        made = 0
+        while True:
+            failure: WireError | None = None
+            response: httpx2.Response | None = None
+            try:
+                response = self._http.request(
+                    method,
+                    url,
+                    json=json,
+                    params=params,
+                    headers=headers,
+                    timeout=float(timeout) if isinstance(timeout, (int, float)) else self._timeout,
+                )
+            except httpx2.TimeoutException:
+                failure = Timeout("no answer in time")
+            except httpx2.TransportError:
+                failure = Connection("could not connect")
+            if response is not None:
+                if response.status_code < 400:
+                    return response
+                if response.status_code not in RETRIED and response.status_code < 500:
+                    raise self._error(response)
+                failure = self._error(response)
+            assert failure is not None
+            if made >= self._retries:
+                raise failure
+            self._sleep(self._delay(made, response))
+            made += 1
+
+    def _delay(self, made: int, response: httpx2.Response | None) -> float:
+        """The SDK's backoff: the server's `retry-after` when it names one
+        at most a minute long, else exponential from half a second to eight,
+        a quarter of jitter taken off."""
+        if response is not None:
+            header = response.headers.get("retry-after")
+            try:
+                after = float(header) if header is not None else None
+            except ValueError:
+                after = None
+            if after is not None and 0 < after <= MAX_RETRY_AFTER:
+                return after
+        return min(INITIAL_DELAY * (2.0**made), MAX_DELAY) * (1 - 0.25 * random.random())
+
+    def _error(self, response: httpx2.Response) -> WireError:
+        """The failure a non-2xx is, in this module's classes, its message
+        the body's `error.message` with the body's status word beside it."""
+        status = response.status_code
+        message = _message(response)
+        if status in (401, 403) or (status == 400 and "api key" in message.lower()):
+            return Authentication(message, status=status)
+        if status == 429:
+            return RateLimit(message, status=status)
+        return Status(message, status=status)
+
+    def _json(self, response: httpx2.Response) -> dict[str, Any]:
+        try:
+            data = response.json()
+        except ValueError:
+            raise Status(f"the response was not JSON ({response.text[:80]!r})", status=response.status_code) from None
+        if not isinstance(data, dict):
+            raise Status("the response was not a JSON object", status=response.status_code)
+        return data
+
+
+def _message(response: httpx2.Response) -> str:
+    """`error.message (error.status)` out of a Google error body, else the
+    text, cut short."""
+    try:
+        data = response.json()
+    except ValueError:
+        return response.text[:200].strip() or f"HTTP {response.status_code}"
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, dict):
+        return response.text[:200].strip() or f"HTTP {response.status_code}"
+    message = str(error.get("message") or f"HTTP {response.status_code}")
+    word = error.get("status") if isinstance(error.get("status"), str) else error.get("code")
+    return f"{message} ({word})" if isinstance(word, str) and word else message

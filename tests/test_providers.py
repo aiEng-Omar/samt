@@ -118,7 +118,21 @@ def test_the_strict_column_follows_each_providers_documentation():
     assert PROVIDERS["mistral"].strict == "ignored"
     assert PROVIDERS["groq"].strict == "ignored"
     assert PROVIDERS["openrouter"].strict == "forwarded"
-    assert PROVIDERS["gemini"].forcing == "not documented" and "prose" in PROVIDERS["gemini"].note
+    # The Gemini row goes to the native generateContent API (2026-10-13,
+    # the plan): the forced call is documented there,
+    # there is no strict field, and the note says how thinking is billed.
+    gemini = PROVIDERS["gemini"]
+    assert gemini.forcing == "documented" and gemini.strict == "unknown" and "prose" not in gemini.note
+    assert "ANY" in gemini.note and "allowedFunctionNames" in gemini.note and "thinking" in gemini.note
+    assert gemini.base_url == "https://generativelanguage.googleapis.com/v1beta"
+
+
+def test_the_wire_column_is_gemini_on_one_row_and_chat_on_every_other():
+    assert PROVIDERS["gemini"].wire == "gemini"
+    assert [name for name, provider in PROVIDERS.items() if provider.wire != "chat"] == ["gemini"]
+    for provider in PROVIDERS.values():
+        assert provider.wire in ("chat", "gemini")
+    assert [name for name, provider in PROVIDERS.items() if provider.forcing != "documented"] == ["local"]
 
 
 def test_strict_words_say_what_the_doctor_prints_per_standing():

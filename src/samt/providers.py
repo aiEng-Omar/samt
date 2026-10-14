@@ -80,6 +80,13 @@ Strict = Literal["enforced", "ignored", "forwarded", "unknown"]
 function: enforces the schema while the model writes, ignores the field,
 forwards it to an upstream that may or may not, or says nothing."""
 
+Wire = Literal["chat", "gemini"]
+"""The shape a call takes on the row: `chat`, the OpenAI chat-completions
+shape through the SDK; `gemini`, Google's native `generateContent` through
+a translation of the same body (`gemini.py`, the plan,
+2026-10-13). Read by `proposer.make_client` alone, which hands back the
+client for the shape; every door builds the one neutral body either way."""
+
 
 @dataclass(frozen=True)
 class Provider:
@@ -102,6 +109,7 @@ class Provider:
     """Request keys only this provider accepts; empty for most."""
     note: str
     """What the user is told about this row, in one sentence or two."""
+    wire: Wire = "chat"
 
 
 _NONE: Mapping[str, Any] = MappingProxyType({})
@@ -154,16 +162,19 @@ PROVIDERS: Mapping[str, Provider] = MappingProxyType(
         "gemini": Provider(
             name="gemini",
             label="Google Gemini",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            base_url="https://generativelanguage.googleapis.com/v1beta",
             key_env="GEMINI_API_KEY",
-            forcing="not documented",
+            forcing="documented",
             strict="unknown",
             priced=False,
             extra_body=_NONE,
             note=(
-                "the OpenAI-compatibility layer (beta); forcing one named tool is not "
-                "documented there, so a run may end in `answered in prose`, exit 2"
+                "the native generateContent API, by translation of the same body (gemini.py): one "
+                "named function is forced (functionCallingConfig mode ANY, allowedFunctionNames); "
+                "there is no strict field; the price typed at setup counts thinking tokens as "
+                "output, as Google bills them"
             ),
+            wire="gemini",
         ),
         "xai": Provider(
             name="xai",

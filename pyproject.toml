@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.1,<3",
+    # The SDK's own HTTP library, declared because gemini.py imports it for
+    # the one row that is not a chat-completions wire; nothing new installs.
+    "httpx2>=2.12",
     "openai>=3.5",
     "pydantic>=2.13.4",
     "tree-sitter>=0.25,<0.27",

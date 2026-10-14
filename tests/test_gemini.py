@@ -312,3 +312,317 @@ def test_gemini_judges_nothing_and_the_doors_do_not_import_it():
         text = (REPO / "src" / "samt" / f"{door}.py").read_text(encoding="utf-8")
         assert not imports.search(text), door  # the wire is reached through `proposer.make_client` alone
     assert gemini.__doc__ and "never tunes" in gemini.__doc__
+
+
+# --- the client, over a mock transport ----------------------------------------------------
+
+import httpx2  # noqa: E402
+
+from samt import providers  # noqa: E402
+from samt.gemini import KEY_HEADER, Client  # noqa: E402
+from samt.proposer import (  # noqa: E402
+    KeyRefused,
+    Recording,
+    TimedOut,
+    complete,
+    listed_models,
+    make_client,
+    probe,
+    retries_of,
+)
+
+SECRET = "gm-TESTSECRET"
+BASE = GEMINI.base_url
+SELECTION = providers.select({"SAMT_PROVIDER": "gemini", "GEMINI_API_KEY": SECRET})
+
+
+def scripted(*answers: Any, **options: Any) -> tuple[Client, list[Any], list[float]]:
+    """A client over a mock transport: each item answers one HTTP attempt --
+    a `(status, body)` or `(status, body, headers)` tuple, an exception the
+    transport raises, or a body returned as 200. The requests seen and the
+    seconds slept are handed back; the clock stands still."""
+    script = list(answers)
+    seen: list[Any] = []
+    slept: list[float] = []
+
+    def handler(request: Any) -> Any:
+        seen.append(request)
+        item = script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        if isinstance(item, tuple):
+            status, body, *rest = item
+            return httpx2.Response(status, json=body, headers=rest[0] if rest else None)
+        return httpx2.Response(200, json=item)
+
+    client = Client(BASE, SECRET, transport=httpx2.MockTransport(handler), sleep=slept.append, clock=lambda: 1_700_000_000, **options)
+    return client, seen, slept
+
+
+def test_create_posts_the_translated_body_with_the_key_in_a_header_and_keeps_the_raw_reply():
+    client, seen, slept = scripted(native("call"))
+    body = chat_completion_body(probe_request("models/gemini-2.5-flash"), GEMINI)
+    done = client.chat.completions.create(**body)
+    (sent,) = seen
+    assert sent.method == "POST" and str(sent.url) == f"{BASE}/models/gemini-2.5-flash:generateContent"
+    assert sent.headers[KEY_HEADER] == SECRET and "authorization" not in sent.headers
+    assert "key" not in str(sent.url) and SECRET not in str(sent.url)
+    assert json.loads(sent.content) == request(body)
+    assert sent.extensions["timeout"]["read"] == 300.0  # the client's, as `make_client` sets it
+    assert tool_arguments(done, PROBE_TOOL, out_of_room="x") == {"ready": True} and done.created == 1_700_000_000
+    assert client.raw == native("call") and client.attempts.sent == 1 and slept == []
+    assert SECRET not in repr(client) and client.api_key == SECRET
+
+
+def test_a_timeout_in_the_body_is_this_calls_and_never_crosses_the_wire():
+    client, seen, _ = scripted(native("call"))
+    body = {**chat_completion_body(probe_request("m"), GEMINI), "timeout": 12}
+    client.chat.completions.create(**body)
+    assert seen[0].extensions["timeout"]["read"] == 12.0
+    assert "timeout" not in json.loads(seen[0].content) and body["timeout"] == 12  # the caller's dict is not emptied
+
+
+def test_retried_statuses_are_tried_twice_more_with_the_sdks_backoff_then_answered():
+    client, seen, slept = scripted((429, {"error": {"message": "slow down", "status": "RESOURCE_EXHAUSTED"}}, {"retry-after": "3"}), (503, {}), native("call"))
+    done = complete(chat_completion_body(probe_request("m"), GEMINI), client, selection=SELECTION)
+    assert len(seen) == 3 and retries_of(done) == 2
+    assert slept[0] == 3.0  # the server's retry-after, honoured
+    assert 0.75 <= slept[1] <= 1.0  # 0.5 * 2**1, a quarter of jitter taken off at most
+
+
+def test_retries_exhausted_are_said_in_completes_words_and_never_name_the_key():
+    for answers, expected in (
+        ([(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})] * 3, "Google Gemini rate limit reached. Wait, then retry."),
+        ([(500, {"error": {"message": "boom", "status": "INTERNAL"}})] * 3, "Google Gemini error 500: boom (INTERNAL)"),
+        ([httpx2.ConnectError("refused")] * 3, "Could not reach Google Gemini. Check the network connection."),
+    ):
+        client, seen, slept = scripted(*answers)
+        with pytest.raises(ProposerError) as caught:
+            complete(chat_completion_body(probe_request("m"), GEMINI), client, selection=SELECTION)
+        assert str(caught.value) == expected and SECRET not in str(caught.value)
+        assert len(seen) == 3 and len(slept) == 2 and caught.value.__cause__ is None
+
+
+def test_a_timeout_on_every_attempt_is_timed_out_with_the_attempts_counted():
+    client, seen, _ = scripted(*[httpx2.ReadTimeout("slow")] * 3)
+    with pytest.raises(TimedOut) as caught:
+        complete({**chat_completion_body(probe_request("m"), GEMINI), "timeout": 7}, client, selection=SELECTION)
+    assert caught.value.attempts == 3 and caught.value.limit == 7.0 and len(seen) == 3
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (401, {"error": {"code": "authentication", "message": "API key not valid"}}, "Google Gemini rejected the credentials. Check GEMINI_API_KEY."),
+        (403, {"error": {"code": 403, "message": "forbidden", "status": "PERMISSION_DENIED"}}, "Google Gemini rejected the credentials. Check GEMINI_API_KEY."),
+        (400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}, "Google Gemini rejected the credentials. Check GEMINI_API_KEY."),
+        (404, {"error": {"code": 404, "message": "models/m is not found", "status": "NOT_FOUND"}}, "Google Gemini has no endpoint for m (models/m is not found (NOT_FOUND)). Check the model id in SAMT_MODEL."),
+        (402, {"error": {"code": "payment_required", "message": "no credit"}}, "Google Gemini refused the request for lack of credit (402): no credit (payment_required)"),
+        (400, {"error": {"code": 400, "message": "Invalid JSON payload", "status": "INVALID_ARGUMENT"}}, "Google Gemini error 400: Invalid JSON payload (INVALID_ARGUMENT)"),
+    ],
+)
+def test_a_4xx_is_not_retried_and_is_said_as_the_sdks_would_be(status: int, body: dict[str, Any], expected: str):
+    client, seen, slept = scripted((status, body))
+    with pytest.raises(ProposerError) as caught:
+        complete(chat_completion_body(probe_request("m"), GEMINI), client, selection=SELECTION)
+    assert str(caught.value) == expected
+    assert len(seen) == 1 and slept == []
+
+
+def test_a_reply_that_is_not_json_is_a_status_error_not_a_crash():
+    def handler(request: Any) -> Any:
+        return httpx2.Response(200, text="<html>sorry</html>")
+
+    client = Client(BASE, SECRET, transport=httpx2.MockTransport(handler), sleep=lambda s: None)
+    with pytest.raises(ProposerError, match=r"Google Gemini error 200: the response was not JSON"):
+        complete(chat_completion_body(probe_request("m"), GEMINI), client, selection=SELECTION)
+
+
+def test_the_error_words_are_the_bodys_message_and_status_word_in_either_shape():
+    def message(status: int, body: Any = None, text: str | None = None) -> str:
+        response = httpx2.Response(status, json=body) if text is None else httpx2.Response(status, text=text)
+        return gemini._message(response)
+
+    assert message(404, {"error": {"code": 404, "message": "m", "status": "NOT_FOUND"}}) == "m (NOT_FOUND)"
+    assert message(404, {"error": {"code": "model_not_found", "message": "m"}}) == "m (model_not_found)"
+    assert message(500, {"error": {"message": "m"}}) == "m"
+    assert message(502, text="bad gateway") == "bad gateway"
+    assert message(503, text="") == "HTTP 503"
+
+
+def test_the_list_follows_every_page_and_keeps_generatecontent_models_by_bare_name():
+    first = {
+        "models": [
+            {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+            {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]},
+            {"name": "models/no-methods"},
+        ],
+        "nextPageToken": "page-2",
+    }
+    second = {"models": [{"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]}]}
+    client, seen, _ = scripted(first, second)
+    client.lists_models = True  # the conftest's seam lets a double that says so be read
+    found = client.models.list()
+    assert [each.id for each in found] == ["gemini-2.5-flash", "gemini-2.5-pro"]
+    assert seen[0].method == "GET" and seen[0].url.path == "/v1beta/models" and seen[0].url.params["pageSize"] == "1000"
+    assert "pageToken" not in seen[0].url.params and seen[1].url.params["pageToken"] == "page-2"
+    assert all(sent.headers[KEY_HEADER] == SECRET and "key" not in sent.url.params for sent in seen)
+    listing = listed_models(_listing_client(first, second), GEMINI)
+    assert listing is not None and listing.ids == frozenset({"gemini-2.5-flash", "gemini-2.5-pro"})
+    assert listing.tools is None and listing.prices is None  # Google's list says nothing of tools or prices
+    assert listing.shows("gemini-2.5-pro") and not listing.shows("embedding-001")
+
+
+def _listing_client(*pages: Any) -> Client:
+    client, _, _ = scripted(*pages)
+    client.lists_models = True
+    return client
+
+
+def test_a_list_refused_is_key_refused_and_a_list_that_fails_is_none():
+    with pytest.raises(KeyRefused):
+        listed_models(_listing_client((401, {"error": {"message": "bad key"}})), GEMINI)
+    assert listed_models(_listing_client(*[(500, {})] * 3), GEMINI) is None
+    assert listed_models(_listing_client({"models": []}), GEMINI) is None
+
+
+def test_make_client_hands_back_the_native_client_on_the_row_and_the_sdks_elsewhere(monkeypatch):
+    import openai
+
+    monkeypatch.setenv("SAMT_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", SECRET)
+    client = make_client()
+    assert isinstance(client, Client) and client.base_url == BASE and client.api_key == SECRET
+    assert SECRET not in repr(client)
+    monkeypatch.setenv("SAMT_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET)
+    assert isinstance(make_client(), openai.OpenAI)
+    monkeypatch.delenv("GEMINI_API_KEY")
+    monkeypatch.setenv("SAMT_PROVIDER", "gemini")
+    with pytest.raises(ProposerError, match="No Google Gemini credentials found"):
+        make_client()
+
+
+def test_the_probe_and_the_doctors_line_read_a_native_call():
+    from samt import doctor
+    from samt.doctor import Status
+
+    client, _, _ = scripted(native("call"))
+    result = probe("gemini-2.5-flash", client)
+    assert result.usage == {"in": 120, "out": 49, "reasoning": 40} and result.cost is None
+    assert result.answered_by == "gemini-2.5-flash" and result.provider is None and result.retries == 0
+    client, _, _ = scripted(native("call"))
+    check = doctor.live("gemini-2.5-flash", client=client, selection=SELECTION)
+    assert check.status is Status.OK
+    assert check.detail.startswith("forced tool call honoured; strict unknown on gemini; 120 tokens in, 49 out")
+    assert "$" not in check.detail and check.cost is None
+    client, _, _ = scripted(native("prose"))
+    check = doctor.live("gemini-2.5-flash", client=client, selection=SELECTION)
+    assert check.status is Status.FAIL and "answered in prose" in check.detail and check.tokens == {"in": 30, "out": 8}
+
+
+def test_a_recording_keeps_the_translated_completion_in_the_transcript_shape():
+    from samt import measure
+
+    client, _, _ = scripted(native("call"))
+    recording = Recording(client)
+    recording.chat.completions.create(**chat_completion_body(probe_request("m"), GEMINI))
+    (kept,) = recording.kept
+    assert kept["usage"]["prompt_tokens"] == 120 and kept["usage"]["completion_tokens"] == 49
+    assert kept["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == PROBE_TOOL
+    assert measure.typical_of([recording.kept]) is not None
+    assert recording.attempts is client.attempts and recording.attempts.sent == 1
+
+
+# --- the recorded responses, typed by the user --------------------------------------------
+
+RECORD_PROBE = "SAMT_PROVIDER=gemini SAMT_RECORD=1 uv run pytest tests/test_doctor.py -k record_a_probe -s"
+RECORD_PROPOSAL = "SAMT_PROVIDER=gemini SAMT_RECORD=1 uv run pytest tests/test_gemini.py -k record_a_gemini_proposal -s"
+SAMPLE = "planted"
+"""The shipped sample project the proposal is recorded over: the one with
+the planted lie, so a Gemini proposal is seen against the product's own
+acceptance test. Its text leaves the machine; the user's project never does."""
+
+
+def recorded(name: str) -> dict[str, Any]:
+    path = FIXTURES / f"{name}.json"
+    if not path.exists():
+        pytest.skip(f"no recorded {name}; run: {RECORD_PROBE if name == 'probe' else RECORD_PROPOSAL}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert "recorded" in data and data["status"] == 200, name
+    return data
+
+
+def test_the_recorded_probe_is_a_call_the_probe_reads():
+    data = recorded("probe")
+    done = completion(data["response"], model=data["model"])
+    assert tool_arguments(done, PROBE_TOOL, out_of_room="x") == {"ready": True}
+    assert usage_of(done) is not None and cost_of(done) is None
+    assert data["response"]["usageMetadata"]["promptTokenCount"] == done.usage.prompt_tokens
+
+
+def _sample(tmp_path: Path) -> tuple[Path, Any, str]:
+    import shutil
+
+    from samt.loader import load
+    from samt.measure import GOLDENS
+    from samt.snapshot import render, take
+
+    root = tmp_path / SAMPLE
+    shutil.copytree(GOLDENS / SAMPLE, root)
+    return root, load(root), render(take(root))
+
+
+def test_the_recorded_proposal_passes_the_same_gate_as_every_other_wires(tmp_path: Path):
+    from test_proposer import FakeClient
+
+    from samt.models import Verdict
+    from samt.proposer import propose
+    from samt.verifier import verify
+
+    data = recorded("proposal")
+    root, inputs, text = _sample(tmp_path)
+    proposed = propose(text, inputs, client=FakeClient(completion(data["response"], model=data["model"])), model=data["model"])
+    assert proposed.claims, (proposed.rejected, proposed.pruned)
+    verdicts = {result.verdict for result in verify(proposed.claims, inputs.state, root)}
+    assert verdicts <= set(Verdict)
+
+
+def test_the_recorded_list_names_the_recorded_model():
+    data = recorded("list")
+    found = [m for m in data["response"]["models"] if "generateContent" in (m.get("supportedGenerationMethods") or ())]
+    assert any(gemini.model_name(m["name"]) == data["model"] for m in found), data["model"]
+
+
+import os  # noqa: E402
+
+
+@pytest.mark.skipif(not os.environ.get("SAMT_RECORD"), reason=f"opt-in: hits the network and spends money. Run: {RECORD_PROPOSAL}")
+def test_record_a_gemini_proposal(tmp_path: Path):
+    """Not a test of behaviour: one sanctioned live proposal over the shipped
+    sample project `planted`, and one read of the model list, written as the
+    native fixtures the replay tests above read. Typed by the user with
+    `SAMT_PROVIDER=gemini`; the sample's text goes to Google, nothing of the
+    user's project does."""
+    from datetime import datetime, timezone
+
+    from samt.proposer import resolve_model
+
+    selection = providers.select()
+    assert selection.provider.wire == "gemini", "set SAMT_PROVIDER=gemini"
+    model = resolve_model()
+    client = make_client(selection)
+    _, inputs, text = _sample(tmp_path)
+    body = chat_completion_body(build_request(text, inputs, model), selection.provider)
+    done = complete(body, client, selection=selection)
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    for name, response in (("proposal", client.raw), ("list", (client.list(), client.raw)[1])):
+        payload = {"provider": "gemini", "base_url": selection.base_url, "model": model, "recorded": when, "status": 200, "response": response}
+        payload_text = json.dumps(payload, indent=2) + "\n"
+        for key in providers.KEY_NAMES:
+            value = os.environ.get(key)
+            assert not value or value not in payload_text
+        (FIXTURES / f"{name}.json").write_text(payload_text, encoding="utf-8")
+        print(f"\nrecorded {FIXTURES / f'{name}.json'}")
+    usage = usage_of(done)
+    print(f"proposal from {done.model}: {usage}")

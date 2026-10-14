@@ -1104,7 +1104,7 @@ def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_
     assert row_notes(facts()) == [
         "  Each needs its own key; local needs none.",
         "  Only OpenRouter tells samt what a call costs; on the others, setup asks you\n  for the price.",
-        "  Google Gemini and the local server may answer in prose samt cannot read.",
+        "  the local server may answer in prose samt cannot read.",
     ]
     unpriced = [RowFacts(replace(PROVIDERS["openrouter"], priced=False)), RowFacts(PROVIDERS["openai"])]
     assert row_notes(unpriced) == ["  Each needs its own key."]

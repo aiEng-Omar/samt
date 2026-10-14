@@ -491,18 +491,21 @@ def exchanges(transcript: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str],
 def _assistant_echo(message: Any) -> dict[str, Any]:
     """The assistant's tool-calling message, rebuilt by hand for the next
     request — never `model_dump()`, whose SDK extras do not round-trip."""
-    return {
-        "role": "assistant",
-        "content": message.content or None,
-        "tool_calls": [
-            {
-                "id": call.id,
-                "type": "function",
-                "function": {"name": call.function.name, "arguments": call.function.arguments},
-            }
-            for call in message.tool_calls
-        ],
-    }
+    calls: list[dict[str, Any]] = []
+    for call in message.tool_calls:
+        entry: dict[str, Any] = {
+            "id": call.id,
+            "type": "function",
+            "function": {"name": call.function.name, "arguments": call.function.arguments},
+        }
+        # The Gemini row's wire puts a thought signature on a tool call
+        # (`gemini.SIGNATURE`) and wants it back on the echo; no other row
+        # ever sets it, so no other row's body changes.
+        signature = (getattr(call, "model_extra", None) or {}).get("thought_signature")
+        if signature:
+            entry["thought_signature"] = signature
+        calls.append(entry)
+    return {"role": "assistant", "content": message.content or None, "tool_calls": calls}
 
 
 def ask(

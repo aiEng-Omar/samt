@@ -417,3 +417,29 @@ def test_a_turn_counts_the_attempts_the_sdk_retried(planted: Path):
 
     turn = ask("done?", (), view(planted, judged(planted)), client=mock_client(500, prose("All done.")))
     assert turn.answer == "All done." and turn.calls == 1 and turn.retries == 1
+
+
+def test_the_echo_carries_a_thought_signature_back_and_nothing_else_extra(planted: Path):
+    # The Gemini row's wire puts the part's `thoughtSignature` on the tool
+    # call as `thought_signature` (gemini.SIGNATURE); the echo hands it back
+    # so the next turn can carry it. A call without one echoes as before.
+    from test_gemini import native
+
+    from samt import gemini
+
+    signed = gemini.completion(native("signature"), model="m")  # one `goal` call, signed, id fc-1
+    client = ScriptedClient(signed, tool_call({}, name="state"), prose("Phase 1 is current."))
+    turn = ask("what phase?", (), view(planted, judged(planted)), client=client)
+    assert turn.answer == "Phase 1 is current." and turn.tools_used == ("goal", "state")
+    second = client.calls[1]["messages"]
+    assert second[2] == {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "fc-1", "type": "function", "function": {"name": "goal", "arguments": "{}"}, "thought_signature": "c2lnbmF0dXJl"},
+        ],
+    }
+    assert second[3]["role"] == "tool" and second[3]["tool_call_id"] == "fc-1"
+    third = client.calls[2]["messages"]
+    assert "thought_signature" not in third[4]["tool_calls"][0]  # the unsigned call: the echo as it always was
+    assert gemini.SIGNATURE == "thought_signature"

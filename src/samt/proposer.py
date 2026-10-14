@@ -99,7 +99,7 @@ from samt.models import (
     quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
-from samt import env, keystore, measure, providers, trust
+from samt import env, gemini, keystore, measure, providers, trust
 from samt.trust import Price
 from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Chosen, Provider, Selection
 
@@ -451,7 +451,7 @@ def propose(
     snapshot_text: str,
     inputs: Inputs,
     *,
-    client: openai.OpenAI | None = None,
+    client: Any | None = None,
     model: str | None = None,
     run_tests: bool = False,
 ) -> Proposed:
@@ -773,9 +773,9 @@ def listed_models(client: Any, provider: Provider) -> measure.Listing | None:
     text, no price, no ledger line."""
     try:
         models = list(client.models.list())
-    except openai.AuthenticationError:
+    except (openai.AuthenticationError, gemini.Authentication):
         raise KeyRefused from None
-    except (openai.OpenAIError, OSError, ValueError, TypeError, AttributeError):
+    except (openai.OpenAIError, gemini.WireError, OSError, ValueError, TypeError, AttributeError):
         return None
     return parse_listing(models, provider)
 
@@ -1148,8 +1148,11 @@ def retries_of(completion: Any) -> int:
     return int(getattr(completion, "_samt_retries", 0))
 
 
-def make_client(selection: Selection | None = None) -> openai.OpenAI:
-    """The SDK client for the selected provider, keyed through `credential`.
+def make_client(selection: Selection | None = None) -> Any:
+    """The client for the selected provider, keyed through `credential`:
+    the SDK's on a `chat` wire, `gemini.Client` on the Gemini row's --
+    the one place the row's `wire` column is read, and the same two
+    methods either way (`.chat.completions.create`, `.models.list`).
 
     A missing key is refused here, before any client exists, so nothing can
     reach the network without one; a selection with a problem (a provider
@@ -1168,6 +1171,8 @@ def make_client(selection: Selection | None = None) -> openai.OpenAI:
     found = credential(selection)
     if found.value is None:
         raise ProposerError(missing_key(selection, found))
+    if provider.wire == "gemini":
+        return gemini.Client(selection.base_url or "", found.value, timeout=CALL_SECONDS)
     return build_client(selection.base_url, found.value)
 
 
@@ -1286,7 +1291,7 @@ class Replaying:
 
 
 def complete(
-    body: dict[str, Any], client: openai.OpenAI | None = None, selection: Selection | None = None
+    body: dict[str, Any], client: Any | None = None, selection: Selection | None = None
 ) -> ChatCompletion:
     """One chat-completions body to the provider, the completion back.
 
@@ -1312,9 +1317,11 @@ def complete(
     key_env = selection.provider.key_env
     before = sent(client)
     started = time.monotonic()
+    # Each failure in the SDK's class and, beside it, the Gemini wire's
+    # (`gemini.WireError`): one set of words for both.
     try:
         completion = client.chat.completions.create(**body)
-    except openai.APITimeoutError:
+    except (openai.APITimeoutError, gemini.Timeout):
         limit = body.get("timeout", CALL_SECONDS)
         raise TimedOut(
             who,
@@ -1322,17 +1329,17 @@ def complete(
             attempts=max(1, sent(client) - before),
             limit=float(limit) if isinstance(limit, (int, float)) else CALL_SECONDS,
         ) from None
-    except openai.AuthenticationError:
+    except (openai.AuthenticationError, gemini.Authentication):
         if key_env and credential(selection).source == "store":
             check = " Check the key samt setup stored (samt setup replaces it)."
         else:
             check = f" Check {key_env}." if key_env else ""
         raise ProposerError(f"{who} rejected the credentials.{check}") from None
-    except openai.RateLimitError:
+    except (openai.RateLimitError, gemini.RateLimit):
         raise ProposerError(f"{who} rate limit reached. Wait, then retry.") from None
-    except openai.APIStatusError as exc:
-        raise ProposerError(_status_message(exc.status_code, exc.message, body["model"], selection)) from None
-    except openai.APIConnectionError:
+    except (openai.APIStatusError, gemini.Status) as exc:
+        raise ProposerError(_status_message(exc.status_code or 0, exc.message, body["model"], selection)) from None
+    except (openai.APIConnectionError, gemini.Connection):
         hint = "Is it running?" if key_env is None else "Check the network connection."
         raise ProposerError(f"Could not reach {who}. {hint}") from None
     # Every attempt the SDK made for this one call, beyond the one that
@@ -1347,7 +1354,7 @@ def complete(
 
 
 def _send(
-    request: dict[str, Any], client: openai.OpenAI | None, *, criteria: int
+    request: dict[str, Any], client: Any | None, *, criteria: int
 ) -> tuple[Any, dict[str, int] | None, float | None, int]:
     """Make the one proposing call; hand back the function arguments as data,
     what the provider counted, what it said the call cost, and how many
@@ -1472,7 +1479,7 @@ class ProbeFailed(ProposerError):
         self.retries = retries
 
 
-def probe(model: str, client: openai.OpenAI | None = None) -> Probe:
+def probe(model: str, client: Any | None = None) -> Probe:
     """One fixed call through `complete`, its answer checked for shape and
     dropped.
 
