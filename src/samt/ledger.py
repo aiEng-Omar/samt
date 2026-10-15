@@ -148,6 +148,13 @@ class Call(BaseModel):
     """On a `read` line: the fixed reason nothing was served, when the tool
     refused."""
 
+    investigator: int | None = Field(default=None, ge=1)
+    """On an `investigate` or `read` line of a run with more than one
+    investigator (`samt . --deep --investigators N`): which one, 1 to N, so
+    `samt history --spend` can say the day's calls per investigator. None on
+    a run with one, on every other line, and on any line written before the
+    field. Read by nothing that gates or judges."""
+
 
 @dataclass(frozen=True)
 class Day:
@@ -189,6 +196,11 @@ class Day:
     """Attempts the SDK sent again, over the day's calls: inside `spent`,
     each at its call's cost, and said apart by the spend view."""
 
+    investigators: tuple[int, ...] = ()
+    """Per investigator number, the day's model calls that carried it
+    (index 0 is investigator 1): empty when no line of the day did, so a
+    day of one-investigator runs says nothing of investigators."""
+
 
 # --- where ----------------------------------------------------------------------
 
@@ -225,6 +237,7 @@ def call(
     size: int | None = None,
     refused: str | None = None,
     price: Price | None = None,
+    investigator: int | None = None,
     now: datetime | None = None,
 ) -> Call:
     """A line, stamped now (UTC) and keyed to `root`.
@@ -233,6 +246,8 @@ def call(
     that covers this call (`typed`), or None. On a model call the line then
     says where its cost came from: the provider's figure when there is one;
     else the counts times the price, marked `user`; else `none`.
+    `investigator` is which of a run's investigators made the call or the
+    read, when there was more than one.
     """
     at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     priced: Priced | None = None
@@ -263,6 +278,7 @@ def call(
         target=target,
         size=size,
         refused=refused,
+        investigator=investigator,
     )
 
 
@@ -397,7 +413,20 @@ def _total(day: str, lines: list[Call]) -> Day:
         reasoning=sum((line.tokens or {}).get("reasoning", 0) for line in model_calls),
         unpriced=tuple(line.kind for line in model_calls if line.cost is None),
         retries=sum(line.retries for line in model_calls),
+        investigators=_per_investigator(model_calls),
     )
+
+
+def _per_investigator(model_calls: list[Call]) -> tuple[int, ...]:
+    """The day's model calls per investigator number, or nothing when no
+    line of the day carried one."""
+    numbered = [line.investigator for line in model_calls if line.investigator is not None]
+    if not numbered:
+        return ()
+    counts = [0] * max(numbered)
+    for number in numbered:
+        counts[number - 1] += 1
+    return tuple(counts)
 
 
 def today(root: Path, now: datetime | None = None) -> Day:
@@ -700,6 +729,13 @@ def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
         # most ledgers hold none.
         each = ", ".join(f"{day.day} {day.reads}" for day in looked)
         rows.append(f"(file reads by an investigation, not model calls: {each})")
+    for day in days:
+        if day.investigators:
+            # A run of more than one investigator: the day's calls per
+            # investigator, a count of calls and never a quality number.
+            numbers = "/".join(str(n) for n in range(1, len(day.investigators) + 1))
+            counts = "/".join(str(count) for count in day.investigators)
+            rows.append(f"(investigators: {day.day} model calls by investigator {numbers}: {counts})")
     if skipped:
         rows.append(f"({skipped} unreadable line{'s' if skipped != 1 else ''} skipped)")
     rows.append(f"(ledger: {file(root)}; keeps {KEEP_DAYS} days)")

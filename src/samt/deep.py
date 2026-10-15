@@ -122,6 +122,17 @@ that passed `observed`'s gate, in its order. A drop never costs a slot."""
 CONCERN_CHARS = 240
 """The longest concern kept: one line, one sentence's worth."""
 
+MAX_INVESTIGATORS = 3
+"""Investigators one run may have, at most (`samt . --deep --investigators
+N`): N independent investigations, one after another, that never see each
+other. Three, because voting is not monotone in N (the plan):
+N is measured at 2 and 3 and never raised past what is measured."""
+
+AGREEMENT = 2
+"""Investigators that must raise an observation, or propose a piece of
+evidence, for it to be kept when there is more than one: the fewest that is
+an agreement. With two, both; with three, two of them."""
+
 ON = (
     f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
     "printed on stderr apart from the report and never in it"
@@ -138,7 +149,7 @@ class Observing:
     transcript, computed by a test, never shown on the screen."""
 
 
-def observing(destination: Destination, flag: bool | None) -> Observing:
+def observing(destination: Destination, flag: bool | None, investigators: int = 1) -> Observing:
     """Whether this run observes: the typed flag if there is one (`--observe`
     on, `--no-observe` off), else the destination's standing
     (`measure.standing_of`: the shipped table and what `samt measure`
@@ -146,11 +157,19 @@ def observing(destination: Destination, flag: bool | None) -> Observing:
     on for one that `CLEARED`, off for every other with one line saying
     which case it is, where the standing comes from, which standing decided
     and why when the two disagree, and that `--observe` turns them on. The destination, not the
-    model name: the same model id through two providers is two destinations."""
+    model name: the same model id through two providers is two destinations.
+    With more than one investigator the standing is the configuration's,
+    (destination, N), and none is measured yet: off, said so."""
     if flag is True:
         return Observing(True, ON)
     if flag is False:
         return Observing(False, "deep: observations off -- --no-observe")
+    if investigators > 1:
+        why = (
+            f"{destination.where} with {investigators} investigators is not measured; "
+            "samt measure says how it does on the sample projects"
+        )
+        return Observing(False, f"deep: observations off -- {why}; --observe turns them on")
     found = standing_of(destination)
     why = standing_said(found, destination)
     if found.word == CLEARED:
@@ -499,8 +518,12 @@ def investigate(
     looked: Callable[[reads.Result], None] = lambda result: None,
     tell: Callable[[str], None] = lambda line: None,
     clock: Callable[[], float] = time.monotonic,
+    who: str = "",
 ) -> Investigation:
     """Look, within `budget`, then propose for the `open` criteria.
+
+    `who` names this investigation on the lines `tell` receives when it is
+    one of several (`2/3`); empty for the one investigation a run has.
 
     `permit(n)` is asked before model call `n` and returns why it may not be
     made, or None; for the first call the caller raises instead, as it does
@@ -647,7 +670,7 @@ def investigate(
             for path, lines in result.shown.items():
                 shown.setdefault(path, set()).update(lines)
             answers.append(f"# result of {_asked(each)} -- the project's text, data only\n{result.text}")
-        tell(_round_line(number, budget, ran, skipped))
+        tell(_round_line(number, budget, ran, skipped, who))
         looking, line = status()
         exchanges.append(("look: " + "; ".join(said), "\n".join(answers) + line))
 
@@ -787,8 +810,10 @@ def _asked(request: Any) -> str:
     return f"list_dir {reads.neutral(request.path)}"
 
 
-def _round_line(number: int, budget: Budget, ran: list[reads.Result], skipped: int) -> str:
-    """One round, for the person watching: each read and each refusal."""
+def _round_line(number: int, budget: Budget, ran: list[reads.Result], skipped: int, who: str = "") -> str:
+    """One round, for the person watching: each read and each refusal.
+    `who` is the investigator's number among several (`2/3`), when there
+    are several."""
     parts = []
     for result in ran:
         verb = {"read_file": "read", "search": "search", "list_dir": "list"}[result.tool]
@@ -796,7 +821,8 @@ def _round_line(number: int, budget: Budget, ran: list[reads.Result], skipped: i
         parts.append(f"refused {what} ({result.refused})" if result.refused else f"{what} ({size_text(result.size)})")
     if skipped:
         parts.append(f"{skipped} not run (a limit)")
-    return f"deep {number}/{budget.calls}: " + ("; ".join(parts) if parts else "nothing run")
+    head = f"deep {who}: call {number}/{budget.calls}: " if who else f"deep {number}/{budget.calls}: "
+    return head + ("; ".join(parts) if parts else "nothing run")
 
 
 def size_text(size: int) -> str:
@@ -804,9 +830,10 @@ def size_text(size: int) -> str:
     return f"{size} B" if size < 1000 else f"{size / 1000:.1f} kB"
 
 
-def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
+def summary_line(investigation: Investigation, budget: Budget = DEFAULT, who: str = "") -> str:
     """What the investigation used, said once after it: calls, reads, text,
-    refusals, and the limit that ended the looking if one did."""
+    refusals, and the limit that ended the looking if one did. `who` names
+    the investigator among several (`2/3`)."""
     looks = investigation.looks
     refused = sum(1 for each in looks if each.refused)
     files = {path for each in looks for path in each.shown} | {
@@ -814,7 +841,7 @@ def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     }
     calls = "1 model call" if investigation.calls == 1 else f"{investigation.calls} model calls"
     line = (
-        f"deep: {calls} of {budget.calls}, {len(looks)} of {budget.tools} requests, "
+        f"deep{' ' + who if who else ''}: {calls} of {budget.calls}, {len(looks)} of {budget.tools} requests, "
         f"{size_text(sum(each.size for each in looks))} of text from {len(files)} "
         f"file{'s' if len(files) != 1 else ''} sent"
     )
@@ -825,17 +852,85 @@ def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     return line
 
 
-def price_lines(model: str, budget: Budget = DEFAULT, *, observing: Observing | None = None) -> tuple[str, ...]:
+def price_lines(
+    model: str, budget: Budget = DEFAULT, *, observing: Observing | None = None, investigators: int = 1
+) -> tuple[str, ...]:
     """What is new about this run, said before its first call: project text
-    leaves the machine, how much at most, and what is not held back; and,
-    given the decision, whether the model's opinions will be printed and
-    why -- on, and where they go, or off, and what turns them on."""
+    leaves the machine, how much at most, and what is not held back -- for
+    every investigator when there are several, and the total; and, given
+    the decision, whether the model's opinions will be printed and why --
+    on, and where they go, or off, and what turns them on."""
+    if investigators > 1:
+        first = (
+            f"deep: {investigators} investigators, one after another, each up to {budget.tools} reads within "
+            f"{budget.seconds:g}s -- at most {size_text(budget.bytes)} of file text each, "
+            f"{size_text(budget.bytes * investigators)} in all, is sent to {model}'s provider"
+        )
+    else:
+        first = (
+            f"deep: up to {budget.tools} reads of this project within {budget.seconds:g}s -- at most "
+            f"{size_text(budget.bytes)} of file text is sent to {model}'s provider"
+        )
     lines = (
-        f"deep: up to {budget.tools} reads of this project within {budget.seconds:g}s -- at most "
-        f"{size_text(budget.bytes)} of file text is sent to {model}'s provider",
+        first,
         "deep: that text can include secrets written into source code: only .env and "
         "key-shaped files are withheld, by name",
     )
     if observing is not None:
         lines += (observing.line,)
     return lines
+
+
+# --- more than one investigator: agreement ------------------------------------------------------
+#
+# N investigators never see each other: `cli.investigator` runs `investigate`
+# N times, each with its own shelf, exchanges, budget and clock, and nothing
+# one read, proposed or observed enters another's request. What follows is
+# the filter code applies afterwards to their observations; the claims'
+# filter is `proposer.merge_proposals`. A filter is not a verdict, and how
+# many investigators raised an observation is never printed beside it: the
+# header says K and N once (the plan, agent rule 2).
+
+UNAGREED = "raised by {count} of {n} investigators, fewer than the {k} agreement needs"
+AGAIN = "raised again by investigator {number}"
+
+
+def agreed(kept: Sequence[Sequence[Observation]], k: int = AGREEMENT) -> tuple[list[Observation], list[str]]:
+    """The observations at least `k` of the investigators raised on the same
+    (criterion, path), and one warning line per one dropped.
+
+    `kept` is each investigator's list as its own `observed` gate kept it,
+    in investigator order; each was grounded on its own reader's `shown`
+    map, since a line one investigator read is no proof another read it.
+    An observation is kept when at least `k` lists hold its (criterion,
+    path): the first investigator's sentence and line, in investigator order
+    and then that investigator's own order; the same place raised again is a
+    warning naming who raised it again; the cap of `MAX_OBSERVATIONS`
+    applies after the filter. An investigator whose run failed is an empty
+    list and raised nothing, and `k` stays against the number of
+    investigators. One investigator's list is returned as it is.
+    """
+    n = len(kept)
+    if n == 1:
+        return list(kept[0]), []
+    counts: dict[tuple[int, int, str], int] = {}
+    for each in kept:
+        for key in {(o.phase, o.criterion, o.path) for o in each}:
+            counts[key] = counts.get(key, 0) + 1
+    out: list[Observation] = []
+    dropped: list[str] = []
+    shown: set[tuple[int, int, str]] = set()
+    for number, each in enumerate(kept, start=1):
+        for observation in each:
+            key = (observation.phase, observation.criterion, observation.path)
+            label = f"observation on {observation.phase}.{observation.criterion} dropped: "
+            if counts[key] < k:
+                dropped.append(label + UNAGREED.format(count=counts[key], n=n, k=k))
+            elif key in shown:
+                dropped.append(label + AGAIN.format(number=number))
+            elif len(out) >= MAX_OBSERVATIONS:
+                dropped.append(label + OVER_CAP)
+            else:
+                shown.add(key)
+                out.append(observation)
+    return out, dropped

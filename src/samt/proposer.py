@@ -368,6 +368,12 @@ class Proposed(BaseModel):
     prints them on stderr and nowhere else. Empty for every other caller, and
     read by nothing that judges."""
 
+    investigators: int = Field(default=1, ge=1)
+    """How many investigators this proposal merges (`merge_proposals`,
+    `samt . --deep --investigators N`): 1 for every other caller. Read by
+    the observations' header alone, which says K and N once; never printed
+    beside a claim or an observation, and read by nothing that judges."""
+
 
 # --- the prompt ---------------------------------------------------------------
 #
@@ -1833,6 +1839,183 @@ def _distinct(
         return kept, len(gone), None
     kept = kept.model_copy(update={"statement": statement_of(keep)})
     return kept, len(gone), rewritten or Rewritten(index=index, statement=claim.statement, reason=REPEATED)
+
+
+# --- more than one investigator: the merge ----------------------------------------
+#
+# Each investigator's proposal has passed the gate above on its own. What
+# follows is the filter applied afterwards: a piece of evidence at least K
+# of N investigators proposed for one criterion is admitted, the rest is a
+# warning. Agreement rather than union because a criterion is met only when
+# every claim for it is VERIFIED and `file_exists` is admitted ungrounded,
+# so under union every path one of N investigators guesses wrong is a NOT
+# met, and joined to a Done line that names it, a CONTRADICTED. The key is
+# the one `_distinct` merges repeats by -- except a quote, keyed by its
+# file: two investigators quoting two lines of one function for one
+# criterion agree on the place, the first one's line is admitted, and a
+# quote can never accuse (`verifier.lapse`), so the looser key costs
+# nothing in accusations. the plan, decision 5.
+
+UNAGREED = "proposed by {count} of {n} investigators, fewer than the {k} agreement needs"
+UNAGREED_CLAIM = "every piece of evidence was proposed by fewer than {k} of {n} investigators"
+LOST_TO_AGREEMENT = "lost evidence to the agreement"
+AFTER_AGREEMENT = "more than {cap} claims for {key} after the agreement; only the first {cap} are considered"
+
+
+def _agreement_key(evidence: Any, pair: tuple[int, int], quoted: Collection[tuple[int, int, str, str]]) -> str:
+    """What makes two investigators' pieces of evidence the same check: the
+    gate's own key, or for a quote -- a `contains` this proposal admitted on
+    the third grounding source -- the file alone."""
+    if isinstance(evidence, ContainsEvidence):
+        path = evidence.path.replace("\\", "/")
+        if (*pair, path, evidence.text) in quoted:
+            return f"quote:{path}"
+    return _evidence_key(evidence)
+
+
+def merge_proposals(proposals: Sequence[Proposed], k: int) -> Proposed:
+    """One proposal from N investigators': per criterion, the evidence at
+    least `k` of them proposed, as claims in investigator order.
+
+    Each investigator's claims are walked in order; a claim keeps the pieces
+    at least `k` investigators proposed that no earlier claim already
+    carries, its statement rewritten in code's words when it lost a piece
+    (`Rewritten`, as the gate rewrites a merged check); a claim left with
+    nothing is merged away when what it lost were repeats, and rejected
+    when nothing it carried was agreed. A piece proposed by fewer than `k`
+    is a `Pruned` warning naming the count; `MAX_PER_CRITERION` applies
+    after. Coverage (`proposed_for`) is the union: `[not proposed]` is for a
+    criterion no investigator proposed for. `quoted` holds the admitted
+    quotes with the text that was admitted, so `verifier.lapse` reads the
+    merged proposal as it reads any. Usage and cost are summed, a sum with a
+    hole in it being none; every warning an investigator's own gate wrote is
+    carried with its number in front. One proposal is returned as it is.
+    """
+    n = len(proposals)
+    if n == 1:
+        return proposals[0]
+    quoted_of = [{(p, c, path.replace("\\", "/"), text) for p, c, path, text in each.quoted} for each in proposals]
+    counts: dict[tuple[tuple[int, int], str], int] = {}
+    for proposal, quoted in zip(proposals, quoted_of, strict=True):
+        keys = set()
+        for claim in proposal.claims:
+            pair = (claim.phase, claim.criterion)
+            for evidence in claim.evidence:
+                keys.add((pair, _agreement_key(evidence, pair, quoted)))
+        for key in keys:
+            counts[key] = counts.get(key, 0) + 1
+    claims: list[Claim] = []
+    rejected: list[Rejected] = []
+    pruned: list[Pruned] = []
+    rewritten: list[Rewritten] = []
+    withheld: list[tuple[int, int]] = []
+    proposed_for: list[tuple[int, int]] = []
+    merged: list[tuple[int, int]] = []
+    notes: list[str] = []
+    merged_away = 0
+    taken: dict[tuple[int, int], set[str]] = {}
+    per_key: dict[tuple[int, int], int] = {}
+    quoted_out: list[tuple[int, int, str, str]] = []
+    index = 0
+    for number, (proposal, quoted) in enumerate(zip(proposals, quoted_of, strict=True), start=1):
+        prefix = f"investigator {number}: "
+        offset = index
+        rejected.extend(each.model_copy(update={"index": each.index + offset, "reason": prefix + each.reason}) for each in proposal.rejected)
+        pruned.extend(each.model_copy(update={"index": each.index + offset, "reason": prefix + each.reason}) for each in proposal.pruned)
+        rewritten.extend(each.model_copy(update={"index": each.index + offset, "reason": prefix + each.reason}) for each in proposal.rewritten)
+        notes.extend(prefix + note for note in proposal.notes)
+        withheld.extend(proposal.withheld)
+        proposed_for.extend(proposal.proposed_for)
+        merged.extend(proposal.merged)
+        merged_away += proposal.merged_away
+        for claim in proposal.claims:
+            pair = (claim.phase, claim.criterion)
+            held = taken.setdefault(pair, set())
+            keep: list[Any] = []
+            repeats: list[Any] = []
+            unagreed: list[tuple[Any, int]] = []
+            for evidence in claim.evidence:
+                key = _agreement_key(evidence, pair, quoted)
+                count = counts[(pair, key)]
+                if count < k:
+                    unagreed.append((evidence, count))
+                elif key in held:
+                    repeats.append(evidence)
+                else:
+                    held.add(key)
+                    keep.append(evidence)
+            for evidence, count in unagreed:
+                pruned.append(Pruned(index=index, path=_path_of(evidence), text=_text_of(evidence), reason=UNAGREED.format(count=count, n=n, k=k)))
+            merged.extend([pair] * len(repeats))
+            if keep:
+                kept = claim.model_copy(update={"evidence": keep})
+                named = {each.path for each in keep if isinstance(each, ContainsEvidence)}
+                silent = not unagreed and all(isinstance(each, FileExistsEvidence) and each.path in named for each in repeats)
+                if (unagreed or repeats) and not silent:
+                    rewritten.append(Rewritten(index=index, statement=claim.statement, reason=LOST_TO_AGREEMENT if unagreed else REPEATED))
+                    kept = kept.model_copy(update={"statement": statement_of(keep)})
+                if per_key.get(pair, 0) >= MAX_PER_CRITERION:
+                    rejected.append(Rejected(index=index, reason=AFTER_AGREEMENT.format(cap=MAX_PER_CRITERION, key=f"{pair[0]}.{pair[1]}"), statement=claim.statement))
+                else:
+                    per_key[pair] = per_key.get(pair, 0) + 1
+                    claims.append(kept)
+                    for each in keep:
+                        if isinstance(each, ContainsEvidence):
+                            entry = (*pair, each.path.replace("\\", "/"), each.text)
+                            if entry in quoted and entry not in quoted_out:
+                                quoted_out.append(entry)
+            elif repeats:
+                merged_away += 1
+            else:
+                rejected.append(Rejected(index=index, reason=prefix + UNAGREED_CLAIM.format(k=k, n=n), statement=claim.statement))
+            index += 1
+    usages = [each.usage for each in proposals]
+    usage = None
+    if all(each is not None for each in usages):
+        usage = {key: sum(each[key] for each in usages if each) for key in ("in", "out")}
+    costs = [each.cost for each in proposals]
+    cost = sum(each for each in costs if each is not None) if all(each is not None for each in costs) else None
+    return Proposed(
+        claims=claims,
+        rejected=rejected,
+        pruned=pruned,
+        rewritten=rewritten,
+        withheld=list(dict.fromkeys(withheld)),
+        model=next((each.model for each in proposals if each.model is not None), None),
+        retries=sum(each.retries for each in proposals),
+        proposed_for=proposed_for,
+        notes=notes,
+        usage=usage,
+        merged=merged,
+        merged_away=merged_away,
+        cost=cost,
+        quoted=quoted_out,
+        investigators=n,
+    )
+
+
+def _path_of(evidence: Any) -> str | None:
+    return None if isinstance(evidence, TestPassesEvidence) else evidence.path
+
+
+def _text_of(evidence: Any) -> str:
+    if isinstance(evidence, ContainsEvidence):
+        return evidence.text
+    if isinstance(evidence, TestPassesEvidence):
+        return " ".join(evidence.argv)
+    return ""
+
+
+def agreement_line(merged: Proposed, k: int) -> str:
+    """What the merge admitted and dropped, said once after it, in pieces
+    of evidence: `deep: agreed -- 4 pieces of evidence proposed by at least
+    2 of 3 investigators admitted; 1 proposed by fewer dropped`. Counts of
+    pieces, never a number beside a claim."""
+    admitted = sum(len(claim.evidence) for claim in merged.claims)
+    dropped = len({(each.path, each.text) for each in merged.pruned if each.reason.startswith("proposed by ") and each.reason.endswith("agreement needs")})
+    pieces = "1 piece of evidence" if admitted == 1 else f"{admitted} pieces of evidence"
+    fewer = "none" if dropped == 0 else str(dropped)
+    return f"deep: agreed -- {pieces} proposed by at least {k} of {merged.investigators} investigators admitted; {fewer} proposed by fewer dropped"
 
 
 def admit_claim(

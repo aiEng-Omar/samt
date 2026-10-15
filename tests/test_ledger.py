@@ -691,3 +691,25 @@ def test_a_retried_call_counts_every_attempt_toward_the_limit_and_the_view_says_
     del old["retries"]
     assert Call.model_validate_json(json.dumps(old)).retries == 0
     assert retried_words(1) == "retried once" and retried_words(2) == "retried twice" and retried_words(3) == "retried 3 times"
+
+
+# --- more than one investigator: which one made the call ---------------------------------------
+
+
+def test_a_line_says_which_investigator_made_it_and_an_older_line_has_none(tmp_path):
+    root = tmp_path
+    append(root, priced(root, 0.002, kind="investigate"))
+    append(root, call(root, "investigate", source="cli", model="a/b", tokens={"in": 5, "out": 1}, cost=0.001, investigator=2, now=NOW))
+    append(root, looked(root, tool="read_file", target="a.py", size=10, investigator=2))
+    append(root, call(root, "investigate", source="cli", model="a/b", tokens={"in": 5, "out": 1}, cost=0.001, investigator=3, now=NOW))
+    entries, skipped = read(root)
+    assert skipped == 0 and [entry.investigator for entry in entries] == [None, 2, 2, 3]
+    [day_] = by_day(entries)
+    assert day_.calls == 3 and day_.reads == 1 and day_.investigators == (0, 1, 1)
+    text = render_days(root, [day_])
+    assert "(investigators: 2026-09-25 model calls by investigator 1/2/3: 0/1/1)" in text
+    # A line written before the field parses as none, and a day of such lines says nothing of investigators.
+    data = json.loads(ledger.file(root).read_text(encoding="utf-8").splitlines()[0])
+    data.pop("investigator")
+    assert Call.model_validate(data).investigator is None
+    assert "investigators:" not in render_days(root, by_day([entries[0]]))

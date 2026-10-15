@@ -1134,3 +1134,82 @@ def test_an_observing_round_gets_room_for_every_observation_it_may_list(project:
     cut = raw_tool_call("{}", deep.TOOL_NAME, "length")
     found = run(project, ScriptedClient(cut), observe=True)
     assert found.failed == "The model ran out of room (5,888 tokens, Samt's allowance for 2 criteria and up to 3 observations) before finishing its turn."
+
+
+# --- more than one investigator: agreement in code ----------------------------------------------
+#
+# N investigators never see each other (`cli.investigator` runs `investigate`
+# N times, nothing shared). `deep.agreed` keeps an observation at least K of
+# them raised on the same (criterion, path): the first one's sentence and
+# line, in the first one's order; the rest are warnings. A count never sits
+# beside an observation -- the header says K and N once (agent rule 2).
+
+from samt.models import Observation  # noqa: E402
+
+
+def kept_obs(phase: int, criterion: int, path: str, *, line: str = "a line long enough to be a quote", concern: str = "an opinion") -> Observation:
+    return Observation(phase=phase, criterion=criterion, concern=concern, path=path, line=line)
+
+
+def test_the_constants_are_the_ones_the_plan_states():
+    assert deep.MAX_INVESTIGATORS == 3 and deep.AGREEMENT == 2
+
+
+def test_agreement_keeps_what_at_least_k_investigators_raised_in_the_first_ones_order():
+    first = [kept_obs(1, 1, "a.py", concern="first on a"), kept_obs(1, 1, "b.py", concern="first on b")]
+    second = [kept_obs(2, 1, "c.py", concern="second on c"), kept_obs(1, 1, "b.py", line="another line of b", concern="second on b")]
+    third = [kept_obs(2, 1, "c.py", concern="third on c")]
+    kept, dropped = deep.agreed([first, second, third], 2)
+    assert [(o.phase, o.criterion, o.path, o.concern) for o in kept] == [(1, 1, "b.py", "first on b"), (2, 1, "c.py", "second on c")]
+    assert kept[0].line == "a line long enough to be a quote"  # the first investigator's line, not the second's
+    assert dropped == [
+        f"observation on 1.1 dropped: {deep.UNAGREED.format(count=1, n=3, k=2)}",
+        f"observation on 1.1 dropped: {deep.AGAIN.format(number=2)}",
+        f"observation on 2.1 dropped: {deep.AGAIN.format(number=3)}",
+    ]
+    assert deep.UNAGREED.format(count=1, n=3, k=2) == "raised by 1 of 3 investigators, fewer than the 2 agreement needs"
+
+
+def test_agreement_with_one_investigator_is_the_list_itself():
+    only = [kept_obs(1, 1, "a.py")]
+    assert deep.agreed([only], 2) == (only, [])
+
+
+def test_a_failed_investigator_raised_nothing_and_the_agreement_stays_k_of_n():
+    first = [kept_obs(1, 1, "a.py"), kept_obs(2, 1, "c.py")]
+    third = [kept_obs(2, 1, "c.py")]
+    kept, dropped = deep.agreed([first, [], third], 2)
+    assert [o.path for o in kept] == ["c.py"]
+    assert dropped[0] == f"observation on 1.1 dropped: {deep.UNAGREED.format(count=1, n=3, k=2)}"
+
+
+def test_the_cap_applies_after_the_agreement():
+    paths = ["a.py", "b.py", "c.py", "d.py"]
+    first = [kept_obs(1, 1, path) for path in paths]
+    second = [kept_obs(1, 1, path) for path in reversed(paths)]
+    kept, dropped = deep.agreed([first, second], 2)
+    assert [o.path for o in kept] == ["a.py", "b.py", "c.py"]
+    assert f"observation on 1.1 dropped: {deep.OVER_CAP}" in dropped
+
+
+def test_the_price_lines_say_the_investigators_and_the_text_in_all():
+    lines = deep.price_lines("m", investigators=3)
+    assert lines[0] == (
+        "deep: 3 investigators, one after another, each up to 20 reads within 120s -- "
+        "at most 120.0 kB of file text each, 360.0 kB in all, is sent to m's provider"
+    )
+    assert lines[1:] == deep.price_lines("m")[1:]
+    assert deep.price_lines("m", investigators=1) == deep.price_lines("m")
+
+
+def test_more_than_one_investigator_is_off_by_default_and_says_not_measured():
+    destination = measure.openrouter("openai/gpt-4.1")
+    assert deep.observing(destination, None).on  # cleared at one investigator
+    decided = deep.observing(destination, None, investigators=2)
+    assert not decided.on
+    assert decided.line == (
+        "deep: observations off -- openai/gpt-4.1 on openrouter with 2 investigators is not measured; "
+        "samt measure says how it does on the sample projects; --observe turns them on"
+    )
+    assert deep.observing(destination, True, investigators=2) == deep.Observing(True, deep.ON)
+    assert not deep.observing(destination, False, investigators=3).on

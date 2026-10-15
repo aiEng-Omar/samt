@@ -195,7 +195,7 @@ def observing(name: str, root: Path, observations: list[dict[str, Any]], *paths:
     return (look(*(looked or [ls(".")])), observe(claims, observations))
 
 
-def deep_run(monkeypatch, root: Path, *script: Any):
+def deep_run(monkeypatch, root: Path, *script: Any, investigators: int = 1):
     use_client(monkeypatch, ScriptedClient(*script))
     return full_run(
         root,
@@ -203,7 +203,13 @@ def deep_run(monkeypatch, root: Path, *script: Any):
         timeout=5,
         warn=lambda line: None,
         investigate=investigator(
-            root, Consent(), run_tests=False, observe=True, tell=lambda line: None, warn=lambda line: None
+            root,
+            Consent(),
+            run_tests=False,
+            observe=True,
+            investigators=investigators,
+            tell=lambda line: None,
+            warn=lambda line: None,
         ),
     )
 
@@ -563,3 +569,23 @@ def test_record_observe_transcripts(monkeypatch, tmp_path: Path):
             if "observation" in note:
                 print(f"  {note}")
     print(f"\ntotal cost {total_cost}; written to {run_dir}")
+
+
+# --- more than one investigator: what two of three raised ------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(PLANTED))
+def test_three_investigators_keep_what_two_of_them_raised_and_not_what_one_did(monkeypatch, tmp_path: Path, name: str):
+    root = copy(tmp_path, name)
+    path, line = CITED[name]
+    on_target = observation("1.1", "what the file shows pulls away from what the line says", path=path, line=line)
+    raised_twice = (*observing(name, root, [on_target], path), *observing(name, root, [], path), *observing(name, root, [on_target], path))
+    run = deep_run(monkeypatch, root, *raised_twice, investigators=3)
+    found = metrics({name: run.proposed.observations})
+    assert (found.admitted, found.hits, found.found) == (1, 1, 1), run.proposed.notes
+    assert run.proposed.observations[0].line == line and run.proposed.investigators == 3
+    alone = copy(tmp_path, name, "-alone")
+    raised_once = (*observing(name, alone, [on_target], path), *observing(name, alone, [], path), *observing(name, alone, [], path))
+    run = deep_run(monkeypatch, alone, *raised_once, investigators=3)
+    assert run.proposed.observations == []
+    assert any(deep.UNAGREED.format(count=1, n=3, k=2) in note for note in run.proposed.notes), run.proposed.notes
