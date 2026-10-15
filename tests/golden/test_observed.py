@@ -332,6 +332,7 @@ class Replayed:
             calls=self.calls,
             cost=self.cost,
             failed=dict(self.failed or {}),
+            kept=measure.kept_keys(self.observed),
         )
 
 
@@ -482,6 +483,23 @@ def test_observing_stays_off_until_recorded_live_transcripts_clear_the_bar(monke
         assert measure.shipped(destination) == word
         assert measure.standing_of(destination) == measure.Standing(word, "shipped")
         assert deep.observing(destination, None).on is (word == CLEARED)
+    # More than one investigator: the standing of (destination, N), derived
+    # from disjoint samples of the recorded single runs with the agreement
+    # applied -- printed for a person, and pinned where the shipped runs
+    # decide it (2026-10-14: one sample of two each for gpt-4.1 and
+    # gpt-6-luna, both clearing, so not measured enough; none of three).
+    with capsys.disabled():
+        for destination, runs in sorted(by_destination.items(), key=lambda item: slug(item[0])):
+            for n in (2, 3):
+                for number, group in enumerate(measure.samples([run.as_run() for run in runs], n), start=1):
+                    found = measure.agreed_metrics(group)
+                    print(f"\nagreed {destination.where} {n} investigators, sample {number} ({', '.join(run.run for run in group)}): {found.line()}")
+    expected_two = {"openai/gpt-4.1": ONCE, "openai/gpt-6-luna": ONCE, "openai/gpt-4.1-mini": None}
+    for destination in by_destination:
+        two = measure.standing_for(destination, 2)
+        assert (two.word, two.investigators) == (expected_two[destination.model], 2), destination
+        assert measure.standing_for(destination, 3).word is None
+        assert not deep.observing(destination, None, investigators=2).on
     # The rank, over the shipped table alone (the config directory is a fresh
     # temporary one): only an entry with both layers is a candidate.
     candidates = measure.ranked("openrouter", measure.OPENROUTER_URL)

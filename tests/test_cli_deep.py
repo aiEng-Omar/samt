@@ -898,14 +898,50 @@ def test_observations_two_investigators_raised_are_printed_under_a_header_that_s
     assert runner.invoke(app, [str(planted), "--deep"]).stdout == result.stdout
 
 
-def test_without_the_flag_two_investigators_observe_nothing_and_say_not_measured(monkeypatch, planted: Path):
+def test_without_the_flag_two_investigators_observe_nothing_and_say_why(monkeypatch, planted: Path):
+    # The measured default ships two single runs: one sample of two, not enough.
+    monkeypatch.delenv(MODEL_ENV, raising=False)
     use_client(monkeypatch, ScriptedClient(*OBSERVING, *OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep", "--investigators", "2"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     assert observation_lines_of(result.stderr) == [
-        f"samt: deep: observations off -- {MODEL} on openrouter with 2 investigators is not measured; "
-        "samt measure says how it does on the sample projects; --observe turns them on"
+        f"samt: deep: observations off -- {MODEL} on openrouter with 2 investigators is not measured enough: its one "
+        "sample of 2 runs cleared the bar, but one sample can be luck; samt measure --runs 4 makes 2; --observe turns them on"
     ]
+    assert measure.standing_for(OPENROUTER, 2).word == measure.ONCE
+
+
+def test_two_more_runs_recorded_here_make_the_second_sample_and_turn_two_investigators_on(monkeypatch, planted: Path):
+    import sys
+
+    cleared = next(each for each, entry in measure.MEASURED.items() if entry.standing == measure.CLEARED)
+    monkeypatch.setenv(MODEL_ENV, cleared.model)
+    perfect = tuple((name, 1, 1, sorted(paths)[0]) for name, planted_ in sorted(measure.PLANTED.items()) for paths in planted_.values())
+    good = measure.Run(at="2026-10-14T10:00:00Z", run="run3", admitted=5, hits=5, planted=5, found=5, calls=40, cost=None, kept=perfect)
+    measure.save(measure.Entry(destination=cleared, goldens=measure.digest(), observe=(good, good.model_copy(update={"run": "run4"}))))
+    said: list[str] = []
+
+    class Listening(ScriptedClient):
+        def create(self, **kwargs: Any) -> Any:
+            sys.stderr.flush()
+            said.append(sys.stderr.buffer.getvalue().decode("utf-8"))
+            return super().create(**kwargs)
+
+    use_client(monkeypatch, Listening(*OBSERVING, *OBSERVING))
+    result = runner.invoke(app, [str(planted), "--deep", "--investigators", "2"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    line = (
+        f"samt: {deep.ON}; on by default: {cleared.model} on openrouter with 2 investigators cleared the bar on all 2 "
+        "recorded samples of 2 runs"
+    )
+    assert line in result.stderr.splitlines() and line in said[0]
+    header = "samt: observations (1, raised by at least 2 of 2 investigators; nothing above depends on them):"
+    assert header in result.stderr.splitlines()
+    assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
+    # One investigator is still the shipped standing, decided as before.
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    one = runner.invoke(app, [str(planted), "--deep"])
+    assert f"samt: {deep.ON}; on by default: {cleared.model} on openrouter cleared the bar on every recorded run" in one.stderr.splitlines()
 
 
 def test_the_investigators_flag_is_on_the_one_command_and_nowhere_else():

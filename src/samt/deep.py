@@ -55,7 +55,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import reads
 from samt.measure import BELOW, CLEARED, ONCE, standing_of  # noqa: F401 -- the words are re-exported
+from samt.measure import AGREEMENT as measure_agreement
+from samt.measure import MAX_OBSERVATIONS as measure_cap
 from samt.measure import said as standing_said
+from samt.measure import standing_for
 from samt.models import Inputs, Observation, Snapshot, placeholder
 from samt.proposer import (
     output_cap,
@@ -115,9 +118,11 @@ CLOSING_SECONDS = 120.0
 MIN_CALL_SECONDS = 10.0
 """The least time a call is given, however little looking time is left."""
 
-MAX_OBSERVATIONS = 3
+MAX_OBSERVATIONS = measure_cap
 """Observations one run keeps, at most: the first this many the model listed
-that passed `observed`'s gate, in its order. A drop never costs a slot."""
+that passed `observed`'s gate, in its order. A drop never costs a slot. The
+number is `measure.MAX_OBSERVATIONS`, since the derived standing of more
+than one investigator applies the same cap to a sample."""
 
 CONCERN_CHARS = 240
 """The longest concern kept: one line, one sentence's worth."""
@@ -128,10 +133,11 @@ N`): N independent investigations, one after another, that never see each
 other. Three, because voting is not monotone in N (the plan):
 N is measured at 2 and 3 and never raised past what is measured."""
 
-AGREEMENT = 2
+AGREEMENT = measure_agreement
 """Investigators that must raise an observation, or propose a piece of
 evidence, for it to be kept when there is more than one: the fewest that is
-an agreement. With two, both; with three, two of them."""
+an agreement. With two, both; with three, two of them. The number is
+`measure.AGREEMENT`, the one the derived standing applies to a sample."""
 
 ON = (
     f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
@@ -159,18 +165,13 @@ def observing(destination: Destination, flag: bool | None, investigators: int = 
     and why when the two disagree, and that `--observe` turns them on. The destination, not the
     model name: the same model id through two providers is two destinations.
     With more than one investigator the standing is the configuration's,
-    (destination, N), and none is measured yet: off, said so."""
+    (destination, N), derived from the recorded single runs
+    (`measure.standing_for`); the line says samples of N runs."""
     if flag is True:
         return Observing(True, ON)
     if flag is False:
         return Observing(False, "deep: observations off -- --no-observe")
-    if investigators > 1:
-        why = (
-            f"{destination.where} with {investigators} investigators is not measured; "
-            "samt measure says how it does on the sample projects"
-        )
-        return Observing(False, f"deep: observations off -- {why}; --observe turns them on")
-    found = standing_of(destination)
+    found = standing_for(destination, investigators)
     why = standing_said(found, destination)
     if found.word == CLEARED:
         return Observing(True, f"{ON}; on by default: {why}")

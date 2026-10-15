@@ -3659,6 +3659,7 @@ def measure_command(
                         cost=cost,
                         reused=reused,
                         failed=failures,
+                        kept=measure_module.kept_keys(observed),
                     )
                     others_runs = tuple(r for r in entry.observe if r.run != run_name)
                     entry = entry.model_copy(update={"observe": tuple(sorted((*others_runs, run), key=lambda r: (len(r.run), r.run)))})

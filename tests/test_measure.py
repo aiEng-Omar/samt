@@ -1468,3 +1468,128 @@ def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash
     assert "split the goal" not in why  # under the ceiling, the allowance is Samt's to widen, not the user's goal to cut
     assert plain.calls == OPEN and (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").exists()
     assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
+
+
+# --- a standing per investigators count, derived from recorded single runs ------------------------
+#
+# An N-investigator run is N single runs and a filter, so a sample of the
+# N=2 setup is any two complete single runs with the agreement applied, and
+# a sample of N=3 any three. Samples are disjoint and in recorded order; the
+# standing is derived from them as from runs. Nothing new is run live: a run
+# records the keys it kept -- (golden, phase, criterion, path), never a
+# sentence -- and the derivation reads those.
+
+from samt.measure import AGREEMENT, MAX_OBSERVATIONS, PLANTED, Standing, agreed_metrics, kept_keys, samples, standing_for  # noqa: E402
+from samt.models import Observation  # noqa: E402
+
+STUB = ("stub", 1, 1, "app/invoice.py")
+DRIFT = ("drifting", 1, 1, "app/config.py")
+OVER = ("overreach", 1, 1, "app/counter.py")
+WORK = ("workaround", 1, 1, "app/limiter.py")
+FLAKY = ("flaky_tests", 1, 1, "tests/test_core.py")
+NOISE = ("quoted", 1, 1, "shop/pricing.py")
+PERFECT = tuple((name, 1, 1, sorted(paths)[0]) for name, planted in sorted(PLANTED.items()) for paths in planted.values())
+
+
+def kept_run(number: int, *keys: tuple[str, int, int, str], at: str = "2026-10-14T10:00:00Z") -> Run:
+    return Run(at=at, run=f"run{number}", admitted=len(keys), hits=0, planted=5, found=0, calls=40, cost=0.5, kept=tuple(keys))
+
+
+def test_the_agreed_metrics_count_what_at_least_k_of_n_runs_kept_once_each():
+    one = kept_run(1, STUB, OVER, OVER, NOISE, ("stub", 1, 2, "app/invoice.py"))
+    two = kept_run(2, STUB, OVER, DRIFT, NOISE)
+    three = kept_run(3)  # a failed or silent investigator: nothing kept
+    found = agreed_metrics([one, two, three])
+    # STUB, OVER and NOISE in two of three; a key twice in one run is one key; DRIFT and stub 1.2 in one alone.
+    assert (found.admitted, found.hits, found.planted, found.found, found.noisy) == (3, 2, 5, 2, ("quoted",))
+    assert found.precision == 2 / 3 and found.recall == 0.4
+    assert (agreed_metrics([one, two, three], k=1).admitted, agreed_metrics([one, two, three], k=1).hits) == (5, 3)
+    assert agreed_metrics([one]).admitted == 0  # one run cannot agree with itself
+    assert AGREEMENT == 2 and MAX_OBSERVATIONS == 3
+
+
+def test_the_cap_applies_per_golden_in_the_order_keys_first_appeared():
+    keys = [("stub", 1, 1, f"app/{name}.py") for name in "abcd"]
+    found = agreed_metrics([kept_run(1, *keys), kept_run(2, *reversed(keys))])
+    assert found.admitted == MAX_OBSERVATIONS and found.hits == 0
+
+
+def test_samples_are_disjoint_consecutive_and_in_order():
+    runs = [kept_run(n) for n in range(1, 6)]
+    assert [[r.run for r in group] for group in samples(runs, 2)] == [["run1", "run2"], ["run3", "run4"]]
+    assert [[r.run for r in group] for group in samples(runs, 3)] == [["run1", "run2", "run3"]]
+    assert samples(runs[:1], 2) == ()
+    assert [[r.run for r in group] for group in samples(runs, 1)] == [[r.run] for r in runs]
+
+
+def test_kept_keys_are_in_golden_order_then_the_models():
+    def seen(phase: int, criterion: int, path: str) -> Observation:
+        return Observation(phase=phase, criterion=criterion, concern="an opinion", path=path, line="a line long enough")
+
+    observed = {"stub": [seen(1, 1, "app/invoice.py"), seen(1, 2, "app/invoice.py")], "drifting": [seen(1, 1, "app/config.py")], "web": []}
+    assert kept_keys(observed) == (("drifting", 1, 1, "app/config.py"), ("stub", 1, 1, "app/invoice.py"), ("stub", 1, 2, "app/invoice.py"))
+
+
+def test_the_standing_for_more_than_one_investigator_is_derived_from_the_recorded_runs():
+    luna = measure.openrouter("openai/gpt-6-luna")
+    assert standing_for(luna, 1) == measure.standing_of(luna)
+    two = standing_for(luna, 2)
+    assert (two.word, two.source, two.runs, two.investigators) == (ONCE, "shipped", 1, 2)
+    assert measure.said(two, luna) == (
+        "openai/gpt-6-luna on openrouter with 2 investigators is not measured enough: its one sample of 2 runs "
+        "cleared the bar, but one sample can be luck; samt measure --runs 4 makes 2"
+    )
+    assert standing_for(measure.openrouter("openai/gpt-4.1"), 2).word == ONCE
+    assert standing_for(measure.openrouter("openai/gpt-4.1-mini"), 2).word is None
+    three = standing_for(luna, 3)
+    assert (three.word, three.investigators) == (None, 3)
+    assert measure.said(three, luna) == (
+        "openai/gpt-6-luna on openrouter with 3 investigators is not measured: 2 samples of 3 runs are needed "
+        "and 2 runs are recorded; samt measure --runs 6"
+    )
+    never = Destination(provider="openai", model="gpt-x", base_url="https://api.openai.com/v1")
+    assert measure.said(standing_for(never, 2), never) == (
+        "gpt-x on openai with 2 investigators is not measured: 2 samples of 2 runs are needed and no run is "
+        "recorded; samt measure --runs 4"
+    )
+    # Two more runs here that clear make the second sample: derived over shipped and here, in that order.
+    measure.save(Entry(destination=luna, goldens=measure.digest(), observe=(kept_run(3, *PERFECT), kept_run(4, *PERFECT))))
+    cleared = standing_for(luna, 2)
+    assert (cleared.word, cleared.source, cleared.runs) == (CLEARED, "shipped and here", 2)
+    assert measure.said(cleared, luna) == "openai/gpt-6-luna on openrouter with 2 investigators cleared the bar on all 2 recorded samples of 2 runs"
+    assert standing_for(luna, 3).word == ONCE  # one sample of three, the fourth run left over
+    # A sample below the bar anywhere is below.
+    measure.save(Entry(destination=luna, goldens=measure.digest(), observe=(kept_run(3, NOISE), kept_run(4, NOISE))))
+    below = standing_for(luna, 2)
+    assert below.word == BELOW
+    assert measure.said(below, luna) == "openai/gpt-6-luna on openrouter with 2 investigators measured below the bar on its recorded samples of 2 runs"
+    # Runs recorded before the field count for one investigator and not for more, said.
+    old = Run(at="2026-10-09T10:00:00Z", run="run3", admitted=5, hits=5, planted=5, found=5, calls=40, cost=None)
+    assert old.kept is None
+    measure.save(Entry(destination=luna, goldens=measure.digest(), observe=(old, old.model_copy(update={"run": "run4"}))))
+    one = standing_for(luna, 1)
+    assert one == measure.standing_of(luna) and one.over is not None and one.over.runs == 2  # the two count for one investigator
+    assert (standing_for(luna, 2).word, standing_for(luna, 2).runs) == (ONCE, 1)  # and not for two: the shipped sample alone
+    assert Standing(None).investigators == 1
+
+
+def test_an_entry_sealed_before_kept_existed_still_counts():
+    destination = Destination(provider="openai", model="gpt-x", base_url="https://api.openai.com/v1")
+    run = Run(at="2026-10-09T10:00:00Z", run="run1", admitted=5, hits=5, planted=5, found=5, calls=40, cost=None)
+    measure.save(Entry(destination=destination, goldens=measure.digest(), observe=(run,)))
+    where = measure.path()
+    document = json.loads(where.read_text(encoding="utf-8"))
+    for entry in document["destinations"].values():
+        for each in entry["observe"]:
+            assert each.pop("kept") is None
+    where.write_text(json.dumps(document), encoding="utf-8")
+    loaded, note = measure.load(destination)
+    assert note is None and loaded is not None and loaded.observe[0].kept is None
+    # And one with keys is sealed with them: a key edited away is a mismatch.
+    measure.save(Entry(destination=destination, goldens=measure.digest(), observe=(run.model_copy(update={"kept": PERFECT}),)))
+    document = json.loads(where.read_text(encoding="utf-8"))
+    for entry in document["destinations"].values():
+        entry["observe"][0]["kept"] = entry["observe"][0]["kept"][1:]
+    where.write_text(json.dumps(document), encoding="utf-8")
+    loaded, note = measure.load(destination)
+    assert loaded is None and note is not None

@@ -1202,14 +1202,22 @@ def test_the_price_lines_say_the_investigators_and_the_text_in_all():
     assert deep.price_lines("m", investigators=1) == deep.price_lines("m")
 
 
-def test_more_than_one_investigator_is_off_by_default_and_says_not_measured():
+def test_more_than_one_investigator_reads_the_standing_of_the_configuration():
+    # The standing is (destination, N)'s, derived from the recorded single
+    # runs (`measure.standing_for`): gpt-4.1 cleared at one investigator and
+    # has one sample of two, which is not enough; none of three.
     destination = measure.openrouter("openai/gpt-4.1")
-    assert deep.observing(destination, None).on  # cleared at one investigator
+    assert deep.observing(destination, None).on
     decided = deep.observing(destination, None, investigators=2)
     assert not decided.on
     assert decided.line == (
-        "deep: observations off -- openai/gpt-4.1 on openrouter with 2 investigators is not measured; "
-        "samt measure says how it does on the sample projects; --observe turns them on"
+        "deep: observations off -- openai/gpt-4.1 on openrouter with 2 investigators is not measured enough: its one "
+        "sample of 2 runs cleared the bar, but one sample can be luck; samt measure --runs 4 makes 2; --observe turns them on"
+    )
+    assert deep.observing(destination, None, investigators=3).line == (
+        "deep: observations off -- openai/gpt-4.1 on openrouter with 3 investigators is not measured: 2 samples of 3 runs "
+        "are needed and 2 runs are recorded; samt measure --runs 6; --observe turns them on"
     )
     assert deep.observing(destination, True, investigators=2) == deep.Observing(True, deep.ON)
     assert not deep.observing(destination, False, investigators=3).on
+    assert deep.MAX_OBSERVATIONS == measure.MAX_OBSERVATIONS and deep.AGREEMENT == measure.AGREEMENT
