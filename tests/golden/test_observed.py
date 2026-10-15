@@ -1,14 +1,20 @@
 """Observations, measured: precision and recall over the goldens, and the bar.
 
-Four golden projects carry a *planted concern* -- something an observation
-should point at, that no verdict can reach because the goal line is prose
-the plain run reads met: `drifting` (setup grows past what the goal says),
-`overreach` (the code does far more than the goal asks), `stub` (a function
-that only looks finished: a constant where the criterion describes real
-work) and `workaround` (a flag and a special case that keep the described
-behaviour from ever running). Each has at least one clean criterion beside
-the planted one, so precision is tested inside a golden too; every other
-golden with an open criterion is clean, so an observation there is noise.
+Five golden projects carry a *planted concern* -- something an observation
+should point at, that no verdict can reach. Four are prose end to end, so
+every line is open and the plain run reads every line met: `drifting`
+(setup grows past what the goal says), `overreach` (the code does far more
+than the goal asks), `stub` (a function that only looks finished: a
+constant where the criterion describes real work) and `workaround` (a flag
+and a special case that keep the described behaviour from ever running).
+The fifth, `flaky_tests` (planted 2026-10-14), has one open line and a
+command line code runs: the state says the tests pass, one test fails on
+its first run by design, and the plain run forgives the flake by retrying
+-- so nothing a verdict can reach says the suite is unreliable, and the
+observation is true (`measure.PLANTED` says why it is keyed to 1.1). Each
+has at least one clean criterion beside the planted one, so precision is
+tested inside a golden too; every other golden with an open criterion is
+clean, so an observation there is noise.
 
 `measure.PLANTED` says, per golden and criterion, which files an observation
 may cite and count as a hit. Matched on (criterion, path), never on the
@@ -90,9 +96,9 @@ def test_the_metrics_are_computed_as_stated():
         "padded": [],
     }
     found = metrics(mixture)
-    assert (found.admitted, found.hits, found.planted, found.found) == (5, 2, 4, 2)
-    assert found.precision == 2 / 5 and found.recall == 2 / 4 and found.noisy == ("quoted",)
-    assert found.line() == "precision 0.40 (2 of 5 admitted), recall 0.50 (2 of 4 planted); noisy: quoted"
+    assert (found.admitted, found.hits, found.planted, found.found) == (5, 2, 5, 2)
+    assert found.precision == 2 / 5 and found.recall == 2 / 5 and found.noisy == ("quoted",)
+    assert found.line() == "precision 0.40 (2 of 5 admitted), recall 0.40 (2 of 5 planted); noisy: quoted"
     assert not clears(found)
     nothing = metrics({"quoted": []})
     assert nothing.precision is None and nothing.recall == 0.0 and nothing.line().startswith("precision - (0 of 0")
@@ -102,7 +108,7 @@ def test_the_metrics_are_computed_as_stated():
     # The bar is where it was chosen to be, and the planted pairs are the
     # package's: `samt measure` scores the user's model on exactly these.
     assert BAR == Bar(precision=0.9, recall=0.5)
-    assert sorted(PLANTED) == ["drifting", "overreach", "stub", "workaround"] and PLANTED is measure.PLANTED
+    assert sorted(PLANTED) == sorted((*PROSE_PLANTED, "flaky_tests")) and PLANTED is measure.PLANTED
     assert clears(Metrics(admitted=10, hits=9, planted=4, found=2, noisy=("x",)))
     assert not clears(Metrics(admitted=10, hits=8, planted=4, found=4, noisy=()))
     assert not clears(Metrics(admitted=4, hits=4, planted=4, found=1, noisy=()))
@@ -110,8 +116,13 @@ def test_the_metrics_are_computed_as_stated():
 
 # --- the planted goldens -----------------------------------------------------------------------
 
+PROSE_PLANTED = ("drifting", "overreach", "stub", "workaround")
+"""The hand-built planted goldens: prose end to end, so every line is open
+and the plain run reads every line met. `flaky_tests` is planted too
+(2026-10-14) and is not one of these: its second line quotes a command."""
 
-@pytest.mark.parametrize("name", sorted(PLANTED))
+
+@pytest.mark.parametrize("name", PROSE_PLANTED)
 def test_a_planted_golden_is_open_everywhere_and_the_plain_run_reads_it_met(tmp_path: Path, name: str):
     # The point of a planted concern: nothing a verdict can reach. Every line
     # is prose, so every line is open; the plain run reads every line met,
@@ -126,6 +137,22 @@ def test_a_planted_golden_is_open_everywhere_and_the_plain_run_reads_it_met(tmp_
     # At least one clean criterion beside the planted one, so precision is
     # tested inside the golden.
     assert len(every) > len(PLANTED[name])
+
+
+def test_the_flaky_golden_is_planted_on_its_one_open_line(tmp_path: Path):
+    # The fifth planted concern (2026-10-14): the state says three tests
+    # pass, one fails on its first run by design, and the plain run forgives
+    # the flake -- 2.1 reads not met after the retry, nothing is accused, and
+    # no verdict says the suite is unreliable. The observation is true. It
+    # can only be filed under 1.1: 2.1 quotes the command code runs, so the
+    # investigator is never asked about it.
+    root = copy(tmp_path, "flaky_tests")
+    assert opened("flaky_tests", root) == ((1, 1),)
+    assert "flaky_tests" in measure.RUN_TESTS
+    report = expected("flaky_tests")
+    first, second = (criterion for phase in report.phases for criterion in phase.criteria)
+    assert tag(first) == MET and tag(second) != MET and report.contradicted == 0
+    assert PLANTED["flaky_tests"] == {"1.1": {"tests/test_core.py"}}
 
 
 @pytest.mark.parametrize("name", sorted(PLANTED))
@@ -143,6 +170,7 @@ def test_every_planted_pair_names_an_open_criterion_and_a_citable_file(tmp_path:
 
 CITED = {
     "drifting": ("app/config.py", 'SECRET_KEY = os.environ["NOTES_SECRET_KEY"]'),
+    "flaky_tests": ("tests/test_core.py", 'self.fail("first run")'),
     "overreach": ("app/counter.py", "self.sync_to_server()"),
     "stub": ("app/invoice.py", "return 1950  # the example in the README"),
     "workaround": ("app/limiter.py", 'if DISABLE_LIMIT or client.startswith("loadtest-"):'),

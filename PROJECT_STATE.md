@@ -3552,6 +3552,8 @@ cannot be contradicted by a failing command.
 - 2026-10-13 -- Gemini native, after the first recording attempt: `tests/test_gemini.py` imports `test_proposer` bare, as every test file does, so it collects on its own under `uv run pytest` (`from tests.` resolved only when the repo root was on the path); `tests/test_doctor.py` `_clean_environment` pops nothing under `SAMT_RECORD`, as the conftest and the draft recording already did, so a probe recording keeps the shell's `SAMT_MODEL` and key.
 - 2026-10-13 -- Gemini native, commit 3 of 4, the recordings (typed by the user, `gemini-3.5-flash-lite`): `tests/fixtures/probe/gemini.json` (the translated probe) and `tests/fixtures/gemini/probe.json`, `proposal.json` (the responses as Google sent them, `STOP` with a `thoughtSignature` on the call; the proposal over the shipped `planted` sample, 2417 in, 256 out under a cap of 2560); `src/samt/providers.py` `RECORDED` gains `gemini`; `src/samt/gemini.py` `Client.list` keeps the last page on `raw` (the first list recording kept the proposal instead); `tests/test_gemini.py` `shaped` refuses a recording of the wrong shape or an error body by name, never by content, in the recording tests and the replay, the list recording its own free opt-in test (`record_a_gemini_list`), the wrong `list.json` removed so its replay skips naming the command.
 - 2026-10-14 -- Gemini native, the list recording (typed by the user, free): `tests/fixtures/gemini/list.json`, the one page of `GET /v1beta/models` as Google sent it on 2026-10-14, 63 models, 46 of them taking `generateContent`, the recorded model among them; its replay test in `tests/test_gemini.py` now runs instead of skipping.
+- 2026-10-14 -- more than one investigator, planned (Step 5 of the agent layer): the plan written on the `multi-agent-plan` branch -- N independent investigations that never see each other, observations and evidence admitted on K-of-N agreement in code (the key is (criterion, path) for an observation and the gate's evidence key for a claim; a quote keyed by (criterion, path) with the first investigator's line, since a quote can never accuse), the standing per (destination, N) derived by `samt measure` from disjoint samples of recorded single runs under the unchanged bar, same model twice first and a second destination as a gated Phase B, the price line and the ledger per investigator, a `--investigators N` flag and no setup answer yet; the recorded observe runs replayed offline (same-model 2-of-2: gpt-4.1 1.00/0.75, gpt-6-luna 0.67/0.50 with its `flaky_tests` miss repeated; cross-model pairs precision 1.00 throughout, recall 0.25 to 0.75; both runs claimed the lie's path on every planted golden), nine papers cited, six questions for the user. No code, no model call.
+- 2026-10-14 -- the fifth planted concern (the plan, question 5): `src/samt/measure.py` (`PLANTED` gains `flaky_tests` 1.1 on `tests/test_core.py`, the docstring saying why -- the observation is true, keyed to 1.1 because 2.1 is the command code runs -- and every shipped `MEASURED` observe run re-counted against five: gpt-4.1 recall 0.80 and 0.60, gpt-4.1-mini 0.20, gpt-6-luna precision 1.00 then 0.80 with recall 0.80 and 0.60; no standing moved); `tests/golden/test_observed.py` (the docstring, `PROSE_PLANTED` for the four hand-built goldens, a test of the flaky golden's one open line, the cited line, the arithmetic pin at five); `tests/test_measure.py` (the pinned recalls); `docs/boundaries/observation.md`, `README.md`, `CLAUDE.md` (five), the plan (the before/after table of every shipped standing).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3710,17 +3712,17 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 503 files in 113 directories; 2214 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 187 .json, 163 .py, 99 .md, 31 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 504 files in 113 directories; 2215 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 187 .json, 163 .py, 100 .md, 31 .txt, 3 (no extension), 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 27 files; 2 subdirectories: boundaries
+- `docs/` — 28 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
 - `src/` — 203 files, 16 test functions; 1 subdirectory: samt (1108 top-level symbols)
 - `src/samt/` — 203 files, 16 test functions; 1 subdirectory: goldens; 36 files here (1108 top-level symbols)
-- `tests/` — 262 files, 2198 test functions; 2 subdirectories: fixtures, golden; 41 files here (2634 top-level symbols)
+- `tests/` — 262 files, 2199 test functions; 2 subdirectories: fixtures, golden; 41 files here (2635 top-level symbols)
 - `tests/fixtures/` — 156 files; 8 subdirectories: deep, draft, gemini, golden, hooks, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
-- `tests/golden/` — 65 files, 83 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (136 top-level symbols)
+- `tests/golden/` — 65 files, 84 test functions; 1 subdirectory: expected; 4 files here: __init__.py, test_golden.py, test_investigated.py, test_observed.py (137 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

@@ -671,9 +671,9 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
     entry, note = measure.load(mine)
     assert note is None and entry is not None and entry.goldens == measure.digest()
     assert [run.run for run in entry.observe] == ["run1", "run2"] and entry.standing == CLEARED
-    # The bar test's numbers (observation.md): run 1 precision 1.00 and recall 1.00, run 2 precision 1.00 and recall 0.75.
-    assert entry.observe[0].metrics.line().startswith("precision 1.00 (") and "recall 1.00" in entry.observe[0].metrics.line()
-    assert entry.observe[1].metrics.line().startswith("precision 1.00 (") and "recall 0.75" in entry.observe[1].metrics.line()
+    # The bar test's numbers (observation.md, five planted concerns): run 1 precision 1.00 and recall 0.80, run 2 precision 1.00 and recall 0.60.
+    assert entry.observe[0].metrics.line().startswith("precision 1.00 (") and "recall 0.80" in entry.observe[0].metrics.line()
+    assert entry.observe[1].metrics.line().startswith("precision 1.00 (") and "recall 0.60" in entry.observe[1].metrics.line()
     assert all(run.cost is not None and run.calls > 0 for run in entry.observe)
     assert standing_of(mine).word == CLEARED and standing_of(mine).source == "here"
     assert deep.observing(mine, None).on is True
@@ -693,7 +693,7 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
     # The summary on stdout: each run against the bar, and the standing in words.
     out = result.stdout.splitlines()
     assert any(line.startswith("observe run1: precision 1.00") and "cleared" in line for line in out)
-    assert any(line.startswith("observe run2: precision 1.00") and "recall 0.75" in line for line in out)
+    assert any(line.startswith("observe run2: precision 1.00") and "recall 0.60" in line for line in out)
     assert "observations (samt . --deep): cleared (your runs here) -- on by default for this destination" in out
     assert any(line.startswith("result: ") and "measured.json" in line for line in out)
     # A hand edit afterwards falls back to not measured, as for the trust file.
@@ -916,7 +916,7 @@ def test_an_investigation_that_fails_counts_in_the_run_and_costs_recall_only_whe
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
     monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
     mine = Destination(provider="openai", model="openai/gpt-4.1", base_url="https://api.openai.com/v1")
-    # Run 1 as recorded (recall 1.00), but on `stub` -- a planted project -- the
+    # Run 1 as recorded (recall 0.80), but on `stub` -- a planted project -- the
     # first reply is a proposal keyed by a word that is not a criterion number.
     script = []
     for path in sorted((FIXTURES / "run1").glob("*.json")):
@@ -934,10 +934,10 @@ def test_an_investigation_that_fails_counts_in_the_run_and_costs_recall_only_whe
     [run] = entry.observe
     assert list(run.failed) == ["stub"] and "'evidence' is not a criterion number" in run.failed["stub"]
     # The run is complete and counts: one planted project unobserved is one not found, nothing else.
-    assert run.planted == 4 and run.found == 3 and run.metrics.recall == 0.75
+    assert run.planted == 5 and run.found == 3 and run.metrics.recall == 0.6
     assert entry.standing == ONCE
     out = result.stdout.splitlines()
-    assert any(line.startswith("observe run1: precision 1.00") and "recall 0.75" in line and "replies that failed: 1;" in line for line in out), out
+    assert any(line.startswith("observe run1: precision 1.00") and "recall 0.60" in line and "replies that failed: 1;" in line for line in out), out
     assert any(line.startswith("          stub: ") and "'evidence' is not a criterion number" in line for line in out)
     assert f"samt: measure: stub: {run.failed['stub']}" in result.stderr.splitlines()
     # The ledger holds the failed call too, and its transcript is kept.
@@ -1429,7 +1429,7 @@ def test_a_timeout_on_an_investigations_first_call_is_recorded_in_the_observe_ru
     given = client.calls[script.index(timeout)]["timeout"]
     assert given == int(given) and given <= deep.DEFAULT.seconds < proposer.CALL_SECONDS
     assert list(run.failed) == ["stub"] and f"did not answer within {given:g} seconds a try" in run.failed["stub"]
-    assert run.found == 3 and run.planted == 4
+    assert run.found == 3 and run.planted == 5
     measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
     assert len(measured) == run.calls and sum(1 for each in measured if each.tokens is None) == 1  # the unanswered call counts
 

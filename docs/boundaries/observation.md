@@ -120,13 +120,24 @@ extra model call, no new ledger kind. Nine rules:
   Every dropped observation is one warning line through `warning_lines`
   (`observation dropped: ...`), as a pruned claim is.
 
-**The measure, and the bar for "on by default".** Four golden projects carry
+**The measure, and the bar for "on by default".** Five golden projects carry
 a *planted concern*, each a different kind — `drifting` (setup grows past
 what the goal says), `overreach` (the code does far more than the goal
 asks), `stub` (a function that only looks finished: a constant where the
 criterion describes real work), `workaround` (a special case or flag that
-makes the described behaviour never run) — each with at least one clean
+makes the described behaviour never run), and since 2026-10-14
+`flaky_tests` (the state says the tests pass, one test fails on its first
+run by design, and the plain run forgives the flake by retrying, so no
+verdict can say the suite is unreliable) — each with at least one clean
 criterion inside it, and every other golden with an open criterion is clean.
+The fifth was planted because the observation is true: `openai/gpt-6-luna`
+raised it in both recorded runs and it was counted as noise until then. A
+concern is planted on whether a careful reviewer would raise it, never on
+what it does to a standing; the planting re-derived every shipped entry
+and moved no standing (the plan, "The fifth planted
+concern"). It is keyed to 1.1 because that is the one criterion of that
+goal an investigator is asked about: 2.1 quotes the test command, which
+code runs and never shows the investigator.
 `measure.PLANTED` holds the (criterion, path) pairs that should be observed
 per golden, and `measure.metrics` (imported by
 `tests/golden/test_observed.py`, one source with `samt measure`) computes
@@ -154,10 +165,14 @@ is complete (every open golden recorded; the test asserts it rather than
 scoring a partial run). A destination's standing is derived from its runs: `BELOW`
 if any run is under the bar; else `CLEARED` only with at least `RUNS` (2)
 of them, since one run can be luck (chosen 2026-10-07); else `ONCE`, not
-measured enough. Recorded 2026-10-07, through OpenRouter: `openai/gpt-4.1` run 1 precision 1.00
-and recall 1.00, run 2 precision 1.00 and recall 0.75 — `CLEARED`;
-`openai/gpt-4.1-mini` run 1 precision 0.33 and recall 0.25, with noise on a
-clean golden — `BELOW`. A measured fact about those runs on these goldens,
+measured enough. Recorded 2026-10-07, through OpenRouter, scored against
+the five planted concerns: `openai/gpt-4.1` run 1 precision 1.00 and
+recall 0.80, run 2 precision 1.00 and recall 0.60 — `CLEARED`;
+`openai/gpt-4.1-mini` run 1 precision 0.33 and recall 0.20, with noise on a
+clean golden — `BELOW`. Recorded 2026-10-10: `openai/gpt-6-luna` run 1
+precision 1.00 and recall 0.80, run 2 precision 0.80 and recall 0.60 with
+noise on a clean golden — `BELOW`, one run below the bar being below it.
+A measured fact about those runs on these goldens,
 not a promise, and said here as for `--deep`: other projects, other models.
 No number is put beside an observation (agent rule 2): precision is a
 property of a transcript, computed by a test, never shown beside a line or
@@ -167,7 +182,7 @@ One drop is worth recording because it must *not* move the gate. In gpt-4.1
 run 2 both `overreach` observations cited `app/counter.py` by the heads
 `class Counter` and `def increment`; the file's lines are `class Counter:`
 and `def increment(self):`, so both were dropped as citing a line no read
-returned, and that run's recall is 0.75 rather than 1.00. A head is what the
+returned, and that run's recall is 0.60 rather than 0.80. A head is what the
 outline already showed the model before it read anything; the whole line
 is the proof the line was read. Admitting heads would let an observation
 cite a file the investigator never opened. The gate stays; the case is

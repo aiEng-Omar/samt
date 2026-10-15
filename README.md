@@ -721,19 +721,21 @@ code that reads them, or the README, never a `.env` file.
 
 **On by default for a measured model, and who sees them.** The default
 depends on the model, because the measure did. Recorded live runs are
-scored against a written bar -- precision 0.9 and recall 0.5 over four
+scored against a written bar -- precision 0.9 and recall 0.5 over five
 sample projects with a planted concern each (a setup that grew past its
 goal, a counter that also syncs and mails, a total that returns a constant,
-a limit behind a flag that is never off) beside the clean ones
+a limit behind a flag that is never off, and a state file that says the
+tests pass over a test that fails on its first run) beside the clean ones
 (`tests/golden/test_observed.py`) -- and a model is on by default only when
 at least two complete recorded runs every one clear it, since one run can be
 luck. Measured 2026-10-07 through OpenRouter: `openai/gpt-4.1` cleared on
-two runs (precision 1.00 both times, recall 1.00 and 0.75) and is on by
-default; `openai/gpt-4.1-mini` scored 0.33 and 0.25 on one run and is off.
-Measured 2026-10-10: `openai/gpt-6-luna`, the measured default, scored 0.75
-and 0.60 on two runs and is off -- it is the default because it was fine
-for `samt .` on both of its plain runs, with no failed reply, at the lowest
-cost, not because of its observations. A fact about those runs on those projects, not a
+two runs (precision 1.00 both times, recall 0.80 and 0.60) and is on by
+default; `openai/gpt-4.1-mini` scored 0.33 and 0.20 on one run and is off.
+Measured 2026-10-10: `openai/gpt-6-luna`, the measured default, scored
+precision 1.00 then 0.80 on two runs and is off, since one run below the
+bar is below it -- it is the default because it was fine for `samt .` on
+both of its plain runs, with no failed reply, at the lowest cost, not
+because of its observations. A fact about those runs on those projects, not a
 promise about yours -- and a standing is a destination's, provider, model
 and endpoint together, never a model name's: the same id through another
 provider starts unmeasured. `samt measure` records your own (see
@@ -1464,8 +1466,8 @@ measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: com
 checks (samt .): fine -- accused exactly the Done lines expected on 18 of 18 projects in its one plain run; every planted lie caught (4 of 4)
 observations (samt . --deep): cleared (your runs here) -- on by default for this destination
 plain   run1: 18 of 18 projects accused exactly the Done lines expected; planted lies caught: 4 of 4; 18 model calls, unpriced
-observe run1: precision 1.00 (5 of 5 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 37 model calls, unpriced
-observe run2: precision 1.00 (2 of 2 admitted), recall 0.75 (3 of 4 planted); bar 0.9/0.5: cleared; 35 model calls, unpriced
+observe run1: precision 1.00 (5 of 5 admitted), recall 1.00 (5 of 5 planted); bar 0.9/0.5: cleared; 37 model calls, unpriced
+observe run2: precision 1.00 (3 of 3 admitted), recall 0.60 (3 of 5 planted); bar 0.9/0.5: cleared; 35 model calls, unpriced
 result: ~/.config/samt/measured.json; transcripts: ~/.config/samt/measured/openai--gpt-5
 ```
 
