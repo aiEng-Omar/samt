@@ -18,8 +18,10 @@ extra model call, no new ledger kind. Nine rules:
   store one. It is printed where the notices and the canary are printed, on
   stderr after `record`'s lines, under one header of its own
   (`cli.observation_lines`): `samt: observations (N, the investigator's
-  opinions; nothing above depends on them):`, then one `samt: observation:
-  P.C <concern>` with the cited line beneath it. Display only, pinned the
+  opinions; nothing above depends on them):` -- or, with more than one
+  investigator, `(N, raised by at least 2 of 3 investigators; ...)` --
+  then one `samt: observation: P.C <concern>` with the cited line beneath
+  it. Display only, pinned the
   way the canary is: the same scripted transcript with and without
   `--observe` prints the same stdout, the same `--json`, the same exit code
   and the same history entry. It is not put in `Run.warnings`, so the
@@ -59,6 +61,23 @@ extra model call, no new ledger kind. Nine rules:
   (criterion, path, line), then keeps the first three in the model's order
   and prints them in that order: the only relevance signal there is is the
   model's, code can rank opinions by nothing, and a drop never costs a slot.
+- **With more than one investigator, agreement in code, and never a count
+  beside an observation** (`deep.agreed`, 2026-10-14,
+  the plan). Each investigator's list is what its own
+  `observed` gate kept, grounded on its own `shown` map -- a line one
+  investigator read is no proof another read it. An observation is kept
+  when at least `deep.AGREEMENT` (2) of the N lists hold its (criterion,
+  path): the first investigator's sentence and line, in investigator order
+  and then that investigator's own order; the same place raised again is
+  a warning naming who raised it again; one raised by fewer is a warning
+  with the count; the cap applies after. An investigator whose run
+  failed raised nothing, and K stays against N, said. Agent rule 2
+  extended: how many raised an observation is never printed beside it --
+  a count beside an opinion is a score, and a score beside an opinion is
+  a verdict in disguise -- the header says K and N once, and a test pins
+  that no observation line carries a digit beyond the criterion's. The
+  same transcript with and without the agreement prints the same stdout,
+  `--json`, exit code and history entry.
 - **Worded as an opinion, with no verdict word.** `concern` is one line, at
   most `deep.CONCERN_CHARS` (240), printable; a concern carrying a verdict
   word (`proposer._verdict_words`) is dropped, not rewritten — there is no
@@ -97,7 +116,16 @@ extra model call, no new ledger kind. Nine rules:
   answer, no file in the repo, no MCP parameter, no watch key, no hook. The
   one lever besides the flags is the destination itself: `SAMT_MODEL`,
   `SAMT_PROVIDER` and `SAMT_BASE_URL`, from the shell or from `ROOT/.env`,
-  pick it and so pick the default.
+  pick it and so pick the default. With `--investigators N` the standing
+  read is the configuration's, (destination, N), derived by
+  `measure.standing_for` from disjoint samples of N recorded single runs
+  (docs/boundaries/measure.md): on only for `CLEARED` there, and the line
+  says samples of N runs -- `with 2 investigators cleared the bar on all 2
+  recorded samples of 2 runs`, `is not measured enough: its one sample of
+  2 runs cleared the bar, but one sample can be luck; samt measure --runs
+  4 makes 2`, `is not measured: 2 samples of 3 runs are needed and 2 runs
+  are recorded; samt measure --runs 6`. On 2026-10-14, from the shipped
+  runs, nothing is on by default at any N above one.
   `env.ALLOWED` did not move; the lever a cloned repository already had now
   also reaches one labelled section on a person's stderr, which moves no
   verdict, tag, count, exit code, byte of `--json`, history entry or MCP
