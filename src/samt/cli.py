@@ -200,7 +200,6 @@ from samt.proposer import (
     Resolution,
     TimedOut,
     Replaying,
-    agreement_line,
     askable,
     build_request,
     bind,
@@ -213,7 +212,6 @@ from samt.proposer import (
     output_cap,
     propose,
     listing_once,
-    merge_proposals,
     missing_key,
     pick,
     probe_request,
@@ -331,24 +329,6 @@ ObserveOption = Annotated[
 
 OBSERVE_NEEDS_DEEP = "--observe and --no-observe need --deep: observations come from the investigator's reads"
 
-InvestigatorsOption = Annotated[
-    int,
-    typer.Option(
-        "--investigators",
-        min=1,
-        max=deep_module.MAX_INVESTIGATORS,
-        help=(
-            f"With --deep: run N independent investigations (1 to {deep_module.MAX_INVESTIGATORS}), one "
-            "after another, that never see each other; a piece of evidence or an observation is kept "
-            f"only when at least {deep_module.AGREEMENT} of them proposed the same thing, decided in code. "
-            "N times the model calls and the file text; the price lines say so before the first call. "
-            "Every verdict is still decided by code."
-        ),
-    ),
-]
-
-INVESTIGATORS_NEED_DEEP = "--investigators needs --deep: the investigators are the investigation run more than once"
-
 
 @app.command()
 def run(
@@ -361,7 +341,6 @@ def run(
     timeout: TimeoutOption = None,
     deep: DeepOption = False,
     observe: ObserveOption = None,
-    investigators: InvestigatorsOption = 1,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -396,9 +375,6 @@ def run(
         # Before anything is read or spent: neither flag has a meaning alone.
         print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if investigators != 1 and not deep:
-        print(f"samt: {INVESTIGATORS_NEED_DEEP}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
     # Before anything reads a credential, and outside the try: a `.env` that is
     # missing, unreadable or full of variables Samt does not know is never a
     # reason to fail a run.
@@ -428,11 +404,7 @@ def run(
             warn=_warn,
             announce=announce,
             tell=_tell,
-            investigate=(
-                investigator(root, consent, run_tests=run_tests, observe=observe, investigators=investigators)
-                if deep
-                else None
-            ),
+            investigate=investigator(root, consent, run_tests=run_tests, observe=observe) if deep else None,
         )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -674,7 +646,6 @@ def investigator(
     *,
     run_tests: bool,
     observe: bool | None = None,
-    investigators: int = 1,
     source: ledger.Source = "cli",
     tell: Callable[[str], None] | None = None,
     warn: Callable[[str], None] | None = None,
@@ -698,109 +669,75 @@ def investigator(
     typed, the rest are the agent's. Each model call is a ledger line the
     moment it returns, each tool call a `read` line; a ledger that cannot be
     written is a warning and never stops the run.
-
-    `investigators` (`--investigators N`, 1 to `deep.MAX_INVESTIGATORS`)
-    runs the investigation N times, one after another, each with its own
-    shelf, exchanges, budget and clock, and nothing one read, proposed or
-    observed in another's request; the price says N times the budget
-    before the first call, every call and every read says which
-    investigator made it, and only the first investigator's first call was
-    typed. Then the agreement, in code: `proposer.merge_proposals` for the
-    claims and `deep.agreed` for the observations, each keeping what at
-    least `deep.AGREEMENT` of them proposed; the counts are said once as
-    pieces of evidence. With one investigator nothing here differs.
     """
     say = tell or _tell
     note = warn or _warn
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model(root=root)
-        observing = deep_module.observing(destination(root), observe, investigators=investigators)
+        observing = deep_module.observing(destination(root), observe)
         permit_call(root, consent)
-        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls * investigators, up_to=True)
-        for line in deep_module.price_lines(model, observing=observing, investigators=investigators):
+        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
+        for line in deep_module.price_lines(model, observing=observing):
             say(line)
 
         def written(problem: str | None) -> None:
             if problem:
                 note(problem)
 
-        def one(number: int) -> deep_module.Investigation:
-            who = f"{number}/{investigators}" if investigators > 1 else ""
-            tag = number if investigators > 1 else None
+        def permit(number: int) -> str | None:
+            return None if number == 1 else hold_reason(root)
 
-            def permit(call: int) -> str | None:
-                # Only the first investigator's first call was typed.
-                return None if number == 1 and call == 1 else hold_reason(root)
-
-            def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
-                if retries:
-                    say(retried_line(model, retries))
-                written(
-                    ledger.append(
+        def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+            if retries:
+                say(retried_line(model, retries))
+            written(
+                ledger.append(
+                    root,
+                    ledger.call(
                         root,
-                        ledger.call(
-                            root,
-                            "investigate",
-                            source=source,
-                            retries=retries,
-                            model=model,
-                            tokens=usage,
-                            cost=cost,
-                            price=typed_price(consent, model, root),
-                            investigator=tag,
-                        ),
-                    )
+                        "investigate",
+                        source=source,
+                        retries=retries,
+                        model=model,
+                        tokens=usage,
+                        cost=cost,
+                        price=typed_price(consent, model, root),
+                    ),
                 )
-
-            def looked(result: deep_module.reads.Result) -> None:
-                written(
-                    ledger.append(
-                        root,
-                        ledger.call(
-                            root,
-                            "read",
-                            source=source,
-                            tool=result.tool,
-                            target=result.target,
-                            size=result.size,
-                            refused=result.refused,
-                            investigator=tag,
-                        ),
-                    )
-                )
-
-            found = deep_module.investigate(
-                root,
-                snapshot,
-                inputs,
-                opened,
-                run_tests=run_tests,
-                observe=observing.on,
-                model=model,
-                permit=permit,
-                paid=paid,
-                looked=looked,
-                tell=say,
-                who=who,
             )
-            say(deep_module.summary_line(found, who=who))
-            return found
 
-        found_all = [one(number) for number in range(1, investigators + 1)]
-        if investigators == 1:
-            return found_all[0].proposed
-        k = deep_module.AGREEMENT
-        for number, found in enumerate(found_all, start=1):
-            if found.failed:
-                note(f"investigator {number} made no proposal; agreement is still {k} of {investigators}")
-        merged = merge_proposals([found.proposed for found in found_all], k)
-        kept, dropped = ([], [])
-        if observing.on:
-            kept, dropped = deep_module.agreed([found.proposed.observations for found in found_all], k)
-        merged = merged.model_copy(update={"observations": kept, "notes": [*merged.notes, *dropped]})
-        say(agreement_line(merged, k))
-        return merged
+        def looked(result: deep_module.reads.Result) -> None:
+            written(
+                ledger.append(
+                    root,
+                    ledger.call(
+                        root,
+                        "read",
+                        source=source,
+                        tool=result.tool,
+                        target=result.target,
+                        size=result.size,
+                        refused=result.refused,
+                    ),
+                )
+            )
+
+        found = deep_module.investigate(
+            root,
+            snapshot,
+            inputs,
+            opened,
+            run_tests=run_tests,
+            observe=observing.on,
+            model=model,
+            permit=permit,
+            paid=paid,
+            looked=looked,
+            tell=say,
+        )
+        say(deep_module.summary_line(found))
+        return found.proposed
 
     return investigate
 
@@ -821,9 +758,7 @@ def observation_lines(run: Run) -> tuple[str, ...]:
     found = run.proposed.observations
     if not found:
         return ()
-    n = run.proposed.investigators
-    whose = "the investigator's opinions" if n == 1 else f"raised by at least {deep_module.AGREEMENT} of {n} investigators"
-    lines = [f"observations ({len(found)}, {whose}; nothing above depends on them):"]
+    lines = [f"observations ({len(found)}, the investigator's opinions; nothing above depends on them):"]
     for each in found:
         lines.append(f"observation: {each.phase}.{each.criterion} {each.concern}")
         lines.append(f"    -- {each.path}: |{each.line}")
@@ -1807,13 +1742,11 @@ def warning_lines(proposed: Proposed) -> list[str]:
     for each in proposed.pruned:
         if each.reason == RUN_OFF:
             continue
-        if each.path is None:
-            what = f"the command `{each.text}` (a test command from this project, run on this machine)"
-        elif each.text == "":
-            # A `file_exists` the agreement dropped: the gate never prunes one.
-            what = f"file_exists evidence for {each.path}"
-        else:
-            what = f"contains evidence {each.text!r} in {each.path}"
+        what = (
+            f"contains evidence {each.text!r} in {each.path}"
+            if each.path is not None
+            else f"the command `{each.text}` (a test command from this project, run on this machine)"
+        )
         lines.append(
             (each.index, f"claim {each.index + 1} of {total}: dropped {what} -- {each.reason}")
         )
@@ -3659,7 +3592,6 @@ def measure_command(
                         cost=cost,
                         reused=reused,
                         failed=failures,
-                        kept=measure_module.kept_keys(observed),
                     )
                     others_runs = tuple(r for r in entry.observe if r.run != run_name)
                     entry = entry.model_copy(update={"observe": tuple(sorted((*others_runs, run), key=lambda r: (len(r.run), r.run)))})

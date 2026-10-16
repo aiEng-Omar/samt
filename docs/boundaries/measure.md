@@ -174,32 +174,6 @@ destination, scored by code. Seven rules:
   investigation in the observe layer, an unpriced `measure` line with the
   seconds waited and the attempts made, no transcript (nothing came back),
   and the run goes on.
-- **A standing per investigators count, derived from the recorded single
-  runs and never run live** (`measure.standing_for`, 2026-10-14,
-  the plan). An N-investigator run (`samt . --deep
-  --investigators N`) is N single investigations and a filter, so a sample
-  of the N setup is any N complete single runs with the agreement applied.
-  A run records the keys it kept -- `Run.kept`, (golden, phase, criterion,
-  path) in golden order then the model's, never a sentence, so no opinion
-  is stored and the rule above keeps its reason; None on a run recorded
-  before the field, which counts for one investigator and for no more,
-  and is left out of the fingerprint while None so no sealed entry reads
-  as not measured on upgrade. `samples` groups the usable runs Samt can
-  see for the destination (`entry_of`: shipped, then here) in disjoint
-  consecutive groups of N, a run left over dropped, so no run is in two
-  samples; `agreed_metrics` scores one sample as the agreement would have
-  shown it -- per golden, the keys at least `AGREEMENT` (2) of the runs
-  kept, once each, the first `MAX_OBSERVATIONS` (both constants live here
-  and `deep` imports them) -- through `metrics`, the one arithmetic; the
-  standing is `standing` over the samples: `BELOW` if any is under the
-  bar, `CLEARED` with `RUNS` of them at least, else `ONCE`; so N=2 needs
-  four recorded runs and N=3 six, and `samt measure --runs 2N` makes them.
-  The shipped `MEASURED` runs carry their keys, pinned to the fixtures both
-  ways by the bar test, which also prints every sample. On 2026-10-14:
-  gpt-4.1 and gpt-6-luna one sample of two each, both clearing (precision
-  1.00, recall 0.60), so `ONCE`; gpt-4.1-mini none; none of three. The
-  rank (`rank_key`) reads N=1 entries only: the default model is for
-  `samt .`.
 - **The result is sealed beside trust.json; a hand edit falls back to not
   measured.** `<config>/samt/measured.json` holds one entry per destination
   (`measure.Entry`: the runs' counts, never the observations; the plain
@@ -210,7 +184,12 @@ destination, scored by code. Seven rules:
   measure` again); a damaged or missing seal only lowers; saving one
   destination carries every other's fingerprint as it was, never
   recomputed. The limit is the trust file's: not a secret, not a signature,
-  it catches the entry edited alone. `measure.standing_of` reads the
+  it catches the entry edited alone. A run recorded from 2026-10-14 to
+  2026-10-16 carries `Run.kept`, the keys of what it kept, written for the
+  standing of more than one investigator, a feature withdrawn
+  (the plan): read by nothing, and in the fingerprint
+  only where it is not None, so an entry sealed with it still reads as
+  measured. `measure.standing_of` reads the
   shipped table and the file both, and says which answered
   (`Standing.source`). **Where both answer for one destination and
   disagree, the stricter decides** (`measure.PRECEDENCE`, `stricter`;

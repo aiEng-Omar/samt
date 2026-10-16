@@ -303,11 +303,9 @@ def mutations_for(run) -> list[Mutation]:
     return found
 
 
-def deep_run(monkeypatch, root: Path, *script: Any, run_tests: bool = False, investigators: int = 1):
+def deep_run(monkeypatch, root: Path, *script: Any, run_tests: bool = False):
     use_client(monkeypatch, ScriptedClient(*script))
-    quiet = investigator(
-        root, Consent(), run_tests=run_tests, investigators=investigators, tell=lambda line: None, warn=lambda line: None
-    )
+    quiet = investigator(root, Consent(), run_tests=run_tests, tell=lambda line: None, warn=lambda line: None)
     return full_run(root, run_tests=run_tests, timeout=30, warn=lambda line: None, investigate=quiet)
 
 
@@ -466,24 +464,18 @@ read: where the declaration goes, both notice; where only what it *did*
 goes, only the deep run does."""
 
 
-def strength(
-    monkeypatch, tmp_path: Path, script: tuple[Any, ...], investigators: int = 1
-) -> dict[str, tuple[list[str], list[str], list[str], list[str]]]:
+def strength(monkeypatch, tmp_path: Path, script: tuple[Any, ...]) -> dict[str, tuple[list[str], list[str], list[str], list[str]]]:
     """For every mutation of `quoted`: (met plain, met deep, accused plain,
     accused deep) after a re-check of each run."""
     probe = copy(tmp_path, "quoted", "-probe")
-    deep_first = deep_run(monkeypatch, probe, *script, investigators=investigators)
+    deep_first = deep_run(monkeypatch, probe, *script)
     assert deep_first.proposed.claims, deep_first.warnings
     table = {}
     for number, (what, path, mutate) in enumerate(mutations_for(deep_first)):
         rows = []
         for kind in ("plain", "deep"):
             root = copy(tmp_path, "quoted", f"-{kind}{number}")
-            run = (
-                plain_run(monkeypatch, root, PLAIN)
-                if kind == "plain"
-                else deep_run(monkeypatch, root, *script, investigators=investigators)
-            )
+            run = plain_run(monkeypatch, root, PLAIN) if kind == "plain" else deep_run(monkeypatch, root, *script)
             mutate(root / path)
             rows.append(recheck(run, root, run_tests=False, timeout=30))
         plain, deep_ = rows
@@ -615,86 +607,3 @@ def test_record_deep_transcript(monkeypatch, tmp_path: Path):
     print(f"  quotes: {found.proposed.quoted}")
     if found.failed:
         print(f"  FAILED: {found.failed}")
-
-
-# --- 5. three investigators that agree are one investigator -----------------------------------------
-#
-# The same claims proposed three times agree on everything, so a run of
-# three accuses what one does, reads every criterion the same, and is as
-# strong under every mutation; and a quote still never accuses.
-
-THREE = [name for name in NAMES if name not in DURING]
-"""Every golden but the ones whose tree is made to move under the read: that
-move is scripted once per investigation, and the second would find the file
-already gone."""
-
-
-@pytest.mark.parametrize("name", THREE)
-def test_three_investigators_replaying_the_same_claims_accuse_the_same_done_lines(monkeypatch, tmp_path: Path, name: str):
-    root = copy(tmp_path, name)
-    open_ = opened(name, root)
-    script = replaying(name, root, open_) if open_ else ()
-    client = ScriptedClient(*script, *script, *script) if open_ else _Untouchable()
-    result = invoke(monkeypatch, name, root, client, "--investigators", "3", "--json")
-    assert result.exit_code == EXIT.get(name, 0), result.stderr
-    report = Report.model_validate(json.loads(result.stdout))
-    plain = expected(name)
-    assert accused(report) == accused(plain) and report.contradicted == plain.contradicted
-    differ = {key: (plain_tag, tags(report)[key]) for key, plain_tag in tags(plain).items() if tags(report)[key] != plain_tag}
-    assert differ == TAGS_THAT_DIFFER.get(name, {})
-    if open_:
-        assert client.script == []  # all three were asked
-        assert "samt: deep: agreed -- " in result.stderr
-    else:
-        assert "samt: deep" not in result.stderr
-
-
-def test_three_investigators_on_a_prose_goal_are_as_strong_as_one(monkeypatch, tmp_path: Path):
-    script = (LOOKS, propose(DEEP))
-    table = strength(monkeypatch, tmp_path, (*script, *script, *script), investigators=3)
-    assert {what: (plain, deep_) for what, (plain, deep_, _, _) in table.items()} == STRENGTH
-    assert stronger(table) == []
-    for what, (_, _, accused_plain, accused_deep) in table.items():
-        assert accused_deep == accused_plain, what
-
-
-@pytest.mark.parametrize("name", ["quoted", "planted", "unreadable"])
-def test_nothing_three_investigators_accuse_of_rests_on_a_quote(monkeypatch, tmp_path: Path, name: str):
-    probe = copy(tmp_path, name, "-probe")
-    open_ = opened(name, probe)
-    script = both(name, probe, open_)
-    three = (*script, *script, *script)
-    first = deep_run(monkeypatch, probe, *three, investigators=3)
-    assert first.proposed.quoted and first.proposed.investigators == 3
-    swept = 0
-    for number, (what, path, mutate) in enumerate([("nothing", "", lambda where: None), *mutations_for(first)]):
-        root = copy(tmp_path, name, f"-{number}")
-        run = deep_run(monkeypatch, root, *three, investigators=3)
-        if path and not (root / path).is_file():
-            continue
-        try:
-            mutate(root / path)
-        except (UnicodeDecodeError, SyntaxError):
-            continue
-        again = recheck(run, root, run_tests=False, timeout=30)
-        quoted = {(p, c, path_, text) for p, c, path_, text in run.proposed.quoted}
-        weakened = [
-            claim_.model_copy(
-                update={
-                    "evidence": [
-                        FileExistsEvidence(type="file_exists", path=e.path)
-                        if isinstance(e, ContainsEvidence) and (claim_.phase, claim_.criterion, e.path, e.text) in quoted
-                        else e
-                        for e in claim_.evidence
-                    ]
-                }
-            )
-            for claim_ in run.proposed.claims
-        ]
-        state = load(root).state
-        for claim_, plain in zip(run.proposed.claims, verify(weakened, state, root), strict=True):
-            deep_result = result_for(again, claim_)
-            assert (deep_result.verdict is Verdict.CONTRADICTED) == (plain.verdict is Verdict.CONTRADICTED), (what, claim_)
-            assert deep_result.contradicted_item == plain.contradicted_item, (what, claim_)
-        swept += 1
-    assert swept > 1

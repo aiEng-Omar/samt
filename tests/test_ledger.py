@@ -599,6 +599,25 @@ def test_a_line_written_before_the_read_fields_still_parses(tmp_path):
     assert skipped == 0 and (entry.tool, entry.target, entry.size, entry.refused) == (None, None, None, None)
 
 
+def test_a_line_written_with_the_retired_investigator_key_still_counts(tmp_path):
+    # `samt . --deep --investigators N` (2026-10-14 to 2026-10-16) wrote an
+    # `investigator` key on every line, null on most. The feature is gone;
+    # its lines were real calls, so they are read with the key dropped, and
+    # the day still counts them. Any other unknown key is still a bad line.
+    root = tmp_path
+    lines = [
+        {**priced(root, 0.001).model_dump(mode="json"), "investigator": None},
+        {**priced(root, 0.002, minutes=1).model_dump(mode="json"), "investigator": 2},
+        {**priced(root, 0.004, minutes=2).model_dump(mode="json"), "confidence": 0.9},
+    ]
+    ledger.file(root).parent.mkdir(parents=True, exist_ok=True)
+    ledger.file(root).write_bytes(b"".join(json.dumps(each).encode("utf-8") + b"\n" for each in lines))
+    entries, skipped = read(root)
+    assert [entry.cost for entry in entries] == [0.001, 0.002] and skipped == 1
+    assert "investigator" not in Call.model_fields
+    assert today(root, NOW).spent == pytest.approx(0.003)
+
+
 def test_the_price_line_can_say_a_count_is_a_ceiling():
     line = price_line("a/b", day(0.25), Consent(mode="automatic", daily_limit_usd=2.0), calls=5, up_to=True)
     assert line == "calling a/b: up to 5 model calls; today $0.25 so far of $2.00"
@@ -691,25 +710,3 @@ def test_a_retried_call_counts_every_attempt_toward_the_limit_and_the_view_says_
     del old["retries"]
     assert Call.model_validate_json(json.dumps(old)).retries == 0
     assert retried_words(1) == "retried once" and retried_words(2) == "retried twice" and retried_words(3) == "retried 3 times"
-
-
-# --- more than one investigator: which one made the call ---------------------------------------
-
-
-def test_a_line_says_which_investigator_made_it_and_an_older_line_has_none(tmp_path):
-    root = tmp_path
-    append(root, priced(root, 0.002, kind="investigate"))
-    append(root, call(root, "investigate", source="cli", model="a/b", tokens={"in": 5, "out": 1}, cost=0.001, investigator=2, now=NOW))
-    append(root, looked(root, tool="read_file", target="a.py", size=10, investigator=2))
-    append(root, call(root, "investigate", source="cli", model="a/b", tokens={"in": 5, "out": 1}, cost=0.001, investigator=3, now=NOW))
-    entries, skipped = read(root)
-    assert skipped == 0 and [entry.investigator for entry in entries] == [None, 2, 2, 3]
-    [day_] = by_day(entries)
-    assert day_.calls == 3 and day_.reads == 1 and day_.investigators == (0, 1, 1)
-    text = render_days(root, [day_])
-    assert "(investigators: 2026-09-25 model calls by investigator 1/2/3: 0/1/1)" in text
-    # A line written before the field parses as none, and a day of such lines says nothing of investigators.
-    data = json.loads(ledger.file(root).read_text(encoding="utf-8").splitlines()[0])
-    data.pop("investigator")
-    assert Call.model_validate(data).investigator is None
-    assert "investigators:" not in render_days(root, by_day([entries[0]]))

@@ -185,50 +185,9 @@ for the answer key. Thirteen rules:
   proposal, not that every live model writes a good one; one live
   transcript, on the `quoted` golden, has been measured, and other
   projects, other models and runs larger than one golden have not. A harness that
-  allocates a pty passes as a person (protection 8's limit). A key in
-  `samt watch` is the ideas list.
-- **More than one investigator, never one that sees another** (`samt .
-  --deep --investigators N`, N 1 to `deep.MAX_INVESTIGATORS` (3), decided
-  2026-10-14, the plan). `cli.investigator` runs
-  `investigate` N times in sequence, each with its own shelf, exchanges,
-  budget and clock, the same prompt and the same open set; nothing one
-  read, proposed or observed enters another's request, and a test pins
-  investigator 2's request bodies free of investigator 1's tool results.
-  No debate, no shared turns, no second try: agents that read each other
-  converge on the first confident answer (the research is cited in the
-  plan). Then the agreement, in code and never a verdict:
-  `proposer.merge_proposals` admits, per criterion, a piece of evidence at
-  least `deep.AGREEMENT` (2) investigators proposed -- keyed as the gate
-  merges repeats, a quote by its file with the first investigator's line,
-  since a quote can never accuse -- and the rest is a `Pruned` warning
-  with the count; a claim left with nothing is merged away when it lost
-  repeats and rejected when nothing it carried was agreed; a statement
-  that lost a piece is rewritten in code's words; `MAX_PER_CRITERION`
-  applies after; coverage is the union; `quoted` holds the admitted quotes
-  with the text admitted, so `lapse` reads the merged proposal as it reads
-  any, and the property above is re-run on it with three scripted
-  investigators. Agreement rather than union because a criterion is met
-  only when every claim is VERIFIED and `file_exists` is admitted
-  ungrounded: under union every path one of N guesses wrong is a NOT met
-  and, joined to a Done line, a CONTRADICTED. Agreement does not lose the
-  lie: in every recorded run both samples claimed the accused file, since
-  the prompt tells every investigator to test each Done item. Each
-  investigator has today's budget, not a share of one, so the price lines
-  say N times it -- `up to 15 model calls`, `3 investigators, one after
-  another, each up to 20 reads within 120s -- at most 120.0 kB of file
-  text each, 360.0 kB in all` -- and only the first investigator's first
-  call was typed: every later call, the next investigator's first
-  included, asks `hold_reason`, so a pause lands on it and the report
-  still comes with what was agreed. Every `investigate` and `read` ledger
-  line carries `investigator` (1..N; None with one), counted per
-  investigator by `samt history --spend`. The round and summary lines are
-  prefixed `deep 2/3:`, and one line counts the agreement in pieces of
-  evidence (`proposer.agreement_line`), never a number beside a claim.
-  `Report`, `--json` and the history entry do not move; the entry's
-  tokens and cost are summed. N=1 is the run without the flag, byte for
-  byte. Typed, and only typed, as `--deep` is: no setup answer (planned,
-  CLAUDE.md), no environment variable, no file in the repo, no MCP
-  parameter, no watch key, no hook.
+  allocates a pty passes as a person (protection 8's limit). One
+  investigator, one proposal: more than one, and a key in `samt watch`, are
+  the ideas list.
 
 `reads.py` imports no LLM, not the proposer, the verifier, the ledger, the
 vault or the history. `deep.py` reaches the provider only through

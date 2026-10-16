@@ -136,7 +136,10 @@ Nine protections hold in every mode, Automatic included:
    always did. An investigation's reads are there
    too, one `read` line each — the tool, its target and the bytes returned,
    never the text — and they are not model calls: the day's totals count
-   them apart. It sits beside the trust file, not in
+   them apart. A line is read with the keys a withdrawn feature wrote
+   dropped (`ledger.RETIRED`: `investigator`, on every line from
+   2026-10-14 to 2026-10-16), never skipped for them: a skipped line is a
+   call the day forgets. It sits beside the trust file, not in
    `.samt/`, so nothing inside the repo can reset the day's spend by deleting
    a directory. It holds no verdict, so the history boundary does not move.
 7. **`samt pause` works from anywhere and always wins.** It is a flag in the

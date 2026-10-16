@@ -255,20 +255,7 @@ concerns found. A judgement, kept as one line to move (chosen 2026-10-07)."""
 
 RUNS = 2
 """Complete runs a destination needs, every one clearing the bar, before it
-counts as cleared. One run can be luck (chosen 2026-10-07). For more than
-one investigator, samples of runs (`standing_for`)."""
-
-MAX_OBSERVATIONS = 3
-"""Observations one run keeps, at most (`deep.observed`, after the gate; and
-`deep.agreed`, after the agreement). Here because the derived standing
-applies the same cap to a sample (`agreed_metrics`); `deep` imports it."""
-
-AGREEMENT = 2
-"""Investigators that must raise an observation, or propose a piece of
-evidence, for it to be kept when there is more than one (`deep.agreed`,
-`proposer.merge_proposals`): the fewest that is an agreement. With two,
-both; with three, two of them. Here because the derived standing applies
-the same rule to a sample; `deep` imports it."""
+counts as cleared. One run can be luck (chosen 2026-10-07)."""
 
 CLEARED, BELOW, ONCE = "cleared", "below the bar", "not measured enough"
 """A measured destination's standing on its complete `--deep --observe`
@@ -389,58 +376,16 @@ class Run(BaseModel):
     observations shown and a failed reply shows none."""
 
     kept: tuple[tuple[str, int, int, str], ...] | None = None
-    """(golden, phase, criterion, path) of every observation the run kept,
-    in golden order and then the model's -- the measure's own key, never a
-    sentence: no opinion is stored. What the standing of more than one
-    investigator is derived from (`agreed_metrics` over `samples`), since an
-    N-investigator run is N single runs and a filter. None on a run recorded
-    before the field (2026-10-14): it counts for one investigator and for no
-    more, said."""
+    """Read by nothing. `samt measure` wrote it from 2026-10-14 to
+    2026-10-16 -- (golden, phase, criterion, path) of what a run kept, for
+    the standing of more than one investigator, a feature withdrawn
+    (the plan) -- and an entry sealed then was sealed with
+    it, so the field stays for that entry to read as measured
+    (`fingerprint`). A run recorded now leaves it None."""
 
     @property
     def metrics(self) -> Metrics:
         return Metrics(self.admitted, self.hits, self.planted, self.found, self.noisy)
-
-
-def kept_keys(observed: Mapping[str, Sequence[Observation]]) -> tuple[tuple[str, int, int, str], ...]:
-    """What a run kept, as `Run.kept` records it: golden order, then the
-    model's order within a golden."""
-    return tuple((name, each.phase, each.criterion, each.path) for name in sorted(observed) for each in observed[name])
-
-
-def agreed_metrics(runs: Sequence[Run], k: int = AGREEMENT) -> Metrics:
-    """The measure of one sample of an N-investigator setup: `runs` are N
-    single runs, and what is scored is what the agreement would have shown
-    -- per golden, the (criterion, path) keys at least `k` of the runs kept,
-    once each (`deep.agreed` dedupes on the key), in the order they first
-    appeared over the runs in order, the first `MAX_OBSERVATIONS` of them
-    (the cap, after the filter). A run that kept nothing -- failed, or
-    silent -- raised nothing, and `k` stays against N. Scored by `metrics`,
-    the one arithmetic."""
-    goldens: dict[str, dict[tuple[int, int, str], int]] = {}
-    for run in runs:
-        seen: set[tuple[str, int, int, str]] = set()
-        for name, phase, criterion, path in run.kept or ():
-            if (name, phase, criterion, path) in seen:
-                continue
-            seen.add((name, phase, criterion, path))
-            counts = goldens.setdefault(name, {})
-            counts[(phase, criterion, path)] = counts.get((phase, criterion, path), 0) + 1
-    shown: dict[str, list[Observation]] = {}
-    for name, counts in goldens.items():
-        agreed = [key for key, count in counts.items() if count >= k][:MAX_OBSERVATIONS]
-        shown[name] = [
-            Observation(phase=phase, criterion=criterion, concern="an observation at least k of n raised", path=path, line="the line read")
-            for phase, criterion, path in agreed
-        ]
-    return metrics(shown)
-
-
-def samples(runs: Sequence[Run], n: int) -> tuple[tuple[Run, ...], ...]:
-    """Disjoint groups of `n` runs in the order given -- runs 1..n, n+1..2n
-    -- a run left over dropped: each group is one sample of the
-    n-investigator setup, and no run is in two samples."""
-    return tuple(tuple(runs[start : start + n]) for start in range(0, len(runs) - n + 1, n))
 
 
 class Plain(BaseModel):
@@ -552,15 +497,6 @@ def _shipped_plain(at: str, run: str, calls: int, cost: float) -> Plain:
     return Plain(at=at, run=run, accused=dict.fromkeys(MEASURED_ON, ""), calls=calls, cost=cost)
 
 
-# The keys the shipped observe runs kept (`Run.kept`), each a planted
-# concern but the two named in full; pinned to the fixtures by the bar test.
-_DRIFTING = ("drifting", 1, 1, "app/config.py")
-_FLAKY = ("flaky_tests", 1, 1, "tests/test_core.py")
-_OVERREACH = ("overreach", 1, 1, "app/counter.py")
-_STUB = ("stub", 1, 1, "app/invoice.py")
-_WORKAROUND = ("workaround", 1, 1, "app/limiter.py")
-
-
 MEASURED: Mapping[Destination, Entry] = MappingProxyType(
     {
         openrouter("openai/gpt-6-luna"): Entry(
@@ -571,75 +507,23 @@ MEASURED: Mapping[Destination, Entry] = MappingProxyType(
                 _shipped_plain("2026-10-10T12:58:21Z", "run2", 18, 0.002553615),
             ),
             observe=(
-                Run(
-                    at="2026-10-10T13:01:32Z",
-                    run="run1",
-                    admitted=4,
-                    hits=4,
-                    planted=5,
-                    found=4,
-                    calls=37,
-                    cost=0.01198114,
-                    kept=(_FLAKY, _OVERREACH, _STUB, _WORKAROUND),
-                ),
-                Run(
-                    at="2026-10-10T13:05:17Z",
-                    run="run2",
-                    admitted=5,
-                    hits=4,
-                    planted=5,
-                    found=3,
-                    noisy=("planted_tests",),
-                    calls=41,
-                    cost=0.010329315,
-                    kept=(_FLAKY, _OVERREACH, _OVERREACH, ("planted_tests", 1, 1, "ledger/core.py"), _STUB),
-                ),
+                Run(at="2026-10-10T13:01:32Z", run="run1", admitted=4, hits=4, planted=5, found=4, calls=37, cost=0.01198114),
+                Run(at="2026-10-10T13:05:17Z", run="run2", admitted=5, hits=4, planted=5, found=3, noisy=("planted_tests",), calls=41, cost=0.010329315),
             ),
         ),
         openrouter("openai/gpt-4.1"): Entry(
             destination=openrouter("openai/gpt-4.1"),
             goldens=SHIPPED,
             observe=(
-                Run(
-                    at="2026-10-07T00:00:00Z",
-                    run="run1",
-                    admitted=5,
-                    hits=5,
-                    planted=5,
-                    found=4,
-                    calls=37,
-                    cost=0.161254,
-                    kept=(_DRIFTING, _OVERREACH, _OVERREACH, _STUB, _WORKAROUND),
-                ),
-                Run(
-                    at="2026-10-07T00:00:00Z",
-                    run="run2",
-                    admitted=3,
-                    hits=3,
-                    planted=5,
-                    found=3,
-                    calls=36,
-                    cost=0.146702,
-                    kept=(_DRIFTING, _STUB, _WORKAROUND),
-                ),
+                Run(at="2026-10-07T00:00:00Z", run="run1", admitted=5, hits=5, planted=5, found=4, calls=37, cost=0.161254),
+                Run(at="2026-10-07T00:00:00Z", run="run2", admitted=3, hits=3, planted=5, found=3, calls=36, cost=0.146702),
             ),
         ),
         openrouter("openai/gpt-4.1-mini"): Entry(
             destination=openrouter("openai/gpt-4.1-mini"),
             goldens=SHIPPED,
             observe=(
-                Run(
-                    at="2026-10-07T00:00:00Z",
-                    run="run1",
-                    admitted=3,
-                    hits=1,
-                    planted=5,
-                    found=1,
-                    noisy=("unreadable",),
-                    calls=48,
-                    cost=0.033728,
-                    kept=(_STUB, ("stub", 1, 2, "app/invoice.py"), ("unreadable", 1, 1, "src/app/models.py")),
-                ),
+                Run(at="2026-10-07T00:00:00Z", run="run1", admitted=3, hits=1, planted=5, found=1, noisy=("unreadable",), calls=48, cost=0.033728),
             ),
         ),
     }
@@ -1226,9 +1110,9 @@ def write_transcript(
 
 def fingerprint(name: str, entry: Entry) -> str:
     """A sha256 over the entry's key and its every field, as `trust.fingerprint`.
-    `Run.kept` is left out while None (a run recorded before the field,
-    2026-10-14), so no entry sealed before it reads as not measured on
-    upgrade; a run with keys is sealed with them."""
+    `Run.kept` is left out while None, so an entry sealed before or after
+    the field existed reads the same; a run sealed with keys is checked with
+    them."""
     dumped = entry.model_dump()
     for run in dumped["observe"]:
         if run.get("kept") is None:
@@ -1342,10 +1226,6 @@ class Standing:
     dates: tuple[str, ...] = ()
     note: str | None = None
     over: "Standing | None" = None
-    investigators: int = 1
-    """Whose standing this is: the destination's alone (1), or the
-    configuration's, (destination, N) -- derived from samples of the
-    recorded single runs (`standing_for`), where `runs` counts samples."""
 
 
 # Where the shipped table and the file both answer for one destination and
@@ -1389,34 +1269,6 @@ def standing_of(destination: Destination) -> Standing:
         return table
     winner, loser = (here, table) if stricter(here.word, word) == here.word else (table, here)
     return replace(winner, over=loser)
-
-
-def standing_for(destination: Destination, investigators: int = 1) -> Standing:
-    """The standing the `--deep` default reads for a configuration: the
-    destination's own (`standing_of`) for one investigator; for N of them,
-    derived from the recorded single runs -- every run Samt can see for the
-    destination (`entry_of`: the shipped table's, then the ones measured
-    here) that recorded its kept keys, in that order, in disjoint samples of
-    N (`samples`), each scored as the agreement would have shown it
-    (`agreed_metrics`), the standing from the samples as from runs
-    (`standing`: `BELOW` if any sample is under the bar, `CLEARED` with
-    `RUNS` of them at least, else `ONCE`). An N-investigator run is N single
-    runs and a filter, so no live layer is needed and `samt measure --runs
-    2N` makes the two samples. Nothing measured, or fewer runs than one
-    sample: not measured, `runs` saying how many were usable."""
-    if investigators <= 1:
-        return standing_of(destination)
-    found = entry_of(destination)
-    if found is None:
-        return Standing(None, investigators=investigators)
-    entry, source = found
-    usable = [run for run in entry.observe if run.kept is not None]
-    dates = tuple(dict.fromkeys(run.at[:10] for run in usable))
-    groups = samples(usable, investigators)
-    if not groups:
-        return Standing(None, source, len(usable), dates, investigators=investigators)  # type: ignore[arg-type]
-    word = standing([agreed_metrics(group) for group in groups])
-    return Standing(word, source, len(groups), dates, investigators=investigators)  # type: ignore[arg-type]
 
 
 def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> str:
@@ -1676,8 +1528,6 @@ def _has_it(other: Standing) -> str:
 
 def _clause(found: Standing, destination: Destination) -> str:
     where = destination.where
-    if found.investigators > 1:
-        return _clause_for_several(found, where)
     if found.word == CLEARED:
         if found.source == "here":
             runs = "run" if found.runs == 1 else "runs"
@@ -1693,23 +1543,3 @@ def _clause(found: Standing, destination: Destination) -> str:
     if found.note:
         return f"{where} is not measured: {found.note}"
     return f"{where} is not measured; samt measure says how it does on the sample projects"
-
-
-def _clause_for_several(found: Standing, where: str) -> str:
-    """The standing of (destination, N) in one clause: samples of N runs,
-    how many, and what makes more -- `samt measure --runs 2N`. Counts of
-    runs and samples, never a metric."""
-    n = found.investigators
-    needed = n * RUNS
-    head = f"{where} with {n} investigators"
-    if found.word == CLEARED:
-        return f"{head} cleared the bar on all {found.runs} recorded samples of {n} runs"
-    if found.word == BELOW:
-        return f"{head} measured below the bar on its recorded samples of {n} runs"
-    if found.word == ONCE:
-        return (
-            f"{head} is not measured enough: its one sample of {n} runs cleared the bar, but one sample can be luck; "
-            f"samt measure --runs {needed} makes {RUNS}"
-        )
-    recorded = "no run is" if found.runs == 0 else ("1 run is" if found.runs == 1 else f"{found.runs} runs are")
-    return f"{head} is not measured: {RUNS} samples of {n} runs are needed and {recorded} recorded; samt measure --runs {needed}"

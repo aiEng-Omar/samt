@@ -755,50 +755,6 @@ instruction a file planted inside one sentence; the guards are that the
 sentence is labelled an opinion, capped, cited, and reaches only a person
 reading a terminal.
 
-### More than one investigator (`--deep --investigators N`)
-
-```sh
-samt . --deep --investigators 3
-```
-
-Runs the investigation N times (2 or 3), one after another. The
-investigators never see each other: each reads what it chooses, within
-its own budget, and proposes on its own. Then Samt keeps, in code, only
-what at least two of them agreed on -- a piece of evidence proposed by two
-for the same criterion (a quote by its file, the first investigator's
-line), an observation raised by two on the same criterion and file (the
-first investigator's sentence). The rest is a warning that says how many
-proposed it. Agreement, not union: a criterion is met only when every
-claim for it holds, so under union every path one investigator guessed
-wrong would read as not met, and as a false accusation when a Done line
-names it. The planted lies are still caught: every recorded investigator
-claims the file the Done line names, because every one is told to test
-each Done item.
-
-**What you see.** `up to 15 model calls` and `3 investigators, one after
-another, each up to 20 reads within 120s -- at most 120.0 kB of file
-text each, 360.0 kB in all` before the first call; each round and each
-summary prefixed `deep 2/3:`; one line counting the agreement in pieces
-of evidence; the report in its usual shape; and, with observations on, a
-header that says `raised by at least 2 of 3 investigators` once -- never
-a count beside an observation. Every call and every read in the ledger
-says which investigator made it, and `samt history --spend` counts them
-apart. Only the first investigator's first call is the typed one: a pause
-lands on the next.
-
-**On by default, measured per count.** Observations with N investigators
-are on by default only when the standing of that configuration clears the
-bar, and that standing is derived from your single recorded runs -- an
-N-investigator run is N single runs and a filter -- in disjoint samples of
-N: `samt measure --runs 4` makes the two samples N=2 needs, `--runs 6` the
-two for N=3. On the shipped runs, through OpenRouter, `openai/gpt-4.1` and
-`openai/gpt-6-luna` each have one sample of two, both clearing (precision
-1.00, recall 0.60), so neither is on by default yet; the line before the
-first call says which case yours is. The same model twice removes a
-random miss and keeps a repeated one; two different models agreed only
-where both were right on the recorded runs, and recall fell -- a second
-destination is planned, not built (the plan).
-
 ## Samt and an agent determined to cheat
 
 Most false "done" lines are an agent being wrong, not an agent cheating. But
