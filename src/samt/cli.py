@@ -4475,6 +4475,7 @@ def _agent_facts(inputs: Inputs, snapshot: Snapshot, report: Report | None, *, c
     (the checks could not run) the sets code cannot fill are empty, and the
     drops that read them never fire."""
     met: list[tuple[int, int]] = []
+    unmet: list[tuple[int, int]] = []
     met_evidence: list[str] = []
     sealed_met: list[tuple[int, int]] = []
     load_bearing: dict[tuple[int, int], set[str]] = {}
@@ -4482,6 +4483,7 @@ def _agent_facts(inputs: Inputs, snapshot: Snapshot, report: Report | None, *, c
         for phase in report.phases:
             for item in phase.criteria:
                 if not item.met:
+                    unmet.append((phase.number, item.number))
                     continue
                 pair = (phase.number, item.number)
                 met.append(pair)
@@ -4501,6 +4503,7 @@ def _agent_facts(inputs: Inputs, snapshot: Snapshot, report: Report | None, *, c
         changed=changed,
         candidates=candidates,
         met=met,
+        unmet=unmet,
         met_evidence=met_evidence,
         load_bearing=load_bearing,
         sealed_met=sealed_met,

@@ -375,3 +375,19 @@ def test_the_clean_lines_of_every_golden_hold_nothing_the_scope_gate_would_keep_
             kept, _ = agents.gate([raw], "scope", shown={}, facts=facts)
             left, _ = agents.drops(kept, facts)
             assert bool(left) == (key in planted_untouched), (name, key)
+    # And a `not-as-claimed` on a criterion the report has as not met is
+    # dropped by code whatever line it cites (`agents.UNMET`, approved
+    # 2026-10-17 after the first recorded runs raised six of them on the
+    # untouched goldens' empty files).
+    for p, phase in enumerate(run.inputs.phases, start=1):
+        for c in range(1, len(phase.criteria) + 1):
+            key = f"{p}.{c}"
+            if run.criterion(key).met:
+                continue
+            path = next(each for each in run.changes.paths if (run.root / each).is_file() and not reads.withheld(each))
+            line = quotable_line(run.root, path)
+            raw = agents.WireFinding(kind="not-as-claimed", criterion=key, path=path, line=line, concern="c")
+            kept, _ = agents.gate([raw], "conformance", shown={path: frozenset({line})}, facts=facts)
+            assert len(kept) == 1, (name, key)
+            left, code_dropped = agents.drops(kept, facts)
+            assert left == [] and code_dropped == [f"finding dropped by code: conformance raised not-as-claimed on {key}: {agents.UNMET}"], (name, key)

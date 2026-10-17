@@ -53,7 +53,12 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   usually lands inside a goal-named file (corrected 2026-10-17), and a
   principle it was not given is a drop; `untouched` cites one of code's
   candidates and no line; `unclear` cites a key of the goal, its line the
-  criterion's own text filled by code. A kind outside the role's row, a
+  criterion's own text filled by code. The criterion is read as a key at
+  the start of the field, whatever follows after whitespace (`agents._KEY`,
+  2026-10-17): the data screen lists the untouched candidates as `2.1 --
+  <words>`, Scope copied such a line back whole in the first recorded runs,
+  and a gate anchored at both ends refused the key it had itself printed.
+  A kind outside the role's row, a
   concern that is empty, more than one line, over `deep.CONCERN_CHARS` or
   carrying a verdict word is dropped, never rewritten. Deduped on (kind,
   criterion, path), kept in the specialist's order, `agents.MAX_FINDINGS` (3)
@@ -80,15 +85,25 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   any other path is `not in the listing` -- with no `search` and no
   `list_dir`: it checks the findings it was given, it does not look for new
   ones. `why` is printed only on a drop's warning line, capped, and never
-  with a verdict word (one that carries one is not shown).
+  with a verdict word (one that carries one is not shown). Its prompt says
+  what `untouched` is (approved 2026-10-17, after the recorded judge dropped
+  a planted one as a restatement of an unmet result): work since the
+  baseline, which a report showing the criterion as not met neither settles
+  nor restates, dropped only where the report shows the criterion met.
 - **Code's drops are a closed list** (decided 2026-10-16; `agents.drops`),
   applied whatever the judge ruled, because read broadly the list would
   empty Conformance, whose whole job is a criterion that reads met: a
   `cannot-fail` on a test the probe found load-bearing for that criterion; a
   `drift` on a path the evidence of a met criterion names, unless it names a
   principle; an `untouched` on a met criterion; a `not-as-claimed` on a
-  criterion met by a sealed test. A `not-as-claimed` on a line met by a file
-  and a head is kept: that disagreement is the point.
+  criterion met by a sealed test; and, approved 2026-10-17 from the first
+  recorded runs, a `not-as-claimed` on a criterion the report has as not met
+  (`agents.UNMET`, read from `Facts.unmet`, a set of its own so that with no
+  report the drop never fires): six of twelve noise findings were
+  Conformance on an empty file whose criterion the state file never claimed
+  done, and a claim the checks already refuse is not a disagreement. A
+  `not-as-claimed` on a line met by a file and a head is kept: that
+  disagreement is the point.
 - **The price before the question, the gate before every call.** The data
   screen (`agents.screen_lines`) is said on stderr, flushed, before anything
   is spent: the models with provider and base URL (the judge's too, when it

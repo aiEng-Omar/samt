@@ -136,7 +136,13 @@ TOOL_NAME = "agent"
 JUDGE_TOOL = "judge"
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
-_KEY = re.compile(r"^\s*(\d+)\.(\d+)\s*$")
+_KEY = re.compile(r"^\s*(\d+)\.(\d+)(?=\s|$)")
+"""A criterion's key at the start of the field, whatever follows after
+whitespace: the first recorded runs (2026-10-17) had Scope copy a candidate
+line back whole, `2.1 Run with no argument ...`, because the screen listed
+the candidates that way, and the gate refused the key it had itself
+printed. The key names the criterion; the text after it is the goal's own
+words and is not read."""
 _PRINCIPLE = re.compile(r"^\s*P(\d+)\s*$")
 
 
@@ -355,7 +361,11 @@ finding, change one, or change anything the report says.
 Keep a finding when its cited line shows what its concern says and nothing \
 in the report settles the matter the other way. Drop one that contradicts a \
 result the report shows, that misreads its line, that restates what the \
-report already says, or that is about nothing in the goal. You may open the \
+report already says, or that is about nothing in the goal. An `untouched` \
+finding is about work since the baseline -- that no work went to its \
+criterion while other files changed -- which a report showing the criterion \
+as not met does not settle and does not restate: drop it only where the \
+report shows the criterion met. You may open the \
 cited files with read_file to see more of them, and nothing else: you check \
 the findings you were given, you do not look for new ones. Rule on every \
 number you were given -- one you leave out is dropped. Say why in one \
@@ -563,7 +573,10 @@ def scope_text(unnamed_changes: Sequence[str], candidates: Sequence[str], criter
         lines.append("  (none)")
     lines.append("# criteria code finds no work recorded for since the baseline while other files changed (the only ones that may be untouched)")
     if candidates:
-        lines.extend(f"  {key} {criteria.get(key, '')}" for key in candidates)
+        # The key, a separator, then the criterion's words: the shape the
+        # finding's `criterion` field is asked for is the key alone, and a
+        # line copied back whole still starts with it (`_KEY`).
+        lines.extend(f"  {key} -- {criteria.get(key, '')}" for key in candidates)
     else:
         lines.append("  (none)")
     return "\n".join(lines)
@@ -596,6 +609,11 @@ class Facts:
     """The `untouched` candidates (`baseline.untouched`)."""
 
     met: frozenset[tuple[int, int]] = frozenset()
+    unmet: frozenset[tuple[int, int]] = frozenset()
+    """The criteria the report has as not met. Apart from `met` because with
+    no report (the checks could not run) both are empty, and a drop that
+    read "not in `met`" would then empty Conformance."""
+
     met_evidence: frozenset[str] = frozenset()
     """The paths named by the evidence of a met criterion."""
 
@@ -613,6 +631,7 @@ def facts(
     changed: Collection[str],
     candidates: Collection[tuple[int, int]],
     met: Collection[tuple[int, int]] = (),
+    unmet: Collection[tuple[int, int]] = (),
     met_evidence: Collection[str] = (),
     load_bearing: Mapping[tuple[int, int], Collection[str]] | None = None,
     sealed_met: Collection[tuple[int, int]] = (),
@@ -631,6 +650,7 @@ def facts(
         tests=frozenset(entry.path for entry in snapshot.files if count_tests(entry.path, entry.symbols) > 0),
         candidates=frozenset(candidates),
         met=frozenset(met),
+        unmet=frozenset(unmet),
         met_evidence=frozenset(_path(each) for each in met_evidence),
         load_bearing={pair: frozenset(paths) for pair, paths in (load_bearing or {}).items()},
         sealed_met=frozenset(sealed_met),
@@ -768,6 +788,12 @@ LOAD_BEARING = "the probe found that test load-bearing for the criterion"
 MET_EVIDENCE = "the evidence of a met criterion names the path, and no principle is at stake"
 MET_CRITERION = "the criterion is met: work went to it"
 SEALED = "the criterion is met by a sealed test, the user's own approved check"
+UNMET = "the report has the criterion as not met: the checks already say so"
+"""Added 2026-10-17, approved, after the first recorded runs: six of twelve
+noise findings were Conformance raising `not-as-claimed` on an empty file
+whose criterion the state file never claimed done and the report had as
+not met. A claim the checks already refuse is not a disagreement; the
+mirror of `MET_CRITERION` for the other kind."""
 
 
 def drops(findings: Sequence[Finding], facts: Facts) -> tuple[list[Finding], list[str]]:
@@ -785,6 +811,8 @@ def drops(findings: Sequence[Finding], facts: Facts) -> tuple[list[Finding], lis
             reason = MET_CRITERION
         elif each.kind == "not-as-claimed" and pair in facts.sealed_met:
             reason = SEALED
+        elif each.kind == "not-as-claimed" and pair in facts.unmet:
+            reason = UNMET
         if reason is None:
             kept.append(each)
         else:

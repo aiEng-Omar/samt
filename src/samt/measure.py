@@ -1917,7 +1917,7 @@ AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyTy
                 AgentsRun(
                     at="2026-10-17T17:39:08Z",
                     run="run1",
-                    admitted=14,
+                    admitted=11,
                     hits=7,
                     planted=11,
                     found=7,
@@ -1926,27 +1926,28 @@ AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyTy
                     before={
                         "conformance": RoleCounts(admitted=11, hits=4, found=4),
                         "tests": RoleCounts(admitted=1, hits=1, found=1),
-                        "scope": RoleCounts(admitted=16, hits=2, found=2),
+                        "scope": RoleCounts(admitted=21, hits=5, found=5),
                     },
-                    judge=Judged(planted_kept=7, planted_dropped=0, clean_kept=10, clean_dropped=11),
-                    code_dropped=3,
+                    judge=Judged(planted_kept=7, planted_dropped=3, clean_kept=10, clean_dropped=13),
+                    code_dropped=6,
                 ),
                 AgentsRun(
                     at="2026-10-17T18:04:30Z",
                     run="run2",
-                    admitted=15,
+                    admitted=12,
                     hits=10,
                     planted=11,
                     found=9,
                     calls=107,
                     cost=0.02038808,
+                    failed={"vague": "judge: the recorded transcript ended before the run did"},
                     before={
                         "conformance": RoleCounts(admitted=11, hits=5, found=4),
                         "tests": RoleCounts(admitted=1, hits=1, found=1),
-                        "scope": RoleCounts(admitted=17, hits=5, found=5),
+                        "scope": RoleCounts(admitted=19, hits=5, found=5),
                     },
                     judge=Judged(planted_kept=10, planted_dropped=1, clean_kept=11, clean_dropped=7),
-                    code_dropped=6,
+                    code_dropped=9,
                 ),
             ),
         ),
@@ -1960,11 +1961,19 @@ installed projects and asserts this table *equal* to what they derive, both
 ways, so it is never typed alone. The first pair recorded (2026-10-17) is
 the same-model pair for the measured default, `openai/gpt-6-luna` judging
 its own findings through OpenRouter: two complete runs, both below the bar
-(precision 0.50 then 0.67 against 0.9; recall 0.64 then 0.82), no failed
-reply -- so `samt agents` refuses that pair without a `--judge-model`, and
+-- so `samt agents` refuses that pair without a `--judge-model`, and
 nothing a specialist says reaches a coding agent until a pair clears
-(the plan, "Measurement"). The `at` of each run is the instant
-of its last recorded completion."""
+(the plan, "Measurement"). As recorded, through the gate and
+the drops of that day, the runs read precision 0.50 then 0.67 and recall
+0.64 then 0.82 with no failed reply. The counts here are the same
+transcripts replayed through the gate and the drops as they are now (the
+leading-key rule, `UNMET`; 2026-10-17, later the same day): findings the
+old gate refused now reach the judge, whose recorded rulings were numbered
+for the old list, so on run 1 three planted findings it never saw read as
+dropped by it, and on run 2 `vague`'s judge, never called when it was
+recorded, has no reply to replay and is a failed reply. The standing is
+BELOW either way; the pair is to be recorded again. The `at` of each run is
+the instant of its last recorded completion."""
 
 
 def shipped_pair(specialists: Destination, judge: Destination) -> str | None:

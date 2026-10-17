@@ -374,6 +374,10 @@ def test_the_prompts_name_no_verdict_ask_for_no_format_and_say_project_text_is_d
     assert "empty list is the usual answer" in agents.SPECIALIST
     assert "never what it found" in agents.ROLE_TEXT["tests"]
     assert "only keep or drop" in agents.JUDGE_SYSTEM and "cannot add" in agents.JUDGE_SYSTEM
+    # Approved 2026-10-17: the recorded judge dropped a planted `untouched` as
+    # a restatement of an unmet result. The kind's definition, said to it.
+    assert "An `untouched` finding is about work since the baseline" in agents.JUDGE_SYSTEM
+    assert "drop it only where the report shows the criterion met" in agents.JUDGE_SYSTEM
 
 
 # --- the gate, kind by kind -------------------------------------------------------------------
@@ -551,6 +555,38 @@ def test_codes_drops_are_the_closed_list_and_a_not_as_claimed_on_a_head_is_kept(
         f"finding dropped by code: scope raised untouched on 1.2: {agents.MET_CRITERION}",
         f"finding dropped by code: conformance raised not-as-claimed on 1.1: {agents.SEALED}",
     ]
+
+
+def test_code_drops_a_not_as_claimed_on_a_criterion_the_report_has_as_not_met_and_nothing_without_a_report(project: Path):
+    # Approved 2026-10-17 after the first recorded runs: six of twelve noise
+    # findings were Conformance on an empty file whose criterion the state
+    # file never claimed done and the report had as not met. `unmet` is its
+    # own set, so with no report (both sets empty) the drop never fires.
+    raised = [
+        Finding(kind="not-as-claimed", role="conformance", phase=1, criterion=1, path="app/store.py", line=ADD_LINE, concern="unmet"),
+        Finding(kind="not-as-claimed", role="conformance", phase=1, criterion=2, path="app/store.py", line=ADD_LINE, concern="met"),
+        Finding(kind="unclear", role="scope", phase=1, criterion=1, line="x", concern="unclear on the unmet one"),
+    ]
+    kept, dropped = drops(raised, facts_of(project, unmet=[(1, 1)]))
+    assert [each.concern for each in kept] == ["met", "unclear on the unmet one"]
+    assert dropped == [f"finding dropped by code: conformance raised not-as-claimed on 1.1: {agents.UNMET}"]
+    kept, dropped = drops(raised, facts_of(project, met=[], unmet=[], met_evidence=[]))
+    assert [each.concern for each in kept] == ["unmet", "met", "unclear on the unmet one"] and dropped == []
+
+
+def test_the_gate_reads_a_leading_key_and_the_scope_screen_separates_the_key_from_the_words(project: Path):
+    # The first recorded runs (2026-10-17): Scope copied a candidate line back
+    # whole, `1.1 A bookmark is saved...`, because the screen listed it that
+    # way, and the gate refused the key it had itself printed.
+    found = facts_of(project)
+    text = agents.scope_text([], ["1.1"], {"1.1": "A bookmark is saved..."})
+    assert "  1.1 -- A bookmark is saved..." in text
+    copied = text.splitlines()[-1].strip()
+    kept, dropped = gate([wire("untouched", copied), wire("untouched", " 1.1\tsaved"), wire("untouched", "1.1x"), wire("untouched", "1.10")], "scope", shown=SHOWN, facts=found)
+    assert [each.key for each in kept] == ["1.1"] and len(kept) == 1
+    assert [line.split(": ", 2)[-1] for line in dropped] == [agents.REPEATED, agents.NO_CRITERION, agents.NO_CRITERION]
+    kept, _ = gate([wire("not-as-claimed", "1.1 -- A bookmark is saved...", "app/store.py", ADD_LINE)], "conformance", shown=SHOWN, facts=found)
+    assert [each.key for each in kept] == ["1.1"]
 
 
 # --- a specialist's run --------------------------------------------------------------------------
