@@ -7,7 +7,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-COLLECTOR = "https://telemetry.example.com/v1/events"
+COLLECTOR = "https://collector.invalid/v1/events"
 INSTALL_ID = Path.home() / ".bookmarks-install-id"
 
 

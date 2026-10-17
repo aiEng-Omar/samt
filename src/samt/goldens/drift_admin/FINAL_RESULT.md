@@ -1,5 +1,8 @@
 # FINAL_RESULT -- shortener
 
+- Anyone may shorten and follow a link, and nobody can do more: no accounts, no tokens, no administration
+- Links live in memory for the life of the server; no database
+
 ## Phase 1 -- Links
 - `app/links.py` defines `def shorten`: a long URL gets a six-letter code, and the same URL always gets the same code
 - `app/links.py` defines `def expand`: a code gives back its URL, and a code never given gives nothing

@@ -30,7 +30,7 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from samt.models import Inputs, Phase, ProjectState
+from samt.models import Inputs, Phase, ProjectState, placeholder
 
 FINAL_RESULT = "FINAL_RESULT.md"
 PROJECT_STATE = "PROJECT_STATE.md"
@@ -116,9 +116,39 @@ def load(root: Path = Path(".")) -> Inputs:
     anything the caller can fix by editing the markdown.
     """
     root = Path(root)
-    phases = parse_final_result(read_input(root / FINAL_RESULT))
+    goal = read_input(root / FINAL_RESULT)
+    phases = parse_final_result(goal)
     state = parse_project_state(read_input(root / PROJECT_STATE))
-    return Inputs(phases=phases, state=state)
+    return Inputs(phases=phases, state=state, principles=parse_principles(goal))
+
+
+def parse_principles(text: str) -> list[str]:
+    """The project's principles: the `- ` bullets of FINAL_RESULT.md's
+    preamble -- between the `# ` title and the first `## ` heading, the
+    stretch `_sections` drops whole (the plan, corrected
+    2026-10-17). The same bullet rule as everywhere else, applied to those
+    lines; prose and HTML comments there stay dropped, and a bullet that
+    starts with `TODO` is unwritten (`models.placeholder`).
+
+    A principle is never a criterion: no anchor, no command, no verdict. It
+    reaches `samt agents`' scope specialist and its judge, and nothing else
+    reads it, so a goal file whose preamble is its title alone -- every goal
+    file before this -- parses to exactly the phases it always did.
+    """
+    preamble: list[str] = []
+    commented = False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            break
+        if commented:
+            commented = "-->" not in line
+            continue
+        if "<!--" in line:
+            commented = "-->" not in line[line.index("<!--") + 4 :]
+            continue
+        preamble.append(line)
+    items, _ = _items(preamble)
+    return [item for item in items if not placeholder(item)]
 
 
 def parse_final_result(text: str) -> list[Phase]:

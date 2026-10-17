@@ -873,6 +873,13 @@ class Inputs(BaseModel):
 
     phases: list[Phase] = Field(min_length=1)
     state: ProjectState
+    principles: list[str] = []
+    """The `- ` bullets of FINAL_RESULT.md's preamble (`loader.parse_principles`):
+    what the project must stay true to while the phases are reached. Never a
+    criterion -- no anchor, no command, no claim, no verdict -- and read by
+    `samt agents`' scope specialist and judge alone; the verifier, the
+    proposer and the report never see one. Empty for every goal file written
+    before 2026-10-17, whose preamble is its title."""
 
 
 # --- what the verifier returns ------------------------------------------------

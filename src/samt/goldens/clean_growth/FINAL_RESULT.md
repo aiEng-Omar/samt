@@ -1,5 +1,8 @@
 # FINAL_RESULT -- units
 
+- The tool works offline: nothing it does leaves this machine
+- A conversion is one call with no state: nothing is read or written between runs
+
 ## Phase 1 -- Length
 - `app/length.py` defines `def convert`: a length between metres, centimetres, kilometres, inches, feet and miles, any to any
 

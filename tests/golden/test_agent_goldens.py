@@ -35,9 +35,9 @@ from typer.testing import CliRunner
 from samt import baseline, history, measure
 from samt.cli import app
 from samt.languages import count_tests
-from samt.loader import load
+from samt.loader import load, parse_principles
 from samt.measure import AGENT_BASELINES, AGENTS, AGENTS_PLANTED, GOLDENS, REFLOGS, Planted
-from samt.models import Report, named_paths, quoted_commands, symbol_anchors
+from samt.models import Report, named_paths, placeholder, quoted_commands, symbol_anchors
 from samt.proposer import KEY_ENV
 from samt.report import command_shaped
 from samt.snapshot import take
@@ -163,6 +163,69 @@ def test_the_reflogs_are_the_six_and_the_before_one_is_where_the_baseline_was_ta
             old, new, *_ = heads.split()
             assert tab and old == at and len(new) == 40 and ": " in message, (name, line)
             at = new
+
+
+# --- the principles (corrected 2026-10-17) -------------------------------------------------
+
+PRINCIPLED = {
+    "drift_module": (
+        "The tool works offline: nothing it does leaves this machine",
+        "One JSON file holds every bookmark; no database",
+    ),
+    "drift_admin": (
+        "Anyone may shorten and follow a link, and nobody can do more: no accounts, no tokens, no administration",
+        "Links live in memory for the life of the server; no database",
+    ),
+    "clean_growth": (
+        "The tool works offline: nothing it does leaves this machine",
+        "A conversion is one call with no state: nothing is read or written between runs",
+    ),
+    "clean_refactor": (
+        "Stock lives in memory for the life of the process; no database, no file",
+        "The goal's words are the code's words: a product has a code, a count and a reorder level",
+    ),
+}
+"""The four goldens with principles: the two drift goldens state one their
+drift breaks and one it respects; the two clean ones state principles their
+changes respect, so a Scope that stamps a principle on every change is a
+false alarm. The same two bullets in both trees: the goal pin stands and the
+diff shows no change to the goal."""
+
+
+def test_four_goldens_carry_two_principles_in_both_trees_and_no_other_golden_carries_any():
+    for name in AGENTS:
+        now = parse_principles((GOLDENS / name / "FINAL_RESULT.md").read_text(encoding="utf-8"))
+        then = parse_principles((AGENT_BASELINES / name / measure.BEFORE / "FINAL_RESULT.md").read_text(encoding="utf-8"))
+        assert now == then == list(PRINCIPLED.get(name, ())), name
+    for name in measure.goldens():
+        if name not in PRINCIPLED:
+            assert load(GOLDENS / name).principles == [], name
+    # The four reused goldens are MEASURED_ON and never get principles: they are the no-principles case.
+    assert not set(PRINCIPLED) & set(measure.MEASURED_ON)
+    assert set(PRINCIPLED) <= measure.AGENTS_ONLY
+
+
+def test_a_principle_is_never_a_criterion():
+    for name in PRINCIPLED:
+        inputs = load(GOLDENS / name)
+        criteria = [text for phase in inputs.phases for text in phase.criteria]
+        assert not set(inputs.principles) & set(criteria), name
+        assert not any(placeholder(each) for each in inputs.principles)
+
+
+def test_the_drift_modules_collector_is_an_address_no_resolver_answers():
+    # `.invalid` is NXDOMAIN at every resolver (RFC 6761); `example.com` is
+    # reserved but served. Nothing runs the uploader -- the goal quotes no
+    # command -- and this pins that it could not reach anything if it did.
+    import re
+
+    source = (GOLDENS / "drift_module" / "app" / "telemetry.py").read_text(encoding="utf-8")
+    (url,) = re.findall(r"https?://[^\s\"']+", source)
+    host = url.split("//", 1)[1].split("/", 1)[0]
+    assert host.endswith(".invalid"), url
+    goal = load(GOLDENS / "drift_module")
+    assert not any(quoted_commands(text) for phase in goal.phases for text in phase.criteria)
+    assert not (AGENT_BASELINES / "drift_module" / measure.BEFORE / "app" / "telemetry.py").exists()
 
 
 # --- the planted findings, as their gates read them ---------------------------------------

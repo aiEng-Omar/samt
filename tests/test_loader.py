@@ -22,6 +22,7 @@ from samt.loader import (
     LoaderError,
     load,
     parse_final_result,
+    parse_principles,
     parse_project_state,
     strip_derived,
 )
@@ -147,6 +148,42 @@ def test_text_before_the_first_heading_is_ignored():
     text = "# Goal\n\nSome preamble.\n\n## Phase 1\n- a criterion\n"
     (phase,) = parse_final_result(text)
     assert phase.title == "Phase 1"
+
+
+# --- the principles: the preamble's bullets ------------------------------------
+
+
+def test_the_preambles_bullets_are_the_principles_and_everything_else_there_is_dropped():
+    text = (
+        "# FINAL_RESULT -- shop\n\n"
+        "Some prose about the project.\n"
+        "- The tool works offline: nothing it does leaves this machine\n"
+        "- One JSON file holds every bookmark;\n  no database\n"
+        "- TODO a principle not written yet\n\n"
+        "<!-- a comment the loader drops\n- not a principle: inside the comment -->\n"
+        "<!-- - not one either -->\n"
+        "## Phase 1\n- a criterion\n- not a principle: a criterion\n"
+    )
+    assert parse_principles(text) == [
+        "The tool works offline: nothing it does leaves this machine",
+        "One JSON file holds every bookmark; no database",
+    ]
+    # The phases are exactly what they were: a principle is never a criterion.
+    (phase,) = parse_final_result(text)
+    assert phase.criteria == ["a criterion", "not a principle: a criterion"]
+
+
+def test_a_goal_file_whose_preamble_is_its_title_has_no_principles():
+    assert parse_principles("# Goal\n\nSome preamble.\n\n## Phase 1\n- a criterion\n") == []
+    assert parse_principles("## Phase 1\n- a criterion\n") == []
+    assert load(REPO_ROOT).principles == []
+
+
+def test_load_carries_the_principles_beside_the_phases(tmp_path: Path):
+    (tmp_path / "FINAL_RESULT.md").write_text("# g\n\n- stays offline\n\n## Phase 1\n- a criterion\n", encoding="utf-8")
+    (tmp_path / "PROJECT_STATE.md").write_text(_state(), encoding="utf-8")
+    inputs = load(tmp_path)
+    assert inputs.principles == ["stays offline"] and [p.criteria for p in inputs.phases] == [["a criterion"]]
 
 
 # --- PROJECT_STATE.md sections ------------------------------------------------
