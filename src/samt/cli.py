@@ -4178,8 +4178,9 @@ def judge_wire(root: Path, consent: Consent, judge_model: str | None, judge_prov
     if judge_provider is not None:
         if judge_model is None:
             raise ProposerError(JUDGE_NEEDS_MODEL)
-        environ = {**os.environ, providers.PROVIDER_ENV: judge_provider}
-        selection = providers.select(environ, stored=tuple(keystore.held()))
+        # Through `selected`, the one place that fills in the stored keys; the
+        # row named here wins over the project's choice, as SAMT_PROVIDER does.
+        selection = selected(root, {**os.environ, providers.PROVIDER_ENV: judge_provider})
         if selection.problem:
             raise ProposerError(selection.problem)
         if selection.provider.key_env is not None and credential(selection).value is None:
