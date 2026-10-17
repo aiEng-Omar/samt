@@ -399,8 +399,15 @@ def replay_plain(tmp_path: Path, recorded: PlainRecorded, open_: Sequence[str]) 
     costs: list[float | None] = []
     for name, script in recorded.scripts.items():
         root = copy(tmp_path, name, f"-plain-{slug(recorded.destination)}-{recorded.run}-{name}")
+        # The transcript's model, never the shell's: a replay sends nothing
+        # and resolves nothing (the agents bar test's regression, 2026-10-17).
         completed = full_run(
-            root, run_tests=name in measure.RUN_TESTS, timeout=COMMAND_TIMEOUT, warn=lambda line: None, client=Replaying(script)
+            root,
+            run_tests=name in measure.RUN_TESTS,
+            timeout=COMMAND_TIMEOUT,
+            warn=lambda line: None,
+            client=Replaying(script),
+            model=recorded.destination.model,
         )
         accused[name] = measure.difference(measure.accused(completed.report), name)
         costs.append(completed.proposed.cost)

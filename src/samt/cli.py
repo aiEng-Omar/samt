@@ -835,6 +835,7 @@ def full_run(
     tell: Callable[[str], None] = lambda line: None,
     investigate: Investigate | None = None,
     client: Any = None,
+    model: str | None = None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -851,7 +852,14 @@ def full_run(
     the user's tests again, saying how many more runs may follow.
 
     `client` stands where the SDK's would be, for `samt measure`'s recording
-    one; left as None, `propose` builds the provider's.
+    one; left as None, `propose` builds the provider's. `model` is the name
+    the one call goes to; left as None, `propose` resolves it
+    (`proposer.resolution`: `SAMT_MODEL`, the chosen destination, the
+    measured default). The measure passes the one it resolved before the
+    first project, and a replay the recorded transcript's: a replay must
+    never read the shell's model, found 2026-10-17 when the agents bar test
+    refused `no model: gemini has no measured standing` on a machine with
+    `GEMINI_API_KEY` exported and every completion already on disk.
 
     `investigate` is `samt . --deep` (`investigator`): given, and with at
     least one criterion left for a model, it is called in place of `propose`
@@ -891,7 +899,7 @@ def full_run(
     opened = () if reason else _open(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
     if reason:
         note(reason)
-        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client)
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     elif not opened:
         tell(_no_model_line(inputs, run_tests))
         proposed = Proposed(claims=[])
@@ -901,8 +909,8 @@ def full_run(
         proposed = investigate(snapshot, inputs, opened)
         investigated = True
     else:
-        announce(resolve_model(root=root))
-        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client)
+        announce(resolve_model(model, root=root))
+        proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     for line in warning_lines(proposed):
         note(line)
     # The sealed tests the user keeps for this goal join the model's claims
@@ -3756,7 +3764,7 @@ def measure_command(
                     if each == "plain":
                         try:
                             completed = full_run(
-                                copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client
+                                copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client, model=model
                             )
                         except ProposerError as exc:
                             # A reply that came back and fit nothing is a
@@ -5148,7 +5156,10 @@ def measure_agents(
     checks_cost: float | None = None
     seen_before = len(getattr(client, "seen", ()))
     try:
-        completed = full_run(copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client)
+        # The checks go to the model the measure resolved (or the transcript
+        # names), never to one read from the shell here: a replay sends
+        # nothing and must refuse nothing.
+        completed = full_run(copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client, model=model)
     except ProposerError as exc:
         seen = getattr(client, "seen", None)
         if isinstance(exc, TimedOut):

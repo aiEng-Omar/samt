@@ -204,6 +204,53 @@ def test_the_agents_set_is_what_the_measure_runs_and_its_digest_is_its_own():
         assert pair.goldens == measure.SHIPPED and pair.standing in (measure.CLEARED, measure.BELOW, measure.ONCE)
 
 
+def test_a_replay_names_the_transcripts_model_and_never_reads_the_shells(monkeypatch):
+    """Found 2026-10-17: the bar test refused `no model: gemini has no
+    measured standing` on a machine with `GEMINI_API_KEY` exported, although
+    every completion was on disk -- the checks inside `measure_agents` went
+    through `full_run`, which resolved the model from the shell
+    (`proposer.resolution`) instead of taking the transcript's. A replay
+    sends nothing, so it resolves nothing: the one key exported names another
+    row, `SAMT_MODEL` names another model, and every body still carries the
+    recorded model, the run refusing nothing."""
+    # A golden whose checks asked a model: its transcript's first role is
+    # `checks`, so the replay's first body is the one `full_run` builds.
+    name = "stub"
+    recorded = next((each for each in transcripts() if name in each.scripts), None)
+    if recorded is None:
+        pytest.skip(f"no recorded agents run of {name} under {FIXTURES}")
+    header = json.loads((FIXTURES / pair_slug(recorded.specialists, recorded.judge) / recorded.run / f"{name}.json").read_text(encoding="utf-8"))
+    assert header["roles"][0] == "checks", header["roles"]
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-key")
+    monkeypatch.setenv(MODEL_ENV, "another/model")
+    assert providers.select().provider.name == "gemini"
+    sent: list[str] = []
+
+    class Watching(Replaying):
+        def create(self, **body: Any) -> Any:
+            sent.append(body["model"])
+            return super().create(**body)
+
+    copy = agents_copy(name)
+    try:
+        client = Watching(recorded.scripts[name])
+        measured = measure_agents(
+            copy,
+            name=name,
+            model=recorded.specialists.model,
+            judging=wire_for(recorded.judge),
+            client=client,
+            judge_client=client,
+            run_tests=name in measure.RUN_TESTS,
+            timeout=COMMAND_TIMEOUT,
+        )
+    finally:
+        agents_remove(copy)
+    assert measured.checks_why is None
+    assert sent and set(sent) == {recorded.specialists.model, recorded.judge.model}, sent
+    assert "another/model" not in sent and all(role for role in measured.roles)
+
+
 def test_a_finding_reaches_a_coding_agent_only_once_recorded_live_transcripts_clear_the_bar(capsys):
     """The one place a pair's shipped standing is decided. Every recorded
     run is replayed through the same code the measure runs, its numbers
