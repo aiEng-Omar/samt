@@ -1,0 +1,192 @@
+# The agents boundary (`samt agents`, `agents.py`, `findings.py`, `baseline.py`)
+
+`samt .` checks what can be checked: a path, a line, a command, a sealed
+test. `--deep` reads before it proposes and may raise up to three opinions.
+Four things stay out of reach of both, and `samt agents ROOT` is for them
+(the plan, approved 2026-10-16, corrected 2026-10-17, built as
+step 3 on 2026-10-17): code that does not do what is claimed, tests that
+cannot fail, drift from the goal or its principles, and parts of the goal no
+work went to. Everything it produces is an *observation* -- a model's
+opinion, shown apart -- that no verdict, tag, count or exit code depends on.
+The command adds no evidence type, no claim and no verdict word. Its rules:
+
+- **The verifier alone issues verdicts; the agents raise findings.** No
+  specialist proposes a claim and the judge rules only on findings:
+  `samt agents` has no path to `admit_claim` at all. Its schemas have no
+  field for evidence, a claim or a verdict word, and a test pins that none
+  carries `evidence`, `claims`, `confidence`, `score`, `probability` or a
+  verdict name as a key. The checks it runs first are `full_run`, unchanged,
+  and their report is printed and recorded exactly as `samt .` would -- the
+  same bytes on stdout, pinned -- while the command's own exit code is 0 once
+  the question was answered, whatever the agents found or failed at: money
+  spent must never buy an exit 2 and no output, and an observation never
+  moves an exit code. A hook or a script that wants the checks' exit code
+  runs `samt .`.
+- **Three specialists, one conversation each, none seeing another's.**
+  Conformance (`not-as-claimed`, `unclear`), Tests (`cannot-fail`,
+  `unclear`) and Scope (`drift`, `untouched`, `unclear`), one after another
+  -- no async in the core pipeline -- each with one forced strict tool a
+  call, `look` (a batch of `reads.py`'s three tools, `deep.MAX_BATCH`) or
+  `report`, under its own `deep.Budget` (5 calls, 20 reads, 120 kB, 120 s),
+  the `look` branch cut on the last call so looking always ends in a report.
+  Every specialist sees the goal (a TODO placeholder never; a guard said to
+  be one), the Done lines as assertions to test, the listing, a reading list
+  code built (the files changed since the baseline, then the files the goal
+  names, then the files the record attributes to a criterion -- an order,
+  not a fence), the diff since the baseline (at most `agents.DIFF_BYTES`,
+  behind a gutter, counted against the byte budget) and, on a repository,
+  the subjects of what moved HEAD (`.git/logs/HEAD` read as text,
+  `agents.LOG_ENTRIES` at most, each neutralised and capped, `--no-git`
+  leaves them out). **No specialist sees a check result**: not a verdict, a
+  tag, a notice or a past finding, pinned by a test over every request body.
+  Tests is told where the probe *could not look* -- unpaired commands,
+  symbols `not probed` and why -- and never an outcome; Scope is told the
+  principles (numbered `P1`..`Pn`), the changed files no criterion names and
+  the `untouched` candidates code computed from the record.
+- **Each kind has its own citation rule, confirmed by code** (`agents.gate`).
+  `not-as-claimed` and `cannot-fail` cite a criterion, a listed path and a
+  whole line a read returned for that file during this run (`deep.observed`'s
+  rule: the `shown` map, `reads.quotable`), and a `cannot-fail` path counts
+  tests (`languages.count_tests`); `drift` cites a path and such a line, no
+  criterion, and the path changed since the baseline and is named by no
+  criterion -- unless the finding names a principle, since a principle break
+  usually lands inside a goal-named file (corrected 2026-10-17), and a
+  principle it was not given is a drop; `untouched` cites one of code's
+  candidates and no line; `unclear` cites a key of the goal, its line the
+  criterion's own text filled by code. A kind outside the role's row, a
+  concern that is empty, more than one line, over `deep.CONCERN_CHARS` or
+  carrying a verdict word is dropped, never rewritten. Deduped on (kind,
+  criterion, path), kept in the specialist's order, `agents.MAX_FINDINGS` (3)
+  a role; the judge filters after and there is no second cap. Every drop is
+  one warning line (`finding dropped: ...`).
+- **With no principles written, nothing moved.** The gate and code's drops
+  are byte-identical to what they were before principles existed for a
+  finding that names none; the schema has no `principle` key at all; the
+  data screen says `no principles written in FINAL_RESULT.md; drift is
+  measured from the criteria alone`. Pinned by a test on the same findings
+  under both facts.
+- **The judge sees everything and may only take away.** Its input is the
+  checks' report as `report.build` wrote it (handed in by `cli.py` as text,
+  with each probe's outcome and the notices), the goal, the Done lines, and
+  every gated finding numbered by code with its cited line and
+  `agents.CONTEXT_LINES` either side read by code behind a gutter. Its tool
+  is `rule`, a list of `{id, ruling: keep | drop, why}` whose ids are an
+  enum of the numbers code gave, so an id it was not given cannot be
+  written; an id not ruled on is dropped (`the judge did not rule on it`); a
+  second ruling on an id is ignored. **It cannot add**: the schema has no
+  field for a kind, a path, a line or a concern, and the concern it keeps is
+  the specialist's sentence byte for byte. Its `read_file` is confined to
+  the paths the findings cite -- its shelf is the listing cut to them, so
+  any other path is `not in the listing` -- with no `search` and no
+  `list_dir`: it checks the findings it was given, it does not look for new
+  ones. `why` is printed only on a drop's warning line, capped, and never
+  with a verdict word (one that carries one is not shown).
+- **Code's drops are a closed list** (decided 2026-10-16; `agents.drops`),
+  applied whatever the judge ruled, because read broadly the list would
+  empty Conformance, whose whole job is a criterion that reads met: a
+  `cannot-fail` on a test the probe found load-bearing for that criterion; a
+  `drift` on a path the evidence of a met criterion names, unless it names a
+  principle; an `untouched` on a met criterion; a `not-as-claimed` on a
+  criterion met by a sealed test. A `not-as-claimed` on a line met by a file
+  and a head is kept: that disagreement is the point.
+- **The price before the question, the gate before every call.** The data
+  screen (`agents.screen_lines`) is said on stderr, flushed, before anything
+  is spent: the models with provider and base URL (the judge's too, when it
+  is another), the ceiling of calls, the bytes of file text and of commit
+  subjects, today's spend, the files listed and the walk's limits, the
+  changes since the baseline, the principles read, what of `.git` is sent,
+  that file text can include secrets, and how the checks will run; then the
+  price line, then one question, `Send this to <provider>? [y/N]`, answered
+  once for the whole run (`N` or Enter: nothing spent, exit 0). After it
+  `hold_reason` is asked before every call with the trust file read afresh,
+  so a limit reached or a `samt pause` typed elsewhere stops the run at the
+  next call. Every model call is one ledger line of kind `investigate` with
+  a `role` (`conformance`, `tests`, `scope`, `judge`); every read a `read`
+  line. No new ledger kind. Needs a terminal (`setup.interactive`), refused
+  off one with nothing spent; `samt pause`, a loader error, a missing key, a
+  selection with a problem and a judge row with no key are refused the same
+  way, before the baseline is read.
+- **A failure after the question is a line, never an exit 2.** A specialist
+  that fails -- a provider error, a timeout, a reply that is not a report, a
+  hold -- is one line (`the tests agent failed: <why>; this result is
+  incomplete`), its findings are none, the others go on, the judge sees the
+  rest, and the stored result is marked incomplete with the role and the
+  reason. A judge that fails keeps nothing: the person sees *that* it failed,
+  why, and how many findings went unchecked -- never their content, since an
+  unreviewed finding shown is an unreviewed finding acted on. The checks
+  failing after the question is one line, the agents run without them, and
+  the judge is told the checks could not run.
+- **The goal precheck, no model** (`agents.scope_excluded`). A TODO
+  placeholder in FINAL_RESULT.md, or a phase of nothing but guards, takes
+  Scope out of the run with one line saying why and naming `samt init
+  --draft`: drift and untouched work are distances from a written goal.
+  Conformance and Tests still run.
+- **Principles are the preamble's bullets** (`loader.parse_principles`,
+  `Inputs.principles`; corrected 2026-10-17). The `- ` bullets between the
+  `# ` title and the first `## ` heading, prose and comments dropped, a TODO
+  bullet unwritten. Never a criterion: no anchor, no command, no claim, no
+  verdict; the verifier, the proposer and the report never see one, and a
+  goal file whose preamble is its title parses to exactly the phases it
+  always did. Shown to Scope and the judge alone, keyed by code. Not
+  PROJECT_STATE.md's `## Protected rules`, which stays the human's notes,
+  read by no agent.
+- **The baseline and the record are code's, outside the repo.** The baseline
+  is taken on the first `samt agents` run (`baseline.take`, its size said)
+  and kept sealed under `<config>/samt/baselines/`; the record of work is
+  appended at `cli.record` once a baseline exists; both are `baseline.py`'s,
+  pure, and said in docs/boundaries/history.md. The first run has no change
+  to show and says so: its drift and untouched findings are none.
+- **The result is stored sealed, outside the repo** (`findings.py`): one file
+  per run under `<config>/samt/agents/<project>/`, sealed as the baseline
+  is, pruned to `history.KEEP`. Outside the repo because a findings file
+  inside the project could be committed and delivered to the next clone's
+  coding agent -- an injection path; outside it, sealed, a file written by
+  anything but Samt reads as no result. Each finding is stored as (kind,
+  criterion, path) plus its line, concern, role, goal version and how many
+  times it was delivered; never a verdict, never file text beyond the cited
+  line. **Each finding stores its goal version**: the sha256 of its
+  criterion's text, or for a drift the digest of every criterion's and
+  principle's text together. A finding is current while its version matches
+  the goal now, matched by number first and then by text -- renumbered, not
+  rewritten, follows the text; one on an older goal is shown with
+  `on an older goal: ...` and is never delivered. Nothing is re-judged after
+  the fact.
+- **Shown apart, everywhere.** The command's stdout is the checks' report;
+  stderr after `record`'s lines carries one header -- `agents (N kept by the
+  judge; the agents' opinions, nothing above depends on them):` -- then one
+  `agents: <role> raised <kind> on <P.C or path> <concern>` per finding with
+  its cited line beneath behind a gutter (a drift naming a principle reads
+  `against the goal's principle 1 ("...")`, attributed to the goal), then the
+  unread block (of the files listed, how many no specialist opened, by top
+  directory; how many changed since the baseline and never opened; the
+  walk's own limits; the names withheld and the files refused, counted;
+  never a file's text), then the warnings. `samt watch` shows the newest
+  stored result in a section of its own under the body, read through
+  `cli.agents_lines` as `staleness` is, so `watch.py` imports neither the
+  store nor the agents, and gains no key that runs them. `samt history` has
+  a section `agents' findings`, one line per stored run, and with `--json` a
+  key `agents` beside the entries. None is on `Report`, in `--json`, in
+  `history.Entry` or in an MCP result: there is no field for one, pinned.
+- **A different model may judge; a same-model judge that fails the measure
+  needs one.** `--judge-model ID`, and `--judge-provider ROW` when the judge
+  is on another row (decided 2026-10-16): built as any destination is, the
+  row's key by the keystore rule, the typed price when one covers it, else
+  said unpriced (a typed run goes). Typed only. The standing is keyed by the
+  pair (specialists, judge) and is step 4's to record (`agents.pair_standing`
+  returns not-measured until then); when a same-model pair reads `below the
+  bar`, `samt agents` refuses to run it without a `--judge-model`, before
+  anything is spent. An unmeasured pair runs for the person who typed the
+  command and is never delivered -- delivery to the coding agent is step 4b
+  (the plan), not built here.
+
+`agents.py` reaches the provider only through `proposer.complete`, imports
+no verifier, report or history (the judge's view of the checks is text
+`cli.py` wrote), spawns nothing, reads the disk only through `reads.py` and
+one text read of `.git/logs/HEAD`, and writes nothing; `findings.py` imports
+nothing that calls a model; `cli.py` alone imports either. The investigation
+boundary's `deep.py` is now imported by `cli.py` and `agents.py`, which
+shares its budget, its tools' runner and its gate's words and judges
+nothing, as `deep.py` does not. Not measured yet: everything -- step 4 is the
+measure (`samt measure --layer agents`, the bar over the thirteen goldens of
+`measure.AGENTS`), and until a pair clears it, nothing a specialist says
+reaches a coding agent.

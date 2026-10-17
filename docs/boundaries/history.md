@@ -50,6 +50,17 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   file. A record that cannot be written is a line on stderr, as history's
   is. Nothing in the pipeline reads it or the baseline, and `samt history`
   only says where they are kept.
+- **The agents' store is not history either** (`findings.py`, step 3 of
+  the plan, 2026-10-17). A run of `samt agents` is one sealed
+  file under `<config>/samt/agents/<project>/` -- what the judge kept, which
+  role failed, how many findings went unchecked -- outside the repo, where a
+  committed findings file could not reach the next clone's coding agent.
+  `samt history` prints a section `agents' findings`, one line per stored
+  run (when, the destinations, complete or which role failed, how many
+  kept), and with `--json` a key `agents` beside the entries; a file whose
+  seal does not match is a warning and no line. Never in `history.Entry`,
+  which stays verdicts and circumstances, and read by nothing in the
+  pipeline.
 - **Writing it can never change an outcome.** `record` returns lines to say
   and raises nothing; a failed write is a stderr note or a footer line, with
   every verdict and exit code exactly as they were. One file per run, written

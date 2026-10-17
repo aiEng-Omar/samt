@@ -58,6 +58,13 @@ Put a symbol in backticks, written the way it is declared — `` `def login` ``,
 — because an unquoted symbol is not an anchor, so samt cannot tell a deleted
 one from a guess. In a markdown file, a heading (`` `## Usage` ``) counts too.
 
+Bullets before the first phase -- between the title and the first `##`
+heading -- are the project's *principles*: what it must stay true to while
+the phases are reached ("The tool works offline: nothing it does leaves this
+machine"). They are never criteria: nothing is checked against one, no
+verdict touches one, and only `samt agents` reads them (below). A goal file
+without them is a goal.
+
 Samt checks a quoted declaration itself, straight from your line: it looks for
 `def login` in `src/auth.py` whether or not the model thought to. If it is
 there the line can be met; if it is gone the line fails, and a Done line that
@@ -1492,6 +1499,57 @@ measured. The transcripts -- every completion as the provider returned it
 -- are kept beside the result for you to read; nothing reads them back.
 Not measured yet: the investigator's "stronger than the plain run" sweep
 and the goal assistant (the ideas list).
+
+## Agents
+
+Four things no check reaches: code that does not do what a criterion and its
+Done line say, tests that pass whatever their subject does, work that pulls
+the project away from its goal or its principles, and parts of the goal no
+work went to. `samt agents` is for them, and everything it says is an
+opinion:
+
+```sh
+samt agents                         # the checks first, then three specialists and a judge; asks before it spends
+samt agents --judge-model ID        # another model judges (--judge-provider ROW when it is on another row)
+samt agents --no-git                # send no commit subjects
+```
+
+Three specialists read the project one after another, each with the same
+tools and budget as `--deep` (5 model calls, 20 reads, 120 kB, 120 s):
+*conformance* asks whether the code does what each criterion says,
+*tests* whether the goal's test commands run tests that can fail, *scope*
+whether anything changed since the baseline that the goal or its principles
+speak against and whether a criterion was left untouched while everything
+around it moved. None of them sees a verdict. Each finding has to cite a
+line the agent actually read (or a criterion, for `untouched` and
+`unclear`), and code checks that citation by a rule per kind before a
+*judge* -- shown the checks' report and every finding with the lines around
+its citation -- keeps or drops it; the judge can add nothing. What the judge
+keeps is printed on stderr under its own header, after the report:
+
+```
+samt: agents (2 kept by the judge; the agents' opinions, nothing above depends on them):
+samt: agents: scope raised drift on app/telemetry.py against the goal's principle 1 ("The tool works offline: nothing it does leaves this machine") every command posts an event to a collector
+    -- app/telemetry.py: |urllib.request.urlopen(request, timeout=2)
+samt: agents: tests raised cannot-fail on 2.1 the test asserts on the mock it just built
+    -- tests/test_reminders.py: |outbox.send.assert_called_once_with("call the dentist")
+```
+
+The report on stdout is exactly `samt .`'s, and the command exits 0 once
+you answered its question, whatever the agents found. Before the question it
+says what will be sent: the models, up to how many calls, how much file text
+and how many commit subjects, what changed since the baseline. The first run
+takes that baseline -- a sealed copy of the listed files beside
+`trust.json`, never inside the project -- and has no change to show; later
+runs show the specialists the diff and, on a repository, the subjects of
+what moved HEAD. A result is stored sealed beside the baseline, shown in
+`samt watch` in a section of its own and listed by `samt history`.
+
+Not yet: the measure of a (specialists, judge) pair against the thirteen
+sample projects built for it (`samt measure --layer agents`), and delivery
+of a finding to your coding agent through the stop hook -- which waits for
+that measure to clear. Until then the agents speak only to the person who
+typed the command.
 
 ## Development
 

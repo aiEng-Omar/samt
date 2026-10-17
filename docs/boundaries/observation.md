@@ -34,7 +34,12 @@ extra model call, no new ledger kind. Nine rules:
   unmeasured opinion steering an agent is a workflow imposed (agent rule 6).
   The agent that caused the drift is also the one that can satisfy an
   observation cheapest. Revisited under the same bar as "on by default"
-  (the ideas list).
+  (the ideas list). The agents' findings (`samt agents`, built 2026-10-17,
+  docs/boundaries/agents.md) are gated, judged and stored, and reach a
+  person's terminal, the window and `samt history` only; their delivery to
+  the coding agent through the stop hooks is step 4b of the plan,
+  gated on the (specialists, judge) pair clearing the measure, and is not
+  built. The investigator's own observations stay where they are.
 - **Every observation cites a line the investigator read, by the quote's
   rule.** It carries a path and a whole line; code keeps it only when the
   stripped line is in this run's `shown` map for that listed path — the same

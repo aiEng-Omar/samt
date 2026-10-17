@@ -192,5 +192,7 @@ for the answer key. Thirteen rules:
 `reads.py` imports no LLM, not the proposer, the verifier, the ledger, the
 vault or the history. `deep.py` reaches the provider only through
 `proposer.complete`, imports no verifier, report or history, and is imported
-by `cli.py` alone. The verifier gained one function and still imports no
-LLM.
+by `cli.py` and, since 2026-10-17, by `agents.py`, which shares its budget,
+its tools' runner and its gate's words and judges nothing either
+(docs/boundaries/agents.md). The verifier gained one function and still
+imports no LLM.
