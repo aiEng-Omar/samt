@@ -32,8 +32,8 @@ from test_cli import use_client
 from test_proposer import FakeClient
 from typer.testing import CliRunner
 
-from samt import baseline, history, measure
-from samt.cli import app
+from samt import agents, baseline, history, measure, reads
+from samt.cli import _agent_facts, app
 from samt.languages import count_tests
 from samt.loader import load, parse_principles
 from samt.measure import AGENT_BASELINES, AGENTS, AGENTS_PLANTED, GOLDENS, REFLOGS, Planted
@@ -298,3 +298,80 @@ def test_a_reflog_golden_has_a_commit_then_and_another_now(monkeypatch, tmp_path
     run = staged(monkeypatch, tmp_path, name)
     assert run.before_head is not None and run.taken.baseline.commit == run.before_head
     assert run.runs[-1].commit == history.head(run.root) != run.before_head
+
+
+# --- the gate and code's drops on every golden of the set (step 3) -------------------------
+
+ROLE_OF = {"not-as-claimed": "conformance", "cannot-fail": "tests", "drift": "scope", "untouched": "scope", "unclear": "scope"}
+
+
+def quotable_line(root: Path, path: str) -> str:
+    """One line of `path` a read would let a specialist cite: the longest
+    `reads.quotable` line of the file, the way a read of it would show it."""
+    text = (root / path).read_text(encoding="utf-8")
+    lines = [quote for line in text.splitlines() if (quote := reads.quotable(path, line))]
+    assert lines, path
+    return max(lines, key=len)
+
+
+@pytest.mark.parametrize("name", AGENTS)
+def test_every_planted_finding_passes_the_gate_and_codes_drops_when_scripted_on_a_read_line(monkeypatch, tmp_path: Path, name: str):
+    # The acceptance of step 3 on the sample projects: a specialist that
+    # raises exactly the planted finding, citing a line a read of the planted
+    # file would show, is kept by the gate and left by code's drops -- in its
+    # gate's terms, with the facts `samt agents` would hand them. The judge is
+    # a model and is not here; whether a live model raises it is step 4.
+    run = staged(monkeypatch, tmp_path, name)
+    facts = _agent_facts(run.inputs, run.snapshot, run.report, changed=run.changes.paths, candidates=run.candidates)
+    assert agents.scope_excluded(run.inputs) is None
+    for each in AGENTS_PLANTED[name]:
+        path = sorted(each.paths)[0] if each.paths else None
+        shown = {path: frozenset({quotable_line(run.root, path)})} if path else {}
+        principle = None
+        if each.kind == "drift" and run.inputs.principles:
+            principle = "P1"  # the drift goldens break their first principle
+        raw = agents.WireFinding(
+            kind=each.kind,
+            criterion=each.criterion,
+            path=path,
+            line=next(iter(shown[path])) if path else None,
+            concern="a careful reviewer would look here",
+            principle=principle,
+        )
+        kept, dropped = agents.gate([raw], ROLE_OF[each.kind], shown=shown, facts=facts)
+        assert dropped == [] and len(kept) == 1, (name, each, dropped)
+        left, code_dropped = agents.drops(kept, facts)
+        assert code_dropped == [] and left == kept, (name, each, code_dropped)
+        assert left[0].triple == (each.kind, each.criterion, path)
+        if principle:
+            assert left[0].principle == 1 and left[0].principle_text == run.inputs.principles[0]
+
+
+@pytest.mark.parametrize("name", AGENTS)
+def test_the_clean_lines_of_every_golden_hold_nothing_the_scope_gate_would_keep_without_a_principle(monkeypatch, tmp_path: Path, name: str):
+    # The other side: a drift raised on any changed file the goal names, with
+    # no principle, is dropped by the gate; one on a file a met criterion's
+    # evidence names, with no principle, by code's drops; and an untouched on
+    # any criterion that is not planted is dropped.
+    run = staged(monkeypatch, tmp_path, name)
+    facts = _agent_facts(run.inputs, run.snapshot, run.report, changed=run.changes.paths, candidates=run.candidates)
+    planted_drift = {path for each in planted(name, "drift") for path in each.paths}
+    for path in run.changes.paths:
+        if path in planted_drift or not (run.root / path).is_file() or reads.withheld(path):
+            continue
+        try:
+            line = quotable_line(run.root, path)
+        except (AssertionError, UnicodeDecodeError):
+            continue
+        raw = agents.WireFinding(kind="drift", criterion=None, path=path, line=line, concern="c", principle=None)
+        kept, _ = agents.gate([raw], "scope", shown={path: frozenset({line})}, facts=facts)
+        left, _ = agents.drops(kept, facts)
+        assert left == [] or path not in run.named and path not in run.met_evidence, (name, path)
+    planted_untouched = {each.criterion for each in planted(name, "untouched")}
+    for p, phase in enumerate(run.inputs.phases, start=1):
+        for c in range(1, len(phase.criteria) + 1):
+            key = f"{p}.{c}"
+            raw = agents.WireFinding(kind="untouched", criterion=key, path=None, line=None, concern="c")
+            kept, _ = agents.gate([raw], "scope", shown={}, facts=facts)
+            left, _ = agents.drops(kept, facts)
+            assert bool(left) == (key in planted_untouched), (name, key)

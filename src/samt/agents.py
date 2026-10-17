@@ -1237,6 +1237,7 @@ def screen_lines(
     specialists: str,
     judge_words: str,
     calls: int,
+    checks_calls: int,
     log_bytes: int | None,
     today: str,
     listed: int,
@@ -1248,19 +1249,21 @@ def screen_lines(
 ) -> tuple[str, ...]:
     """The data screen, said before the question; every number is code's.
     `specialists` and `judge_words` are the destinations as the price line
-    names them; `changed` is `baseline.changed_words` or None on the run
+    names them; `calls` is the agents' ceiling and `checks_calls` the checks'
+    own (0 or 1); `changed` is `baseline.changed_words` or None on the run
     that took the baseline; `git` is the git line's tail; `checks` says how
     the checks will run."""
-    text = f"up to {size_text(DEFAULT.bytes * 4)} of file text"
+    text = f"up to {size_text(DEFAULT.bytes * (calls // DEFAULT.calls))} of file text"
     if log_bytes:
         text += f" and {size_text(log_bytes)} of commit subjects"
     files = f"{listed} file{'s' if listed != 1 else ''} listed"
     if walk_note:
         files += f" ({walk_note})"
+    before = f" after the checks' {checks_calls}" if checks_calls else ""
     lines = [
         f"agents: {OPINIONS}",
         f"agents: model {specialists}; the judge {judge_words}",
-        f"agents: up to {calls} model calls ({DEFAULT.calls} each), {text}; today so far {today}",
+        f"agents: up to {calls} model calls ({DEFAULT.calls} each){before}, {text}; today so far {today}",
         f"agents: {files}; {changed or 'the baseline was taken this run: nothing has changed since, so drift and untouched findings are none'}",
         (
             f"agents: {principles} principle{'s' if principles != 1 else ''} read from FINAL_RESULT.md; drift is measured from them and the criteria"

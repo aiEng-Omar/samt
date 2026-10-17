@@ -842,6 +842,7 @@ def test_the_data_screen_names_everything_before_the_question_and_no_metric():
         specialists="openai/gpt-6-luna (the measured default) on openrouter (https://openrouter.ai/api/v1)",
         judge_words="the same",
         calls=20,
+        checks_calls=1,
         log_bytes=12_000,
         today="$0.04",
         listed=412,
@@ -854,14 +855,15 @@ def test_the_data_screen_names_everything_before_the_question_and_no_metric():
     assert lines == (
         "agents: conformance, tests and scope, then a judge -- observations only; nothing samt reports depends on them",
         "agents: model openai/gpt-6-luna (the measured default) on openrouter (https://openrouter.ai/api/v1); the judge the same",
-        "agents: up to 20 model calls (5 each), up to 480.0 kB of file text and 12.0 kB of commit subjects; today so far $0.04",
+        "agents: up to 20 model calls (5 each) after the checks' 1, up to 480.0 kB of file text and 12.0 kB of commit subjects; today so far $0.04",
         "agents: 412 files listed (the walk stopped at 2000 files; 37 not listed); 18 changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)",
         "agents: 2 principles read from FINAL_RESULT.md; drift is measured from them and the criteria",
         "agents: git: 14 entries moved HEAD since a1b2c3d; their subjects are sent, --no-git leaves them out",
         "agents: file text can include secrets written into source code; only .env and key-shaped files are withheld",
         "agents: the checks run first, as samt . does: 1 model call, test commands per your setup answer",
     )
-    first_run = agents.screen_lines(specialists="m on p (u)", judge_words="x on y (z)", calls=16, log_bytes=None, today="$0.00", listed=3, walk_note=None, changed=None, principles=0, git="no .git here; nothing sent", checks="no model call, no test command (pass --run-tests)")
+    first_run = agents.screen_lines(specialists="m on p (u)", judge_words="x on y (z)", calls=15, checks_calls=0, log_bytes=None, today="$0.00", listed=3, walk_note=None, changed=None, principles=0, git="no .git here; nothing sent", checks="no model call, no test command (pass --run-tests)")
+    assert first_run[2] == "agents: up to 15 model calls (5 each), up to 360.0 kB of file text; today so far $0.00"
     assert first_run[3] == "agents: 3 files listed; the baseline was taken this run: nothing has changed since, so drift and untouched findings are none"
     assert first_run[4] == "agents: no principles written in FINAL_RESULT.md; drift is measured from the criteria alone"
     assert "commit subjects" not in first_run[2]

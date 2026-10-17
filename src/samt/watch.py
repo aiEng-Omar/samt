@@ -154,6 +154,7 @@ from samt.cli import (
     spend_commands,
     spend_sealed,
     staleness,
+    agents_lines,
     retried_line, typed_price,
     wire,
 )
@@ -267,6 +268,12 @@ class Checked:
     """Whether a full run on the inputs and walk this check read would call
     the model (`cli.needs_a_model`); None when they could not be read."""
 
+    findings: tuple[str, ...] = ()
+    """The newest stored result of `samt agents`, as lines for the window's
+    own section (`cli.agents_lines`): the agents' opinions, shown apart from
+    every verdict pane. Display: no tier and no verdict reads them, and the
+    window has no key that runs the agents."""
+
 
 @dataclass
 class Session:
@@ -314,6 +321,10 @@ class Session:
     behind: bool = False
     moved: str | None = None
     """The staleness line as the last check found it; a full run clears it."""
+
+    findings: tuple[str, ...] = ()
+    """`samt agents`' newest stored result as the last check read it, for the
+    section of its own under the body (`agents_section`)."""
 
     problem: str | None = None
     goal_changed: bool = False
@@ -478,6 +489,7 @@ class Session:
             self.snapshot = checked.snapshot
         self.model_needed = checked.model_needed
         self.goal_changed = checked.goal_changed
+        self.findings = checked.findings
         if checked.run is not None:
             self.run = checked.run
             self.rechecked_at = checked.at
@@ -564,23 +576,26 @@ def check(
     recheck: Callable[..., Run] = recheck,
     rerun_commands: bool = True,
     staleness: Callable[[Path], str | None] = staleness,
+    findings: Callable[[Path], tuple[str, ...]] = agents_lines,
 ) -> Checked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
     `staleness` is asked once per check for the header's line -- how far HEAD
     has moved since the last full run on record -- and through `cli.py`, so
-    this module still does not open the history."""
+    this module still does not open the history; `findings` the same way for
+    `samt agents`' newest stored result, so it opens no store either."""
     at = datetime.now()
+    found = findings(root)
     try:
         inputs = load(root)
     except LoaderError as exc:
-        return Checked(at, None, str(exc), None, False, None, False)
+        return Checked(at, None, str(exc), None, False, None, False, findings=found)
     behind = stale(root)
     moved = staleness(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        return Checked(at, inputs, str(exc), None, behind, None, False, moved)
+        return Checked(at, inputs, str(exc), None, behind, None, False, moved, findings=found)
     model_needed = needs_a_model(
         root,
         inputs,
@@ -601,7 +616,7 @@ def check(
                 )
             except GoalChanged:
                 goal_changed = True
-    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed)
+    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed, found)
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -1023,6 +1038,17 @@ def body(session: Session) -> list[str]:
     if session.inputs is not None:
         return goal_lines(session.inputs.phases)
     return []
+
+
+def agents_section(session: Session) -> list[str]:
+    """`samt agents`' newest stored result, as the last check read it through
+    `cli.agents_lines`: the agents' opinions in a section of their own under
+    the body, apart from every verdict pane, on the report screen alone.
+    Empty when there is none. Display only: the window has no key that runs
+    the agents, and nothing a verdict depends on reads these lines."""
+    if session.screen != "report":
+        return []
+    return list(session.findings)
 
 
 def status(session: Session) -> list[str]:
@@ -1451,6 +1477,10 @@ class WatchApp(App[None]):
     ListView > ListItem.--highlight { background: ansi_default; border-left: thick #8B7B63; }
     ListView:focus > ListItem.--highlight { background: ansi_default; border-left: thick #FBFAF7; }
 
+    #agents { height: auto; max-height: 30%; overflow-y: auto; padding: 0 1; display: none;
+              border-top: solid #8B7B63; color: #8B7B63;
+              text-wrap: nowrap; text-overflow: ellipsis; }
+    #agents.-shown { display: block; }
     #peek { height: auto; max-height: 3; padding: 0 1; display: none; }
     #peek.-shown { display: block; }
 
@@ -1570,6 +1600,8 @@ class WatchApp(App[None]):
                 yield Static(id="view")
             yield ListView(id="rows")
         # The peek: the highlighted line in full, when its row trimmed it.
+        # The agents' findings: their own section under the body, never in it.
+        yield Static(id="agents", markup=False)
         yield Static(id="peek")
         # The bottom dock: a rule, the chat above the ask row, the hints beneath.
         with Vertical(id="bottom"):
@@ -1953,6 +1985,10 @@ class WatchApp(App[None]):
         chat.scroll_end(animate=False)
         self.query_one("#askrow").border_subtitle = status(session)[0]
         self.query_one("#hints", Static).update(hints(session))
+        section = agents_section(session)
+        agents_widget = self.query_one("#agents", Static)
+        agents_widget.set_class(bool(section), "-shown")
+        agents_widget.update("\n".join(section))
         self.query_one("#body").set_class(not main, "-hidden")
         self.query_one("#treeview").set_class(screen == "tree", "-shown")
         self.query_one("#derived").set_class(screen in DERIVED, "-shown")

@@ -131,7 +131,11 @@ from typing import Annotated, Any, Literal, TextIO
 
 import typer
 
+from samt import agents as agents_module
 from samt import baseline
+from samt import findings
+from samt import proposer as proposer_module
+from samt.providers import Selection
 from samt import bearing
 from samt import deep as deep_module
 from samt import vault
@@ -164,6 +168,7 @@ from samt.setup import render as render_setup
 from samt.setup import resolve as resolve_setup
 from samt.trust import MODES, Consent, Destination, Price, TrustError
 from samt.trust import load as load_trust
+from samt.trust import key as trust_key
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
@@ -175,14 +180,19 @@ from samt.models import (
     Claim,
     ClaimResult,
     ContainsEvidence,
+    CriterionReport,
+    FileExistsEvidence,
     Inputs,
     Probed,
     Report,
     SealedTestEvidence,
     Snapshot,
     TestPassesEvidence,
+    Verdict,
     anchors_of,
+    argv_paths,
     command_shaped,
+    named_paths,
     placeholder,
     quoted_commands,
     quoted_files,
@@ -769,16 +779,18 @@ def observation_lines(run: Run) -> tuple[str, ...]:
 PAUSED = "paused -- `samt resume` to continue"
 
 
-def hold_reason(root: Path) -> str | None:
+def hold_reason(root: Path, *, wire_: ledger.Wire | None = None) -> str | None:
     """Why an investigation's next call may not be made, or None: the trust
     file read afresh, so a `samt pause` or a limit reached since the run
     began lands on the next call (protection 7). Off a terminal it is
     `ledger.permit`'s question, as for any paid call; at one, a pause still
-    stops it -- only the first call of a run was typed."""
+    stops it -- only the first call of a run was typed. `wire_` is the call's
+    destination when it is not the environment's (`samt agents`' judge on
+    another row)."""
     consent, _ = load_trust(root)
     if consent.paused:
         return PAUSED
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root))
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root) if wire_ is None else wire_)
     return None if ok else why
 
 
@@ -3194,6 +3206,10 @@ def history_command(
     kept = baseline.kept_line(root)
     if kept is not None:
         print(f"samt: {kept}", file=sys.stderr)
+    # The agents' stored results: a section of their own, never an entry.
+    results, result_notes = findings.read(root)
+    for line in result_notes:
+        print(f"samt: warning: {line}", file=sys.stderr)
     if not entries:
         print(
             f"samt: no history in {Path(root) / history.DIRECTORY / history.RUNS}; "
@@ -3208,9 +3224,13 @@ def history_command(
             if pair
             else history.summary(entries)
         )
+        if not pair:
+            document["agents"] = findings.history_json(results)
         print(json.dumps(document, indent=2))
     else:
         lines = history.timeline(entries, *pair) if pair else history.trend(entries)
+        if not pair:
+            lines.extend(findings.history_lines(results))
         print("\n".join(lines))
     raise typer.Exit(code=EXIT_OK)
 
@@ -4112,9 +4132,552 @@ def doctor_command(
     raise typer.Exit(code=doctor.exit_code(checks))
 
 
+# --- samt agents ------------------------------------------------------------------
+
+agents_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+AGENTS_NEEDS_TERMINAL = (
+    "samt agents needs a person at a terminal: it is a paid run of up to four agents over this "
+    "project, and it asks before it spends"
+)
+AGENTS_NOT_RUN = "agents: not run; nothing spent"
+AGENTS_PAUSED = "agents: paused -- `samt resume` to continue"
+JUDGE_NEEDS_MODEL = "--judge-provider names the judge's row; name its model too (--judge-model ID)"
+JUDGE_BELOW = (
+    "agents: {pair} judging its own findings measured below the bar on the sample projects; "
+    "name another judge (--judge-model ID [--judge-provider ROW]){cleared}"
+)
+CHECKS_FAILED = "agents: the checks could not run: {why}; the agents run without them, and the judge is told"
+
+
+@dataclass(frozen=True)
+class JudgeWire:
+    """Where the judge's calls go: the default row and model unless
+    `--judge-model` (and `--judge-provider`) named another."""
+
+    selection: Selection
+    model: str
+    destination: Destination
+    wire: ledger.Wire
+    client: Any = None
+    """A client for another row, built by `proposer.make_client`; None for
+    the default row, where `complete` builds its own."""
+
+    @property
+    def own(self) -> bool:
+        return self.client is not None
+
+
+def judge_wire(root: Path, consent: Consent, judge_model: str | None, judge_provider: str | None, *, specialists: str) -> JudgeWire:
+    """The judge's destination, built as any destination is: the row (the
+    selected one, or `--judge-provider`'s), the model (`--judge-model`, else
+    the specialists'), the row's base URL, the key by the row's keystore
+    rule, the typed price if one covers it. Typed only: no setup answer, no
+    `.env` name, no file in the repo picks it. Raises `ProposerError` for a
+    row Samt does not know or a row with no key."""
+    if judge_provider is not None:
+        if judge_model is None:
+            raise ProposerError(JUDGE_NEEDS_MODEL)
+        environ = {**os.environ, providers.PROVIDER_ENV: judge_provider}
+        selection = providers.select(environ, stored=tuple(keystore.held()))
+        if selection.problem:
+            raise ProposerError(selection.problem)
+        if selection.provider.key_env is not None and credential(selection).value is None:
+            raise ProposerError(missing_key(selection))
+        client = proposer_module.make_client(selection)
+    else:
+        selection = selected(root)
+        client = None
+    model = judge_model or specialists
+    where = Destination(provider=selection.provider.name, model=model, base_url=selection.base_url or "")
+    key = None
+    if client is not None and selection.provider.key_env is not None:
+        found = credential(selection)
+        if found.value is not None:
+            key = keystore.digest(selection.provider.key_env, found.value)
+    wire_ = ledger.Wire(selection.provider.name, model, selection.base_url, selection.provider.priced, key=key)
+    return JudgeWire(selection=selection, model=model, destination=where, wire=wire_, client=client)
+
+
+def destination_words(found: Resolution, selection: Selection) -> str:
+    """`openai/gpt-6-luna (the measured default) on openrouter (https://...)`."""
+    tag = f" ({found.tag})" if found.tag else ""
+    return f"{found.model}{tag} on {selection.provider.name} ({selection.base_url or '(no base URL)'})"
+
+
+def _evidence_paths_of(item: CriterionReport) -> list[str]:
+    """The paths of a criterion's checked evidence, never its own words."""
+    paths: list[str] = []
+    for result in item.results:
+        for evidence in result.claim.evidence:
+            if isinstance(evidence, (FileExistsEvidence, ContainsEvidence)):
+                found = [evidence.path]
+            elif isinstance(evidence, TestPassesEvidence):
+                found = argv_paths(evidence.argv)
+            elif isinstance(evidence, SealedTestEvidence):
+                found = list(evidence.subjects)
+            else:
+                found = []
+            paths.extend(path for path in found if path not in paths)
+    return paths
+
+
+def _agent_facts(inputs: Inputs, snapshot: Snapshot, report: Report | None, *, changed: Sequence[str], candidates: Sequence[tuple[int, int]]) -> agents_module.Facts:
+    """What the gate and code's drops read, taken from the checks' report:
+    the met criteria, the paths their evidence names, the tests the probe
+    found load-bearing, the criteria met by a sealed test. With no report
+    (the checks could not run) the sets code cannot fill are empty, and the
+    drops that read them never fire."""
+    met: list[tuple[int, int]] = []
+    met_evidence: list[str] = []
+    sealed_met: list[tuple[int, int]] = []
+    load_bearing: dict[tuple[int, int], set[str]] = {}
+    if report is not None:
+        for phase in report.phases:
+            for item in phase.criteria:
+                if not item.met:
+                    continue
+                pair = (phase.number, item.number)
+                met.append(pair)
+                met_evidence.extend(_evidence_paths_of(item))
+                if any(
+                    isinstance(evidence, SealedTestEvidence) and result.verdict is Verdict.VERIFIED
+                    for result in item.results
+                    for evidence in result.claim.evidence
+                ):
+                    sealed_met.append(pair)
+        for probe in report.probes:
+            if probe.outcome == "load-bearing":
+                load_bearing.setdefault((probe.phase, probe.criterion), set()).update(argv_paths(probe.argv))
+    return agents_module.facts(
+        inputs,
+        snapshot,
+        changed=changed,
+        candidates=candidates,
+        met=met,
+        met_evidence=met_evidence,
+        load_bearing=load_bearing,
+        sealed_met=sealed_met,
+    )
+
+
+def _agent_shared(
+    inputs: Inputs,
+    snapshot: Snapshot,
+    report: Report | None,
+    changes: baseline.Changes | None,
+    log: agents_module.GitLog | None,
+    *,
+    attributed: Sequence[str],
+    candidates: Sequence[tuple[int, int]],
+) -> agents_module.Shared:
+    """What every specialist is shown, and the two role sections."""
+    listed = [entry.path for entry in snapshot.files]
+    changed = list(changes.paths) if changes is not None else []
+    named_in_goal: list[str] = []
+    for phase in inputs.phases:
+        for text in phase.criteria:
+            named_in_goal.extend(path for path in named_paths(text) if path not in named_in_goal)
+    criteria = {
+        f"{p}.{c}": text for p, phase in enumerate(inputs.phases, start=1) for c, text in enumerate(phase.criteria, start=1)
+    }
+    commands: list[tuple[str, str, list[str]]] = []
+    unprobed: list[str] = []
+    for key, text in criteria.items():
+        for argv in quoted_commands(text):
+            commands.append((key, " ".join(argv), argv_paths(argv)))
+            if not symbol_anchors(text):
+                unprobed.append(f"{key} `{' '.join(argv)}`: unpaired -- no symbol on its line, so the probe never looks")
+    if report is not None:
+        for probe in report.probes:
+            if probe.outcome == "not probed":
+                unprobed.append(f"{probe.phase}.{probe.criterion} {probe.symbol} in {probe.path}: {probe.detail}")
+    unnamed = [path for path in changed if not any(path in named_paths(text) for text in criteria.values())]
+    hunks = (
+        [(change.path, change.kind, list(change.lines), change.why) for change in changes.files] if changes is not None else []
+    )
+    return agents_module.Shared(
+        goal=agents_module.goal_text(inputs),
+        scope_goal=agents_module.goal_text(inputs, principles=True),
+        done=agents_module.done_text(inputs),
+        listing=render(snapshot),
+        reading=agents_module.reading_list(changed, named_in_goal, attributed, listed),
+        diff=agents_module.diff_text(hunks, since=changes.since if changes is not None else None),
+        git=agents_module.git_text(log, changes.commit if changes is not None else None) if log is not None else None,
+        tests=agents_module.tests_text(commands, unprobed),
+        scope=agents_module.scope_text(unnamed, [f"{p}.{c}" for p, c in candidates], criteria),
+        principles=len(inputs.principles),
+    )
+
+
+def _judge_view(report: Report | None, record_lines: Sequence[str], why: str | None) -> str:
+    """The checks as the judge sees them: the report as `report.build` wrote
+    it, each probe's outcome, the notices; or why they could not run."""
+    if report is None:
+        return f"(the checks could not run: {why})"
+    lines = [render_text(report).rstrip("\n")]
+    if report.probes:
+        lines.append("# the load-bearing probes")
+        lines.extend(
+            f"  {p.phase}.{p.criterion} `{' '.join(p.argv)}` with {p.symbol} in {p.path} made to fail: {p.outcome} -- {p.detail}"
+            for p in report.probes
+        )
+    notices = [line for line in record_lines if line.startswith("notice: ")]
+    if notices:
+        lines.append("# notices (facts code derived from earlier runs)")
+        lines.extend(f"  {line}" for line in notices)
+    return "\n".join(lines) + "\n"
+
+
+def agents_lines(root: Path) -> tuple[str, ...]:
+    """The newest stored result of `samt agents` for `samt watch`'s own
+    section (`findings.window_lines`), or nothing. Here so `watch.py` imports
+    neither the store nor the agents; never raises."""
+    try:
+        latest = findings.latest(root)
+        if latest is None:
+            return ()
+        try:
+            inputs: Inputs | None = load(root)
+        except LoaderError:
+            inputs = None
+        return tuple(findings.window_lines(latest, inputs))
+    except Exception:
+        return ()
+
+
+@agents_app.command()
+def agents_command(
+    root: RootArgument = Path("."),
+    run_tests: RunTestsOption = False,
+    timeout: TimeoutOption = None,
+    judge_model: Annotated[
+        str | None,
+        typer.Option("--judge-model", metavar="ID", help="A different model for the judge; by default the specialists' own."),
+    ] = None,
+    judge_provider: Annotated[
+        str | None,
+        typer.Option(
+            "--judge-provider",
+            metavar="ROW",
+            help="The judge's row of the providers table when it is not the one the specialists use; needs --judge-model.",
+        ),
+    ] = None,
+    no_git: Annotated[
+        bool,
+        typer.Option("--no-git", help="Send nothing of .git: no commit subjects to the specialists."),
+    ] = False,
+) -> None:
+    """Three specialists and a judge read the project for what no check can reach -- opinions only.
+
+    Conformance asks whether the code does what each criterion and its Done
+    line say; Tests whether the tests the goal's commands run test anything;
+    Scope whether work pulls the project away from its goal or its
+    principles (the `- ` bullets before the goal's first phase) and whether
+    goal went untouched. A judge, shown the checks' report and every
+    finding with the lines around its citation, may only keep or drop; code
+    drops what a check settled. Every finding is an observation -- a model's
+    opinion, printed on stderr apart from the report -- and no verdict, tag,
+    count or exit code depends on one.
+
+    The run: the checks first, as `samt .` would with the project's setup
+    answers (the report on stdout, recorded in .samt/history/), then the
+    three specialists one after another, each up to 5 model calls and 20
+    file reads within 120 kB and 120 seconds, then the judge under a fourth
+    budget. On the first run the baseline is taken and kept beside
+    trust.json; later runs show the specialists the diff since it and, on a
+    repository, the subjects of what moved HEAD. Before anything is spent
+    the data screen says the models, the calls, the bytes and today's cost,
+    and asks. File text leaves this machine, and can include secrets
+    written into source code. Needs a terminal.
+
+    Exit codes: 0 once the question was answered (yes or no), whatever the
+    agents found or failed at. 2 refused before anything was spent. The
+    checks' own exit code is `samt .`'s to give.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, run_tests)
+    timeout = timeout_for(consent, timeout)
+    # Refusals before anything is spent, cheapest first.
+    if not setup_module.interactive():
+        print(f"samt: {AGENTS_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if consent.paused:
+        print(f"samt: {AGENTS_PAUSED}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    try:
+        inputs = load(root)
+    except LoaderError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    selection = selected(root)
+    if selection.problem:
+        print(f"samt: {selection.problem}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not has_key():
+        print(f"samt: {missing_key(selection)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    found = resolution(None, root)
+    model = found.model
+    if model == UNNAMED:
+        print(f"samt: {no_model(found, selection)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    where = destination(root)
+    try:
+        judging = judge_wire(root, consent, judge_model, judge_provider, specialists=model)
+    except ProposerError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    if judge_model is None and agents_module.pair_standing(where, judging.destination) == measure_module.BELOW:
+        print(f"samt: {JUDGE_BELOW.format(pair=where.where, cleared='')}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+
+    # The goal precheck, no model: scope may be taken out of the run here.
+    excluded = agents_module.scope_excluded(inputs)
+    roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
+
+    try:
+        snapshot = take(root)
+    except SnapshotError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    listed = [entry.path for entry in snapshot.files]
+    commit = history.head(root)
+    # The baseline: read, or taken now -- the first run has no change to show.
+    found_baseline, note = baseline.read(root)
+    if note:
+        _warn(note)
+    taken = None
+    if found_baseline is None:
+        try:
+            taken = baseline.take(root, snapshot, commit=commit)
+        except baseline.BaselineError as exc:
+            print(f"samt: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
+        found_baseline = taken.baseline
+        _tell(baseline.taken_line(taken))
+    changes = None if taken is not None else baseline.diff(root, snapshot, found_baseline)
+    log = None if no_git else agents_module.git_log(root, found_baseline.commit)
+
+    # The data screen, the price, then the question.
+    calls = agents_module.DEFAULT.calls * (len(roles) + 1)
+    checks_model = needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
+    checks_words = ("1 model call" if checks_model else "no model call") + (
+        ", test commands per your setup answer" if run_tests else ", no test command (pass --run-tests)"
+    )
+    judge_words = "the same" if judging.destination == where else f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
+    log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
+    walk_note = "; ".join(snapshot.notes) if snapshot.truncated and snapshot.notes else None
+    for line in agents_module.screen_lines(
+        specialists=destination_words(found, selection),
+        judge_words=judge_words,
+        calls=calls,
+        checks_calls=1 if checks_model else 0,
+        log_bytes=len(log_text.encode("utf-8")) if log is not None else None,
+        today=f"${ledger.dollars(ledger.today(root).spent)}",
+        listed=len(listed),
+        walk_note=walk_note,
+        changed=baseline.changed_words(changes) if changes is not None else None,
+        principles=len(inputs.principles),
+        git=agents_module.git_words(log, found_baseline.commit, off=no_git),
+        checks=checks_words,
+    ):
+        _tell(line)
+    if excluded:
+        _tell(f"agents: scope does not run: {excluded}")
+    if judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
+        _tell(f"agents: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
+    try:
+        permit_call(root, consent)
+    except Held as exc:
+        print(f"samt: no model call: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    announce_price(root, consent, model, calls=calls + (1 if checks_model else 0), up_to=True)
+    try:
+        answer = read_line(f"Send this to {selection.label}? [y/N] ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        _tell(AGENTS_NOT_RUN)
+        raise typer.Exit(code=EXIT_OK)
+
+    # The checks, as samt . would run them; their report on stdout.
+    report: Report | None = None
+    record_lines: tuple[str, ...] = ()
+    checks_why: str | None = None
+    try:
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=_tell)
+    except Held as exc:
+        checks_why = str(exc)
+    except (LoaderError, SnapshotError, ProposerError) as exc:
+        checks_why = str(exc)
+        if isinstance(exc, TimedOut):
+            unanswered(root, consent, "propose", exc)
+    if checks_why is not None:
+        _tell(CHECKS_FAILED.format(why=checks_why))
+    else:
+        report = completed.report
+        record_lines = record(root, completed, source="cli", run_tests=run_tests)
+        for line in record_lines:
+            print(f"samt: {line}", file=sys.stderr)
+        print(render_text(report), end="", flush=True)
+
+    # The record now holds this run's stamps, so the candidates can be read.
+    runs, note = baseline.record(root)
+    if note:
+        _warn(note)
+    candidates = (
+        baseline.untouched(found_baseline, runs, inputs.phases, changes.paths, casefold=casefolds(root))
+        if changes is not None
+        else []
+    )
+    attributed = [path for run in runs[-1:] for line in run.criteria for path in line.stamps]
+    facts = _agent_facts(inputs, snapshot, report, changed=changes.paths if changes is not None else [], candidates=candidates)
+    shared = _agent_shared(inputs, snapshot, report, changes, log, attributed=attributed, candidates=candidates)
+
+    def written(problem: str | None) -> None:
+        if problem:
+            _warn(problem)
+
+    def paid_for(role: str, wire_: JudgeWire | None):
+        name = wire_.model if wire_ is not None else model
+        price = (
+            ledger.typed(consent, wire_.wire.provider, wire_.model, wire_.wire.base_url) if wire_ is not None else typed_price(consent, model, root)
+        )
+
+        def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+            if retries:
+                _tell(retried_line(name, retries))
+            written(
+                ledger.append(
+                    root,
+                    ledger.call(root, "investigate", source="cli", retries=retries, model=name, tokens=usage, cost=cost, price=price, role=role),
+                )
+            )
+
+        return paid
+
+    def looked(result: deep_module.reads.Result) -> None:
+        written(
+            ledger.append(
+                root,
+                ledger.call(root, "read", source="cli", tool=result.tool, target=result.target, size=result.size, refused=result.refused),
+            )
+        )
+
+    def permit_default(number: int) -> str | None:
+        return hold_reason(root)
+
+    def permit_judge(number: int) -> str | None:
+        return hold_reason(root, wire_=judging.wire) if judging.own else hold_reason(root)
+
+    # The three specialists, one after another; none sees another's conversation.
+    outcomes: list[agents_module.Outcome] = []
+    failed: dict[str, str] = {}
+    for role in roles:
+        try:
+            outcome = agents_module.specialist(
+                role,
+                root,
+                snapshot,
+                shared,
+                facts,
+                model=model,
+                permit=permit_default,
+                paid=paid_for(role, None),
+                looked=looked,
+                tell=_tell,
+            )
+        except ProposerError as exc:
+            if isinstance(exc, TimedOut):
+                unanswered(root, consent, "investigate", exc)
+            outcome = agents_module.Outcome(role=role, failed=str(exc))
+        outcomes.append(outcome)
+        if outcome.failed:
+            failed[role] = outcome.failed
+            _tell(agents_module.failed_line(role, outcome.failed))
+        else:
+            _tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} past the gate, {len(outcome.dropped)} dropped")
+
+    # The judge, then code's drops.
+    gated = [finding for outcome in outcomes for finding in outcome.findings]
+    ids = agents_module.numbered(gated)
+    try:
+        judgement = agents_module.judge(
+            root,
+            snapshot,
+            ids,
+            view=_judge_view(report, record_lines, checks_why),
+            goal=shared.scope_goal,
+            done=shared.done,
+            model=judging.model,
+            client=judging.client,
+            provider=judging.selection.provider if judging.own else None,
+            selection=judging.selection if judging.own else None,
+            permit=permit_judge,
+            paid=paid_for("judge", judging if judging.own else None),
+            looked=looked,
+            tell=_tell,
+        )
+    except ProposerError as exc:
+        if isinstance(exc, TimedOut):
+            unanswered(root, consent, "investigate", exc, model=judging.model)
+        judgement = agents_module.Judgement(failed=str(exc), unchecked=len(ids))
+    kept, code_dropped = agents_module.drops(judgement.kept, facts)
+
+    # The result, stored outside the repo, then said.
+    dropped = [*(line for outcome in outcomes for line in outcome.dropped), *judgement.dropped, *code_dropped]
+    result = findings.Result(
+        project=trust_key(root),
+        at=findings.now_at(),
+        commit=commit,
+        specialists=where,
+        judge=judging.destination,
+        complete=not failed and judgement.failed is None and checks_why is None,
+        failed=failed,
+        judge_failed=judgement.failed,
+        unchecked=judgement.unchecked,
+        git_sent=log is not None and bool(log.entries),
+        dropped=len(dropped),
+        findings=tuple(findings.stored(each, inputs) for each in kept),
+    )
+    try:
+        findings.write(root, result)
+    except OSError as exc:
+        _warn(f"the agents' result could not be stored: {exc.strerror or exc}")
+    if judgement.failed is not None:
+        _tell(agents_module.judge_failed_line(judgement.failed, judgement.unchecked))
+    elif not ids:
+        _tell("agents: nothing reached the judge: no specialist raised a finding the gate kept")
+    _tell(agents_module.header_line(len(kept)))
+    for finding in kept:
+        for line in agents_module.finding_lines(finding):
+            _tell(line)
+    withheld = sum(1 for path in listed if deep_module.reads.withheld(path))
+    refused = sum(1 for state in found_baseline.files if state.why and not state.text and deep_module.reads.withheld(state.path) is None)
+    for line in agents_module.unread_lines(
+        listed,
+        agents_module.opened_files(outcomes),
+        changes.paths if changes is not None else [],
+        notes=snapshot.notes,
+        withheld=withheld,
+        refused=refused,
+    ):
+        _tell(line)
+    for line in dropped:
+        _warn(line)
+    raise typer.Exit(code=EXIT_OK)
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
-    if sys.argv[1:2] == ["mcp"]:
+    if sys.argv[1:2] == ["agents"]:
+        agents_app(sys.argv[2:], prog_name="samt agents")
+    elif sys.argv[1:2] == ["mcp"]:
         mcp_app(sys.argv[2:], prog_name="samt mcp")
     elif sys.argv[1:2] == ["sync"]:
         sync_app(sys.argv[2:], prog_name="samt sync")

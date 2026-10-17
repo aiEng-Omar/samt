@@ -528,7 +528,9 @@ def test_only_the_cli_imports_the_baseline_module():
         if re.search(r"from samt import [^\n]*\bbaseline\b", path.read_text(encoding="utf-8"))
         or "from samt.baseline import" in path.read_text(encoding="utf-8")
     }
-    assert importers == {"cli.py"}
+    # The store of `samt agents`' results (step 3) seals its files as the
+    # baseline does and keeps them under the same project slug; it is as pure.
+    assert importers == {"cli.py", "findings.py"}
 
 
 def test_nothing_in_the_pipeline_is_handed_the_record():
