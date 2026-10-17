@@ -22,6 +22,7 @@ from test_proposer import KEY_ENV, PLANTED, recorded, sample_project, write
 from typer.testing import CliRunner
 
 import samt.agents
+import samt.measure
 import samt.setup
 from samt import agents, baseline, findings, ledger, trust
 from samt.cli import (
@@ -52,6 +53,12 @@ def _keyed_at_a_terminal(monkeypatch):
     monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
     monkeypatch.delenv(MODEL_ENV, raising=False)
     monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    # The shipped agents table is the bar test's business
+    # (tests/golden/test_agents_measured.py): since 2026-10-17 it holds the
+    # measured default's same-model pair as below the bar, which makes the
+    # command refuse that pair -- the refusal is tested below on a patched
+    # standing, and every other test here is about the run itself.
+    monkeypatch.setattr(samt.measure, "AGENTS_MEASURED", {})
 
 
 @pytest.fixture

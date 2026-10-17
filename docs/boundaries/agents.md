@@ -203,7 +203,13 @@ for the pair's standing alone, as `deep.py` does for the investigator's;
 `findings.py` imports nothing that calls a model; `cli.py` alone imports
 either. The investigation boundary's `deep.py` is now imported by `cli.py`
 and `agents.py`, which shares its budget, its tools' runner and its gate's
-words and judges nothing, as `deep.py` does not. Not recorded yet: no pair
-has a run under `tests/fixtures/agents/` (`measure.AGENTS_MEASURED` is
-empty), so until the same-model pair for the measured default is recorded
-and clears, nothing a specialist says reaches a coding agent.
+words and judges nothing, as `deep.py` does not. Recorded 2026-10-17: the
+same-model pair for the measured default, `openai/gpt-6-luna` judging its
+own findings through OpenRouter, two complete runs under
+`tests/fixtures/agents/`, both below the bar (`measure.AGENTS_MEASURED`),
+so `samt agents` refuses that pair without a `--judge-model`; until a pair
+clears, nothing a specialist says reaches a coding agent. A replay of those
+runs names the transcript's model on every call, the checks' included
+(`full_run`'s `model`), and never reads the shell's: found the same day,
+when the bar test refused `no model` on a machine with another provider's
+key exported.

@@ -1758,6 +1758,16 @@ def test_pair_summary_and_agents_line_say_the_standing_and_the_diagnostics():
 # --- the agents layer through the command: a scripted model on the thirteen ------------------------
 
 
+@pytest.fixture
+def unshipped(monkeypatch):
+    """No shipped pair: the table's content is the bar test's business
+    (tests/golden/test_agents_measured.py), and since 2026-10-17 it holds the
+    measured default's same-model pair as below the bar, which the stricter
+    rule would put over any standing a run here derives. The tests of the
+    command measure the command."""
+    monkeypatch.setattr(measure, "AGENTS_MEASURED", {})
+
+
 def agents_open() -> set[str]:
     """The agents goldens whose checks ask a model: the checks' one call."""
     from samt.cli import _open
@@ -1834,7 +1844,7 @@ def nothing_left_for_the_copies() -> bool:
     return all(not (config / name).exists() or not any((config / name).iterdir()) for name in (baseline.BASELINES, baseline.RECORD)) and not (config / "agents").exists()
 
 
-def test_an_agents_measure_before_the_question_says_the_pair_the_calls_and_the_ceiling(tmp_path: Path, monkeypatch, tty, keyed):
+def test_an_agents_measure_before_the_question_says_the_pair_the_calls_and_the_ceiling(tmp_path: Path, monkeypatch, tty, keyed, unshipped):
     use_client(monkeypatch, Listing())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
@@ -1877,7 +1887,7 @@ def test_an_agents_measure_before_the_question_says_the_pair_the_calls_and_the_c
     assert ledger.read(tmp_path)[0] == []
 
 
-def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives_the_pairs_standing(tmp_path: Path, monkeypatch, tty, keyed):
+def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives_the_pairs_standing(tmp_path: Path, monkeypatch, tty, keyed, unshipped):
     mine = measure.openrouter(MODEL)
     script = [item for name in AGENTS for item in agents_script(name)]
     client = ScriptedClient(*script)
@@ -1954,7 +1964,7 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     assert len([each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]) == 2 * len(script)
 
 
-def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_judge_below_the_bar_is_refused(tmp_path: Path, monkeypatch, tty, keyed):
+def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_judge_below_the_bar_is_refused(tmp_path: Path, monkeypatch, tty, keyed, unshipped):
     from test_proposer import sample_project
 
     mine = measure.openrouter(MODEL)
@@ -1997,7 +2007,7 @@ def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_j
     assert ledger.read(root)[0] == []
 
 
-def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, monkeypatch, tty, keyed):
+def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, monkeypatch, tty, keyed, unshipped):
     mine = measure.openrouter(MODEL)
     other = measure.openrouter("vendor/other-judge")
     client = ScriptedClient(*[item for name in AGENTS for item in agents_script(name)])

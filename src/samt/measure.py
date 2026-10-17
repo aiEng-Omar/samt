@@ -1907,16 +1907,64 @@ def pair_fingerprint(name: str, pair: Pair) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType({})
+AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType(
+    {
+        (openrouter("openai/gpt-6-luna"), openrouter("openai/gpt-6-luna")): Pair(
+            specialists=openrouter("openai/gpt-6-luna"),
+            judge=openrouter("openai/gpt-6-luna"),
+            goldens=SHIPPED,
+            runs=(
+                AgentsRun(
+                    at="2026-10-17T17:39:08Z",
+                    run="run1",
+                    admitted=14,
+                    hits=7,
+                    planted=11,
+                    found=7,
+                    calls=101,
+                    cost=0.022030625,
+                    before={
+                        "conformance": RoleCounts(admitted=11, hits=4, found=4),
+                        "tests": RoleCounts(admitted=1, hits=1, found=1),
+                        "scope": RoleCounts(admitted=16, hits=2, found=2),
+                    },
+                    judge=Judged(planted_kept=7, planted_dropped=0, clean_kept=10, clean_dropped=11),
+                    code_dropped=3,
+                ),
+                AgentsRun(
+                    at="2026-10-17T18:04:30Z",
+                    run="run2",
+                    admitted=15,
+                    hits=10,
+                    planted=11,
+                    found=9,
+                    calls=107,
+                    cost=0.02038808,
+                    before={
+                        "conformance": RoleCounts(admitted=11, hits=5, found=4),
+                        "tests": RoleCounts(admitted=1, hits=1, found=1),
+                        "scope": RoleCounts(admitted=17, hits=5, found=5),
+                    },
+                    judge=Judged(planted_kept=10, planted_dropped=1, clean_kept=11, clean_dropped=7),
+                    code_dropped=6,
+                ),
+            ),
+        ),
+    }
+)
 """(specialists, judge) -> the pair's entry Samt ships, for every pair with
 runs recorded under `tests/fixtures/agents/<pair slug>/<run>/`. The
 fixtures' shadow, as `MEASURED` is: the bar test
 (`tests/golden/test_agents_measured.py`) replays every recorded run on the
 installed projects and asserts this table *equal* to what they derive, both
-ways, so it is never typed alone. Empty until the first pair is recorded
-(2026-10-17): the same-model pair for the measured default is recorded
-first, and until a pair clears, nothing a specialist says reaches a coding
-agent (the plan, "Measurement")."""
+ways, so it is never typed alone. The first pair recorded (2026-10-17) is
+the same-model pair for the measured default, `openai/gpt-6-luna` judging
+its own findings through OpenRouter: two complete runs, both below the bar
+(precision 0.50 then 0.67 against 0.9; recall 0.64 then 0.82), no failed
+reply -- so `samt agents` refuses that pair without a `--judge-model`, and
+nothing a specialist says reaches a coding agent until a pair clears
+(the plan, "Measurement"). The `at` of each run is the instant
+of its last recorded completion."""
 
 
 def shipped_pair(specialists: Destination, judge: Destination) -> str | None:
