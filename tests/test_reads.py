@@ -743,6 +743,7 @@ def test_the_source_of_reads_writes_nothing_and_starts_nothing():
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module)
     assert imported == {
+        "hashlib",  # `digest`: a file hashed for the baseline, its bytes kept nowhere
         "os",
         "stat",
         "collections.abc",

@@ -716,6 +716,51 @@ def quoted_commands(criterion: str) -> list[tuple[str, ...]]:
     return commands
 
 
+def argv_paths(argv: tuple[str, ...]) -> list[str]:
+    """The arguments of one command that could be a file: every token after
+    the runner (and a literal `uv run`) that is not an option, a pytest node
+    id cut back to its file, a trailing slash dropped. Whether one *is* a
+    file is the disk's to say; `pytest -k expr` offers `expr`, and nothing
+    is there. Empty for a command with no allowed runner."""
+    runner = runner_of(argv)
+    if runner is None:
+        return []
+    start = (len(WRAPPER) if argv[: len(WRAPPER)] == WRAPPER else 0) + len(runner)
+    paths: list[str] = []
+    for token in argv[start:]:
+        if token.startswith("-"):
+            continue
+        path = token.split("::", 1)[0].replace("\\", "/").removeprefix("./").rstrip("/")
+        if path and path not in paths:
+            paths.append(path)
+    return paths
+
+
+def named_paths(criterion: str) -> list[str]:
+    """The paths a criterion's own words name in backticks: the file
+    arguments of the commands it quotes (`argv_paths`), and every
+    path-shaped token (`path_tokens`) of its other spans. In the line's
+    order, each once, forward slashes. Words, not files: `models.Claim`
+    is offered too, and whether anything is there is the disk's to say.
+    What the record of work attributes to a criterion beside the paths of
+    its evidence (`baseline.attributed`)."""
+    found: list[str] = []
+    for span in _SPAN.findall(criterion):
+        argv = tuple(span.split())
+        if runner_of(argv) is not None and all(token_problem(token) is None for token in argv):
+            paths = argv_paths(argv)
+        elif len(argv) == 1 and argv[0].replace("\\", "/").endswith("/") and PATH_TOKEN.fullmatch(argv[0].rstrip("/\\")):
+            # `tests/` alone in backticks: a directory, said as one --
+            # `path_tokens` sets a bare word aside, a slash does not.
+            paths = [argv[0].replace("\\", "/").rstrip("/")]
+        else:
+            paths = [token.as_posix() for token in path_tokens(span)]
+        for path in paths:
+            if path not in found:
+                found.append(path)
+    return found
+
+
 def refused_commands(criterion: str) -> list[tuple[str, str]]:
     """The commands a criterion quotes that the token rules refuse, each with
     why: a backticked span that starts with an allowed runner, as

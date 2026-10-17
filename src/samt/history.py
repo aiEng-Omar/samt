@@ -82,16 +82,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import languages
 from samt.models import (
-    WRAPPER,
     CriterionReport,
     Report,
     TestPassesEvidence,
     Verdict,
+    argv_paths,
     command_shaped,
     guard,
     placeholder,
     quoted_commands,
-    runner_of,
 )
 from samt.snapshot import skipped
 
@@ -608,15 +607,8 @@ def _command_paths(item: CriterionReport) -> list[str]:
                 argvs.append(evidence.argv)
     paths: list[str] = []
     for argv in argvs:
-        runner = runner_of(argv)
-        if runner is None:
-            continue
-        start = (len(WRAPPER) if argv[: len(WRAPPER)] == WRAPPER else 0) + len(runner)
-        for token in argv[start:]:
-            if token.startswith("-"):
-                continue
-            path = token.split("::", 1)[0].replace("\\", "/").removeprefix("./").rstrip("/")
-            if path and path not in paths:
+        for path in argv_paths(argv):
+            if path not in paths:
                 paths.append(path)
     return paths
 

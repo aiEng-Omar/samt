@@ -38,6 +38,7 @@ LLM, not the proposer, the verifier, the ledger, the vault or the history. A
 test pins both.
 """
 
+import hashlib
 import os
 import stat
 from collections.abc import Callable, Mapping
@@ -476,6 +477,18 @@ def _withheld(path: str) -> str | None:
 def _text(shelf: Shelf, listed: str) -> tuple[str | None, str | None]:
     """A listed file's text as the verifier would read it (`utf-8-sig`), or
     None and the fixed reason. Never raises."""
+    data, why = served(shelf, listed)
+    if data is None:
+        return None, why
+    return data.decode("utf-8-sig"), None
+
+
+def served(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
+    """The bytes of a listed file `read_file` would serve -- not withheld,
+    vetted (`_vet`), UTF-8 text with no NUL -- or None and the fixed reason.
+    What a baseline keeps of a file (`baseline.take`): the same files, the
+    same refusals, so nothing `read_file` would withhold is ever copied out
+    of the project. Never raises."""
     why = _withheld(listed)
     if why:
         return None, why
@@ -485,12 +498,34 @@ def _text(shelf: Shelf, listed: str) -> tuple[str | None, str | None]:
     if b"\x00" in data:
         return None, NOT_TEXT
     try:
-        return data.decode("utf-8-sig"), None
+        data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return None, NOT_TEXT
+    return data, None
 
 
-def _vet(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
+def digest(shelf: Shelf, listed: str) -> tuple[str, int] | None:
+    """The sha256 and the size of a listed file, whatever its name, size or
+    encoding -- vetted as `read_file` vets a file, and read in chunks that
+    are hashed and never kept. None when the file may not be opened (a
+    link, Samt's own directory, unreadable). A digest is not text: a
+    withheld name or a file over `MAX_FILE_BYTES` is hashed, so a change
+    to it can be said, and its bytes go nowhere. Never raises."""
+    found = hashlib.sha256()
+    size = 0
+
+    def feed(chunk: bytes) -> None:
+        nonlocal size
+        found.update(chunk)
+        size += len(chunk)
+
+    data, _ = _vet(shelf, listed, whole=True, feed=feed)
+    return None if data is None else (found.hexdigest(), size)
+
+
+def _vet(
+    shelf: Shelf, listed: str, *, whole: bool = False, feed: Callable[[bytes], None] | None = None
+) -> tuple[bytes | None, str | None]:
     """The bytes of one listed file, or None and why not.
 
     The checks a lookup cannot make, because the disk may have changed since
@@ -498,7 +533,11 @@ def _vet(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
     a pipe, not hard-linked from elsewhere); its resolved path is the listed
     one, so no directory on the way is a link either; it is not under Samt's
     own config directory; and the handle that gets read is the file that was
-    checked, read to a cap -- so nothing swapped in between is served."""
+    checked, read to a cap -- so nothing swapped in between is served.
+
+    With `feed`, every chunk goes to it and none is kept (the bytes returned
+    are empty), and `whole` reads past `MAX_FILE_BYTES`: `digest`'s way."""
+    cap = None if whole else MAX_FILE_BYTES
     location = shelf.root / listed
     try:
         before = os.lstat(location)
@@ -511,7 +550,7 @@ def _vet(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
         config = trust.config_dir().resolve()
         if resolved == config or config in resolved.parents:
             return None, SAMT_OWN
-        if before.st_size > MAX_FILE_BYTES:
+        if cap is not None and before.st_size > cap:
             return None, TOO_LARGE
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         descriptor = os.open(location, flags)
@@ -521,17 +560,20 @@ def _vet(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
                 return None, LINKED
             chunks: list[bytes] = []
             held = 0
-            while held <= MAX_FILE_BYTES:
-                chunk = os.read(descriptor, min(65_536, MAX_FILE_BYTES + 1 - held))
+            while cap is None or held <= cap:
+                chunk = os.read(descriptor, 65_536 if cap is None else min(65_536, cap + 1 - held))
                 if not chunk:
                     break
-                chunks.append(chunk)
+                if feed is None:
+                    chunks.append(chunk)
+                else:
+                    feed(chunk)
                 held += len(chunk)
         finally:
             os.close(descriptor)
     except (OSError, ValueError):
         return None, UNREADABLE
-    if held > MAX_FILE_BYTES:
+    if cap is not None and held > cap:
         return None, TOO_LARGE
     return b"".join(chunks), None
 

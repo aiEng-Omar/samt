@@ -37,6 +37,19 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   cost, beside the trust file outside the repo (see "The consent boundary").
   It holds no verdict, so nothing in the pipeline reading it would matter,
   and nothing in the pipeline reads it either.
+- **The record of work is not history** (`baseline.py`, step 1 of
+  the plan). At `cli.record`'s moment, after the report is
+  frozen, a project with a `samt agents` baseline also gets one line in
+  `<config>/samt/record/<project>/`: for each criterion, its goal version
+  and the stamps of the files attributed to it -- the paths its own words
+  name in backticks and the paths of the evidence the run checked for it,
+  whatever the verifier said of them. Never a verdict, a tag or a count;
+  outside the repo and sealed, because it decides which criteria `samt
+  agents` may call untouched; not written at all while there is no baseline
+  (decided 2026-10-16), so a user who never runs `samt agents` gets no such
+  file. A record that cannot be written is a line on stderr, as history's
+  is. Nothing in the pipeline reads it or the baseline, and `samt history`
+  only says where they are kept.
 - **Writing it can never change an outcome.** `record` returns lines to say
   and raises nothing; a failed write is a stderr note or a footer line, with
   every verdict and exit code exactly as they were. One file per run, written

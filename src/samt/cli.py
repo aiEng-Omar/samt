@@ -131,6 +131,7 @@ from typing import Annotated, Any, Literal, TextIO
 
 import typer
 
+from samt import baseline
 from samt import bearing
 from samt import deep as deep_module
 from samt import vault
@@ -1467,6 +1468,7 @@ def record(
     files = _stamps(root, run)
     lines.extend(_notices(root, run, source=source, run_tests=run_tests, files=files))
     lines.extend(_canaries(root, run))
+    lines.extend(_record_work(root, run))
     try:
         written = (write or history.write)(
             root,
@@ -1528,6 +1530,24 @@ def _notices(
         return [f"notice: {line}" for line in history.said(history.notices(current, earlier))]
     except Exception:  # reading the past is fail-open
         return []
+
+
+def _record_work(root: Path, run: Run) -> list[str]:
+    """This run's line in the record of work `samt agents` reads
+    (`baseline.work`): the files attributed to each criterion, stamped,
+    never a verdict. Only for a project with a baseline -- no run before one
+    is ever read -- and after the report is frozen. Lines to say, like
+    everything in `record`: a record that cannot be written is a note, never
+    a failed run, and nothing here can reach the report."""
+    try:
+        if not baseline.exists(root):
+            return []
+        line = baseline.work(root, run.report, run.walked, commit=history.head(root))
+        return [f"record of work: {note}" for note in baseline.append(root, line)]
+    except OSError as exc:
+        return [f"record of work not written: {exc.strerror or exc}"]
+    except Exception as exc:  # a courtesy for a later command; the report is ready
+        return [f"record of work not written: {exc!r}"]
 
 
 CANARY_FILES_SHOWN = 3
@@ -3171,6 +3191,9 @@ def history_command(
     entries, notes = history.read(root)
     for line in notes:
         print(f"samt: warning: {line}", file=sys.stderr)
+    kept = baseline.kept_line(root)
+    if kept is not None:
+        print(f"samt: {kept}", file=sys.stderr)
     if not entries:
         print(
             f"samt: no history in {Path(root) / history.DIRECTORY / history.RUNS}; "
