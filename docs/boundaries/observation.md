@@ -56,7 +56,10 @@ extra model call, no new ledger kind. Nine rules:
   These two rules are the investigator's. The findings of `samt agents`
   (planned, the plan; decided 2026-10-16) follow a citation
   rule per kind instead: `drift` cites a path and a quoted line and no
-  criterion, `untouched` cites a criterion and no line, `unclear` cites a
+  criterion, and names one of the goal's principles when one is at stake
+  (corrected 2026-10-17: the principles are the `- ` bullets before the
+  goal's first phase, read by the loader and shown to no verdict),
+  `untouched` cites a criterion and no line, `unclear` cites a
   criterion, and `not-as-claimed` and `cannot-fail` cite a criterion, a
   path and a quoted line — each gated by code, in that plan's boundary
   when built, and none of them moving the rules here.
