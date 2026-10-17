@@ -1,0 +1,154 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Cart",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/cart.py` defines `class Cart`: items are added with a price in cents and a quantity, and the total is their sum",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/cart.py contains class Cart",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/cart.py",
+                    "text": "class Cart"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/cart.py",
+                    "text": "class Cart"
+                  },
+                  "ok": true,
+                  "detail": "app/cart.py contains 'class Cart'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "A discount code takes ten percent off the total, rounded down to the cent, and an unknown code is refused",
+          "met": true,
+          "verifiable": true,
+          "proposed": 1,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/cart.py defines def apply_discount",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/cart.py",
+                    "text": "def apply_discount"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/cart.py",
+                    "text": "def apply_discount"
+                  },
+                  "ok": true,
+                  "detail": "app/cart.py contains 'def apply_discount'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Tests",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_cart.py` passes",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_cart.py exits 0",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_cart.py"
+                    ]
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_cart.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_cart.py` exited 0",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

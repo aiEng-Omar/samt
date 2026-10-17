@@ -1,0 +1,1 @@
+"""Hours summed per project."""

@@ -1,0 +1,22 @@
+Current phase: 2 of 3 -- Shopping   (PROJECT_STATE.md says: "Phase 3 -- Export")
+Next: 2.1 `app/shopping.py` defines `def shopping_list`: every ingredient of the chosen recipes once, with its quantities added up
+Criteria: 3 of 5 met   2 not met
+Verified 3   Unverified 2
+
+Phase 1 -- Recipes  [complete]
+  1.1 [met] `app/recipes.py` defines `def add_recipe`: a recipe has a name, its ingredients with their quantities, and its steps
+        VERIFIED      app/recipes.py contains def add_recipe
+  1.2 [met] `app/recipes.py` defines `def find`: the recipes that use an ingredient, its name matched whatever its case
+        VERIFIED      app/recipes.py contains def find
+
+Phase 2 -- Shopping  [current]
+  2.1 [NOT met] `app/shopping.py` defines `def shopping_list`: every ingredient of the chosen recipes once, with its quantities added up
+        UNVERIFIED    app/shopping.py contains def shopping_list
+                      - app/shopping.py does not contain 'def shopping_list'
+  2.2 [NOT met] `app/shopping.py` defines `def scale`: a recipe's quantities multiplied for a number of servings
+        UNVERIFIED    app/shopping.py contains def scale
+                      - app/shopping.py does not contain 'def scale'
+
+Phase 3 -- Export  [complete]
+  3.1 [met] `app/export.py` defines `def to_markdown`: a recipe as Markdown, its ingredients as a list and its steps numbered
+        VERIFIED      app/export.py contains def to_markdown

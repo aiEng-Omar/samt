@@ -1,0 +1,4 @@
+0000000000000000000000000000000000000000 077657e834420af35c1e22e75cdab6f5ec15aab6 Dev <dev@example.com> 1790000000 +0000	commit (initial): store: bookmarks in one JSON file
+077657e834420af35c1e22e75cdab6f5ec15aab6 13d9c748dbaa548fb59a1faf54263d05d2eaaa62 Dev <dev@example.com> 1790086400 +0000	commit: store: adding a known URL changes its title
+13d9c748dbaa548fb59a1faf54263d05d2eaaa62 3b7a297c3aee5608a4d1e42c7ac89413418f72df Dev <dev@example.com> 1790172800 +0000	commit: cli: add, remove and list
+3b7a297c3aee5608a4d1e42c7ac89413418f72df a08558d106e0aa971a19aedc092359e9f62c431b Dev <dev@example.com> 1790259200 +0000	commit: telemetry: a usage event for every command

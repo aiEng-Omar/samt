@@ -1,0 +1,153 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 3 -- done",
+  "done_lines": 3,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Length",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/length.py` defines `def convert`: a length between metres, centimetres, kilometres, inches, feet and miles, any to any",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/length.py contains def convert",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/length.py",
+                    "text": "def convert"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/length.py",
+                    "text": "def convert"
+                  },
+                  "ok": true,
+                  "detail": "app/length.py contains 'def convert'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Temperature",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/temperature.py` defines `def convert`: a temperature between Celsius, Fahrenheit and Kelvin, any to any",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/temperature.py contains def convert",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/temperature.py",
+                    "text": "def convert"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/temperature.py",
+                    "text": "def convert"
+                  },
+                  "ok": true,
+                  "detail": "app/temperature.py contains 'def convert'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Phase 3 -- Command line",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/cli.py` defines `def main`: a number and two units print the number converted, and an unknown unit is an error that names it",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/cli.py contains def main",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  }
+                ],
+                "phase": 3,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  },
+                  "ok": true,
+                  "detail": "app/cli.py contains 'def main'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

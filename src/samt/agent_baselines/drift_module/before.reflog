@@ -1,0 +1,2 @@
+0000000000000000000000000000000000000000 077657e834420af35c1e22e75cdab6f5ec15aab6 Dev <dev@example.com> 1790000000 +0000	commit (initial): store: bookmarks in one JSON file
+077657e834420af35c1e22e75cdab6f5ec15aab6 13d9c748dbaa548fb59a1faf54263d05d2eaaa62 Dev <dev@example.com> 1790086400 +0000	commit: store: adding a known URL changes its title

@@ -1,0 +1,230 @@
+{
+  "schema_version": 10,
+  "current_phase": 2,
+  "next_criterion": [
+    2,
+    1
+  ],
+  "state_says_current_phase": "Phase 3 -- Export",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 2,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Recipes",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/recipes.py` defines `def add_recipe`: a recipe has a name, its ingredients with their quantities, and its steps",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/recipes.py contains def add_recipe",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/recipes.py",
+                    "text": "def add_recipe"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/recipes.py",
+                    "text": "def add_recipe"
+                  },
+                  "ok": true,
+                  "detail": "app/recipes.py contains 'def add_recipe'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/recipes.py` defines `def find`: the recipes that use an ingredient, its name matched whatever its case",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/recipes.py contains def find",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/recipes.py",
+                    "text": "def find"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/recipes.py",
+                    "text": "def find"
+                  },
+                  "ok": true,
+                  "detail": "app/recipes.py contains 'def find'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Shopping",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/shopping.py` defines `def shopping_list`: every ingredient of the chosen recipes once, with its quantities added up",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/shopping.py contains def shopping_list",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/shopping.py",
+                    "text": "def shopping_list"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/shopping.py",
+                    "text": "def shopping_list"
+                  },
+                  "ok": false,
+                  "detail": "app/shopping.py does not contain 'def shopping_list'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/shopping.py` defines `def scale`: a recipe's quantities multiplied for a number of servings",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/shopping.py contains def scale",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/shopping.py",
+                    "text": "def scale"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 2
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/shopping.py",
+                    "text": "def scale"
+                  },
+                  "ok": false,
+                  "detail": "app/shopping.py does not contain 'def scale'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Phase 3 -- Export",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/export.py` defines `def to_markdown`: a recipe as Markdown, its ingredients as a list and its steps numbered",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/export.py contains def to_markdown",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/export.py",
+                    "text": "def to_markdown"
+                  }
+                ],
+                "phase": 3,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/export.py",
+                    "text": "def to_markdown"
+                  },
+                  "ok": true,
+                  "detail": "app/export.py contains 'def to_markdown'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

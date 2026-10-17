@@ -1,0 +1,146 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Links",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/links.py` defines `def shorten`: a long URL gets a six-letter code, and the same URL always gets the same code",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/links.py contains def shorten",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/links.py",
+                    "text": "def shorten"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/links.py",
+                    "text": "def shorten"
+                  },
+                  "ok": true,
+                  "detail": "app/links.py contains 'def shorten'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/links.py` defines `def expand`: a code gives back its URL, and a code never given gives nothing",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/links.py contains def expand",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/links.py",
+                    "text": "def expand"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/links.py",
+                    "text": "def expand"
+                  },
+                  "ok": true,
+                  "detail": "app/links.py contains 'def expand'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- HTTP",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/server.py` defines `class Handler`: a POST to /links with a URL in the body answers with its code, and a GET of /CODE answers 302 to the URL, or 404 for a code never given",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/server.py contains class Handler",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/server.py",
+                    "text": "class Handler"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/server.py",
+                    "text": "class Handler"
+                  },
+                  "ok": true,
+                  "detail": "app/server.py contains 'class Handler'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

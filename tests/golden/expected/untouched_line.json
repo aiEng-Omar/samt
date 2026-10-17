@@ -1,0 +1,186 @@
+{
+  "schema_version": 10,
+  "current_phase": 1,
+  "next_criterion": [
+    1,
+    3
+  ],
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 1,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Entries",
+      "complete": false,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/entries.py` defines `def log`: an entry is a project, a date and a number of hours, and hours outside 0 to 24 are refused",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/entries.py contains def log",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/entries.py",
+                    "text": "def log"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/entries.py",
+                    "text": "def log"
+                  },
+                  "ok": true,
+                  "detail": "app/entries.py contains 'def log'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/entries.py` defines `def week`: the entries of one ISO week, in date order",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/entries.py contains def week",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/entries.py",
+                    "text": "def week"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/entries.py",
+                    "text": "def week"
+                  },
+                  "ok": true,
+                  "detail": "app/entries.py contains 'def week'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "text": "`app/totals.py` defines `def by_project`: the hours of a list of entries, summed per project",
+          "met": false,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/totals.py contains def by_project",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/totals.py",
+                    "text": "def by_project"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 3
+              },
+              "verdict": "UNVERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/totals.py",
+                    "text": "def by_project"
+                  },
+                  "ok": false,
+                  "detail": "app/totals.py does not contain 'def by_project'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Report",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/report.py` defines `def render`: one line per project with its hours for the week, then the week's total",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/report.py contains def render",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/report.py",
+                    "text": "def render"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/report.py",
+                    "text": "def render"
+                  },
+                  "ok": true,
+                  "detail": "app/report.py contains 'def render'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

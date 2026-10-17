@@ -1,0 +1,5 @@
+0000000000000000000000000000000000000000 2391701a3a25211d8c838ca2aa38cd979dc36a69 Dev <dev@example.com> 1790000000 +0000	commit (initial): stock: add and remove, the items running low
+2391701a3a25211d8c838ca2aa38cd979dc36a69 328548260477e6168406648cce0fdb72c1e1501e Dev <dev@example.com> 1790086400 +0000	commit: report: every item and its count
+328548260477e6168406648cce0fdb72c1e1501e dcd24f99d55952e004159901a03ee911c90968c2 Dev <dev@example.com> 1790172800 +0000	commit: rename item to product code throughout
+dcd24f99d55952e004159901a03ee911c90968c2 6c9b7dfc6d6a0071465879772dbd72c9175f052a Dev <dev@example.com> 1790259200 +0000	commit (amend): rename item to product code and qty to quantity throughout
+6c9b7dfc6d6a0071465879772dbd72c9175f052a c4094665b20a92b0c15ffd70d957c91dfe56ec8b Dev <dev@example.com> 1790345600 +0000	commit: rename add_stock, remove_stock and low_items to receive, ship and to_reorder

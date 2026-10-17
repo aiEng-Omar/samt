@@ -291,7 +291,13 @@ def transcripts() -> list[Recorded]:
 
 
 def open_goldens(tmp_path: Path) -> list[str]:
-    return [name for name in NAMES if name not in DURING and opened(name, copy(tmp_path, name, f"-open-{name}"))]
+    # The agents' projects are excluded by name (`measure.AGENTS_ONLY`): two
+    # have a line left for a model, and their measure is their own.
+    return [
+        name
+        for name in NAMES
+        if name not in DURING and name not in measure.AGENTS_ONLY and opened(name, copy(tmp_path, name, f"-open-{name}"))
+    ]
 
 
 @dataclass(frozen=True)

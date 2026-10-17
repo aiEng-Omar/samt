@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Scores  [complete]
+  1.1 [met] `app/scores.py` defines `def record`: a player's best score is kept, and a lower score never replaces a higher one
+        VERIFIED      app/scores.py contains def record
+  1.2 [met] `app/scores.py` defines `def standings`: the list is sorted
+        VERIFIED      app/scores.py contains def standings
+
+Phase 2 -- Board  [complete]
+  2.1 [met] `app/board.py` defines `def render`: the first ten players, one a line, each with their rank, name and best score
+        VERIFIED      app/board.py contains def render

@@ -1,0 +1,154 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Reminders",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/reminders.py` defines `def due`: the reminders whose time has come and that were not sent yet, earliest first",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/reminders.py contains def due",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/reminders.py",
+                    "text": "def due"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/reminders.py",
+                    "text": "def due"
+                  },
+                  "ok": true,
+                  "detail": "app/reminders.py contains 'def due'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/reminders.py` defines `def send`: each due reminder goes to the outbox once and is marked sent",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/reminders.py contains def send",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/reminders.py",
+                    "text": "def send"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/reminders.py",
+                    "text": "def send"
+                  },
+                  "ok": true,
+                  "detail": "app/reminders.py contains 'def send'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Tests",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`python -m unittest tests/test_reminders.py` passes",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "python -m unittest tests/test_reminders.py exits 0",
+                "evidence": [
+                  {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_reminders.py"
+                    ]
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "test_passes",
+                    "argv": [
+                      "python",
+                      "-m",
+                      "unittest",
+                      "tests/test_reminders.py"
+                    ]
+                  },
+                  "ok": true,
+                  "detail": "`python -m unittest tests/test_reminders.py` exited 0",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

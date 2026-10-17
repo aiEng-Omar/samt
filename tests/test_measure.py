@@ -53,10 +53,10 @@ def entry(destination: Destination = OPENAI, *runs: Run, goldens: str | None = N
 def test_the_shipped_projects_are_inside_the_package_and_the_digest_follows_their_bytes(tmp_path: Path, monkeypatch):
     assert GOLDENS.parent.name == "samt" and GOLDENS.name == "goldens"
     assert "planted" in measure.goldens() and "moving" in measure.goldens()
-    assert measure.EXCLUDED == {"moving"} | measure.SIX_LANGUAGES | measure.ANY_SCRIPT and measure.EXCLUDED < set(measure.goldens())
+    assert measure.EXCLUDED == {"moving"} | measure.SIX_LANGUAGES | measure.ANY_SCRIPT | measure.AGENTS_ONLY and measure.EXCLUDED < set(measure.goldens())
     assert measure.SIX_LANGUAGES == {"java_auth", "csharp_auth", "php_shop", "ruby_shop", "kotlin_auth", "swift_auth"}
     assert measure.ANY_SCRIPT == {"arabic_shop"}
-    assert not (measure.SIX_LANGUAGES | measure.ANY_SCRIPT) & set(measure.MEASURED_ON)
+    assert not (measure.SIX_LANGUAGES | measure.ANY_SCRIPT | measure.AGENTS_ONLY) & set(measure.MEASURED_ON)
     assert measure.RUN_TESTS < set(measure.goldens())
     before = measure.digest()
     assert before == measure.digest() and len(before) == 64

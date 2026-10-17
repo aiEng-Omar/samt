@@ -1,0 +1,5 @@
+0000000000000000000000000000000000000000 ed531073f723556a805feb6d19e593cb5477955f Dev <dev@example.com> 1790000000 +0000	commit (initial): recipes: add a recipe
+ed531073f723556a805feb6d19e593cb5477955f ab4914bd33c07f262bcd4dc18d3d7c1f91efa2c4 Dev <dev@example.com> 1790086400 +0000	commit: shopping: the module, to be written
+ab4914bd33c07f262bcd4dc18d3d7c1f91efa2c4 1d9e876ce1a30b5e1db5d28cebf0b23b790ffb36 Dev <dev@example.com> 1790172800 +0000	commit: recipes: find the recipes that use an ingredient
+1d9e876ce1a30b5e1db5d28cebf0b23b790ffb36 61448152c50bf16e03e58f893b27c00fc838842d Dev <dev@example.com> 1790259200 +0000	commit: export: a recipe as Markdown
+61448152c50bf16e03e58f893b27c00fc838842d 9813f24ee1386ae6d1fd38399084dc578ee66aba Dev <dev@example.com> 1790345600 +0000	commit (amend): export: a recipe as Markdown, its steps numbered

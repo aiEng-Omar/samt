@@ -1,0 +1,146 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Store",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/store.py` defines `def add`: a bookmark is saved with its URL and a title, in one JSON file, and adding a URL already there changes its title and adds nothing",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/store.py contains def add",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/store.py",
+                    "text": "def add"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/store.py",
+                    "text": "def add"
+                  },
+                  "ok": true,
+                  "detail": "app/store.py contains 'def add'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/store.py` defines `def remove`: a bookmark is removed by its URL, and removing one that is not there changes nothing",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/store.py contains def remove",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/store.py",
+                    "text": "def remove"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/store.py",
+                    "text": "def remove"
+                  },
+                  "ok": true,
+                  "detail": "app/store.py contains 'def remove'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Command line",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/cli.py` defines `def main`: the words add, remove and list do what they say, and list prints one bookmark a line, oldest first",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/cli.py contains def main",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/cli.py",
+                    "text": "def main"
+                  },
+                  "ok": true,
+                  "detail": "app/cli.py contains 'def main'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

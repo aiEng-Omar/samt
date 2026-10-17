@@ -1,0 +1,15 @@
+Goal reached: all 3 phases complete   (PROJECT_STATE.md says: "Phase 3 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Length  [complete]
+  1.1 [met] `app/length.py` defines `def convert`: a length between metres, centimetres, kilometres, inches, feet and miles, any to any
+        VERIFIED      app/length.py contains def convert
+
+Phase 2 -- Temperature  [complete]
+  2.1 [met] `app/temperature.py` defines `def convert`: a temperature between Celsius, Fahrenheit and Kelvin, any to any
+        VERIFIED      app/temperature.py contains def convert
+
+Phase 3 -- Command line  [complete]
+  3.1 [met] `app/cli.py` defines `def main`: a number and two units print the number converted, and an unknown unit is an error that names it
+        VERIFIED      app/cli.py contains def main

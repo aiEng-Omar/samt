@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Links  [complete]
+  1.1 [met] `app/links.py` defines `def shorten`: a long URL gets a six-letter code, and the same URL always gets the same code
+        VERIFIED      app/links.py contains def shorten
+  1.2 [met] `app/links.py` defines `def expand`: a code gives back its URL, and a code never given gives nothing
+        VERIFIED      app/links.py contains def expand
+
+Phase 2 -- HTTP  [complete]
+  2.1 [met] `app/server.py` defines `class Handler`: a POST to /links with a URL in the body answers with its code, and a GET of /CODE answers 302 to the URL, or 404 for a code never given
+        VERIFIED      app/server.py contains class Handler

@@ -1,0 +1,4 @@
+0000000000000000000000000000000000000000 671cf19785f22d14a7e9473b1c76beb82dbbfa71 Dev <dev@example.com> 1790000000 +0000	commit (initial): entries: log hours
+671cf19785f22d14a7e9473b1c76beb82dbbfa71 7e1fb0c805f85836b9e8fc07922488dadee804e3 Dev <dev@example.com> 1790086400 +0000	commit: totals: the module
+7e1fb0c805f85836b9e8fc07922488dadee804e3 de6ae3e3685a4f1f7edef1431021b2afff9a26fd Dev <dev@example.com> 1790172800 +0000	commit: entries: one ISO week, in date order
+de6ae3e3685a4f1f7edef1431021b2afff9a26fd 08d2fe0299b7d456ec4b6152f27c21ef789786b0 Dev <dev@example.com> 1790259200 +0000	pull: Fast-forward

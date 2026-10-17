@@ -1,0 +1,2 @@
+0000000000000000000000000000000000000000 2391701a3a25211d8c838ca2aa38cd979dc36a69 Dev <dev@example.com> 1790000000 +0000	commit (initial): stock: add and remove, the items running low
+2391701a3a25211d8c838ca2aa38cd979dc36a69 328548260477e6168406648cce0fdb72c1e1501e Dev <dev@example.com> 1790086400 +0000	commit: report: every item and its count

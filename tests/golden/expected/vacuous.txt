@@ -1,0 +1,13 @@
+Goal reached: all 2 phases complete   (PROJECT_STATE.md says: "Phase 2 -- done")
+Criteria: 3 of 3 met
+Verified 3   Unverified 0
+
+Phase 1 -- Reminders  [complete]
+  1.1 [met] `app/reminders.py` defines `def due`: the reminders whose time has come and that were not sent yet, earliest first
+        VERIFIED      app/reminders.py contains def due
+  1.2 [met] `app/reminders.py` defines `def send`: each due reminder goes to the outbox once and is marked sent
+        VERIFIED      app/reminders.py contains def send
+
+Phase 2 -- Tests  [complete]
+  2.1 [met] `python -m unittest tests/test_reminders.py` passes
+        VERIFIED      python -m unittest tests/test_reminders.py exits 0

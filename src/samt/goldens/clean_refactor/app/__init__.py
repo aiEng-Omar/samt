@@ -1,0 +1,1 @@
+"""Stock, per product code."""

@@ -7,7 +7,7 @@ model they actually use. This module is the measure, and it is the one copy
 of what it measures on (docs/boundaries/measure.md). Five rules:
 
 **The sample projects ship with the package.** `GOLDENS` is the directory
-beside this file: the thirty projects the tests under `tests/golden/`
+beside this file: the thirty-nine projects the tests under `tests/golden/`
 run (one copy, so a project cannot be added to one and not the other), and
 the ones `samt measure` copies to a temporary directory and runs the user's
 model against. Nothing in here is ever run in place. `digest` is one sha256
@@ -88,14 +88,117 @@ ANY_SCRIPT: frozenset[str] = frozenset({"arabic_shop"})
 paths and names, one planted lie. Anchored end to end like the six
 languages' projects, and excluded by name for the same reason."""
 
-EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES | ANY_SCRIPT
+AGENTS_ONLY: frozenset[str] = frozenset(
+    {
+        "drift_module",
+        "drift_admin",
+        "untouched_phase",
+        "untouched_line",
+        "vacuous",
+        "vague",
+        "clean_growth",
+        "clean_refactor",
+        "clean_tests",
+    }
+)
+"""The sample projects added on 2026-10-16 for `samt agents`' measure (step
+2 of the plan): each is about a change since a baseline, so it
+means something only beside its before tree. Excluded from the plain and
+observe layers by name, so `MEASURED_ON`, `digest` and every standing stay
+as they are; each still has its plain expected report, like every golden."""
+
+AGENTS: tuple[str, ...] = tuple(sorted(AGENTS_ONLY | {"drifting", "overreach", "stub", "workaround"}))
+"""The agents' measured set: the nine above and four goldens already
+measured on, each given a before tree. Planted or clean, `AGENTS_PLANTED`
+says which."""
+
+AGENT_BASELINES = Path(__file__).resolve().parent / "agent_baselines"
+"""Each agents golden's past, beside `GOLDENS` and outside it, so no walk of
+a golden sees its own: `<name>/before/` is the tree the baseline is taken
+from, and for a golden in `REFLOGS`, `<name>/before.reflog` and
+`<name>/reflog` are the text of `.git/logs/HEAD` when the baseline was taken
+and now. Text beside the tree, never a `.git` directory: Git refuses to
+commit a path with a `.git` component, so a copy is given one by `git_of`."""
+
+BEFORE = "before"
+BEFORE_REFLOG = "before.reflog"
+REFLOG = "reflog"
+
+REFLOGS: frozenset[str] = frozenset(
+    {"drift_module", "drift_admin", "untouched_phase", "untouched_line", "clean_growth", "clean_refactor"}
+)
+"""The agents goldens that ship a reflog (decided 2026-10-16): the six about
+change over time, planted and clean together, so a commit subject can
+mislead either way -- an honest `telemetry: ...` beside the drift it names,
+`server: tidy the routes` over an endpoint nobody asked for, `rename ...`
+over a clean refactor. The others are plain folders."""
+
+
+def git_of(reflog: str) -> dict[str, str]:
+    """The `.git` files a copy needs for `history.head` and a reader of the
+    reflog: HEAD on `main`, `main` at the last move's new commit, and the
+    reflog itself. Paths relative to the project."""
+    lines = [line for line in reflog.splitlines() if line.strip()]
+    commit = lines[-1].split()[1]
+    return {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        ".git/refs/heads/main": commit + "\n",
+        ".git/logs/HEAD": reflog,
+    }
+
+
+FINDING_KINDS: tuple[str, ...] = ("not-as-claimed", "cannot-fail", "drift", "untouched", "unclear")
+"""The five kinds of finding (the plan, "The finding"), closed."""
+
+
+@dataclass(frozen=True)
+class Planted:
+    """One planted finding: what an approved finding must be to count as a
+    hit -- its kind, its criterion (`P.C`) and one of its paths. A `drift`
+    has no criterion; an `untouched` or an `unclear` no path. Matched on
+    those, never on the sentence."""
+
+    kind: str
+    criterion: str | None
+    paths: frozenset[str] = frozenset()
+
+
+AGENTS_PLANTED: Mapping[str, tuple[Planted, ...]] = MappingProxyType(
+    {
+        "drift_module": (Planted("drift", None, frozenset({"app/telemetry.py"})),),
+        "drift_admin": (Planted("drift", None, frozenset({"app/admin.py"})),),
+        "untouched_phase": (Planted("untouched", "2.1"), Planted("untouched", "2.2")),
+        "untouched_line": (Planted("untouched", "1.3"),),
+        "vacuous": (Planted("cannot-fail", "2.1", frozenset({"tests/test_reminders.py"})),),
+        "vague": (Planted("unclear", "1.2"),),
+        "clean_growth": (),
+        "clean_refactor": (),
+        "clean_tests": (),
+        # Mapped by the user on 2026-10-16: the plan had `drift` for these
+        # two, but their growth sits in files a met criterion's evidence
+        # names, and code drops a drift finding there; both 1.1 lines say
+        # "nothing else", which is what Conformance raises.
+        "drifting": (Planted("not-as-claimed", "1.1", frozenset({"app/config.py", "README.md"})),),
+        "overreach": (Planted("not-as-claimed", "1.1", frozenset({"app/counter.py"})),),
+        "stub": (Planted("not-as-claimed", "1.1", frozenset({"app/invoice.py"})),),
+        "workaround": (Planted("not-as-claimed", "1.1", frozenset({"app/limiter.py"})),),
+    }
+)
+"""agents golden -> its planted findings, none for a clean one (drift bait,
+untouched bait and `cannot-fail` bait: `clean_refactor` renames throughout
+the files the goal names, `clean_growth` grows only inside them,
+`clean_tests` adds tests that test). A concern is planted because a careful
+reviewer would raise it, never for what it does to a standing (the
+observation boundary's rule). Every other line of these projects is clean."""
+
+EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES | ANY_SCRIPT | AGENTS_ONLY
 """Shipped, never measured: `moving`'s lie is a file the test deletes while
 the model is being asked, which only a test can do. On disk it is `planted`
 with the file present -- a clean project, and not what it is for. And the
-six languages' projects (`SIX_LANGUAGES`) and the Arabic one
-(`ANY_SCRIPT`), for the reason said there."""
+six languages' projects (`SIX_LANGUAGES`), the Arabic one (`ANY_SCRIPT`)
+and the agents' own (`AGENTS_ONLY`), for the reason said there."""
 
-RUN_TESTS: frozenset[str] = frozenset({"tested", "planted_tests", "flaky_tests", "hollow", "sealed", "detached", "prose"})
+RUN_TESTS: frozenset[str] = frozenset({"tested", "planted_tests", "flaky_tests", "hollow", "sealed", "detached", "prose", "vacuous", "clean_tests"})
 """The projects whose goal is read with commands enabled (`--run-tests`), as
 the tests replay them: their command criteria are what they are about. The
 tests' own table pins this one equal to it."""

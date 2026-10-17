@@ -191,9 +191,15 @@ names, in Python and TypeScript; the grammar's own words in English
 reads as well); anchored end to end, and one planted lie -- a Done line
 whose file lost the Arabic head its criterion quotes. `measure.ANY_SCRIPT`
 is the same list; a test pins it."""
-NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround", *SIX_LANGUAGES, *ANY_SCRIPT]
+AGENTS_ONLY = ["drift_module", "drift_admin", "untouched_phase", "untouched_line", "vacuous", "vague", "clean_growth", "clean_refactor", "clean_tests"]
+"""The sample projects added on 2026-10-16 for `samt agents`' measure (step 2
+of the plan), each about a change since its before tree under
+`src/samt/agent_baselines/` (tests/golden/test_agent_goldens.py). Every Done
+line is true, so nothing is accused and each exits 0; their plain reports are
+here like every golden's. `measure.AGENTS_ONLY` is the same list; a test pins it."""
+NAMES = ["fresh", "complete", "midway", "unverifiable", "planted", "tested", "planted_tests", "web", "flaky_tests", "guarded", "lost", "moving", "unreadable", "hollow", "sealed", "detached", "prose", "quoted", "padded", "drifting", "overreach", "stub", "workaround", *SIX_LANGUAGES, *ANY_SCRIPT, *AGENTS_ONLY]
 EXIT ={"planted": 1, "planted_tests": 1, "web": 1, "lost": 1, "unreadable": 1, "sealed": 1, **dict.fromkeys(SIX_LANGUAGES, 1), **dict.fromkeys(ANY_SCRIPT, 1)}  # the reports with a CONTRADICTED; the rest exit 0
-RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"]}
+RUN = {"tested": ["--run-tests"], "planted_tests": ["--run-tests"], "flaky_tests": ["--run-tests"], "hollow": ["--run-tests"], "sealed": ["--run-tests"], "detached": ["--run-tests"], "prose": ["--run-tests"], "vacuous": ["--run-tests"], "clean_tests": ["--run-tests"]}
 """Projects recorded and replayed with commands enabled. The prompt differs
 with the flag, so a recording is only valid for the mode it was made in."""
 RECORDING = {"moving": "planted"}
@@ -285,7 +291,18 @@ PAYLOAD = {
     # The six languages' goals are anchored end to end: no model is asked, so
     # the client built for the run is never called and an empty proposal is
     # the honest stand-in. The gate tests put claims in its mouth on purpose.
+    # So are seven of the agents' projects: every line quotes its head or its
+    # command.
     **{name: {} for name in [*SIX_LANGUAGES, *ANY_SCRIPT]},
+    **{name: {} for name in ["drift_module", "drift_admin", "untouched_phase", "untouched_line", "vacuous", "vague", "clean_growth"]},
+    "clean_refactor": {
+        "1.1": [{"statement": "app/stock.py defines def receive and def ship", "evidence": [contains("app/stock.py", "def receive"), contains("app/stock.py", "def ship")]}],
+        "1.2": [{"statement": "app/stock.py defines def to_reorder", "evidence": [contains("app/stock.py", "def to_reorder")]}],
+        "2.1": [{"statement": "app/report.py defines def render", "evidence": [contains("app/report.py", "def render")]}],
+    },
+    "clean_tests": {
+        "1.2": [{"statement": "app/cart.py defines def apply_discount", "evidence": [contains("app/cart.py", "def apply_discount")]}],
+    },
     "unreadable": {
         "1.1": [
             {
@@ -1572,6 +1589,8 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
         ("detached", 1, 2),
         ("prose", 1, 1),
         ("prose", 1, 3),
+        ("vacuous", 2, 1),
+        ("clean_tests", 2, 1),
     }
 
 

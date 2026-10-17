@@ -1,0 +1,146 @@
+{
+  "schema_version": 10,
+  "current_phase": null,
+  "next_criterion": null,
+  "state_says_current_phase": "Phase 2 -- done",
+  "done_lines": 2,
+  "verified": 3,
+  "unverified": 0,
+  "contradicted": 0,
+  "contradictions": [],
+  "not_proposed": [],
+  "dropped": [],
+  "changed": [],
+  "timed_out": [],
+  "timeout": null,
+  "not_outlined": [],
+  "not_outlined_kinds": [],
+  "probes": [],
+  "phases": [
+    {
+      "number": 1,
+      "title": "Phase 1 -- Scores",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/scores.py` defines `def record`: a player's best score is kept, and a lower score never replaces a higher one",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/scores.py contains def record",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/scores.py",
+                    "text": "def record"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/scores.py",
+                    "text": "def record"
+                  },
+                  "ok": true,
+                  "detail": "app/scores.py contains 'def record'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "text": "`app/scores.py` defines `def standings`: the list is sorted",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/scores.py contains def standings",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/scores.py",
+                    "text": "def standings"
+                  }
+                ],
+                "phase": 1,
+                "criterion": 2
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/scores.py",
+                    "text": "def standings"
+                  },
+                  "ok": true,
+                  "detail": "app/scores.py contains 'def standings'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "Phase 2 -- Board",
+      "complete": true,
+      "criteria": [
+        {
+          "number": 1,
+          "text": "`app/board.py` defines `def render`: the first ten players, one a line, each with their rank, name and best score",
+          "met": true,
+          "verifiable": true,
+          "proposed": 0,
+          "results": [
+            {
+              "claim": {
+                "statement": "app/board.py contains def render",
+                "evidence": [
+                  {
+                    "type": "contains",
+                    "path": "app/board.py",
+                    "text": "def render"
+                  }
+                ],
+                "phase": 2,
+                "criterion": 1
+              },
+              "verdict": "VERIFIED",
+              "checks": [
+                {
+                  "evidence": {
+                    "type": "contains",
+                    "path": "app/board.py",
+                    "text": "def render"
+                  },
+                  "ok": true,
+                  "detail": "app/board.py contains 'def render'",
+                  "inconclusive": false
+                }
+              ],
+              "contradicted_item": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
