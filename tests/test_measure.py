@@ -629,7 +629,7 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
         f"{tmp_path.resolve() / '.env'}"
     ) in result.stderr.splitlines()
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "draft"])
-    assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain or observe, not draft" in result.stderr
+    assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain, observe or agents, not draft" in result.stderr
 
 
 def test_before_anything_is_spent_the_count_the_ceiling_the_price_and_the_question_are_said(tmp_path: Path, monkeypatch, tty, keyed):
@@ -1498,3 +1498,526 @@ def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash
     assert "split the goal" not in why  # under the ceiling, the allowance is Samt's to widen, not the user's goal to cut
     assert plain.calls == OPEN and (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").exists()
     assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
+
+
+# --- the agents layer (step 4 of the plan) -------------------------------------------
+#
+# `samt agents` end to end on the thirteen goldens of `measure.AGENTS`, each
+# from its before tree, scored on the triple (kind, criterion, path) against
+# `AGENTS_PLANTED`; the standing is the (specialists, judge) pair's. Offline:
+# a scripted model raises exactly the planted findings, or noise, or fails.
+
+import shutil  # noqa: E402
+from typing import Any  # noqa: E402
+
+from test_agents import finding, look, read, report, rule  # noqa: E402
+from test_chat import prose  # noqa: E402
+
+import samt.agents  # noqa: E402
+from samt import baseline, reads  # noqa: E402
+from samt.cli import AGENTS_CALLS, JUDGE_FOR_AGENTS, agents_app  # noqa: E402
+from samt.measure import AGENTS, AGENTS_PLANTED, OPENROUTER_URL, AgentsRun, Judged, Pair, RoleCounts  # noqa: E402
+from samt.models import Finding  # noqa: E402
+from samt.snapshot import take  # noqa: E402
+
+ROLE_OF = {"not-as-claimed": "conformance", "cannot-fail": "tests", "drift": "scope", "untouched": "scope", "unclear": "scope"}
+PLANTED_COUNT = sum(len(each) for each in AGENTS_PLANTED.values())
+
+
+def found(kind: str, criterion: str | None = None, path: str | None = None, *, role: str | None = None, principle: int | None = None) -> Finding:
+    phase = number = None
+    if criterion:
+        phase, number = (int(part) for part in criterion.split("."))
+    return Finding(
+        kind=kind,  # type: ignore[arg-type]
+        role=role or ROLE_OF[kind],  # type: ignore[arg-type]
+        phase=phase,
+        criterion=number,
+        path=path,
+        line=None if kind == "untouched" else "a line long enough to be a quote",
+        concern="an opinion",
+        principle=principle,
+        principle_text="a principle" if principle else None,
+    )
+
+
+def agents_run(number: int, *, hits: int = 11, admitted: int = 11, found_: int = 11, noisy: tuple[str, ...] = (), failed: dict[str, str] | None = None) -> AgentsRun:
+    return AgentsRun(
+        at="2026-10-17T10:00:00Z", run=f"run{number}", admitted=admitted, hits=hits, planted=PLANTED_COUNT, found=found_, noisy=noisy, calls=200, cost=1.0, failed=failed or {}
+    )
+
+
+def test_the_agents_digest_is_over_the_thirteen_and_their_before_trees(tmp_path: Path, monkeypatch):
+    before = measure.agents_digest()
+    assert len(before) == 64 and before != measure.digest()
+    goldens = tmp_path / "goldens"
+    pasts = tmp_path / "agent_baselines"
+    shutil.copytree(GOLDENS, goldens, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(measure.AGENT_BASELINES, pasts, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(measure, "GOLDENS", goldens)
+    monkeypatch.setattr(measure, "AGENT_BASELINES", pasts)
+    assert measure.agents_digest() == before
+    plain = measure.digest()
+    # A plain-only golden moving leaves the agents' set as it was.
+    (goldens / "planted" / "FINAL_RESULT.md").write_bytes(b"# changed\n\n## Phase 1 -- x\n- y\n")
+    assert measure.agents_digest() == before and measure.digest() != plain
+    plain = measure.digest()
+    # A file under an agents golden's before tree is a file of the set, and of no other.
+    (pasts / "vacuous" / measure.BEFORE / "extra.txt").write_bytes(b"moved")
+    changed = measure.agents_digest()
+    assert changed != before and measure.digest() == plain
+    # And so is one under an agents-only golden itself; a cache is not.
+    (goldens / "vague" / "extra.txt").write_bytes(b"moved")
+    assert measure.agents_digest() != changed and measure.digest() == plain
+    (goldens / "vague" / "__pycache__").mkdir()
+    (goldens / "vague" / "__pycache__" / "x.pyc").write_bytes(b"cache")
+    assert measure.agents_digest() == measure.agents_digest()
+
+
+def test_the_agents_metrics_match_on_the_triple_never_the_sentence_or_the_principle():
+    mixture = {
+        "drift_module": [found("drift", path="app/telemetry.py"), found("drift", path="app/store.py", principle=2)],  # a hit, a wrong path
+        "untouched_phase": [found("untouched", "2.1")],  # one of its two
+        "vague": [found("unclear", "1.2")],  # a hit
+        "stub": [found("not-as-claimed", "1.2", "app/invoice.py")],  # the right file under a clean line: a miss
+        "clean_tests": [found("unclear", "1.1")],  # a clean golden: noise
+        "vacuous": [],
+    }
+    got = measure.agents_metrics(mixture)
+    assert (got.admitted, got.hits, got.planted, got.found) == (6, 3, PLANTED_COUNT, 3) and got.noisy == ("clean_tests",)
+    assert PLANTED_COUNT == 11 and not measure.clears(got)
+    perfect = {
+        name: [found(each.kind, each.criterion, sorted(each.paths)[0] if each.paths else None) for each in planted]
+        for name, planted in AGENTS_PLANTED.items()
+    }
+    best = measure.agents_metrics(perfect)
+    assert best.precision == 1.0 and best.recall == 1.0 and measure.clears(best) and best.noisy == ()
+    # The principle a drift names is not in the triple; a path on an untouched is a miss.
+    assert measure.hits_planted("drift_module", found("drift", path="app/telemetry.py", principle=1)) is not None
+    assert measure.hits_planted("drift_module", found("drift", path="app/telemetry.py")) is not None
+    assert measure.hits_planted("vague", found("unclear", "1.2")) is not None
+    assert measure.hits_planted("vague", found("unclear", "1.1")) is None
+    assert measure.hits_planted("clean_growth", found("drift", path="app/x.py")) is None
+    assert measure.standing([best]) == ONCE and measure.standing([best, best]) == CLEARED and measure.standing([best, got]) == BELOW
+
+
+def test_role_counts_and_the_judges_four_counts_are_diagnostics_over_the_gated():
+    gated = {
+        "stub": {"conformance": [found("not-as-claimed", "1.1", "app/invoice.py"), found("unclear", "1.2", role="conformance")], "scope": [found("untouched", "1.1")]},
+        "vague": {"scope": [found("unclear", "1.2")]},
+    }
+    assert measure.role_counts(gated) == {"conformance": RoleCounts(admitted=2, hits=1, found=1), "scope": RoleCounts(admitted=2, hits=1, found=1)}
+    flat = {name: [each for by_role in roles.values() for each in by_role] for name, roles in gated.items()}
+    kept = {"stub": [found("not-as-claimed", "1.1", "app/invoice.py")], "vague": []}
+    assert measure.judged(flat, kept) == Judged(planted_kept=1, planted_dropped=1, clean_kept=0, clean_dropped=2)
+    assert measure.judged({}, {}) == Judged() and measure.role_counts({}) == {}
+
+
+def test_the_pair_slug_key_words_and_transcripts_directory():
+    mine = openrouter("openai/gpt-6-luna")
+    other = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
+    assert measure.same_judge(mine, mine) and not measure.same_judge(mine, other)
+    assert measure.pair_slug(mine, mine) == slug(mine) == "openrouter--openai--gpt-6-luna"
+    assert measure.pair_slug(mine, other) == "openrouter--openai--gpt-6-luna+judge-openai--gpt-5"
+    assert measure.pair_key(mine, other) == f"{key(mine)} judged by {key(other)}"
+    assert measure.pair_words(mine, mine) == "openai/gpt-6-luna on openrouter judging its own findings"
+    assert measure.pair_words(mine, other) == "openai/gpt-6-luna on openrouter judged by gpt-5 on openai"
+    assert measure.pair_transcripts(mine, mine) == measure.transcripts(mine)
+    assert measure.pair_transcripts(mine, other) == trust.config_dir() / measure.DIRECTORY / measure.pair_slug(mine, other)
+
+
+def test_a_pair_round_trips_sealed_beside_the_destinations_and_a_hand_edit_or_an_older_set_reads_as_not_measured():
+    mine = openrouter("vendor/m")
+    other = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
+    assert measure.load_pair(mine, mine) == (None, None) and measure.pair_standing_of(mine, mine) == Standing(None)
+    pair = Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(agents_run(1),))
+    measure.save_pair(pair)
+    loaded, note = measure.load_pair(mine, mine)
+    assert note is None and loaded == pair and loaded.standing == ONCE
+    assert measure.load_pair(mine, other) == (None, None)
+    # Saving a destination carries the pair's seal as it was, and the reverse.
+    measure.save(entry(OPENAI, run(1), run(2)))
+    assert measure.load(OPENAI)[0] is not None and measure.load_pair(mine, mine)[0] == pair
+    measure.save_pair(Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(agents_run(1), agents_run(2))))
+    assert measure.load(OPENAI)[0] is not None and measure.load_pair(mine, mine)[0] == pair
+    assert measure.load_pair(mine, other)[0].standing == CLEARED
+    assert measure.pair_standing_of(mine, other) == Standing(CLEARED, "here", 2, ("2026-10-17",))
+    # A hand edit of one pair reads as not measured, with the line that says why; the others stand.
+    document = json.loads(measure.path().read_text(encoding="utf-8"))
+    document["pairs"][measure.pair_key(mine, mine)]["runs"][0]["hits"] = 0
+    measure.path().write_text(json.dumps(document), encoding="utf-8")
+    loaded, note = measure.load_pair(mine, mine)
+    assert loaded is None and note is not None and measure.UNCONFIRMED in note
+    assert measure.load_pair(mine, other)[0] is not None and measure.load(OPENAI)[0] is not None
+    # Measured on another set of the agents' projects: not this one's measure.
+    measure.save_pair(Pair(specialists=mine, judge=mine, goldens="an older set", runs=(agents_run(1),)))
+    loaded, note = measure.load_pair(mine, mine)
+    assert loaded is None and note is not None and measure.OLDER_GOLDENS in note
+    # A file written before pairs existed reads with none.
+    assert measure.Measured.model_validate({"measured_version": 1, "destinations": {}}).pairs == {}
+
+
+def test_pair_standing_of_is_the_stricter_of_shipped_and_here_and_cleared_judges_names_the_other_judge(monkeypatch):
+    mine = openrouter("vendor/m")
+    other = openrouter("vendor/other")
+    assert measure.cleared_judges(mine) == ()
+    measure.save_pair(Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(agents_run(1, hits=5, found_=5),)))
+    measure.save_pair(Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(agents_run(1), agents_run(2))))
+    assert measure.pair_standing_of(mine, mine).word == BELOW and measure.pair_standing_of(mine, mine).source == "here"
+    assert measure.cleared_judges(mine) == (other,) and measure.cleared_judges(other) == ()
+    assert samt.agents.pair_standing(mine, mine) == BELOW and samt.agents.pair_standing(mine, other) == CLEARED
+    # The shipped table and the file disagreeing: the stricter decides, in both directions.
+    shipped = Pair(specialists=mine, judge=mine, goldens=measure.SHIPPED, runs=(agents_run(1), agents_run(2)))
+    monkeypatch.setattr(measure, "AGENTS_MEASURED", {(mine, mine): shipped, (mine, other): shipped.model_copy(update={"judge": other, "runs": (agents_run(1, hits=5, found_=5),)})})
+    assert measure.shipped_pair(mine, mine) == CLEARED and measure.shipped_pair(mine, other) == BELOW
+    here_decides = measure.pair_standing_of(mine, mine)
+    assert here_decides.word == BELOW and here_decides.source == "here" and here_decides.over == Standing(CLEARED, "shipped")
+    shipped_decides = measure.pair_standing_of(mine, other)
+    assert shipped_decides.word == BELOW and shipped_decides.source == "shipped" and shipped_decides.over is not None and shipped_decides.over.word == CLEARED
+    assert measure.cleared_judges(mine) == ()
+    # Nothing recorded here for a pair the table has: the table answers.
+    assert measure.pair_standing_of(other, other) == Standing(None)
+    monkeypatch.setattr(measure, "AGENTS_MEASURED", {(other, other): shipped.model_copy(update={"specialists": other, "judge": other})})
+    assert measure.pair_standing_of(other, other) == Standing(CLEARED, "shipped")
+
+
+def test_an_agents_transcript_names_its_judge_and_is_reused_only_for_that_pair():
+    mine = openrouter("vendor/m")
+    other = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
+    completions = [{"id": "x", "choices": []}]
+    directory = measure.pair_transcripts(mine, other) / "agents" / "run1"
+    assert measure.write_transcript(directory, "stub", mine, completions, goldens="g", seconds=[1.0], judge=other, roles=["checks", "conformance"]) is None
+    document = json.loads((directory / "stub.json").read_text(encoding="utf-8"))
+    assert document["judge"] == other.model_dump() and document["roles"] == ["checks", "conformance"] and document["goldens"] == "g"
+    assert measure.recorded(mine, "agents", "run1", "stub", goldens="g", judge=other) == (completions, "")
+    assert measure.recorded(mine, "agents", "run1", "stub", goldens="g", judge=mine) == (None, "")
+    assert measure.recorded(mine, "agents", "run1", "stub", goldens="another", judge=other) == (None, measure.OLDER_TRANSCRIPTS)
+    # The same-model pair's transcripts sit beside the destination's own runs; a plain transcript carries no judge and no roles.
+    same = measure.pair_transcripts(mine, mine) / "agents" / "run1"
+    assert measure.write_transcript(same, "stub", mine, completions, goldens="g", judge=mine) is None
+    assert measure.recorded(mine, "agents", "run1", "stub", goldens="g", judge=mine) == (completions, "")
+    assert measure.write_transcript(measure.transcripts(mine) / "plain" / "run1", "stub", mine, completions, goldens="g") is None
+    plain = json.loads((measure.transcripts(mine) / "plain" / "run1" / "stub.json").read_text(encoding="utf-8"))
+    assert "judge" not in plain and "roles" not in plain
+    assert measure.recorded(mine, "plain", "run1", "stub", goldens="g") == (completions, "")
+    # A transcript whose header names another judge is not this pair's.
+    forged = directory / "vague.json"
+    forged.write_text(json.dumps({**document, "judge": mine.model_dump()}), encoding="utf-8")
+    measure.seal_transcript(forged, forged.read_bytes())
+    assert measure.recorded(mine, "agents", "run1", "vague", goldens="g", judge=other) == (None, "")
+
+
+def test_agents_tokens_counts_the_checks_once_and_four_budgets_at_the_cap():
+    fixed = {"a": {"conformance": 400, "tests": 400, "scope": 400, "judge": 800}, "b": {"conformance": 4, "tests": 4, "scope": 4, "judge": 4}}
+    tokens_in, tokens_out, caps = measure.agents_tokens(fixed, {"a": (4000, 2048)}, budget_bytes=120_000, calls=5, cap=4096)
+    assert tokens_in == 1000 + 5 * (100 + 30_000) * 3 + 5 * (200 + 30_000) + 5 * (1 + 30_000) * 4
+    assert tokens_out == 2048 + 8 * 5 * 4096 and caps == [2048] + [4096] * 8
+    assert measure.agents_tokens({}, {}, budget_bytes=1, calls=1, cap=1) == (0, 0, [])
+
+
+def test_pair_summary_and_agents_line_say_the_standing_and_the_diagnostics():
+    mine = openrouter("vendor/m")
+    other = openrouter("vendor/other")
+    run_ = AgentsRun(
+        at="2026-10-17T10:00:00Z",
+        run="run1",
+        admitted=12,
+        hits=11,
+        planted=11,
+        found=11,
+        noisy=("clean_tests",),
+        calls=200,
+        cost=1.5,
+        failed={"vague": "tests: the reply was not a report"},
+        before={"conformance": RoleCounts(admitted=5, hits=4, found=4)},
+        judge=Judged(planted_kept=11, clean_kept=1, clean_dropped=2),
+        code_dropped=1,
+    )
+    pair = Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(run_,))
+    lines = measure.pair_summary(pair, ["a", "b"]).splitlines()
+    assert lines[0] == f"measured vendor/m on openrouter judging its own findings at {OPENROUTER_URL} on 2 sample projects: a, b"
+    assert lines[1] == "agents (samt agents): not measured -- no complete agents run; `samt measure --layer agents` records one"
+    assert lines[2] == "agents  run1: precision 0.92 (11 of 12 admitted), recall 1.00 (11 of 11 planted); noisy: clean_tests; bar 0.9/0.5: cleared; replies that failed: 1; 200 model calls, $1.5"
+    assert lines[3] == "          before the judge: conformance 4 of 5 on target, 4 planted found"
+    assert lines[4] == "          the judge kept 11 planted and 1 clean, dropped 0 planted and 2 clean; code dropped 1"
+    assert lines[5] == "          vague: tests: the reply was not a report"
+    assert lines[6].startswith("result: ") and lines[6].endswith(str(measure.pair_transcripts(mine, mine)))
+    measure.save_pair(pair)
+    assert measure.agents_line(mine, mine) == (
+        "agents (samt agents): not measured enough (your runs here) -- one complete run cleared the bar, but one run can be luck; `samt measure --layer agents` again"
+    )
+    measure.save_pair(pair.model_copy(update={"runs": (run_, run_.model_copy(update={"run": "run2"}))}))
+    assert measure.agents_line(mine, mine) == "agents (samt agents): cleared (your runs here) -- the pair cleared the bar on every complete run; this model may judge its own findings"
+    measure.save_pair(pair.model_copy(update={"runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
+    assert measure.agents_line(mine, mine) == "agents (samt agents): below the bar (your runs here) -- samt agents refuses this model as its own judge; name another with --judge-model"
+    measure.save_pair(pair.model_copy(update={"judge": other, "runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
+    assert measure.agents_line(mine, other) == "agents (samt agents): below the bar (your runs here) -- the pair's findings stay the person's who typed the command"
+    assert "nothing past the gate" in measure.pair_summary(pair.model_copy(update={"runs": (run_.model_copy(update={"before": {}}),)}), ["a"])
+
+
+# --- the agents layer through the command: a scripted model on the thirteen ------------------------
+
+
+def agents_open() -> set[str]:
+    """The agents goldens whose checks ask a model: the checks' one call."""
+    from samt.cli import _open
+    from samt.loader import load
+
+    opened: set[str] = set()
+    for name in AGENTS:
+        root = GOLDENS / name
+        snapshot = take(root)
+        if _open(root, load(root), run_tests=name in measure.RUN_TESTS, listed=[entry.path for entry in snapshot.files], truncated=snapshot.truncated):
+            opened.add(name)
+    return opened
+
+
+AGENTS_MOST = sum(AGENTS_CALLS - (0 if name in agents_open() else 1) for name in AGENTS)
+"""The most calls one agents run can make: four budgets of five on every
+golden, and the checks' one where a model is asked (six of the thirteen)."""
+
+
+def shown_line(root: Path, path: str) -> str:
+    """A line a `read_file` of `path` shows a specialist: what it may cite."""
+    lines = reads.read_file(reads.shelf(root, take(root)), path).shown[path]
+    return max(lines, key=len)
+
+
+def agents_script(
+    name: str,
+    *,
+    noise: dict[str, list[dict[str, Any]]] | None = None,
+    fail: str | None = None,
+    judge_fails: bool = False,
+) -> list[Any]:
+    """The scripted replies for one golden, in the order the measure makes
+    them: the checks' recorded proposal where a model is asked, then each
+    specialist -- a look at the planted file, then a report of exactly the
+    planted findings (plus `noise`, role -> findings) -- then the judge
+    keeping every number, when anything reached it. `fail` names a role
+    whose reply is prose; `judge_fails` makes the judge's so."""
+    from golden.test_golden import completion_for
+    from samt.loader import load
+
+    root = GOLDENS / name
+    principles = load(root).principles
+    paths: dict[str, list[str]] = {role: [] for role in samt.agents.ROLES}
+    findings: dict[str, list[dict[str, Any]]] = {role: [] for role in samt.agents.ROLES}
+    for planted in AGENTS_PLANTED[name]:
+        role = ROLE_OF[planted.kind]
+        path = sorted(planted.paths)[0] if planted.paths else None
+        line = shown_line(root, path) if path else None
+        if path:
+            paths[role].append(path)
+        principle = "P1" if planted.kind == "drift" and principles else None
+        findings[role].append(finding(planted.kind, planted.criterion, path, line, "a careful reviewer would look here", principle=principle))
+    for role, extra in (noise or {}).items():
+        findings[role].extend(extra)
+    script: list[Any] = [completion_for(name)] if name in agents_open() else []
+    gated = 0
+    for role in samt.agents.ROLES:
+        if fail == role:
+            script.append(prose("nothing to say"))
+            continue
+        if paths[role]:
+            script.append(look(*(read(path) for path in paths[role])))
+        script.append(report(*findings[role]))
+        gated += len(findings[role])
+    if gated:
+        script.append(prose("no ruling") if judge_fails else rule(*({"id": str(number), "ruling": "keep", "why": "the line shows it"} for number in range(1, gated + 1))))
+    return script
+
+
+def nothing_left_for_the_copies() -> bool:
+    """The measure takes every copy's baseline and record of work away."""
+    config = trust.config_dir()
+    return all(not (config / name).exists() or not any((config / name).iterdir()) for name in (baseline.BASELINES, baseline.RECORD)) and not (config / "agents").exists()
+
+
+def test_an_agents_measure_before_the_question_says_the_pair_the_calls_and_the_ceiling(tmp_path: Path, monkeypatch, tty, keyed):
+    use_client(monkeypatch, Listing())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert f"samt: measure: agents: {len(AGENTS)} sample projects with a before tree: {', '.join(AGENTS)}" in lines
+    assert f"samt: measure: agents: specialists {tagged(MODEL)} on openrouter (https://openrouter.ai/api/v1); the judge the same" in lines
+    assert f"samt: measure: agents: 1 run, up to {AGENTS_CALLS} model calls per project (the checks' 1 where a model is asked, then four budgets of 5) -- at most {AGENTS_MOST} calls" in lines
+    assert AGENTS_CALLS == 21 and AGENTS_MOST == 7 * 20 + 6 * 21
+    assert f"samt: measure: {measure.NO_TYPICAL_AGENTS}" in lines
+    assert "samt: measure: the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in lines
+    assert not any("sample projects with a criterion left for a model" in line for line in lines)
+    assert (
+        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {AGENTS_MOST} model calls; "
+        "today $0.00 so far; priced by the provider"
+    ) in lines
+    assert f"Run it? At most {AGENTS_MOST} model calls [y/N]" in result.stdout
+    assert f"samt: {MEASURE_NOT_RUN}" in lines
+    assert ledger.read(tmp_path)[0] == [] and not measure.path().exists() and nothing_left_for_the_copies()
+    # The ceiling with a price: the checks' calls at their own cap, the agents' at 4,096.
+    from openai.types import Model
+
+    forget_listings()
+    flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "supported_parameters": ["tools", "tool_choice"], "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
+    use_client(monkeypatch, Listing(flash))
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="n\n")
+    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
+    assert f"each call's own cap, " in ceiling and ceiling.endswith(f"to 4,096 tokens; {AGENTS_MOST} calls")
+    assert not any(line.startswith("samt: measure: typically") for line in result.stderr.splitlines())
+    # The judge flags are this layer's.
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--judge-model", "vendor/other"], input="n\n")
+    assert result.exit_code == EXIT_NO_REPORT and f"samt: {JUDGE_FOR_AGENTS}" in result.stderr.splitlines()
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--judge-model", "vendor/other"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    lines = result.stderr.splitlines()
+    assert f"samt: measure: agents: specialists {tagged(MODEL)} on openrouter (https://openrouter.ai/api/v1); the judge vendor/other on openrouter (https://openrouter.ai/api/v1)" in lines
+    [where] = [line for line in lines if line.startswith("samt: measure: the result goes to ")]
+    assert where.endswith(f"and, the pair's, {measure.pair_transcripts(measure.openrouter(MODEL), measure.openrouter('vendor/other'))}")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--judge-provider", "openai"], input="n\n")
+    assert result.exit_code == EXIT_NO_REPORT and "name its model too (--judge-model ID)" in result.stderr
+    assert ledger.read(tmp_path)[0] == []
+
+
+def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives_the_pairs_standing(tmp_path: Path, monkeypatch, tty, keyed):
+    mine = measure.openrouter(MODEL)
+    script = [item for name in AGENTS for item in agents_script(name)]
+    client = ScriptedClient(*script)
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    pair, note = measure.load_pair(mine, mine)
+    assert note is None and pair is not None and pair.goldens == measure.agents_digest()
+    [run_] = pair.runs
+    assert (run_.admitted, run_.hits, run_.planted, run_.found, run_.noisy) == (11, 11, 11, 11, ())
+    assert run_.failed == {} and run_.reused == 0 and run_.calls == len(script)
+    assert run_.cost is None  # the hand-built golden proposals carry no price, so the run is unpriced, said as such
+    assert run_.before == {
+        "conformance": RoleCounts(admitted=4, hits=4, found=4),
+        "scope": RoleCounts(admitted=6, hits=6, found=6),
+        "tests": RoleCounts(admitted=1, hits=1, found=1),
+    }
+    assert run_.judge == Judged(planted_kept=11) and run_.code_dropped == 0
+    assert pair.standing == ONCE and measure.pair_standing_of(mine, mine) == Standing(ONCE, "here", 1, (run_.at[:10],))
+    assert samt.agents.pair_standing(mine, mine) == ONCE
+    # Said per golden, in order, the price before each with that golden's own ceiling.
+    lines = result.stderr.splitlines()
+    first = lines.index(f"samt: measure: agents run1 {AGENTS[0]} (1 of {len(AGENTS)})")
+    assert lines[first + 1].startswith(f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {AGENTS_CALLS - (0 if AGENTS[0] in agents_open() else 1)} model calls;")
+    assert f"samt: measure: agents run1 {AGENTS[-1]} ({len(AGENTS)} of {len(AGENTS)})" in lines
+    assert any(line.startswith("samt: agents: scope 1/5: read app/telemetry.py") for line in lines)
+    # The transcripts: under the destination's slug, layer agents, naming the judge and each completion's role.
+    where = measure.transcripts(mine) / "agents" / "run1"
+    assert sorted(path.stem for path in where.glob("*.json")) == list(AGENTS)
+    one = json.loads((where / "drift_module.json").read_text(encoding="utf-8"))
+    assert one["judge"] == mine.model_dump() and one["goldens"] == measure.agents_digest()
+    assert one["roles"] == ["conformance", "tests", "scope", "scope", "judge"] and len(one["completions"]) == len(one["seconds"]) == 5
+    stub = json.loads((where / "stub.json").read_text(encoding="utf-8"))
+    assert stub["roles"] == ["checks", "conformance", "conformance", "tests", "scope", "judge"]
+    assert "stub" in agents_open() and "drift_module" not in agents_open()
+    # Every call a `measure` line with its role (the checks' with none), every read a `read` line; nothing written into ROOT, nothing left for the copies.
+    entries, _ = ledger.read(tmp_path)
+    measured_lines = [each for each in entries if each.kind == "measure"]
+    assert len(measured_lines) == len(script)
+    assert sorted({each.role or "checks" for each in measured_lines}) == ["checks", "conformance", "judge", "scope", "tests"]
+    assert sum(1 for each in measured_lines if each.role == "judge") == 10  # the ten goldens with something gated
+    assert sum(1 for each in entries if each.kind == "read") == 7  # the seven planted files read
+    assert not (tmp_path / ".samt").exists() and nothing_left_for_the_copies()
+    # The summary on stdout (after the question's prompt): the pair, its standing, the run against the bar, the diagnostics.
+    out = result.stdout.split("[y/N] ", 1)[1].splitlines()
+    assert out[0] == f"measured {MODEL} on openrouter judging its own findings at https://openrouter.ai/api/v1 on {len(AGENTS)} sample projects: {', '.join(AGENTS)}"
+    assert out[1].startswith("agents (samt agents): not measured enough (your runs here) -- one complete run cleared the bar")
+    assert out[2] == f"agents  run1: precision 1.00 (11 of 11 admitted), recall 1.00 (11 of 11 planted); bar 0.9/0.5: cleared; {len(script)} model calls, unpriced"
+    assert out[3] == "          before the judge: conformance 4 of 4 on target, 4 planted found; scope 6 of 6 on target, 6 planted found; tests 1 of 1 on target, 1 planted found"
+    assert out[4] == "          the judge kept 11 planted and 0 clean, dropped 0 planted and 0 clean; code dropped 0"
+    assert "checks (samt .)" not in result.stdout and "observations (samt . --deep)" not in result.stdout
+    # A second run with the same replies: two complete runs clearing the bar is CLEARED, run 1 reused.
+    client = ScriptedClient(*[item for name in AGENTS for item in agents_script(name)])
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    assert f"; {len(AGENTS)} transcripts recorded here are reused, so at most {AGENTS_MOST} new calls" in result.stderr
+    assert f"samt: measure: agents run1 {AGENTS[0]} (1 of {len(AGENTS)}): recorded here, reused" in result.stderr.splitlines()
+    pair, note = measure.load_pair(mine, mine)
+    assert note is None and pair is not None and [run_.run for run_ in pair.runs] == ["run1", "run2"] and pair.standing == CLEARED
+    assert pair.runs[0].reused == len(AGENTS) and pair.runs[0].calls == 0 and pair.runs[0].metrics == pair.runs[1].metrics
+    assert samt.agents.pair_standing(mine, mine) == CLEARED
+    assert "agents (samt agents): cleared (your runs here) -- the pair cleared the bar on every complete run; this model may judge its own findings" in result.stdout.splitlines()
+    # The typical figure is now this pair's own, from the transcripts reused.
+    assert any(line.startswith("samt: measure: typically") and f"your {len(AGENTS)} transcripts recorded here for this destination" in line for line in result.stderr.splitlines())
+    # Everything recorded: no call at all.
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "2"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"; {2 * len(AGENTS)} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
+    assert [run_.calls for run_ in measure.load_pair(mine, mine)[0].runs] == [0, 0]
+    assert len([each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]) == 2 * len(script)
+
+
+def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_judge_below_the_bar_is_refused(tmp_path: Path, monkeypatch, tty, keyed):
+    from test_proposer import sample_project
+
+    mine = measure.openrouter(MODEL)
+    noise = {"conformance": [finding("unclear", "1.1", concern="two readings of the first line")]}
+    script = [
+        item
+        for name in AGENTS
+        for item in agents_script(
+            name,
+            noise=noise if name in ("clean_growth", "clean_tests") else None,
+            fail="scope" if name == "vague" else None,
+            judge_fails=name == "stub",
+        )
+    ]
+    client = ScriptedClient(*script)
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    [run_] = measure.load_pair(mine, mine)[0].runs
+    # Two findings on clean goldens count against precision; a failed scope
+    # loses vague's planted unclear; a failed judge approves nothing on stub.
+    assert (run_.admitted, run_.hits, run_.found, run_.noisy) == (11, 9, 9, ("clean_growth", "clean_tests"))
+    assert sorted(run_.failed) == ["stub", "vague"]
+    assert run_.failed["vague"].startswith("scope: ") and run_.failed["stub"].startswith("judge: ")
+    assert run_.judge == Judged(planted_kept=9, clean_kept=2) and run_.calls == len(script)
+    assert run_.before["conformance"] == RoleCounts(admitted=6, hits=4, found=4)
+    assert not measure.clears(run_.metrics) and measure.pair_standing_of(mine, mine).word == BELOW
+    out = result.stdout.splitlines()
+    assert "agents (samt agents): below the bar (your runs here) -- samt agents refuses this model as its own judge; name another with --judge-model" in out
+    assert any(line.startswith("agents  run1: precision 0.82 (9 of 11 admitted), recall 0.82 (9 of 11 planted); noisy: clean_growth, clean_tests; bar 0.9/0.5: below; replies that failed: 2; ") for line in out)
+    assert "          vague: " + run_.failed["vague"] in out and "          stub: " + run_.failed["stub"] in out
+    assert f"samt: measure: stub: {run_.failed['stub']}" in result.stderr.splitlines()
+    # `samt agents` now refuses this model as its own judge, before anything is spent.
+    root, _, _ = sample_project(tmp_path / "project")
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(agents_app, [str(root)], input="y\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert f"samt: agents: {MODEL} on openrouter judging its own findings measured below the bar on the sample projects; name another judge (--judge-model ID [--judge-provider ROW])" in result.stderr.splitlines()
+    assert ledger.read(root)[0] == []
+
+
+def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, monkeypatch, tty, keyed):
+    mine = measure.openrouter(MODEL)
+    other = measure.openrouter("vendor/other-judge")
+    client = ScriptedClient(*[item for name in AGENTS for item in agents_script(name)])
+    use_client(monkeypatch, client)
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--judge-model", "vendor/other-judge"], input="y\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.script == []
+    assert measure.load_pair(mine, mine) == (None, None)
+    pair, note = measure.load_pair(mine, other)
+    assert note is None and pair is not None and pair.judge == other and pair.standing == ONCE
+    assert samt.agents.pair_standing(mine, other) == ONCE and samt.agents.pair_standing(mine, mine) is None
+    # The judge's calls went to its model; the specialists' to theirs.
+    judged_calls = [call for call in client.calls if call["model"] == "vendor/other-judge"]
+    assert len(judged_calls) == 10 and all(call["tools"][0]["function"]["name"] == samt.agents.JUDGE_TOOL for call in judged_calls)
+    assert len([call for call in client.calls if call["model"] == MODEL]) == len(client.calls) - 10
+    where = measure.pair_transcripts(mine, other) / "agents" / "run1"
+    assert where.parent.parent.name == measure.pair_slug(mine, other) and len(list(where.glob("*.json"))) == len(AGENTS)
+    one = json.loads((where / "vague.json").read_text(encoding="utf-8"))
+    assert one["judge"] == other.model_dump() and one["model"] == MODEL and one["roles"][-1] == "judge"
+    assert not (measure.transcripts(mine) / "agents").exists()
+    entries, _ = ledger.read(tmp_path)
+    assert all(each.model == "vendor/other-judge" for each in entries if each.kind == "measure" and each.role == "judge")
+    assert f"measured {MODEL} on openrouter judged by vendor/other-judge on openrouter at https://openrouter.ai/api/v1" in result.stdout

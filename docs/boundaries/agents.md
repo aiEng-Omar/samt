@@ -172,21 +172,38 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   is on another row (decided 2026-10-16): built as any destination is, the
   row's key by the keystore rule, the typed price when one covers it, else
   said unpriced (a typed run goes). Typed only. The standing is keyed by the
-  pair (specialists, judge) and is step 4's to record (`agents.pair_standing`
-  returns not-measured until then); when a same-model pair reads `below the
-  bar`, `samt agents` refuses to run it without a `--judge-model`, before
-  anything is spent. An unmeasured pair runs for the person who typed the
-  command and is never delivered -- delivery to the coding agent is step 4b
-  (the plan), not built here.
+  pair (specialists, judge) and recorded by `samt measure --layer agents`
+  (step 4, built 2026-10-17; docs/boundaries/measure.md, "the agents layer"):
+  `agents.pair_standing` reads `measure.pair_standing_of` -- the shipped
+  table `measure.AGENTS_MEASURED` and the pair's sealed entry in
+  measured.json, the stricter deciding -- and is None for a pair nobody has
+  measured. When a same-model pair reads `below the bar`, `samt agents`
+  refuses to run it without a `--judge-model`, before anything is spent, and
+  names any judge whose pair with these specialists cleared
+  (`measure.cleared_judges`). An unmeasured pair runs for the person who
+  typed the command and is never delivered -- delivery to the coding agent
+  is step 4b (the plan), not built yet.
+- **The measure runs the same body the command runs.** `cli.run_agents` is
+  the three specialists, the gate, the judge and code's drops, shared by
+  `samt agents` and by `cli.measure_agents` -- one agents golden staged from
+  its before tree (`cli.agents_copy`: the baseline taken as the command
+  takes it, then the golden in its place), the checks run and recorded on
+  the copy, then `run_agents`; the bar test replays the recorded transcripts
+  through the same function. What is measured is what a person would be
+  shown: the findings the judge kept and code's drops left, matched on the
+  triple against `measure.AGENTS_PLANTED`. The per-role counts before the
+  judge, the judge's four counts and code's drops are diagnostics in the
+  summary, never a gate.
 
 `agents.py` reaches the provider only through `proposer.complete`, imports
 no verifier, report or history (the judge's view of the checks is text
 `cli.py` wrote), spawns nothing, reads the disk only through `reads.py` and
-one text read of `.git/logs/HEAD`, and writes nothing; `findings.py` imports
-nothing that calls a model; `cli.py` alone imports either. The investigation
-boundary's `deep.py` is now imported by `cli.py` and `agents.py`, which
-shares its budget, its tools' runner and its gate's words and judges
-nothing, as `deep.py` does not. Not measured yet: everything -- step 4 is the
-measure (`samt measure --layer agents`, the bar over the thirteen goldens of
-`measure.AGENTS`), and until a pair clears it, nothing a specialist says
-reaches a coding agent.
+one text read of `.git/logs/HEAD`, and writes nothing; it imports `measure`
+for the pair's standing alone, as `deep.py` does for the investigator's;
+`findings.py` imports nothing that calls a model; `cli.py` alone imports
+either. The investigation boundary's `deep.py` is now imported by `cli.py`
+and `agents.py`, which shares its budget, its tools' runner and its gate's
+words and judges nothing, as `deep.py` does not. Not recorded yet: no pair
+has a run under `tests/fixtures/agents/` (`measure.AGENTS_MEASURED` is
+empty), so until the same-model pair for the measured default is recorded
+and clears, nothing a specialist says reaches a coding agent.

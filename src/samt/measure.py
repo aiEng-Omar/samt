@@ -48,6 +48,13 @@ from a transcript whose bytes match its sealed digest and from no other.
 copies, counts and writes two small JSON files; the command that spends is in
 `cli.py`, and what it compares -- the Done lines a report accuses -- is the
 verifier's, read off the report.
+
+A third layer since 2026-10-17 (step 4 of the plan): `samt
+agents` end to end on the thirteen goldens of `AGENTS`, each from its before
+tree, scored on the stored triple against `AGENTS_PLANTED` (`agents_metrics`)
+on the same bar; the standing is a (specialists, judge) pair's (`Pair`,
+`pair_standing_of`, `AGENTS_MEASURED`), bound to `agents_digest`, kept in
+the same file under its own key and sealed the same way.
 """
 
 import hashlib
@@ -63,7 +70,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import trust
-from samt.models import FINDING_KINDS, Observation, Report  # noqa: F401 -- FINDING_KINDS is re-exported
+from samt.models import FINDING_KINDS, Finding, Observation, Report  # noqa: F401 -- FINDING_KINDS is re-exported
 from samt.providers import PROVIDERS
 from samt.trust import Destination, Price
 
@@ -545,6 +552,101 @@ class Entry(BaseModel):
         return standing([run.metrics for run in self.observe]) if self.observe else None
 
 
+# --- the agents layer: one entry per (specialists, judge) pair ----------------------------
+#
+# `samt agents`' measure (step 4 of the plan, built 2026-10-17):
+# end to end, after the judge and code's drops -- what a person would be
+# shown and what the hook would deliver -- over the thirteen goldens of
+# `AGENTS`, each run from its before tree. The unit is the stored triple
+# (kind, criterion, path), matched against `AGENTS_PLANTED`; the bar is `BAR`
+# and the standing is derived by `standing`, one source with the other two
+# layers. The standing is a pair's: the same model judging its own findings
+# is the pair (D, D), and a judge on another model or row is another pair.
+
+AGENTS_LAYER = "agents"
+
+
+class RoleCounts(BaseModel):
+    """One specialist's findings past the gate and before the judge, counted
+    as the end-to-end line counts them: a diagnostic that says which role is
+    noisy, never a gate."""
+
+    model_config = _FROZEN
+
+    admitted: int = Field(ge=0)
+    hits: int = Field(ge=0)
+    found: int = Field(ge=0)
+
+
+class Judged(BaseModel):
+    """What the judge did with the gated findings, the planted and the clean
+    apart: a diagnostic that says whether the judge earns its call."""
+
+    model_config = _FROZEN
+
+    planted_kept: int = Field(ge=0, default=0)
+    planted_dropped: int = Field(ge=0, default=0)
+    clean_kept: int = Field(ge=0, default=0)
+    clean_dropped: int = Field(ge=0, default=0)
+
+
+class AgentsRun(BaseModel):
+    """One complete agents run of `samt measure`: the counts the measure is
+    made of, never the findings themselves, the diagnostics beside them, and
+    what the calls cost."""
+
+    model_config = _FROZEN
+
+    at: str
+    run: str
+    admitted: int = Field(ge=0)
+    """Findings approved -- kept by the judge and left by code's drops -- over every golden."""
+
+    hits: int = Field(ge=0)
+    planted: int = Field(ge=0)
+    found: int = Field(ge=0)
+    noisy: tuple[str, ...] = ()
+    calls: int = Field(ge=0)
+    cost: float | None = None
+    reused: int = Field(ge=0, default=0)
+
+    failed: dict[str, str] = {}
+    """golden -> which replies failed and why, `role: why` joined with `; `
+    -- a specialist's, the judge's, the checks' as `checks: why`. A measured
+    outcome: the project is visited, the run is complete, a failed
+    specialist shows no findings and a failed judge approves none, which
+    costs recall where the project is planted and nothing where it is clean."""
+
+    before: dict[str, RoleCounts] = {}
+    """role -> the same three counts over the gate's findings, before the judge."""
+
+    judge: Judged = Judged()
+    code_dropped: int = Field(ge=0, default=0)
+    """Findings the judge kept and code dropped (`agents.drops`), over every golden."""
+
+    @property
+    def metrics(self) -> Metrics:
+        return Metrics(self.admitted, self.hits, self.planted, self.found, self.noisy)
+
+
+class Pair(BaseModel):
+    """One (specialists, judge) pair's standing on the agents layer, as
+    measured here."""
+
+    model_config = _FROZEN
+
+    specialists: Destination
+    judge: Destination
+    goldens: str
+    """`agents_digest()` of the agents' set every run here ran on."""
+
+    runs: tuple[AgentsRun, ...] = ()
+
+    @property
+    def standing(self) -> str | None:
+        return standing([run.metrics for run in self.runs]) if self.runs else None
+
+
 class Measured(BaseModel):
     """The whole file."""
 
@@ -552,6 +654,11 @@ class Measured(BaseModel):
 
     measured_version: int = MEASURED_VERSION
     destinations: dict[str, Entry] = {}
+    pairs: dict[str, Pair] = {}
+    """The agents layer's entries, one per (specialists, judge) pair
+    (`pair_key`), beside the destinations' -- its own key, as the plan says
+    (the plan, "Measurement"). Empty in a file written before
+    2026-10-17."""
 
 
 # --- the shipped standings, and the rank the default is derived from ------------------
@@ -1120,7 +1227,9 @@ def seal_transcript(path: Path, payload: bytes) -> str | None:
     return None
 
 
-def recorded(destination: Destination, layer: str, run: str, name: str, *, goldens: str) -> tuple[list[dict[str, Any]] | None, str]:
+def recorded(
+    destination: Destination, layer: str, run: str, name: str, *, goldens: str, judge: Destination | None = None
+) -> tuple[list[dict[str, Any]] | None, str]:
     """The completions a transcript recorded here holds, when a resumed
     measure may answer from it instead of calling: its bytes match the
     digest sealed for it when Samt wrote it (`MANIFEST`), it is this
@@ -1131,8 +1240,13 @@ def recorded(destination: Destination, layer: str, run: str, name: str, *, golde
     that is there and set aside (`UNSEALED`, `OLDER_TRANSCRIPTS`) and empty
     for one that is missing or, sealed, not this destination's. Nothing in
     Samt reads a transcript for any other purpose than the resume and, over
-    the ones it reuses, the typical figure (`typical_of`)."""
-    path = transcript_path(destination, layer, run, name)
+    the ones it reuses, the typical figure (`typical_of`). For the agents
+    layer `judge` is the pair's judge: the transcript sits under the pair's
+    slug and its header must name the same judge."""
+    if judge is None:
+        path = transcript_path(destination, layer, run, name)
+    else:
+        path = pair_transcripts(destination, judge) / layer / run / f"{name}.json"
     try:
         raw = path.read_bytes()
     except OSError:
@@ -1143,9 +1257,12 @@ def recorded(destination: Destination, layer: str, run: str, name: str, *, golde
         document = json.loads(raw)
         header = Destination(provider=str(document["provider"]), model=str(document["model"]), base_url=str(document["base_url"]))
         completions = document["completions"]
+        judged = Destination.model_validate(document["judge"]) if judge is not None else None
     except (ValueError, KeyError, TypeError, ValidationError):
         return None, ""
     if key(header) != key(destination):
+        return None, ""
+    if judge is not None and (judged is None or key(judged) != key(judge)):
         return None, ""
     if document.get("goldens") != goldens:
         return None, OLDER_TRANSCRIPTS
@@ -1175,6 +1292,8 @@ def write_transcript(
     *,
     goldens: str | None = None,
     seconds: Sequence[float] = (),
+    judge: Destination | None = None,
+    roles: Sequence[str] = (),
 ) -> str | None:
     """One project's transcript -- the completions as the provider returned
     them, with the destination, the digest of the sample projects it ran on
@@ -1183,18 +1302,22 @@ def write_transcript(
     fixtures have. Returns a note when it was not written: a value in
     `secrets` (the key) found in the text, or the disk refusing. The
     transcript is for the user to read, and for a resumed measure to answer
-    from (`recorded`)."""
-    payload = json.dumps(
-        {
-            "model": destination.model,
-            "provider": destination.provider,
-            "base_url": destination.base_url,
-            "goldens": goldens if goldens is not None else digest(),
-            "seconds": list(seconds),
-            "completions": list(completions),
-        },
-        indent=2,
-    ) + "\n"
+    from (`recorded`). An agents transcript also names the pair's `judge`
+    and, for the reader, which role each completion was (`roles`: `checks`,
+    a specialist's, `judge`), in the order they were made."""
+    document: dict[str, Any] = {
+        "model": destination.model,
+        "provider": destination.provider,
+        "base_url": destination.base_url,
+        "goldens": goldens if goldens is not None else digest(),
+        "seconds": list(seconds),
+        "completions": list(completions),
+    }
+    if judge is not None:
+        document["judge"] = judge.model_dump()
+    if roles:
+        document["roles"] = list(roles)
+    payload = json.dumps(document, indent=2) + "\n"
     if any(secret and secret in payload for secret in secrets):
         return f"{name}: {SECRET_IN_TRANSCRIPT}"
     raw = payload.encode("utf-8")
@@ -1227,6 +1350,9 @@ def fingerprint(name: str, entry: Entry) -> str:
 @dataclass(frozen=True)
 class _Seals:
     entries: dict[str, str] = field(default_factory=dict)
+    pairs: dict[str, str] = field(default_factory=dict)
+    """The agents layer's fingerprints, keyed by `pair_key`; a seal written
+    before 2026-10-17 has none, and every pair then reads as not measured."""
 
 
 def _seals() -> _Seals:
@@ -1235,9 +1361,12 @@ def _seals() -> _Seals:
     try:
         document = json.loads((trust.config_dir() / SEAL).read_bytes())
         entries = document["entries"]
+        pairs = document.get("pairs", {})
         if not isinstance(entries, dict) or not all(isinstance(each, str) for each in entries.values()):
             return _Seals()
-        return _Seals(entries=dict(entries))
+        if not isinstance(pairs, dict) or not all(isinstance(each, str) for each in pairs.values()):
+            pairs = {}
+        return _Seals(entries=dict(entries), pairs=dict(pairs))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return _Seals()
 
@@ -1296,9 +1425,14 @@ def save(entry: Entry) -> Path:
     seals = _seals()
     entries = {each: digest_ for each, digest_ in seals.entries.items() if each in destinations}
     entries[name] = fingerprint(name, entry)
+    return _write(measured.model_copy(update={"destinations": destinations}), entries, seals.pairs)
+
+
+def _write(measured: Measured, entries: Mapping[str, str], pairs: Mapping[str, str]) -> Path:
+    """The file and its seal, each rewritten whole, temp-then-`os.replace`."""
     where = path()
-    payload = json.dumps(measured.model_copy(update={"destinations": destinations}).model_dump(), indent=2, sort_keys=True)
-    sealed = json.dumps({"seal_version": SEAL_VERSION, "entries": entries}, indent=2, sort_keys=True)
+    payload = json.dumps(measured.model_dump(), indent=2, sort_keys=True)
+    sealed = json.dumps({"seal_version": SEAL_VERSION, "entries": dict(entries), "pairs": dict(pairs)}, indent=2, sort_keys=True)
     try:
         where.parent.mkdir(parents=True, exist_ok=True)
         for target, content in ((where, payload), (where.with_name(SEAL), sealed)):
@@ -1646,3 +1780,317 @@ def _clause(found: Standing, destination: Destination) -> str:
     if found.note:
         return f"{where} is not measured: {found.note}"
     return f"{where} is not measured; samt measure says how it does on the sample projects"
+
+
+# --- the agents layer: the digest, the measure, the file and the standing -------------------
+
+
+def agents_digest() -> str:
+    """One sha256 over every file of the agents' measured set: each golden of
+    `AGENTS` under `GOLDENS` and its past under `AGENT_BASELINES` -- the
+    before tree and the reflog texts -- path and bytes in path order. A
+    pair's standing is bound to it as a destination's is to `digest`: a pair
+    measured on another version of these projects reads as not measured,
+    with the reason. Its own digest, because the set is its own: an agents
+    golden that moves ages no plain or observe standing, and the reverse."""
+    found = hashlib.sha256()
+    for base, label in ((GOLDENS, "goldens"), (AGENT_BASELINES, "agent_baselines")):
+        for name in AGENTS:
+            for path in sorted((base / name).rglob("*")):
+                if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
+                    continue
+                found.update(f"{label}/{path.relative_to(base).as_posix()}".encode("utf-8"))
+                found.update(b"\0")
+                found.update(path.read_bytes())
+                found.update(b"\0")
+    return found.hexdigest()
+
+
+def hits_planted(name: str, finding: Finding) -> Planted | None:
+    """The planted finding of golden `name` that an approved finding hits, or
+    None: the same kind, the same criterion (`P.C`, none for a drift) and,
+    where the planted one names paths, one of them; where it names none
+    (untouched, unclear) the finding cites no path either. Matched on the
+    triple, never on the sentence, and never on the principle a drift names
+    (whether Scope named the right one is a diagnostic, not the bar)."""
+    for each in AGENTS_PLANTED.get(name, ()):
+        if each.kind != finding.kind or each.criterion != finding.key:
+            continue
+        if (finding.path in each.paths) if each.paths else finding.path is None:
+            return each
+    return None
+
+
+def agents_metrics(approved: Mapping[str, Sequence[Finding]]) -> Metrics:
+    """The agents layer's measure over what each golden's run approved --
+    kept by the judge and left by code's drops: precision, approved findings
+    that hit a planted triple over all approved, so a finding on a clean
+    golden or a clean line counts against it; recall, planted triples hit at
+    least once over all planted; `noisy`, the clean goldens that got any
+    approved finding. `Metrics` is the observe layer's, so `clears` and
+    `standing` read it unchanged."""
+    admitted = hits = found = 0
+    noisy: list[str] = []
+    for name in sorted(approved):
+        hit: set[Planted] = set()
+        for each in approved[name]:
+            admitted += 1
+            target = hits_planted(name, each)
+            if target is not None:
+                hits += 1
+                hit.add(target)
+        found += len(hit)
+        if approved[name] and not AGENTS_PLANTED.get(name):
+            noisy.append(name)
+    return Metrics(admitted, hits, sum(len(each) for each in AGENTS_PLANTED.values()), found, tuple(noisy))
+
+
+def role_counts(gated: Mapping[str, Mapping[str, Sequence[Finding]]]) -> dict[str, RoleCounts]:
+    """Per role, the gate's findings before the judge (golden -> role -> the
+    findings the gate kept), counted as the end-to-end line counts them."""
+    roles = sorted({role for by_role in gated.values() for role in by_role})
+    out: dict[str, RoleCounts] = {}
+    for role in roles:
+        found = agents_metrics({name: list(by_role.get(role, ())) for name, by_role in gated.items()})
+        out[role] = RoleCounts(admitted=found.admitted, hits=found.hits, found=found.found)
+    return out
+
+
+def judged(gated: Mapping[str, Sequence[Finding]], kept: Mapping[str, Sequence[Finding]]) -> Judged:
+    """The judge's four counts: of every finding that reached it (golden ->
+    the gated findings), the planted and the clean it kept and dropped, a
+    finding kept when its triple is among `kept` for that golden."""
+    counts = dict(planted_kept=0, planted_dropped=0, clean_kept=0, clean_dropped=0)
+    for name, findings in gated.items():
+        triples = {each.triple for each in kept.get(name, ())}
+        for each in findings:
+            which = "planted" if hits_planted(name, each) is not None else "clean"
+            counts[f"{which}_{'kept' if each.triple in triples else 'dropped'}"] += 1
+    return Judged(**counts)
+
+
+def pair_key(specialists: Destination, judge: Destination) -> str:
+    """The pair's key in the file: both destinations, as `key` writes them."""
+    return f"{key(specialists)} judged by {key(judge)}"
+
+
+def same_judge(specialists: Destination, judge: Destination) -> bool:
+    return key(specialists) == key(judge)
+
+
+def pair_slug(specialists: Destination, judge: Destination) -> str:
+    """A directory name for the pair's transcripts: the specialists' slug,
+    and `+judge-<slug>` when another destination judges (the plan's
+    `tests/fixtures/agents/<slug>[+judge-<slug>]/`)."""
+    if same_judge(specialists, judge):
+        return slug(specialists)
+    return f"{slug(specialists)}+judge-{slug(judge)}"
+
+
+def pair_words(specialists: Destination, judge: Destination) -> str:
+    """`openai/gpt-6-luna on openrouter judging its own findings`, or
+    `... judged by vendor/other on openai`."""
+    if same_judge(specialists, judge):
+        return f"{specialists.where} judging its own findings"
+    return f"{specialists.where} judged by {judge.where}"
+
+
+def pair_transcripts(specialists: Destination, judge: Destination) -> Path:
+    """Where the pair's transcripts are kept: the specialists' directory for
+    a same-model judge (beside its plain and observe runs), the pair's own
+    for another judge."""
+    return trust.config_dir() / DIRECTORY / pair_slug(specialists, judge)
+
+
+def pair_fingerprint(name: str, pair: Pair) -> str:
+    payload = json.dumps({"pair": name, "entry": pair.model_dump()}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType({})
+"""(specialists, judge) -> the pair's entry Samt ships, for every pair with
+runs recorded under `tests/fixtures/agents/<pair slug>/<run>/`. The
+fixtures' shadow, as `MEASURED` is: the bar test
+(`tests/golden/test_agents_measured.py`) replays every recorded run on the
+installed projects and asserts this table *equal* to what they derive, both
+ways, so it is never typed alone. Empty until the first pair is recorded
+(2026-10-17): the same-model pair for the measured default is recorded
+first, and until a pair clears, nothing a specialist says reaches a coding
+agent (the plan, "Measurement")."""
+
+
+def shipped_pair(specialists: Destination, judge: Destination) -> str | None:
+    """The standing Samt ships for this pair, or None."""
+    for (each_specialists, each_judge), pair in AGENTS_MEASURED.items():
+        if each_specialists.covers(specialists.provider, specialists.model, specialists.base_url) and each_judge.covers(
+            judge.provider, judge.model, judge.base_url
+        ):
+            return pair.standing
+    return None
+
+
+def load_pair(specialists: Destination, judge: Destination) -> tuple[Pair | None, str | None]:
+    """This pair's entry as measured here, or None with a note that says why
+    an entry on disk does not count -- `load`'s rule, the digest the agents'
+    set's."""
+    measured, note = read()
+    name = pair_key(specialists, judge)
+    pair = measured.pairs.get(name)
+    if pair is None:
+        return None, note
+    if _seals().pairs.get(name) != pair_fingerprint(name, pair):
+        return None, f"{UNCONFIRMED} (edited by hand, or an older samt wrote it); it is ignored until {AGAIN}"
+    if pair.goldens != agents_digest():
+        return None, f"{OLDER_GOLDENS}; it is ignored until {AGAIN}"
+    return pair, None
+
+
+def save_pair(pair: Pair) -> Path:
+    """Record `pair` under its key and return the file's path: `save`'s rule,
+    every destination's and every other pair's fingerprint carried as it
+    was, never recomputed."""
+    measured, note = read()
+    if note is not None:
+        raise trust.TrustError(note.split("; nothing is measured")[0] + "; fix or delete it before running samt measure")
+    name = pair_key(pair.specialists, pair.judge)
+    pairs = {**measured.pairs, name: pair}
+    seals = _seals()
+    sealed = {each: digest_ for each, digest_ in seals.pairs.items() if each in pairs}
+    sealed[name] = pair_fingerprint(name, pair)
+    return _write(measured.model_copy(update={"pairs": pairs}), seals.entries, sealed)
+
+
+def _here_pair(specialists: Destination, judge: Destination) -> Standing:
+    pair, note = load_pair(specialists, judge)
+    if pair is None or pair.standing is None:
+        return Standing(None, note=note)
+    dates = tuple(dict.fromkeys(run.at[:10] for run in pair.runs))
+    return Standing(pair.standing, "here", len(pair.runs), dates)
+
+
+def pair_standing_of(specialists: Destination, judge: Destination) -> Standing:
+    """The pair's standing on the agents layer, the shipped table and the
+    file both read, the stricter deciding where they disagree --
+    `standing_of`'s rule for a pair. `agents.pair_standing` reads the word;
+    `samt agents` refuses a same-model judge whose pair reads `BELOW`."""
+    word = shipped_pair(specialists, judge)
+    here = _here_pair(specialists, judge)
+    if word is None:
+        return here
+    table = Standing(word, "shipped")
+    if here.word is None or here.word == word:
+        return table
+    winner, loser = (here, table) if stricter(here.word, word) == here.word else (table, here)
+    return replace(winner, over=loser)
+
+
+def cleared_judges(specialists: Destination) -> tuple[Destination, ...]:
+    """Every judge whose pair with these specialists stands `CLEARED` --
+    shipped or measured here, the stricter deciding -- for the refusal that
+    names one. The same-model judge is not named: it is the one refused."""
+    candidates: dict[str, Destination] = {}
+    for each_specialists, each_judge in AGENTS_MEASURED:
+        if each_specialists.covers(specialists.provider, specialists.model, specialists.base_url):
+            candidates.setdefault(key(each_judge), each_judge)
+    measured, _ = read()
+    for pair in measured.pairs.values():
+        if pair.specialists.covers(specialists.provider, specialists.model, specialists.base_url):
+            candidates.setdefault(key(pair.judge), pair.judge)
+    return tuple(
+        judge
+        for judge in candidates.values()
+        if not same_judge(specialists, judge) and pair_standing_of(specialists, judge).word == CLEARED
+    )
+
+
+def agents_tokens(
+    fixed: Mapping[str, Mapping[str, int]],
+    checks: Mapping[str, tuple[int, int]],
+    *,
+    budget_bytes: int,
+    calls: int,
+    cap: int,
+) -> tuple[int, int, list[int]]:
+    """The agents layer's share of a ceiling, for one run over the set: per
+    golden, the checks' one call where a model is asked (`checks`: prompt
+    characters and the cap it gets) and, per role (`fixed`: golden -> role ->
+    the characters of the words code puts in the opening that are not
+    project text), `calls` calls each carrying those words and up to the
+    byte budget of project text -- the diff, the reflog, the judge's context
+    and every read count against that one budget -- with every call's output
+    at `cap`. Returns (tokens in, tokens out, the caps counted)."""
+    tokens_in = tokens_out = 0
+    caps: list[int] = []
+    for name, roles in fixed.items():
+        if name in checks:
+            prompt, check_cap = checks[name]
+            tokens_in += tokens_of(prompt)
+            tokens_out += check_cap
+            caps.append(check_cap)
+        for chars in roles.values():
+            tokens_in += calls * (tokens_of(chars) + tokens_of(budget_bytes))
+            tokens_out += calls * cap
+            caps.append(cap)
+    return tokens_in, tokens_out, caps
+
+
+NO_TYPICAL_AGENTS = "agents: no recorded run yet, so no typical figure; the ceiling counts every call at its cap"
+"""Said in place of the typical figure while no agents run is recorded, here
+or shipped: a figure Samt has not measured is not a figure."""
+
+
+def agents_line(specialists: Destination, judge: Destination) -> str:
+    """The pair's standing in one line, for the summary: the word, where it
+    comes from, and what it means for `samt agents`."""
+    found = pair_standing_of(specialists, judge)
+    whose = {"shipped": "shipped with samt", "here": "your runs here"}
+    if found.word is None:
+        return "agents (samt agents): not measured -- no complete agents run; `samt measure --layer agents` records one"
+    if found.over is not None:
+        decided = "; the stricter decides" if found.word == BELOW else ""
+        source = f"{whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided}"
+    else:
+        source = whose[found.source]
+    same = same_judge(specialists, judge)
+    if found.word == CLEARED:
+        meaning = "the pair cleared the bar on every complete run" + ("; this model may judge its own findings" if same else "")
+    elif found.word == BELOW:
+        meaning = (
+            "samt agents refuses this model as its own judge; name another with --judge-model"
+            if same
+            else "the pair's findings stay the person's who typed the command"
+        )
+    else:
+        meaning = "one complete run cleared the bar, but one run can be luck; `samt measure --layer agents` again"
+    return f"agents (samt agents): {found.word} ({source}) -- {meaning}"
+
+
+def pair_summary(pair: Pair, names: Sequence[str]) -> str:
+    """What `samt measure --layer agents` prints at the end, from the pair it
+    wrote: the pair and the projects, the standing in words, then each run
+    against the bar with its diagnostics -- per role before the judge, the
+    judge's four counts, code's drops, the replies that failed -- and where
+    the result and the transcripts are."""
+    lines = [
+        f"measured {pair_words(pair.specialists, pair.judge)} at {pair.specialists.base_url} on {len(names)} sample projects: {', '.join(names)}",
+        agents_line(pair.specialists, pair.judge),
+    ]
+    for run in pair.runs:
+        lines.append(
+            f"agents  {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
+            f"{'cleared' if clears(run.metrics) else 'below'}; "
+            + _failed_words(run.failed)
+            + _calls_words(run.calls, run.reused, run.cost)
+        )
+        before = "; ".join(
+            f"{role} {counts.hits} of {counts.admitted} on target, {counts.found} planted found" for role, counts in run.before.items()
+        )
+        lines.append(f"          before the judge: {before or 'nothing past the gate'}")
+        lines.append(
+            f"          the judge kept {run.judge.planted_kept} planted and {run.judge.clean_kept} clean, "
+            f"dropped {run.judge.planted_dropped} planted and {run.judge.clean_dropped} clean; code dropped {run.code_dropped}"
+        )
+        for name, why in run.failed.items():
+            lines.append(f"          {name}: {why}")
+    lines.append(f"result: {path()}; transcripts: {pair_transcripts(pair.specialists, pair.judge)}")
+    return "\n".join(lines) + "\n"

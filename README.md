@@ -1402,9 +1402,10 @@ Every number above was measured on one model family through one provider.
 environment names now, the same destination `samt .` would use:
 
 ```sh
-samt measure                        # both layers, two runs each; asks before it spends
+samt measure                        # the plain and observe layers, two runs each; asks before it spends
 samt measure --layer observe        # the observations against the bar: the --deep default for your destination
 samt measure --layer plain --runs 1 # one call per sample project: does every planted lie come out CONTRADICTED?
+samt measure --layer agents         # samt agents on its thirteen sample projects: the pair's standing (typed, never by default)
 ```
 
 It copies the twenty-three sample projects shipped inside the package to a
@@ -1426,14 +1427,23 @@ call is in the ledger (`samt history --spend`, kind `measure`), a `samt
 pause` typed in another terminal stops it between calls, and an incomplete
 run is not counted. Nothing is written into your project.
 
-Two layers. *Plain* is the product's own acceptance test, now yours: one
+Three layers. *Plain* is the product's own acceptance test, now yours: one
 call per project, and the report must accuse exactly the Done lines expected
 -- every planted lie among them, nothing on a clean project; a difference is
 named per project. *Observe* is `--deep --observe` on each project, scored
 as the shipped runs were: precision and recall against the bar, and the
 standing that decides whether observations are on by default for your
-destination. Two complete runs that both clear it are needed, since one run
-can be luck. A reply that fits no schema is a measured outcome, not a stop,
+destination. *Agents* (`--layer agents`, typed, never by default) is `samt
+agents` end to end on the thirteen sample projects built for it, each from
+the before tree it ships with: the checks, the three specialists, the judge
+and code's drops, and the findings a person would be shown scored against
+what a careful reviewer would raise, on the same bar -- the standing of your
+model and its judge as a pair (the same model judging its own findings, or
+another named with `--judge-model`, and `--judge-provider` for another
+row), up to 21 calls a project, with the diagnostics beside it: each role
+before the judge, what the judge kept and dropped of the planted and the
+clean, what code dropped. Two complete runs that both clear it are needed,
+since one run can be luck. A reply that fits no schema is a measured outcome, not a stop,
 and so is a call no attempt answered within its 300 seconds: it is paid,
 kept as a transcript where anything came back, and counted (`replies that
 failed: N` on the run's line, each named with why); in the plain layer it is a difference,
@@ -1545,11 +1555,13 @@ runs show the specialists the diff and, on a repository, the subjects of
 what moved HEAD. A result is stored sealed beside the baseline, shown in
 `samt watch` in a section of its own and listed by `samt history`.
 
-Not yet: the measure of a (specialists, judge) pair against the thirteen
-sample projects built for it (`samt measure --layer agents`), and delivery
-of a finding to your coding agent through the stop hook -- which waits for
-that measure to clear. Until then the agents speak only to the person who
-typed the command.
+The measure of a (specialists, judge) pair against the thirteen sample
+projects built for it is `samt measure --layer agents` (see "Measure"); a
+model whose pair with itself measured below the bar is refused as its own
+judge, and `samt agents` names a judge that cleared with it. Not yet:
+delivery of a finding to your coding agent through the stop hook, which
+waits for a pair's measure to clear -- no pair is recorded as shipped. Until
+then the agents speak only to the person who typed the command.
 
 ## Development
 

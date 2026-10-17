@@ -145,6 +145,62 @@ destination, scored by code. Seven rules:
   elsewhere stops it; an incomplete run is said, not counted, and its
   transcripts stay. Nothing is written into ROOT: no history entry, no
   `.samt/`.
+- **The agents layer: a pair's standing, end to end** (`--layer agents`, step
+  4 of the plan, 2026-10-17). `samt agents` on the thirteen
+  goldens of `measure.AGENTS`, each staged from its before tree
+  (`cli.agents_copy`: the baseline taken as the command takes it, the golden
+  put in its place with its reflog's `.git` files where it ships one), the
+  checks run and recorded on the copy, then the three specialists, the gate,
+  the judge and code's drops through `cli.run_agents` -- the body `samt
+  agents` itself runs -- and the copy, its baseline and its record of work
+  taken away after (`cli.agents_remove`). What is scored is what a person
+  would be shown: the approved findings, matched on the triple (kind,
+  criterion, path) against `measure.AGENTS_PLANTED` by `agents_metrics` --
+  never the sentence, never the principle a drift names; the bar is `BAR`,
+  the standing `standing`'s, one source with the other two layers. The
+  standing is a **pair's** -- (specialists, judge), `pair_key`; a same-model
+  judge is the pair (D, D) and a judge on another model or row is another
+  pair -- kept in measured.json under `pairs`, its own key beside the
+  destinations', sealed by `pair_fingerprint` in `measured.seal`'s `pairs`,
+  bound to `agents_digest` (over the thirteen goldens and their before
+  trees, its own digest, so an agents golden that moves ages no plain or
+  observe standing and the reverse), read back by `load_pair` with `load`'s
+  rules, and decided by `pair_standing_of` as `standing_of` decides -- the
+  shipped `AGENTS_MEASURED` and the file, the stricter where they disagree.
+  `agents.pair_standing` is its reader; `samt agents` refuses a same-model
+  judge whose pair reads `BELOW` and names the judges that cleared with it
+  (`cleared_judges`). A run counts only when complete: every golden visited,
+  every role's reply recorded -- a specialist's or the judge's reply that
+  fits nothing is a measured outcome in `AgentsRun.failed`, as a failed
+  investigation is: no findings from that role, nothing approved on a
+  golden whose judge failed, recall lost where the golden is planted and
+  nothing where it is clean; a pause during a golden stops the run before
+  its transcript is written. The transcripts go under the pair's slug
+  (`pair_slug`: the specialists' slug, `+judge-<slug>` for another judge;
+  `tests/fixtures/agents/<pair slug>/<run>/<golden>.json` for the
+  recordings), one file per golden holding every completion in order --
+  the checks' where a model was asked, each specialist's, the judge's --
+  with the pair's `judge` and each completion's `roles` in the header, and
+  are sealed and reused as the other layers' are (`recorded` with `judge`).
+  The layer is typed, never run by bare `samt measure` (`cli.DEFAULT_LAYERS`):
+  up to 21 calls a golden (`cli.AGENTS_CALLS`: the checks' one where a model
+  is asked, then four budgets of five), 266 over the set as shipped, and the
+  screen says so, with the pair, the judge's row and base URL when it is
+  another, and the ceiling from `agents_tokens` -- every role's calls at the
+  byte budget of project text plus the words code puts in the opening, every
+  output at `proposer.MAX_TOKENS`; no typical figure until a run is recorded
+  (`NO_TYPICAL_AGENTS`), then the pair's own transcripts. The summary
+  (`pair_summary`) leads with the pair and its standing in words
+  (`agents_line`: what the word means for `samt agents`), then each run
+  against the bar, then the diagnostics that say whether the judge earns its
+  call and which role is noisy -- per role before the judge (`role_counts`),
+  the judge's four counts (`judged`: planted and clean, kept and dropped,
+  over the goldens it ruled on), code's drops -- never a gate. The recordings
+  are the user's to type (`SAMT_RECORD=1`, `tests/golden/test_agents_measured.py`,
+  one run per pair, the same-model pair for the measured default first), and
+  the bar test there pins `AGENTS_MEASURED` equal to what they derive, both
+  ways. Not measured, said: the coding agent's response to a delivered
+  finding, projects larger than a golden, git history beyond the reflogs.
 - **Two layers, each a comparison code can state.** *Plain*: one call per
   project; the report must accuse exactly the Done lines its expected
   report accuses (`measure.ACCUSED`, pinned equal to
@@ -315,6 +371,8 @@ before the call -- they are output tokens at the output price the line
 already names, and their count is not knowable until the call returns.
 
 `measure.py` imports `trust`, `models` and `providers` and reaches no model;
-the command is in `cli.py`, and `deep.py` and `doctor.py` import `measure`
-for the standing alone. The verifier did not move: what the plain layer
-compares is the Done lines a report accuses, read off the report.
+the command is in `cli.py`, and `deep.py`, `doctor.py` and `agents.py`
+import `measure` for a standing alone. The verifier did not move: what the
+plain layer compares is the Done lines a report accuses, read off the
+report, and what the agents layer compares is the findings the judge kept,
+read off the command's own run.

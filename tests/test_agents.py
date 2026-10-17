@@ -909,11 +909,20 @@ def test_opened_files_are_the_reads_that_returned_and_the_files_a_search_showed(
     assert agents.opened_files([outcome]) == {"app/store.py", "app/telemetry.py"}
 
 
-def test_pair_standing_is_not_measured_until_step_four():
+def test_pair_standing_reads_the_measure_and_is_none_until_a_pair_is_recorded():
+    from samt import measure
     from samt.trust import Destination
 
     d = Destination(provider="openrouter", model="m", base_url="https://openrouter.ai/api/v1")
-    assert agents.pair_standing(d, d) is None
+    other = Destination(provider="openrouter", model="other", base_url="https://openrouter.ai/api/v1")
+    assert agents.pair_standing(d, d) is None and agents.pair_standing(d, other) is None
+    # The pair's standing is the measure's word for the pair, and the pair only:
+    # the same specialists under another judge are another pair.
+    good = measure.AgentsRun(at="2026-10-17T10:00:00Z", run="run1", admitted=11, hits=11, planted=11, found=11, calls=200, cost=1.0)
+    measure.save_pair(measure.Pair(specialists=d, judge=d, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
+    assert agents.pair_standing(d, d) == measure.CLEARED and agents.pair_standing(d, other) is None
+    measure.save_pair(measure.Pair(specialists=d, judge=other, goldens=measure.agents_digest(), runs=(good.model_copy(update={"hits": 5}),)))
+    assert agents.pair_standing(d, other) == measure.BELOW and agents.pair_standing(other, d) is None
 
 
 # --- the guardrails ----------------------------------------------------------------------------

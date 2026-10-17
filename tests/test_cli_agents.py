@@ -129,6 +129,32 @@ def test_a_same_model_judge_measured_below_the_bar_needs_another_judge(monkeypat
     assert findings.latest(planted).judge.model == "vendor/other-judge"
 
 
+def test_the_refusal_reads_the_pairs_measured_standing_and_names_a_judge_that_cleared(monkeypatch, planted: Path):
+    # No monkeypatch: the standing is the one `samt measure --layer agents`
+    # sealed beside trust.json (step 4). The same-model pair below the bar is
+    # refused; a judge whose pair with these specialists cleared is named.
+    from samt import measure
+    from samt.cli import destination
+
+    mine = destination(planted)
+    other = measure.openrouter("vendor/other-judge")
+    below = measure.AgentsRun(at="2026-10-17T10:00:00Z", run="run1", admitted=11, hits=5, planted=11, found=5, calls=200, cost=1.0)
+    good = below.model_copy(update={"hits": 11, "found": 11})
+    measure.save_pair(measure.Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(below,)))
+    result = agents_run(monkeypatch, planted, client=ScriptedClient())
+    assert result.exit_code == EXIT_NO_REPORT and "name another judge (--judge-model ID [--judge-provider ROW])" in result.stderr
+    assert "cleared with it" not in result.stderr
+    measure.save_pair(measure.Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
+    result = agents_run(monkeypatch, planted, client=ScriptedClient())
+    assert result.exit_code == EXIT_NO_REPORT
+    assert "[--judge-provider ROW]); cleared with it: vendor/other-judge on openrouter" in result.stderr
+    assert ledger.read(planted)[0] == [] and not baseline.exists(planted)
+    # The named judge runs.
+    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
+    result = agents_run(monkeypatch, planted, "--judge-model", "vendor/other-judge", client=client)
+    assert result.exit_code == EXIT_OK, result.stderr
+
+
 def test_a_judge_row_needs_its_model_and_an_unknown_row_is_refused(monkeypatch, planted: Path):
     result = agents_run(monkeypatch, planted, "--judge-provider", "openai", client=ScriptedClient())
     assert result.exit_code == EXIT_NO_REPORT and f"samt: {JUDGE_NEEDS_MODEL}" in result.stderr

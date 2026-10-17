@@ -60,7 +60,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import reads
+from samt import measure, reads
 from samt.deep import (
     CLOSING_SECONDS,
     CONCERN_CHARS,
@@ -1217,13 +1217,15 @@ def scope_excluded(inputs: Inputs) -> str | None:
 
 
 def pair_standing(specialists: Destination, judge: Destination) -> str | None:
-    """The (specialists, judge) pair's standing on the agents' measure, or
-    None while none is recorded. Step 4 of the plan records it
-    (`samt measure --layer agents`); until then no pair is measured, so every
-    pair runs for the person who typed the command and none is delivered to
-    a coding agent (delivery is step 4b). `cli.py` refuses a same-model
-    judge whose pair measured `BELOW` with no `--judge-model`."""
-    return None
+    """The (specialists, judge) pair's standing on the agents' measure --
+    `measure.CLEARED`, `BELOW` or `ONCE` -- or None while none is recorded
+    for it, shipped or here (`measure.pair_standing_of`, the stricter
+    deciding where both answer). `samt measure --layer agents` records one
+    (step 4 of the plan, 2026-10-17); an unmeasured pair runs for
+    the person who typed the command and none is delivered to a coding agent
+    (delivery is step 4b). `cli.py` refuses a same-model judge whose pair
+    reads `BELOW` with no `--judge-model`."""
+    return measure.pair_standing_of(specialists, judge).word
 
 
 # --- what is said ---------------------------------------------------------------------

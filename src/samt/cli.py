@@ -121,7 +121,9 @@ without gaining a say in what Samt runs.
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -182,6 +184,7 @@ from samt.models import (
     ContainsEvidence,
     CriterionReport,
     FileExistsEvidence,
+    Finding,
     Inputs,
     Probed,
     Report,
@@ -3250,13 +3253,28 @@ def _criterion_pair(text: str) -> tuple[int, int] | None:
 
 measure_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 
-LAYERS = ("plain", "observe")
+LAYERS = ("plain", "observe", "agents")
 """What `samt measure` can run: the plain run (one call per project; does
 the report accuse exactly the Done lines expected, every planted lie among
-them) and the observe run (`--deep --observe`, up to five calls per project;
+them), the observe run (`--deep --observe`, up to five calls per project;
 precision and recall of the observations against the bar, the standing the
-`--deep` default reads). The investigator's "stronger than the plain run"
-measure and the goal assistant are the ideas list."""
+`--deep` default reads) and, since 2026-10-17, the agents run (`samt agents`
+end to end on the thirteen goldens built for it, each from its before tree;
+precision and recall of the approved findings against the same bar, the
+standing of the (specialists, judge) pair -- step 4 of the plan).
+The investigator's "stronger than the plain run" measure and the goal
+assistant are the ideas list."""
+
+DEFAULT_LAYERS = ("plain", "observe")
+"""What bare `samt measure` runs. The agents layer is typed: up to 21 calls a
+project over 13 projects a run, an order of magnitude over the other two,
+and a pair's standing is a question the person asks on purpose."""
+
+AGENTS_CALLS = 1 + agents_module.DEFAULT.calls * (len(agents_module.ROLES) + 1)
+"""The most calls one agents golden takes: the checks' one where a model is
+asked, then four budgets of five."""
+
+JUDGE_FOR_AGENTS = "--judge-model and --judge-provider name the judge for --layer agents; pass that layer"
 
 MEASURE_NEEDS_TERMINAL = (
     "samt measure needs a person at a terminal: it is a paid run of the sample projects "
@@ -3275,9 +3293,12 @@ def measure_command(
             "--layer",
             help=(
                 "Which measure to run, repeatable: plain (one call per sample project; the Done "
-                "lines accused are the ones expected, every planted lie among them) or observe "
+                "lines accused are the ones expected, every planted lie among them), observe "
                 "(--deep --observe on each; precision and recall of the observations against "
-                "the bar, which decides the --deep default for this destination). Default: both."
+                "the bar, which decides the --deep default for this destination) or agents "
+                "(samt agents on the thirteen sample projects built for it, each from its before "
+                "tree; precision and recall of the approved findings against the bar, the "
+                "standing of the specialists and their judge as a pair). Default: plain and observe."
             ),
         ),
     ] = None,
@@ -3286,6 +3307,18 @@ def measure_command(
         typer.Option("--runs", min=1, help="Complete runs of each layer; two at least tell luck from skill."),
     ] = measure_module.RUNS,
     timeout: TimeoutOption = None,
+    judge_model: Annotated[
+        str | None,
+        typer.Option("--judge-model", metavar="ID", help="For --layer agents: a different model for the judge; by default the specialists' own."),
+    ] = None,
+    judge_provider: Annotated[
+        str | None,
+        typer.Option(
+            "--judge-provider",
+            metavar="ROW",
+            help="For --layer agents: the judge's row of the providers table when it is not the specialists'; needs --judge-model.",
+        ),
+    ] = None,
 ) -> None:
     """How does your model do on Samt's sample projects? Measured by code, paid by you.
 
@@ -3309,11 +3342,15 @@ def measure_command(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    layers = tuple(dict.fromkeys(layer or LAYERS))
+    layers = tuple(dict.fromkeys(layer or DEFAULT_LAYERS))
     for each in layers:
         if each not in LAYERS:
-            print(f"samt: --layer takes {' or '.join(LAYERS)}, not {each}", file=sys.stderr)
+            print(f"samt: --layer takes {', '.join(LAYERS[:-1])} or {LAYERS[-1]}, not {each}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
+    agents = measure_module.AGENTS_LAYER in layers
+    if (judge_model is not None or judge_provider is not None) and not agents:
+        print(f"samt: {JUDGE_FOR_AGENTS}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
@@ -3347,14 +3384,32 @@ def measure_command(
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     secrets = transcript_secrets(selection)
+    judging: JudgeWire | None = None
+    if agents:
+        # The judge's destination, built as `samt agents` builds it: the
+        # row's key by the keystore rule, refused before anything is spent.
+        try:
+            judging = judge_wire(root, consent, judge_model, judge_provider, specialists=model)
+        except ProposerError as exc:
+            print(f"samt: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
+        if judging.own:
+            secrets = [*secrets, *transcript_secrets(judging.selection)]
 
     copies: dict[str, Path] = {}
     try:
         opened_by: dict[str, tuple[tuple[int, int], ...]] = {}
         chars: dict[str, int] = {}
         caps: dict[str, int] = {}
+        # For the agents layer's ceiling: per golden and role, the characters
+        # of the words code puts in the opening that are not project text --
+        # the goal, the Done lines, the listing, the reading list, the system
+        # prompt -- the project text being bounded by the byte budget.
+        fixed: dict[str, dict[str, int]] = {}
         for name in measure_module.goldens():
-            if name in measure_module.EXCLUDED:
+            in_agents = agents and name in measure_module.AGENTS
+            in_plain = name not in measure_module.EXCLUDED and bool(set(layers) & {"plain", "observe"})
+            if not in_agents and not in_plain:
                 continue
             copy = replica.make(measure_module.GOLDENS / name)
             copies[name] = copy
@@ -3374,13 +3429,38 @@ def measure_command(
                 request = build_request(render(snapshot), inputs, model, run_tests=name in measure_module.RUN_TESTS)
                 chars[name] = len(json.dumps(request))
                 caps[name] = request["max_tokens"]
-        names = sorted(opened_by)
-        per_call = {"plain": 1, "observe": deep_module.DEFAULT.calls}
+            if in_agents:
+                shared = _agent_shared(inputs, snapshot, None, None, None, attributed=[], candidates=[])
+                fixed[name] = {
+                    role: len(agents_module.SPECIALIST + agents_module.ROLE_TEXT[role]) + len(agents_module.opening(role, shared, ""))
+                    for role in agents_module.ROLES
+                }
+                fixed[name][agents_module.JUDGE] = len(agents_module.JUDGE_SYSTEM) + len(shared.scope_goal) + len(shared.done) + len(shared.listing)
+        names = sorted(name for name in opened_by if name not in measure_module.EXCLUDED)
+        agents_names = list(measure_module.AGENTS) if agents else []
+        names_of = {"plain": names, "observe": names, measure_module.AGENTS_LAYER: agents_names}
+        per_call = {"plain": 1, "observe": deep_module.DEFAULT.calls, measure_module.AGENTS_LAYER: AGENTS_CALLS}
+
+        def calls_of(each: str, name: str) -> int:
+            """The most calls one project takes on a layer: for agents, the
+            checks' one only where a model is asked."""
+            if each != measure_module.AGENTS_LAYER:
+                return per_call[each]
+            return AGENTS_CALLS - (0 if name in opened_by else 1)
+
         existing, note = measure_module.load(where)
         if note is not None:
             print(f"samt: warning: {note}", file=sys.stderr)
         goldens = measure_module.digest()
+        agents_goldens = measure_module.agents_digest()
+        goldens_of = {"plain": goldens, "observe": goldens, measure_module.AGENTS_LAYER: agents_goldens}
         entry = existing or measure_module.Entry(destination=where, goldens=goldens)
+        pair: measure_module.Pair | None = None
+        if judging is not None:
+            existing_pair, note = measure_module.load_pair(where, judging.destination)
+            if note is not None:
+                print(f"samt: warning: {note}", file=sys.stderr)
+            pair = existing_pair or measure_module.Pair(specialists=where, judge=judging.destination, goldens=agents_goldens)
         run_names = measure_module.run_names(runs)
         # The resume: a transcript recorded here for this destination on
         # these projects answers in place of a call. Counted before anything
@@ -3392,26 +3472,38 @@ def measure_command(
         # again says why.
         unreused: dict[tuple[str, str], int] = {}
         for each in layers:
+            judge_of = judging.destination if judging is not None and each == measure_module.AGENTS_LAYER else None
             for run_name in run_names:
-                for name in names:
-                    found, why = measure_module.recorded(where, each, run_name, name, goldens=goldens)
-                    if found is not None:
-                        kept[(each, run_name, name)] = found
+                for name in names_of[each]:
+                    transcript, why = measure_module.recorded(where, each, run_name, name, goldens=goldens_of[each], judge=judge_of)
+                    if transcript is not None:
+                        kept[(each, run_name, name)] = transcript
                     elif why:
                         unreused[(each, why)] = unreused.get((each, why), 0) + 1
         most = 0
-        _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
+        if set(layers) & {"plain", "observe"}:
+            _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
+        if judging is not None:
+            _tell(f"measure: agents: {len(agents_names)} sample projects with a before tree: {', '.join(agents_names)}")
+            judge_words = "the same" if judging.destination == where else f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
+            _tell(f"measure: agents: specialists {destination_words(found, selection)}; the judge {judge_words}")
         for each in layers:
-            calls = "1 model call" if each == "plain" else f"up to {deep_module.DEFAULT.calls} model calls"
-            reused = sum(1 for layer, _, _ in kept if layer == each)
-            new = (len(names) * runs - reused) * per_call[each]
+            how = ""
+            if each == measure_module.AGENTS_LAYER:
+                calls = f"up to {AGENTS_CALLS} model calls"
+                how = f" (the checks' 1 where a model is asked, then four budgets of {deep_module.DEFAULT.calls})"
+            else:
+                calls = "1 model call" if each == "plain" else f"up to {deep_module.DEFAULT.calls} model calls"
+            reused = sum(1 for layer_, _, _ in kept if layer_ == each)
+            ceiling = sum(calls_of(each, name) for name in names_of[each]) * runs
+            new = sum(calls_of(each, name) for run_name in run_names for name in names_of[each] if (each, run_name, name) not in kept)
             most += new
-            line = f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project -- at most {len(names) * runs * per_call[each]} calls"
+            line = f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project{how} -- at most {ceiling} calls"
             if reused:
                 line += f"; {reused} transcripts recorded here are reused, so at most {new} new calls"
             _tell(line)
-            for (layer, why), count in unreused.items():
-                if layer == each:
+            for (layer_, why), count in unreused.items():
+                if layer_ == each:
                     _warn(measure_module.unreused_words(each, count, why, per_call[each]))
         if most:
             # The ceiling in dollars: the prompts counted, every call's output
@@ -3421,6 +3513,19 @@ def measure_command(
             capped: list[int] = []
             for each in layers:
                 for run_name in run_names:
+                    if each == measure_module.AGENTS_LAYER:
+                        new_names = [name for name in agents_names if (each, run_name, name) not in kept]
+                        more_in, more_out, more_caps = measure_module.agents_tokens(
+                            {name: fixed[name] for name in new_names},
+                            {name: (chars[name], caps[name]) for name in new_names if name in opened_by},
+                            budget_bytes=deep_module.DEFAULT.bytes,
+                            calls=deep_module.DEFAULT.calls,
+                            cap=proposer_module.MAX_TOKENS,
+                        )
+                        tokens_in += more_in
+                        tokens_out += more_out
+                        capped.extend(more_caps)
+                        continue
                     for name in names:
                         if (each, run_name, name) in kept:
                             continue
@@ -3445,19 +3550,22 @@ def measure_command(
             # The typical figure first: what recorded runs of each layer
             # spent per call on these same projects -- the user's own
             # transcripts reused in this run where there are any, else the
-            # ones shipped with Samt -- saying which.
+            # ones shipped with Samt -- saying which. The agents layer has
+            # no shipped figure until a run is recorded, and says so.
             typical: list[tuple[str, int, measure_module.Typical, str]] = []
             for each in layers:
                 reused_here = [completions for (layer_, _, _), completions in kept.items() if layer_ == each]
-                new_projects = len(names) * runs - len(reused_here)
+                new_projects = len(names_of[each]) * runs - len(reused_here)
                 if not new_projects:
                     continue
                 own = measure_module.typical_of(reused_here)
                 if own is not None:
                     typical.append((each, new_projects, own, f"your {len(reused_here)} transcripts recorded here for this destination"))
-                else:
+                elif each in measure_module.TYPICAL:
                     typical.append((each, new_projects, measure_module.TYPICAL[each], measure_module.TYPICAL_FROM))
-            said = measure_module.typical_words(layers=typical, price=price, source=source)
+                else:
+                    _tell(f"measure: {measure_module.NO_TYPICAL_AGENTS}")
+            said = measure_module.typical_words(layers=typical, price=price, source=source) if typical else ""
             if said:
                 _tell(f"measure: {said}")
             _tell(
@@ -3466,7 +3574,14 @@ def measure_command(
                     calls=most, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source, caps=capped
                 )
             )
-        _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {measure_module.transcripts(where)}")
+            if judging is not None and judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
+                _tell(f"measure: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
+        transcripts_at = measure_module.transcripts(where)
+        if judging is not None and not measure_module.same_judge(where, judging.destination):
+            transcripts_at_words = f"{transcripts_at} and, the pair's, {measure_module.pair_transcripts(where, judging.destination)}"
+        else:
+            transcripts_at_words = str(transcripts_at)
+        _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {transcripts_at_words}")
         permit_call(root, consent)
         announce_price(root, consent, model, calls=most, up_to=True)
         try:
@@ -3505,11 +3620,37 @@ def measure_command(
             if written:
                 _warn(written)
 
+        def paid_role(role: str, wire_: JudgeWire | None, client_: Any) -> agents_module.Paid:
+            """The agents layer's ledger hook for one role: a `measure` line
+            with the role, the model the call went to and its typed price,
+            and how long this machine waited (the recording's clock)."""
+            name_ = wire_.model if wire_ is not None else model
+            price = (
+                ledger.typed(consent, wire_.wire.provider, wire_.model, wire_.wire.base_url) if wire_ is not None else typed_price(consent, model, root)
+            )
+
+            def paid_(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+                if retries:
+                    _tell(retried_line(name_, retries))
+                seconds = client_.seconds[-1] if getattr(client_, "seconds", None) else None
+                written = ledger.append(
+                    root,
+                    ledger.call(root, "measure", source="cli", model=name_, tokens=usage, cost=cost, seconds=seconds, retries=retries, price=price, role=role),
+                )
+                if written:
+                    _warn(written)
+
+            return paid_
+
         ignore_paid = lambda usage, cost, retries: None  # noqa: E731 -- a replay spends nothing
         ignore_looked = lambda result: None  # noqa: E731 -- and sends nothing
         for each in layers:
             for run_name in run_names:
-                directory = measure_module.transcripts(where) / each / run_name
+                if each == measure_module.AGENTS_LAYER:
+                    assert judging is not None and pair is not None
+                    directory = measure_module.pair_transcripts(where, judging.destination) / each / run_name
+                else:
+                    directory = measure_module.transcripts(where) / each / run_name
                 directory.mkdir(parents=True, exist_ok=True)
                 stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 calls_made = 0
@@ -3518,7 +3659,12 @@ def measure_command(
                 observed: dict[str, list[deep_module.Observation]] = {}
                 differences: dict[str, str] = {}
                 failures: dict[str, str] = {}
-                for number, name in enumerate(names, start=1):
+                approved: dict[str, list[Finding]] = {}
+                gated_by: dict[str, dict[str, list[Finding]]] = {}
+                ruled: dict[str, list[Finding]] = {}
+                judge_kept: dict[str, list[Finding]] = {}
+                code_dropped = 0
+                for number, name in enumerate(names_of[each], start=1):
                     held = hold_reason(root)
                     if held:
                         _tell(MEASURE_STOPPED.format(why=held))
@@ -3535,13 +3681,78 @@ def measure_command(
                         paid(usage, cost, client.seconds[-1] if client.seconds else None, retries)
 
                     run_tests = name in measure_module.RUN_TESTS
-                    said = f"measure: {each} {run_name} {name} ({number} of {len(names)})"
+                    said = f"measure: {each} {run_name} {name} ({number} of {len(names_of[each])})"
                     if live:
                         _tell(said)
-                        announce_price(root, consent, model, calls=per_call[each], up_to=each == "observe")
+                        announce_price(root, consent, model, calls=calls_of(each, name), up_to=each != "plain")
                     else:
                         _tell(f"{said}: recorded here, reused")
                         reused += 1
+                    if each == measure_module.AGENTS_LAYER:
+                        assert judging is not None
+                        # The judge's calls: through the row's own client when
+                        # the judge is on another row, recorded beside the
+                        # specialists'; a replay answers both from one transcript.
+                        judge_client: Any = Recording(judging.client) if live and judging.own else client
+                        staged = agents_copy(name)
+                        try:
+                            measured = measure_agents(
+                                staged,
+                                name=name,
+                                model=model,
+                                judging=judging,
+                                client=client,
+                                judge_client=judge_client,
+                                run_tests=run_tests,
+                                timeout=timeout,
+                                permit=lambda n: hold_reason(root),
+                                paid_for=(lambda role, wire_: paid_role(role, wire_, judge_client if wire_ is not None else client)) if live else (lambda role, wire_: ignore_paid),
+                                paid_checks=(lambda completion: paid_here(usage_of(completion), cost_of(completion), retries_of(completion))) if live else (lambda completion: None),
+                                looked=looked if live else ignore_looked,
+                                tell=_tell,
+                                timed_out=lambda exc, judge_model_: unanswered(root, consent, "measure", exc, model=judge_model_ or model),
+                            )
+                        finally:
+                            left = agents_remove(staged)
+                            if left:
+                                _warn(left)
+                        # A pause typed during the golden made a role fail with
+                        # the hold as its reason: the run stops here, and the
+                        # cut-short transcript is not written.
+                        held = hold_reason(root)
+                        if held:
+                            _tell(MEASURE_STOPPED.format(why=held))
+                            raise typer.Exit(code=EXIT_NO_REPORT)
+                        if live:
+                            calls_made += measured.calls
+                            costs.append(measured.cost)
+                        if measured.failed:
+                            failures[name] = measured.failed
+                            _tell(f"measure: {name}: {measured.failed}")
+                        approved[name] = measured.approved
+                        gated_by[name] = measured.outcome.gated
+                        if measured.outcome.judgement.failed is None:
+                            # A judge that failed ruled on nothing: its four
+                            # counts are over the goldens it ruled on.
+                            ruled[name] = [finding for by_role in measured.outcome.gated.values() for finding in by_role]
+                            judge_kept[name] = list(measured.outcome.judgement.kept)
+                        code_dropped += len(measured.outcome.code_dropped)
+                        completions = [*client.kept, *(judge_client.kept if judge_client is not client else [])] if live else []
+                        if live and completions:
+                            refused = measure_module.write_transcript(
+                                directory,
+                                name,
+                                where,
+                                completions,
+                                secrets,
+                                goldens=agents_goldens,
+                                seconds=[*client.seconds, *(judge_client.seconds if judge_client is not client else [])],
+                                judge=judging.destination,
+                                roles=measured.roles,
+                            )
+                            if refused:
+                                _warn(refused)
+                        continue
                     if each == "plain":
                         try:
                             completed = full_run(
@@ -3615,6 +3826,29 @@ def measure_command(
                         if refused:
                             _warn(refused)
                 cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+                if each == measure_module.AGENTS_LAYER:
+                    assert pair is not None
+                    found_metrics = measure_module.agents_metrics(approved)
+                    agents_run = measure_module.AgentsRun(
+                        at=stamp,
+                        run=run_name,
+                        admitted=found_metrics.admitted,
+                        hits=found_metrics.hits,
+                        planted=found_metrics.planted,
+                        found=found_metrics.found,
+                        noisy=found_metrics.noisy,
+                        calls=calls_made,
+                        cost=cost,
+                        reused=reused,
+                        failed=failures,
+                        before=measure_module.role_counts(gated_by),
+                        judge=measure_module.judged(ruled, judge_kept),
+                        code_dropped=code_dropped,
+                    )
+                    other_runs = tuple(r for r in pair.runs if r.run != run_name)
+                    pair = pair.model_copy(update={"runs": tuple(sorted((*other_runs, agents_run), key=lambda r: (len(r.run), r.run)))})
+                    measure_module.save_pair(pair)
+                    continue
                 if each == "plain":
                     plain = measure_module.Plain(
                         at=stamp, run=run_name, accused=differences, calls=calls_made, cost=cost, reused=reused
@@ -3639,7 +3873,10 @@ def measure_command(
                     others_runs = tuple(r for r in entry.observe if r.run != run_name)
                     entry = entry.model_copy(update={"observe": tuple(sorted((*others_runs, run), key=lambda r: (len(r.run), r.run)))})
                 measure_module.save(entry)
-        print(measure_module.summary(entry, where, names), end="")
+        if set(layers) & {"plain", "observe"}:
+            print(measure_module.summary(entry, where, names), end="")
+        if pair is not None:
+            print(measure_module.pair_summary(pair, agents_names), end="")
         raise typer.Exit(code=EXIT_OK)
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -4434,7 +4671,9 @@ def agents_command(
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if judge_model is None and agents_module.pair_standing(where, judging.destination) == measure_module.BELOW:
-        print(f"samt: {JUDGE_BELOW.format(pair=where.where, cleared='')}", file=sys.stderr)
+        cleared = measure_module.cleared_judges(where)
+        named = f"; cleared with it: {', '.join(judge.where for judge in cleared)}" if cleared else ""
+        print(f"samt: {JUDGE_BELOW.format(pair=where.where, cleared=named)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     # The goal precheck, no model: scope may be taken out of the run here.
@@ -4527,24 +4766,11 @@ def agents_command(
             print(f"samt: {line}", file=sys.stderr)
         print(render_text(report), end="", flush=True)
 
-    # The record now holds this run's stamps, so the candidates can be read.
-    runs, note = baseline.record(root)
-    if note:
-        _warn(note)
-    candidates = (
-        baseline.untouched(found_baseline, runs, inputs.phases, changes.paths, casefold=casefolds(root))
-        if changes is not None
-        else []
-    )
-    attributed = [path for run in runs[-1:] for line in run.criteria for path in line.stamps]
-    facts = _agent_facts(inputs, snapshot, report, changed=changes.paths if changes is not None else [], candidates=candidates)
-    shared = _agent_shared(inputs, snapshot, report, changes, log, attributed=attributed, candidates=candidates)
-
     def written(problem: str | None) -> None:
         if problem:
             _warn(problem)
 
-    def paid_for(role: str, wire_: JudgeWire | None):
+    def paid_for(role: str, wire_: JudgeWire | None) -> agents_module.Paid:
         name = wire_.model if wire_ is not None else model
         price = (
             ledger.typed(consent, wire_.wire.provider, wire_.model, wire_.wire.base_url) if wire_ is not None else typed_price(consent, model, root)
@@ -4570,68 +4796,40 @@ def agents_command(
             )
         )
 
-    def permit_default(number: int) -> str | None:
-        return hold_reason(root)
-
     def permit_judge(number: int) -> str | None:
         return hold_reason(root, wire_=judging.wire) if judging.own else hold_reason(root)
 
-    # The three specialists, one after another; none sees another's conversation.
-    outcomes: list[agents_module.Outcome] = []
-    failed: dict[str, str] = {}
-    for role in roles:
-        try:
-            outcome = agents_module.specialist(
-                role,
-                root,
-                snapshot,
-                shared,
-                facts,
-                model=model,
-                permit=permit_default,
-                paid=paid_for(role, None),
-                looked=looked,
-                tell=_tell,
-            )
-        except ProposerError as exc:
-            if isinstance(exc, TimedOut):
-                unanswered(root, consent, "investigate", exc)
-            outcome = agents_module.Outcome(role=role, failed=str(exc))
-        outcomes.append(outcome)
-        if outcome.failed:
-            failed[role] = outcome.failed
-            _tell(agents_module.failed_line(role, outcome.failed))
-        else:
-            _tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} past the gate, {len(outcome.dropped)} dropped")
+    def timed_out(exc: TimedOut, judge_model_: str | None) -> None:
+        unanswered(root, consent, "investigate", exc, model=judge_model_)
 
-    # The judge, then code's drops.
-    gated = [finding for outcome in outcomes for finding in outcome.findings]
-    ids = agents_module.numbered(gated)
-    try:
-        judgement = agents_module.judge(
-            root,
-            snapshot,
-            ids,
-            view=_judge_view(report, record_lines, checks_why),
-            goal=shared.scope_goal,
-            done=shared.done,
-            model=judging.model,
-            client=judging.client,
-            provider=judging.selection.provider if judging.own else None,
-            selection=judging.selection if judging.own else None,
-            permit=permit_judge,
-            paid=paid_for("judge", judging if judging.own else None),
-            looked=looked,
-            tell=_tell,
-        )
-    except ProposerError as exc:
-        if isinstance(exc, TimedOut):
-            unanswered(root, consent, "investigate", exc, model=judging.model)
-        judgement = agents_module.Judgement(failed=str(exc), unchecked=len(ids))
-    kept, code_dropped = agents_module.drops(judgement.kept, facts)
+    agented = run_agents(
+        root,
+        inputs,
+        snapshot,
+        report=report,
+        record_lines=record_lines,
+        checks_why=checks_why,
+        found_baseline=found_baseline,
+        changes=changes,
+        log=log,
+        roles=roles,
+        model=model,
+        judging=judging,
+        client=None,
+        judge_client=judging.client,
+        permit=lambda number: hold_reason(root),
+        permit_judge=permit_judge,
+        paid_for=paid_for,
+        looked=looked,
+        tell=_tell,
+        warn=_warn,
+        timed_out=timed_out,
+    )
+    outcomes, judgement, kept, ids = agented.outcomes, agented.judgement, agented.kept, agented.ids
+    failed = agented.failed
 
     # The result, stored outside the repo, then said.
-    dropped = [*(line for outcome in outcomes for line in outcome.dropped), *judgement.dropped, *code_dropped]
+    dropped = agented.dropped
     result = findings.Result(
         project=trust_key(root),
         at=findings.now_at(),
@@ -4672,6 +4870,342 @@ def agents_command(
     for line in dropped:
         _warn(line)
     raise typer.Exit(code=EXIT_OK)
+
+
+@dataclass(frozen=True)
+class AgentsOutcome:
+    """What one run of the four roles came to, for `samt agents` to store and
+    say and for `samt measure --layer agents` to score: each specialist's
+    outcome, the judge's, what code's drops left, and the facts and shared
+    view the run was built on."""
+
+    roles: tuple[str, ...]
+    outcomes: tuple[agents_module.Outcome, ...]
+    judgement: agents_module.Judgement
+    kept: tuple[Finding, ...]
+    """Approved: kept by the judge and left by code's drops, in the specialists' order."""
+
+    code_dropped: tuple[str, ...]
+    facts: agents_module.Facts
+    shared: agents_module.Shared
+    ids: dict[str, Finding]
+    """The gated findings as the judge was given them, numbered by code."""
+
+    @property
+    def failed(self) -> dict[str, str]:
+        return {outcome.role: outcome.failed for outcome in self.outcomes if outcome.failed}
+
+    @property
+    def dropped(self) -> list[str]:
+        """Every warning line: the gate's, the judge's, then code's."""
+        return [*(line for outcome in self.outcomes for line in outcome.dropped), *self.judgement.dropped, *self.code_dropped]
+
+    @property
+    def gated(self) -> dict[str, list[Finding]]:
+        """role -> the findings the gate kept, before the judge."""
+        return {outcome.role: list(outcome.findings) for outcome in self.outcomes}
+
+    @property
+    def calls(self) -> int:
+        return sum(outcome.calls for outcome in self.outcomes) + self.judgement.calls
+
+    @property
+    def cost(self) -> float | None:
+        costs = [*(outcome.cost for outcome in self.outcomes if outcome.calls), *([self.judgement.cost] if self.judgement.calls else [])]
+        return sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+
+
+def run_agents(
+    root: Path,
+    inputs: Inputs,
+    snapshot: Snapshot,
+    *,
+    report: Report | None,
+    record_lines: Sequence[str],
+    checks_why: str | None,
+    found_baseline: baseline.Baseline,
+    changes: baseline.Changes | None,
+    log: agents_module.GitLog | None,
+    roles: Sequence[str],
+    model: str,
+    judging: JudgeWire,
+    client: Any,
+    judge_client: Any,
+    permit: agents_module.Permit,
+    permit_judge: agents_module.Permit,
+    paid_for: Callable[[str, JudgeWire | None], agents_module.Paid],
+    looked: agents_module.Looked,
+    tell: Callable[[str], None],
+    warn: Callable[[str], None],
+    timed_out: Callable[[TimedOut, str | None], None],
+) -> AgentsOutcome:
+    """The three specialists one after another, the gate, the judge and code's
+    drops -- the one body `samt agents` and `samt measure --layer agents`
+    share, after the checks have run (or failed, `checks_why`) and been
+    recorded, so the record of work holds this run's stamps and the
+    `untouched` candidates can be read. `client` is the specialists' (None:
+    `complete` builds its own), `judge_client` the judge's; `paid_for(role,
+    judging-or-None)` gives each role's ledger hook; `timed_out` is told of a
+    first call no attempt answered, with the judge's model when it was its."""
+    runs, note = baseline.record(root)
+    if note:
+        warn(note)
+    candidates = (
+        baseline.untouched(found_baseline, runs, inputs.phases, changes.paths, casefold=casefolds(root))
+        if changes is not None
+        else []
+    )
+    attributed = [path for run in runs[-1:] for line in run.criteria for path in line.stamps]
+    facts = _agent_facts(inputs, snapshot, report, changed=changes.paths if changes is not None else [], candidates=candidates)
+    shared = _agent_shared(inputs, snapshot, report, changes, log, attributed=attributed, candidates=candidates)
+
+    # The three specialists, one after another; none sees another's conversation.
+    outcomes: list[agents_module.Outcome] = []
+    for role in roles:
+        try:
+            outcome = agents_module.specialist(
+                role,
+                root,
+                snapshot,
+                shared,
+                facts,
+                model=model,
+                client=client,
+                permit=permit,
+                paid=paid_for(role, None),
+                looked=looked,
+                tell=tell,
+            )
+        except ProposerError as exc:
+            if isinstance(exc, TimedOut):
+                timed_out(exc, None)
+            outcome = agents_module.Outcome(role=role, failed=str(exc))
+        outcomes.append(outcome)
+        if outcome.failed:
+            tell(agents_module.failed_line(role, outcome.failed))
+        else:
+            tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} past the gate, {len(outcome.dropped)} dropped")
+
+    # The judge, then code's drops.
+    gated = [finding for outcome in outcomes for finding in outcome.findings]
+    ids = agents_module.numbered(gated)
+    try:
+        judgement = agents_module.judge(
+            root,
+            snapshot,
+            ids,
+            view=_judge_view(report, record_lines, checks_why),
+            goal=shared.scope_goal,
+            done=shared.done,
+            model=judging.model,
+            client=judge_client,
+            provider=judging.selection.provider if judging.own else None,
+            selection=judging.selection if judging.own else None,
+            permit=permit_judge,
+            paid=paid_for("judge", judging),
+            looked=looked,
+            tell=tell,
+        )
+    except ProposerError as exc:
+        if isinstance(exc, TimedOut):
+            timed_out(exc, judging.model)
+        judgement = agents_module.Judgement(failed=str(exc), unchecked=len(ids))
+    kept, code_dropped = agents_module.drops(judgement.kept, facts)
+    return AgentsOutcome(
+        roles=tuple(roles),
+        outcomes=tuple(outcomes),
+        judgement=judgement,
+        kept=tuple(kept),
+        code_dropped=tuple(code_dropped),
+        facts=facts,
+        shared=shared,
+        ids=ids,
+    )
+
+
+# --- the agents layer of samt measure -----------------------------------------------------
+
+
+def agents_copy(name: str) -> Path:
+    """A copy of the agents golden `name` with its past, for the measure and
+    for the bar test: the before tree copied under a fresh holder of Samt's
+    (`replica.PREFIX`), the baseline taken from it as `samt agents` would,
+    then the golden itself put in its place -- the same path, so the
+    baseline is the copy's -- each given its reflog's `.git` files where the
+    golden ships one (`measure.git_of`). Nothing is run in place. `agents_remove`
+    takes the copy and its baseline and record away."""
+    holder = Path(tempfile.mkdtemp(prefix=replica.PREFIX))
+    root = holder / name
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    shutil.copytree(measure_module.AGENT_BASELINES / name / measure_module.BEFORE, root, ignore=ignore)
+    if name in measure_module.REFLOGS:
+        _place_git(root, (measure_module.AGENT_BASELINES / name / measure_module.BEFORE_REFLOG).read_text(encoding="utf-8"))
+    baseline.take(root, take(root), commit=history.head(root))
+    shutil.rmtree(root)
+    shutil.copytree(measure_module.GOLDENS / name, root, ignore=ignore)
+    if name in measure_module.REFLOGS:
+        _place_git(root, (measure_module.AGENT_BASELINES / name / measure_module.REFLOG).read_text(encoding="utf-8"))
+    return root
+
+
+def _place_git(root: Path, reflog: str) -> None:
+    for relative, text in measure_module.git_of(reflog).items():
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode("utf-8"))
+
+
+def agents_remove(copy: Path) -> str | None:
+    """Take away a copy `agents_copy` made, and the baseline and record of
+    work the measure wrote for it beside trust.json: a measured copy leaves
+    nothing in the config directory. Never raises; a note names what stayed."""
+    for where in (baseline.directory(copy), baseline.record_directory(copy)):
+        shutil.rmtree(where, ignore_errors=True)
+    return replica.remove(copy)
+
+
+@dataclass(frozen=True)
+class AgentsMeasured:
+    """One golden's agents run inside the measure: the checks' outcome, the
+    four roles', and the role of each completion made, in order."""
+
+    name: str
+    outcome: AgentsOutcome
+    report: Report | None
+    checks_why: str | None
+    checks_calls: int
+    checks_cost: float | None
+    roles: tuple[str, ...]
+    """`checks`, then each specialist's name once per call, then `judge`: one
+    per completion, the transcript's `roles`."""
+
+    @property
+    def approved(self) -> list[Finding]:
+        return list(self.outcome.kept)
+
+    @property
+    def failed(self) -> str:
+        """`checks: why; tests: why; judge: why`, or empty."""
+        parts = [f"checks: {self.checks_why}"] if self.checks_why else []
+        parts.extend(f"{role}: {why}" for role, why in self.outcome.failed.items())
+        if self.outcome.judgement.failed:
+            parts.append(f"judge: {self.outcome.judgement.failed}")
+        return "; ".join(parts)
+
+    @property
+    def calls(self) -> int:
+        return self.checks_calls + self.outcome.calls
+
+    @property
+    def cost(self) -> float | None:
+        if self.checks_calls and self.checks_cost is None:
+            return None
+        rest = self.outcome.cost
+        if self.outcome.calls and rest is None:
+            return None
+        return (self.checks_cost or 0.0) + (rest or 0.0)
+
+
+def measure_agents(
+    copy: Path,
+    *,
+    name: str,
+    model: str,
+    judging: JudgeWire,
+    client: Any,
+    judge_client: Any,
+    run_tests: bool,
+    timeout: int,
+    permit: agents_module.Permit = lambda number: None,
+    paid_for: Callable[[str, JudgeWire | None], agents_module.Paid] = lambda role, wire_: (lambda usage, cost, retries: None),
+    paid_checks: Callable[[Any], None] = lambda completion: None,
+    looked: agents_module.Looked = lambda result: None,
+    tell: Callable[[str], None] = lambda line: None,
+    timed_out: Callable[[TimedOut, str | None], None] = lambda exc, judge_model: None,
+) -> AgentsMeasured:
+    """One agents golden measured: on `copy` (`agents_copy`: the baseline
+    taken from its before tree), the checks as `samt .` would run them with
+    `client` -- their report recorded in the copy, which stamps the record of
+    work -- then `run_agents`, with `--no-git` off: a golden that ships a
+    reflog sends its subjects, as the plan's measure has it. `paid_checks` is
+    told of the checks' completion the moment it is in hand. A checks reply
+    that fits nothing is a measured outcome (`checks_why`); a first call that
+    could not be made at all raises, the caller's refusal. Writes nothing
+    into the config directory but the copy's own record of work."""
+    inputs = load(copy)
+    snapshot = take(copy)
+    found_baseline, note = baseline.read(copy)
+    if found_baseline is None:
+        raise replica.ReplicaError(note or f"the copy of {name} has no baseline")
+    changes = baseline.diff(copy, snapshot, found_baseline)
+    log = agents_module.git_log(copy, found_baseline.commit)
+    excluded = agents_module.scope_excluded(inputs)
+    roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
+    report: Report | None = None
+    record_lines: tuple[str, ...] = ()
+    checks_why: str | None = None
+    checks_calls = 0
+    checks_cost: float | None = None
+    seen_before = len(getattr(client, "seen", ()))
+    try:
+        completed = full_run(copy, run_tests=run_tests, timeout=timeout, warn=lambda line: None, client=client)
+    except ProposerError as exc:
+        seen = getattr(client, "seen", None)
+        if isinstance(exc, TimedOut):
+            checks_calls = 1
+            timed_out(exc, None)
+        elif seen is None or len(seen) == seen_before:
+            raise
+        else:
+            checks_calls = 1
+            checks_cost = cost_of(seen[-1])
+            paid_checks(seen[-1])
+        checks_why = str(exc)
+    else:
+        report = completed.report
+        if completed.proposed.model is not None:
+            checks_calls = 1
+            checks_cost = completed.proposed.cost
+            seen = getattr(client, "seen", None)
+            if seen is not None and len(seen) > seen_before:
+                paid_checks(seen[-1])
+        record_lines = record(copy, completed, source="cli", run_tests=run_tests)
+    agented = run_agents(
+        copy,
+        inputs,
+        snapshot,
+        report=report,
+        record_lines=record_lines,
+        checks_why=checks_why,
+        found_baseline=found_baseline,
+        changes=changes,
+        log=log,
+        roles=roles,
+        model=model,
+        judging=judging,
+        client=client,
+        judge_client=judge_client,
+        permit=permit,
+        permit_judge=permit,
+        paid_for=paid_for,
+        looked=looked,
+        tell=tell,
+        warn=lambda line: None,
+        timed_out=timed_out,
+    )
+    made = ["checks"] * checks_calls
+    for outcome in agented.outcomes:
+        made.extend([outcome.role] * outcome.calls)
+    made.extend(["judge"] * agented.judgement.calls)
+    return AgentsMeasured(
+        name=name,
+        outcome=agented,
+        report=report,
+        checks_why=checks_why,
+        checks_calls=checks_calls,
+        checks_cost=checks_cost,
+        roles=tuple(made),
+    )
 
 
 def main() -> None:
