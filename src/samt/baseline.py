@@ -206,7 +206,7 @@ def take(root: Path, snapshot: Snapshot, *, commit: str | None, now: datetime | 
                 sha = hashlib.sha256(data).hexdigest()
                 target = texts / sha
                 if not target.exists():
-                    _write(target, data)
+                    write_bytes(target, data)
                     written += len(data)
                 states.append(FileState(path=path, sha256=sha, size=len(data), text=True))
                 continue
@@ -224,8 +224,8 @@ def take(root: Path, snapshot: Snapshot, *, commit: str | None, now: datetime | 
             files=tuple(states),
         )
         payload = baseline.model_dump_json().encode("utf-8")
-        _write(where / INDEX, payload)
-        _write(where / SEAL, _seal_document(trust.key(root), INDEX, payload))
+        write_bytes(where / INDEX, payload)
+        write_bytes(where / SEAL, seal_document(trust.key(root), INDEX, payload))
         written += len(payload)
     except OSError as exc:
         raise BaselineError(f"the baseline could not be written in {where}: {exc.strerror or exc}") from None
@@ -246,7 +246,7 @@ def read(root: Path) -> tuple[Baseline | None, str | None]:
         return None, None
     except OSError as exc:
         return None, f"the baseline in {where} could not be read ({exc.strerror or exc})"
-    if not _sealed(where / SEAL, trust.key(root), INDEX, payload):
+    if not sealed(where / SEAL, trust.key(root), INDEX, payload):
         return None, f"the baseline in {where} is not one samt can confirm it wrote; it is not used"
     try:
         baseline = Baseline.model_validate_json(payload)
@@ -501,7 +501,7 @@ def record(root: Path) -> tuple[list[Work], str | None]:
         return [], None
     except OSError as exc:
         return [], f"the record of work in {where} could not be read ({exc.strerror or exc})"
-    if not _sealed(where / WORK_SEAL, trust.key(root), WORK, payload):
+    if not sealed(where / WORK_SEAL, trust.key(root), WORK, payload):
         return [], f"the record of work in {where} is not one samt can confirm it wrote; it is not used"
     runs: list[Work] = []
     for line in payload.splitlines():
@@ -522,8 +522,8 @@ def append(root: Path, run: Work, *, keep: int = KEEP) -> tuple[str, ...]:
     payload = ("\n".join(lines) + "\n").encode("utf-8")
     where = record_directory(root)
     where.mkdir(parents=True, exist_ok=True)
-    _write(where / WORK, payload)
-    _write(where / WORK_SEAL, _seal_document(trust.key(root), WORK, payload))
+    write_bytes(where / WORK, payload)
+    write_bytes(where / WORK_SEAL, seal_document(trust.key(root), WORK, payload))
     return (f"{note}; started again",) if note else ()
 
 
@@ -645,12 +645,12 @@ def _fingerprint(project: str, name: str, payload: bytes) -> str:
     return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _seal_document(project: str, name: str, payload: bytes) -> bytes:
+def seal_document(project: str, name: str, payload: bytes) -> bytes:
     document = {"seal_version": SEAL_VERSION, "fingerprint": _fingerprint(project, name, payload)}
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
-def _sealed(seal: Path, project: str, name: str, payload: bytes) -> bool:
+def sealed(seal: Path, project: str, name: str, payload: bytes) -> bool:
     """Does the seal beside a file match its bytes now? False for a seal
     missing, unreadable or not one Samt wrote: a mismatch only lowers."""
     try:
@@ -660,7 +660,7 @@ def _sealed(seal: Path, project: str, name: str, payload: bytes) -> bool:
         return False
 
 
-def _write(path: Path, payload: bytes) -> None:
+def write_bytes(path: Path, payload: bytes) -> None:
     """Temp-then-`os.replace`, so a reader never sees half a file."""
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:

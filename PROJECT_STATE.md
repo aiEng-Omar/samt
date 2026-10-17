@@ -3718,16 +3718,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 651 files in 173 directories; 2288 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 232 .py, 196 .json, 148 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 655 files in 173 directories; 2346 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 236 .py, 196 .json, 148 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 29 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 17 files
-- `src/` — 329 files, 24 test functions; 1 subdirectory: samt (1222 top-level symbols)
-- `src/samt/` — 329 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 37 files here (1222 top-level symbols)
-- `tests/` — 282 files, 2264 test functions; 2 subdirectories: fixtures, golden; 42 files here (2716 top-level symbols)
+- `src/` — 331 files, 24 test functions; 1 subdirectory: samt (1292 top-level symbols)
+- `src/samt/` — 331 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 39 files here (1292 top-level symbols)
+- `tests/` — 284 files, 2322 test functions; 2 subdirectories: fixtures, golden; 44 files here (2797 top-level symbols)
 - `tests/fixtures/` — 156 files; 8 subdirectories: deep, draft, gemini, golden, hooks, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 84 files, 97 test functions; 1 subdirectory: expected; 5 files here: __init__.py, test_agent_goldens.py, test_golden.py, test_investigated.py, test_observed.py (155 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

@@ -148,6 +148,13 @@ class Call(BaseModel):
     """On a `read` line: the fixed reason nothing was served, when the tool
     refused."""
 
+    role: str | None = None
+    """On a `samt agents` model call (kind `investigate`): which agent made
+    it -- `conformance`, `tests`, `scope` or `judge`. No new kind, so the
+    day's totals count it as any investigation; the role is for the spend
+    view's reader. None on every other line, and on any line written before
+    the field."""
+
 
 @dataclass(frozen=True)
 class Day:
@@ -224,6 +231,7 @@ def call(
     target: str | None = None,
     size: int | None = None,
     refused: str | None = None,
+    role: str | None = None,
     price: Price | None = None,
     now: datetime | None = None,
 ) -> Call:
@@ -263,6 +271,7 @@ def call(
         target=target,
         size=size,
         refused=refused,
+        role=role,
     )
 
 

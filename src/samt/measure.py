@@ -63,7 +63,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import trust
-from samt.models import Observation, Report
+from samt.models import FINDING_KINDS, Observation, Report  # noqa: F401 -- FINDING_KINDS is re-exported
 from samt.providers import PROVIDERS
 from samt.trust import Destination, Price
 
@@ -147,8 +147,8 @@ def git_of(reflog: str) -> dict[str, str]:
     }
 
 
-FINDING_KINDS: tuple[str, ...] = ("not-as-claimed", "cannot-fail", "drift", "untouched", "unclear")
-"""The five kinds of finding (the plan, "The finding"), closed."""
+"""`FINDING_KINDS`, the five kinds of finding (the plan, "The
+finding"), is `models.FINDING_KINDS`: one closed list, imported above."""
 
 
 @dataclass(frozen=True)

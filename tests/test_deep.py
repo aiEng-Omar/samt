@@ -780,9 +780,11 @@ def test_deep_reaches_the_provider_only_through_the_proposer():
     assert source.count("complete(body, client)") == 1
 
 
-def test_no_module_but_the_cli_imports_deep():
+def test_no_module_but_the_cli_and_the_agents_import_deep():
+    # `agents.py` shares the budget, the tools' runner and the gate's words
+    # (the plan); it judges nothing, as this module does not.
     for path in SRC.glob("*.py"):
-        if path.name in ("cli.py", "deep.py"):
+        if path.name in ("cli.py", "deep.py", "agents.py"):
             continue
         source = path.read_text(encoding="utf-8")
         assert "samt.deep" not in source and "import deep" not in source, path.name

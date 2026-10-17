@@ -24,6 +24,8 @@ from samt.models import (
     definition_head,
     file_shaped,
     guard,
+    FINDING_KINDS,
+    Finding,
     Observation,
     path_tokens,
     placeholder,
@@ -833,6 +835,55 @@ def test_an_observation_names_a_criterion_by_two_positive_numbers():
         with pytest.raises(ValidationError) as exc_info:
             Observation.model_validate({**OBSERVATION, field: 0})
         assert exc_info.value.errors()[0]["type"] == "greater_than_equal"
+
+
+# --- findings: a specialist's opinion, gated by code, never a verdict ------------------
+
+FINDING = {
+    "kind": "not-as-claimed",
+    "role": "conformance",
+    "phase": 1,
+    "criterion": 2,
+    "path": "app/invoice.py",
+    "line": "return 0  # the total",
+    "concern": "the criterion describes a sum; the body returns a constant",
+}
+
+
+def test_a_finding_admits_no_confidence_score_or_verdict_field():
+    for extra in ("confidence", "score", "probability", "verdict", "met", "evidence", "claims"):
+        with pytest.raises(ValidationError) as exc_info:
+            Finding.model_validate({**FINDING, extra: 1})
+        assert exc_info.value.errors()[0]["type"] == "extra_forbidden", extra
+
+
+def test_each_kind_cites_by_its_own_rule():
+    found = Finding.model_validate(FINDING)
+    assert found.key == "1.2" and found.where == "1.2" and found.triple == ("not-as-claimed", "1.2", "app/invoice.py")
+    drift = Finding(kind="drift", role="scope", path="app/t.py", line="x = post()", concern="c", principle=1, principle_text="offline")
+    assert drift.key is None and drift.where == "app/t.py" and drift.triple == ("drift", None, "app/t.py")
+    Finding(kind="untouched", role="scope", phase=2, criterion=1, concern="c")
+    Finding(kind="unclear", role="tests", phase=2, criterion=1, line="the list is sorted", concern="c")
+    bad = [
+        {**FINDING, "path": None},  # not-as-claimed with no line to cite
+        {**FINDING, "kind": "drift"},  # a drift names no criterion
+        {**FINDING, "kind": "drift", "phase": None, "criterion": None, "path": None},  # a drift cites a path
+        {**FINDING, "kind": "untouched"},  # an untouched carries no line
+        {**FINDING, "kind": "unclear"},  # an unclear carries no path
+        {**FINDING, "principle": 1, "principle_text": "p"},  # only a drift names a principle
+        {**FINDING, "kind": "drift", "phase": None, "criterion": None, "principle": 1},  # a principle is a number and its text
+        {**FINDING, "phase": None},  # both numbers or neither
+        {**FINDING, "kind": "stale"},
+        {**FINDING, "role": "judge"},
+    ]
+    for payload in bad:
+        with pytest.raises(ValidationError):
+            Finding.model_validate(payload)
+    assert FINDING_KINDS == ("not-as-claimed", "cannot-fail", "drift", "untouched", "unclear")
+
+
+def test_the_report_has_no_field_for_findings_either():
+    assert not any("finding" in name or "agent" in name for name in Report.model_fields)
 
 
 def test_the_report_has_no_field_for_observations():

@@ -344,7 +344,7 @@ def read_file(shelf: Shelf, path: str, start: int = 1, *, room: int = READ_BYTES
     last = first - 1
     for number in range(first, min(len(lines), first + READ_LINES - 1) + 1):
         line = lines[number - 1]
-        rendered = _gutter(str(number), line)
+        rendered = gutter(str(number), line)
         cost = _size(rendered)
         if used + cost > limit:
             break
@@ -422,7 +422,7 @@ def search(
         for number, line in enumerate(content.splitlines(), start=1):
             if text not in line:
                 continue
-            rendered = _gutter(f"{path}:{number}", line)
+            rendered = gutter(f"{path}:{number}", line)
             cost = _size(rendered)
             if len(hits) >= SEARCH_HITS or used + cost > limit:
                 stopped = f"{SEARCH_HITS} lines are shown" if len(hits) >= SEARCH_HITS else "the limit on text returned"
@@ -464,7 +464,7 @@ def _lexical(path: object) -> tuple[str, str | None]:
     return "/".join(parts), None
 
 
-def _withheld(path: str) -> str | None:
+def withheld(path: str) -> str | None:
     """Why a listed file is never read, by its name alone, or None."""
     if path.lower() in (FINAL_RESULT.lower(), PROJECT_STATE.lower()):
         return AN_INPUT
@@ -489,7 +489,7 @@ def served(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
     What a baseline keeps of a file (`baseline.take`): the same files, the
     same refusals, so nothing `read_file` would withhold is ever copied out
     of the project. Never raises."""
-    why = _withheld(listed)
+    why = withheld(listed)
     if why:
         return None, why
     data, why = _vet(shelf, listed)
@@ -582,7 +582,7 @@ def _refusal(tool: str, target: str, why: str) -> Result:
     return Result(tool=tool, target=target, text=f"# refused: {why}\n", refused=why)
 
 
-def _gutter(label: str, line: str) -> str:
+def gutter(label: str, line: str) -> str:
     """One file line as it is shown: behind a gutter code writes, cut at
     `LINE_CHARS` with the cut said."""
     if len(line) > LINE_CHARS:

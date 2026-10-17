@@ -1134,6 +1134,92 @@ class Probed(BaseModel):
     detail: str = Field(min_length=1)
 
 
+FINDING_KINDS: tuple[str, ...] = ("not-as-claimed", "cannot-fail", "drift", "untouched", "unclear")
+"""The five kinds of finding `samt agents` may raise (the plan,
+"The finding"), closed: code that does not do what is claimed, a test that
+cannot fail, work that pulls away from the goal or its principles, goal no
+work went to, and a criterion with more than one reading."""
+
+FindingKind = Literal["not-as-claimed", "cannot-fail", "drift", "untouched", "unclear"]
+AgentRole = Literal["conformance", "tests", "scope"]
+
+
+class Finding(BaseModel):
+    """One finding of `samt agents`: a specialist's opinion that a person
+    should look at something, with what it cites (the plan).
+
+    Not evidence, not a claim, not a verdict and never on the `Report`, in
+    `--json`, in a history entry or in an MCP result: there is no field for
+    one. Kept only after the gate in `agents.py` confirmed its citation by
+    its kind's rule -- a `not-as-claimed` or `cannot-fail` cites a criterion,
+    a listed path and a whole line a read returned for that file during the
+    run; a `drift` a path and such a line, no criterion, and the goal's
+    principle at stake when one is; an `untouched` a criterion alone; an
+    `unclear` a criterion, its line the criterion's own text filled by code
+    -- and after the judge kept it and code's drops left it. `concern` is the
+    specialist's sentence, byte for byte, kept only without a verdict word.
+    Two numbers name the criterion, one names the principle, and nothing
+    else here is a number: no confidence, no score (the agent layer, rule 2).
+    The stored identity is (kind, criterion, path); `principle` is display.
+    """
+
+    model_config = _STRICT
+
+    kind: FindingKind
+    role: AgentRole
+    phase: int | None = Field(default=None, ge=1)
+    criterion: int | None = Field(default=None, ge=1)
+    path: str | None = Field(default=None, min_length=1)
+    line: str | None = Field(default=None, min_length=1)
+    concern: str = Field(min_length=1)
+    principle: int | None = Field(default=None, ge=1)
+    """Which of the goal's principles a `drift` names, 1-based in the order
+    the loader read them; None for a drift from the goal alone and on every
+    other kind."""
+
+    principle_text: str | None = None
+    """That principle's words, filled by code from the goal, never written
+    by a model."""
+
+    @model_validator(mode="after")
+    def _shape(self) -> "Finding":
+        if (self.phase is None) != (self.criterion is None):
+            raise ValueError("a finding names a criterion by both numbers or by neither")
+        if (self.principle is None) != (self.principle_text is None):
+            raise ValueError("a principle is a number and its text together")
+        if self.kind == "drift":
+            if self.phase is not None or self.path is None or self.line is None:
+                raise ValueError("a drift cites a path and a line and no criterion")
+        elif self.phase is None:
+            raise ValueError(f"a {self.kind} finding names a criterion")
+        elif self.principle is not None:
+            raise ValueError("only a drift names a principle")
+        if self.kind == "untouched" and (self.path is not None or self.line is not None):
+            raise ValueError("an untouched finding cites a criterion and no line")
+        if self.kind == "unclear" and self.path is not None:
+            raise ValueError("an unclear finding cites a criterion and no path")
+        if self.kind in ("not-as-claimed", "cannot-fail") and (self.path is None or self.line is None):
+            raise ValueError(f"a {self.kind} finding cites a path and a line")
+        return self
+
+    @property
+    def key(self) -> str | None:
+        """`2.1`, or None for a drift."""
+        return None if self.phase is None else f"{self.phase}.{self.criterion}"
+
+    @property
+    def where(self) -> str:
+        """What the finding is on, for a line about it: its criterion, or
+        for a drift its path."""
+        return self.key if self.key is not None else (self.path or "?")
+
+    @property
+    def triple(self) -> tuple[str, str | None, str | None]:
+        """(kind, criterion, path): the stored identity, what a dedupe and
+        the measure match on, never the sentence."""
+        return (self.kind, self.key, self.path)
+
+
 class Observation(BaseModel):
     """One observation: the investigator's opinion that what it read looks
     like it pulls away from what a criterion says, with the line it read.
