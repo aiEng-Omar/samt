@@ -2142,6 +2142,123 @@ NO_TYPICAL_AGENTS = "agents: no recorded run yet, so no typical figure; the ceil
 or shipped: a figure Samt has not measured is not a figure."""
 
 
+TYPICAL_AGENTS: Mapping[str, Typical] = MappingProxyType(
+    {
+        "specialists": Typical(calls=6.9, tokens_in=2_340, tokens_out=160),
+        "judge": Typical(calls=1.1, tokens_in=1_660, tokens_out=130),
+    }
+)
+TYPICAL_AGENTS_FROM = "the recorded agents runs shipped with samt (openai/gpt-6-luna judging itself and judged by openai/gpt-4.1)"
+"""What the recorded agents runs under tests/fixtures/agents/ spent per
+project, the specialists (the checks' call and the three roles) and the
+judge apart, so `samt agents` can say a typical figure before its question
+with the judge's price counted separately when it differs (2026-10-18):
+`agents_typical_of` over every shipped transcript, pinned equal by a test.
+Two models judged there; the specialists were one."""
+
+
+def agents_typical_of(transcripts: Sequence[tuple[Sequence[str], Sequence[Mapping[str, Any]]]]) -> tuple[Typical | None, Typical | None]:
+    """`typical_of` over recorded agents transcripts -- (roles, completions)
+    per project, the transcript header's `roles` naming each completion's --
+    split into the specialists' completions (the checks' and the three
+    roles') and the judge's."""
+    specialists = [[c for role, c in zip(roles, completions) if role != "judge"] for roles, completions in transcripts]
+    judge = [[c for role, c in zip(roles, completions) if role == "judge"] for roles, completions in transcripts]
+    return typical_of(specialists), typical_of(judge)
+
+
+@dataclass(frozen=True)
+class Ceiling:
+    """One side of `samt agents`' ceiling: the calls, the tokens counted in
+    and out, and the caps the output was counted at (`agents_tokens`)."""
+
+    calls: int
+    tokens_in: int
+    tokens_out: int
+    caps: tuple[int, ...]
+
+
+def _micro(typical: Typical, price: Price) -> float:
+    return typical.calls * (typical.tokens_in * price.input_per_million + typical.tokens_out * price.output_per_million)
+
+
+def _ceiling_cents(ceiling: Ceiling, price: Price) -> int:
+    dollars = (ceiling.tokens_in * price.input_per_million + ceiling.tokens_out * price.output_per_million) / 1_000_000
+    return -(-int(round(dollars * 100_000)) // 1_000)
+
+
+def _dollars(micro: float) -> str:
+    dollars = micro / 1_000_000
+    return f"about ${dollars:.2f}" if dollars >= 0.005 else "under a cent"
+
+
+def _price_words(price: Price) -> str:
+    return f"${trust_dollars(price.input_per_million)} in / ${trust_dollars(price.output_per_million)} out per million tokens"
+
+
+def _cap_words(ceiling: Ceiling) -> str:
+    low, high = min(ceiling.caps), max(ceiling.caps)
+    return f"the {low:,}-token cap" if low == high else f"each call's own cap, {low:,} to {high:,} tokens"
+
+
+def agents_cost_words(
+    *,
+    price: Price | None,
+    source: str,
+    specialists: Ceiling,
+    judge: Ceiling,
+    judge_price: Price | None = None,
+    judge_source: str = "",
+    judge_apart: bool = False,
+) -> str:
+    """`samt agents`' one cost line, said before its question (2026-10-18):
+    the typical figure from the recorded runs shipped with Samt
+    (`TYPICAL_AGENTS`, one project) and the ceiling (`agents_tokens` over
+    this project: every call at its cap) in dollars at `price` (`source`
+    saying whose); with `judge_apart`, the judge's calls at `judge_price`
+    on their own clause, since the judge is another model or row. No price
+    is said as unknown, never guessed; a free price counts nothing."""
+    typical_s, typical_j = TYPICAL_AGENTS["specialists"], TYPICAL_AGENTS["judge"]
+    figures = (
+        f"from {TYPICAL_AGENTS_FROM}: {typical_s.calls:g} calls a project, {typical_s.tokens_in:,} in and {typical_s.tokens_out:,} out each"
+        f" for the checks and the specialists, {typical_j.calls:g} calls, {typical_j.tokens_in:,} in and {typical_j.tokens_out:,} out each for the judge"
+    )
+    counted = (
+        f"the ceiling counts the prompts samt will send, about {specialists.tokens_in + judge.tokens_in:,} tokens in all, "
+        f"and every output at {_cap_words(Ceiling(specialists.calls + judge.calls, 0, 0, specialists.caps + judge.caps))}, "
+        f"{specialists.calls + judge.calls} calls"
+    )
+    if not judge_apart:
+        if price is None:
+            return f"cost: unknown in dollars, no price is listed for this model by its provider and none is typed; {figures}; {counted}"
+        if price.free:
+            return f"cost: nothing, you priced it as free, so the limit counts nothing here; {figures}"
+        whole = Ceiling(0, specialists.tokens_in + judge.tokens_in, specialists.tokens_out + judge.tokens_out, ())
+        return (
+            f"cost: typically {_dollars(_micro(typical_s, price) + _micro(typical_j, price))} and at most about "
+            f"${_ceiling_cents(whole, price) / 100:.2f} at {source} ({_price_words(price)}); {figures}; {counted}"
+        )
+    if price is None:
+        own = "unknown in dollars for the checks and the specialists, no price is listed for this model by its provider and none is typed"
+    elif price.free:
+        own = "nothing for the checks and the specialists, priced by you as free"
+    else:
+        own = (
+            f"typically {_dollars(_micro(typical_s, price))} and at most about ${_ceiling_cents(specialists, price) / 100:.2f} "
+            f"for the checks and the specialists at {source} ({_price_words(price)})"
+        )
+    if judge_price is None:
+        other = f"the judge's {judge.calls} calls unknown in dollars, no price is listed for its model by its provider and none is typed"
+    elif judge_price.free:
+        other = f"the judge's {judge.calls} calls nothing, priced by you as free"
+    else:
+        other = (
+            f"the judge's {judge.calls} calls counted apart at {judge_source} ({_price_words(judge_price)}): "
+            f"typically {_dollars(_micro(typical_j, judge_price))} and at most about ${_ceiling_cents(judge, judge_price) / 100:.2f}"
+        )
+    return f"cost: {own}; {other}; {figures}; {counted}"
+
+
 def agents_line(specialists: Destination, judge: Destination) -> str:
     """The pair's standing in one line, for the summary: the word, where it
     comes from, and what it means for `samt agents`."""

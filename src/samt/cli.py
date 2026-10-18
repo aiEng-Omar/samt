@@ -4792,6 +4792,50 @@ def agents_command(
         _tell(f"agents: scope does not run: {excluded}")
     if judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
         _tell(f"agents: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
+    # The cost, one line (2026-10-18): the typical figure from the recorded
+    # runs shipped with samt and the ceiling over this project -- the words
+    # code puts in each opening plus the byte budget of project text per
+    # call, every output at its cap, as `samt measure` counts its own -- at
+    # the typed price, else the one the provider lists now; the judge's
+    # calls counted apart when it is another model or row.
+    shared_for_cost = _agent_shared(inputs, snapshot, None, changes, log, attributed=[], candidates=[])
+    fixed = {role: len(agents_module.SPECIALIST + agents_module.ROLE_TEXT[role]) + len(agents_module.opening(role, shared_for_cost, "")) for role in roles}
+    judge_fixed = len(agents_module.JUDGE_SYSTEM) + len(shared_for_cost.scope_goal) + len(shared_for_cost.done) + len(shared_for_cost.listing)
+    checks_sizes: dict[str, tuple[int, int]] = {}
+    if checks_model:
+        request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
+        checks_sizes["project"] = (len(json.dumps(request)), request["max_tokens"])
+    s_in, s_out, s_caps = measure_module.agents_tokens(
+        {"project": fixed}, checks_sizes, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
+    )
+    j_in, j_out, j_caps = measure_module.agents_tokens(
+        {"project": {agents_module.JUDGE: judge_fixed}}, {}, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
+    )
+    price = typed_price(consent, model, root)
+    source = "the price you typed"
+    if price is None:
+        price = listed_price(model, selection.provider)
+        source = f"the price {selection.provider.name} lists now"
+    judge_apart = judging.destination != where
+    judge_price, judge_source = price, source
+    if judge_apart:
+        judge_price = ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url)
+        judge_source = "the price you typed"
+        if judge_price is None:
+            judge_price = listed_price(judging.model, judging.selection.provider, judging.client)
+            judge_source = f"the price {judging.selection.provider.name} lists now for {judging.model}"
+    _tell(
+        "agents: "
+        + measure_module.agents_cost_words(
+            price=price,
+            source=source,
+            specialists=measure_module.Ceiling(deep_module.DEFAULT.calls * len(roles) + len(checks_sizes), s_in, s_out, tuple(s_caps)),
+            judge=measure_module.Ceiling(deep_module.DEFAULT.calls, j_in, j_out, tuple(j_caps)),
+            judge_price=judge_price,
+            judge_source=judge_source,
+            judge_apart=judge_apart,
+        )
+    )
     if own_line:
         _tell(own_line)
     try:

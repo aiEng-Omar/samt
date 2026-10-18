@@ -119,7 +119,13 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   is another), the ceiling of calls, the bytes of file text and of commit
   subjects, today's spend, the files listed and the walk's limits, the
   changes since the baseline, the principles read, what of `.git` is sent,
-  that file text can include secrets, and how the checks will run; then the
+  that file text can include secrets, and how the checks will run, then
+  the cost in one line (2026-10-18, `measure.agents_cost_words`: typically
+  what the recorded agents runs shipped with Samt spent per project,
+  `measure.TYPICAL_AGENTS`, and at most the ceiling `samt measure` counts
+  for this project, `agents_tokens`, both in dollars at the typed price or
+  the provider's listed one, the judge's calls apart when it is another
+  model or row, no price said as unknown); then the
   price line, then one question, `Send this to <provider>? [y/N]`, answered
   once for the whole run (`N` or Enter: nothing spent, exit 0). After it
   `hold_reason` is asked before every call with the trust file read afresh,

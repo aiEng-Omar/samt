@@ -1292,6 +1292,47 @@ def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_
     assert TYPICAL["observe"] == typical_of(observe) == Typical(calls=2.2, tokens_in=2_280, tokens_out=220)
     assert TYPICAL_FROM == "the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt"
     assert typical_of([]) is None and typical_of([[{"choices": []}]]) is None  # nothing counted: no figure
+    # The agents figures (2026-10-18), the specialists and the judge apart,
+    # over every recorded agents transcript shipped, by the header's roles.
+    from samt.measure import TYPICAL_AGENTS, agents_typical_of
+
+    agents = [
+        (loaded["roles"], loaded["completions"])
+        for loaded in (json.loads(path.read_text(encoding="utf-8")) for path in sorted((fixtures / "agents").rglob("*.json")))
+    ]
+    assert len(agents) >= 52
+    specialists, judge = agents_typical_of(agents)
+    assert TYPICAL_AGENTS["specialists"] == specialists == Typical(calls=6.9, tokens_in=2_340, tokens_out=160)
+    assert TYPICAL_AGENTS["judge"] == judge == Typical(calls=1.1, tokens_in=1_660, tokens_out=130)
+    assert agents_typical_of([]) == (None, None)
+
+
+def test_agents_cost_words_say_typical_and_ceiling_in_one_line_with_the_judge_apart_when_it_differs():
+    from samt.measure import Ceiling, TYPICAL_AGENTS_FROM, agents_cost_words
+    from samt.trust import Price
+
+    price = Price(input_per_million=0.1, output_per_million=0.4)
+    specialists = Ceiling(16, 400_000, 16 * 2_560, (2_560,))
+    judge = Ceiling(5, 150_000, 5 * 2_560, (2_560,))
+    one = agents_cost_words(price=price, source="the price openrouter lists now", specialists=specialists, judge=judge)
+    # typical: 6.9 * (2340*0.1 + 160*0.4) + 1.1 * (1660*0.1 + 130*0.4) micro-dollars = 1,856.6 + 239.8 -> $0.0021 -> under a cent
+    assert one.startswith("cost: typically under a cent and at most about $0.08 at the price openrouter lists now ($0.1 in / $0.4 out per million tokens); from ")
+    assert f"from {TYPICAL_AGENTS_FROM}: 6.9 calls a project, 2,340 in and 160 out each for the checks and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge" in one
+    assert one.endswith("; the ceiling counts the prompts samt will send, about 550,000 tokens in all, and every output at the 2,560-token cap, 21 calls")
+    assert "\n" not in one
+    dear = Price(input_per_million=2.0, output_per_million=8.0)
+    apart = agents_cost_words(
+        price=price, source="the price openrouter lists now", specialists=specialists, judge=judge,
+        judge_price=dear, judge_source="the price openrouter lists now for openai/gpt-4.1", judge_apart=True,
+    )
+    assert apart.startswith("cost: typically under a cent and at most about $0.06 for the checks and the specialists at the price openrouter lists now ($0.1 in / $0.4 out per million tokens); ")
+    # judge typical: 1.1 * (1660*2 + 130*8) = 4,796 micro-dollars -> $0.0048 -> under a cent; ceiling 150000*2 + 12800*8 = 402,400 -> $0.41
+    assert "; the judge's 5 calls counted apart at the price openrouter lists now for openai/gpt-4.1 ($2.00 in / $8.00 out per million tokens): typically under a cent and at most about $0.41; from " in apart
+    unknown = agents_cost_words(price=None, source="x", specialists=specialists, judge=judge, judge_apart=True)
+    assert unknown.startswith("cost: unknown in dollars for the checks and the specialists, no price is listed") and "the judge's 5 calls unknown in dollars" in unknown
+    assert agents_cost_words(price=None, source="x", specialists=specialists, judge=judge).startswith("cost: unknown in dollars, no price is listed for this model")
+    free = Price(input_per_million=0, output_per_million=0)
+    assert agents_cost_words(price=free, source="x", specialists=specialists, judge=judge).startswith("cost: nothing, you priced it as free")
 
 
 def test_the_typical_figure_is_said_before_the_ceiling_with_what_it_is_based_on():

@@ -243,10 +243,15 @@ def test_the_data_screen_is_said_before_the_question_and_n_spends_nothing(monkey
     assert lines[7] == "samt: agents: the checks run first, as samt . does: 1 model call, no test command (pass --run-tests)"
     # No pair measured for this model (the shipped table is patched empty
     # here): said before the question, and never a refusal (2026-10-18).
-    assert lines[8].startswith("samt: agents: ") and lines[8].endswith(
+    # The cost, one line (2026-10-18): offline no list answers, so no price;
+    # the typical and the ceiling figures are still said.
+    assert lines[8].startswith("samt: agents: cost: unknown in dollars, no price is listed for this model by its provider and none is typed; from ")
+    assert "6.9 calls a project, 2,340 in and 160 out each for the checks and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge" in lines[8]
+    assert lines[8].endswith(" and every output at each call's own cap, 2,560 to 4,096 tokens, 21 calls")  # the checks' call is sized for its criteria
+    assert lines[9].startswith("samt: agents: ") and lines[9].endswith(
         " on openrouter judging its own findings is not measured on the sample projects: findings are shown to you only and never delivered to a coding agent"
     )
-    assert lines[9] == f"samt: {AGENTS_NOT_RUN}" and len(lines) == 10
+    assert lines[10] == f"samt: {AGENTS_NOT_RUN}" and len(lines) == 11
     assert "Send this to OpenRouter? [y/N]" in result.stdout
     assert any(line.startswith("samt: calling ") and "up to 21 model calls" in line for line in result.stderr.splitlines())
     assert any(line.startswith("samt: baseline taken for samt agents: 5 files") for line in result.stderr.splitlines())
