@@ -191,22 +191,30 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   a section `agents' findings`, one line per stored run, and with `--json` a
   key `agents` beside the entries. None is on `Report`, in `--json`, in
   `history.Entry` or in an MCP result: there is no field for one, pinned.
-- **A different model may judge; a same-model judge that fails the measure
-  needs one.** `--judge-model ID`, and `--judge-provider ROW` when the judge
-  is on another row (decided 2026-10-16): built as any destination is, the
-  row's key by the keystore rule, the typed price when one covers it, else
-  said unpriced (a typed run goes). Typed only. The standing is keyed by the
-  pair (specialists, judge) and recorded by `samt measure --layer agents`
-  (step 4, built 2026-10-17; docs/boundaries/measure.md, "the agents layer"):
+- **A different model may judge; the judge that cleared is the default.**
+  `--judge-model ID`, and `--judge-provider ROW` when the judge is on
+  another row (decided 2026-10-16): built as any destination is, the row's
+  key by the keystore rule, the typed price when one covers it, else said
+  unpriced (a typed run goes). The standing is keyed by the pair
+  (specialists, judge) and recorded by `samt measure --layer agents` (step
+  4, built 2026-10-17; docs/boundaries/measure.md, "the agents layer"):
   `agents.pair_standing` reads `measure.pair_standing_of` -- the shipped
   table `measure.AGENTS_MEASURED` and the pair's sealed entry in
   measured.json, the stricter deciding -- and is None for a pair nobody has
-  measured. When a same-model pair reads `below the bar`, `samt agents`
-  refuses to run it without a `--judge-model`, before anything is spent, and
-  names any judge whose pair with these specialists cleared
-  (`measure.cleared_judges`). An unmeasured pair runs for the person who
-  typed the command and is never delivered -- delivery to the coding agent
-  is step 4b (the plan), not built yet.
+  measured. **A standing never refuses** (decided 2026-10-18, answer 12 of
+  the plan changed; until then a same-model pair below the bar was refused
+  without a `--judge-model`). With no judge typed, `cli.default_judge`
+  takes the first judge whose pair with these specialists cleared
+  (`measure.cleared_judges`) and whose row has a key here, and the data
+  screen names it with its price and says it was chosen because it
+  cleared; the one question covers both destinations when the judge is on
+  another row. With none cleared, or the cleared judge's key missing, the
+  same model judges and one line before the question says the pair's
+  standing (below the bar, not measured, or cleared once) and that
+  findings are shown to the person only and never delivered to a coding
+  agent, naming the key that would enable the cleared judge when a key is
+  what is missing. A typed judge is never said to be chosen. Delivery to
+  the coding agent is step 4b (the plan), not built yet.
 - **The measure runs the same body the command runs.** `cli.run_agents` is
   the three specialists, the gate, the judge and code's drops, shared by
   `samt agents` and by `cli.measure_agents` -- one agents golden staged from
@@ -234,9 +242,9 @@ discarded when the gate, the drops or the prompts changed on what they
 showed, because a transcript measures the prompt it was recorded on and a
 replay through a changed gate numbers the judge's rulings for a list it
 never saw): `openai/gpt-6-luna` judging its own findings through
-OpenRouter cleared once and fell below once, so it is BELOW and `samt
-agents` refuses it, naming the judge that cleared with it;
-`openai/gpt-4.1` judging the same specialists cleared on both runs. Until
+OpenRouter cleared once and fell below once, so it is BELOW;
+`openai/gpt-4.1` judging the same specialists cleared on both runs, so it
+is the judge `samt agents` computes for that model by default. Until
 delivery (step 4b) is built, a cleared pair still reaches no coding agent.
 A replay of a recorded run names the transcript's model on
 every call, the checks' included (`full_run`'s `model`), and never reads

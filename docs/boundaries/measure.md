@@ -167,9 +167,11 @@ destination, scored by code. Seven rules:
   observe standing and the reverse), read back by `load_pair` with `load`'s
   rules, and decided by `pair_standing_of` as `standing_of` decides -- the
   shipped `AGENTS_MEASURED` and the file, the stricter where they disagree.
-  `agents.pair_standing` is its reader; `samt agents` refuses a same-model
-  judge whose pair reads `BELOW` and names the judges that cleared with it
-  (`cleared_judges`). A run counts only when complete: every golden visited,
+  `agents.pair_standing` is its reader; `samt agents` takes the first judge
+  that cleared with the specialists and has its key here as its default
+  judge (`cleared_judges`, `cli.default_judge`; since 2026-10-18, never a
+  refusal -- docs/boundaries/agents.md). A run counts only when complete:
+  every golden visited,
   every role's reply recorded -- a specialist's or the judge's reply that
   fits nothing is a measured outcome in `AgentsRun.failed`, as a failed
   investigation is: no findings from that role, nothing approved on a

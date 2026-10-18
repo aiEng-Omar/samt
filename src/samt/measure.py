@@ -2010,10 +2010,10 @@ ways, so it is never typed alone. Recorded 2026-10-18 on the third prompt
 drops and the prompts changed on what they showed: a transcript measures
 the prompt it was recorded on). `openai/gpt-6-luna` judging its own
 findings through OpenRouter: cleared on run 1 (precision 0.90, recall
-0.75), below on run 2 (0.80, 0.67) -- BELOW, so `samt agents` refuses that
-pair without a `--judge-model`. The same specialists judged by
+0.75), below on run 2 (0.80, 0.67) -- BELOW. The same specialists judged by
 `openai/gpt-4.1` on the same row: 0.91 and 1.00 precision, 0.83 recall on
-both -- CLEARED, the judge `samt agents` names for it. The `at` of each run
+both -- CLEARED, so it is the judge `samt agents` computes for that model
+when no `--judge-model` is typed (decided 2026-10-18). The `at` of each run
 is the instant of its last recorded completion. Delivery to a coding agent
 (step 4b) is not built, so a cleared pair still reaches no agent."""
 
@@ -2071,7 +2071,9 @@ def pair_standing_of(specialists: Destination, judge: Destination) -> Standing:
     """The pair's standing on the agents layer, the shipped table and the
     file both read, the stricter deciding where they disagree --
     `standing_of`'s rule for a pair. `agents.pair_standing` reads the word;
-    `samt agents` refuses a same-model judge whose pair reads `BELOW`."""
+    `samt agents` runs a same-model judge whose pair reads `BELOW` only when
+    no judge that cleared with these specialists has its key here, and says
+    so (decided 2026-10-18)."""
     word = shipped_pair(specialists, judge)
     here = _here_pair(specialists, judge)
     if word is None:
@@ -2085,8 +2087,10 @@ def pair_standing_of(specialists: Destination, judge: Destination) -> Standing:
 
 def cleared_judges(specialists: Destination) -> tuple[Destination, ...]:
     """Every judge whose pair with these specialists stands `CLEARED` --
-    shipped or measured here, the stricter deciding -- for the refusal that
-    names one. The same-model judge is not named: it is the one refused."""
+    shipped or measured here, the stricter deciding -- the shipped table's
+    order first: `samt agents` takes the first whose key is here as its
+    default judge (`cli.default_judge`, decided 2026-10-18). The same-model
+    judge is not among them: it is the one a cleared judge stands in for."""
     candidates: dict[str, Destination] = {}
     for each_specialists, each_judge in AGENTS_MEASURED:
         if each_specialists.covers(specialists.provider, specialists.model, specialists.base_url):
@@ -2155,7 +2159,8 @@ def agents_line(specialists: Destination, judge: Destination) -> str:
         meaning = "the pair cleared the bar on every complete run" + ("; this model may judge its own findings" if same else "")
     elif found.word == BELOW:
         meaning = (
-            "samt agents refuses this model as its own judge; name another with --judge-model"
+            "samt agents judges with a model that cleared with these specialists when one is measured and its key is here, "
+            "else with this one, its findings shown to the person only and never delivered"
             if same
             else "the pair's findings stay the person's who typed the command"
         )

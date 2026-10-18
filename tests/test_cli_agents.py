@@ -119,47 +119,69 @@ def test_a_pause_a_broken_goal_file_and_a_missing_key_are_refused_before_anythin
     assert ledger.read(planted)[0] == [] and not baseline.exists(planted) and not baseline.exists(root)
 
 
-def test_a_same_model_judge_measured_below_the_bar_needs_another_judge(monkeypatch, planted: Path):
-    from samt.measure import BELOW
-
-    monkeypatch.setattr(samt.agents, "pair_standing", lambda specialists, judge: BELOW if specialists == judge else None)
-    result = agents_run(monkeypatch, planted, client=ScriptedClient())
-    assert result.exit_code == EXIT_NO_REPORT
-    assert "judging its own findings measured below the bar on the sample projects; name another judge (--judge-model ID" in result.stderr
-    assert ledger.read(planted)[0] == []
-    # Another judge named: the run goes, and its calls go to that model.
-    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
-    result = agents_run(monkeypatch, planted, "--judge-model", "vendor/other-judge", client=client)
-    assert result.exit_code == EXIT_OK, result.stderr
-    assert client.calls[-1]["model"] == "vendor/other-judge" and client.calls[-2]["model"] != "vendor/other-judge"
-    assert any("; the judge vendor/other-judge on openrouter (https://openrouter.ai/api/v1)" in line for line in said(result))
-    assert findings.latest(planted).judge.model == "vendor/other-judge"
-
-
-def test_the_refusal_reads_the_pairs_measured_standing_and_names_a_judge_that_cleared(monkeypatch, planted: Path):
-    # No monkeypatch: the standing is the one `samt measure --layer agents`
-    # sealed beside trust.json (step 4). The same-model pair below the bar is
-    # refused; a judge whose pair with these specialists cleared is named.
+def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_the_default(monkeypatch, planted: Path):
+    # Decided 2026-10-18: never a refusal. The standing is the one `samt
+    # measure --layer agents` sealed beside trust.json. A same-model pair
+    # below the bar runs with the judge whose pair cleared when its key is
+    # here, said on the screen with why and its price; with none cleared it
+    # runs with itself, and one line says findings are shown to the person
+    # only. `--judge-model` still overrides.
     from samt import measure
-    from samt.cli import destination
+    from samt.cli import JUDGE_CHOSEN, destination
 
     mine = destination(planted)
     other = measure.openrouter("vendor/other-judge")
-    below = measure.AgentsRun(at="2026-10-17T10:00:00Z", run="run1", admitted=11, hits=5, planted=11, found=5, calls=200, cost=1.0)
-    good = below.model_copy(update={"hits": 11, "found": 11})
+    below = measure.AgentsRun(at="2026-10-18T10:00:00Z", run="run1", admitted=12, hits=5, planted=12, found=5, calls=200, cost=1.0)
+    good = below.model_copy(update={"hits": 12, "found": 12})
     measure.save_pair(measure.Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(below,)))
-    result = agents_run(monkeypatch, planted, client=ScriptedClient())
-    assert result.exit_code == EXIT_NO_REPORT and "name another judge (--judge-model ID [--judge-provider ROW])" in result.stderr
-    assert "cleared with it" not in result.stderr
-    measure.save_pair(measure.Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
-    result = agents_run(monkeypatch, planted, client=ScriptedClient())
-    assert result.exit_code == EXIT_NO_REPORT
-    assert "[--judge-provider ROW]); cleared with it: vendor/other-judge on openrouter" in result.stderr
-    assert ledger.read(planted)[0] == [] and not baseline.exists(planted)
-    # The named judge runs.
-    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
-    result = agents_run(monkeypatch, planted, "--judge-model", "vendor/other-judge", client=client)
+    result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
     assert result.exit_code == EXIT_OK, result.stderr
+    lines = said(result)
+    assert (
+        f"samt: agents: {mine.where} judging its own findings measured below the bar on the sample projects: "
+        "findings are shown to you only and never delivered to a coding agent"
+    ) in lines
+    assert any("; the judge the same" in line for line in lines) and ledger.read(planted)[0] == []
+    # A judge cleared on the same row: the default, said with why and its price; its calls go to it.
+    measure.save_pair(measure.Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
+    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
+    result = agents_run(monkeypatch, planted, client=client)
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert any(
+        f"; the judge vendor/other-judge on openrouter (https://openrouter.ai/api/v1), {JUDGE_CHOSEN}; its calls priced by the provider" in line
+        for line in said(result)
+    )
+    assert not any("shown to you only" in line for line in said(result))
+    assert client.calls[-1]["model"] == "vendor/other-judge" and client.calls[-2]["model"] != "vendor/other-judge"
+    assert findings.latest(planted).judge.model == "vendor/other-judge"
+    # Typed, the typed judge wins, and is not said to be chosen.
+    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
+    result = agents_run(monkeypatch, planted, "--judge-model", "vendor/typed-judge", client=client)
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert client.calls[-1]["model"] == "vendor/typed-judge"
+    assert any(
+        "; the judge vendor/typed-judge on openrouter (https://openrouter.ai/api/v1); its calls priced by the provider" in line and JUDGE_CHOSEN not in line
+        for line in said(result)
+    )
+
+
+def test_a_cleared_judge_whose_key_is_missing_is_named_and_the_same_model_judges(monkeypatch, planted: Path):
+    from samt import measure
+    from samt.cli import destination
+    from samt.trust import Destination
+
+    mine = destination(planted)
+    elsewhere = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
+    good = measure.AgentsRun(at="2026-10-18T10:00:00Z", run="run1", admitted=12, hits=12, planted=12, found=12, calls=200, cost=1.0)
+    measure.save_pair(measure.Pair(specialists=mine, judge=elsewhere, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
+    result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        f"samt: agents: {mine.where} judging its own findings is not measured on the sample projects: "
+        "findings are shown to you only and never delivered to a coding agent; OPENAI_API_KEY would enable "
+        "gpt-5 on openai, the judge that cleared the bar with these specialists"
+    ) in said(result)
+    assert ledger.read(planted)[0] == []
 
 
 def test_a_judge_row_needs_its_model_and_an_unknown_row_is_refused(monkeypatch, planted: Path):
@@ -219,7 +241,12 @@ def test_the_data_screen_is_said_before_the_question_and_n_spends_nothing(monkey
     assert lines[5] == "samt: agents: git: no .git here; nothing sent"
     assert lines[6] == "samt: agents: file text can include secrets written into source code; only .env and key-shaped files are withheld"
     assert lines[7] == "samt: agents: the checks run first, as samt . does: 1 model call, no test command (pass --run-tests)"
-    assert lines[8] == f"samt: {AGENTS_NOT_RUN}" and len(lines) == 9
+    # No pair measured for this model (the shipped table is patched empty
+    # here): said before the question, and never a refusal (2026-10-18).
+    assert lines[8].startswith("samt: agents: ") and lines[8].endswith(
+        " on openrouter judging its own findings is not measured on the sample projects: findings are shown to you only and never delivered to a coding agent"
+    )
+    assert lines[9] == f"samt: {AGENTS_NOT_RUN}" and len(lines) == 10
     assert "Send this to OpenRouter? [y/N]" in result.stdout
     assert any(line.startswith("samt: calling ") and "up to 21 model calls" in line for line in result.stderr.splitlines())
     assert any(line.startswith("samt: baseline taken for samt agents: 5 files") for line in result.stderr.splitlines())

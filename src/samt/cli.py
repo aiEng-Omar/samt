@@ -125,8 +125,8 @@ import shutil
 import sys
 import tempfile
 import traceback
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any, Literal, TextIO
@@ -4388,10 +4388,21 @@ AGENTS_NEEDS_TERMINAL = (
 AGENTS_NOT_RUN = "agents: not run; nothing spent"
 AGENTS_PAUSED = "agents: paused -- `samt resume` to continue"
 JUDGE_NEEDS_MODEL = "--judge-provider names the judge's row; name its model too (--judge-model ID)"
-JUDGE_BELOW = (
-    "agents: {pair} judging its own findings measured below the bar on the sample projects; "
-    "name another judge (--judge-model ID [--judge-provider ROW]){cleared}"
+JUDGE_CHOSEN = "chosen because it cleared the bar with these specialists on the sample projects"
+JUDGE_OWN = (
+    "agents: {pair} judging its own findings {standing}: findings are shown to you only "
+    "and never delivered to a coding agent{enable}"
 )
+JUDGE_ENABLE = "; {key} would enable {judge}, the judge that cleared the bar with these specialists"
+JUDGE_STANDING: Mapping[str | None, str] = {
+    None: "is not measured on the sample projects",
+    measure_module.ONCE: "cleared the bar once on the sample projects, and one run can be luck",
+    measure_module.BELOW: "measured below the bar on the sample projects",
+}
+"""Decided 2026-10-18 (the plan, answer 12 changed): `samt
+agents` never refuses a below-the-bar pair. A judge that cleared with the
+specialists' destination and has its key is the computed default; else the
+same-model judge runs and one line says what that means."""
 CHECKS_FAILED = "agents: the checks could not run: {why}; the agents run without them, and the judge is told"
 
 
@@ -4407,6 +4418,10 @@ class JudgeWire:
     client: Any = None
     """A client for another row, built by `proposer.make_client`; None for
     the default row, where `complete` builds its own."""
+
+    chosen: bool = False
+    """True when code picked this judge because its pair with the
+    specialists cleared the bar (`default_judge`), not the user."""
 
     @property
     def own(self) -> bool:
@@ -4443,6 +4458,35 @@ def judge_wire(root: Path, consent: Consent, judge_model: str | None, judge_prov
             key = keystore.digest(selection.provider.key_env, found.value)
     wire_ = ledger.Wire(selection.provider.name, model, selection.base_url, selection.provider.priced, key=key)
     return JudgeWire(selection=selection, model=model, destination=where, wire=wire_, client=client)
+
+
+def default_judge(root: Path, consent: Consent, where: Destination, judging: JudgeWire, *, specialists: str) -> tuple[JudgeWire, str | None]:
+    """The judge `samt agents` runs with when none was typed (decided
+    2026-10-18): the first judge whose pair with `where` stands CLEARED
+    (`measure.cleared_judges`) and whose row has a key -- on the selected
+    row through its own key, on another row through that row's -- marked
+    `chosen`; else `judging`, the same-model judge, with one line for the
+    screen that says what its standing means (`JUDGE_OWN`) and, when a
+    cleared judge's key is the one thing missing, which key would enable it
+    (`JUDGE_ENABLE`). A same-model pair that cleared needs no line."""
+    for judge in measure_module.cleared_judges(where):
+        row = judge.provider if judge.provider.lower() != where.provider.lower() else None
+        try:
+            wired = judge_wire(root, consent, judge.model, row, specialists=specialists)
+        except ProposerError:
+            row_ = providers.PROVIDERS.get(judge.provider.lower())
+            key_env = row_.key_env if row_ is not None else None
+            enable = JUDGE_ENABLE.format(key=key_env or f"a key for {judge.provider}", judge=judge.where)
+            break
+        if wired.destination.base_url.rstrip("/") == judge.base_url.rstrip("/"):
+            return replace(wired, chosen=True), None
+        enable = ""
+    else:
+        enable = ""
+    standing = agents_module.pair_standing(where, judging.destination)
+    if standing == measure_module.CLEARED:
+        return judging, None
+    return judging, JUDGE_OWN.format(pair=where.where, standing=JUDGE_STANDING[standing], enable=enable)
 
 
 def destination_words(found: Resolution, selection: Selection) -> str:
@@ -4681,11 +4725,12 @@ def agents_command(
     except ProposerError as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    if judge_model is None and agents_module.pair_standing(where, judging.destination) == measure_module.BELOW:
-        cleared = measure_module.cleared_judges(where)
-        named = f"; cleared with it: {', '.join(judge.where for judge in cleared)}" if cleared else ""
-        print(f"samt: {JUDGE_BELOW.format(pair=where.where, cleared=named)}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
+    # No judge typed: the judge that cleared with these specialists when one
+    # is measured and its key is here, else the same model with one line
+    # saying what that means. Never a refusal (decided 2026-10-18).
+    own_line: str | None = None
+    if judge_model is None and judge_provider is None:
+        judging, own_line = default_judge(root, consent, where, judging, specialists=model)
 
     # The goal precheck, no model: scope may be taken out of the run here.
     excluded = agents_module.scope_excluded(inputs)
@@ -4720,7 +4765,12 @@ def agents_command(
     checks_words = ("1 model call" if checks_model else "no model call") + (
         ", test commands per your setup answer" if run_tests else ", no test command (pass --run-tests)"
     )
-    judge_words = "the same" if judging.destination == where else f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
+    if judging.destination == where:
+        judge_words = "the same"
+    else:
+        judge_words = f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
+        judge_words += f", {JUDGE_CHOSEN}" if judging.chosen else ""
+        judge_words += f"; its calls {ledger.price_words(judging.wire, consent)}"
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
     walk_note = "; ".join(snapshot.notes) if snapshot.truncated and snapshot.notes else None
     for line in agents_module.screen_lines(
@@ -4742,14 +4792,20 @@ def agents_command(
         _tell(f"agents: scope does not run: {excluded}")
     if judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
         _tell(f"agents: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
+    if own_line:
+        _tell(own_line)
     try:
         permit_call(root, consent)
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     announce_price(root, consent, model, calls=calls + (1 if checks_model else 0), up_to=True)
+    # One question covers both destinations when the judge is on another row.
+    question = f"Send this to {selection.label}? [y/N] "
+    if judging.own and judging.selection.label != selection.label:
+        question = f"Send this to {selection.label}, and the judge's calls to {judging.selection.label}? [y/N] "
     try:
-        answer = read_line(f"Send this to {selection.label}? [y/N] ").strip().lower()
+        answer = read_line(question).strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):

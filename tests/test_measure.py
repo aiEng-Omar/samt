@@ -1753,7 +1753,10 @@ def test_pair_summary_and_agents_line_say_the_standing_and_the_diagnostics():
     measure.save_pair(pair.model_copy(update={"runs": (run_, run_.model_copy(update={"run": "run2"}))}))
     assert measure.agents_line(mine, mine) == "agents (samt agents): cleared (your runs here) -- the pair cleared the bar on every complete run; this model may judge its own findings"
     measure.save_pair(pair.model_copy(update={"runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
-    assert measure.agents_line(mine, mine) == "agents (samt agents): below the bar (your runs here) -- samt agents refuses this model as its own judge; name another with --judge-model"
+    assert measure.agents_line(mine, mine) == (
+        "agents (samt agents): below the bar (your runs here) -- samt agents judges with a model that cleared with these specialists "
+        "when one is measured and its key is here, else with this one, its findings shown to the person only and never delivered"
+    )
     measure.save_pair(pair.model_copy(update={"judge": other, "runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
     assert measure.agents_line(mine, other) == "agents (samt agents): below the bar (your runs here) -- the pair's findings stay the person's who typed the command"
     assert "nothing past the gate" in measure.pair_summary(pair.model_copy(update={"runs": (run_.model_copy(update={"before": {}}),)}), ["a"])
@@ -1998,16 +2001,24 @@ def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_j
     assert run_.before["conformance"] == RoleCounts(admitted=7, hits=5, found=5)
     assert not measure.clears(run_.metrics) and measure.pair_standing_of(mine, mine).word == BELOW
     out = result.stdout.splitlines()
-    assert "agents (samt agents): below the bar (your runs here) -- samt agents refuses this model as its own judge; name another with --judge-model" in out
+    assert (
+        "agents (samt agents): below the bar (your runs here) -- samt agents judges with a model that cleared with these specialists "
+        "when one is measured and its key is here, else with this one, its findings shown to the person only and never delivered"
+    ) in out
     assert any(line.startswith("agents  run1: precision 0.83 (10 of 12 admitted), recall 0.83 (10 of 12 planted); noisy: clean_growth, clean_tests; bar 0.9/0.5: below; replies that failed: 2; ") for line in out)
     assert "          vague: " + run_.failed["vague"] in out and "          stub: " + run_.failed["stub"] in out
     assert f"samt: measure: stub: {run_.failed['stub']}" in result.stderr.splitlines()
-    # `samt agents` now refuses this model as its own judge, before anything is spent.
+    # `samt agents` now says, before the question, that this model judging
+    # its own findings is below the bar and nothing is delivered; it does
+    # not refuse (decided 2026-10-18). Answered n: nothing spent.
     root, _, _ = sample_project(tmp_path / "project")
     use_client(monkeypatch, _Untouchable())
-    result = runner.invoke(agents_app, [str(root)], input="y\n")
-    assert result.exit_code == EXIT_NO_REPORT
-    assert f"samt: agents: {MODEL} on openrouter judging its own findings measured below the bar on the sample projects; name another judge (--judge-model ID [--judge-provider ROW])" in result.stderr.splitlines()
+    result = runner.invoke(agents_app, [str(root)], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        f"samt: agents: {MODEL} on openrouter judging its own findings measured below the bar on the sample projects: "
+        "findings are shown to you only and never delivered to a coding agent"
+    ) in result.stderr.splitlines()
     assert ledger.read(root)[0] == []
 
 

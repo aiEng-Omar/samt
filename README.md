@@ -1520,7 +1520,7 @@ opinion:
 
 ```sh
 samt agents                         # the checks first, then three specialists and a judge; asks before it spends
-samt agents --judge-model ID        # another model judges (--judge-provider ROW when it is on another row)
+samt agents --judge-model ID        # this model judges instead of the computed one (--judge-provider ROW when it is on another row)
 samt agents --no-git                # send no commit subjects
 ```
 
@@ -1556,12 +1556,18 @@ what moved HEAD. A result is stored sealed beside the baseline, shown in
 `samt watch` in a section of its own and listed by `samt history`.
 
 The measure of a (specialists, judge) pair against the thirteen sample
-projects built for it is `samt measure --layer agents` (see "Measure"); a
-model whose pair with itself measured below the bar is refused as its own
-judge, and `samt agents` names a judge that cleared with it. Not yet:
-delivery of a finding to your coding agent through the stop hook, which
-waits for a pair's measure to clear -- no pair is recorded as shipped. Until
-then the agents speak only to the person who typed the command.
+projects built for it is `samt measure --layer agents` (see "Measure"). With
+no `--judge-model`, the judge is the model that cleared the bar with yours
+on those projects when one is measured and its key is here -- said on the
+screen with its price and why -- else your model judges its own findings,
+and one line before the question says the pair measured below the bar (or
+was never measured), so the findings are shown to you only, naming the key
+that would enable the cleared judge when that is what is missing. Shipped
+today: `openai/gpt-6-luna` judging itself measured below the bar, and
+`openai/gpt-4.1` judging its findings cleared, so that is its default
+judge. Not yet: delivery of a finding to your coding agent through the stop
+hook, which waits for a pair's measure to clear. Until it is built the
+agents speak only to the person who typed the command.
 
 ## Development
 
