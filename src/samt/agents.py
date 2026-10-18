@@ -1264,7 +1264,8 @@ def pair_standing(specialists: Destination, judge: Destination) -> str | None:
     deciding where both answer). `samt measure --layer agents` records one
     (step 4 of the plan, 2026-10-17); an unmeasured pair runs for
     the person who typed the command and none is delivered to a coding agent
-    (delivery is step 4b). `cli.py` never refuses on it (decided
+    (the stop hook reads the same standing, step 4b, 2026-10-18:
+    `findings.deliverable`). `cli.py` never refuses on it (decided
     2026-10-18): with no `--judge-model` it judges with a model that cleared
     with these specialists when one is measured and its key is here, else
     with the same model, saying what the standing means."""

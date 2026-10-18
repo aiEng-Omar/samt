@@ -4,15 +4,28 @@ Each run of `samt agents` is written down here -- what the judge kept, which
 role failed, how many findings went unchecked -- under
 `<config>/samt/agents/<project>/`, sealed as the baseline and the record are
 (`baseline.seal_document`), pruned to `KEEP`. Outside the repo because the
-stop hook will deliver from it (step 4b of the plan): a findings
-file inside the project could be committed and delivered to the next clone's
-coding agent, which is an injection path; outside it, sealed, a file written
-by anything but Samt reads as no result.
+stop hook delivers from it (step 4b of the plan, built
+2026-10-18): a findings file inside the project could be committed and
+delivered to the next clone's coding agent, which is an injection path;
+outside it, sealed, a file written by anything but Samt reads as no result.
 
 Each finding is stored as **(kind, criterion, path)** plus its line, its
 concern, its role, its goal version and how many times it was delivered --
 the triple is what the measure and the next-instruction step read. Never a
 verdict, never file text beyond the cited line.
+
+**Delivery is this module's decision, in code** (`deliverable`), and the stop
+hook (`hooks.stop_hook_check`) only asks it: from the newest result alone,
+only when it is complete, only when the (specialists, judge) pair cleared
+the agents' measure (the hook reads `measure.pair_standing_of`; the pair is
+stored, so a run judged by a model that later fell below is not delivered
+either), only a finding whose goal version is the goal now, and each finding
+`ROUNDS` times in all -- once (decided 2026-10-18), counted here in the
+store, so the next stop and every one after it are quiet until a new `samt
+agents` run. The words are `delivery_reason`: "check this", attributed,
+never an order; every piece of project text in it passes `sanitized`. The
+hook calls no model and spends nothing: it reads what a run the user typed
+stored, and writes one number back (`mark_delivered`).
 
 **Judged against the current goal; each finding stores its goal version.**
 The version of a keyed finding is the sha256 of its criterion's text as the
@@ -49,6 +62,22 @@ RESULT_VERSION = 1
 KEEP = 500
 """Runs kept, the oldest dropped first: `history.KEEP` (a test pins the two equal)."""
 
+ROUNDS = 1
+"""How many stops a finding is handed to the coding agent at: one (decided
+2026-10-18; the plan had written two). After that it is quiet until a new
+`samt agents` run. Here and not in `agents.py`, which the hook may not import
+(it reaches a provider)."""
+
+CONCERN_CHARS = 240
+"""The cap on a delivered concern: the gate's (`deep.CONCERN_CHARS`, which
+this module may not import; a test pins the two equal)."""
+
+LINE_CHARS = 400
+"""The cap on a delivered cited line: the read's (`reads.LINE_CHARS`, pinned
+equal the same way)."""
+
+PRINCIPLE_CHARS = 160
+
 _AT = "%Y-%m-%dT%H:%M:%SZ"
 _STAMP = "%Y%m%dT%H%M%SZ"
 _MAX_SEQ = 1000
@@ -73,7 +102,8 @@ class Stored(BaseModel):
     """The goal version it was raised against (`version_of`)."""
 
     delivered: int = Field(default=0, ge=0)
-    """How many times the stop hook has delivered it (step 4b); 0 until then."""
+    """How many stops the hook has handed it to the coding agent at
+    (`mark_delivered`); at `ROUNDS` it is quiet."""
 
     @property
     def key(self) -> str | None:
@@ -259,8 +289,13 @@ def read(root: Path) -> tuple[list[Result], list[str]]:
     """Every stored run of `root`, oldest first, and one note per file
     skipped: unreadable, not one Samt wrote (its seal missing or different),
     not one this Samt reads, or another project's. Never raises."""
+    entries, notes = _entries(root)
+    return [result for _, result in entries], notes
+
+
+def _entries(root: Path) -> tuple[list[tuple[Path, Result]], list[str]]:
     where = directory(root)
-    results: list[Result] = []
+    entries: list[tuple[Path, Result]] = []
     notes: list[str] = []
     project = trust.key(root)
     for name in _names(where):
@@ -281,13 +316,99 @@ def read(root: Path) -> tuple[list[Result], list[str]]:
         if result.project != project:
             notes.append(f"{path} is another project's; skipped")
             continue
-        results.append(result)
-    return results, notes
+        entries.append((path, result))
+    return entries, notes
 
 
 def latest(root: Path) -> Result | None:
     results, _ = read(root)
     return results[-1] if results else None
+
+
+def newest(root: Path) -> tuple[Path, Result] | None:
+    """The newest result that reads, with its file -- what the hook delivers
+    from and writes the count back to. A newest file that does not read
+    (damaged, unsealed) is skipped like any other, so the one before it is
+    the newest: nothing written by hand is ever delivered."""
+    entries, _ = _entries(root)
+    return entries[-1] if entries else None
+
+
+# --- delivery to the coding agent -----------------------------------------------------
+
+
+def sanitized(text: object, cap: int) -> str:
+    """Project text or a model's sentence made safe to hand to a coding
+    agent: printable characters only -- no control characters, so no ANSI
+    escape or newline; no format characters, so no bidirectional override
+    and nothing zero-width -- a run of three backticks broken so the quote
+    cannot open a code fence in the agent's reading, one line, at most
+    `cap` characters. Never rewritten beyond that: what it says is the
+    specialist's or the file's, and the words say so."""
+    plain = "".join(ch for ch in str(text) if ch.isprintable()).replace("```", "'''").strip()
+    return plain if len(plain) <= cap else plain[: cap - 3] + "..."
+
+
+def deliverable(result: Result, inputs: Inputs, *, cleared: bool) -> list[tuple[int, Stored, str]]:
+    """Which of `result`'s findings the hook hands over at this stop, each
+    with its index and where it is on the goal now. Empty unless the pair
+    cleared the measure and the result is complete (every specialist
+    reported, the judge ruled, the checks ran); a finding on an older goal
+    and one already delivered `ROUNDS` times are left out."""
+    if not cleared or not result.complete or result.judge_failed is not None:
+        return []
+    chosen: list[tuple[int, Stored, str]] = []
+    for index, found in enumerate(result.findings):
+        if found.delivered >= ROUNDS:
+            continue
+        where, note = current(found, inputs)
+        if note is not None or where is None:
+            continue
+        chosen.append((index, found, where))
+    return chosen
+
+
+def delivery_reason(result: Result, chosen: Sequence[tuple[int, Stored, str]]) -> str:
+    """What the coding agent reads: "check this", attributed to the agents
+    and the judge, never an order, nothing Samt reports depending on it.
+    One line per finding, its cited line beneath behind a gutter and never
+    in a code fence; every piece of project text through `sanitized`."""
+    count = len(chosen)
+    things = "1 thing" if count == 1 else f"{count} things"
+    lines = [
+        f"Samt's agents (models, not checks; `samt agents`, {_when(result.at)}) raised {things} to look at; "
+        "nothing Samt reports depends on them. Check each and decide:"
+    ]
+    for number, (_, found, where) in enumerate(chosen, start=1):
+        against = ""
+        if found.principle is not None:
+            against = f' against the goal\'s principle {found.principle} ("{sanitized(found.principle_text or "", PRINCIPLE_CHARS)}")'
+        who = f"{found.kind}, raised by the {found.role} agent, kept by the judge"
+        head = f"[{number}] {sanitized(where, LINE_CHARS)}"
+        if found.path is not None and found.phase is not None:
+            head += f", {sanitized(found.path, LINE_CHARS)}"
+        lines.append(f"{head}{against} ({who}): {sanitized(found.concern, CONCERN_CHARS)}")
+        if found.kind == "unclear" and found.line is not None:
+            lines.append(f"    -- the criterion: |{sanitized(found.line, LINE_CHARS)}")
+        elif found.path is not None and found.line is not None:
+            lines.append(f"    -- {sanitized(found.path, LINE_CHARS)}: |{sanitized(found.line, LINE_CHARS)}")
+    return "\n".join(lines)
+
+
+def mark_delivered(root: Path, path: Path, result: Result, indexes: Sequence[int]) -> Result:
+    """Count one delivery on each finding at `indexes` and write the result
+    back to its own file, sealed again. Raises `OSError` when it cannot be
+    written; the hook then delivers nothing, since a count it cannot keep
+    would make every stop the first."""
+    marked = tuple(
+        found.model_copy(update={"delivered": found.delivered + 1}) if index in set(indexes) else found
+        for index, found in enumerate(result.findings)
+    )
+    updated = result.model_copy(update={"findings": marked})
+    payload = updated.model_dump_json().encode("utf-8")
+    baseline.write_bytes(path, payload)
+    baseline.write_bytes(path.with_suffix(SEAL_SUFFIX), baseline.seal_document(trust.key(root), path.name, payload))
+    return updated
 
 
 # --- what is said -----------------------------------------------------------------

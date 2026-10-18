@@ -1190,7 +1190,10 @@ hooks in `samt setup`):
 - **A stop hook for each coding agent found here** — when the agent finishes
   a turn with the derived block behind the disk, it is told to run `samt
   sync --write` and update Done before stopping — visibly, in its own
-  transcript, as a new instruction. Never a model call. An agent is *found*
+  transcript, as a new instruction. The same answer carries what your last
+  `samt agents` run found, once each and only when that run's (specialists,
+  judge) pair cleared the measure (see "Agents"), worded as something to
+  check and decide, never an order. Never a model call. An agent is *found*
   when its directory is in your home (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.copilot`) or in the project; nothing is written for one that is not,
   and `--agent NAME` writes one regardless. Where each goes, from each tool's
@@ -1565,9 +1568,16 @@ was never measured), so the findings are shown to you only, naming the key
 that would enable the cleared judge when that is what is missing. Shipped
 today: `openai/gpt-6-luna` judging itself measured below the bar, and
 `openai/gpt-4.1` judging its findings cleared, so that is its default
-judge. Not yet: delivery of a finding to your coding agent through the stop
-hook, which waits for a pair's measure to clear. Until it is built the
-agents speak only to the person who typed the command.
+judge. When the pair cleared, the run says so, and the stop hook (`samt
+hooks`) hands the findings to your coding agent once, at its next stop, in
+the same answer that tells it the state file is behind: "Samt's agents
+(models, not checks) raised 2 things to look at; nothing Samt reports
+depends on them. Check each and decide:", one numbered line per finding
+with who raised it, that the judge kept it, the concern and the cited line
+behind a gutter. Each finding goes once and then the hook is quiet until
+the next run; a finding on a criterion you reworded since stays with you.
+The hook reads the store and calls no model. Below the bar, or unmeasured,
+the agents speak only to the person who typed the command.
 
 ## Development
 

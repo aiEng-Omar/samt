@@ -2014,8 +2014,9 @@ findings through OpenRouter: cleared on run 1 (precision 0.90, recall
 `openai/gpt-4.1` on the same row: 0.91 and 1.00 precision, 0.83 recall on
 both -- CLEARED, so it is the judge `samt agents` computes for that model
 when no `--judge-model` is typed (decided 2026-10-18). The `at` of each run
-is the instant of its last recorded completion. Delivery to a coding agent
-(step 4b) is not built, so a cleared pair still reaches no agent."""
+is the instant of its last recorded completion. A cleared pair is the one
+whose findings the stop hook delivers (step 4b, 2026-10-18;
+`findings.deliverable`, `hooks.stop_hook_check`)."""
 
 
 def shipped_pair(specialists: Destination, judge: Destination) -> str | None:

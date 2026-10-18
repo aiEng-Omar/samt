@@ -57,8 +57,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from samt import trust
-from samt.loader import PROJECT_STATE
+from samt import findings, measure, trust
+from samt.loader import PROJECT_STATE, load
 from samt.sync import plan, stale
 
 PRE_COMMIT = Path(".git") / "hooks" / "pre-commit"
@@ -1247,6 +1247,20 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
     `stale()` is False without a block. And every failure -- garbage stdin,
     unreadable files, a bug in Samt -- allows the stop: a broken check must
     never hold the agent hostage.
+
+    The same answer carries the agents' findings (step 4b of
+    the plan, 2026-10-18): after the sync reason, when there is
+    one, the "check this" text `findings.delivery_reason` writes for what
+    `findings.deliverable` chose from the newest stored `samt agents` run --
+    only a complete run, only when its (specialists, judge) pair cleared the
+    agents' measure, only findings on the goal as it is now, and each once
+    (`findings.ROUNDS`), the count written back to the store before the
+    answer goes out, so a count that cannot be kept delivers nothing. The
+    block is the one documented way to put text in front of the agent before
+    it stops, and it is given only when `stop_hook_active` is false: one
+    continuation carrying information, after which the agent may stop. The
+    hook calls no model and spends nothing here either: it reads what a run
+    the user typed stored. Any failure in this half is silence for this half.
     """
     try:
         payload = json.loads(stdin_text)
@@ -1256,13 +1270,44 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
         return 0, None
     if payload.get("stop_hook_active"):
         return 0, None
+    where = project_root(payload.get("cwd"), Path(root))
+    reasons: list[str] = []
     try:
-        behind = stale(project_root(payload.get("cwd"), Path(root)))
+        if stale(where):
+            reasons.append(BLOCK_REASON)
     except Exception:
-        return 0, None
-    if behind:
-        return 0, json.dumps({"decision": "block", "reason": BLOCK_REASON}, separators=(",", ":"))
+        pass
+    try:
+        delivered = _delivery(where)
+    except Exception:
+        delivered = None
+    if delivered is not None:
+        reasons.append(delivered)
+    if reasons:
+        return 0, json.dumps({"decision": "block", "reason": "\n\n".join(reasons)}, separators=(",", ":"))
     return 0, None
+
+
+def _delivery(root: Path) -> str | None:
+    """The findings' half of the stop hook's answer, or None: the newest
+    stored run, the pair's standing read as `samt agents` reads it, the goal
+    as the loader reads it now, the choice `findings.deliverable` makes, the
+    count written back, then the words. Raises on anything it cannot read or
+    write; the caller takes that as silence."""
+    found = findings.newest(root)
+    if found is None:
+        return None
+    path, result = found
+    if not result.complete:
+        return None
+    cleared = measure.pair_standing_of(result.specialists, result.judge).word == measure.CLEARED
+    if not cleared:
+        return None
+    chosen = findings.deliverable(result, load(root), cleared=cleared)
+    if not chosen:
+        return None
+    findings.mark_delivered(root, path, result, [index for index, _, _ in chosen])
+    return findings.delivery_reason(result, chosen)
 
 
 # --- shared ---------------------------------------------------------------------

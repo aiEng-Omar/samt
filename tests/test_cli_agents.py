@@ -29,6 +29,7 @@ from samt.cli import (
     AGENTS_NEEDS_TERMINAL,
     AGENTS_NOT_RUN,
     AGENTS_PAUSED,
+    DELIVERY_AHEAD,
     EXIT_CONTRADICTED,
     EXIT_NO_REPORT,
     EXIT_OK,
@@ -142,6 +143,10 @@ def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_th
         "findings are shown to you only and never delivered to a coding agent"
     ) in lines
     assert any("; the judge the same" in line for line in lines) and ledger.read(planted)[0] == []
+    # Below the bar, the findings go to the person alone: the run says nothing about the coding agent's next stop.
+    result = agents_run(monkeypatch, planted, client=ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert not any("will be handed to your coding agent" in line for line in said(result))
     # A judge cleared on the same row: the default, said with why and its price; its calls go to it.
     measure.save_pair(measure.Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
@@ -152,6 +157,9 @@ def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_th
         for line in said(result)
     )
     assert not any("shown to you only" in line for line in said(result))
+    # Cleared: the person is told the findings will reach the coding agent, once, worded as something to check.
+    assert f"samt: {DELIVERY_AHEAD.format(count=2, s='s')}" in said(result)
+    assert "handed to your coding agent once, at its next stop" in DELIVERY_AHEAD and "never an order" in DELIVERY_AHEAD
     assert client.calls[-1]["model"] == "vendor/other-judge" and client.calls[-2]["model"] != "vendor/other-judge"
     assert findings.latest(planted).judge.model == "vendor/other-judge"
     # Typed, the typed judge wins, and is not said to be chosen.

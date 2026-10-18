@@ -4394,6 +4394,10 @@ JUDGE_OWN = (
     "and never delivered to a coding agent{enable}"
 )
 JUDGE_ENABLE = "; {key} would enable {judge}, the judge that cleared the bar with these specialists"
+DELIVERY_AHEAD = (
+    "agents: the {count} finding{s} below will be handed to your coding agent once, at its next stop, "
+    "where a samt stop hook is installed (samt hooks) -- worded as something to check, never an order"
+)
 JUDGE_STANDING: Mapping[str | None, str] = {
     None: "is not measured on the sample projects",
     measure_module.ONCE: "cleared the bar once on the sample projects, and one run can be luck",
@@ -4959,6 +4963,9 @@ def agents_command(
         findings.write(root, result)
     except OSError as exc:
         _warn(f"the agents' result could not be stored: {exc.strerror or exc}")
+    else:
+        if kept and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED:
+            _tell(DELIVERY_AHEAD.format(count=len(kept), s="" if len(kept) == 1 else "s"))
     if judgement.failed is not None:
         _tell(agents_module.judge_failed_line(judgement.failed, judgement.unchecked))
     elif not ids:

@@ -14,13 +14,18 @@ documents no personal project file (Codex, Gemini), one marked block in
 files Samt writes inside a project besides PROJECT_STATE.md, the
 FINAL_RESULT.md that `samt init --write` creates when there is none (see "The
 init boundary"), and its own `.samt/` (see "The history boundary"); outside
-it, only the trust file with its fingerprints, the ledger and the sealed
-directory (see "The consent boundary" and "The sealed boundary"). Ten rules:
+it, only the trust file with its fingerprints, the ledger, the sealed
+directory (see "The consent boundary" and "The sealed boundary") and, since
+2026-10-18, one number in the agents' store: how many times a finding was
+delivered (the eleventh rule below). Eleven rules:
 
 - **Warn or block, never write.** No installed artifact runs
   `samt sync --write`. A pre-commit that wrote would mutate the tree
   mid-commit with the staged copy still stale; the stop hook blocking with a
-  reason makes the agent run the fix visibly and update Done itself.
+  reason makes the agent run the fix visibly and update Done itself. The
+  one thing a hook writes is outside the project: the delivery count in the
+  agents' store, so that a finding is handed over once and not at every
+  stop.
 - **No model unless the project is in Automatic mode.** The pre-commit is
   one script in every mode: it runs `samt hooks --pre-commit`, which always
   does the free check (bare `samt sync`'s answer, keyless) and runs the full
@@ -60,7 +65,54 @@ directory (see "The consent boundary" and "The sealed boundary"). Ten rules:
 - **The stop hook nags no one who has not opted in.** It answers from
   `sync.stale()`, which is False for a project with no derived block, and it
   honors `stop_hook_active` — spelled so by all four agents — so it blocks at
-  most once per turn.
+  most once per turn. The same opt-in holds for the findings below: a
+  project nobody ran `samt agents` on has no store, and the hook is silent.
+- **The stop hook's second input is the agents' store, and it delivers
+  once, as "check this".** Step 4b of the plan, built
+  2026-10-18. Every condition is code's (`findings.deliverable`, decided by
+  `findings.py` and only asked by `hooks.stop_hook_check`): the newest
+  stored run of `samt agents` alone, and only when it is complete (every
+  specialist reported, the judge ruled, the checks ran); only when its
+  stored (specialists, judge) pair stands `CLEARED` on the agents' measure
+  (`measure.pair_standing_of`, the shipped table and the file, the stricter
+  deciding — a same-model pair below the bar, an unmeasured judge, or a
+  pair that cleared once delivers nothing, and the standing is read at the
+  stop, so a judge that fell below since the run is read as below; the
+  goldens the pair is measured on include the ones that ship a reflog, so a
+  run whose commit subjects were sent is covered); only a finding whose
+  goal version is the goal on disk now (`findings.current`: renumbered
+  follows its text, reworded or gone is left out); and each finding
+  `findings.ROUNDS` times in all — once (the plan had written two; the user
+  decided once on 2026-10-18), the count written to the store before the
+  answer goes out, so a count that cannot be written delivers nothing
+  rather than delivering at every stop. The channel is the block answer the
+  sync reason already uses — on all four agents the one documented way to
+  put text in front of the agent before it stops — given only when
+  `stop_hook_active` is false: one continuation carrying information, after
+  which the agent may stop; "never blocks" means never prevents the agent
+  from finishing, never a condition it must meet first. The sync reason,
+  when there is one, comes first in the same answer, the two separated by a
+  blank line; the answer's keys stay `STOP_ANSWER_KEYS`. The words are
+  `findings.delivery_reason`: `Samt's agents (models, not checks; samt
+  agents, <when>) raised N things to look at; nothing Samt reports depends
+  on them. Check each and decide:` then one numbered line per finding —
+  where it is on the goal now, the path, the kind, which agent raised it and
+  that the judge kept it, the concern — and its cited line beneath behind a
+  gutter (`|`), never inside a code fence. Every piece of project text and
+  every model sentence in it goes through `findings.sanitized`: printable
+  characters only (no control character, so no ANSI escape or newline; no
+  format character, so no bidirectional override and nothing zero-width), a
+  run of three backticks broken, capped at the gate's own caps; the whole
+  reason is written by `json.dumps` as every hook answer is. The hook calls
+  no model and spends nothing here either: it reads what a run the user
+  typed stored and nothing else new, and `samt agents` says before the
+  question when its findings will reach the agent (`cli.DELIVERY_AHEAD`,
+  after a cleared run) and when they will not (`cli.JUDGE_OWN`). Any
+  failure in this half — a store that does not read, a damaged seal, a goal
+  file the loader refuses, a count that cannot be written, a bug — is
+  silence for this half and never touches the sync half or the exit code.
+  Copilot CLI reading Claude Code's file runs the hook twice per stop; the
+  second run finds the count already written and says nothing.
 - **A hook finds samt at run time, in one order, out loud**
   (`hooks.RESOLVE_ORDER`). It bakes at most one launcher path — `samt` on
   PATH at install, else the one beside the installing interpreter — and
@@ -172,6 +224,9 @@ against the documentation that exists for the tool named Gemini CLI. Copilot
 CLI also reads `.claude/settings.local.json`, so a project with both files
 runs Samt's check twice per turn — both answers are the same line and
 `stop_hook_active` is true for both on the continued turn, so the cost is one
-duplicate line, and the status says so beside Copilot's.
+duplicate line, and the status says so beside Copilot's (the findings go
+once: the second run finds them counted).
 
-`hooks.py` imports no LLM and not the proposer.
+`hooks.py` imports no LLM and not the proposer; for the findings it imports
+`findings` (the store) and `measure` (the pair's standing), neither of which
+reaches a provider, and never `agents` or `deep` (a test pins it).

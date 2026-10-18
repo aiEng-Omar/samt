@@ -36,10 +36,12 @@ extra model call, no new ledger kind. Nine rules:
   observation cheapest. Revisited under the same bar as "on by default"
   (the ideas list). The agents' findings (`samt agents`, built 2026-10-17,
   docs/boundaries/agents.md) are gated, judged and stored, and reach a
-  person's terminal, the window and `samt history` only; their delivery to
-  the coding agent through the stop hooks is step 4b of the plan,
-  gated on the (specialists, judge) pair clearing the measure, and is not
-  built. The investigator's own observations stay where they are.
+  person's terminal, the window and `samt history`; since 2026-10-18 (step
+  4b of the plan) the stop hook also hands them to the coding
+  agent, once each, as "check this", and only from a run whose
+  (specialists, judge) pair cleared the measure -- the hooks boundary's
+  eleventh rule. The investigator's own observations stay where they are:
+  the bar is the same, and `--deep --observe` has no judge.
 - **Every observation cites a line the investigator read, by the quote's
   rule.** It carries a path and a whole line; code keeps it only when the
   stripped line is in this run's `shown` map for that listed path — the same

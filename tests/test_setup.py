@@ -1649,10 +1649,14 @@ def test_every_command_keeps_locals_out_of_its_tracebacks():
 def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer(isolated_env):
     # In a fresh interpreter, so no module is evicted from this process's cache
     # (two copies of a class would break every isinstance check downstream).
+    # Through `hooks`, since 2026-10-18, the agents' store and the measure
+    # (`findings`, `baseline`, `reads`, `measure`): what the stop hook delivers
+    # from and the standing it reads, none of which reaches a provider.
     script = (
         "import sys; import samt.setup; "
         "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
-        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages', 'samt.providers')]; "
+        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages', 'samt.providers', "
+        "'samt.findings', 'samt.baseline', 'samt.reads', 'samt.measure')]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)

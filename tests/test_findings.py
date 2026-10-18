@@ -212,3 +212,88 @@ def test_findings_imports_nothing_that_calls_a_model_or_judges():
     for word in ("samt.proposer", "samt.agents", "samt.verifier", "samt.report", "samt.history", "openai", "subprocess"):
         assert word not in source, word
     assert "samt.findings" in sys.modules
+
+
+# --- delivery to the coding agent (step 4b) --------------------------------------------------
+
+
+def test_each_finding_is_delivered_once_and_the_caps_are_the_gates():
+    from samt import deep, reads
+
+    assert findings.ROUNDS == 1
+    assert findings.CONCERN_CHARS == deep.CONCERN_CHARS and findings.LINE_CHARS == reads.LINE_CHARS
+
+
+def test_sanitized_keeps_printable_text_in_any_script_breaks_fences_and_caps():
+    assert findings.sanitized("a\x1bb‮c​d\te\n f", 100) == "abcde f"
+    assert findings.sanitized("x ``` y ``` z", 100) == "x ''' y ''' z"
+    assert findings.sanitized("  é ع 字 ", 100) == "é ع 字"
+    assert findings.sanitized("a" * 50, 10) == "a" * 7 + "..."
+    assert findings.sanitized(42, 10) == "42"
+
+
+def test_deliverable_chooses_current_undelivered_findings_of_a_complete_cleared_run_only(project: Path):
+    inputs = load(project)
+    one = result(inputs, drift(), unclear(), project=trust.key(project))
+    assert findings.deliverable(one, inputs, cleared=False) == []
+    assert findings.deliverable(one.model_copy(update={"complete": False}), inputs, cleared=True) == []
+    assert findings.deliverable(one.model_copy(update={"complete": False, "judge_failed": "prose"}), inputs, cleared=True) == []
+    chosen = findings.deliverable(one, inputs, cleared=True)
+    assert [(index, where) for index, _, where in chosen] == [(0, "app/t.py"), (1, "1.1")]
+    assert [found for _, found, _ in chosen] == list(one.findings)
+    # Delivered `ROUNDS` times: left out.
+    once = one.model_copy(update={"findings": (one.findings[0].model_copy(update={"delivered": findings.ROUNDS}), one.findings[1])})
+    assert [index for index, _, _ in findings.deliverable(once, inputs, cleared=True)] == [1]
+    # The goal moved: the drift's whole-goal version is older, so it stays; the renumbered criterion's finding follows its text.
+    write(project, "FINAL_RESULT.md", GOAL.replace("- the list is sorted\n", "- `app/y.py` exists\n- the list is sorted\n"))
+    later = load(project)
+    assert [(index, where) for index, _, where in findings.deliverable(one, later, cleared=True)] == [(1, "1.2")]
+    # Reworded: gone.
+    write(project, "FINAL_RESULT.md", GOAL.replace("- the list is sorted", "- the list is sorted by score"))
+    assert findings.deliverable(one, load(project), cleared=True) == []
+
+
+def test_the_delivery_reason_says_check_this_attributes_every_finding_and_quotes_behind_a_gutter(project: Path):
+    inputs = load(project)
+    both = result(inputs, drift("events leave the machine"), unclear(), project=trust.key(project))
+    reason = findings.delivery_reason(both, findings.deliverable(both, inputs, cleared=True))
+    assert reason == (
+        "Samt's agents (models, not checks; `samt agents`, 2026-10-17 10:03Z) raised 2 things to look at; "
+        "nothing Samt reports depends on them. Check each and decide:\n"
+        '[1] app/t.py against the goal\'s principle 1 ("stays offline") (drift, raised by the scope agent, kept by the judge): events leave the machine\n'
+        "    -- app/t.py: |urllib.request.urlopen(URL)\n"
+        "[2] 1.1 (unclear, raised by the conformance agent, kept by the judge): by what key?\n"
+        "    -- the criterion: |the list is sorted"
+    )
+    one = result(inputs, unclear(), project=trust.key(project))
+    assert "raised 1 thing to look at" in findings.delivery_reason(one, findings.deliverable(one, inputs, cleared=True))
+    untouched = Finding(kind="untouched", role="scope", phase=2, criterion=1, concern="no file the record attributes to 2.1 changed")
+    keyed = Finding(kind="cannot-fail", role="tests", phase=1, criterion=2, path="tests/test_x.py", line="assert True", concern="asserts on nothing f returns")
+    more = result(inputs, untouched, keyed, project=trust.key(project))
+    assert findings.delivery_reason(more, findings.deliverable(more, inputs, cleared=True)).splitlines()[1:] == [
+        "[1] 2.1 (untouched, raised by the scope agent, kept by the judge): no file the record attributes to 2.1 changed",
+        "[2] 1.2, tests/test_x.py (cannot-fail, raised by the tests agent, kept by the judge): asserts on nothing f returns",
+        "    -- tests/test_x.py: |assert True",
+    ]
+    for word in ("VERIFIED", "UNVERIFIED", "CONTRADICTED", "```", "must"):
+        assert word not in reason
+
+
+def test_mark_delivered_rewrites_the_result_in_its_own_file_sealed_and_newest_skips_a_hand_edited_one(project: Path):
+    inputs = load(project)
+    path = findings.write(project, result(inputs, drift(), unclear(), project=trust.key(project)))
+    newest = findings.newest(project)
+    assert newest is not None and newest[0] == path
+    updated = findings.mark_delivered(project, path, newest[1], [1])
+    assert [each.delivered for each in updated.findings] == [0, 1]
+    assert findings.newest(project) == (path, updated) and findings.read(project) == ([updated], [])
+    assert sorted(each.name for each in path.parent.iterdir()) == [path.name, path.with_suffix(".seal").name]
+    again = findings.mark_delivered(project, path, updated, [0, 1])
+    assert [each.delivered for each in again.findings] == [1, 2] and findings.latest(project) == again
+    # A newer result edited by hand is not a result: the one before it is the newest.
+    two = findings.write(project, result(inputs, drift(), at=AT.replace(minute=5), project=trust.key(project)))
+    payload = json.loads(two.read_text(encoding="utf-8"))
+    payload["findings"][0]["concern"] = "edited"
+    two.write_text(json.dumps(payload), encoding="utf-8")
+    assert findings.newest(project) == (path, again)
+    assert findings.newest(project.parent / "nowhere") is None

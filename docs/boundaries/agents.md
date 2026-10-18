@@ -219,8 +219,24 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   standing (below the bar, not measured, or cleared once) and that
   findings are shown to the person only and never delivered to a coding
   agent, naming the key that would enable the cleared judge when a key is
-  what is missing. A typed judge is never said to be chosen. Delivery to
-  the coding agent is step 4b (the plan), not built yet.
+  what is missing. A typed judge is never said to be chosen.
+- **Delivery to the coding agent: once, as "check this", only from a cleared
+  pair** (step 4b of the plan, built 2026-10-18). The stop hook
+  every agent already has (`hooks.stop_hook_check`) reads the newest stored
+  run and hands its findings over in the same block answer the sync reason
+  uses, after that reason when there is one: only when the run is complete,
+  only when the stored (specialists, judge) pair stands `CLEARED` on the
+  measure read at the stop, only findings whose goal version is the goal now,
+  and each finding `findings.ROUNDS` (1) times in all, the count written to
+  the store before the answer goes out. The decision is `findings.deliverable`
+  and the words `findings.delivery_reason` -- attributed (which agent raised
+  it, that the judge kept it), "check each and decide", never an order,
+  nothing Samt reports depending on it, every quoted line and every model
+  sentence through `findings.sanitized` -- and the hook calls no model and
+  spends nothing. After a cleared run the command says so before anything
+  else about the findings (`cli.DELIVERY_AHEAD`); below the bar it says they
+  are shown to the person only (`cli.JUDGE_OWN`). The rule in full is the
+  hooks boundary's eleventh.
 - **The measure runs the same body the command runs.** `cli.run_agents` is
   the three specialists, the gate, the judge and code's drops, shared by
   `samt agents` and by `cli.measure_agents` -- one agents golden staged from
@@ -250,8 +266,8 @@ replay through a changed gate numbers the judge's rulings for a list it
 never saw): `openai/gpt-6-luna` judging its own findings through
 OpenRouter cleared once and fell below once, so it is BELOW;
 `openai/gpt-4.1` judging the same specialists cleared on both runs, so it
-is the judge `samt agents` computes for that model by default. Until
-delivery (step 4b) is built, a cleared pair still reaches no coding agent.
+is the judge `samt agents` computes for that model by default, and the pair
+whose findings the stop hook delivers (since 2026-10-18).
 A replay of a recorded run names the transcript's model on
 every call, the checks' included (`full_run`'s `model`), and never reads
 the shell's: found the same day, when the bar test refused `no model` on a
