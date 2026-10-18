@@ -227,17 +227,18 @@ for the pair's standing alone, as `deep.py` does for the investigator's;
 `findings.py` imports nothing that calls a model; `cli.py` alone imports
 either. The investigation boundary's `deep.py` is now imported by `cli.py`
 and `agents.py`, which shares its budget, its tools' runner and its gate's
-words and judges nothing, as `deep.py` does not. Recorded and discarded
-twice on 2026-10-17: the same-model pair for the measured default,
-`openai/gpt-6-luna` judging its own findings through OpenRouter, ran twice
-below the bar on the first prompt, and once more beside a run with
-`openai/gpt-4.1` judging on the second; each set of transcripts was
-discarded when the gate, the drops or the prompts changed on what it
+words and judges nothing, as `deep.py` does not. Recorded 2026-10-18 on the
+third prompt, two runs per pair under `tests/fixtures/agents/`
+(`measure.AGENTS_MEASURED`; the two recordings of 2026-10-17 were
+discarded when the gate, the drops or the prompts changed on what they
 showed, because a transcript measures the prompt it was recorded on and a
 replay through a changed gate numbers the judge's rulings for a list it
-never saw. `measure.AGENTS_MEASURED` is empty again; `tests/fixtures/agents/`
-holds nothing; until a pair clears, nothing a specialist says reaches a
-coding agent. A replay of a recorded run names the transcript's model on
+never saw): `openai/gpt-6-luna` judging its own findings through
+OpenRouter cleared once and fell below once, so it is BELOW and `samt
+agents` refuses it, naming the judge that cleared with it;
+`openai/gpt-4.1` judging the same specialists cleared on both runs. Until
+delivery (step 4b) is built, a cleared pair still reaches no coding agent.
+A replay of a recorded run names the transcript's model on
 every call, the checks' included (`full_run`'s `model`), and never reads
 the shell's: found the same day, when the bar test refused `no model` on a
 machine with another provider's key exported.

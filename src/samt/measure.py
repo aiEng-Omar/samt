@@ -1922,25 +1922,100 @@ def pair_fingerprint(name: str, pair: Pair) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType({})
+def _role_counts(conformance: tuple[int, int, int], scope: tuple[int, int, int], tests: tuple[int, int, int]) -> dict[str, RoleCounts]:
+    return {
+        "conformance": RoleCounts(admitted=conformance[0], hits=conformance[1], found=conformance[2]),
+        "scope": RoleCounts(admitted=scope[0], hits=scope[1], found=scope[2]),
+        "tests": RoleCounts(admitted=tests[0], hits=tests[1], found=tests[2]),
+    }
+
+
+AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType(
+    {
+        (openrouter("openai/gpt-6-luna"), openrouter("openai/gpt-6-luna")): Pair(
+            specialists=openrouter("openai/gpt-6-luna"),
+            judge=openrouter("openai/gpt-6-luna"),
+            goldens=SHIPPED,
+            runs=(
+                AgentsRun(
+                    at="2026-10-18T11:12:06Z",
+                    run="run1",
+                    admitted=10,
+                    hits=9,
+                    planted=12,
+                    found=9,
+                    calls=101,
+                    cost=0.0212055,
+                    before=_role_counts((8, 4, 4), (16, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=9, planted_dropped=1, clean_kept=5, clean_dropped=10),
+                    code_dropped=4,
+                ),
+                AgentsRun(
+                    at="2026-10-18T12:12:18Z",
+                    run="run2",
+                    admitted=10,
+                    hits=8,
+                    planted=12,
+                    found=8,
+                    calls=101,
+                    cost=0.017922115,
+                    before=_role_counts((9, 4, 4), (19, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=8, planted_dropped=2, clean_kept=8, clean_dropped=11),
+                    code_dropped=6,
+                ),
+            ),
+        ),
+        (openrouter("openai/gpt-6-luna"), openrouter("openai/gpt-4.1")): Pair(
+            specialists=openrouter("openai/gpt-6-luna"),
+            judge=openrouter("openai/gpt-4.1"),
+            goldens=SHIPPED,
+            runs=(
+                AgentsRun(
+                    at="2026-10-18T11:48:23Z",
+                    run="run1",
+                    admitted=11,
+                    hits=10,
+                    planted=12,
+                    found=10,
+                    calls=107,
+                    cost=0.08197925,
+                    before=_role_counts((8, 4, 4), (19, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=8, clean_dropped=10),
+                    code_dropped=7,
+                ),
+                AgentsRun(
+                    at="2026-10-18T12:56:52Z",
+                    run="run2",
+                    admitted=10,
+                    hits=10,
+                    planted=12,
+                    found=10,
+                    calls=106,
+                    cost=0.07710148,
+                    before=_role_counts((7, 4, 4), (22, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=7, clean_dropped=13),
+                    code_dropped=7,
+                ),
+            ),
+        ),
+    }
+)
 """(specialists, judge) -> the pair's entry Samt ships, for every pair with
 runs recorded under `tests/fixtures/agents/<pair slug>/<run>/`. The
 fixtures' shadow, as `MEASURED` is: the bar test
 (`tests/golden/test_agents_measured.py`) replays every recorded run on the
 installed projects and asserts this table *equal* to what they derive, both
-ways, so it is never typed alone. Empty on 2026-10-17 for the second time:
-the same-model pair for the measured default, `openai/gpt-6-luna` judging
-its own findings through OpenRouter, was recorded twice (precision 0.50 and
-0.67, recall 0.64 and 0.82, below the bar) and the transcripts discarded
-when the gate, the drops and the screen changed on what they showed; a run
-of that pair and one with `openai/gpt-4.1` judging (0.75 and 0.82
-precision, 0.82 recall each) were recorded on the second prompt and
-discarded with the third, which says to the judge what a met result is and
-to the specialists the concern's cap. A transcript is a measurement of the
-prompt it was recorded on: replayed through a changed gate, the judge's
-rulings are numbered for a list it never saw. Until a pair clears, nothing
-a specialist says reaches a coding agent (the plan,
-"Measurement")."""
+ways, so it is never typed alone. Recorded 2026-10-18 on the third prompt
+(the two earlier recordings, 2026-10-17, were discarded when the gate, the
+drops and the prompts changed on what they showed: a transcript measures
+the prompt it was recorded on). `openai/gpt-6-luna` judging its own
+findings through OpenRouter: cleared on run 1 (precision 0.90, recall
+0.75), below on run 2 (0.80, 0.67) -- BELOW, so `samt agents` refuses that
+pair without a `--judge-model`. The same specialists judged by
+`openai/gpt-4.1` on the same row: 0.91 and 1.00 precision, 0.83 recall on
+both -- CLEARED, the judge `samt agents` names for it. The `at` of each run
+is the instant of its last recorded completion. Delivery to a coding agent
+(step 4b) is not built, so a cleared pair still reaches no agent."""
 
 
 def shipped_pair(specialists: Destination, judge: Destination) -> str | None:

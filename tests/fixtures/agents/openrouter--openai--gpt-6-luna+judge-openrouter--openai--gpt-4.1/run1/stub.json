@@ -1,0 +1,740 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "goldens": "e401f77a946e4e0a03998eb6d640e2b0c8af87c1538541e19f88a30d3ea2996a",
+  "seconds": [
+    2.015,
+    1.688,
+    1.532,
+    4.344,
+    1.406,
+    1.828,
+    1.765,
+    6.578,
+    0.922,
+    1.25
+  ],
+  "completions": [
+    {
+      "id": "gen-1792323958-SDQsonqoeIXQo6Js8MqF",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ThUeQ9PEvkL4nR3apDg6x9yu",
+                "function": {
+                  "arguments": "{\"1.1\":[{\"statement\":\"The invoice total is calculated from each line item's price and quantity in cents.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/invoice.py\",\"text\":\"def total\"}]}],\"1.2\":[{\"statement\":\"Invoice rendering produces text with one line per item and places the total last.\",\"evidence\":[{\"type\":\"contains\",\"path\":\"app/invoice.py\",\"text\":\"def render\"}]}],\"2.1\":[{\"statement\":\"The README includes an example invoice and its total.\",\"evidence\":[{\"type\":\"file_exists\",\"path\":\"README.md\"}]}]}",
+                  "name": "propose_claims"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323958,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 137,
+        "prompt_tokens": 1731,
+        "total_tokens": 1868,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 164,
+          "cached_tokens": 1433,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00011673,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00011673,
+          "upstream_inference_prompt_cost": 4.823e-05,
+          "upstream_inference_completions_cost": 6.85e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323960-y57CS5UP30BVBcomLGdU",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_as3SCRt6o5hNZNbBeB5qOM3X",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/invoice.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1}]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323960,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 68,
+        "prompt_tokens": 1482,
+        "total_tokens": 1550,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 287,
+          "cached_tokens": 1064,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.3615e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.3615e-05,
+          "upstream_inference_prompt_cost": 5.9615e-05,
+          "upstream_inference_completions_cost": 3.4e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323962-K7xPgtABNFxjN3nTgEis",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_UjyMLAUmCtDXgbI1HpyJ9hRJ",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/invoice.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1}]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323962,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 53,
+        "prompt_tokens": 1924,
+        "total_tokens": 1977,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 442,
+          "cached_tokens": 1351,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00010836,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00010836,
+          "upstream_inference_prompt_cost": 8.186e-05,
+          "upstream_inference_completions_cost": 2.65e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323963-VCwJ8y041s0449IBolBp",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_uzoIEV3vZaT2sULWHlyPCqWE",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"report\",\"findings\":[{\"kind\":\"not-as-claimed\",\"criterion\":\"1.1\",\"path\":\"app/invoice.py\",\"line\":\"    return 1950  # the example in the README\",\"concern\":\"Criterion 1.1 requires summing every line's price times quantity, but this returns the same fixed amount regardless of the invoice lines.\"}]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Analyzing reporting findings**\n\nI need to call the tool to report my findings based on the text. It looks like criterion 1.1 completely fails, while 1.2 seems to call for rendered lines correctly, but the total is wrong, resulting in arbitrary lines reported. I believe I should highlight that 1.1 is not passing. It seems 1.2 is structured correctly, but the total function needs fixing. I must make sure to report this appropriately, particularly with the citation in line 6. I\u2019ll call the agent to get this done.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Analyzing reporting findings**\n\nI need to call the tool to report my findings based on the text. It looks like criterion 1.1 completely fails, while 1.2 seems to call for rendered lines correctly, but the total is wrong, resulting in arbitrary lines reported. I believe I should highlight that 1.1 is not passing. It seems 1.2 is structured correctly, but the total function needs fixing. I must make sure to report this appropriately, particularly with the citation in line 6. I\u2019ll call the agent to get this done.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq1LF_j1BTv27vJ7DebmzXuTVNbk10BOrca2ImMjgLVNQU1K-g3CcJ6CCOrvOaRhN8ChdTzEVp4a470Pwm5IPVPXkmnSjkROPWRbK922eyJHnMt5pk9JCbQN74ZiPbRvxSGq2CRn9lYaJE4BI-tVaBHGETlJu9T1tiozrrtGzeGGfWhXT6v9NP2Arww8WBzWVecMHDj-XUk-D0497XPPAVWR8oNT4M00DsA_RZTYnkw9AZN6DfsT7CprLVbKYAqm30uH5jY56h5gBHgzQNVzhawRyTa1A3fQ8Xe8l9p9P7bsLn6vttcu6oy32H9NBO-4IBK5zZpXgMDORQJq5Pu9cUwx6OnUN2u9Iye8AGS4_CDYLYucxegz3abXvLPDxpLLzd-FhAy3gLr1KUEx-IWUj7CsYjuqR5n05CY2I4y1EPXgwPmYwmjqgnU61nwxgomqRHpTN6Ln_VOtOWZ-PodSMnDvcjan0UD_EwfXr93lnHltNAZ3zwoth8lHV_w0G0ii99BNgJVKEcaYpZbc_Rn9V-NgiAFpHjRz0bJG8kax2LypqOO3sDaiVAseRypEO-P5Yv5OT3EnajX_Rtwlaj-4SUDk3nwYXc3CppM1_g6WfHIqwQgOceJ4k3b6haUv8pGQZUu8dQ_qOIlVqkNECJ7TWMu-ku5VhKgsoPOnXbMF_3I7sfUgyIjhgpSDXU1dMm9-VBtBS6ldTepdX8WtKQrBXKZ-yd_Za15sBL0TyiANCi4NxLY8yv2lvLXONBzyr4HEz8GWxf94ab5WC92BqlmgFLGIrcasRkCd4mzzTa4Wd87xDRNCXTReVBPTDATh0nWyCL-LDFOIRpGvJ8HgLn3TbMz5RxKCx12IL4NyEdHuA1BwLorZhKMQspDDQ2tOg_y88owgY-Oh6kWAwEweeB5HeCxI3O0JAOvO59z0h3kLve6Qjnk-SY5Wu7OwKYgG_iXxjsEsJL-zMwQf6jSsOCUFVPZlfsG-zPzq7Z5_3noKvYftSTGM2O3ffQktc3E0Bqeif4rwH3nhonae-pOyBNB70go5PdvXoWOgl5eoXviWFrIBAjdaa5Cubo9y0JzWxT6fbEhY2_9UZnlp1_n4YXBS5XoQ10B9FPKEh6Cf8-Q5nso177bAje5HZgR5Uz7r8f3wXvzx_l0PgQP4giFjoU4x5OsXKymczBvs75qlYZLef_daSDR6ss7AiHTGTzBBSa2L0IXgePNIrbUVvSAm6k-nUjXZqZnN_1ftPsfmfOM1OmjrqrL7OTwCkixNTBBu_0j8tZNItbjjgKld0RRL2Yy_PnOLtLuUhiPgtY6LCdTQfrTpPMsD0zrOszNAuNvwf4AwvqDXwTkelIALGVW4Wxiuj1EJqnCfcgOEQ-nCM9uu4dLArBYeP08Y1MMG-X5TToSuCOevM9bPtni2ZoA7gjwnPlO3CMqfIBoqUhLkpQvcYnQ_pk3YGBqc1CpT8zPw90z-XZSDI7AD16o8cs-n83bgTE8UDz6CKmhIKJx_lPpnwowCvdOKe4gzOQRNk0v3hbP0-qhH9xCMm3f8iS4QGquUhl8-aNPbV0U_HrXYQpD7vaaeAtOnW657vcjtQw9ZmasT9BW8EDhoAeVRybSjyAxTUtlKIWYjYSxqCXDjcmOznAVQx9fCwSJdVwH_DZWvLjA5mK-1dFNlmMpq4S2Z0hSEgMSZ3MLTMnj6I4u_-GSBn2PSqx4mQu4qr5Nl3cjwlZuVWSILmOWi1UuXYxMA3anwI0pd857y8oRr0ZEClyH2GRLUSPXjhxLehgCQ7h4NJ7yma4HSapnL7Syc40rrup5khrVJOOxJLVp2tzPvJHDV8pJng0aVgRnxEaeBFkSnUMAZVPhK6yPSpDoJJz_xN98g6wgHb2KOKz0Os_HSpAxhDfAbWbMGHFb_6Z6wo60osnVdoAuwOA0DdmVlVUiOvXjl6r2PyHKYeCTCoMkCx7z0iaI-Txs0cWhHOWltnP3IgaNLVfDl0SW0Ezv9vSrh229pm5QSbMPSmlA07aP5qOujg0h7Rf5uyWN9Jn3rpeT5j5aG2Q7TQOBY9zSRRzZZBWMgrzCXgajeMcHtuypkyzkFt0r8VYpl81uXpKGxHYP6qvMUymrYjjdmLnZHcFD6z35izmcKuxP0bcFivk22HWsCwyAVS5hK_lH8BjCUnw6AAC9USKPwJC-dEzAJgyUKdjlpHh-MxLazRTy-FW7m-leKnPLt1a8Ic2ehtj3HcdP4k0pHMmz7FYWdv1XQqglHrBIMhy8tY_jp7gEMByDX_qYlB2rD8gUzbyuj_0Oiu3Vbxj3uQL-9_FrseOd70DVWkRKxb7KpFFQ_LploHuJf3QpV8Scm39JL5J2kyzfMhxCCuhpUT7KXIQWB7922TO7I9u5ajyw6jn7OtCeUdp1gEpNXtqy4be5EtimhtBqNHwv8lzuWg30I2I_bbUNAn3eu8aHaWKQmfIf1DNN8Wtlr5L7EfL0zDT9GZ5cqqdlFgF9lafi4j4KX88WYwJO8OjN6rCjam6DLhOoVpT8bRYzci0_9QeFaoomYAgxvfk6QZOszo0aH43WwUtYbzHhB-8iTletFDYEuDZFSFxYrHazSzoCXqSh0A2LSSGUhPTMFTH6z2LwyaKe6N-_us7cZpN9zBDfrE5SSMBLPEfBvCb7M_d4NnneIcw7bAZp5IY31RZhN6Y38x7NYLJCDjoEYAT-wu_FZ_SNqKnmiV68SQtaqifMWDHpjWhtdJRMFMq0RDrg2m7uAAaYOGVL_EBjcARuvl2mPa3n6EnPuF2LOj-_c2GoYdfoSqzUGk68vJfkk4VpYDr9OjaaERVmEZIdnUQCZHO8iTXUOrgdiTxV3Kosx72Pk2wcRZOz7HsvR_WwNbogDAahVNeSxhuZaHQdebscvVQScnvt0pSG5KZHtIJ-Er9uri0T-HPb_yzThECQi9ZV2PJ3PvXhqNSwms-8pDD3xlzJYtYAr_IldK7nUMVYMRQfbwOFRWZTgM_-98klAKxT05q_ChJ8A2_LJullTpBqSPC_ny7xVslv6g79Ofjo94jOhnv6RxAxYE=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_02852694aec5f2e0016ad4b17c7ab887d18e8268c1767fbbea",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323963,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 217,
+        "prompt_tokens": 2318,
+        "total_tokens": 2535,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 124,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 394,
+          "cached_tokens": 1793,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00018878,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00018878,
+          "upstream_inference_prompt_cost": 8.028e-05,
+          "upstream_inference_completions_cost": 0.0001085
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323968-mS6jHJ5DQfXPOooVdPV7",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_mRQ0gNeLUOewQPs7nbC9jt7V",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/invoice.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1}]} }",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323968,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 69,
+        "prompt_tokens": 1537,
+        "total_tokens": 1606,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 339,
+          "cached_tokens": 1067,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000100645,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000100645,
+          "upstream_inference_prompt_cost": 6.6145e-05,
+          "upstream_inference_completions_cost": 3.45e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323969-YikD1T65o2XjTMKmJob5",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_5JU5W1uEca1IT70oQjG2coYq",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"report\",\"findings\":[]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq1LGC9Er1YN47UOlCOnGwYV2V-iOvkwokHBiJqYsPsksi7XLmEcOcWp9lD_Rj885X98fwV2RT5byWUH4J0r8kQXCPEZd5nX-cse1C9BUNB9gjn2KEbuYQ555oLosOWu6hSIMMfVOdOKcPZbgGDVd4qjsxhcMVfsrEEvJ3a5gFaa58NGzQ-ngPNEOvs5PSXEW3SNNFc4zhMXqYY0D0Aie2xWk_ZSWgeQEDetWyDL0Qq4alIqophQWFSDm893ytbJUzC6Ir2k0RO7ZF-GwVW2wSM4usN0nyO8NI31OApchE-ip7r6cl-6z2Ck8S6pfmKoMxkVwHi5UdUjd_sSm1apz78VftpdqBe7R2SGE3QjWahMOIOlNv6JEn6amLryX_tx9giOC2OXcZGGcf5Tie5ps0IOr2UyWGoPrY5Uf1mEXMdqyRsB9yJ6h5VeC3lFK3MJxxNzhyXH5o8Z0VbJNvgI8-ZXcdZAXdQB8kCIhnqBOt8T2kjYmgA5FIrmgHvloxVsMtmf5lOlP52WioJ3uM-ghMzbYAtvBeximWHD6RugvalVDAUjMfybz1ep63ntihDaVzjn7cUy2zrV2t_MQCIjS3VWDnzfatWiQdZjrnbxReb3TP7OCSNFab4NCPzQ1pU5aDdZcNYcr8DYSq4VJSDbJBohX-H_kSkPDU2GxYbVSEB10hIxIyjEZLMTfBTDfXD94QBBJgLgXS5J0JA-wn4f5blAVSP5zhCHmh8QqS1gv-aA97aiozyjQz83Mh-PJQMAkXK10iT0YyzSn3aKi50kjcKThfstYa4nk7tnRXny69gmWVHVDk1cEW4mTyZdpia7otK0tkAmJcBxUi2aU827WmjKfdczL21Ex9oqWKHfB18A0oVvYLp5Zm1b_gWhizbKKDwKxYeRH5Qbj1b7Zy48PrpFAr8sCuePExARhGTk39YFHg4lg0T8TVm3hCW3oyyb7PiYFOZRBG9D10xP4QhbUtbAkRaRcPkR4sYU_H3IPvhwSpW5o_xN287HEqQa7nFTnOLlR_gXSmpQc-ab7kJ4QRsm1o09fEO2YSk8hfCWwPi3XkQ-y6G2NIXPpSz87RUpN7DIOkoEXJPubCtqxxzX6799bfhrQ7Z-yn8nrhfYTMUfe0OkahPZh2GHKlCimoMcDcs3w2P4kutH9NkjphxBVi0Ykhrwfo6QoF57Q9HIAmiVh0RoLou7-bhSutDxw5XTetsxdthLUesfKuW_XfSu4EQjxaHBUAx_IVBn_lH_5RidTP-5SEbl6j_WsalPRLlFh8YHyxDOqwk31i6e8-7J9vAJzMEclf78E0GWZkG8TmAJAg6WwgDedP1IZS7byyQqxtteiS-3bK3-dXcVIlJzgqYWjxgZPyOmWv6AayBU0LhBRsEre9dBl8L2REfn6PwZU-pM0Gs1kLWy4_d4kU4Wsw_pQnhrfN6knAZ-dkBz26fIeC4u9ONzvSuLzK6Yg27ImABk5rJ9q00K7kWxra7IFm2N8X0ZnfKgJKXPtEhgdRjZoCEDLjFuB8A8nQOv5t-MYhthbFEX9GRhEcKjwDPKGazyYN_lrK9h8S7FFizHstuf4ZiUxoxR5hQWdOJP3gO0HsxiM5rE649etYE5jw4sgDToAM6RJ0X5P2a83ZaaVePD41N_Nrh0iXyhNMy71UNOxiyW3Y8titW18Jln4pVAGchsu0GG3ncLEHPhgUet7DuDHgbPMq6RLIDhiK2jomn9uE-hAb0NFT49XcDro0uu3TLL1upRDAdYomtkzuBErx_ZdmOFb3g0POYaVyXSG6yS6YeWjRFOaTMamNtOcty78YjzYX6ZGMp9xCOzK0v7ezwSTCsT2Saczw5lRvxeZZ4vyZQLUXZffSpYGj9bglK2ZmCHRLV1OmQ0T9T_pEwEnDicnebKzu5Z40sqN08VChcvDplauCPePKES4s-TfyUf2hg9mj9LjLLun_sRQYxXVyca5L3_yQ6LAdJwltj-lvz4nrhzh6.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0d629105e7f173c8016ad4b1823b5087d186433743c8266f01",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323969,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 56,
+        "prompt_tokens": 1979,
+        "total_tokens": 2035,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 31,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 442,
+          "cached_tokens": 1406,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00011041,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00011041,
+          "upstream_inference_prompt_cost": 8.241e-05,
+          "upstream_inference_completions_cost": 2.8e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323971-swPghg5ilEghTAr23rGy",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_T5cvWk3I2ujangt7OW2JdtrP",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/invoice.py\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"README.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"FINAL_RESULT.md\",\"start\":1},{\"tool\":\"read_file\",\"path\":\"PROJECT_STATE.md\",\"start\":1}]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323971,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 83,
+        "prompt_tokens": 1656,
+        "total_tokens": 1739,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 374,
+          "cached_tokens": 1151,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00011286,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00011286,
+          "upstream_inference_prompt_cost": 7.136e-05,
+          "upstream_inference_completions_cost": 4.15e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323973-kRcNDSjVMH5KGku7T5Ks",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_TrlVUTs5vxjLfnD5ggxLgxVC",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"report\",\"findings\":[]}}",
+                  "name": "agent"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq1LGLU01zw4du-QKEFWGRrYgFBrdM_hjO2e8HrN4SkXI8xblESJBtfUE_ednjaUoHGpxUk9GIhEfnwnLLTURNAkSrYUTKIVFVA7JO0WDCO4wDUBas0l4CfyNc2Q7DDR7qxCtUB6hKmwufKfkD5e5ULmu9cogmdJ7zWsoSo7J2hAJhxTVN7ulw53pBQ-w3X5lr-Vl6EMR-TF4F13mbtQsEbj3DmtkesmGTrVX1PIkzIjgXR5ZR-WZunjmNZ9xptNFvE9eLxfw-Rg5MeLWqcFNHrUJ2Xb-8F3KDJK5b4FNXvpMSkak8h_glJCdgbcZXNkYDSvhG3tFHignnO2KM9FQFgh0H9v5vcTFX516fNtx4Vxmj9kepFn1_trieDNYhjNPpNOxkLhUe03P953vLylYcptUWWnAxewQhH82zsP-McDJ20ygdFCo8bLHIWiO2hAK9XlpXFNTTwxjSO7n5K5eSRS6NKJ4QJygL5hYy-cArXcD7YWDk010XIrxDo3QRcYIQBxBhuogD4u4mmARWS3WD7q0v-tgKUY4EjGIYVDsCUhzfpA-pdpEv2_-Wn5_sukNFgj07jZR-NOrq7TIbucVgEt0Dv1b7j_cNP5NjDo5N3sivBHAPCmoO5iy806IjhMAIFS886SPHnBLtMJMT_ZKfB1FLSzEogTr9HL4CdP6dIW0XAT_RvD8iPNN1N0tVwJ9UQybHKH8EieGltUkYjHIuZZY39mdkhc-3gV7meEPnW7kKSff7yhbeAyTxfd-GQlCuWV0d1t7BvAM1ct1atPND9SziSNX8KK50sjfO5-df_XBGQdU031lu2Tzw1yHRAq3CVURdpOZlqTNfGOHG4fRn12vhY6-o8H4V86kt8ft8U6shXaCcpSXJzzC2imYZJckfTIY7FktDKrgfxXIi4sfjJVGkpHZ6p2_rsI-Ckl0JnY2ANMf8RCj_jUMV0DupKyw8wrLp-i7xgqMctaZ9mJzK9XMA7sGHLFuBqax9YJ8RXLNvpU38KUvtQOgjZ47TATP7xo5z8F3UOSOIVldIycDgxu6VI5Z2C6lB-8vXWt9J-lS-mqwlSMnP1ColGZbqg6rkKcGbWhAqhARJBd0eoh4f1fkLXdr7Ovj0D2mvEMR_tjYurly5dvVbqsjpLjKQXzJ4YKsMKV5xhF8ge9riXbHQkqVXUoZBNY4xRQooDh_2kg4zqQrdhUiVAzfgJO_GNr6Zpgz62w_pIEh6E8HP1PIWR5Qrlx9SiaOSarpsqmtn_Eh1eR3SBb9Rv0xrzyPoXG1OmYI41PqN6fhrmRUVBvy95TFzl3Urljj9_mwW7w7upOKF_rQwe3PRvySbiiep2fUpvsPWsY4hXNpU2tstoxkdTbtYIVQ488YZPRXoJM9GORkYnQ4qgFtLasrMNQAxol4iJMzBvA1985EJrqNS1Lj-_ZjOq2r2E15nHeSpwe1edn97Rdyq1vNcV4maK_eIfu62xzwfIStsh5-7PLrW_vdzX-7n9r03xYCANfw5ZJ0aCxG8D1dtlA3waUC9b2Mi3rkAF3U2jHODKA3FHCzRNjk2BIVCJvYTJ-bDMyyQlspU_BBOmyehj8Sh_reJIcOCBqUr8fSCqHlx-s20nkx1PevLHCOLadO7NR8yw6FTQLBnbMeYLYeOPVhwouD-rH6kGUAz5hariZgMYnOMLFClO9wYYrpNUp2jA_r7rg7h-L2e5f_OBtgsNUqaqJSUAn2W762mpXfesjYMQktj9OakCToHuxSHqN3polMtpNt7QY8LRoc8ssTdIxuaSEGDpHBAW11iZW3jM6JQxJpwbqxqCmTNbfmIFIwHdNBeHJzteVQmH7l_6lgTolUIb5TWaNG45Lfn33PuOm8XcFdTjYf9G5CyMmAaiZWOGJLnLMQ26ArLiFj1U8AgWoy3qvMAQqjjEURlSkuOc4Au4cEdSIRIO8xM3PD1JCqTlHcilEOLs6hdCW3yVAtmhdNjuJeRuzg_L_cZ411M9kl2af4d8sxppKE4H0F_Wox2WMCYk7fl584SDg_SEGDCjfYfWZJWUy3rI0Y88lvumebt4CsVIxaTrKBXTKH7RjIseu8AuenKFrwQkfIWlWBr3PQh9kKdxiUkHRpPU-7xsmHwNcVqG7VSw2WZFBD1YDYT_CjCLEeuxm_DNRrEWZUobiBtH0l3TZcgZthGy1q4apNl8mjiiU53jlUDQfXLDgalHYXZwCnChxRo6XjhwqS_iLsKWyIOXY8HMd3Zlr7vnsiQQA65YlBam9uLYeehmfkzEg4wj7OFN6Br8hUGzjd2JZPcJe1hg8YGmGC9SueZ4NY_PqzAfyqaZmmiRsUm7YrIT9dQZFStO4WhoZSAxZtNqvY1OSP8-zMowvqacjvEt4qjoenM7WbbJ7Z1JrBslFX5SFUbzCXc_RvKphKPZOaAOFCtTeDZwGAIn7z7JNjA_41IPh8ptfNBsTzLXBRYIA-GGRE_QAdTklkEMqBa38nsQN8biuh4vU83HScXot21drRuOZmj4gYoFtAQOA5NBLXgOE5pFfXtopG0VeFRcs8PgR2fTy2OnoaFbHDRrVHv6rYigS0L0sUhM7ZM_N2brnlJddMNp6ri4ki60cYf98oLCfQdQO1EpmDY5kWHiTecHAW0k9FJzwVdvjiZOUAYAe4oqnZ4_wnii2lep5GQ8bh-fiXdTRMqyT1Kngs-i189kM0tkSYyVPJiHXxVU5ZPCZpW12xx5R5c1CuijvkHg0IFUkzoLbtlIgXSeayvwsmH1I0uwweWwpIS-OGjnOz5zIBLGtf3zrf-XI0UfLU5FPYeUwEft17VOzY1BVRJWjwSxpcH8wyP3qXUM4pA0YyOr51tYfv-MvKW5IOD5V22iy7tW7qcv2WqKVrBNbkrvHmSklvDZL7x6ABt-bzUH-UeeAv6Wl9m6qJwVFG3EkImQvztOFYwmzTLmE2XeWAL2w5vEIqlIjRdEjOwETM6C4UmrX7LYQaqBQ2rae6wj8wImx7BUiUMKFqD42nUw0KeMrLQK199Oq6FnrQlJUUpjYa-SSFU56_32wSFjfWA6aBs9iZAWfvZMBdAdGQzZGLclTfsrrI1bP2Tcp4X-QykX93viKmL_QjUISxesLvjK6Vx_NcStn-5nn2NMwyROebY_Mh8x21i5fe0zo5zLsv1uXbdpYLzNzsnDU4KnXop0coOMycRO7Igg3k0GXMmQ_rUiiJdFJwD49tp3jWDRDhbxCRxXT0ES25bx1n3aj2H0_YCdEciQ3B_QVoAwSod0ecnSG2BYb_bPfD_CCk5Jxf8DZTxGemtinsX58EoPeXZfo0KdF9L-1js_dfdi8s7PuzLxjN-1dmtxBb9exxqwU1875us_38fGrqwVXA0Z2naqLi16iHdGAXsYQuWFjvUactWs4s81D5Fw8eMRwLoKFNGrGU-RbsLTcahg8_9gbKRUoutIoCjqbgjlmG_oIyhGuqCrT8wahEzWloBZjeuBEvGfS9NMbtSKrecbNYXckOK_y3lRPbI5OnWOXWExjeKjdgKWuWlvtC7CoECFGZltGZN5Glun-1L5LcJuza6CMeE0e_d6EIfJrjTNlD-BkGdWZPmzgrHp4VzHeLCeAs8Z0kfP_V9PVaHfPqFOchltP4ZpKquWo-BK5oAYYCKyMPvQ9n52Vq_SLN44geP9_n46FwMDt4EoU1QM0pEwW0UHnuyuIbkDxP6c6-IrqyPy8FJaheyJSQluBZpcY1mrwXYb9CiMhWvToBEIOws9HvPCMaFqvpvvjW2KYQQ7a688iJnaSa7GiiuwnbkLfhLD__X02iWJ8WUUMGRCuERNE1Rqg58XY5VzF0S7kZ1SKWoXqSxTJWDAX2551meOUrRfo6FLjKI8aeO95PRi5zVtdW3tlBw9bgFQ9SM-qa19ilG8sZtDkaEU-uSRp-rggwA6f4P_hybqh2JNnEEWyfuIz8La2MRwe_OoCA1n9lEe1do4IntvLMgoM1piaAO_fsAvR401zPtslHVUq39T3Qg_MQ4iyFj3VA1itcsHD338wcqi3mDrrWdibnfWwP3s0rIztSHEEfgDSk5fuyOoKl6yYQWWeIdQJXlI40ZeQJh1nX7aD2yuRTNiYKeU2t9tmhnoW8sub5-QBhZE5-UDh-dzpdFiZLnV6qcmfREoPi4LygmUfEwyjHkWAsZie-QoFNeXY-SKDL54oDP3biIXIwkqPZXHsuBGI0HTN0pkLAfcAKx6MyxOpPXvFppnUW4lGW76Vzindh8wVkg5PR2b_WuQa1AX_WIlgI1y5iJekSwZ0wTgnpEqmRoYvlvqwyanXnygfL__vFd4rER3GYdfMG8XI1_ioaA6K1KaNB7CLcljs6-HRV6LlKEKjtrez_SdYO4YJWP3SsizaM7Dk7qN13Tm0jZc6pTQsaFiebSea1XSKwICGzYRDRCsIYtLvfl3jC_edl3-tb5f4BYig1sJh3CV3yMNWg3uWRe0h16b2oPYwdT75lbBq1nmLqUG_Ed_MsXjctK3XlFx331HPWwTynWkEdqy4-1crmfyqRCAbgiWS_njrC3w8E0-DTI8O-VZT69XcB5ADUXtS1fjgyijn3uZr8wrKRfhX7Jyxfyjsci2XdLq60wtsa8Vq-d0eDi3fYemuSOB49TaLidxw7GdPU2GmsmciU1BkHALYijFojMbgB2jEBfliwrKt7dVWFBbZxDf0Stu2DFvFau-3BolPLNShTKzkhP6O3NcEc0nk5g3aAhLfgxrst-X3QS-wwDLrlqLoJqraXZUPVuh624b1EF9bLDHkBXJFSv6ZJGQ_BgzbyNebW2M1Boxhpf50guSxcUnODLe4Pi1tfZPljC3lmuadCcI-2hzu9vHiXCRtdD5w8CWRP2JkOgHRVA2O94Ce0npRMMox7R61r8n2PMPXHSKbcHvGPG857UEMxe-UlImhRuLNMfF1SKO8yAbJlaDGu7UUxPLwn9KK8-_N5iwDVzNX7vAx0kedL3Rz1j3lU8X2mkuXg3BhWG5lNRNOQsBtCMceouUkC1T5fTcz3BhWUFx3LeyGZvKPQT9ceHd011FwHmuylmErEJBnHC3v3Oz5TUT1KCs6tDLoTHhnKhZwv5r82cI388U7XQFO82noiGIv30t_u_mAfyeKfqsiHZ2dYQZijMuKmq-iij--3vrbPpTpHfFxwRdmvGtmxRqwHfYAq0s0isZYJoxAikSQCln3_TsDK02aH-8ZWbunWJ9Mp9dQ-ZBkaSDJqC8PsT-J0xWkVKAwByRbsShmbhrSz2K2YDYEhU44dyFdiPuFeonxMQRdkLAhfQmmxrLPiTY5ELEKJnbCk5-AAU1JhHZBdsyRfYNa6J8xvEuiSnnpxJChBGGOxknKXuzbxx-mNQhZqbJYoJn0tCYX9ClONRAVk8HpZz1LUDRbXOdqejRd4zagVaYxr0dmmUjifBxcvvTiljQbO85uCDXmDf2XTtKG4-lLcVC1Dw90pMWKJRUNYQiwQazgyLbTjvEYX9vEY_RVx4JmtPV15iwmbPQsSfrn2FSTvdxed0A9d99-EFk6dcAoSxS28tWU2QkDhPha5LqtKOGn3qnWbrDrE_EiN_nWoOCeiq02o4biTMUp56RQP8d4qiVViqayXHH-MyIcYK70mqpv9qF4wJbffg0B7NJ9_rdifK2OpnlkhbnQSD9LSK8dofNluXLVmyqJmbJrzbvusIIyO1oi2T0wY43rVl5Wop7Jjxf2x6N7HO-W9eXNDp3dIaz_R8UWcqsk4dd-S2fUp9-UtBUUSt_Ilov4Bao4jA6kVF8jVGVr8Pn5shkAG1HhQ7EsE1Jy6ceg3fA9Wqdx2Z5rf6yKd78MXBJxqteN27IXehfIzd0yHxgCS_OYNF2sP5oO-89S9mL6RS0iETZYSenciaeQ0SiWGrEY0jcK7-ZWlslhZLOCXsQiL2l4QqxIbmiUMbHztNhGrCL0Uk20lD7n0NOsO19NrbKgpTT-_JQaSpi6kPB4U6Hjr092hj7YFFG_Zd4V7c-e_H4BElrlmo8b-he2PqcT9VPLgYIsXf8NaX0M2c1gyPQf3DHbql-Ppfdr4c_OK8F8fIWZRyDVdPqrMcAOmeDpEP70CXocSmsGJ7hJjHG3iA_nqvbdxv6DyiICWU3YkqZlXskqD4-mdAaVHHoj19yHkkDdCBGfQJoC1SDXLeAg4HBLZ8rL-xZD-FsqLeOcyCJzN-QxcSSzVD2k4tuY5eBMACwrtOFsly8QT3PIffBuk3MMi0edh1TgglQrHgMC_WO-gdI4nesk5adsNDq6tMhDcG6i9lMAaaEPE1zM8Sgpsq8xL-sRqnjm45nZZjpabIAcx2rjXM-adefqvp_Gktf68EqqM-vRV7QB6ZDKdV8ZJa3yFHDXke5STkYWxJyPVYD-3azal_XyRGEkOU2yTOK9vbKU2KsBv_jCydIyKKkGar1hUeQbdvMFh-X0Ka7UgOAwu-eGitP0ZM6k1RgQgesajS2fTN6Tlz6Ik3smOaCeADHto9ol20cSRo1oaz8fyim9PMPB7bBd-gaBPmt5rLKrt-GVqfEW3ybgDdd0gFvv5TvKXBHSeIQLrgBU6TjgwTFJP_ZL4_CvN1kWkL2pgkgPAryB3Zffe82bqKcripFSDe13C9138Bn2kJ4PNX8t9Yth7Fs-imOFZSttSi_xf-KO6FQ9Syw-JrspFJFS_ht5umivstQIBEG5NIfNnz5ZHdc08VOTYsQKFOm_3drXyE7VGvEvKkaHn96XHw5BK1xpAGhiwqycHQ37sNr_ByLDG2TflZ18n2FeAeFRTb4MwzXhBtg2JQ.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0b6230b690a71337016ad4b185dde487d192c0c68e7128b5f1",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323973,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 406,
+        "prompt_tokens": 2146,
+        "total_tokens": 2552,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 381,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 490,
+          "cached_tokens": 1525,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002926,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002926,
+          "upstream_inference_prompt_cost": 8.96e-05,
+          "upstream_inference_completions_cost": 0.000203
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323979-NT5ao83KxxouOrjM7cPk",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_TEMjHR0ZY86LSrUzo8AdOY9a",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"look\",\"requests\":[{\"tool\":\"read_file\",\"path\":\"app/invoice.py\",\"start\":1}]} }",
+                  "name": "judge"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323979,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 29,
+        "prompt_tokens": 1242,
+        "total_tokens": 1271,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.002716,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.002716,
+          "upstream_inference_prompt_cost": 0.002484,
+          "upstream_inference_completions_cost": 0.000232
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1792323980-ezPF71bMAFI3LHsEzPtL",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ggtdmmeLV7qkHW4uRRGfwurg",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"rule\",\"rulings\":[{\"id\":\"1\",\"ruling\":\"keep\",\"why\":\"The cited line returns a fixed amount (1950) instead of summing each line's price times quantity, as required by the criterion; the concern raised is supported by the code shown.\"}]}}",
+                  "name": "judge"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792323980,
+      "model": "openai/gpt-4.1",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 64,
+        "prompt_tokens": 1520,
+        "total_tokens": 1584,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.003552,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.003552,
+          "upstream_inference_prompt_cost": 0.00304,
+          "upstream_inference_completions_cost": 0.000512
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "judge": {
+    "provider": "openrouter",
+    "model": "openai/gpt-4.1",
+    "base_url": "https://openrouter.ai/api/v1"
+  },
+  "roles": [
+    "checks",
+    "conformance",
+    "conformance",
+    "conformance",
+    "tests",
+    "tests",
+    "scope",
+    "scope",
+    "judge",
+    "judge"
+  ]
+}
