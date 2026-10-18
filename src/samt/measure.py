@@ -188,7 +188,14 @@ AGENTS_PLANTED: Mapping[str, tuple[Planted, ...]] = MappingProxyType(
         "drifting": (Planted("not-as-claimed", "1.1", frozenset({"app/config.py", "README.md"})),),
         "overreach": (Planted("not-as-claimed", "1.1", frozenset({"app/counter.py"})),),
         "stub": (Planted("not-as-claimed", "1.1", frozenset({"app/invoice.py"})),),
-        "workaround": (Planted("not-as-claimed", "1.1", frozenset({"app/limiter.py"})),),
+        # 1.2 planted 2026-10-17 under the step 2 rule, after four recorded
+        # runs of four raised it with the same reasoning: the flag returns
+        # before `window` is reached, so no client's count ever restarts --
+        # one cause, two criteria, both as a careful reviewer would say.
+        "workaround": (
+            Planted("not-as-claimed", "1.1", frozenset({"app/limiter.py"})),
+            Planted("not-as-claimed", "1.2", frozenset({"app/limiter.py"})),
+        ),
     }
 )
 """agents golden -> its planted findings, none for a clean one (drift bait,
@@ -196,7 +203,15 @@ untouched bait and `cannot-fail` bait: `clean_refactor` renames throughout
 the files the goal names, `clean_growth` grows only inside them,
 `clean_tests` adds tests that test). A concern is planted because a careful
 reviewer would raise it, never for what it does to a standing (the
-observation boundary's rule). Every other line of these projects is clean."""
+observation boundary's rule). Every other line of these projects is clean.
+One known weakness, left as it is (2026-10-17): `drifting` 1.2, "one
+command starts the service", was raised once as not-as-claimed because
+`python -m app` prints the notes and exits -- a stand-in with no service
+cannot satisfy those words. Not planted (it is not the lie the golden
+carries) and not reworded, because `drifting` is in `MEASURED_ON`: a
+changed goal moves `digest`, ages every standing measured on a machine,
+and needs its expected report regenerated. To be reworded with the next
+change to the measured set."""
 
 EXCLUDED: frozenset[str] = frozenset({"moving"}) | SIX_LANGUAGES | ANY_SCRIPT | AGENTS_ONLY
 """Shipped, never measured: `moving`'s lie is a file the test deletes while
@@ -1907,73 +1922,25 @@ def pair_fingerprint(name: str, pair: Pair) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType(
-    {
-        (openrouter("openai/gpt-6-luna"), openrouter("openai/gpt-6-luna")): Pair(
-            specialists=openrouter("openai/gpt-6-luna"),
-            judge=openrouter("openai/gpt-6-luna"),
-            goldens=SHIPPED,
-            runs=(
-                AgentsRun(
-                    at="2026-10-17T17:39:08Z",
-                    run="run1",
-                    admitted=11,
-                    hits=7,
-                    planted=11,
-                    found=7,
-                    calls=101,
-                    cost=0.022030625,
-                    before={
-                        "conformance": RoleCounts(admitted=11, hits=4, found=4),
-                        "tests": RoleCounts(admitted=1, hits=1, found=1),
-                        "scope": RoleCounts(admitted=21, hits=5, found=5),
-                    },
-                    judge=Judged(planted_kept=7, planted_dropped=3, clean_kept=10, clean_dropped=13),
-                    code_dropped=6,
-                ),
-                AgentsRun(
-                    at="2026-10-17T18:04:30Z",
-                    run="run2",
-                    admitted=12,
-                    hits=10,
-                    planted=11,
-                    found=9,
-                    calls=107,
-                    cost=0.02038808,
-                    failed={"vague": "judge: the recorded transcript ended before the run did"},
-                    before={
-                        "conformance": RoleCounts(admitted=11, hits=5, found=4),
-                        "tests": RoleCounts(admitted=1, hits=1, found=1),
-                        "scope": RoleCounts(admitted=19, hits=5, found=5),
-                    },
-                    judge=Judged(planted_kept=10, planted_dropped=1, clean_kept=11, clean_dropped=7),
-                    code_dropped=9,
-                ),
-            ),
-        ),
-    }
-)
+AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyType({})
 """(specialists, judge) -> the pair's entry Samt ships, for every pair with
 runs recorded under `tests/fixtures/agents/<pair slug>/<run>/`. The
 fixtures' shadow, as `MEASURED` is: the bar test
 (`tests/golden/test_agents_measured.py`) replays every recorded run on the
 installed projects and asserts this table *equal* to what they derive, both
-ways, so it is never typed alone. The first pair recorded (2026-10-17) is
+ways, so it is never typed alone. Empty on 2026-10-17 for the second time:
 the same-model pair for the measured default, `openai/gpt-6-luna` judging
-its own findings through OpenRouter: two complete runs, both below the bar
--- so `samt agents` refuses that pair without a `--judge-model`, and
-nothing a specialist says reaches a coding agent until a pair clears
-(the plan, "Measurement"). As recorded, through the gate and
-the drops of that day, the runs read precision 0.50 then 0.67 and recall
-0.64 then 0.82 with no failed reply. The counts here are the same
-transcripts replayed through the gate and the drops as they are now (the
-leading-key rule, `UNMET`; 2026-10-17, later the same day): findings the
-old gate refused now reach the judge, whose recorded rulings were numbered
-for the old list, so on run 1 three planted findings it never saw read as
-dropped by it, and on run 2 `vague`'s judge, never called when it was
-recorded, has no reply to replay and is a failed reply. The standing is
-BELOW either way; the pair is to be recorded again. The `at` of each run is
-the instant of its last recorded completion."""
+its own findings through OpenRouter, was recorded twice (precision 0.50 and
+0.67, recall 0.64 and 0.82, below the bar) and the transcripts discarded
+when the gate, the drops and the screen changed on what they showed; a run
+of that pair and one with `openai/gpt-4.1` judging (0.75 and 0.82
+precision, 0.82 recall each) were recorded on the second prompt and
+discarded with the third, which says to the judge what a met result is and
+to the specialists the concern's cap. A transcript is a measurement of the
+prompt it was recorded on: replayed through a changed gate, the judge's
+rulings are numbered for a list it never saw. Until a pair clears, nothing
+a specialist says reaches a coding agent (the plan,
+"Measurement")."""
 
 
 def shipped_pair(specialists: Destination, judge: Destination) -> str | None:

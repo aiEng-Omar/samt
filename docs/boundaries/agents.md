@@ -60,7 +60,10 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   and a gate anchored at both ends refused the key it had itself printed.
   A kind outside the role's row, a
   concern that is empty, more than one line, over `deep.CONCERN_CHARS` or
-  carrying a verdict word is dropped, never rewritten. Deduped on (kind,
+  carrying a verdict word is dropped, never rewritten; the cap is said on
+  the wire's description of `concern` and in the specialists' prompt with
+  the gate's own number (approved 2026-10-17, after two findings were
+  discarded at 242 and 250 characters by a rule never told). Deduped on (kind,
   criterion, path), kept in the specialist's order, `agents.MAX_FINDINGS` (3)
   a role; the judge filters after and there is no second cap. Every drop is
   one warning line (`finding dropped: ...`).
@@ -89,7 +92,13 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   what `untouched` is (approved 2026-10-17, after the recorded judge dropped
   a planted one as a restatement of an unmet result): work since the
   baseline, which a report showing the criterion as not met neither settles
-  nor restates, dropped only where the report shows the criterion met.
+  nor restates, dropped only where the report shows the criterion met. And
+  what a met result says (approved 2026-10-17, second round, after both
+  recorded judges dropped a planted `not-as-claimed` "because the report
+  verifies it"): a path exists, a quoted line or head is in a file, or a
+  command exited 0, nothing about what a body does or a criterion's words
+  mean, so it settles no `not-as-claimed`, `drift` or `unclear` the other
+  way.
 - **Code's drops are a closed list** (decided 2026-10-16; `agents.drops`),
   applied whatever the judge ruled, because read broadly the list would
   empty Conformance, whose whole job is a criterion that reads met: a
@@ -218,13 +227,17 @@ for the pair's standing alone, as `deep.py` does for the investigator's;
 `findings.py` imports nothing that calls a model; `cli.py` alone imports
 either. The investigation boundary's `deep.py` is now imported by `cli.py`
 and `agents.py`, which shares its budget, its tools' runner and its gate's
-words and judges nothing, as `deep.py` does not. Recorded 2026-10-17: the
-same-model pair for the measured default, `openai/gpt-6-luna` judging its
-own findings through OpenRouter, two complete runs under
-`tests/fixtures/agents/`, both below the bar (`measure.AGENTS_MEASURED`),
-so `samt agents` refuses that pair without a `--judge-model`; until a pair
-clears, nothing a specialist says reaches a coding agent. A replay of those
-runs names the transcript's model on every call, the checks' included
-(`full_run`'s `model`), and never reads the shell's: found the same day,
-when the bar test refused `no model` on a machine with another provider's
-key exported.
+words and judges nothing, as `deep.py` does not. Recorded and discarded
+twice on 2026-10-17: the same-model pair for the measured default,
+`openai/gpt-6-luna` judging its own findings through OpenRouter, ran twice
+below the bar on the first prompt, and once more beside a run with
+`openai/gpt-4.1` judging on the second; each set of transcripts was
+discarded when the gate, the drops or the prompts changed on what it
+showed, because a transcript measures the prompt it was recorded on and a
+replay through a changed gate numbers the judge's rulings for a list it
+never saw. `measure.AGENTS_MEASURED` is empty again; `tests/fixtures/agents/`
+holds nothing; until a pair clears, nothing a specialist says reaches a
+coding agent. A replay of a recorded run names the transcript's model on
+every call, the checks' included (`full_run`'s `model`), and never reads
+the shell's: found the same day, when the bar test refused `no model` on a
+machine with another provider's key exported.

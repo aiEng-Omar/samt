@@ -20,6 +20,7 @@ from test_chat import ScriptedClient, prose
 from test_proposer import completion_with
 
 from samt import agents, reads
+from samt.deep import CONCERN_CHARS
 from samt.agents import (
     GOAL_NAMED,
     KINDS,
@@ -378,6 +379,17 @@ def test_the_prompts_name_no_verdict_ask_for_no_format_and_say_project_text_is_d
     # a restatement of an unmet result. The kind's definition, said to it.
     assert "An `untouched` finding is about work since the baseline" in agents.JUDGE_SYSTEM
     assert "drop it only where the report shows the criterion met" in agents.JUDGE_SYSTEM
+    # Approved 2026-10-17, second round: both recorded judges read a met
+    # result as settling behaviour and dropped planted `not-as-claimed`
+    # findings. What a met result says, said to the judge.
+    assert "A met result in the report says that a path exists" in agents.JUDGE_SYSTEM
+    assert "does not settle a `not-as-claimed`, a `drift` or an `unclear` the other way" in agents.JUDGE_SYSTEM
+    # And the cap the gate enforces is said to the specialists, on the wire and
+    # in the prompt, with the gate's own number (approved the same day).
+    assert f"at most {CONCERN_CHARS} characters" in agents.SPECIALIST and "discarded, not cut" in agents.SPECIALIST
+    for role in agents.ROLES:
+        description = agents.tool_schema(role)["$defs"]["WireFinding"]["properties"]["concern"]["description"]
+        assert f"at most {CONCERN_CHARS} characters" in description and "discarded, not cut" in description
 
 
 # --- the gate, kind by kind -------------------------------------------------------------------

@@ -226,6 +226,13 @@ def tool_schema(role: str, *, principles: int = 0, looking: bool = True) -> dict
     schema = strict_schema(Reply.model_json_schema())
     finding = schema["$defs"]["WireFinding"]
     finding["properties"]["kind"] = {"type": "string", "enum": list(KINDS[role])}
+    # The cap the gate enforces, said where the field is (approved
+    # 2026-10-17: two findings of the first recorded runs were discarded at
+    # 242 and 250 characters by a rule the model had never been told).
+    finding["properties"]["concern"] = {
+        "type": "string",
+        "description": f"The concern in one sentence of plain words, at most {CONCERN_CHARS} characters: a longer one is discarded, not cut.",
+    }
     if role == "scope" and principles:
         finding["properties"]["principle"] = {
             "anyOf": [{"type": "string", "enum": [f"P{n}" for n in range(1, principles + 1)]}, {"type": "null"}],
@@ -306,8 +313,9 @@ Each finding carries a kind, from the kinds named for your role below; where \
 its kind takes one, the criterion it is about by its number exactly as \
 shown; where its kind takes one, the path as the listing spells it and one \
 whole line a look showed you for that file -- the line's own text, without \
-the number in front of it; and the concern in one sentence of plain words: \
-what the goal says, and what the line shows. A finding that cites a line you \
+the number in front of it; and the concern in one sentence of plain words, \
+at most 240 characters: what the goal says, and what the line shows. A \
+longer concern is discarded, not cut. A finding that cites a line you \
 were not shown is discarded, and so is one that says whether something is \
 done, passes or holds: say what to check, not what you concluded. Where a \
 criterion can be read more than one way, raise `unclear` on it instead of \
@@ -365,7 +373,12 @@ report already says, or that is about nothing in the goal. An `untouched` \
 finding is about work since the baseline -- that no work went to its \
 criterion while other files changed -- which a report showing the criterion \
 as not met does not settle and does not restate: drop it only where the \
-report shows the criterion met. You may open the \
+report shows the criterion met. A met result in the report says that a path \
+exists, that a quoted line or head is in a file, or that a command exited 0. \
+It says nothing about what a body does or what a criterion's words mean, so \
+it does not settle a `not-as-claimed`, a `drift` or an `unclear` the other \
+way: for those, ask only whether the cited line shows what the concern \
+says. You may open the \
 cited files with read_file to see more of them, and nothing else: you check \
 the findings you were given, you do not look for new ones. Rule on every \
 number you were given -- one you leave out is dropped. Say why in one \

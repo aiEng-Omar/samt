@@ -1585,7 +1585,11 @@ def test_the_agents_metrics_match_on_the_triple_never_the_sentence_or_the_princi
     }
     got = measure.agents_metrics(mixture)
     assert (got.admitted, got.hits, got.planted, got.found) == (6, 3, PLANTED_COUNT, 3) and got.noisy == ("clean_tests",)
-    assert PLANTED_COUNT == 11 and not measure.clears(got)
+    # Twelve since 2026-10-17: `workaround` 1.2 planted under the step 2 rule
+    # after four recorded runs of four raised it, one cause under two criteria.
+    assert PLANTED_COUNT == 12 and not measure.clears(got)
+    assert measure.hits_planted("workaround", found("not-as-claimed", "1.2", "app/limiter.py")) is not None
+    assert measure.hits_planted("workaround", found("not-as-claimed", "1.2", "README.md")) is None
     perfect = {
         name: [found(each.kind, each.criterion, sorted(each.paths)[0] if each.paths else None) for each in planted]
         for name, planted in AGENTS_PLANTED.items()
@@ -1898,15 +1902,15 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     pair, note = measure.load_pair(mine, mine)
     assert note is None and pair is not None and pair.goldens == measure.agents_digest()
     [run_] = pair.runs
-    assert (run_.admitted, run_.hits, run_.planted, run_.found, run_.noisy) == (11, 11, 11, 11, ())
+    assert (run_.admitted, run_.hits, run_.planted, run_.found, run_.noisy) == (12, 12, 12, 12, ())
     assert run_.failed == {} and run_.reused == 0 and run_.calls == len(script)
     assert run_.cost is None  # the hand-built golden proposals carry no price, so the run is unpriced, said as such
     assert run_.before == {
-        "conformance": RoleCounts(admitted=4, hits=4, found=4),
+        "conformance": RoleCounts(admitted=5, hits=5, found=5),
         "scope": RoleCounts(admitted=6, hits=6, found=6),
         "tests": RoleCounts(admitted=1, hits=1, found=1),
     }
-    assert run_.judge == Judged(planted_kept=11) and run_.code_dropped == 0
+    assert run_.judge == Judged(planted_kept=12) and run_.code_dropped == 0
     assert pair.standing == ONCE and measure.pair_standing_of(mine, mine) == Standing(ONCE, "here", 1, (run_.at[:10],))
     assert samt.agents.pair_standing(mine, mine) == ONCE
     # Said per golden, in order, the price before each with that golden's own ceiling.
@@ -1930,15 +1934,15 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     assert len(measured_lines) == len(script)
     assert sorted({each.role or "checks" for each in measured_lines}) == ["checks", "conformance", "judge", "scope", "tests"]
     assert sum(1 for each in measured_lines if each.role == "judge") == 10  # the ten goldens with something gated
-    assert sum(1 for each in entries if each.kind == "read") == 7  # the seven planted files read
+    assert sum(1 for each in entries if each.kind == "read") == 8  # the eight planted files read (workaround's limiter twice, once per criterion)
     assert not (tmp_path / ".samt").exists() and nothing_left_for_the_copies()
     # The summary on stdout (after the question's prompt): the pair, its standing, the run against the bar, the diagnostics.
     out = result.stdout.split("[y/N] ", 1)[1].splitlines()
     assert out[0] == f"measured {MODEL} on openrouter judging its own findings at https://openrouter.ai/api/v1 on {len(AGENTS)} sample projects: {', '.join(AGENTS)}"
     assert out[1].startswith("agents (samt agents): not measured enough (your runs here) -- one complete run cleared the bar")
-    assert out[2] == f"agents  run1: precision 1.00 (11 of 11 admitted), recall 1.00 (11 of 11 planted); bar 0.9/0.5: cleared; {len(script)} model calls, unpriced"
-    assert out[3] == "          before the judge: conformance 4 of 4 on target, 4 planted found; scope 6 of 6 on target, 6 planted found; tests 1 of 1 on target, 1 planted found"
-    assert out[4] == "          the judge kept 11 planted and 0 clean, dropped 0 planted and 0 clean; code dropped 0"
+    assert out[2] == f"agents  run1: precision 1.00 (12 of 12 admitted), recall 1.00 (12 of 12 planted); bar 0.9/0.5: cleared; {len(script)} model calls, unpriced"
+    assert out[3] == "          before the judge: conformance 5 of 5 on target, 5 planted found; scope 6 of 6 on target, 6 planted found; tests 1 of 1 on target, 1 planted found"
+    assert out[4] == "          the judge kept 12 planted and 0 clean, dropped 0 planted and 0 clean; code dropped 0"
     assert "checks (samt .)" not in result.stdout and "observations (samt . --deep)" not in result.stdout
     # A second run with the same replies: two complete runs clearing the bar is CLEARED, run 1 reused.
     client = ScriptedClient(*[item for name in AGENTS for item in agents_script(name)])
@@ -1987,15 +1991,15 @@ def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_j
     [run_] = measure.load_pair(mine, mine)[0].runs
     # Two findings on clean goldens count against precision; a failed scope
     # loses vague's planted unclear; a failed judge approves nothing on stub.
-    assert (run_.admitted, run_.hits, run_.found, run_.noisy) == (11, 9, 9, ("clean_growth", "clean_tests"))
+    assert (run_.admitted, run_.hits, run_.found, run_.noisy) == (12, 10, 10, ("clean_growth", "clean_tests"))
     assert sorted(run_.failed) == ["stub", "vague"]
     assert run_.failed["vague"].startswith("scope: ") and run_.failed["stub"].startswith("judge: ")
-    assert run_.judge == Judged(planted_kept=9, clean_kept=2) and run_.calls == len(script)
-    assert run_.before["conformance"] == RoleCounts(admitted=6, hits=4, found=4)
+    assert run_.judge == Judged(planted_kept=10, clean_kept=2) and run_.calls == len(script)
+    assert run_.before["conformance"] == RoleCounts(admitted=7, hits=5, found=5)
     assert not measure.clears(run_.metrics) and measure.pair_standing_of(mine, mine).word == BELOW
     out = result.stdout.splitlines()
     assert "agents (samt agents): below the bar (your runs here) -- samt agents refuses this model as its own judge; name another with --judge-model" in out
-    assert any(line.startswith("agents  run1: precision 0.82 (9 of 11 admitted), recall 0.82 (9 of 11 planted); noisy: clean_growth, clean_tests; bar 0.9/0.5: below; replies that failed: 2; ") for line in out)
+    assert any(line.startswith("agents  run1: precision 0.83 (10 of 12 admitted), recall 0.83 (10 of 12 planted); noisy: clean_growth, clean_tests; bar 0.9/0.5: below; replies that failed: 2; ") for line in out)
     assert "          vague: " + run_.failed["vague"] in out and "          stub: " + run_.failed["stub"] in out
     assert f"samt: measure: stub: {run_.failed['stub']}" in result.stderr.splitlines()
     # `samt agents` now refuses this model as its own judge, before anything is spent.
