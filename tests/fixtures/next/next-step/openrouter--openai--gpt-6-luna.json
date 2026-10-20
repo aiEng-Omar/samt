@@ -1,0 +1,125 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "kind": "next-step",
+  "golden": "midway",
+  "report_at": "2026-10-19T10:02:00Z",
+  "result": null,
+  "candidate": {
+    "fact": {
+      "kind": "next-step",
+      "at": "2026-10-19T10:02:00Z",
+      "phase": 2,
+      "criterion": 2,
+      "text": "src/inventory/export.py defines def to_csv",
+      "path": null,
+      "line": null,
+      "done_line": null,
+      "statement": null,
+      "details": [
+        "src/inventory/export.py does not exist"
+      ],
+      "concern": null,
+      "role": null,
+      "warning": null,
+      "pair": null,
+      "principle": null,
+      "principle_text": null,
+      "baseline_at": null,
+      "current_phase": 2,
+      "phase_title": "Storage",
+      "untouched": false
+    },
+    "bounds": [
+      "src/inventory/export.py"
+    ],
+    "version": "ec20c2d13ffe7f8522942944646188696055e3a9d5bb5bac9a370b54010453ce",
+    "also": null
+  },
+  "picture": "# goal\nPhase 1: Phase 1 -- Models\n  1.1 src/inventory/models.py defines class Item\nPhase 2: Phase 2 -- Storage\n  2.1 src/inventory/store.py defines def save\n  2.2 src/inventory/export.py defines def to_csv\nPhase 3: Phase 3 -- CLI\n  3.1 src/inventory/cli.py defines def main\n# principles (what the project must stay true to; a drift may name one by its key)\n  (none written: drift is measured from the criteria alone)\n\n# the report of 2026-10-19 10:02Z, as samt . printed it (every verdict is the verifier's)\nCurrent phase: 2 of 3 -- Storage   (PROJECT_STATE.md says: \"Phase 2\")\nNext: 2.2 src/inventory/export.py defines def to_csv\nCriteria: 2 of 4 met   2 not met\nVerified 2   Unverified 2\n\nPhase 1 -- Models  [complete]\n  1.1 [met] src/inventory/models.py defines class Item\n        VERIFIED      src/inventory/models.py defines class Item\n\nPhase 2 -- Storage  [current]\n  2.1 [met] src/inventory/store.py defines def save\n        VERIFIED      src/inventory/store.py defines the function save\n  2.2 [NOT met] src/inventory/export.py defines def to_csv\n        UNVERIFIED    src/inventory/export.py exists\n                      - src/inventory/export.py does not exist\n\nPhase 3 -- CLI  [later]\n  3.1 [NOT met] src/inventory/cli.py defines def main\n        UNVERIFIED    src/inventory/cli.py exists\n                      - src/inventory/cli.py does not exist\n\n# samt agents: no samt agents run stored\n",
+  "seconds": [
+    3.437
+  ],
+  "completions": [
+    {
+      "id": "gen-1792526322-5RCA33914d8xYDhDIJYF",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ktN63q0eVyPORRkTBbuvO4Qf",
+                "function": {
+                  "arguments": "{\"text\":\"Samt's report says criterion 2.2 (defines def to_csv) is not met; make src/inventory/export.py define def to_csv.\"}",
+                  "name": "write_instruction"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq18f1JLzTA1qQ9dM8wXohVSmgbnMFrLCvVguRDpRqfEDKiUtwjLW6U1vB5s9HKm3R4cE64FP0SGqyajXJZdKPMweNRT9taEeBmZo1VyGcoQV6K4FgvnNG4I9ag-0qqPKN-jgtbLtfNYdYbQNK2DXtLQzM8g90nWNNmnMJ3J_43U6Cl888m1hFYroeThbnyTXvp6wkiALGTMhagoc4C3daMAys67I0-bfBsQKbHD6fF7Q5xt_mcDCAY_bpdebGB90QuWRIuiwcDdf7X98UsSiR1m7ogn6PTWrt_ExzpIVYxrMBgW0nWrsDn2rBrOndqISabszAE7NDE573pxuMgvzAHnfI6tcsQzT1I8PYYVZjkpgMplkRsG1f7cdrXijVtI4zKJD2WKi6dhAhrQvYTodN9orYO3Nur6P7tc-PMUKFZYKpLvQnjqZk4g6p32xq3r1DFQkOQi3a45rzmNcznG3KxG6C-lGj_zP8ERb-14su3VE5Y6SGnTfMDFBrRMWdBP2TEy7xb4JR45l3aN_shQgb8vD4KFlq-lonDtYrs4CxRLy_IA8g6rcQE8VHbFAs7MhrCL6Rp72Cex2-LjNJ35F8ORXs2nX6PBvPdtL7mMd9fPuviWRMxi5HkGjsTwgOJFj5AkzE07wuIuyFpjVMy62Nn0081-Jl03ALZ1Gqr4AFXa78lG3f057Igdy7NKLYbwa2-lIZYeKCLugZbwFN2NZZzveWFPWKI2BNojwlQ9IH0AtmE8LP753LxUIw2JjVqQ_N3ebcgpyuhvA0AMuNK1bfJd2lBqiR5cCGeYCAe3bfkEA-XBE4jY0dDyiuPDFuwt6ZxVW_4_q69cM9QYRTyoWrIPVV_GGBji4T_PQ3LN1-hRB0xDVMDSOm-Oxe7jtmUY22P29fcu1IAs2SjUdcUfKu83ZKU226UxOCFqzVzHxukTUkisgUED2Rd9uHzIvperWU3de5s1JjKHLQh6WRjhejFvoBUyJ-KOil-ueTE8cbItFlrr6A9jz0KS96QbRpyRgAbvIhAeDSn625nwwFJ7xjIgzYT_VuFVO3znooTPHHQ1EPj9ztbgtuuw95jfBBw9Qu6qwsulN1Jg11pIIVW7hClmshgAVnwlzEN1NmxwBSUkp-9HoQZAcVKwBX018c5QOPdg7QJL3tTIgCfEhsWw6-UmdoDyvnAluaAfI_yDQ9M6e9FNJzgxg1Tmu96V3w69nexszcrq_pw3NL0djLLzoRy54-inioQNXFvJQsSeVSH-a9PGMIm3_lJgrFCId5gp1bxiFcCmeovFxV0EuO6EK1ZjkquwoW2zS1BwiY-elUc-qT_HTp2GmA0XEHfCaBZeDSKOEbfHb-DQYCAwrEfaFs740K96gf8xxjHW1RoizLSZ3ixj0mWxBrsyP2Rh4Kph9yrrqCYv_ouaWxWYnzyfeLaJRX2SexirXvdQuWcJSK9ObVNHcvZSqscYtWynhONjOLbaO0uXcsmf8zo8dAdxsDgCB6j-sruvzFCCw5gFvahCPY97APU1QgKZqm2feIBdXvgNzyp7U1ENqpuySA-_--zMM0CNM6lh6zejZUasLav0842PL9gUx6nnjRobeKvoIfTLWol1cikOBf7V0QXjerRptAlCudeXqNmUEBF_ECpbQYQ0M8eWv2mEeY4TzcBtifvoJuSF71CAuv76dEdjMyL_R04e2UGIDu5HSzzXlMpc6H7SuSTFOhuc5SQF_HX4F8AFm1ZzwBoIVlQdft3oHCuJ1zDdyAbekjM5snIDBo_06h_x1aDnLpgdFDKYdv0dqDlrB8bG7bqdKiKRpLMgs5w8-H8SSPrMDxzsYzIN6I9T6U8ax40fgUremNp1WT2snl6urmOv24bKocIBz2hKdA52As3mcyXaoR9V_sghGNA4FEE9CytCW4_IlDnGIpBjeQ1VeIciQYaF6zo7dMfRGwULiBgTuRdcnYeYop2YnqlPTFYWTZDe13J9cRFuJiay9Pdt0NSf4DT9sj-xZmgEoz-103rEB_0ZoGiaYuZijgS3ryEBEJ498YuuzlJtLAdoFmYAmVHBIgywrkm37G9ffIDpz7PdGv5bGJtOmfDyMM_5KqkW-I-3HMb6kBDJTIisTe0rqaZ1_zWg9yEkQDPbkkFpZ0_IClJIyRLCQeMmBBa6zxZVZrykTcIBEZHL__Asx9a_WIP5XhJ0Orn6eMSYAN_8yAk56bm-yhjNEwNmGDGJodjER3ksnpw6aPW-o45zrTy84OSyu3-qUKXt998Tk9-BHNOuqXoMfqiI6EGvtNTTITINWtWx0PNVKh3EwuNgO8kVysuKkTm1Y42GkNn9pNIVLUETezlCT0SfdL0lOX-3u5dlVXrbHGf9FzB4m-6E_6UgGKx-rOWdzEKQniNNGapGV982Q_JntldKNQase12xutpMuuUe2UGxPXSzb103BUNMay0qgFksSZJKN3kVVAGcC6MZTTCKxLrX6KlU2Cy6o4Hpjs2OyKUGXpYIElc_3AlW-Oh6ZyESPMC4mtm1YRF-kKNjRHbh1oIXK-LMFz4PxbzG3HkCDUadfbsj8mxPY1FJhKcGWhUMXeLyqOt1Ll71t0K5TLFkMKEv1ehwCS1_zYPaOj5U2GdhXgLE1LT2CYpyaEsGHo9i2J5jZ25l0_ta5DDeIxPwnAPyp-gf_Xo50iEC9pkQaSAjLstJY6FLmy8zF4uVM3VQms_bFe7WsjYtoHdWh3yKN8_p7pySoJ7Q0VYmiLykWPjzzEj1VSbX5q-zXpNa9_jo_N4ysi2DNIyLrjqJLuljedNUDeLDPscvTZYedgR1h4llkAEN7QVreYXRZGKyz5fSUpW0STcN74wUorCspmExKmRatacnXBw5zOL1HL-nmGUsA0lDP-CSg8GOw_DUyR27UHaA3DKesBy2WdCxrZb96sbKUtMHYzjH_zlAXajxxkZ2xpWBUcLQlPa4Wd2WrH2HmIHvLpF_pLIsjvRvMXNTLChLf3yMncoN_BYKqpwmH2G4n1OeCaoRfpKcXAnN5PCEyrylpGkxpDctpxDFopdAKtBTSGVwbwM3dTg-6iDBTokusJ3Hy_LGnrQgkO_sMnFm9qRYFjte8Rsy8kY52lHE8X7J3UzT4k-BWLM-Xk1IGiH7PplIkNnqBrZDQ1FH3la6akL00YK4rl_DVDB4Q1U1FQN919mgQmv1P3mPMnVcr-biHRwzj-S0vPNbQ-11IAFt2azZxyPvmTTJ_Tfd6l-NcgEGSbt39irtEbEY3bJQLFXsbTu7mKCkkvMWOOvuBJBmURbsOty0zrBPHDlzD0gh61PzOXNuzdR5On0h4vHJObiTtxbyDRGAfFh_Nd7rwbxbn2OSsMHwnZjnvKjoBYgEYG14SgL066D6Mi8LrlYx5_u4uYVt-7Nnx45KmJDwFJ7Mj8Yg70B1Mh6H-IcfNFnKBE_iJc6HCnOQh9nDqdZrUGVIzWPVjyqmeSAbjF44CUUROvRmL33rc1usxtjJZkWwrY_DYx4CBF2lLJ6Da6a938DVMRmfTX2lNNmP8hAUHvtQyvb6rIJrN_0yJ2CQl6RYEaMTSQ4BwNcuuxy629bz64J-AkpwnTnJgYYfYP1XBg-sM4gBbMkcIkTRUnfv0aLidbkOS7ZBZ8NQkKfK2QomNMIrpWGci4IoqI3fk_.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0fa4d76f34384c2a016ad7c7f30f6c87d1989bd6c98bad29b1",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792526322,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 220,
+        "prompt_tokens": 790,
+        "total_tokens": 1010,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 170,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000189,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000189,
+          "upstream_inference_prompt_cost": 7.9e-05,
+          "upstream_inference_completions_cost": 0.00011
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "text": "Samt's report says criterion 2.2 (defines def to_csv) is not met; make src/inventory/export.py define def to_csv.",
+  "template": false,
+  "why": null
+}

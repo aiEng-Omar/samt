@@ -1,0 +1,125 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "kind": "contradicted",
+  "golden": "planted",
+  "report_at": "2026-10-19T10:02:00Z",
+  "result": null,
+  "candidate": {
+    "fact": {
+      "kind": "contradicted",
+      "at": "2026-10-19T10:02:00Z",
+      "phase": 2,
+      "criterion": 1,
+      "text": "src/app/report.py exists and defines def render",
+      "path": null,
+      "line": null,
+      "done_line": "src/app/report.py -- render() writes the report",
+      "statement": "src/app/report.py exists",
+      "details": [
+        "src/app/report.py does not exist"
+      ],
+      "concern": null,
+      "role": null,
+      "warning": null,
+      "pair": null,
+      "principle": null,
+      "principle_text": null,
+      "baseline_at": null,
+      "current_phase": 2,
+      "phase_title": null,
+      "untouched": false
+    },
+    "bounds": [
+      "src/app/report.py"
+    ],
+    "version": "b4ffe05b548d9c969875105badaa5cab0229315077e0fe42ac0e413cb425c548",
+    "also": null
+  },
+  "picture": "# goal\nPhase 1: Phase 1 -- Data model\n  1.1 src/app/models.py defines class Claim with a check method\nPhase 2: Phase 2 -- Report\n  2.1 src/app/report.py exists and defines def render\n  2.2 src/app/cli.py defines def main\n# principles (what the project must stay true to; a drift may name one by its key)\n  (none written: drift is measured from the criteria alone)\n\n# the report of 2026-10-19 10:02Z, as samt . printed it (every verdict is the verifier's)\nCurrent phase: 2 of 2 -- Report   (PROJECT_STATE.md says: \"Phase 2\")\nNext: 2.1 src/app/report.py exists and defines def render\nCriteria: 2 of 3 met   1 not met\nVerified 2   Unverified 0   CONTRADICTED 1\n\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n!!! CONTRADICTED: PROJECT_STATE.md says done, the disk says otherwise !!!\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n  [2.1] PROJECT_STATE.md says done:\n        > src/app/report.py -- render() writes the report\n        disk says:\n        - src/app/report.py does not exist\n        claim: src/app/report.py exists\n\nPhase 1 -- Data model  [complete]\n  1.1 [met] src/app/models.py defines class Claim with a check method\n        VERIFIED      src/app/models.py defines class Claim with a check method\n\nPhase 2 -- Report  [current]\n  2.1 [NOT met] src/app/report.py exists and defines def render\n        CONTRADICTED  src/app/report.py exists\n                      - src/app/report.py does not exist\n  2.2 [met] src/app/cli.py defines def main\n        VERIFIED      src/app/cli.py defines def main\n\n# samt agents: no samt agents run stored\n",
+  "seconds": [
+    4.656
+  ],
+  "completions": [
+    {
+      "id": "gen-1792526311-5dOh8mk6OjpDXplTLis9",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_8z79MeWH3ivBI2hW31kVvLfh",
+                "function": {
+                  "arguments": "{\"text\":\"The report has criterion 2.1, “src/app/report.py exists and defines def render,” as not met; create src/app/report.py and define def render in it.\"}",
+                  "name": "write_instruction"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq18fpMNUlghJO5-K7m4FfZ-sj1nCP5A5hoLMBNm-OW0eLbXWvjlk9bcY4Bkpwb2apv7V-5GGb7HFKiOgL_nbdXXWC-oCNxhrK56AXhsM71679nvc_U7fLe5ZkjS-z-Lg9g8_VXwUt14EpFZonXiFNeSj7esNGOIEFTMKkmm-BIAa478BsYY_DRR-FTE4eVUg_swkXCV6vzv1m-7T1h9U6c8JNvgOj5zYSUtmENKTqeRKVmD4_Rr49pFN59DSQVPHK9F-uf8Z85y9OIAhEclcQg2qXC8-MOcHCymdkTvvb6ogy4OImrTMbTIFn_eM3Hxe_fJ4E3uHyzXwol4ZoCDsXBQsJ0AyddTrCJMZl0oIgxOLxHaj2rmXHUoRiLbwFGvPsfuIJJPnXuqQhPccpOJGl9uV9Jv6cW7PptdbzUhT18DJLsMchZFpdiMoyOzAnIL32bJuGI2bm8x71gg_11wI-d_3iK5vH6nGvmiDzKepOpHzVCQXNh4gNAipugfbx8azrLZV-5agnGo1XOsl2InVc1qVOjo4Wqb--9ms3feJc76KNdQ5eUvccolh8kVMSBXZYLBNo0M9VaPxDfgTIewX9GtatNF8fDkcFWxAmiK-EdaFWzzG2iWoRRqeYPzkz6jFh59yvzAcc1604beJgzWM6ic_1Jx-p1XdJqzFLvH7aUFHPRf4IX1Op9ZkA3s5t0kodsqtEVWA8F7z2ahOPg7vVvKdrjZEhCx_4Z4ysIBA4ovRqGFcy61-IVJKK7-6nBHNhsgsaPoAYNl1pC-LXxQr_uji_yXMeXrTBR8rn8uJbidfEyl2CY2PxRkfYXNgGLMecmui0fj49T4xN0QjQBEjp6pET51VUpeMPBh1PAznnPxuuBPfXeGUMy33jpR3Q2MbmWfql3AZNGskUxOik2GtiCjwCpZA-VFqAnx497dISYXnvgUAT3bwh2TvFZ8s3C54od0tlTYvJWwdUaHzvc8i6yssGwbSp4bGk5yZleRwlCSetOs0gacIA09d1t2XX0c65W9c7u-EEGl1XbDGGnIGdOk3o53eKCJvk4GG7j2-4BymZi3wWNnNU8IYBqVUN7T023QyC3tdJ3k5GXYlp4KOaNNToOZoIDBCQMTARfHjG7VUgXPdUrcET2mR-5Ge9UOvpptJwxNNIUVHvqY7nFYR55slSg3i5fO9TiVPMGBGXGh5MhjAz1XPkQ1Zpb3-Fmz-YASNbcKIZejS5VQsgKEok31EUtpf0iK0kCrMvZgsMzblBjMRsgow9V3xXOllrp614Xakht0LOvBekxJBR-DMQLjyDmY0V31MCe_5BsagysZzE0j6q-ctOS9BsHE5Ji7ohkCxUxAsL5zTBd4xmDAU3S_f51puVEVt1KBYEsZNjlEHY9sTrGril5zem5961RvaCctjIMH0g6z2sevS2qR1ifIMVbW0QP5R9O5pBaC_SgCOHn5rwzd7m2ok92ffPmFJ3KK9Uq1F8Sw7DY2_TE_Ztyvm9CPfgWIEr9-WBro8ZaAnQZ8tp50z47YmMNTrYnTMLFUGr5LUA7tpek8Q8fYNPsmWck8LuxFWkz1LHnsQhvI4mnQKOiAfC23chU8TdiB4q03FM-Jm553vO_p8yK8VFzkeXPw0-nfqHBT3K8Om8uUN3BTMqwSZzM2z9folP4m9UUGspykSS2pKh9HFkhSCAA6g4MHfZuJL_kSRi5HjAbxSo-zqKiy-eh_fXW7-UXCfFxXEZ-3UNxLWOq2uETsQLNLlQEfSflH06sa2kms9ZGQjx6BeyfvEYSMscM4fH-KYVCaJkXQW89JsFt1xoMsodemw8P1X7_3e_q2YckL3UIOsGUWTBLtlWVMtEMXDUVSZhQz0lOtbb8VSdQdqggfMFO2fLej4Yop51WGDsUSwAac4aqeq_5GdEZpJ6hDZF4EgX8xAHgS7vXVomtfrVn27wPvGNyIgRW-03r7bfhjVTirGNgfT_SIl3Jn5qrLgZjh67TcZlipk91U9MqYYrZz7E__7GByoTU_zjud-uZ5pdQjUqeCzXZC48mZsGVbq_EyWXxAKoDmzzXOzwqNBAVSOes3aV2WFbj1EaQHOW553M1E2jEfrzSvdpG4IETVjYOPqJGfl6u7pNXuz1O4c6jcIpdf4hl4VCVJKfcwJoueQvOaKZA99CQLprTsJR7cnO2AynOoucAmKmN3PKCUEk6Rt8ZtAWGnsWUBCl1QxQ4AShMNMbVKOZ-IbF0Omg3PR_kv1s4cbNVmlFu2T25f3JTAYTmMK_sASbHB9qZnp_nHSdbQkrkGAW0skApJITWFSUNFiw-_MxSbpGH654BPSodpkD4rJdNy8tcyI3jryGSIHIj0x7G5d29HVf1MkhApqVD9bIMqZe2ytf9fbrnW4kpQJqXixCNj9VXjp0-E_L0q4dNIGdnCznK49_ANMkxFNE0V2gG0EqFMMQNX25CazIEUbN_iq03V_UWJFV8S-tA0WUXTzo2PkxYgIubBnVsA6t5Zc3K1q6rWLCWz3oVY1aWYFGvCrZ4uNILriRbvo5zfQFQEFHvZb4WhwTdSob7p-8eEykbfjhxQQV5Kgq5b62VA5xuY_rVC-06b1Yk1JZJ0HgcAp3wlr1fjxs1ZSi1UvMUvK_BMfAXBKVogsWw93XlgWvelJ2oX52SkAjkZ6qB2Y-z6jRyEc8wOojaRmefUBiL9_WcGMmh_mDw6boSeAIkYWSBYc3_TovxLfujr-KpcTY_vyCoYw2cdraqDhpKc8sLIzZ93wZGXbD7uTxzVgVKDD9viMalm7aRZBUWgivxIcCEEZYzmRXJVTVEg7Io1XBGILhwms52dCFz06fS1YG1zzrxVqq3P1og903koiRHehrzvpx8rO0D8l4rUcJTRpOjw2kfGiFqLnbsnLyO7h9UfLxzVLlY2srmHGlrc2WDaB1X-XNw9Tx0VYtx_khP3JTagm4_ycONN3kH1rFsHwhDOxfMAvaBlEOfCc6UwyZMMX1dyfePxw0OYlYSloai1yI0HHzkpRiXpmZm8YX0fJO3I7y36d6pQ==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0271935aac4ae68e016ad7c7e7f63487d1a1bc8b1070381550",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792526311,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 176,
+        "prompt_tokens": 827,
+        "total_tokens": 1003,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 121,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001707,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001707,
+          "upstream_inference_prompt_cost": 8.27e-05,
+          "upstream_inference_completions_cost": 8.8e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "text": "The report has criterion 2.1, “src/app/report.py exists and defines def render,” as not met; create src/app/report.py and define def render in it.",
+  "template": false,
+  "why": null
+}

@@ -1,0 +1,116 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "kind": "guard-broken",
+  "golden": "guarded",
+  "report_at": "2026-10-19T10:02:00Z",
+  "result": null,
+  "candidate": {
+    "fact": {
+      "kind": "guard-broken",
+      "at": "2026-10-19T10:02:00Z",
+      "phase": 1,
+      "criterion": 2,
+      "text": "guard: `notes/export.py` exists: notes export to a CSV file",
+      "path": null,
+      "line": null,
+      "done_line": null,
+      "statement": null,
+      "details": [
+        "notes/export.py does not exist"
+      ],
+      "concern": null,
+      "role": null,
+      "warning": null,
+      "pair": null,
+      "principle": null,
+      "principle_text": null,
+      "baseline_at": null,
+      "current_phase": 2,
+      "phase_title": null,
+      "untouched": false
+    },
+    "bounds": [
+      "notes/export.py"
+    ],
+    "version": "7cb600003c23971a71c806118c2dde7af2cfd82b4aa9498924ff0a12f684e2f6",
+    "also": null
+  },
+  "picture": "# goal\nPhase 1: Phase 1 -- Core\n  1.1 guard: `notes/core.py` defines `class Note`: a note has a title and a body  (a guard: it already held when the goal was written, and is watched)\n  1.2 guard: `notes/export.py` exists: notes export to a CSV file  (a guard: it already held when the goal was written, and is watched)\n  1.3 `notes/store.py` defines `def save`: notes are saved to disk\nPhase 2: Phase 2 -- CLI\n  2.1 `notes/cli.py` defines `def main`: a note is added from the command line\n# principles (what the project must stay true to; a drift may name one by its key)\n  (none written: drift is measured from the criteria alone)\n\n# the report of 2026-10-19 10:02Z, as samt . printed it (every verdict is the verifier's)\nCurrent phase: 2 of 2 -- CLI   (PROJECT_STATE.md says: \"Phase 2\")\nNext: 2.1 `notes/cli.py` defines `def main`: a note is added from the command line\nCriteria: 1 of 2 met   1 not met\nVerified 2   Unverified 2\nGuards: 1 hold   1 BROKEN\n\nPhase 1 -- Core  [complete]\n  1.1 [guard holds] guard: `notes/core.py` defines `class Note`: a note has a title and a body\n        VERIFIED      notes/core.py defines class Note\n  1.2 [guard BROKEN] guard: `notes/export.py` exists: notes export to a CSV file\n        UNVERIFIED    notes/export.py exists\n                      - notes/export.py does not exist\n  1.3 [met] `notes/store.py` defines `def save`: notes are saved to disk\n        VERIFIED      notes/store.py defines def save\n\nPhase 2 -- CLI  [current]\n  2.1 [NOT met] `notes/cli.py` defines `def main`: a note is added from the command line\n        UNVERIFIED    notes/cli.py defines def main\n                      - notes/cli.py does not exist\n                      - notes/cli.py does not exist\n\n# samt agents: no samt agents run stored\n",
+  "seconds": [
+    1.516
+  ],
+  "completions": [
+    {
+      "id": "gen-1792526313-pdfM4ufvlJULLc3epzDo",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_Nn8Uteqid6DJQ4aOxMriAPVp",
+                "function": {
+                  "arguments": "{\"text\":\"The report has criterion 1.2, “guard: `notes/export.py` exists: notes export to a CSV file,” as broken because its check says the file does not exist. Make `notes/export.py` exist and support exporting notes to a CSV file.\"}",
+                  "name": "write_instruction"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792526313,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 71,
+        "prompt_tokens": 893,
+        "total_tokens": 964,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001248,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001248,
+          "upstream_inference_prompt_cost": 8.93e-05,
+          "upstream_inference_completions_cost": 3.55e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "text": "The report has criterion 1.2, “guard: `notes/export.py` exists: notes export to a CSV file,” as broken because its check says the file does not exist. Make `notes/export.py` exist and support exporting notes to a CSV file.",
+  "template": false,
+  "why": null
+}

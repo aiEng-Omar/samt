@@ -202,10 +202,16 @@ Its rules:
 - **No bar and no standing of its own** (the plan,
   "Measurement"): nothing happens without a typed approval of the exact
   text, after the person read it, so the gate is the reading. What stands
-  instead: the recordings the user types (`SAMT_RECORD=1`, one per kind,
-  under `tests/fixtures/next/<slug>/`, replayed offline, each pinned to pass
-  the checks and shown beside its template -- step 4 of the plan, not yet
-  recorded), the fallback counted and said on the run's last line (`3
+  instead: the recordings the user types (`SAMT_RECORD=1`, one per kind
+  the goldens can carry, under `tests/fixtures/next/<kind>/<destination
+  slug>.json`, replayed offline through the body the command runs,
+  `cli.write_instruction`, each pinned to pass the checks and to rest on
+  the fact the goldens yield today, and shown beside its template --
+  `tests/golden/test_next_recorded.py`, step 4 of the plan, recorded
+  2026-10-20 on `openai/gpt-6-luna`: six kinds, all six the model's text;
+  `behind` has no golden and cannot, since the current phase is the first
+  incomplete one, pinned), the fallback counted and said on the run's last
+  line (`3
   instructions written by the model, 1 shown as the template (...)`), and
   the facts gated where they come from (the verifier, the report, the
   pair's standing said inside a finding's instruction).

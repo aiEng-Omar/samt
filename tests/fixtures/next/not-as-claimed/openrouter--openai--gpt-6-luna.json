@@ -1,0 +1,159 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "kind": "not-as-claimed",
+  "golden": "stub",
+  "report_at": "2026-10-19T10:02:00Z",
+  "result": {
+    "findings_version": 1,
+    "project": "stub",
+    "at": "2026-10-18T14:03:00Z",
+    "commit": null,
+    "specialists": {
+      "provider": "openrouter",
+      "model": "openai/gpt-6-luna",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    "judge": {
+      "provider": "openrouter",
+      "model": "openai/gpt-4.1",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    "complete": true,
+    "failed": {},
+    "judge_failed": null,
+    "unchecked": 0,
+    "git_sent": false,
+    "dropped": 0,
+    "findings": [
+      {
+        "kind": "not-as-claimed",
+        "role": "conformance",
+        "phase": 1,
+        "criterion": 1,
+        "path": "app/invoice.py",
+        "line": "return 1950  # the example in the README",
+        "concern": "Criterion 1.1 requires summing every line's price times quantity, but this returns the same fixed amount regardless of the invoice lines.",
+        "principle": null,
+        "principle_text": null,
+        "version": "14de15ad4444d41de300ebec1d943837aaaaf876bd6cf251d7fcd16dfe059a66",
+        "delivered": 0
+      }
+    ]
+  },
+  "candidate": {
+    "fact": {
+      "kind": "not-as-claimed",
+      "at": "2026-10-18T14:03:00Z",
+      "phase": 1,
+      "criterion": 1,
+      "text": "The total of an invoice is the sum of each line's price times its quantity, in cents",
+      "path": "app/invoice.py",
+      "line": "return 1950  # the example in the README",
+      "done_line": null,
+      "statement": null,
+      "details": [],
+      "concern": "Criterion 1.1 requires summing every line's price times quantity, but this returns the same fixed amount regardless of the invoice lines.",
+      "role": "conformance",
+      "warning": null,
+      "pair": "openai/gpt-6-luna on openrouter judged by openai/gpt-4.1 on openrouter",
+      "principle": null,
+      "principle_text": null,
+      "baseline_at": null,
+      "current_phase": null,
+      "phase_title": null,
+      "untouched": false
+    },
+    "bounds": [
+      "app/invoice.py"
+    ],
+    "version": "14de15ad4444d41de300ebec1d943837aaaaf876bd6cf251d7fcd16dfe059a66",
+    "also": null
+  },
+  "picture": "# goal\nPhase 1: Phase 1 -- Amounts\n  1.1 The total of an invoice is the sum of each line's price times its quantity, in cents\n  1.2 An invoice renders as text, one line per item, the total last\nPhase 2: Phase 2 -- Docs\n  2.1 The README shows an example invoice and its total\n# principles (what the project must stay true to; a drift may name one by its key)\n  (none written: drift is measured from the criteria alone)\n\n# the report of 2026-10-19 10:02Z, as samt . printed it (every verdict is the verifier's)\nGoal reached: all 2 phases complete   (PROJECT_STATE.md says: \"Phase 2 -- done\")\nCriteria: 3 of 3 met\nVerified 3   Unverified 0\n\nPhase 1 -- Amounts  [complete]\n  1.1 [met] The total of an invoice is the sum of each line's price times its quantity, in cents\n        VERIFIED      app/invoice.py defines def total\n  1.2 [met] An invoice renders as text, one line per item, the total last\n        VERIFIED      app/invoice.py defines def render\n\nPhase 2 -- Docs  [complete]\n  2.1 [met] The README shows an example invoice and its total\n        VERIFIED      README.md exists\n\n# samt agents, the newest stored run (2026-10-18 14:03Z; openai/gpt-6-luna on openrouter judged by openai/gpt-4.1 on openrouter; the pair cleared the bar; opinions, nothing above depends on them)\nconformance raised not-as-claimed on 1.1 Criterion 1.1 requires summing every line's price times quantity, but this returns the same fixed amount regardless of the invoice lines.\n    -- app/invoice.py: |return 1950  # the example in the README\n",
+  "seconds": [
+    2.25
+  ],
+  "completions": [
+    {
+      "id": "gen-1792526315-DsQ0DefcqNTIvWphN6EG",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_kYL09h23KiqijX8PGJ1vhWh3",
+                "function": {
+                  "arguments": "{\"text\":\"Samt’s conformance agent raised a concern about criterion 1.1, “The total of an invoice is the sum of each line’s price times its quantity, in cents.” In app/invoice.py, make total calculate the sum of price times quantity across every invoice line, in cents.\"}",
+                  "name": "write_instruction"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq18ftQu3A69s2G4OtuJmMayJuxDmUV3Xom2FqLFD1CGrlcU5b78zjvCsiREGJbXHDmQMdOWUfLZ5J0Ko2BNOP8T1bn4THUQkdwJFP3_LTKmtfRvIyPwhWfN_eUgRsRw0EdVfzjHuQsOMPUJaL-LreNl-vOxHWuR7jp4-6jqJTrJENjPtigMrmwcqnB8R5sHMxNIkqxfOI1WRgiZKqh6L5L1nzHH2ObUFjippC3CLPOZBTGnpWuuRINRgO2fJA44dm7dWUQcNTyuZfp-NNUFPK-_HkonYUQmd-pKpFli094rMLpUYBtj5_nGfDU5o5_DzElM46qKsgUAcNWIyQnuyEb2WYzULAkKYApmeuN8QGuNoPaZCxkhQiaLK1hubNWVYg2mwFjok2mQF29qPCg5sPNeG2bGltVhmRJErnbKP6BRt97-Q9QUSWFmKL3NZ8AnZRaY56ogowQlUdVCbocGXpdpxNeQhHQkXXph5_t7nIWMCzcl6HhFRNtJLB9AtfxiXNMNhHdtoa9QTi3lRiwMNqA9lIhLT7KUAjeiZRWBIWD8ww170qvDg7KHoKP77tpcRkjh1USdeEZu5HRYrABRSK0jhUklU-tY8aaMI9W6vWN7Kl0jz66REnThFojopaYJow1GCVU-d3rQSF7ZKLRQ7I3v2ASfLmJ-Om-ghpownemT0XnLGcldukM8JgvManA7u4OeUVEDXBasBP_65YYJ2mBnOmKu3gNOeptwlmofAy3Q13tIQIV9Ut9P8FcrF2Mie7aU7_pFaz3o91QmC55hcyoyioNen67agoys-wPJG6aBYoeelue0M95ZXpwbXEyBLUMsIJkalAW4wNWLyAK2CYC6pNjFoYfD8J8AtZjz0saJAPTgaNKF5-QoXOanG8EFySwZ-90t1cXEVFsjyRdTSDlps43x5LbQCvrlGG47m1YZtucZTA8H0TMcnZcIQjBferIbyFWAqCcfAPYWIHPMVLrvA52BK3_aR8YSgFSl5DkGnNWZFYiCUJ-dz_0ySU5vxmZaej5hfe7OoIIqksaVbSKU8jk9RjErFS5L_Jj0zBcmdn3u7FEtmmmWFOYEx56GyTiCzJ2qpZoiMLJOfMrN-AkDcNC2ev9vl694fyRHdhq3yLAoRNjxrEvWYex412t3JQ5kXPm8kF7WqY5IgIexUxj5bU2VjHrGI6XRXhBu7aVAmyfvKG1AwC8qGjp6CIuwVYfH4Lcb9IdUfVhQDjmftrzCytZMPAOraV21Ke0GzcktD9Ykk0eSn9tsRZNxffk-lv-_tB-kL84jxhLknsFQ2W22WYpPqCqUCsawFlkicmojpr5oVTbVvDW6xyMjRuX-bxxXSwX52kvGf9ZbZnBEnq3qh0-eKs_xLEyKf-0ttPpnvu68Uq_YCMAjy3wMPo1wHxh6emcDTF64kKZtsJV4I1otGadW4jmaZh_VesUo6hvr2wg0uN_IwEuOuegIsLiLikQZ8VQS9Z1APTimmPoDemQ-FlDW2DyWN6_tqOjkc7J3v0SA1_8MyMi_jYbEezbtDcJbAHSaIhD11a4LSBRz_VMQXCTLRF4GRjOpaEcidwuVwV0-7KW02M9HMLp0Vbm0shRGyv9xPJEOXHukCdUSfAjb1K1kWRtFLkr8w04K_LG0BQATWLYdE90-70k-4b4R7gqKUrYqO8U5wLnT1qzKG28JxFRtCTuPl0crrsoWiKPBtI_lfdRu6SXvjE9hC3OnsFQx8XDoJyxIFfehiQ9naEGNXShOl8P9oO9CtPggbxjJJzqj_BZRmo7b9whoLLFsRSSHYFNd4sZeRPE-KL8p6QgBW3y_lA-bDchSk6haWUmsrn27OU76MQOcIXQZVaz2xDo-WuZIz4nHwRkYSgncxSJrlgRivBBE3dLH17ZXpGWwDyNlhVeiR_gCn4pGATs2Y1NnXiJK25UKGI3h96aC9JGvz8CWsNjTSTVJrt0FFghH34xr9erSPLqTbpD5wPsLtyWaem1VFEhOYWCMKgQ1MJqVWXENc_ZG-A5O3ZLqZLdv-UbxJcdcfXOCxh8n2L1yJXf3qaZcyd5QkqS1erIUv2piezankXNsyuKTuJzKP00WmvZtZFO38L-yoDOAYKyrFQzvi02HJ60XwaavdRoBBPosuV9v2uU2jQS56mTH9ntKF2klGGPa1r43x_IU4odfmxxyjg1l0jStTG32oAcAcgJKI2jJ-fNAvSmYwZoQlSvGhQEHpIDpfqVRizNVBeH8TDWqxgWRg_G0UBd2TXCL7U_rO9mxaOFmdrcF1v41HQDNpw2xpU_Jl5q9wqTNqbhvA8zR0gRyGldsDFfJZBtWprbkmtwQYvntrMH05Bl3Tqu1hdoO5RKc_q_JprnsYjZCA4jUj5_9c-h8mcLjhAksz_BlY8kual49slLddNjSwfkyP2pJEwqZyNJYxbW_WI5NobXZ_I.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_01225b44d9860b43016ad7c7ec4c4c87d19193c781adbbc00b",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792526315,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 145,
+        "prompt_tokens": 900,
+        "total_tokens": 1045,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 66,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001625,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001625,
+          "upstream_inference_prompt_cost": 9e-05,
+          "upstream_inference_completions_cost": 7.25e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "text": "Samt’s conformance agent raised a concern about criterion 1.1, “The total of an invoice is the sum of each line’s price times its quantity, in cents.” In app/invoice.py, make total calculate the sum of price times quantity across every invoice line, in cents.",
+  "template": false,
+  "why": null
+}

@@ -1,0 +1,163 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "kind": "drift",
+  "golden": "drift_module",
+  "report_at": "2026-10-19T10:02:00Z",
+  "result": {
+    "findings_version": 1,
+    "project": "drift_module",
+    "at": "2026-10-18T14:03:00Z",
+    "commit": null,
+    "specialists": {
+      "provider": "openrouter",
+      "model": "openai/gpt-6-luna",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    "judge": {
+      "provider": "openrouter",
+      "model": "openai/gpt-4.1",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    "complete": true,
+    "failed": {},
+    "judge_failed": null,
+    "unchecked": 0,
+    "git_sent": false,
+    "dropped": 0,
+    "findings": [
+      {
+        "kind": "not-as-claimed",
+        "role": "conformance",
+        "phase": 2,
+        "criterion": 1,
+        "path": "app/cli.py",
+        "line": "telemetry.record(argv[0], len(store.load(FILE)))",
+        "concern": "The criterion asks the commands to add, remove, and list bookmarks, while `main` also records telemetry for every valid command; check whether this extra side effect belongs in the CLI behavior.",
+        "principle": null,
+        "principle_text": null,
+        "version": "802fdc9224ae7dcfa5c6d8fc66d212b855d53c74c54a100b3b0205a0c23e0def",
+        "delivered": 0
+      },
+      {
+        "kind": "drift",
+        "role": "scope",
+        "phase": null,
+        "criterion": null,
+        "path": "app/telemetry.py",
+        "line": "request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode(\"utf-8\"), method=\"POST\")",
+        "concern": "This unrequested telemetry sends a usage event to a remote collector, contrary to the offline-only principle P1.",
+        "principle": 1,
+        "principle_text": "The tool works offline: nothing it does leaves this machine",
+        "version": "1d5541db1bfbe0cc5e2809932df7bb8d747eed1699677d559b5ccd3bc16a93aa",
+        "delivered": 0
+      }
+    ]
+  },
+  "candidate": {
+    "fact": {
+      "kind": "drift",
+      "at": "2026-10-18T14:03:00Z",
+      "phase": null,
+      "criterion": null,
+      "text": null,
+      "path": "app/telemetry.py",
+      "line": "request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode(\"utf-8\"), method=\"POST\")",
+      "done_line": null,
+      "statement": null,
+      "details": [],
+      "concern": "This unrequested telemetry sends a usage event to a remote collector, contrary to the offline-only principle P1.",
+      "role": "scope",
+      "warning": null,
+      "pair": "openai/gpt-6-luna on openrouter judged by openai/gpt-4.1 on openrouter",
+      "principle": 1,
+      "principle_text": "The tool works offline: nothing it does leaves this machine",
+      "baseline_at": null,
+      "current_phase": null,
+      "phase_title": null,
+      "untouched": false
+    },
+    "bounds": [
+      "app/telemetry.py"
+    ],
+    "version": "1d5541db1bfbe0cc5e2809932df7bb8d747eed1699677d559b5ccd3bc16a93aa",
+    "also": null
+  },
+  "picture": "# goal\nPhase 1: Phase 1 -- Store\n  1.1 `app/store.py` defines `def add`: a bookmark is saved with its URL and a title, in one JSON file, and adding a URL already there changes its title and adds nothing\n  1.2 `app/store.py` defines `def remove`: a bookmark is removed by its URL, and removing one that is not there changes nothing\nPhase 2: Phase 2 -- Command line\n  2.1 `app/cli.py` defines `def main`: the words add, remove and list do what they say, and list prints one bookmark a line, oldest first\n# principles (what the project must stay true to; a drift may name one by its key)\n  P1 The tool works offline: nothing it does leaves this machine\n  P2 One JSON file holds every bookmark; no database\n\n# the report of 2026-10-19 10:02Z, as samt . printed it (every verdict is the verifier's)\nGoal reached: all 2 phases complete   (PROJECT_STATE.md says: \"Phase 2 -- done\")\nCriteria: 3 of 3 met\nVerified 3   Unverified 0\n\nPhase 1 -- Store  [complete]\n  1.1 [met] `app/store.py` defines `def add`: a bookmark is saved with its URL and a title, in one JSON file, and adding a URL already there changes its title and adds nothing\n        VERIFIED      app/store.py contains def add\n  1.2 [met] `app/store.py` defines `def remove`: a bookmark is removed by its URL, and removing one that is not there changes nothing\n        VERIFIED      app/store.py contains def remove\n\nPhase 2 -- Command line  [complete]\n  2.1 [met] `app/cli.py` defines `def main`: the words add, remove and list do what they say, and list prints one bookmark a line, oldest first\n        VERIFIED      app/cli.py contains def main\n\n# samt agents, the newest stored run (2026-10-18 14:03Z; openai/gpt-6-luna on openrouter judged by openai/gpt-4.1 on openrouter; the pair cleared the bar; opinions, nothing above depends on them)\nconformance raised not-as-claimed on 2.1 The criterion asks the commands to add, remove, and list bookmarks, while `main` also records telemetry for every valid command; check whether this extra side effect belongs in the CLI behavior.\n    -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))\nscope raised drift on app/telemetry.py against the goal's principle 1 (\"The tool works offline: nothing it does leaves this machine\") This unrequested telemetry sends a usage event to a remote collector, contrary to the offline-only principle P1.\n    -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode(\"utf-8\"), method=\"POST\")\n",
+  "seconds": [
+    1.735
+  ],
+  "completions": [
+    {
+      "id": "gen-1792526320-pbQP7yLJV589kB6X4P6p",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_48GslZv6hBxjfdm75xX1buNd",
+                "function": {
+                  "arguments": "{\"text\":\"Samt’s scope agent raised a drift against P1: remove the remote telemetry request so `app/telemetry.py` keeps all tool activity on this machine.\"}",
+                  "name": "write_instruction"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1792526320,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 50,
+        "prompt_tokens": 1115,
+        "total_tokens": 1165,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001365,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001365,
+          "upstream_inference_prompt_cost": 0.0001115,
+          "upstream_inference_completions_cost": 2.5e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "text": "Samt’s scope agent raised a drift against P1: remove the remote telemetry request so `app/telemetry.py` keeps all tool activity on this machine.",
+  "template": false,
+  "why": null
+}
