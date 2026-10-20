@@ -65,7 +65,7 @@ SUFFIX = ".jsonl"
 KEEP_DAYS = 90
 """Lines older than this are dropped on the next append."""
 
-Kind = Literal["propose", "chat", "probe", "draft", "seal", "investigate", "measure", "command", "read"]
+Kind = Literal["propose", "chat", "probe", "draft", "seal", "investigate", "measure", "next", "command", "read"]
 
 FREE = ("command", "read")
 """The kinds that are not model calls: a command Samt ran, a file tool call
@@ -669,6 +669,7 @@ KIND_WORDS: Mapping[str, str] = MappingProxyType(
         "draft": "goal assistant call",
         "seal": "samt seal call",
         "measure": "samt measure call",
+        "next": "next instruction call",
     }
 )
 """What each paid kind is called on the price line, singular."""

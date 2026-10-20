@@ -174,7 +174,9 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   anything but Samt reads as no result. Each finding is stored as (kind,
   criterion, path) plus its line, concern, role, goal version and how many
   times it was delivered; never a verdict, never file text beyond the cited
-  line. **Each finding stores its goal version**: the sha256 of its
+  line. The triple is what the measure reads and, since 2026-10-19, what
+  `samt next` builds a raised error's or a drift's instruction from
+  (`instructions.candidates`). **Each finding stores its goal version**: the sha256 of its
   criterion's text, or for a drift the digest of every criterion's and
   principle's text together. A finding is current while its version matches
   the goal now, matched by number first and then by text -- renumbered, not
@@ -235,8 +237,13 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   sentence through `findings.sanitized` -- and the hook calls no model and
   spends nothing. After a cleared run the command says so before anything
   else about the findings (`cli.DELIVERY_AHEAD`); below the bar it says they
-  are shown to the person only (`cli.JUDGE_OWN`). The rule in full is the
-  hooks boundary's eleventh.
+  are shown to the person only (`cli.JUDGE_OWN`) -- and never delivered to a
+  coding agent unless the user approved an instruction built on it at a
+  terminal (`samt next`, 2026-10-19, question 3 of the plan: a
+  finding from a pair below the bar or not measured may become an
+  instruction, with a plain warning above it and inside its attribution
+  line; see "The next boundary"). The rule in full is the hooks boundary's
+  eleventh.
 - **The measure runs the same body the command runs.** `cli.run_agents` is
   the three specialists, the gate, the judge and code's drops, shared by
   `samt agents` and by `cli.measure_agents` -- one agents golden staged from

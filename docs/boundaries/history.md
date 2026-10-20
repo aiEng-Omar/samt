@@ -61,6 +61,15 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   seal does not match is a warning and no line. Never in `history.Entry`,
   which stays verdicts and circumstances, and read by nothing in the
   pipeline.
+- **`samt next`'s store is not history either** (`instructions.py`, step 5
+  of the plan, 2026-10-19). An approved or deleted instruction
+  is one sealed file under `<config>/samt/next/<project>/`, outside the
+  repo for the reason the findings store is; `samt history` says only where
+  it is kept (`instructions.kept_line`, one line beside the baseline's; no
+  section -- `samt next` lists the store's state itself), and `--json` has
+  no key for it. `samt next` runs the checks itself and records that run
+  through `cli.record` as `samt agents` does: a history entry like any full
+  run's, never an entry that holds an instruction.
 - **Writing it can never change an outcome.** `record` returns lines to say
   and raises nothing; a failed write is a stderr note or a footer line, with
   every verdict and exit code exactly as they were. One file per run, written

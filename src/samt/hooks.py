@@ -57,8 +57,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from samt import findings, measure, trust
-from samt.loader import PROJECT_STATE, load
+from samt import findings, instructions, measure, trust
+from samt.loader import PROJECT_STATE, casefolds, load
+from samt.reads import digest as digest_listed
+from samt.reads import shelf as shelf_of
+from samt.snapshot import take
 from samt.sync import plan, stale
 
 PRE_COMMIT = Path(".git") / "hooks" / "pre-commit"
@@ -1162,6 +1165,33 @@ def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str
     return f"installed; {words} (the free sync check; never a model){tail}"
 
 
+def stop_hook_installed(root: Path = Path(".")) -> bool:
+    """Is a stop hook of Samt's in any agent's project file here? What `samt
+    next` says before its question about where an approved instruction goes.
+    A lookup over the same files the status reads; never raises."""
+    root = Path(root)
+    for agent in AGENTS:
+        try:
+            raw = _read(root / agent.file)
+            if raw is None:
+                continue
+            data, refusal = _load_settings(raw, "read", agent.file)
+            if refusal is not None or data is None:
+                continue
+            hooks = data.get("hooks", {})
+            entries = hooks.get(agent.event, []) if isinstance(hooks, dict) else []
+            if any(
+                _is_ours(hook)
+                for entry in (entries if isinstance(entries, list) else [])
+                if _recognised(entry, agent.flat)
+                for hook in _hooks_of(entry, agent.flat)
+            ):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 _TOML_HOOKS = re.compile(r"(?m)^\s*\[hooks\]")
 
 
@@ -1261,6 +1291,11 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
     continuation carrying information, after which the agent may stop. The
     hook calls no model and spends nothing here either: it reads what a run
     the user typed stored. Any failure in this half is silence for this half.
+
+    And, since 2026-10-19 (the plan), between the two: the first
+    pending instruction the user approved at `samt next`, once, after the
+    change check (`_instruction`) -- the sync reason first, then the
+    instruction, then the findings, blank lines between.
     """
     try:
         payload = json.loads(stdin_text)
@@ -1277,6 +1312,12 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
             reasons.append(BLOCK_REASON)
     except Exception:
         pass
+    try:
+        instruction = _instruction(where)
+    except Exception:
+        instruction = None
+    if instruction is not None:
+        reasons.append(instruction)
     try:
         delivered = _delivery(where)
     except Exception:
@@ -1308,6 +1349,46 @@ def _delivery(root: Path) -> str | None:
         return None
     findings.mark_delivered(root, path, result, [index for index, _, _ in chosen])
     return findings.delivery_reason(result, chosen)
+
+
+def _instruction(root: Path) -> str | None:
+    """The instruction's part of the stop hook's answer, or None (the twelfth
+    rule of docs/boundaries/hooks.md; the plan, built 2026-10-19):
+    the first `pending` instruction in the store's order -- the order the
+    user approved them in -- whose facts still stand. The change check first
+    (`instructions.drifted`: the bound files re-stamped by the record's own
+    rule and compared with the stamps at approval, the criterion's goal
+    version re-read); one that moved is marked `cancelled` with the reason,
+    written to the store before anything else, and the next is tried. The
+    one delivered is marked `delivered` and sealed before the answer goes
+    out -- a state that cannot be written delivers nothing -- and once
+    (`instructions.ROUNDS`). Raises on anything it cannot read or write; the
+    caller takes that as silence. Calls no model, spends nothing."""
+    waiting = instructions.pending(root)
+    if not waiting:
+        return None
+    inputs = load(root)
+    snapshot = take(root)
+    listing = [entry.path for entry in snapshot.files]
+    shelf = shelf_of(root, snapshot)
+    digests: dict[str, str | None] = {}
+
+    def digest_of(path: str) -> str | None:
+        if path not in digests:
+            found = digest_listed(shelf, path)
+            digests[path] = found[0] if found else None
+        return digests[path]
+
+    now = instructions.now_at()
+    casefold = casefolds(root)
+    for path, instruction in waiting:
+        why = instructions.drifted(instruction, listing, digest_of, inputs, casefold=casefold, at=now)
+        if why is not None:
+            instructions.mark(root, path, instruction, state="cancelled", at=now, reason=why)
+            continue
+        marked = instructions.mark(root, path, instruction, state="delivered", at=now)
+        return instructions.delivery_words(marked)
+    return None
 
 
 # --- shared ---------------------------------------------------------------------

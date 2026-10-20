@@ -136,6 +136,8 @@ import typer
 from samt import agents as agents_module
 from samt import baseline
 from samt import findings
+from samt import instructions as instructions_module
+from samt import report as report_module
 from samt import proposer as proposer_module
 from samt.providers import Selection
 from samt import bearing
@@ -156,6 +158,7 @@ from samt.hooks import apply as apply_hooks
 from samt.hooks import detect as detect_agents
 from samt.hooks import home as agents_home
 from samt.hooks import status as hooks_status
+from samt.hooks import stop_hook_installed
 from samt import draft as draft_module
 from samt import seal as seal_module
 from samt.draft import DraftError
@@ -3217,6 +3220,9 @@ def history_command(
     kept = baseline.kept_line(root)
     if kept is not None:
         print(f"samt: {kept}", file=sys.stderr)
+    kept_next = instructions_module.kept_line(root)
+    if kept_next is not None:
+        print(f"samt: {kept_next}", file=sys.stderr)
     # The agents' stored results: a section of their own, never an entry.
     results, result_notes = findings.read(root)
     for line in result_notes:
@@ -5329,10 +5335,556 @@ def measure_agents(
     )
 
 
+# --- `samt next`: instructions for the coding agent (the plan, 2026-10-19) -------
+
+next_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
+
+NEXT_NEEDS_TERMINAL = (
+    "samt next needs a person at a terminal: it proposes instructions for your coding agent, "
+    "and every one goes only on your typed approval"
+)
+NEXT_NOT_RUN = "next: not run; nothing spent"
+NEXT_PAUSED = "next: paused -- `samt resume` to continue"
+NEXT_INTRO = (
+    "next: instructions for your coding agent, written from what samt checks and stores; "
+    "nothing goes without your approval, and nothing samt reports depends on one"
+)
+NEXT_TEMPLATE = "next: --template: no writer call; every instruction is the fixed template, built from the facts"
+NEXT_CHECKS_FAILED = (
+    "next: the checks could not run: {why}; proven errors and next steps are none this run, "
+    "and the writer's picture says so"
+)
+NEXT_DELIVERY = (
+    "next: approved instructions are handed to your coding agent once, at its next stop, where a samt "
+    "stop hook is installed (samt hooks); the text is also printed to copy by hand"
+)
+NEXT_NO_HOOK = (
+    "next: no samt stop hook is installed here (samt hooks --install): an approved instruction waits "
+    "in the store and is printed to copy by hand"
+)
+NEXT_STOPPED = "next: stopped: nothing after this is proposed; the facts stay, and `samt next` runs the checks again"
+NEXT_QUESTION = "Run the checks and write? [y/N] "
+NEXT_FIRST = "Write the first? [y/N] "
+NEXT_ANSWER = "Approve, edit, delete, or Enter to stop [a/e/d]: "
+NEXT_EDIT = "next: type the replacement text; Enter on an empty line ends it, and Enter alone keeps the shown text"
+NEXT_CONFIRM_BOUNDS = "Confirm these bounds? [y/N] "
+NEXT_COPY_BEGIN = "---- the instruction, to copy by hand: from here ----"
+NEXT_COPY_END = "---- to here ----"
+NEXT_TEXT_BEGIN = "---- {source}; the last two lines are samt's and stay ----"
+NEXT_TEXT_END = "----"
+NEXT_FACTS_GUESS = 600
+"""Characters of facts assumed per instruction in the ceiling said before
+the candidates are known; the second ceiling counts the real ones."""
+
+
+def _next_cost_line(*, calls: int, picture_chars: int, facts_chars: Sequence[int], checks: tuple[int, int] | None, price: Price | None, source: str) -> str:
+    """The ceiling as `measure.ceiling_words` counts a prompt: the picture's
+    characters plus each instruction's facts at `CHARS_PER_TOKEN`, times the
+    calls, every output at the writer's cap; the checks' call (prompt
+    characters, its cap) counted in the same line."""
+    system = len(instructions_module.SYSTEM)
+    tokens_in = sum(measure_module.tokens_of(system + picture_chars + chars) for chars in facts_chars)
+    tokens_out = instructions_module.MAX_TOKENS * len(facts_chars)
+    caps = [instructions_module.MAX_TOKENS] * len(facts_chars)
+    if checks is not None:
+        tokens_in += measure_module.tokens_of(checks[0])
+        tokens_out += checks[1]
+        caps.append(checks[1])
+    if not caps:
+        return "next: cost: nothing: no model call"
+    return "next: cost: " + measure_module.ceiling_words(calls=calls, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source, caps=caps)
+
+
+def _pair_facts(result: findings.Result | None) -> tuple[str | None, str | None, str | None]:
+    """(the pair's words, its standing's words, the warning for an instruction
+    built on one of its findings -- None for a cleared pair)."""
+    if result is None:
+        return None, None, None
+    judge = "itself" if result.judge == result.specialists else result.judge.where
+    pair = f"{result.specialists.where} judged by {judge}"
+    standing = agents_module.pair_standing(result.specialists, result.judge)
+    if standing == measure_module.CLEARED:
+        return pair, "the pair cleared the bar", None
+    words = JUDGE_STANDING[standing]
+    return pair, f"the pair {words}", f"this finding comes from a pair that {words}"
+
+
+def _say_text(text: str, *, source: str) -> None:
+    """An instruction's text, whole, on stderr between two marker lines."""
+    print(NEXT_TEXT_BEGIN.format(source=source), file=sys.stderr)
+    for line in text.splitlines():
+        print(line, file=sys.stderr)
+    print(NEXT_TEXT_END, file=sys.stderr, flush=True)
+
+
+def write_instruction(
+    root: Path,
+    consent: Consent,
+    model: str | None,
+    candidate: instructions_module.Candidate,
+    picture_text: str,
+    listed: Sequence[str],
+    inputs: Inputs,
+    *,
+    casefold: bool,
+    template: bool,
+    paid: Callable[[dict[str, int] | None, float | None, int], None],
+) -> tuple[str, bool, str | None]:
+    """One instruction's body: the model's text when it passes code's checks,
+    else the template with one line saying which failed. Returns (body,
+    whether it is the template, that line or None). `hold_reason` first, the
+    price line, one call through `proposer.complete`, the ledger through
+    `paid`; a text that fails `instructions.check` is never shown."""
+    fixed = instructions_module.template(candidate)
+    if template or model is None:
+        return fixed, True, None
+    held = hold_reason(root)
+    if held is not None:
+        return fixed, True, f"no model call: {held}; the template is shown"
+    announce_price(root, consent, model)
+    request = instructions_module.request(model, picture_text, instructions_module.facts_text(candidate))
+    try:
+        completion = proposer_module.complete(proposer_module.chat_completion_body(request))
+    except ProposerError as exc:
+        if isinstance(exc, TimedOut):
+            unanswered(root, consent, "next", exc, model=model)
+        return fixed, True, f"the model's call failed: {exc}; the template is shown"
+    paid(usage_of(completion), cost_of(completion), retries_of(completion))
+    try:
+        text = instructions_module.parse_reply(
+            proposer_module.tool_arguments(completion, instructions_module.TOOL_NAME, out_of_room=f"The model ran out of room ({instructions_module.MAX_TOKENS} tokens) before finishing the instruction.")
+        )
+    except (ProposerError, ValueError) as exc:
+        return fixed, True, f"the model's reply failed: {exc}; the template is shown"
+    checked = instructions_module.check(text, candidate, listed, inputs, casefold=casefold)
+    if checked.problem is not None:
+        return fixed, True, f"the model's text failed: {checked.problem}; the template is shown"
+    return checked.text, False, None
+
+
+@next_app.command()
+def next_command(
+    root: RootArgument = Path("."),
+    run_tests: RunTestsOption = False,
+    timeout: TimeoutOption = None,
+    template: Annotated[
+        bool,
+        typer.Option(
+            "--template",
+            help="No writer call: every instruction is the fixed template built from the facts, shown, editable and approvable as any other. The checks still run.",
+        ),
+    ] = False,
+) -> None:
+    """Instructions for your coding agent, one at a time, from what samt checks and stores -- yours to approve.
+
+    The checks run first, as `samt .` would with the project's setup answers
+    (the report on stdout, recorded as every full run is). Then, from this
+    run's report, the newest stored `samt agents` run and the record of
+    work, the facts: errors first (a Done line the disk disproves, a guard
+    that broke, an earlier phase's criterion not met, a finding of
+    not-as-claimed or cannot-fail), then drift, then the current phase's
+    criteria not met. For each, one instruction: written by the model shown
+    samt's whole picture of the project and the one fact, checked by code
+    (the same criterion, every bounded file named and nothing outside it,
+    no verdict word, a cap), else the fixed template; shown to you whole
+    with whose fact it rests on and what may be changed. You approve, edit
+    or delete each; Enter stops. An approved instruction is stored sealed
+    outside the project and handed to your coding agent once, at its next
+    stop, through the samt stop hook (samt hooks) -- cancelled and returned
+    to you if its files or its criterion changed in between -- and printed
+    to copy by hand. Nothing samt reports depends on an instruction. Needs a
+    terminal.
+
+    Exit codes: 0 once the first question was answered, whatever the checks
+    or the calls did. 2 refused before anything was spent. The checks' own
+    exit code is `samt .`'s to give.
+    """
+    _utf8(sys.stdout)
+    _utf8(sys.stderr)
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        print(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, run_tests)
+    timeout = timeout_for(consent, timeout)
+    # Refusals before anything is spent, cheapest first.
+    if not setup_module.interactive():
+        print(f"samt: {NEXT_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if consent.paused:
+        print(f"samt: {NEXT_PAUSED}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    try:
+        inputs = load(root)
+    except LoaderError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    try:
+        snapshot = take(root)
+    except SnapshotError as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    listed = [entry.path for entry in snapshot.files]
+    casefold = casefolds(root)
+    checks_model = needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
+    selection = selected(root)
+    model: str | None = None
+    found: Resolution | None = None
+    if checks_model or not template:
+        # A key where the checks or the writer would call a model: `--template`
+        # makes the writer free; the checks still call one where the goal is
+        # not anchored end to end.
+        if selection.problem:
+            print(f"samt: {selection.problem}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        if not has_key():
+            print(f"samt: {missing_key(selection)}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        found = resolution(None, root)
+        model = found.model
+        if model == UNNAMED:
+            print(f"samt: {no_model(found, selection)}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+    where = destination(root) if model is not None else None
+
+    # What is stored: the instructions, and the newest complete agents run.
+    entries, store_notes = instructions_module.read(root)
+    for line in store_notes:
+        _warn(line)
+    newest = findings.newest(root)
+    result: findings.Result | None = None
+    incomplete_run: str | None = None
+    if newest is not None:
+        if newest[1].complete:
+            result = newest[1]
+        else:
+            incomplete_run = f"the newest samt agents run ({instructions_module.when(newest[1].at)}) is incomplete: no raised error and no drift come from it"
+    pair, standing_words, warning = _pair_facts(result)
+
+    # The screen: what the checks will do, the model, the picture's size, the ceiling.
+    _tell(NEXT_INTRO)
+    checks_words = ("1 model call" if checks_model else "no model call") + (
+        ", test commands per your setup answer" if run_tests else ", no test command (pass --run-tests)"
+    )
+    _tell(f"next: the checks run first, as samt . does: {checks_words}")
+    recorded, _ = history.read(root, last=1)
+    last_report = recorded[-1].report if recorded else None
+    guess = instructions_module.picture(
+        inputs,
+        render_text(last_report) if last_report is not None else None,
+        report_at=instructions_module.now_at(),
+        checks_why="not run yet",
+        result=result,
+        pair=pair,
+        standing=standing_words,
+    )
+    picture_chars = len(guess)
+    size_note = (
+        "the newest recorded report's size; this run's may differ"
+        if last_report is not None
+        else "the goal's alone: no run is recorded yet, so the report's size is unknown until the checks run"
+    )
+    if template:
+        _tell(NEXT_TEMPLATE)
+    else:
+        assert found is not None
+        _tell(
+            f"next: model {destination_words(found, selection)}; the writer is shown the whole report and the goal "
+            f"(about {baseline.size_words(len(guess.encode('utf-8')))}, {measure_module.tokens_of(picture_chars):,} tokens -- {size_note}) "
+            "on every call, then one instruction's facts; no file text is sent beyond the lines the report and the store already hold"
+        )
+    # The candidates the store and the goal can already name: one call each, at most.
+    early = 0
+    if not template:
+        if result is not None:
+            early += sum(1 for stored in result.findings if stored.kind in instructions_module.RAISED or stored.kind == "drift")
+        if last_report is not None:
+            early += sum(1 for phase in last_report.phases for item in phase.criteria if report_module.tag(item) in (report_module.NOT_MET, report_module.GUARD_BROKEN))
+    total = early + (1 if checks_model else 0)
+    _tell(
+        f"next: up to {total} model call{'s' if total != 1 else ''}: the checks' {1 if checks_model else 0}, then 1 per instruction samt can already name "
+        f"({early}: the stored findings, and the criteria the last recorded run has as not met), each priced before it"
+    )
+    price: Price | None = None
+    source = ""
+    if model is not None:
+        price = typed_price(consent, model, root)
+        source = "the price you typed"
+        if price is None:
+            price = listed_price(model, selection.provider)
+            source = f"the price {selection.provider.name} lists now"
+    checks_size: tuple[int, int] | None = None
+    if checks_model and model is not None:
+        request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
+        checks_size = (len(json.dumps(request)), request["max_tokens"])
+    _tell(_next_cost_line(calls=total, picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * early, checks=checks_size, price=price, source=source))
+    if incomplete_run:
+        _tell(f"next: {incomplete_run}")
+    hooked = stop_hook_installed(root)
+    _tell(NEXT_DELIVERY if hooked else NEXT_NO_HOOK)
+    if total and model is not None:
+        try:
+            permit_call(root, consent)
+        except Held as exc:
+            print(f"samt: no model call: {exc}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT) from None
+        announce_price(root, consent, model, calls=total, up_to=True)
+    try:
+        answer = read_line(NEXT_QUESTION).strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        _tell(NEXT_NOT_RUN)
+        raise typer.Exit(code=EXIT_OK)
+
+    # The checks, as samt . would run them; their report on stdout, recorded.
+    report: Report | None = None
+    checks_why: str | None = None
+    walked: Sequence[str] = listed
+    try:
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=_tell)
+    except Held as exc:
+        checks_why = str(exc)
+    except (LoaderError, SnapshotError, ProposerError) as exc:
+        checks_why = str(exc)
+        if isinstance(exc, TimedOut):
+            unanswered(root, consent, "propose", exc)
+    report_at = instructions_module.now_at()
+    if checks_why is not None:
+        _tell(NEXT_CHECKS_FAILED.format(why=checks_why))
+    else:
+        report = completed.report
+        walked = completed.walked or listed
+        for line in record(root, completed, source="cli", run_tests=run_tests):
+            print(f"samt: {line}", file=sys.stderr)
+        print(render_text(report), end="", flush=True)
+
+    # The facts, no model: the candidates by kind, the bounds of each.
+    untouched: list[tuple[int, int]] = []
+    baseline_at: str | None = None
+    found_baseline, note = baseline.read(root)
+    if note:
+        _warn(note)
+    if found_baseline is not None:
+        baseline_at = found_baseline.at[:10]
+        runs, record_note = baseline.record(root)
+        if record_note:
+            _warn(record_note)
+        try:
+            changes = baseline.diff(root, snapshot, found_baseline)
+            untouched = baseline.untouched(found_baseline, runs, inputs.phases, changes.paths, casefold=casefold)
+        except Exception as exc:  # a courtesy on a next step's facts, never a failed run
+            _warn(f"the untouched candidates could not be read: {exc!r}")
+    cands, aside = instructions_module.candidates(
+        inputs,
+        report,
+        report_at=report_at,
+        result=result,
+        warning=warning,
+        pair=pair,
+        untouched=untouched,
+        baseline_at=baseline_at,
+    )
+
+    # The store read back: delivered and cancelled since the last run, the pending.
+    for line in instructions_module.state_lines(entries):
+        _tell(f"next: {line}")
+    for path, stored in entries:
+        if stored.state in ("delivered", "cancelled") and not stored.reported:
+            try:
+                instructions_module.rewrite(root, path, stored.model_copy(update={"reported": True}))
+            except OSError as exc:
+                _warn(f"the store could not be updated: {exc.strerror or exc}")
+    pending_ids = {stored.id for _, stored in entries if stored.state == "pending"}
+    deleted_ids = {stored.id for _, stored in entries if stored.state == "deleted"}
+    kept = [candidate for candidate in cands if candidate.id not in pending_ids and candidate.id not in deleted_ids]
+    skipped_deleted = sum(1 for candidate in cands if candidate.id in deleted_ids)
+    _tell(f"next: {instructions_module.counted_words(kept, result=result, pair=pair, standing=standing_words)}")
+    for line in aside:
+        _tell(f"next: set aside: {line}")
+    if skipped_deleted:
+        _tell(f"next: {skipped_deleted} candidate{'s' if skipped_deleted != 1 else ''} you deleted earlier stand{'s' if skipped_deleted == 1 else ''} unchanged and {'is' if skipped_deleted == 1 else 'are'} not proposed again")
+    if not kept:
+        raise typer.Exit(code=EXIT_OK)
+    picture_text = instructions_module.picture(
+        inputs,
+        render_text(report) if report is not None else None,
+        report_at=report_at,
+        checks_why=checks_why,
+        result=result,
+        pair=pair,
+        standing=standing_words,
+    )
+    if not template and model is not None:
+        _tell(
+            _next_cost_line(
+                calls=len(kept),
+                picture_chars=len(picture_text),
+                facts_chars=[len(instructions_module.facts_text(candidate)) for candidate in kept],
+                checks=None,
+                price=price,
+                source=source,
+            )
+            + f" -- {len(kept)} instruction{'s' if len(kept) != 1 else ''} to write, one call each, made just before each is shown"
+        )
+    try:
+        answer = read_line(NEXT_FIRST).strip().lower()
+    except EOFError:
+        answer = ""
+    if answer not in ("y", "yes"):
+        _tell(NEXT_STOPPED)
+        raise typer.Exit(code=EXIT_OK)
+
+    # One instruction at a time: the writer, code's checks, the text, the question.
+    shelf = deep_module.reads.shelf(root, snapshot)
+    digests: dict[str, str | None] = {}
+
+    def digest_of(path: str) -> str | None:
+        if path not in digests:
+            digest = deep_module.reads.digest(shelf, path)
+            digests[path] = digest[0] if digest else None
+        return digests[path]
+
+    def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+        if retries and model is not None:
+            _tell(retried_line(model, retries))
+        problem = ledger.append(
+            root,
+            ledger.call(root, "next", source="cli", retries=retries, model=model, tokens=usage, cost=cost, price=typed_price(consent, model, root)),
+        )
+        if problem:
+            _warn(problem)
+
+    by_model = by_template = approved = deleted = 0
+    fallbacks: list[str] = []
+    stopped = False
+    for number, candidate in enumerate(kept, start=1):
+        body, is_template, why = write_instruction(
+            root, consent, model, candidate, picture_text, listed, inputs, casefold=casefold, template=template, paid=paid
+        )
+        if is_template:
+            by_template += 1
+            if why:
+                fallbacks.append(why)
+        else:
+            by_model += 1
+        source_words = "the template" if is_template else "the model's text"
+        while True:
+            also = f" -- {candidate.also}" if candidate.also else ""
+            _tell(f"next: [{number} of {len(kept)}] {instructions_module.kind_words(candidate.fact.kind)} on {candidate.fact.where}{also}")
+            if candidate.fact.warning:
+                _tell(f"next: warning: {candidate.fact.warning}")
+            if why:
+                _tell(f"next: {why}")
+                why = None
+            text = instructions_module.whole(body, candidate)
+            _say_text(text, source=source_words)
+            try:
+                answer = read_line(NEXT_ANSWER).strip().lower()
+            except EOFError:
+                answer = ""
+            if answer in ("a", "approve", "y", "yes"):
+                stamps = instructions_module.stamps(candidate.bounds, walked, digest_of, casefold=casefold)
+                instruction = instructions_module.Instruction(
+                    project=trust_key(root),
+                    id=candidate.id,
+                    kind=candidate.fact.kind,
+                    phase=candidate.fact.phase,
+                    criterion=candidate.fact.criterion,
+                    bounds=candidate.bounds,
+                    fact=candidate.fact,
+                    version=candidate.version,
+                    text=text,
+                    template=is_template,
+                    destination=where if not is_template and source_words == "the model's text" else None,
+                    stamps=stamps,
+                    state="pending",
+                    at=instructions_module.now_at(),
+                )
+                try:
+                    instructions_module.write(root, instruction)
+                except OSError as exc:
+                    _tell(f"next: the instruction could not be stored ({exc.strerror or exc}); nothing is delivered, and the text is below to copy by hand")
+                else:
+                    approved += 1
+                    goes = (
+                        "handed to your coding agent at its next stop, where a samt stop hook is installed (samt hooks)"
+                        if hooked
+                        else "no samt stop hook is installed here (samt hooks --install), so it waits in the store"
+                    )
+                    _tell(f"next: approved and stored (pending) in {instructions_module.directory(root)}; {goes}")
+                print(NEXT_COPY_BEGIN, file=sys.stderr)
+                for line in text.splitlines():
+                    print(line, file=sys.stderr)
+                print(NEXT_COPY_END, file=sys.stderr, flush=True)
+                break
+            if answer in ("d", "delete"):
+                record_ = instructions_module.Instruction(
+                    project=trust_key(root),
+                    id=candidate.id,
+                    kind=candidate.fact.kind,
+                    phase=candidate.fact.phase,
+                    criterion=candidate.fact.criterion,
+                    bounds=candidate.bounds,
+                    fact=candidate.fact,
+                    version=candidate.version,
+                    text=text,
+                    template=is_template,
+                    stamps={},
+                    state="deleted",
+                    at=instructions_module.now_at(),
+                )
+                try:
+                    instructions_module.write(root, record_)
+                except OSError as exc:
+                    _tell(f"next: deleted; it could not be remembered ({exc.strerror or exc}), so it is proposed again next time")
+                else:
+                    _tell("next: deleted; not proposed again while its fact stands")
+                deleted += 1
+                break
+            if answer in ("e", "edit"):
+                _tell(NEXT_EDIT)
+                edited = instructions_module.read_paragraph(read_line)
+                if not edited:
+                    continue
+                checked = instructions_module.check(edited, candidate, listed, inputs, casefold=casefold)
+                if checked.outside:
+                    added = tuple(path for path in checked.outside if path not in candidate.bounds)
+                    _tell(f"next: bounds: {instructions_module.files_words(candidate.bounds)}, and now {instructions_module.files_words(added)}")
+                    try:
+                        confirm = read_line(NEXT_CONFIRM_BOUNDS).strip().lower()
+                    except EOFError:
+                        confirm = ""
+                    if confirm not in ("y", "yes"):
+                        continue
+                    candidate = candidate.model_copy(update={"bounds": (*candidate.bounds, *added)})
+                    checked = instructions_module.check(edited, candidate, listed, inputs, casefold=casefold)
+                if checked.problem is not None:
+                    _tell(f"next: the edit failed: {checked.problem}; type it again")
+                    continue
+                body = checked.text
+                is_template = False
+                source_words = "your text"
+                continue
+            stopped = True
+            _tell(NEXT_STOPPED)
+            break
+        if stopped:
+            break
+    left = len(kept) - approved - deleted - (1 if stopped else 0)
+    reasons = f" ({'; '.join(fallbacks)})" if fallbacks else ""
+    _tell(
+        f"next: {by_model} instruction{'s' if by_model != 1 else ''} written by the model, {by_template} shown as the template{reasons}; "
+        f"{approved} approved, {deleted} deleted, {max(0, left) + (1 if stopped else 0)} not reached"
+    )
+    raise typer.Exit(code=EXIT_OK)
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:2] == ["agents"]:
         agents_app(sys.argv[2:], prog_name="samt agents")
+    elif sys.argv[1:2] == ["next"]:
+        next_app(sys.argv[2:], prog_name="samt next")
     elif sys.argv[1:2] == ["mcp"]:
         mcp_app(sys.argv[2:], prog_name="samt mcp")
     elif sys.argv[1:2] == ["sync"]:

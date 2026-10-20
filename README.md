@@ -1193,7 +1193,10 @@ hooks in `samt setup`):
   transcript, as a new instruction. The same answer carries what your last
   `samt agents` run found, once each and only when that run's (specialists,
   judge) pair cleared the measure (see "Agents"), worded as something to
-  check and decide, never an order. Never a model call. An agent is *found*
+  check and decide, never Samt's order -- and, between the two, one
+  instruction you approved at `samt next` (see "Next"), once, cancelled and
+  returned to you if its files or its criterion changed since you approved
+  it. Never a model call. An agent is *found*
   when its directory is in your home (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.copilot`) or in the project; nothing is written for one that is not,
   and `--agent NAME` writes one regardless. Where each goes, from each tool's
@@ -1578,6 +1581,65 @@ behind a gutter. Each finding goes once and then the hook is quiet until
 the next run; a finding on a criterion you reworded since stays with you.
 The hook reads the store and calls no model. Below the bar, or unmeasured,
 the agents speak only to the person who typed the command.
+
+## Next
+
+```sh
+samt next .              # the checks, then one instruction at a time for your coding agent -- yours to approve
+samt next . --template   # the same, with no writer call: every instruction is the fixed template
+```
+
+Samt knows three things it never turned into a sentence a coding agent can
+act on: what is wrong (a Done line the disk disproves, a guard that broke, a
+criterion of an earlier phase that fails, a finding of `samt agents` that
+code does not do what is claimed or a test cannot fail), where the project
+drifted, and which criterion of the current phase is next. `samt next` turns
+each into an **instruction**: one task, bounded to one criterion and its
+files, in this order -- errors first (proven ones before raised ones), then
+drift, then next steps. It runs the checks first, as `samt .` would (the
+report on stdout, recorded), gathers the facts from that report, the newest
+stored `samt agents` run and the record of work, and then, for each, asks a
+model to write the instruction -- shown Samt's whole picture of the project
+(the goal and its principles, every phase with each criterion's verdict from
+this run, a summary of the stored findings) and then the one fact -- and
+checks the result in code: it names its criterion and no other, names every
+bounded file and nothing outside the bounds, carries no verdict word of its
+own, and fits in eight lines. A text that fails is never shown; a fixed
+template built from the same facts is, with the reason. Two lines are
+Samt's on every instruction and stay: whose fact it rests on (`-- rests on:
+the report of 2026-10-19 10:02Z has 2.1 CONTRADICTED: PROJECT_STATE.md says
+done and the disk disagrees`) and what may be changed (`-- change only
+src/app/report.py and that Done line in PROJECT_STATE.md; touch nothing
+else`).
+
+```
+samt: next: [1 of 2] proven error (CONTRADICTED) on 2.1
+---- the model's text; the last two lines are samt's and stay ----
+Criterion 2.1 asks for src/app/report.py with def render, and PROJECT_STATE.md claims it is done. The report has that claim failing: the file is not on disk. Either write src/app/report.py with a render function, or correct the Done line that claims it.
+-- rests on: the report of 2026-10-19 10:02Z has 2.1 CONTRADICTED: PROJECT_STATE.md says done and the disk disagrees
+-- change only src/app/report.py and that Done line in PROJECT_STATE.md; touch nothing else
+----
+Approve, edit, delete, or Enter to stop [a/e/d]:
+```
+
+You approve, edit (a paragraph; an edit that names a file outside the
+bounds lists the bounds as they would be and asks you to confirm them) or
+delete each; Enter stops. An approved instruction is stored sealed outside
+the project and printed to copy by hand, and the stop hook (`samt hooks`)
+hands it to your coding agent once, at its next stop, as *your* order --
+`An instruction the user approved at a terminal (samt next, 2026-10-19
+10:02Z):` -- after the sync reason and before the agents' findings. If a
+bounded file or the criterion changed between your approval and that stop,
+the instruction is cancelled, returned to you at the next `samt next`, and
+proposed again from the facts as they stand. A deleted candidate is not
+proposed again while its fact stands. Nothing Samt reports depends on an
+instruction: no verdict, tag, count or exit code moves, and the command
+exits 0 once you answered its first question. Before anything is spent it
+says the model, the picture's size, how many calls at most and the ceiling
+in dollars; every writer call is one ledger line of kind `next`. A finding
+from a (specialists, judge) pair that measured below the bar may still
+become an instruction -- a warning stands above it and inside its
+attribution line. Needs a terminal.
 
 ## Development
 

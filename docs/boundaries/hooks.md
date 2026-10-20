@@ -15,17 +15,19 @@ files Samt writes inside a project besides PROJECT_STATE.md, the
 FINAL_RESULT.md that `samt init --write` creates when there is none (see "The
 init boundary"), and its own `.samt/` (see "The history boundary"); outside
 it, only the trust file with its fingerprints, the ledger, the sealed
-directory (see "The consent boundary" and "The sealed boundary") and, since
+directory (see "The consent boundary" and "The sealed boundary"), since
 2026-10-18, one number in the agents' store: how many times a finding was
-delivered (the eleventh rule below). Eleven rules:
+delivered (the eleventh rule below), and, since 2026-10-19, the state of an
+instruction in `samt next`'s store: `delivered` or `cancelled` with the
+reason (the twelfth rule). Twelve rules:
 
 - **Warn or block, never write.** No installed artifact runs
   `samt sync --write`. A pre-commit that wrote would mutate the tree
   mid-commit with the staged copy still stale; the stop hook blocking with a
   reason makes the agent run the fix visibly and update Done itself. The
-  one thing a hook writes is outside the project: the delivery count in the
-  agents' store, so that a finding is handed over once and not at every
-  stop.
+  only things a hook writes are outside the project: the delivery count in
+  the agents' store and the state of an instruction in `samt next`'s store,
+  so that each is handed over once and not at every stop.
 - **No model unless the project is in Automatic mode.** The pre-commit is
   one script in every mode: it runs `samt hooks --pre-commit`, which always
   does the free check (bare `samt sync`'s answer, keyless) and runs the full
@@ -92,13 +94,16 @@ delivered (the eleventh rule below). Eleven rules:
   which the agent may stop; "never blocks" means never prevents the agent
   from finishing, never a condition it must meet first. The sync reason,
   when there is one, comes first in the same answer, the two separated by a
-  blank line; the answer's keys stay `STOP_ANSWER_KEYS`. The words are
-  `findings.delivery_reason`: `Samt's agents (models, not checks; samt
+  blank line (since 2026-10-19 an approved instruction sits between them,
+  the twelfth rule); the answer's keys stay `STOP_ANSWER_KEYS`. The words
+  are `findings.delivery_reason`: `Samt's agents (models, not checks; samt
   agents, <when>) raised N things to look at; nothing Samt reports depends
   on them. Check each and decide:` then one numbered line per finding —
   where it is on the goal now, the path, the kind, which agent raised it and
   that the judge kept it, the concern — and its cited line beneath behind a
-  gutter (`|`), never inside a code fence. Every piece of project text and
+  gutter (`|`), never inside a code fence; never Samt's order — an
+  instruction the user approved at a terminal is the user's, and says so
+  (the twelfth rule). Every piece of project text and
   every model sentence in it goes through `findings.sanitized`: printable
   characters only (no control character, so no ANSI escape or newline; no
   format character, so no bidirectional override and nothing zero-width), a
@@ -113,6 +118,44 @@ delivered (the eleventh rule below). Eleven rules:
   silence for this half and never touches the sync half or the exit code.
   Copilot CLI reading Claude Code's file runs the hook twice per stop; the
   second run finds the count already written and says nothing.
+- **The stop hook's third input is `samt next`'s store, and it hands one
+  approved instruction over per stop, once, as the user's order.** Step 5
+  of the plan, the plan, built 2026-10-19 (see "The
+  next boundary"). The same block answer, in this order: the sync reason
+  when there is one, then the instruction, then the findings' "check this",
+  blank lines between. Every condition is code's (`hooks._instruction`,
+  asking `instructions.py`): the first `pending` instruction in the store's
+  order -- the order the user approved them in, which is the plan's order
+  of kinds -- whose facts still stand; the change check first
+  (`instructions.drifted`: the hook walks the project, re-stamps the
+  instruction's bound paths by the record's own rule, `baseline.stamp_of`,
+  and compares them with the stamps at approval, and re-reads the
+  criterion's goal version -- a bound file changed, added or gone, or the
+  criterion reworded or dropped, marks the instruction `cancelled` with the
+  reason, written to the store before anything else, and the next pending
+  one is tried; the whole tree is not the scope, since a stop follows an
+  edit); the one delivered is marked `delivered` with the instant and sealed
+  before the answer goes out, so a state that cannot be written delivers
+  nothing; and once (`instructions.ROUNDS`, equal to `findings.ROUNDS`,
+  pinned: the planned rule's "once per finished task, never per edit").
+  The words are `instructions.delivery_words`: `An instruction the user
+  approved at a terminal (samt next, <when>):` then the approved text,
+  whose last two lines are code's -- the attribution to the fact, with the
+  pair's standing where it did not clear, and the bound (`-- change only
+  ...; touch nothing else`) -- every line through `findings.sanitized`,
+  never inside a code fence. **Never Samt's order**: the eleventh rule's
+  "never an order" is reworded so -- an instruction the user approved at a
+  terminal is the user's, and its first line says who approved it and when
+  (decided 2026-10-19, question 5 of the plan). The hook calls no model and
+  spends nothing here either; `samt next` says before its first question
+  where approved instructions go (`cli.NEXT_DELIVERY`) and, where no stop
+  hook is installed, that the text is there to copy by hand
+  (`cli.NEXT_NO_HOOK`). Any failure in this part -- a store that does not
+  read, a damaged seal, a goal the loader refuses, a walk that fails, a
+  state that cannot be written, a bug -- is silence for this part and never
+  touches the other two or the exit code. Copilot CLI reading Claude Code's
+  file runs the hook twice per stop; the second run finds the state written
+  and says nothing.
 - **A hook finds samt at run time, in one order, out loud**
   (`hooks.RESOLVE_ORDER`). It bakes at most one launcher path — `samt` on
   PATH at install, else the one beside the installing interpreter — and
@@ -228,5 +271,8 @@ duplicate line, and the status says so beside Copilot's (the findings go
 once: the second run finds them counted).
 
 `hooks.py` imports no LLM and not the proposer; for the findings it imports
-`findings` (the store) and `measure` (the pair's standing), neither of which
-reaches a provider, and never `agents` or `deep` (a test pins it).
+`findings` (the store) and `measure` (the pair's standing), for the
+instructions `instructions` (the store and the change check), `snapshot` and
+`reads` (the walk and the digests the stamps are made of), none of which
+reaches a provider, and never `agents`, `deep` or `proposer` (a test pins
+it, `instructions` included).

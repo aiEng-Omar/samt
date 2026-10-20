@@ -11,8 +11,9 @@ outside it, sealed, a file written by anything but Samt reads as no result.
 
 Each finding is stored as **(kind, criterion, path)** plus its line, its
 concern, its role, its goal version and how many times it was delivered --
-the triple is what the measure and the next-instruction step read. Never a
-verdict, never file text beyond the cited line.
+the triple is what the measure reads and what `samt next` builds a raised
+error's or a drift's instruction from (`instructions.candidates`, since
+2026-10-19). Never a verdict, never file text beyond the cited line.
 
 **Delivery is this module's decision, in code** (`deliverable`), and the stop
 hook (`hooks.stop_hook_check`) only asks it: from the newest result alone,

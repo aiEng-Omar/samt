@@ -205,7 +205,11 @@ history --spend`; `none` — no figure and no price that covers the call,
 recorded with `cost: null`, and one such call stops automatic paid work for
 the rest of the local calendar day, with the reason on screen; the price
 line names the day's unpriced calls by kind (`ledger.KIND_WORDS`: `(1
-unpriced: 1 doctor probe)`), so the user can tell which call it was. A
+unpriced: 1 doctor probe)`), so the user can tell which call it was; the
+kinds are `ledger.Kind`'s closed list, which gained `next` on 2026-10-19
+(`samt next`'s writer call, `next instruction call`) -- a kind of its own
+rather than `investigate` with a role, so a reader of that parenthesis looks
+in the right place. A
 reply that came back and was billed is never `none`: a probe that failed
 on its reply keeps the response's count and cost (`proposer.ProbeFailed`,
 2026-10-09). A table of

@@ -997,7 +997,10 @@ def test_agents_reaches_the_provider_only_through_the_proposer_and_reads_only_th
 
 def test_no_module_but_the_cli_imports_agents_or_findings():
     for path in SRC.glob("*.py"):
-        if path.name in ("cli.py", "agents.py", "findings.py"):
+        # `instructions.py` (samt next, 2026-10-19) builds a raised error's
+        # and a drift's instruction from the store's triples; it is as pure as
+        # the store, and the hook may import it (tests/test_hooks.py pins that).
+        if path.name in ("cli.py", "agents.py", "findings.py", "instructions.py"):
             continue
         source = path.read_text(encoding="utf-8")
         assert "samt.agents" not in source and "samt.findings" not in source, path.name
