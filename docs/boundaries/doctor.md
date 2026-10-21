@@ -7,7 +7,8 @@ for. `samt doctor [ROOT] [--offline] [--json]` answers once, one line per
 check (`.env`, endpoint, key, model, listed, provider, measured, goal, state,
 agent, outline), each `ok`, `warn`, `FAIL` or `skip`. The `endpoint` line is the providers table's
 answer (`providers.select`): which row won and from what — `SAMT_PROVIDER`,
-the one key exported, or the default naming the keys it saw — and its base
+the row chosen at setup, the one key stored, the one key exported, or the
+default naming the keys it saw — and its base
 URL, the lever a `.env` holds, on screen before any call; a provider name
 Samt does not know, or a local server with no `SAMT_BASE_URL`, is a `FAIL`
 there and the probe is skipped as `endpoint failed`. The key line follows

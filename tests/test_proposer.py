@@ -1700,7 +1700,7 @@ def test_a_rejected_stored_key_says_samt_setup_replaces_it(project, monkeypatch)
 
 
 def test_the_default_model_is_the_best_entry_samt_ships_for_the_row_and_no_row_names_one(monkeypatch):
-    from samt import measure
+    from samt import keystore, measure
     from samt.proposer import no_model, resolution
 
     monkeypatch.delenv(MODEL_ENV, raising=False)
@@ -1717,13 +1717,41 @@ def test_the_default_model_is_the_best_entry_samt_ships_for_the_row_and_no_row_n
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
     found = resolution()
     assert found.model == UNNAMED and found.kind == "unnamed"
-    assert no_model(found) == (
-        "no model: deepseek has no measured standing and no destination chosen for this project; "
-        "run `samt setup` at a terminal to pick one from DeepSeek's list, or set SAMT_MODEL"
+    assert found.source == "deepseek has no measured standing and no destination chosen for this project"
+    # The one message (the plan, rule 7): the folder as given, and
+    # under it what was found -- the keys by their providers' names, never a
+    # value, and that no model is chosen. "Standing" is not a word on a screen.
+    assert no_model(found, root="/shop") == (
+        "this folder is not set up for samt: run `samt setup /shop`\n"
+        "  a key for DeepSeek is in the environment; no model is chosen for this folder"
     )
-    with pytest.raises(ProposerError, match="run `samt setup` at a terminal") as exc_info:
+    assert "standing" not in no_model(found, root="/shop")
+    with pytest.raises(ProposerError, match="this folder is not set up for samt") as exc_info:
         complete({"model": UNNAMED, "messages": []}, client=FakeClient(tool_call({})))
-    assert str(exc_info.value) == no_model(found)
+    assert str(exc_info.value) == no_model(found)  # the bound project, `.` here
+    assert str(exc_info.value).startswith("this folder is not set up for samt: run `samt setup .`\n")
+    # A key stored, two exported: every one named, the stored one apart.
+    keystore.write("OPENROUTER_API_KEY", "sk-or-stored", store="file")
+    monkeypatch.setenv("XAI_API_KEY", "k")
+    monkeypatch.setenv("SAMT_PROVIDER", "mistral")
+    found = resolution()
+    assert found.model == UNNAMED
+    assert no_model(found, root="/shop").splitlines()[1] == (
+        "  keys for xAI and DeepSeek are in the environment; a key for OpenRouter is stored; "
+        "no model is chosen for this folder"
+    )
+    monkeypatch.delenv("SAMT_PROVIDER")
+    monkeypatch.delenv("XAI_API_KEY")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    keystore.forget(("OPENROUTER_API_KEY",))
+    # A selection with a problem is that problem, a different situation.
+    monkeypatch.setenv("SAMT_PROVIDER", "opnai")
+    found = resolution()
+    assert found.model == UNNAMED and no_model(found) == found.source
+    assert no_model(found).startswith("SAMT_PROVIDER=opnai names no provider Samt knows")
+    monkeypatch.delenv("SAMT_PROVIDER")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
+    found = resolution()
     # The environment and the argument still win over everything.
     monkeypatch.setenv(MODEL_ENV, "deepseek-flash")
     assert resolve_model() == "deepseek-flash" and resolution().kind == "environment"

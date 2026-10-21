@@ -144,9 +144,11 @@ project, so you type it once.
 One key, for whichever provider you use: `samt setup` asks for it at a
 terminal and keeps it out of the project (below), or you export it. The
 provider is, in order: the one `SAMT_PROVIDER` names; the one you chose at
-`samt setup` for the project; the one whose key is the single key exported;
-the one whose key is the single key stored; OpenRouter. `samt doctor` says
-which won and why.
+`samt setup` for the project; the one whose key is the single key stored;
+the one whose key is the single key exported; OpenRouter. A stored key was
+typed into samt on purpose; an exported one is often there for another
+program (Gemini CLI reads `GEMINI_API_KEY`), and the key passed over is
+named beside the price. `samt doctor` says which won and why.
 
 | Provider (`SAMT_PROVIDER`) | Key | Forced tool call | `strict` on the wire | Price in the response |
 |---|---|---|---|---|
@@ -163,7 +165,7 @@ which won and why.
 | Variable | |
 |---|---|
 | `SAMT_MODEL` | Optional. The model on that provider. Unset, the model you chose at `samt setup` for this project; else the measured default (below); else a refusal that names `samt setup`. |
-| `SAMT_PROVIDER` | Optional. One of the names above; unset, the provider chosen at `samt setup`, else the single exported key's, else the single stored key's, else OpenRouter. |
+| `SAMT_PROVIDER` | Optional. One of the names above; unset, the provider chosen at `samt setup`, else the single stored key's, else the single exported key's, else OpenRouter. |
 | `SAMT_BASE_URL` | With `SAMT_PROVIDER=local`: the server, `http://localhost:11434/v1` for Ollama, `http://localhost:1234/v1` for LM Studio. Ignored beside any other provider, and the doctor says so. |
 
 **Which model.** No row names a default model: five of eight that once

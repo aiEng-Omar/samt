@@ -118,9 +118,11 @@ included, through the provider's list."""
 UNNAMED = "(no model: set SAMT_MODEL)"
 """What `resolve_model` returns when nothing names a model -- no
 `SAMT_MODEL`, no destination chosen at `samt setup` for the project, and
-nothing measured on the row that the provider still lists. A string, so
-every line that prints the model prints a fix; `complete` refuses to send
-it, with `no_model`'s words."""
+nothing measured on the row that the provider still lists. A sentinel for
+code, never a model name on a screen (the plan, Part 3, since
+2026-10-21): every door resolves before it prints anything about a call,
+and prints `no_model`'s words instead; `complete` refuses to send it with
+the same words."""
 
 TOOL_NAME = "propose_claims"
 MAX_TOKENS = 4_096
@@ -990,15 +992,46 @@ def resolve_model(model: str | None = None, root: Path | None = None) -> str:
     return resolution(model, root).model
 
 
-def no_model(found: Resolution, selection: Selection | None = None) -> str:
-    """The refusal every paid door prints when nothing names a model: why,
-    and the two ways to name one. Never a guess."""
+def not_set_up(root: Path | None = None) -> str:
+    """The one message of a folder no model resolves for (the plan, rule 7): what to run, naming the folder as it was given."""
+    return f"this folder is not set up for samt: run `samt setup {root if root is not None else bound()}`"
+
+
+def keys_found(found: Resolution, selection: Selection | None = None) -> str:
+    """The line under `not_set_up`: what was found -- the keys in the
+    environment and the keys stored, each by its provider's name, never a
+    value -- and that no model is chosen for this folder. Where the one
+    measured for the row was dropped from the provider's list, that too:
+    the fact a `samt doctor` would otherwise be needed for."""
     if selection is None:
         selection = selected()
-    return (
-        f"no model: {found.source}; run `samt setup` at a terminal to pick one from "
-        f"{selection.label}'s list, or set {MODEL_ENV}"
-    )
+    rows = {row.key_env: row.label for row in providers.PROVIDERS.values() if row.key_env}
+    exported = [rows[name] for name in providers.KEY_NAMES if name in os.environ]
+    stored = [rows[name] for name in providers.KEY_NAMES if name in keystore.held()]
+    parts = []
+    for labels, where in ((exported, "in the environment"), (stored, "stored")):
+        if labels:
+            parts.append(f"{'a key' if len(labels) == 1 else 'keys'} for {' and '.join(labels)} {'is' if len(labels) == 1 else 'are'} {where}")
+    if not parts:
+        parts.append("no key is in the environment or stored")
+    if found.derived is not None and found.model == UNNAMED:
+        parts.append(found.source)
+    parts.append("no model is chosen for this folder")
+    return "; ".join(parts)
+
+
+def no_model(found: Resolution, selection: Selection | None = None, root: Path | None = None) -> str:
+    """The refusal every paid door prints when nothing names a model: the one
+    message (`not_set_up`) and, indented under it, what was found
+    (`keys_found`); or, where the selection itself has a problem -- a
+    provider name Samt does not know, a local server with no address --
+    that problem alone, the situation being a different one. Never a
+    guess."""
+    if selection is None:
+        selection = selected()
+    if selection.problem:
+        return selection.problem
+    return f"{not_set_up(root)}\n  {keys_found(found, selection)}"
 
 
 KeySource = Literal["environment", "env_file", "store", ""]

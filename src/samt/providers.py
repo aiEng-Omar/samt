@@ -22,11 +22,17 @@ without touching anything that talks to a model.
 Selection (`select`) is one rule, written once, in five steps:
 `SAMT_PROVIDER` names an entry; else the provider chosen at `samt setup`
 for the project (the sealed destination's row, `chosen`); else the one
-whose key is the single key exported; else the one whose key is the single
-key stored (`stored`, the names `keystore.held` records); else OpenRouter,
-the default. The choice made at a terminal ranks above the inference from
-whichever key is in the shell (decided 2026-10-10): Samt never switches
-what the user chose. `proposer.selected` fills in the two arguments for a
+whose key is the single key stored (`stored`, the names `keystore.held`
+records); else the one whose key is the single key exported; else
+OpenRouter, the default. The choice made at a terminal ranks above the
+inference from whichever key is in the shell (decided 2026-10-10): Samt
+never switches what the user chose. A key stored ranks above a key
+exported (decided 2026-10-21, the plan, Part 3): a stored key
+was typed into samt on purpose, while an exported one is often there for
+another program -- Gemini CLI reads `GEMINI_API_KEY`, the OpenAI SDK
+`OPENAI_API_KEY` -- and the stored key is this machine's, not one
+folder's, so a folder never set up met the other program's provider. The
+key passed over is said (`note`). `proposer.selected` fills in the two arguments for a
 project; this module stays a table and a lookup. A `local` entry covers
 any OpenAI-compatible server (Ollama, LM Studio, vLLM); it needs no key and
 takes its endpoint from `SAMT_BASE_URL`, else from the address chosen at
@@ -311,11 +317,12 @@ def select(
     `SAMT_PROVIDER` names a row (a name outside the table is a problem, not a
     fallback: a typo must not quietly send the call to OpenRouter). Unset,
     the row chosen at `samt setup` for the project (`chosen`); else the one
-    whose key is the single key present in the environment; else the one
-    whose key is the single key stored (`stored`); none or several is the
-    default, and the words say which keys were seen so the doctor can print
-    them. Beside a choice, a key exported for another row is said
-    (`note`). `local` is never inferred -- it has no key to infer from --
+    whose key is the single key stored (`stored`); else the one whose key
+    is the single key present in the environment; none or several at a
+    level is the default, and the words say which keys were seen so the
+    doctor can print them. Beside a choice or a stored key, a key in the
+    environment for another row is said (`note`), with the variable that
+    would use it. `local` is never inferred -- it has no key to infer from --
     and needs an `http://` or `https://` address: `SAMT_BASE_URL`, else the
     one chosen at setup. `SAMT_BASE_URL` beside any other row is ignored and
     said. Presence decides, as in `env.apply`: an exported empty key is still
@@ -343,10 +350,15 @@ def select(
     elif picked is not None:
         provider = picked
         source = f"chosen at samt setup{chosen.when if chosen else ''}"
-        for key in exported:
-            if key != provider.key_env:
-                row = next(each for each in PROVIDERS.values() if each.key_env == key)
-                notes.append(f"{key} is exported; {PROVIDER_ENV}={row.name} uses it")
+        notes.extend(passed_over(provider, exported))
+    elif len(held) == 1:
+        (key,) = held
+        provider = next(row for row in PROVIDERS.values() if row.key_env == key)
+        source = f"the one key stored, {key}"
+        notes.extend(passed_over(provider, exported))
+    elif held:
+        provider = PROVIDERS[DEFAULT]
+        source = f"default; {len(held)} keys stored ({', '.join(held)}) and {PROVIDER_ENV} unset"
     elif len(exported) == 1:
         (key,) = exported
         provider = next(row for row in PROVIDERS.values() if row.key_env == key)
@@ -354,13 +366,6 @@ def select(
     elif exported:
         provider = PROVIDERS[DEFAULT]
         source = f"default; {len(exported)} keys exported ({', '.join(exported)}) and {PROVIDER_ENV} unset"
-    elif len(held) == 1:
-        (key,) = held
-        provider = next(row for row in PROVIDERS.values() if row.key_env == key)
-        source = f"the one key stored, {key}"
-    elif held:
-        provider = PROVIDERS[DEFAULT]
-        source = f"default; {len(held)} keys stored ({', '.join(held)}) and {PROVIDER_ENV} unset"
     else:
         provider = PROVIDERS[DEFAULT]
         source = "default; no key exported or stored"
@@ -393,6 +398,19 @@ def select(
             f"{BASE_URL_ENV} is ignored: {provider.name} has its own base URL; {PROVIDER_ENV}=local uses it",
         )
     return Selection(provider, provider.base_url, source, note="; ".join(notes) or None)
+
+
+def passed_over(provider: Provider, exported: Collection[str]) -> list[str]:
+    """One line per key in the environment that the selection passed over
+    -- another row's, beside a choice or a stored key -- naming the variable
+    that would use it: `GEMINI_API_KEY is in the environment;
+    SAMT_PROVIDER=gemini uses it`. The key is named, never read."""
+    return [
+        f"{key} is in the environment; {PROVIDER_ENV}={row.name} uses it"
+        for key in exported
+        if key != provider.key_env
+        for row in (next(each for each in PROVIDERS.values() if each.key_env == key),)
+    ]
 
 
 def closest(model: str, ids: Collection[str], limit: int = 3) -> tuple[str, ...]:

@@ -1264,6 +1264,31 @@ def test_a_no_at_review_keeps_the_scaffold_and_still_offers_setup(tmp_path: Path
     assert [entry.kind for entry in ledger.read(root)[0]] == ["draft"]  # the call happened; it is recorded
 
 
+def test_with_a_key_but_no_model_the_offer_is_the_one_message_and_no_description_is_asked(tmp_path: Path, tty, monkeypatch):
+    # the plan, Part 3: GEMINI_API_KEY exported for another
+    # program, nothing stored, no setup. Before: the offer named `(no model:
+    # set SAMT_MODEL)` as the model and asked for the description before
+    # refusing. Now the message, nothing asked, the scaffold kept; typed
+    # with --draft, exit 2 as any model failure, the files created kept.
+    root = project(tmp_path)
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    client = FakeClient(drafted())
+    use_client(monkeypatch, client)
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert f"samt: this folder is not set up for samt: run `samt setup {root}`" in result.stderr.splitlines()
+    assert "  a key for Google Gemini is in the environment; no model is chosen for this folder" in result.stderr.splitlines()
+    assert "Draft the goal file" not in result.stdout and "(no model" not in result.output
+    assert client.calls == [] and price_lines(result.stderr) == []
+    assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
+    other = project(tmp_path / "other")
+    result = runner.invoke(init_app, [str(other), "--write", "--draft"], input="n\n")
+    assert result.exit_code == EXIT_NO_REPORT
+    assert f"samt: this folder is not set up for samt: run `samt setup {other}`" in result.stderr.splitlines()
+    assert "nothing written" in result.stderr and "Describe" not in result.stdout
+    assert client.calls == [] and (other / FINAL_RESULT).exists() and (other / "PROJECT_STATE.md").exists()
+
+
 def test_without_a_key_the_offer_is_one_line_that_names_the_flag(tmp_path: Path, tty):
     root = project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")

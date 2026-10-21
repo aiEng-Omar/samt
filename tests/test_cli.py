@@ -894,6 +894,49 @@ def test_recheck_refuses_a_goal_that_changed_even_with_the_same_numbering(replay
 # --- the price before the call, and the ledger after it ----------------------------------
 
 
+def test_a_folder_no_model_resolves_for_prints_the_one_message_first_and_no_price_line(planted: Path, monkeypatch):
+    # the plan, Part 3 (2026-10-21): GEMINI_API_KEY exported for
+    # another program, nothing stored, no setup for this folder. Before: a
+    # price line naming `(no model: set SAMT_MODEL)` as the model, a note
+    # about its standing, then the refusal. Now the resolution comes before
+    # anything about a call is printed: the one message, what was found
+    # under it, exit 2, nothing spent, and the same under --deep.
+    from samt import ledger
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    use_client(monkeypatch, _Untouchable())
+    for flags in ((), ("--deep",)):
+        result = runner.invoke(app, [str(planted), *flags])
+        assert result.exit_code == EXIT_NO_REPORT, result.stderr
+        lines = result.stderr.splitlines()
+        assert lines[0] == f"samt: this folder is not set up for samt: run `samt setup {planted}`"
+        assert lines[1] == "  a key for Google Gemini is in the environment; no model is chosen for this folder"
+        assert "calling" not in result.stderr and "(no model" not in result.stderr and "note:" not in result.stderr
+        assert ledger.read(planted) == ([], 0)
+
+
+def test_a_key_stored_at_setup_beats_a_key_exported_for_another_program(planted: Path, replayed, monkeypatch):
+    # The same shell, with an OpenRouter key stored by `samt setup` on
+    # another project: the stored key's row wins (decided 2026-10-21), the
+    # run goes to OpenRouter's measured default, and the key passed over is
+    # named beside the price with the variable that would use it.
+    from samt import keystore, ledger
+    from samt.proposer import resolve_model
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    keystore.write(KEY_ENV, "sk-or-stored", store="file")
+    result = runner.invoke(app, [str(planted)])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    model = resolve_model()
+    assert model == MODEL
+    lines = result.stderr.splitlines()
+    assert lines[0].startswith(f"samt: calling {tagged(model)} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far")
+    assert lines[1] == "samt: note: GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it"
+    assert "gemini" not in lines[0] and "sk-or-stored" not in result.output
+    (entry,) = ledger.read(planted)[0]
+    assert entry.model == model
+
+
 def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_ledger(planted: Path, replayed):
     from samt import ledger
     from samt.proposer import resolve_model

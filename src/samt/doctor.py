@@ -93,7 +93,9 @@ from samt.proposer import (
     Resolution,
     credential,
     has_key,
+    keys_found,
     no_model,
+    not_set_up,
     probe,
     resolution,
     resolve_model,
@@ -187,7 +189,7 @@ def credentials(root: Path, *, env_applied: Sequence[str], env_problem: str | No
     (`--offline`). The command itself asks `connection` and `model_line`
     apart, so the list is read only when a probe would follow."""
     found = resolution(None, Path(root), listing=listing)
-    return [*connection(root, env_applied=env_applied, env_problem=env_problem), model_line(found, env_applied)]
+    return [*connection(root, env_applied=env_applied, env_problem=env_problem), model_line(found, env_applied, Path(root))]
 
 
 def connection(root: Path, *, env_applied: Sequence[str], env_problem: str | None) -> list[Check]:
@@ -302,17 +304,21 @@ def _bound(root: Path, selection: Selection, check: Check) -> Check:
     return check.model_copy(update={"status": status, "hint": NOT_THE_BOUND_KEY})
 
 
-def model_line(found: Resolution, env_applied: Sequence[str]) -> Check:
+def model_line(found: Resolution, env_applied: Sequence[str], root: Path | None = None) -> Check:
     """The `model` line: the model a call would go to and where it came from
     (`proposer.resolution`): `SAMT_MODEL` from the shell or from `.env`;
     chosen at `samt setup`; the measured default, and whether the provider's
     list confirmed it. `FAIL` when nothing names one, with the refusal every
-    paid door prints (`proposer.no_model`). Where the measured default
+    paid door prints (`proposer.no_model`: the one message naming `samt
+    setup ROOT`, and what was found as the hint). Where the measured default
     outranks the model chosen at setup, the resolution's note is the hint
     -- the words `samt .` prints beside its price -- and the status stays
     `ok`: a statement about rank, not a fault (found 2026-10-10)."""
     if found.model == UNNAMED:
-        return _check("model", Status.FAIL, no_model(found))
+        selection = selected()
+        if selection.problem:
+            return _check("model", Status.FAIL, no_model(found, selection))
+        return _check("model", Status.FAIL, not_set_up(root), hint=keys_found(found, selection))
     if found.kind == "environment":
         source = f"{MODEL_ENV} from {ENV_FILE}" if MODEL_ENV in env_applied else f"{MODEL_ENV} from the environment"
     else:

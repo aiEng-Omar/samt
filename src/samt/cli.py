@@ -642,6 +642,12 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
         key=ledger.key_words(now, consent),
     )
     print(f"samt: {line}", file=sys.stderr, flush=True)
+    passed = selected(root).note
+    if passed:
+        # A key in the environment the selection passed over, or a base URL
+        # it ignores: said beside the price, as the doctor's endpoint line
+        # says it, so the provider the call goes to is never a surprise.
+        print(f"samt: note: {passed}", file=sys.stderr, flush=True)
     if found.model == model and found.note:
         # The measured default outranks the model the user chose: said, and
         # nothing moves -- Samt proposes, the user switches.
@@ -909,10 +915,11 @@ def full_run(
     elif investigate is not None:
         # One agent reads before it proposes, for the open criteria alone;
         # the others get the checks code builds below, and nothing else.
+        _resolved(model, root)
         proposed = investigate(snapshot, inputs, opened)
         investigated = True
     else:
-        announce(resolve_model(model, root=root))
+        announce(_resolved(model, root).model)
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     for line in warning_lines(proposed):
         note(line)
@@ -1302,6 +1309,18 @@ def _left_for_a_model(criterion: str, anchors: Sequence[tuple[Path, str]], run_t
         return True
     heads = [path for path, _ in anchors]
     return any(not any(same_tail(path, head) for head in heads) for path in quoted_files(criterion))
+
+
+def _resolved(model: str | None, root: Path) -> Resolution:
+    """The model a call from `full_run` goes to, resolved before anything
+    about the call is printed (the plan, Part 3): nothing
+    resolving is `ProposerError` with the one message, so no price line, no
+    measured note and no refusal naming `(no model: ...)` as a model ever
+    reach the screen. `model` given (the measure, a replay) is the model."""
+    found = resolution(model, root=root)
+    if found.model == UNNAMED:
+        raise ProposerError(no_model(found, selected(root), root))
+    return found
 
 
 NO_MODEL = "no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes"
@@ -2376,8 +2395,18 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     # Read, not `consent_for`: that one warns about an entry samt cannot
     # confirm, and setup, a question later, is about to replace it.
     consent, _ = load_trust(root)
-    model = resolve_model(root=root)
+    found = resolution(None, root)
+    model = found.model
     selection = selected(root)
+    if model == UNNAMED:
+        # Before the offer: a model that does not resolve is the one message,
+        # with nothing asked (the plan, Part 3). Typed, exit 2
+        # as any model failure; offered, nothing was promised.
+        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        if not wanted:
+            return False
+        print(f"samt: nothing written; the files created stay, and {FINAL_RESULT} is still the scaffold", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     if not wanted and not draft_module.offer(
         read_line,
         model,
@@ -2951,7 +2980,7 @@ def provider_and_key(root: Path, store: str) -> bool:
         provider = selection.provider
     else:
         others = [
-            f"{key} is exported; {providers.PROVIDER_ENV}={row.name} uses it"
+            f"{key} is in the environment; {providers.PROVIDER_ENV}={row.name} uses it"
             for row in providers.PROVIDERS.values()
             for key in (row.key_env,)
             if key and key in os.environ and row is not selection.provider
@@ -3394,7 +3423,7 @@ def measure_command(
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
-        print(f"samt: {no_model(found, selection)}", file=sys.stderr)
+        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     secrets = transcript_secrets(selection)
@@ -4168,7 +4197,11 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         print(f"samt: no key, so no test can be drafted (set {KEY_ENV})", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     consent, run_tests = consent_for(root, False)
-    model = resolve_model(root=root)
+    found = resolution(None, root)
+    model = found.model
+    if model == UNNAMED:
+        print(f"samt: {no_model(found, selected(root), root)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
     identifier = vault.sealed_id(text)
 
     def announce(model: str) -> None:
@@ -4327,7 +4360,7 @@ def doctor_command(
         listing, why = listing_once(selection) if not_probing is None else (None, not_probing)
         found = resolution(None, root, listing=not_probing is None)
         model = found.model
-        say(doctor.model_line(found, applied))
+        say(doctor.model_line(found, applied, root))
         on_list = doctor.listed(model, listing, why, selection)
         say(on_list)
         if not_probing is not None:
@@ -4727,7 +4760,7 @@ def agents_command(
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
-        print(f"samt: {no_model(found, selection)}", file=sys.stderr)
+        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     try:
@@ -5542,7 +5575,7 @@ def next_command(
         found = resolution(None, root)
         model = found.model
         if model == UNNAMED:
-            print(f"samt: {no_model(found, selection)}", file=sys.stderr)
+            print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root) if model is not None else None
 

@@ -556,7 +556,7 @@ def test_the_endpoint_line_says_the_provider_was_chosen_at_setup_and_names_anoth
     endpoint = one(credentials(tmp_path), "endpoint")
     assert endpoint.status is Status.OK
     assert endpoint.detail.startswith("openrouter at https://openrouter.ai/api/v1 (chosen at samt setup on 20")
-    assert endpoint.hint == "OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it"
+    assert endpoint.hint == "OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it"
     # Another project, nothing exported: the one key stored.
     (tmp_path / "other").mkdir()
     monkeypatch.delenv("OPENAI_API_KEY")
@@ -1239,10 +1239,10 @@ def test_a_local_server_needs_no_key_and_must_name_its_model(monkeypatch, tmp_pa
     assert key.status is Status.OK and key.detail == "none needed (the local server reads no key)"
     model = one(checks, "model")
     assert model.status is Status.FAIL
-    assert model.detail == (
-        "no model: local has no measured standing and no destination chosen for this project; run `samt setup` at a "
-        "terminal to pick one from the local server at http://localhost:11434/v1's list, or set SAMT_MODEL"
-    )
+    # The one message every paid door prints, the folder as given; what was
+    # found is the hint under it.
+    assert model.detail == f"this folder is not set up for samt: run `samt setup {tmp_path}`"
+    assert model.hint == "no key is in the environment or stored; no model is chosen for this folder"
     monkeypatch.setenv(MODEL_ENV, "llama3")
     model = one(doctor.credentials(tmp_path, env_applied=[], env_problem=None), "model")
     assert model.status is Status.OK and model.detail == "llama3 (SAMT_MODEL from the environment)"
@@ -1331,8 +1331,18 @@ def test_a_model_the_provider_does_not_list_fails_before_any_paid_call(monkeypat
     result = runner.invoke(doctor_app, [str(project)])
     assert result.exit_code == EXIT_CONTRADICTED
     lines = result.stdout.splitlines()
-    assert row("FAIL", "model", "no model: openai has no measured standing and no destination chosen for this project; run `samt setup` at a terminal to pick one from OpenAI's list, or set SAMT_MODEL") in lines
+    assert row("FAIL", "model", f"this folder is not set up for samt: run `samt setup {project}`") in lines
+    at = lines.index(row("FAIL", "model", f"this folder is not set up for samt: run `samt setup {project}`"))
+    # What was found is the hint under it (wrapped): both keys in this shell, by provider.
+    assert " ".join(line.strip() for line in lines[at + 1 : at + 3]) == (
+        "keys for OpenRouter and OpenAI are in the environment; no model is chosen for this folder"
+    )
     assert row("skip", "listed", "not checked: no model") in lines and row("skip", "provider", "no model") in lines
+    # A provider name Samt does not know is that problem on the model line too, not the message.
+    monkeypatch.setenv("SAMT_PROVIDER", "opnai")
+    result = runner.invoke(doctor_app, [str(project)])
+    assert result.exit_code == EXIT_CONTRADICTED
+    assert row("FAIL", "model", "SAMT_PROVIDER=opnai names no provider Samt knows; one of openrouter, openai, anthropic, gemini, xai, deepseek, mistral, groq, local") in result.stdout.splitlines()
 
 
 def test_a_failed_endpoint_skips_the_probe_with_its_own_reason(monkeypatch, project: Path):

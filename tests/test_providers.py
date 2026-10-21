@@ -2,9 +2,9 @@
 
 The table is a closed list, like `RUNNERS`: every row is pinned here by name,
 by key variable and by what the environment may set. The selection rule --
-`SAMT_PROVIDER`, else the single exported key, else OpenRouter -- is tested on
-a dictionary, never on the process environment, so no test here reads a real
-key. The module must stay a table: no SDK, nothing of Samt.
+`SAMT_PROVIDER`, else the row chosen at setup, else the single stored key,
+else the single exported key, else OpenRouter -- is tested on a dictionary,
+never on the process environment, so no test here reads a real key. The module must stay a table: no SDK, nothing of Samt.
 """
 
 from pathlib import Path
@@ -273,7 +273,7 @@ def test_the_provider_chosen_at_setup_ranks_between_samt_provider_and_an_exporte
     found = select({"OPENAI_API_KEY": "k"}, chosen=chosen)
     assert found.provider.name == "openrouter" and found.base_url == "https://openrouter.ai/api/v1"
     assert found.source == "chosen at samt setup on 2026-10-10"
-    assert found.note == "OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it"
+    assert found.note == "OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it"
     assert select({"OPENROUTER_API_KEY": "k"}, chosen=chosen).note is None
     # SAMT_PROVIDER beats the choice.
     assert select({PROVIDER_ENV: "openai"}, chosen=chosen).provider.name == "openai"
@@ -281,16 +281,38 @@ def test_the_provider_chosen_at_setup_ranks_between_samt_provider_and_an_exporte
     assert select({"OPENAI_API_KEY": "k"}, chosen=Chosen("gone", "https://x/v1", "")).provider.name == "openai"
 
 
-def test_the_one_key_stored_ranks_below_an_exported_key_and_above_the_default():
+def test_the_one_key_stored_ranks_above_an_exported_key_and_the_passed_over_key_is_named():
+    # Decided 2026-10-21 (the plan, Part 3): a key stored at
+    # `samt setup` was typed into samt on purpose; a key exported is often
+    # another program's (Gemini CLI reads GEMINI_API_KEY). Before this, an
+    # OpenRouter key stored for every folder lost to GEMINI_API_KEY on a
+    # folder never set up, and the run went to a row with no model.
     found = select({}, stored=("OPENAI_API_KEY",))
     assert found.provider.name == "openai" and found.source == "the one key stored, OPENAI_API_KEY"
-    assert select({"XAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).provider.name == "xai"
+    assert found.note is None
+    passed = select({"GEMINI_API_KEY": "k"}, stored=("OPENROUTER_API_KEY",))
+    assert passed.provider.name == "openrouter" and passed.source == "the one key stored, OPENROUTER_API_KEY"
+    assert passed.note == "GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it"
+    # The same key stored and exported: one row, nothing passed over.
+    assert select({"OPENAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).note is None
+    # Two exported, one stored: the stored one still decides, and both are named.
+    both = select({"GEMINI_API_KEY": "k", "XAI_API_KEY": "k"}, stored=("OPENROUTER_API_KEY",))
+    assert both.provider.name == "openrouter"
+    assert both.note == (
+        "GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it; "
+        "XAI_API_KEY is in the environment; SAMT_PROVIDER=xai uses it"
+    )
+    # Nothing stored: the one key exported, as before.
+    assert select({"XAI_API_KEY": "k"}).provider.name == "xai"
     assert select({}).source == "default; no key exported or stored"
-    several = select({}, stored=("OPENAI_API_KEY", "XAI_API_KEY"))
+    # Several stored is the default whatever is exported: ambiguity at a level
+    # stops the inference, as several exported did before, and the words say so.
+    several = select({"GEMINI_API_KEY": "k"}, stored=("OPENAI_API_KEY", "XAI_API_KEY"))
     assert several.provider.name == "openrouter"
     assert several.source == "default; 2 keys stored (OPENAI_API_KEY, XAI_API_KEY) and SAMT_PROVIDER unset"
     # A name outside the table is not a stored key of any row.
     assert select({}, stored=("SAMT_MODEL",)).source == "default; no key exported or stored"
+    assert select({"XAI_API_KEY": "k"}, stored=("SAMT_MODEL",)).provider.name == "xai"
 
 
 def test_a_local_server_chosen_at_setup_brings_its_address():

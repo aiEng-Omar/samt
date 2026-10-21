@@ -111,6 +111,20 @@ def test_off_a_terminal_it_is_refused_with_nothing_spent(monkeypatch, planted: P
     assert ledger.read(planted)[0] == [] and stored(planted) == [] and history.read(planted)[0] == []
 
 
+def test_a_folder_no_model_resolves_for_prints_the_one_message_first(monkeypatch, planted: Path):
+    # The same first line as `samt .` and `samt agents` (the plan,
+    # rule 7): a key exported for another program, nothing stored, no setup.
+    monkeypatch.delenv(KEY_ENV)
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    result = next_run(monkeypatch, planted, client=ScriptedClient())
+    assert result.exit_code == EXIT_NO_REPORT, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[0] == f"samt: this folder is not set up for samt: run `samt setup {planted}`"
+    assert lines[1] == "  a key for Google Gemini is in the environment; no model is chosen for this folder"
+    assert "(no model" not in result.stderr
+    assert ledger.read(planted)[0] == [] and stored(planted) == [] and history.read(planted)[0] == []
+
+
 def test_a_pause_a_broken_goal_file_and_a_missing_key_are_refused_before_anything_is_spent(monkeypatch, planted: Path):
     trust.pause(planted)
     result = next_run(monkeypatch, planted, client=ScriptedClient())

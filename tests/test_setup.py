@@ -1132,8 +1132,8 @@ def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
     assert wrong.said[-2:] == [f"  a number from 1 to {len(PROVIDERS)}, or one of: {', '.join(PROVIDERS)}"] * 2
     assert ask_provider(Scripted(end=True).ask, lambda line: None, facts(), "xai").name == "xai"
     other = Scripted("")
-    ask_provider(other.ask, other.say, facts(), "openrouter", other_keys="OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it")
-    assert "  OPENAI_API_KEY is exported; SAMT_PROVIDER=openai uses it" in other.said
+    ask_provider(other.ask, other.say, facts(), "openrouter", other_keys="OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it")
+    assert "  OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it" in other.said
 
 
 def test_the_local_row_asks_its_address_in_place_of_a_key():
@@ -1289,6 +1289,23 @@ def test_setup_at_a_terminal_asks_the_provider_and_the_key_first_and_stores_it(t
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-shell")
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
     assert "Key: OPENROUTER_API_KEY from the environment. It is used before anything stored," in result.stdout
+
+
+def test_the_provider_question_defaults_to_the_stored_keys_row_over_an_exported_key(tty, real_questions, tmp_path, monkeypatch):
+    # A key stored by an earlier setup is this machine's; GEMINI_API_KEY is
+    # exported for another program; this folder was never set up. The default
+    # is the stored key's row (decided 2026-10-21), and the key passed over is
+    # named with the variable that would use it. Before, Enter kept gemini.
+    root = project(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    keystore.write("OPENROUTER_API_KEY", SENTINEL)
+    result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Provider? Enter keeps openrouter; or a number or a name: " in result.stdout
+    assert "  GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it" in result.stdout
+    assert "One is stored for OpenRouter in the test store." in result.stdout
+    assert load(root)[0].destination == OPENROUTER and SENTINEL not in result.output
 
 
 def test_picking_another_provider_at_setup_records_it_with_the_destination(tty, real_questions, tmp_path, monkeypatch):
