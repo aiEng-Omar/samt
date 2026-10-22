@@ -476,7 +476,7 @@ def test_importing_sync_pulls_in_no_llm_sdk_not_the_proposer_and_not_the_report(
 def test_sync_takes_no_flag_but_write():
     # `--report` (a model call behind a typed flag) was retired with the consent
     # boundary, and `--run-tests`/`--timeout` only ever served it.
-    assert declared_options(sync_app) == {"--write": True}
+    assert declared_options(sync_app) == {"--write": True, "--details": True}
 
 
 # --- the retired report block ------------------------------------------------------

@@ -650,7 +650,10 @@ def test_what_cannot_be_done_says_why_and_exits_two(shop: Path, tty, keyed, argu
 
 def test_sealing_without_a_key_or_against_nothing_says_so(shop: Path, tty, monkeypatch):
     no_key = runner.invoke(seal_app, [str(shop), "1.1"])
-    assert no_key.exit_code == EXIT_NO_REPORT and "no key, so no test can be drafted" in no_key.stderr
+    assert no_key.exit_code == EXIT_NO_REPORT
+    # The one no-key message every paid door prints (screen.SAID).
+    assert no_key.stderr.splitlines()[0] == "samt: no key for OpenRouter: none in the environment and none stored"
+    assert f"  run `samt setup {shop}` at a terminal to store one, or set {KEY_ENV}" in no_key.stderr.splitlines()
     monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
     nothing = runner.invoke(seal_app, [str(shop), "1.2"])
     assert nothing.exit_code == EXIT_NO_REPORT

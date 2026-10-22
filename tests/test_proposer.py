@@ -1493,17 +1493,29 @@ def test_a_missing_key_names_the_selected_providers_variable_and_never_a_value(m
     with pytest.raises(ProposerError) as exc_info:
         make_client()
     message = str(exc_info.value)
-    assert message.startswith("No Mistral credentials found. Run samt setup at a terminal to store one, or set MISTRAL_API_KEY.")
+    # The one no-key message (screen.SAID, decided 2026-10-21): what is
+    # missing on one line, the command that fixes it on the next, the folder
+    # as bound (`.` here), the row's own variable and no other.
+    assert message == (
+        "no key for Mistral: none in the environment and none stored\n"
+        "  run `samt setup .` at a terminal to store one, or set MISTRAL_API_KEY"
+    )
     assert "OPENROUTER" not in message  # a named provider is told about its own key only
 
 
-def test_the_default_providers_missing_key_names_the_other_ways_in(monkeypatch):
+def test_the_default_providers_missing_key_is_the_same_two_lines(monkeypatch):
+    # The other ways in (another provider's key, a local server) are no
+    # longer on this screen: they are `samt setup`'s first question and the
+    # providers table in the README, and the second line names the command.
+    from samt.proposer import no_credentials, selected
+
     monkeypatch.delenv(KEY_ENV, raising=False)
     with pytest.raises(ProposerError) as exc_info:
         make_client()
     message = str(exc_info.value)
-    assert message.startswith(f"No OpenRouter credentials found. Run samt setup at a terminal to store one, or set {KEY_ENV}.")
-    assert "OPENAI_API_KEY" in message and "SAMT_PROVIDER=local" in message
+    assert message == no_credentials(selected(), Path("."))  # the bound project, `.` here
+    assert message.startswith("no key for OpenRouter: none in the environment and none stored\n")
+    assert message.endswith(f"or set {KEY_ENV}") and "OPENAI_API_KEY" not in message and "credentials" not in message
 
 
 # --- which provider: the project's choice and the stored keys, read fresh ---------------------------

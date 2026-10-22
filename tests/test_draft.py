@@ -1157,7 +1157,10 @@ def test_draft_without_a_key_refuses_before_anything_is_written(tmp_path: Path, 
     before = listing(root)
     result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
-    assert f"Run samt setup at a terminal to store one, or set {KEY_ENV}." in result.stderr
+    # The one no-key message every paid door prints (screen.SAID), first.
+    lines = result.stderr.splitlines()
+    assert lines[0] == "samt: no key for OpenRouter: none in the environment and none stored"
+    assert lines[1] == f"  run `samt setup {root}` at a terminal to store one, or set {KEY_ENV}"
     assert listing(root) == before
 
 

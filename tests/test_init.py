@@ -297,7 +297,7 @@ def test_help_declares_write_and_nothing_else(tmp_path, capsys, monkeypatch):
     assert "samt init" in out and "--write" in out and "--draft" in out
     assert "Done" in out and "never writes a Done line" in out
     # As options, not as words: the help itself says "there is no --force".
-    assert declared_options(init_app) == {"--write": True, "--draft": True}
+    assert declared_options(init_app) == {"--write": True, "--draft": True, "--details": True}
 
 
 # --- the one derived criterion -------------------------------------------------------------------
@@ -1058,7 +1058,7 @@ def test_the_help_names_the_three_files_and_declares_no_new_flag(capsys, monkeyp
         main()
     out = plain(capsys.readouterr().out)
     assert "CLAUDE.md" in out and "AGENTS.md" in out and "GEMINI.md" in out
-    assert declared_options(init_app) == {"--write": True, "--draft": True}
+    assert declared_options(init_app) == {"--write": True, "--draft": True, "--details": True}
 
 
 # --- an entry samt cannot confirm: said where setup will not run, never where it will -----------

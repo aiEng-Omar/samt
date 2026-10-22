@@ -624,10 +624,11 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
     monkeypatch.delenv(KEY_ENV)
     result = runner.invoke(measure_app, [str(tmp_path)])
     assert result.exit_code == EXIT_NO_REPORT
-    assert (
-        f"samt: no key for OpenRouter: samt setup at a terminal stores one, or set {KEY_ENV} in the shell or "
-        f"{tmp_path.resolve() / '.env'}"
-    ) in result.stderr.splitlines()
+    # The one no-key message every paid door prints (screen.SAID; test_screens
+    # pins it across the commands), the folder as it was given.
+    lines = result.stderr.splitlines()
+    assert lines[0] == "samt: no key for OpenRouter: none in the environment and none stored"
+    assert lines[1] == f"  run `samt setup {tmp_path}` at a terminal to store one, or set {KEY_ENV}"
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "draft"])
     assert result.exit_code == EXIT_NO_REPORT and "--layer takes plain, observe or agents, not draft" in result.stderr
 

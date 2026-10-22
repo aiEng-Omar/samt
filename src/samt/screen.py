@@ -1,0 +1,239 @@
+"""The shape of every screen samt prints, pure (docs/boundaries/screens.md).
+
+A screen is one title line at column 0, body lines indented two spaces,
+and -- when it asks something -- the question last, saying what Enter
+does. Before a run that spends money the body is exactly four items with
+fixed labels (`Does:`, `Model:`, `Sent:`, `Cost:`): what will happen, which
+model and where, what leaves this machine, the cost. A `samt:` prefix stays
+only on a line that stands alone outside a screen: a refusal, a
+`warning:`, a `notice:`, a hook's line. Nothing here reads the disk, calls
+a model, or decides anything: the words a command hands in come out
+arranged, wrapped to the width and never wider, with a path or a model id
+longer than the width kept whole.
+
+Three tables are kept here so that every command says the same thing in
+the same situation (rule 7), so that a warning is a real problem (rule 6),
+and so that the user's words reach the screen and samt's internal ones do
+not (rule 8): `SAID`, `WARNINGS` and `NEVER_ON_SCREEN`. Each is pinned by
+`tests/test_screens.py`. The module imports nothing of samt: `proposer`,
+`cli` and the rest read it, and nothing it says is read by a model.
+"""
+
+from __future__ import annotations
+
+import re
+import textwrap
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+
+WIDTH = 80
+"""No line wider than this, broken between words (rule 10)."""
+
+INDENT = "  "
+"""A body line's indent under its title."""
+
+PREFIX = "samt: "
+"""The prefix of a line that stands alone outside a screen (rule 1)."""
+
+LABELS: tuple[str, ...] = ("Does", "Model", "Sent", "Cost")
+"""The four items before a question, in this order (rule 3)."""
+
+COLUMN = len(INDENT) + max(len(label) for label in LABELS) + 3
+"""Where an item's text starts: the indent, the widest label, the colon and
+two spaces -- column 10 -- so every item's text and every continuation
+line of it align."""
+
+
+@dataclass(frozen=True)
+class Item:
+    """One of the four items: its label (one of `LABELS`) and its text, in
+    one clause or two; wrapped by `Screen.lines` under the label's column."""
+
+    label: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Screen:
+    """A title, a body and the question last (rule 1). `items` are the four
+    of rule 3 when the screen comes before a paid run, else empty; `body`
+    is any other indented line, given already in the user's words and
+    wrapped here; `question` is printed last, as given, and is the one line
+    that may not be indented -- it is an `input()` prompt."""
+
+    title: str
+    items: tuple[Item, ...] = ()
+    body: tuple[str, ...] = ()
+    question: str | None = None
+
+    def lines(self) -> tuple[str, ...]:
+        """The screen as lines, none wider than `WIDTH` unless one word is."""
+        out = [self.title]
+        for item in self.items:
+            first = f"{INDENT}{item.label}:".ljust(COLUMN)
+            out.extend(wrap(item.text, indent=" " * COLUMN, first=first))
+        for line in self.body:
+            out.extend(wrap(line))
+        if self.question is not None:
+            out.append(self.question)
+        return tuple(out)
+
+    def render(self) -> str:
+        return "\n".join(self.lines())
+
+
+@dataclass(frozen=True)
+class Section:
+    """A titled block after the run (`The agents`, `Result`): the title at
+    column 0 and each line indented, wrapped. The order of the lines is the
+    caller's (rule 2: the most important first); nothing is sorted here."""
+
+    title: str
+    body: tuple[str, ...] = ()
+
+    def lines(self) -> tuple[str, ...]:
+        out = [self.title]
+        for line in self.body:
+            out.extend(wrap(line))
+        return tuple(out)
+
+    def render(self) -> str:
+        return "\n".join(self.lines())
+
+
+def wrap(text: str, indent: str = INDENT, first: str | None = None) -> list[str]:
+    """`text` as lines no wider than `WIDTH`, broken between words only: the
+    first line starts with `first` (`indent` when None), the rest with
+    `indent`. A path or a model id longer than the width stays whole."""
+    return textwrap.wrap(
+        text,
+        width=WIDTH,
+        initial_indent=indent if first is None else first,
+        subsequent_indent=indent,
+        break_long_words=False,
+        break_on_hyphens=False,
+    )
+
+
+_QUOTED = re.compile(r"`[^`]*`")
+
+
+def overwide(line: str) -> bool:
+    """Is `line` wider than the width without the excuse rule 10 allows?
+    A line is excused when one whole word -- a path, a model id, or one
+    backtick-quoted command such as `` `samt setup C:\\a long\\path` `` --
+    accounts for the overrun: the line without that word fits."""
+    if len(line) <= WIDTH:
+        return False
+    words = [*_QUOTED.findall(line), *line.split()]
+    return not any(len(line) - len(word) <= WIDTH for word in words)
+
+
+# --- numbers, money and dates (rule 9) -------------------------------------------
+
+
+def count(number: int) -> str:
+    """A count with a separator at every thousand: `74,445`."""
+    return f"{number:,}"
+
+
+def money(usd: float) -> str:
+    """Money in prose: `$0.04`, `$1.90`; under a cent, the words. The exact
+    figure stays in the ledger file and the spend table's four decimals."""
+    if usd < 0.005:
+        return "under a cent" if usd > 0 else "$0.00"
+    return f"${usd:.2f}"
+
+
+def moment(stamp: str) -> str:
+    """`2026-10-21T09:15:02Z` as `2026-10-21 09:15Z`. The field is
+    pattern-checked where it is read, so this is a slice, not a parse."""
+    return f"{stamp[:10]} {stamp[11:16]}Z"
+
+
+def plural(number: int, word: str, many: str | None = None) -> str:
+    """`1 attempt`, `2 attempts`; `many` for a word that does not take an s."""
+    return f"{count(number)} {word if number == 1 else (many or word + 's')}"
+
+
+# --- the words every command shares (rules 6, 7 and 8) ----------------------------
+
+SAID: Mapping[str, str] = MappingProxyType(
+    {
+        "not_set_up": "this folder is not set up for samt: run `samt setup {root}`",
+        "no_key": (
+            "no key for {provider}: none in the environment and none stored\n"
+            "  run `samt setup {root}` at a terminal to store one, or set {variable}"
+        ),
+        "needs_terminal": "samt {command} spends money and asks first, so it needs a person at a terminal",
+        "paused": "paused: nothing automatic runs until `samt resume`",
+        "not_run": "not run; nothing spent",
+        "nothing_to_do": "{file}: nothing to do",
+    }
+)
+"""One situation, one message (rule 7): the messages every command shares,
+printed through `said`. `not_set_up` and `no_key` are the two every paid
+door prints today, through `proposer.no_model` and `proposer.missing_key`;
+the other four are the words each command takes as its screen is
+converted (the plan, Part 4)."""
+
+
+def said(key: str, **fields: object) -> str:
+    """The message for `key`, its fields filled. A key not in the table is a
+    bug, not a message."""
+    return SAID[key].format(**fields)
+
+
+def warning(text: str) -> str:
+    """A warning as it stands alone on stderr: `samt: warning: ` and the
+    text. Only for a real problem the user did not ask for and should look
+    at now (rule 6); a dropped finding, a merged claim or a piece of
+    information is a body line of its section, never this."""
+    return f"{PREFIX}warning: {text}"
+
+
+WARNINGS: tuple[str, ...] = ()
+"""Every warning text, by its constant, once a command's screen is
+converted: the test over `warning:` strings in the source counts those
+outside this module and lets the count only fall (rule 6). Empty until
+the first conversion brings its warnings here."""
+
+
+NEVER_ON_SCREEN: Mapping[str, str] = MappingProxyType(
+    {
+        "pair": "these agents and their judge",
+        "standing": "how it did on the sample projects; measured / not measured",
+        "row": "provider",
+        "gate": "samt's check on a finding; kept by code / dropped by code",
+        "derived block": "the part of PROJECT_STATE.md samt keeps",
+        "sealed read rule": "Claude Code file rule",
+        "the checks'": "1 for the checks / none for the checks",
+        "P1": "principle 1",
+        "destination": "where automatic work goes",
+        "off a terminal": "when no one is at the keyboard (a hook, the window, CI)",
+        "proven error": "a Done line the disk disproves (and the other kinds by name)",
+        "raised error": "code not as claimed (an agent's finding)",
+    }
+)
+"""The words that may not reach a screen or a `--help` text, and what is
+said instead (rule 8). Model text is shown as the model wrote it; a
+prompt a model reads is not a screen."""
+
+_WORDS = {
+    word: re.compile(r"(?<![\w-])" + re.escape(word) + (r"(?![\w-])" if not word.endswith("'") else r"(?!\w)"), re.IGNORECASE)
+    for word in NEVER_ON_SCREEN
+}
+
+
+def banned(text: str) -> list[str]:
+    """The entries of `NEVER_ON_SCREEN` found in `text` as whole words
+    (`row` in "a row of the table", not in "arrow" or "rows"; `pair`, not
+    "paired" or "repair"), for the vocabulary test."""
+    return [word for word, pattern in _WORDS.items() if pattern.search(text)]
+
+
+def prefixed(lines: Iterable[str]) -> list[str]:
+    """The lines that carry the standalone prefix, for the shape test: in a
+    screen none may; in a refusal only the first does."""
+    return [line for line in lines if line.startswith(PREFIX)]

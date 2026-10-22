@@ -99,9 +99,9 @@ from samt.models import (
     quotes_symbol,
 )
 from samt.snapshot import symbols_by_path
-from samt import env, gemini, keystore, measure, providers, trust
+from samt import env, gemini, keystore, measure, providers, screen, trust
 from samt.trust import Price
-from samt.providers import BASE_URL_ENV, PROVIDER_ENV, Chosen, Provider, Selection
+from samt.providers import Chosen, Provider, Selection
 
 _OPENROUTER = providers.PROVIDERS[providers.DEFAULT]
 OPENROUTER_URL = _OPENROUTER.base_url
@@ -993,8 +993,9 @@ def resolve_model(model: str | None = None, root: Path | None = None) -> str:
 
 
 def not_set_up(root: Path | None = None) -> str:
-    """The one message of a folder no model resolves for (the plan, rule 7): what to run, naming the folder as it was given."""
-    return f"this folder is not set up for samt: run `samt setup {root if root is not None else bound()}`"
+    """The one message of a folder no model resolves for (the plan, rule 7; `screen.SAID`): what to run, naming the folder as it
+    was given."""
+    return screen.said("not_set_up", root=root if root is not None else bound())
 
 
 def keys_found(found: Resolution, selection: Selection | None = None) -> str:
@@ -1082,14 +1083,15 @@ def credential(selection: Selection | None = None) -> Credential:
     return Credential(None, "", "", problem=found.problem, advice=found.advice, empty=empty)
 
 
-def missing_key(selection: Selection, found: Credential | None = None) -> str:
+def missing_key(selection: Selection, found: Credential | None = None, root: Path | None = None) -> str:
     """Why no client can be built for want of a key: the store's own words
     when the key is recorded there and it gave nothing, else
-    `no_credentials`."""
+    `no_credentials` naming `root` (the folder as it was given, else the
+    bound one)."""
     found = found if found is not None else credential(selection)
     if found.problem:
         return f"the key stored for {selection.provider.label}: {found.problem} -- {found.advice}"
-    return no_credentials(selection)
+    return no_credentials(selection, root)
 
 
 def has_key() -> bool:
@@ -1209,23 +1211,21 @@ def make_client(selection: Selection | None = None) -> Any:
     return build_client(selection.base_url, found.value)
 
 
-def no_credentials(selection: Selection) -> str:
-    """The message for a missing key: the provider's name, that `samt setup`
-    stores one, its variable, and — when nothing chose the provider but the
-    default — the other ways in, so a user holding a different vendor's key
-    is not told only about OpenRouter's."""
+def no_credentials(selection: Selection, root: Path | None = None) -> str:
+    """The message for a missing key (`screen.SAID`, `no_key`; the shape of
+    `not_set_up`, decided 2026-10-21): one line saying what is missing --
+    the provider, and that no key for it is in the environment or stored
+    -- and one line saying what fixes it: `samt setup` on the folder as it
+    was given, or the provider's variable. The other ways in (another
+    provider's key, a local server) are `samt setup`'s first question and
+    the providers table in the README, not this screen."""
     provider = selection.provider
-    message = (
-        f"No {provider.label} credentials found. Run samt setup at a terminal to store one, "
-        f"or set {provider.key_env}."
+    return screen.said(
+        "no_key",
+        provider=provider.label,
+        root=root if root is not None else bound(),
+        variable=provider.key_env,
     )
-    if selection.source == "default; no key exported or stored":
-        others = ", ".join(name for name in providers.KEY_NAMES if name != provider.key_env)
-        message += (
-            f" Or export another provider's key ({others}) and it is used, "
-            f"or {PROVIDER_ENV}=local with {BASE_URL_ENV} for a local server."
-        )
-    return message
 
 
 class Recording:

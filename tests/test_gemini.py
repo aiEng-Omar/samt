@@ -504,7 +504,7 @@ def test_make_client_hands_back_the_native_client_on_the_row_and_the_sdks_elsewh
     assert type(sdk).__name__ == "OpenAI" and type(sdk).__module__.startswith("openai") and not isinstance(sdk, Client)
     monkeypatch.delenv("GEMINI_API_KEY")
     monkeypatch.setenv("SAMT_PROVIDER", "gemini")
-    with pytest.raises(ProposerError, match="No Google Gemini credentials found"):
+    with pytest.raises(ProposerError, match="no key for Google Gemini: none in the environment and none stored"):
         make_client()
 
 

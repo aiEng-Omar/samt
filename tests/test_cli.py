@@ -337,11 +337,24 @@ def test_a_nonexistent_root_exits_2(replayed, tmp_path: Path):
 
 
 def test_no_credentials_exits_2_before_anything_is_built(planted: Path):
-    # No fake here: the real make_client runs, finds no key, and refuses.
-    result = runner.invoke(app, [str(planted)])
-    assert result.exit_code == 2
-    assert KEY_ENV in result.stderr
-    assert result.stdout == ""
+    # No fake here: the real make_client runs, finds no key, and refuses --
+    # before anything about a call is printed (decided 2026-10-21, with
+    # step 2 of the plan): the shape of the not-set-up message,
+    # one line saying what is missing, one saying the command that fixes it,
+    # no `calling` line, no measured note, and the same under --deep.
+    from samt import ledger
+
+    for flags in ((), ("--deep",)):
+        result = runner.invoke(app, [str(planted), *flags])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        lines = result.stderr.splitlines()
+        assert lines[0] == "samt: no key for OpenRouter: none in the environment and none stored"
+        assert lines[1] == f"  run `samt setup {planted}` at a terminal to store one, or set {KEY_ENV}"
+        # Line prefixes, never a bare substring: tmp_path carries this test's
+        # name, "credentials" included.
+        assert len(lines) == 2 and not any(line.startswith(("samt: calling", "samt: note:")) for line in lines)
+        assert ledger.read(planted) == ([], 0)
 
 
 def test_a_provider_failure_exits_2(planted: Path, monkeypatch):

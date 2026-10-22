@@ -200,6 +200,11 @@ def test_recorded_text_passes_the_checks_and_is_shown_beside_its_template(monkey
     facts = facts_for(source, result)
     recorded = instructions.Candidate.model_validate(fixture["candidate"])
     assert facts.candidate.id == recorded.id and facts.candidate == recorded
+    # The wire is frozen (the plan, "The wire is frozen", step 2):
+    # the picture the writer is shown is the bytes this recording was made on.
+    # A screen change that leaks into `instructions.picture`, `_kind_words`,
+    # `findings.finding_lines` or `cli._pair_facts` fails here, offline.
+    assert facts.picture == fixture["picture"]
     if source.kind in FINDING_KINDS:
         planted = {(each.kind, each.criterion, each.paths) for each in measure.AGENTS_PLANTED[source.golden]}
         fact = facts.candidate.fact

@@ -1,0 +1,151 @@
+# The screens boundary (`screen.py`)
+
+Every screen samt prints, organized for a new user. The twelve style rules
+of the plan (Part 1, decided 2026-10-21) live here, each with
+the test that pins it, and `screen.py` is their pure half: a `Screen` and
+a `Section` that render a title, a body and the question last; the four
+items before a paid run; the table of shared messages (`SAID`); the
+registry of warnings (`WARNINGS`); the words that may not reach a screen
+(`NEVER_ON_SCREEN`); and the number, money and date formatting. The module
+imports nothing of samt and is read by `proposer`, `cli` and the rest.
+Nothing it says is read by a model, and nothing it renders is a verdict, a
+tag, a count or an exit code: the report (`report.render_text`) is
+untouched, the instruction and copy blocks of `samt next` are untouched,
+and every prompt a model reads is frozen (see "The wire is frozen" in the
+plan, pinned by `tests/golden/test_next_recorded.py`'s `picture` check).
+
+The rules generalize the one screen rule that already existed, init.md's
+"Written for a beginner, still exact for an expert", to every command.
+They are introduced by step 2 of the plan (the `screens-module` branch)
+and turned on command by command as each screen is converted (steps 3 to
+8): a conversion is done when its command's screens are rows of
+`tests/test_screens.py`'s captured set. Until a command is converted its
+old screen stands; the ratchets below make sure it gets no worse.
+
+## The twelve rules
+
+1. **A screen is a title, a body, and the question last.** One title line
+   at column 0, body lines indented two spaces, and -- when it asks
+   something -- the question last, saying what Enter does. Section titles
+   are fixed words: `samt <command>: <one clause>` before the run, nothing
+   for the checks (the report is the section, on stdout), `The agents`,
+   `Result`. A `samt:` prefix stays only on a line that stands alone
+   outside a screen: a refusal, a `warning:`, a `notice:`, the pre-commit's
+   and the stop hook's lines. A body line never carries it. The streams do
+   not change: screens on stderr, the report and `--json` on stdout,
+   questions on stdout (they are `input()` prompts).
+   *Test:* `assert_shape` over every captured screen; `Screen.lines`.
+2. **The most important line comes first, and last.** Within the result
+   section: a contradiction, a broken guard, a finding of the agents, then
+   everything else, then the checks' one-line summary, then what to do
+   next; the result section is the last thing on the screen. The summary
+   line (`report.summary_line`, built in step 5) names every problem the
+   report holds -- each Done line contradicted with its number, each guard
+   broken, the criteria not met -- never only a count (the user's condition
+   on question 1). The report keeps its own order.
+   *Test:* the drift fixture's order, when `samt agents` is converted.
+3. **Four items before a question.** Between a before-the-run title and
+   its question there are exactly four items with fixed labels, `Does:`,
+   `Model:`, `Sent:`, `Cost:` (`screen.LABELS`, `screen.Item`): what will
+   happen and how many model calls; the model, the provider and its base
+   URL (and the judge's); what leaves this machine, with the withheld
+   files named in the same words everywhere; the cost, typical and at
+   most, and today's spend. The agent layer's rule 5 is these lines;
+   nothing of it goes behind a flag.
+   *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
+   per command as converted.
+4. **One line per role; the rounds behind `--details`.** The flag is
+   `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
+   `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
+   (`cli.DetailsOption`). It hides nothing a rule names: never a rule-5
+   fact, a warning, a notice, a verdict, a finding or a refusal. Declared
+   and plumbed by step 2; a command's screen reads it once that screen is
+   converted, and until then the flag folds nothing on it.
+   *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
+5. **The report is the model.** New sections copy its habits: a label, two
+   spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
+   `|`; a path before a symbol. No boxes, no rules of dashes except the two
+   marker lines of `samt next`.
+   *Test:* `tests/golden/expected/*.txt` unchanged (`test_golden.py`).
+6. **`warning:` only for a real problem.** Something that went wrong that
+   the user did not ask for and should look at now keeps `samt: warning:`
+   (`screen.warning`). Not a warning: a finding dropped by the judge or by
+   code (decided 2026-10-21, question 6 -- the result says how many,
+   `--details` says which), an observation dropped the same way, a claim
+   merged with another, and the `note:` lines that are information, which
+   become body lines of their section. `screen.WARNINGS` enumerates every
+   warning text by its constant as its command is converted.
+   *Test:* the `warning:` ratchet in `test_no_new_line_brings_an_internal_word_back_into_the_source`.
+7. **One situation, one message.** `screen.SAID` holds the messages every
+   command shares, and every command prints them through `screen.said`:
+
+   | situation | the one message |
+   |---|---|
+   | no model resolves for this folder | `this folder is not set up for samt: run \`samt setup <root>\`` and one indented line saying what was found (`proposer.no_model`) |
+   | no key for the provider (added 2026-10-21 with step 2) | `no key for <provider>: none in the environment and none stored` and one indented line, `run \`samt setup <root>\` at a terminal to store one, or set <variable>` (`proposer.missing_key`) |
+   | a paid command without a terminal | `samt <command> spends money and asks first, so it needs a person at a terminal` |
+   | paused | `paused: nothing automatic runs until \`samt resume\`` |
+   | the user answered no | `not run; nothing spent` |
+   | nothing to do | `<file>: nothing to do` |
+   | internal error | unchanged |
+
+   The first two are printed by every paid door today (`samt .`, with and
+   without `--deep`; `samt agents`; `samt next`; `samt measure`; `samt
+   seal`; `samt init --write --draft`), in the same order everywhere: the
+   model is resolved before the key is looked for, so a folder with
+   neither gets the not-set-up message. The no-key message is the first
+   screen most new users see: it replaced `No OpenRouter credentials
+   found. Run samt setup ...` (printed after a `calling` line and a
+   measured note), measure's `no key for OpenRouter: samt setup at a
+   terminal stores one, or set ... in the shell or <root>/.env` and seal's
+   `no key, so no test can be drafted (set ...)`. The other ways in it
+   used to list (another provider's key, a local server) are `samt
+   setup`'s first question and the providers table in the README. In
+   `samt .` the key is settled by `cli._resolved`, which builds the client
+   through `proposer.make_client` (the one place a key is read for a call)
+   before the price is announced, and hands it to `propose`; the
+   investigator and the measure build their own. The last four rows take
+   their commands as those are converted.
+   *Test:* the two `..._is_the_same_two_lines_on_every_paid_door` tests.
+8. **The user's words.** `screen.NEVER_ON_SCREEN` is the table of words
+   that may not reach a screen or a `--help` text, and what is said
+   instead: pair, standing, row, gate, derived block, sealed read rule,
+   the checks' N, P1, destination, off a terminal, proven error, raised
+   error. Model text is shown as the model wrote it; a prompt a model
+   reads is not a screen. `screen.banned` finds them as whole words.
+   *Test:* `assert_shape` over every captured screen; the help ratchet
+   (`HELP_WORDS_TODAY`, one row per command, a row never grows); the
+   source ratchet (`SOURCE_WORDS_TODAY`) over the four words that appear
+   in no prompt, pinned at the counts of 2026-10-21 and allowed only to
+   fall.
+9. **Numbers, money and dates.** A count of a thousand or more carries a
+   separator (`screen.count`); money is `$0.04` in prose and "under a
+   cent" below it (`screen.money`; the spend table keeps four decimals and
+   the ledger the exact figure); a moment is `2026-10-21 09:15Z`
+   (`screen.moment`); plurals are right (`screen.plural`).
+   *Test:* `test_numbers_money_and_moments_read_as_the_plan_says`.
+10. **Width and one idea per line.** No line wider than 80 columns, broken
+    between words (`screen.wrap`); a path or a model id longer than that
+    stays whole, and a line is excused only when one such word accounts
+    for the overrun (`screen.overwide`).
+    *Test:* `assert_shape`; `test_the_width_rule_excuses_one_whole_path_or_model_id_and_nothing_else`.
+11. **Every fact keeps a home.** A fact that leaves a default screen has a
+    named new home: `--details`, the result section's count, `samt
+    history`, `samt doctor` or `samt setup --show`. The plan's moved-facts
+    table lists each; no fact is dropped, and the verdicts, tags, counts,
+    exit codes, history entries and ledger lines do not change.
+    *Test:* one assertion per moved fact, in the per-command tests as
+    converted.
+12. **Help follows.** `--help` texts use the same words and the same shape:
+    one clause of what the command does, then the flags.
+    *Test:* the help ratchet.
+
+## What this boundary does not touch
+
+The report, the instruction and copy blocks, and every prompt: the
+proposer's, the specialists' openings, the judge's view, the writer's
+picture. Where a function serves both a screen and a prompt, the screen
+gets a function of its own and the prompt keeps the old one, because a
+recorded transcript measures the prompt it was recorded on. The chat, the
+window and the MCP server are out of the plan (the watch and MCP
+boundaries); the one string of theirs it touches is `sync.STALE`.

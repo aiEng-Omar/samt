@@ -363,7 +363,10 @@ def test_at_a_terminal_a_limit_never_blocks_a_typed_run(monkeypatch, planted: Pa
 def test_no_key_is_an_error_before_anything_is_sent(planted: Path):
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_NO_REPORT and result.stdout == ""
-    assert "No OpenRouter credentials found" in result.stderr and kinds(planted) == []
+    # The one no-key message (screen.SAID), first, with no price line before
+    # it: the key is settled before the investigator says its price.
+    assert result.stderr.splitlines()[0] == "samt: no key for OpenRouter: none in the environment and none stored"
+    assert "calling" not in result.stderr and kinds(planted) == []
 
 
 def test_a_provider_failure_on_the_first_call_is_an_error_with_nothing_recorded(monkeypatch, planted: Path):

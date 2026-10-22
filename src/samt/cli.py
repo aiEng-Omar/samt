@@ -208,7 +208,6 @@ from samt.models import (
     timeout_words,
 )
 from samt.proposer import (
-    KEY_ENV,
     RUN_OFF,
     UNNAMED,
     Proposed,
@@ -344,6 +343,22 @@ ObserveOption = Annotated[
     ),
 ]
 
+DetailsOption = Annotated[
+    bool,
+    typer.Option(
+        "--details",
+        help=(
+            "Print the lines the default screen folds away: per-round lines, "
+            "diffs and derivations. Nothing a rule names -- a verdict, a warning, "
+            "a finding, a refusal, the price before a call -- is ever behind it."
+        ),
+    ),
+]
+"""The one flag of the plan, rule 4 (decided 2026-10-21), on
+`samt .`, `samt agents`, `samt next`, `samt measure`, `samt init` and
+`samt sync`. A command's screen reads it once that screen is converted
+(docs/boundaries/screens.md); until then the flag folds nothing there."""
+
 OBSERVE_NEEDS_DEEP = "--observe and --no-observe need --deep: observations come from the investigator's reads"
 
 
@@ -358,6 +373,7 @@ def run(
     timeout: TimeoutOption = None,
     deep: DeepOption = False,
     observe: ObserveOption = None,
+    details: DetailsOption = False,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 
@@ -915,11 +931,14 @@ def full_run(
     elif investigate is not None:
         # One agent reads before it proposes, for the open criteria alone;
         # the others get the checks code builds below, and nothing else.
-        _resolved(model, root)
+        # The model and the key are settled here, before its price is said;
+        # the investigator builds its own client, as the measure's does.
+        _resolved(model, root, client)
         proposed = investigate(snapshot, inputs, opened)
         investigated = True
     else:
-        announce(_resolved(model, root).model)
+        found, client = _resolved(model, root, client)
+        announce(found.model)
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     for line in warning_lines(proposed):
         note(line)
@@ -1311,16 +1330,22 @@ def _left_for_a_model(criterion: str, anchors: Sequence[tuple[Path, str]], run_t
     return any(not any(same_tail(path, head) for head in heads) for path in quoted_files(criterion))
 
 
-def _resolved(model: str | None, root: Path) -> Resolution:
-    """The model a call from `full_run` goes to, resolved before anything
-    about the call is printed (the plan, Part 3): nothing
-    resolving is `ProposerError` with the one message, so no price line, no
-    measured note and no refusal naming `(no model: ...)` as a model ever
-    reach the screen. `model` given (the measure, a replay) is the model."""
+def _resolved(model: str | None, root: Path, client: Any = None) -> tuple[Resolution, Any]:
+    """The model a call from `full_run` goes to and the client it goes
+    through, both settled before anything about the call is printed
+    (the plan, Part 3, and the no-key case decided 2026-10-21):
+    nothing resolving is `ProposerError` with the one message, and no key
+    for the row is `ProposerError` with the other (`proposer.missing_key`,
+    raised by `make_client`, the one place a key is read for a call), so no
+    price line, no measured note and no refusal naming `(no model: ...)` as
+    a model ever reach the screen. `model` given (the measure, a replay) is
+    the model; `client` given is the client, and none is built."""
     found = resolution(model, root=root)
     if found.model == UNNAMED:
         raise ProposerError(no_model(found, selected(root), root))
-    return found
+    if client is None:
+        client = proposer_module.make_client()
+    return found, client
 
 
 NO_MODEL = "no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes"
@@ -1932,6 +1957,7 @@ def sync(
             ),
         ),
     ] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Derive the disk half of PROJECT_STATE.md: files, directories, counts.
 
@@ -2203,6 +2229,7 @@ def init(
             ),
         ),
     ] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Scaffold FINAL_RESULT.md and PROJECT_STATE.md for a project that has neither.
 
@@ -2285,7 +2312,7 @@ def init(
         print(f"samt: warning: {env_problem}", file=sys.stderr)
     keyed = has_key()
     if draft and not keyed:
-        print(f"samt: {missing_key(selected(root))}", file=sys.stderr)
+        print(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     notes = notes_module.plan(root)
@@ -3362,6 +3389,7 @@ def measure_command(
             help="For --layer agents: the judge's row of the providers table when it is not the specialists'; needs --judge-model.",
         ),
     ] = None,
+    details: DetailsOption = False,
 ) -> None:
     """How does your model do on Samt's sample projects? Measured by code, paid by you.
 
@@ -3409,21 +3437,15 @@ def measure_command(
     if selection.problem:
         print(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if not has_key():
-        found_key = credential(selection)
-        if found_key.problem:
-            print(f"samt: {missing_key(selection, found_key)}", file=sys.stderr)
-        else:
-            print(
-                f"samt: no key for {selection.label}: samt setup at a terminal stores one, or set "
-                f"{selection.provider.key_env} in the shell or {Path(root).resolve() / ENV_FILE}",
-                file=sys.stderr,
-            )
-        raise typer.Exit(code=EXIT_NO_REPORT)
+    # The model before the key, as `samt .` orders them (`_resolved`): a
+    # folder with neither gets the one not-set-up message everywhere.
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
         print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not has_key():
+        print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     secrets = transcript_secrets(selection)
@@ -4193,14 +4215,15 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
     _, env_problem = apply_env_file(root)
     if env_problem:
         print(f"samt: warning: {env_problem}", file=sys.stderr)
-    if not has_key():
-        print(f"samt: no key, so no test can be drafted (set {KEY_ENV})", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
     consent, run_tests = consent_for(root, False)
+    # The model before the key, as `samt .` orders them (`_resolved`).
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
         print(f"samt: {no_model(found, selected(root), root)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not has_key():
+        print(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     identifier = vault.sealed_id(text)
 
@@ -4703,6 +4726,7 @@ def agents_command(
         bool,
         typer.Option("--no-git", help="Send nothing of .git: no commit subjects to the specialists."),
     ] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Three specialists and a judge read the project for what no check can reach -- opinions only.
 
@@ -4754,13 +4778,14 @@ def agents_command(
     if selection.problem:
         print(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if not has_key():
-        print(f"samt: {missing_key(selection)}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
+    # The model before the key, as `samt .` orders them (`_resolved`).
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
         print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if not has_key():
+        print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     try:
@@ -5507,6 +5532,7 @@ def next_command(
             help="No writer call: every instruction is the fixed template built from the facts, shown, editable and approvable as any other. The checks still run.",
         ),
     ] = False,
+    details: DetailsOption = False,
 ) -> None:
     """Instructions for your coding agent, one at a time, from what samt checks and stores -- yours to approve.
 
@@ -5569,13 +5595,14 @@ def next_command(
         if selection.problem:
             print(f"samt: {selection.problem}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
-        if not has_key():
-            print(f"samt: {missing_key(selection)}", file=sys.stderr)
-            raise typer.Exit(code=EXIT_NO_REPORT)
+        # The model before the key, as `samt .` orders them (`_resolved`).
         found = resolution(None, root)
         model = found.model
         if model == UNNAMED:
             print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+            raise typer.Exit(code=EXIT_NO_REPORT)
+        if not has_key():
+            print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root) if model is not None else None
 
