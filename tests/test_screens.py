@@ -153,6 +153,119 @@ def assert_shape(lines: list[str]) -> None:
     assert [(line, screen.banned(line)) for line in lines if screen.banned(line)] == []
 
 
+def assert_screen(lines: list[str], titles: tuple[str, ...]) -> None:
+    """Rule 1 for a screen: every line is a title at column 0 (one of
+    `titles`) or a body line indented two spaces, no line carries the
+    standalone prefix; rule 10's width; rule 8's words."""
+    assert lines and lines[0] in titles, lines[:1]
+    assert screen.prefixed(lines) == []
+    for line in lines:
+        assert line in titles or line.startswith(screen.INDENT), line
+    assert [line for line in lines if screen.overwide(line)] == []
+    assert [(line, screen.banned(line)) for line in lines if screen.banned(line)] == []
+
+
+# --- the screens converted in step 3: `samt init` and `samt sync` ---------------------------
+
+
+def half_built(tmp_path: Path) -> Path:
+    """A project with a pytest manifest and neither input file."""
+    root = tmp_path / "half"
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "src" / "app.py").write_bytes(b"def main():\n    pass\n")
+    (root / "tests" / "test_app.py").write_bytes(b"def test_main():\n    pass\n")
+    (root / "pyproject.toml").write_bytes(b'[project]\nname = "app"\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n')
+    return root
+
+
+def init_screens(monkeypatch, tmp_path: Path) -> dict[str, list[str]]:
+    """Every screen `samt init` and `samt sync` print, captured offline: bare
+    init, init --write with no one at the keyboard, bare sync on a state
+    file without the block, sync after a change, and both commands with
+    nothing to do."""
+    monkeypatch.setattr(samt.setup, "interactive", lambda: False)
+    root = half_built(tmp_path)
+    shown: dict[str, list[str]] = {}
+    shown["init"] = runner.invoke(init_app, [str(root)]).stderr.splitlines()
+    shown["init --write"] = runner.invoke(init_app, [str(root), "--write"]).stderr.splitlines()
+    shown["init again"] = runner.invoke(init_app, [str(root), "--write"]).stderr.splitlines()
+    (root / "src" / "more.py").write_bytes(b"def more():\n    pass\n")
+    shown["sync"] = runner.invoke(sync_app, [str(root)]).stderr.splitlines()
+    shown["sync --write"] = runner.invoke(sync_app, [str(root), "--write"]).stderr.splitlines()
+    shown["sync again"] = runner.invoke(sync_app, [str(root)]).stderr.splitlines()
+    return shown
+
+
+TITLES = ("Created", "Next")
+
+
+def test_init_and_sync_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp_path: Path):
+    # Rule 1 over every screen of the two commands step 3 converted, and
+    # rules 8 and 10 with it. Bare init and bare sync have one title each,
+    # the line that says what would happen; --write has two sections.
+    shown = init_screens(monkeypatch, tmp_path)
+    assert_screen(shown["init"], (shown["init"][0],))
+    assert shown["init"][0].startswith("samt init would create 2 files here (nothing written; pass --write)")
+    assert_screen(shown["init --write"], TITLES)
+    assert shown["init --write"][0] == "Created" and "Next" in shown["init --write"]
+    assert_screen(shown["sync"], (shown["sync"][0],))
+    assert shown["sync"][0] == "samt sync would update PROJECT_STATE.md (nothing written; pass --write)"
+    assert shown["sync --write"] == ["samt: PROJECT_STATE.md: samt's part written"]
+    assert_shape(shown["sync --write"])
+
+
+def test_nothing_to_do_is_the_same_message_in_init_and_sync(monkeypatch, tmp_path: Path):
+    # Rule 7: `<file>: nothing to do`, through `screen.said`, the fact beneath.
+    shown = init_screens(monkeypatch, tmp_path)
+    assert shown["init again"][0] == f"samt: {screen.said('nothing_to_do', file='FINAL_RESULT.md and PROJECT_STATE.md')}"
+    assert shown["sync again"] == [f"samt: {screen.said('nothing_to_do', file='PROJECT_STATE.md')}", "  the part samt keeps is up to date"]
+    assert_shape(shown["init again"])
+    assert_shape(shown["sync again"])
+
+
+def test_the_moved_facts_of_init_and_sync_have_their_new_home(monkeypatch, tmp_path: Path):
+    # Rule 11, the plan's moved-facts table for step 3: the diff of both
+    # commands is under --details, on stdout as it was; the default screen
+    # names the flag.
+    monkeypatch.setattr(samt.setup, "interactive", lambda: False)
+    root = half_built(tmp_path)
+    bare = runner.invoke(init_app, [str(root)])
+    assert bare.stdout == "" and "  --details shows the full text of both." in bare.stderr.splitlines()
+    detailed = runner.invoke(init_app, [str(root), "--details"])
+    assert "+# FINAL_RESULT" in detailed.stdout and "+# PROJECT_STATE" in detailed.stdout
+    assert "--details shows" not in detailed.stderr
+    assert runner.invoke(init_app, [str(root), "--write"]).exit_code == 0
+    (root / "src" / "more.py").write_bytes(b"def more():\n    pass\n")
+    bare = runner.invoke(sync_app, [str(root)])
+    assert bare.stdout == "" and "  --details shows the change line by line." in bare.stderr.splitlines()
+    detailed = runner.invoke(sync_app, [str(root), "--details"])
+    assert detailed.stdout.startswith("--- PROJECT_STATE.md (on disk)") and "--details shows" not in detailed.stderr
+
+
+def test_a_row_aligns_its_text_under_the_widest_label_of_its_body():
+    # `screen.Row`: a file name or a numbered step before its words, every
+    # continuation line under the text (the report's path-then-words habit).
+    section = screen.Section(
+        "Created",
+        (
+            screen.Row("FINAL_RESULT.md", "1 phase; every TODO is yours to replace"),
+            screen.Row("PROJECT_STATE.md", "five sections for you, and the part samt keeps, " + "long words " * 4),
+            "Done is empty on purpose: only a Done line you write can be checked.",
+        ),
+    )
+    lines = section.lines()
+    assert lines[:2] == ("Created", "  FINAL_RESULT.md   1 phase; every TODO is yours to replace")
+    assert lines[2].startswith("  PROJECT_STATE.md  five sections for you, and the part samt keeps, long")
+    assert lines[3].startswith(" " * 20 + "long words") and not lines[3].startswith(" " * 21)
+    assert lines[-1] == "  Done is empty on purpose: only a Done line you write can be checked."
+    assert all(len(line) <= screen.WIDTH for line in lines)
+    assert screen.body_lines((screen.Row("1.", "edit FINAL_RESULT.md"), screen.Row("2.", "samt watch"))) == [
+        "  1.  edit FINAL_RESULT.md",
+        "  2.  samt watch",
+    ]
+
+
 # --- the table of shared messages (rule 7) --------------------------------------------
 
 
@@ -283,10 +396,12 @@ def literals(tree: ast.AST) -> list[str]:
     ]
 
 
-SOURCE_WORDS_TODAY = {"derived block": 5, "sealed read rule": 1, "the checks'": 4, "off a terminal": 1}
+SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 4, "off a terminal": 1}
 """The internal words that appear in no prompt a model reads, counted in
 the source's string literals on 2026-10-21 (step 2). Each conversion
-lowers its number; none may rise."""
+lowers its number; none may rise. Step 3 took `derived block` from 5 to
+1: the one left is a comment line inside the pre-commit hook script
+(`hooks.py`), read by a developer who opens the hook file, not a screen."""
 
 WARNING_STRINGS_TODAY = 25
 """`warning:` strings outside `screen.py` on 2026-10-21: every one a
@@ -313,7 +428,7 @@ HELP_WORDS_TODAY: dict[str, tuple[str, ...]] = {
     "samt agents": ("row", "the checks'"),
     "samt next": ("the checks'",),
     "samt measure": ("pair", "standing", "row", "destination"),
-    "samt init": ("derived block", "off a terminal"),
+    "samt init": (),
     "samt sync": (),
     "samt doctor": (),
     "samt history": ("row",),

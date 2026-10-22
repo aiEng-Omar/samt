@@ -43,6 +43,7 @@ Three rules, in code rather than in a prompt:
 """
 
 import difflib
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -73,7 +74,11 @@ DEPTH = 2
 NAMED = 12
 """Up to this many entries are listed by name; past it, a count."""
 
-STALE = f"{PROJECT_STATE}: derived block is behind the disk; run `samt sync --write`"
+KEPT = "the part samt keeps"
+"""What the block is called on a screen (docs/boundaries/screens.md, rule
+8): the user's words for it, never "derived block"."""
+
+STALE = f"{PROJECT_STATE}: {KEPT} is behind the disk; run `samt sync --write`"
 
 SKELETON = (
     "# PROJECT_STATE",
@@ -118,6 +123,17 @@ class Plan:
     retired: bool = False
     """True when the change includes dropping a report block an older Samt
     wrote (`RETIRED` is the line to say)."""
+
+    kept: str = ""
+    """The block's counts as they would be, in a few words: `4 files in 1
+    directory, 0 test functions` (`kept_words`), for a screen that says
+    what the block holds."""
+
+    summary: str = ""
+    """What `samt sync` would change, in a few words: the counts now with
+    `(was N)` beside each that moved (`change_words`), for the screen bare
+    `samt sync` prints in place of the diff (the plan, step 3).
+    Empty when nothing changes."""
 
 
 def plan(
@@ -178,8 +194,11 @@ def plan(
     if existing != disk_body:
         derived_new = [f"{DERIVED_BEGIN} {today} -->", *disk_body, DERIVED_END]
 
+    now = facts(disk_body)
+    kept = kept_words(now)
     if derived_new is None and report_span is None:
-        return Plan(path, before, before, False, True, "")
+        return Plan(path, before, before, False, True, "", kept=kept)
+    summary = change_words(None if existing is None else facts(existing), now) if derived_new is not None else ""
 
     new_lines = list(lines)
     if derived_span is not None and derived_new is not None:
@@ -214,7 +233,7 @@ def plan(
             lineterm="",
         )
     )
-    return Plan(path, before, after, True, derived_span is not None, diff, report_span is not None)
+    return Plan(path, before, after, True, derived_span is not None, diff, report_span is not None, kept, summary)
 
 
 def write(planned: Plan) -> bool:
@@ -338,6 +357,92 @@ def _named(names: list[str]) -> str:
 
 def _n(count: int, noun: str, plural: str | None = None) -> str:
     return f"{count} {noun if count == 1 else plural or noun + 's'}"
+
+
+# --- the block in a few words -----------------------------------------------------
+#
+# Bare `samt sync` and bare `samt init` say what the block holds, and what
+# would change in it, in one line each (the plan, step 3); the
+# diff is behind `--details`. The numbers are read back from the block's
+# own bullets, so the words and the block cannot disagree: `derive` writes
+# the lines and `facts` reads them, in this one module, and a test pins the
+# round trip.
+
+
+@dataclass(frozen=True)
+class Facts:
+    """The counts one block body states: files, directories, test functions,
+    files per extension, files per listed directory (0 for an empty one)."""
+
+    files: int
+    directories: int
+    tests: int
+    extensions: dict[str, int]
+    folders: dict[str, int]
+
+
+_TOTALS = re.compile(r"^- (\d+) files? in (\d+) director(?:y|ies); (\d+) ")
+_LANGUAGES = re.compile(r"^- languages by extension: (.*)$")
+_FOLDER = re.compile(r"^- `(.+?)` — (empty|(\d+) files?)")
+
+
+def facts(body: list[str]) -> Facts:
+    """The counts stated in `body`, the lines of one block as `derive`
+    renders them (the fences and the date excluded)."""
+    files = directories = tests = 0
+    extensions: dict[str, int] = {}
+    folders: dict[str, int] = {}
+    for line in body:
+        if totals := _TOTALS.match(line):
+            files, directories, tests = (int(group) for group in totals.groups())
+        elif languages := _LANGUAGES.match(line):
+            for part in languages.group(1).split(", "):
+                count, _, name = part.partition(" ")
+                if count.isdigit():
+                    extensions[name] = int(count)
+        elif folder := _FOLDER.match(line):
+            folders[folder.group(1)] = int(folder.group(3) or 0)
+    return Facts(files, directories, tests, extensions, folders)
+
+
+def kept_words(now: Facts) -> str:
+    """`4 files in 1 directory, 0 test functions`: what the block holds."""
+    return (
+        f"{_n(now.files, 'file')} in {_n(now.directories, 'directory', 'directories')}, "
+        f"{_n(now.tests, 'test function')}"
+    )
+
+
+def change_words(before: Facts | None, now: Facts) -> str:
+    """What the block would say after the change, with `(was N)` beside each
+    number that moved: `5 files (was 4) in 1 directory, 0 test functions,
+    2 .py (was 1), src/ now 2 files (was 1)`. With no block before, the
+    counts alone; with the same counts, that the names listed changed."""
+    if before is None:
+        return kept_words(now)
+    parts = [
+        f"{_n(now.files, 'file')}{_was(before.files, now.files)} in "
+        f"{_n(now.directories, 'directory', 'directories')}{_was(before.directories, now.directories)}, "
+        f"{_n(now.tests, 'test function')}{_was(before.tests, now.tests)}"
+    ]
+    for name in sorted(set(before.extensions) | set(now.extensions), key=lambda n: (-now.extensions.get(n, 0), n)):
+        then, here = before.extensions.get(name, 0), now.extensions.get(name, 0)
+        if then != here:
+            parts.append(f"no {name} (was {then})" if here == 0 else f"{here} {name}{_was(then, here)}")
+    for folder in sorted(set(before.folders) | set(now.folders)):
+        if folder not in now.folders:
+            parts.append(f"{folder} gone")
+        elif folder not in before.folders:
+            parts.append(f"{folder} new, {_n(now.folders[folder], 'file')}")
+        elif before.folders[folder] != now.folders[folder]:
+            parts.append(f"{folder} now {_n(now.folders[folder], 'file')} (was {before.folders[folder]})")
+    if len(parts) == 1 and "(was" not in parts[0]:
+        parts.append("the same counts; the names listed changed")
+    return ", ".join(parts)
+
+
+def _was(then: int, now: int) -> str:
+    return "" if then == now else f" (was {then})"
 
 
 # --- the file -------------------------------------------------------------------

@@ -743,6 +743,10 @@ ALL_GUARDS = (
 )
 GUARDS_TAIL = f"remove any of them by editing {FINAL_RESULT}"
 DRAFT_NOW = "No answer. Draft now with what you have."
+NOTHING_TYPED = "Nothing to draft from; the scaffold stays."
+"""Said when the second empty line ends the draft at the description. A
+constant so `samt init`'s closing screen can tell this end from a no at the
+review and name the way back (`samt init --write --draft`)."""
 
 
 def guards_head(count: int) -> str:
@@ -850,7 +854,7 @@ def run(
 
     description = describe(ask, say)
     if not description:
-        say("Nothing to draft from; the scaffold stays.")
+        say(NOTHING_TYPED)
         return None
 
     exchanges: list[tuple[str, str]] = []

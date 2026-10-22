@@ -382,10 +382,22 @@ def test_without_write_the_diff_is_printed_nothing_is_written_and_the_exit_code_
     before = listing(root)
     result = runner.invoke(sync_app, [str(root)])
     assert result.exit_code == EXIT_WOULD_CHANGE
-    assert f"+{DERIVED_BEGIN}" in result.stdout
-    assert f"+{HEADING}" in result.stdout
-    assert f"+{DERIVED_END}" in result.stdout
-    assert "samt: PROJECT_STATE.md is behind the disk; pass --write to apply" in result.stderr
+    # The screen in place of the diff (the plan, step 3): the
+    # whole of stderr, the diff behind --details on stdout as it was.
+    assert result.stdout == ""
+    assert result.stderr.splitlines() == [
+        "samt sync would update PROJECT_STATE.md (nothing written; pass --write)",
+        "  the part samt keeps, added at the end: 5 files in 2 directories, 0 test",
+        "  functions",
+        "  --details shows the change line by line.",
+    ]
+    assert listing(root) == before
+    detailed = runner.invoke(sync_app, [str(root), "--details"])
+    assert detailed.exit_code == EXIT_WOULD_CHANGE
+    assert f"+{DERIVED_BEGIN}" in detailed.stdout
+    assert f"+{HEADING}" in detailed.stdout
+    assert f"+{DERIVED_END}" in detailed.stdout
+    assert "--details shows" not in detailed.stderr
     assert listing(root) == before
 
 
@@ -394,19 +406,64 @@ def test_write_then_up_to_date(tmp_path):
     first = runner.invoke(sync_app, [str(root), "--write"])
     assert first.exit_code == EXIT_OK, first.stderr
     assert first.stdout == ""
-    assert "samt: PROJECT_STATE.md: derived block written" in first.stderr
+    assert first.stderr.splitlines() == ["samt: PROJECT_STATE.md: samt's part written"]
     second = runner.invoke(sync_app, [str(root)])
     assert second.exit_code == EXIT_OK
     assert second.stdout == ""
-    assert "samt: PROJECT_STATE.md: derived block up to date" in second.stderr
+    # Rule 7's one message for nothing to do, and the fact beneath it.
+    assert second.stderr.splitlines() == ["samt: PROJECT_STATE.md: nothing to do", "  the part samt keeps is up to date"]
 
 
 def test_write_creates_a_missing_state_file(tmp_path):
     put(tmp_path, "FINAL_RESULT.md", "# goal\n\n## Phase 1\n- something\n")
     result = runner.invoke(sync_app, [str(tmp_path), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: PROJECT_STATE.md: derived block created" in result.stderr
+    assert result.stderr.splitlines() == ["samt: PROJECT_STATE.md: created; five sections for you, and the part samt keeps"]
     assert (tmp_path / PROJECT_STATE).exists()
+
+
+def test_a_change_is_said_in_the_blocks_own_numbers_with_what_they_were(tmp_path):
+    # `change_words`: the counts now, `(was N)` beside each that moved, the
+    # extensions and the directories that changed; the diff is for --details.
+    root = project(tmp_path)
+    write(plan(root, TODAY))
+    put(root, "src/app/extra.py", "def extra():\n    pass\n")
+    put(root, "notes.md", "x\n")
+    planned = plan(root, LATER)
+    assert planned.changed and planned.had_block
+    assert planned.summary.startswith("7 files (was 5) in 2 directories, 0 test functions, ")
+    assert "4 .md (was 3), 3 .py (was 2)" in planned.summary
+    assert planned.summary.endswith("./ now 4 files (was 3), src/ now 3 files (was 2), src/app/ now 3 files (was 2)")
+    result = runner.invoke(sync_app, [str(root)])
+    assert result.exit_code == EXIT_WOULD_CHANGE
+    assert result.stderr.splitlines()[1].startswith("  the part samt keeps: 7 files (was 5) in 2 directories, 0 test functions,")
+    # A missing file: the same words `samt init` uses for the state half.
+    (root / PROJECT_STATE).unlink()
+    fresh = runner.invoke(sync_app, [str(root)])
+    assert fresh.stderr.splitlines()[:2] == [
+        "samt sync would create PROJECT_STATE.md (nothing written; pass --write)",
+        "  five sections for you, and the part samt keeps: 7 files in 2 directories, 0",
+    ]
+
+
+def test_facts_read_back_what_derive_wrote(tmp_path):
+    # The words and the block cannot disagree: `derive` writes the bullets
+    # and `facts` reads them, in one module.
+    from samt.sync import Facts, change_words, derive, facts, kept_words
+
+    body = derive(take(project(tmp_path))).splitlines()
+    found = facts(body)
+    assert found.files == 5 and found.directories == 2 and found.tests == 0
+    assert found.extensions == {".md": 3, ".py": 2}
+    assert found.folders == {"./": 3, "src/": 2, "src/app/": 2}
+    assert kept_words(found) == "5 files in 2 directories, 0 test functions"
+    assert change_words(None, found) == kept_words(found)
+    same = change_words(found, found)
+    assert same == "5 files in 2 directories, 0 test functions, the same counts; the names listed changed"
+    gone = Facts(3, 1, 0, {".py": 2, ".md": 1}, {"./": 1, "src/": 2})
+    assert change_words(found, gone) == "3 files (was 5) in 1 directory (was 2), 0 test functions, 1 .md (was 3), ./ now 1 file (was 3), src/app/ gone"
+    grown = Facts(6, 3, 0, {".py": 2, ".md": 3, ".rs": 1}, {"./": 3, "src/": 2, "src/app/": 2, "rs/": 1})
+    assert change_words(found, grown) == "6 files (was 5) in 3 directories (was 2), 0 test functions, 1 .rs (was 0), rs/ new, 1 file"
 
 
 def test_an_unwalkable_root_exits_2(tmp_path):
@@ -422,7 +479,7 @@ def test_the_word_sync_is_dispatched_before_typer_sees_it(monkeypatch, tmp_path,
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == EXIT_WOULD_CHANGE
-    assert f"+{DERIVED_BEGIN}" in capsys.readouterr().out
+    assert "samt sync would update PROJECT_STATE.md" in capsys.readouterr().err
     assert state_bytes(root) == before
 
 

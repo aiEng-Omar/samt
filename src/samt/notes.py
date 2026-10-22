@@ -283,7 +283,7 @@ def choices_lines() -> list[str]:
         "Which coding agent works on this project?",
         f"  No {', '.join(NAMES[:-1])} or {NAMES[-1]} here. samt adds a short note to",
         "  the file your agent reads, telling it to record its work so that samt",
-        "  can check it.",
+        "  can check it. A number creates that file with the note in it.",
     ]
     choices = [*((name, SHORT_READERS[name]) for name in NAMES), (OTHER_WRITES, OTHER)]
     width = max(len(readers) for _, readers in choices)
@@ -313,7 +313,7 @@ NONE = "none"
 ENTER_AGAIN = (
     "  Without the note, your coding agent is never told to write a Done line,",
     "  and samt cannot catch a false \"done\".",
-    "  A number adds the note; Enter again, or `none`, skips it.",
+    "  A number creates the file with the note; Enter again, or `none`, skips it.",
 )
 """Said once when Enter answers the choice, before the one more try: the
 owner pressed Enter here by habit on 2026-10-12 and no CLAUDE.md was
@@ -327,8 +327,9 @@ def choose(ask: Callable[[str], str], say: Callable[[str], None]) -> tuple[str, 
     which creates nothing (`paste_lines` is said instead). `none` and end
     of input are none; Enter is asked once more with what the note is for
     (`ENTER_AGAIN`), and a second Enter is none; anything that is not a
-    number from the list is said and asked again. Choosing is not yet
-    creating: `offer_create` asks that."""
+    number from the list is said and asked again. The number typed is the
+    yes (decided 2026-10-21, the plan question 5): the screen
+    says a number creates the file, and no `[y/N]` question follows."""
     for line in choices_lines():
         say(line)
     asked_again = False
@@ -364,17 +365,6 @@ def paste_lines() -> list[str]:
     ]
 
 
-def create_line(names: Sequence[str]) -> str:
-    """The question that creates: the files chosen, by name. Only a typed yes
-    creates a file: Samt never creates one the user did not choose."""
-    return f"Create {_and(names)} with the note for your coding agent? Enter is no [y/N] "
-
-
-def _and(names: Sequence[str]) -> str:
-    names = list(names)
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-
-
 def offer(ask: Callable[[str], str], note: Note, trapped: bool = False) -> bool:
     """Ask `offer_line` at a terminal (the caller checks). Enter and y are yes;
     end of input is no, never a hang."""
@@ -383,15 +373,6 @@ def offer(ask: Callable[[str], str], note: Note, trapped: bool = False) -> bool:
     except EOFError:
         return False
     return answer in ("", "y", "yes")
-
-
-def offer_create(ask: Callable[[str], str], names: Sequence[str]) -> bool:
-    """Ask `create_line` at a terminal. Only y is yes; Enter and end of input are no."""
-    try:
-        answer = ask(create_line(names)).strip().lower()
-    except EOFError:
-        return False
-    return answer in ("y", "yes")
 
 
 def _dominant_newline(text: str) -> str:

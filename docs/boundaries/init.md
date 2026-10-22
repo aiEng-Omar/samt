@@ -60,10 +60,26 @@ Seven rules, and one on how every screen of the first minute reads:
   the proposer; a test pins it. The model-drafted goal exists, but as its own
   module reached from `cli.py` alone — see "The draft boundary" below.
 - **Never overwrite, nothing without `--write`.** A file that exists is a
-  skip (the other half is still created); both existing is "nothing to do";
+  skip (the other half is still created); both existing is "nothing to do"
+  (`screen.said`'s one message for it, since step 3 of the plan);
   a file that appears between plan and write stops the write. No `--force`.
-  Bare `samt init` prints each file as a diff from nothing and exits 1 when
-  there is something to create, like `samt sync`.
+  Bare `samt init` prints one screen -- `samt init would create 2 files here
+  (nothing written; pass --write)`, then one row per file saying what it
+  would hold (`init.goal_words`, `init.state_words`; the state half's counts
+  are `sync.Plan.kept`) and one per file already here that it leaves alone --
+  and exits 1 when there is something to create, like `samt sync`. The diff
+  from nothing is behind `--details`, on stdout as it always was (amended
+  2026-10-21, the plan step 3: the diff was 45 `+` lines, and a
+  new user read none of them). With `--write` the outcome is two sections
+  printed after the questions, `Created` (one row per file written, then
+  the Done-is-empty line) and `Next` (the numbered steps, then what no one
+  at the keyboard was asked), so the result is the last thing on the screen
+  (docs/boundaries/screens.md, rules 1 and 2); the way back to the draft,
+  `samt init --write --draft`, is on the edit step when the draft ended on
+  two empty lines at the description (`draft.NOTHING_TYPED`). The template
+  comment in the goal file is the four shapes with one example each, the
+  backtick rule in one line, and the three rules a goal file cannot do
+  without; the longer explanation is the README's.
 - **The first question is setup's.** Once the files exist, `--write` at a
   terminal offers `samt setup` (`setup.offer`; Enter is yes, end of input is
   no) and runs the same flow as `samt setup` in-process -- the provider and
@@ -105,9 +121,11 @@ Seven rules, and one on how every screen of the first minute reads:
   asked once more with what the note is for (`notes.ENTER_AGAIN`: without
   it the agent is never told to write a Done line and Samt cannot catch a
   false "done"; the owner pressed Enter here by habit on 2026-10-12 and no
-  CLAUDE.md was written), and a second Enter is none — and then
-  whether to create the files chosen (a typed yes only: Samt never creates a
-  file the user did not choose). Found
+  CLAUDE.md was written), and a second Enter is none. The number typed is
+  the yes (decided 2026-10-21, the plan question 5): the screen
+  says a number creates that file with the note, and the `Create ...? [y/N]`
+  question that followed it is gone -- Samt still never creates a file the
+  user did not choose, and the choice is the typed number. Found
   by a trial run on 2026-10-08: offered AGENTS.md alone, a Claude Code user
   said yes, CLAUDE.md was never written, and the agent never read the note —
   the silent failure the note exists to end. The first-match trap, found the

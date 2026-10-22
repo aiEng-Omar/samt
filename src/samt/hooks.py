@@ -1231,10 +1231,12 @@ def runs(which: Baked) -> str:
 
 
 BLOCK_REASON = (
-    f"{PROJECT_STATE} is behind the disk; run `samt sync --write`, "
+    f"{PROJECT_STATE}: the part samt keeps is behind the disk; run `samt sync --write`, "
     "review the change, and update the Done section before stopping"
 )
-"""What the agent is told when its turn ends with the state behind the disk."""
+"""What the agent is told when its turn ends with the state behind the disk:
+the same situation `samt .` warns about, in the same words (`sync.STALE`,
+the plan step 3), plus what to do before stopping."""
 
 STOP_ANSWER_KEYS = frozenset({"decision", "reason"})
 """The fields a stop-hook answer may carry: documented, under those names, by

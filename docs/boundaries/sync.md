@@ -4,8 +4,16 @@ The one command that writes the state file, and it writes that one file:
 `samt sync` maintains one fenced block in PROJECT_STATE.md, replaced where it
 stands or appended once; every byte outside the fences is copied through as
 it was, and **Done is never written, in any mode**. Without
-`--write` nothing is written: the diff is printed and the exit code says
-whether there is one. (`samt hooks --install/--uninstall` writes its two hook
+`--write` nothing is written: one screen says what would change, in the
+block's own numbers with `(was N)` beside each that moved (`sync.Plan.summary`,
+`sync.change_words`, read back from the block's bullets by `sync.facts` so the
+words and the block cannot disagree), and the exit code says whether there is
+a change; the diff is behind `--details`, on stdout as it always was (amended
+2026-10-21, the plan step 3). On a screen the block is "the part
+samt keeps" (`sync.KEPT`), never "derived block" (docs/boundaries/screens.md,
+rule 8): `sync.STALE`, `hooks.BLOCK_REASON` and `samt sync --write`'s one
+line (`PROJECT_STATE.md: samt's part written`) say so. (`samt hooks
+--install/--uninstall` writes its two hook
 artifacts, see "The hooks boundary", and nothing it installs writes the state
 file; `.samt/` is Samt's own, see "The history boundary"; outside the repo,
 the trust file with its fingerprints, the ledger and the sealed directory are

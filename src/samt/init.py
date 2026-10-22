@@ -47,8 +47,9 @@ half is still created; a note says so); both existing is "nothing to do". There
 is no `--force`: the escape is deleting the file yourself. Both halves are
 planned before either is written, and the goal file is written first so the
 state file's derived block already lists it (`sync.plan(..., pending=...)`).
-Without `--write` nothing is written: the files are printed as diffs from
-nothing and the exit code says whether there is anything to create.
+Without `--write` nothing is written: one screen says what each file would
+hold (`Plan.rows`; the full text as a diff from nothing under `--details`)
+and the exit code says whether there is anything to create.
 """
 
 import difflib
@@ -151,13 +152,20 @@ class Plan:
     state: sync.Plan | None
     """sync's plan for the missing state file; None when the file exists."""
 
-    skips: tuple[str, ...]
-    """stderr notes for the halves left alone."""
+    skips: tuple[tuple[str, str], ...]
+    """The halves left alone, as (file, words) rows for the screen:
+    `(FINAL_RESULT.md, "already here; left as it is")`."""
 
     runner: Runner | None
     changed: bool
     diff: str
-    """Each file to create, as a unified diff from nothing."""
+    """Each file to create, as a unified diff from nothing (behind
+    `--details` since step 3 of the plan)."""
+
+    rows: tuple[tuple[str, str], ...] = ()
+    """Each file to create, as a (file, words) row for the screen: what the
+    goal file holds (`goal_words`) and what the state file holds
+    (`state_words`), in place of the diff."""
 
 
 def plan(root: Path = Path("."), today: date | None = None) -> Plan:
@@ -165,16 +173,18 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
     that cannot be walked (the state half needs the derived block)."""
     root = Path(root)
     today = today or date.today()
-    skips: list[str] = []
+    skips: list[tuple[str, str]] = []
+    rows: list[tuple[str, str]] = []
     diffs: list[str] = []
 
     goal = runner = None
     if (root / FINAL_RESULT).exists():
-        skips.append(f"{FINAL_RESULT} exists; left as it is")
+        skips.append((FINAL_RESULT, LEFT))
     else:
         runner = detect_runner(root)
         text = goal_text(_name(root), runner, today)
         goal = text.encode("utf-8")
+        rows.append((FINAL_RESULT, goal_words(runner)))
         diffs.append(
             "\n".join(
                 difflib.unified_diff(
@@ -189,11 +199,12 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
 
     state = None
     if (root / PROJECT_STATE).exists():
-        skips.append(f"{PROJECT_STATE} exists; left as it is (`samt sync --write` adds the derived block)")
+        skips.append((PROJECT_STATE, f"{LEFT} (`samt sync --write` adds {sync.KEPT})"))
     else:
         # The goal file is written first, so the block lists it: a created
         # state file that is one file behind itself would nag on the next run.
         state = sync.plan(root, today, pending=(FINAL_RESULT,) if goal is not None else ())
+        rows.append((PROJECT_STATE, state_words(state.kept)))
         diffs.append(state.diff)
 
     return Plan(
@@ -204,7 +215,29 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
         runner=runner,
         changed=goal is not None or state is not None,
         diff="\n".join(diffs),
+        rows=tuple(rows),
     )
+
+
+LEFT = "already here; left as it is"
+"""The words for a file init does not touch: it never overwrites."""
+
+
+def goal_words(runner: Runner | None) -> str:
+    """What the scaffolded goal file holds, in one clause: `the goal: 1
+    phase with a TODO criterion, and `pytest` passes (pyproject.toml names
+    pytest)`."""
+    words = f"the goal: 1 phase with a {TODO} criterion"
+    if runner is not None:
+        words += f", and `{runner.command}` passes ({runner.source})"
+    return words
+
+
+def state_words(kept: str) -> str:
+    """What the scaffolded state file holds, in one clause: `the state: five
+    empty sections for you, and the part samt keeps: 4 files in 1
+    directory, 0 test functions` (`kept` is `sync.Plan.kept`)."""
+    return f"the state: five empty sections for you, and {sync.KEPT}: {kept}"
 
 
 def write(planned: Plan) -> tuple[str, ...]:
@@ -238,27 +271,23 @@ def write(planned: Plan) -> tuple[str, ...]:
 def goal_text(name: str, runner: Runner | None, today: date) -> str:
     """FINAL_RESULT.md for a project called `name`: a header comment the loader
     drops, one TODO phase, and the runner's bullet when there is one."""
+    # Short on purpose (the plan, step 3): the four shapes with
+    # one example each, the backtick rule in one line, and the three rules a
+    # goal file cannot do without. The longer explanation is the README's.
     comment = [
         f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt .`.",
-        "A phase is a `## ` heading. Each `- ` bullet under it is one acceptance criterion,",
-        "and Samt checks exactly four shapes:",
+        "A phase is a `## ` heading; each `- ` bullet under it is one criterion, in one of four shapes:",
         "  a path exists            — `src/todo/store.py` exists",
         "  a file contains a symbol — `src/todo/store.py` defines `class Store`",
         "  a test command passes    — `pytest tests/` passes   (runs only under --run-tests)",
         "  a test checks a symbol   — `pytest tests/test_store.py` passes and `src/todo/store.py` defines `class Store`",
-        "                             (Samt also checks that the test depends on that symbol)",
-        "Put a symbol in backticks, as it is declared — `def login`, not def login and not",
-        "`login`: only a declaration in backticks is an anchor, and without one samt cannot",
-        "tell a deleted symbol from a guess. Anything else in backticks is just prose.",
+        "Put a symbol in backticks as it is declared (`def login`): only that is an anchor samt can check.",
         "Write what must be true when the phase is finished, not what is true today.",
         f"Done lines belong in {PROJECT_STATE} and are yours alone: Samt never writes one.",
         f"Write in any language, but keep Samt's words in English: `{TODO}`, `guard:` and the five headings of {PROJECT_STATE}.",
     ]
     if runner is not None:
-        comment.append(
-            f"`{runner.command}` below is there because {runner.source}; delete the line if that"
-        )
-        comment.append("is not your test command.")
+        comment.append(f"`{runner.command}` below is there because {runner.source}; delete the line if that is not your test command.")
     comment[-1] += " -->"
     criteria = [f"- {CRITERION}"]
     if runner is not None:

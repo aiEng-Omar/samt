@@ -3,7 +3,10 @@
 Every screen samt prints, organized for a new user. The twelve style rules
 of the plan (Part 1, decided 2026-10-21) live here, each with
 the test that pins it, and `screen.py` is their pure half: a `Screen` and
-a `Section` that render a title, a body and the question last; the four
+a `Section` that render a title, a body and the question last, with a
+`Row` (a file name or a numbered step before its words, the text aligned
+under the widest label of its body, as the report puts a path before its
+words); the four
 items before a paid run; the table of shared messages (`SAID`); the
 registry of warnings (`WARNINGS`); the words that may not reach a screen
 (`NEVER_ON_SCREEN`); and the number, money and date formatting. The module
@@ -104,7 +107,10 @@ old screen stands; the ratchets below make sure it gets no worse.
    `samt .` the key is settled by `cli._resolved`, which builds the client
    through `proposer.make_client` (the one place a key is read for a call)
    before the price is announced, and hands it to `propose`; the
-   investigator and the measure build their own. The last four rows take
+   investigator and the measure build their own. `nothing_to_do` is
+   `samt init`'s and `samt sync`'s since step 3 (one line, the fact
+   beneath it indented: `both exist, and samt init never overwrites a
+   file`, `the part samt keeps is up to date`); the other three rows take
    their commands as those are converted.
    *Test:* the two `..._is_the_same_two_lines_on_every_paid_door` tests.
 8. **The user's words.** `screen.NEVER_ON_SCREEN` is the table of words

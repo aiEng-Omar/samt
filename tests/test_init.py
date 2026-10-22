@@ -9,6 +9,7 @@ without `--write`: prints, exits 1, writes nothing.
 """
 
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -78,9 +79,17 @@ runner = CliRunner()
 
 
 def flat_stderr(text: str) -> str:
-    """The `samt:` lines as one line of words: a long line is said on several
-    (2026-10-12), and an assertion on its words should not care where."""
-    return " ".join(line[len("samt: "):] if line.startswith("samt: ") else line for line in text.splitlines())
+    """stderr as one line of words, a `samt:` prefix and the screens' indents
+    gone: a long line is said on several (2026-10-12), and an assertion on
+    its words should not care where."""
+    return " ".join(" ".join(line[len("samt: "):] if line.startswith("samt: ") else line for line in text.splitlines()).split())
+
+
+def next_steps(text: str) -> list[str]:
+    """The numbered steps under the `Next` section, their words alone."""
+    lines = text.splitlines()
+    after = lines[lines.index("Next") + 1 :]
+    return [re.sub(r"^  \d+\.\s+", "", line) for line in after if re.match(r"^  \d+\.\s", line)]
 
 
 @pytest.fixture(autouse=True)
@@ -113,11 +122,23 @@ def test_bare_init_prints_both_files_and_writes_nothing(tmp_path):
     before = listing(root)
     result = runner.invoke(init_app, [str(root)])
     assert result.exit_code == EXIT_WOULD_CHANGE, result.stderr
-    assert "+# FINAL_RESULT" in result.stdout
-    assert f"+## Phase 1 — {TODO}" in result.stdout
-    assert "+# PROJECT_STATE" in result.stdout
-    assert f"+{DERIVED_BEGIN}" in result.stdout
-    assert f"nothing written; pass --write to create {FINAL_RESULT} and {PROJECT_STATE}" in result.stderr
+    # The screen in place of the diff (the plan, step 3): one row
+    # per file saying what it would hold; the full text behind --details.
+    assert result.stdout == ""
+    lines = result.stderr.splitlines()
+    assert lines[0] == "samt init would create 2 files here (nothing written; pass --write)"
+    assert lines[1] == f"  {FINAL_RESULT}   the goal: 1 phase with a {TODO} criterion"
+    assert lines[2].startswith(f"  {PROJECT_STATE}  the state: five empty sections for you, and the part samt")
+    assert lines[-1] == "  --details shows the full text of both."
+    assert all(len(line) <= 80 for line in lines)
+    assert listing(root) == before
+    detailed = runner.invoke(init_app, [str(root), "--details"])
+    assert detailed.exit_code == EXIT_WOULD_CHANGE, detailed.stderr
+    assert "+# FINAL_RESULT" in detailed.stdout
+    assert f"+## Phase 1 — {TODO}" in detailed.stdout
+    assert "+# PROJECT_STATE" in detailed.stdout
+    assert f"+{DERIVED_BEGIN}" in detailed.stdout
+    assert "--details shows" not in detailed.stderr
     assert listing(root) == before
 
 
@@ -153,16 +174,22 @@ def test_the_stderr_says_done_is_empty_on_purpose_and_what_comes_next(tmp_path):
     root = pytest_project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace" in result.stderr
-    assert f"samt: {PROJECT_STATE} created: five sections for you, and one block samt keeps" in result.stderr
-    assert "Done is empty on purpose" in result.stderr
-    assert "only a Done line you write can be checked" in result.stderr
-    # One idea a line (2026-10-12): the next command, what setup will ask, and
-    # -- off a terminal -- that setup takes flags there.
-    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
-    assert "samt: setup asks whether to run `pytest`" in result.stderr
-    assert "samt: not at a terminal: samt setup takes every answer as a flag there" in result.stderr
-    assert all(len(line) <= 80 for line in result.stderr.splitlines())
+    # The whole screen as the user sees it (the plan, step 3):
+    # what was made, then what to do next, one idea a line, the result
+    # last; no `samt:` prefix on a body line, nothing wider than 80.
+    assert result.stderr.splitlines() == [
+        "Created",
+        f"  {FINAL_RESULT}   1 phase; every TODO is yours to replace",
+        f"  {PROJECT_STATE}  five sections for you, and the part samt keeps",
+        "  Done is empty on purpose: only a Done line you write can be checked.",
+        "Next",
+        f"  1.  edit {FINAL_RESULT}",
+        "  2.  samt setup   (asks whether to run `pytest`)",
+        "  3.  samt watch",
+        "  samt setup takes every answer as a flag when no one is at the keyboard",
+        "  samt init --write at a terminal offers to add samt's note to CLAUDE.md,",
+        "  AGENTS.md or GEMINI.md",
+    ]
 
 
 def test_the_goal_file_is_lf_only_utf8(tmp_path):
@@ -179,7 +206,7 @@ def test_write_then_nothing_to_do(tmp_path):
     before = listing(root)
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK
-    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do" in result.stderr
+    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE}: nothing to do" in result.stderr.splitlines()
     assert listing(root) == before
 
 
@@ -235,10 +262,10 @@ def test_an_existing_goal_file_keeps_every_byte_and_the_state_is_still_created(t
     assert result.exit_code == EXIT_OK, result.stderr
     assert read(root, FINAL_RESULT) == original
     assert (root / PROJECT_STATE).is_file()
-    assert f"samt: {FINAL_RESULT} exists; left as it is" in result.stderr
-    assert f"{FINAL_RESULT} created" not in result.stderr
-    assert "samt: next: samt setup, then samt watch" in result.stderr
-    assert "samt: not at a terminal: samt setup takes every answer as a flag there" in result.stderr
+    assert f"  {FINAL_RESULT}   already here; left as it is" in result.stderr.splitlines()
+    assert "1 phase; every TODO" not in result.stderr
+    assert next_steps(result.stderr) == ["samt setup", "samt watch"]  # no edit step: the goal is yours
+    assert "  samt setup takes every answer as a flag when no one is at the keyboard" in result.stderr.splitlines()
 
 
 @pytest.mark.parametrize(
@@ -257,7 +284,7 @@ def test_an_existing_state_file_keeps_every_byte_and_the_goal_is_still_created(t
     assert result.exit_code == EXIT_OK, result.stderr
     assert read(root, PROJECT_STATE) == state
     assert (root / FINAL_RESULT).is_file()
-    assert f"samt: {PROJECT_STATE} exists; left as it is (`samt sync --write` adds the derived block)" in result.stderr
+    assert f"{PROJECT_STATE} already here; left as it is (`samt sync --write` adds the part samt keeps)" in flat_stderr(result.stderr)
     assert "Done is empty on purpose" not in result.stderr  # not our Done to speak for
 
 
@@ -267,7 +294,7 @@ def test_both_files_existing_is_nothing_to_do_and_no_walk(tmp_path):
     result = runner.invoke(init_app, [str(root)])
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stdout == ""
-    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do" in result.stderr
+    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE}: nothing to do" in result.stderr.splitlines()
     assert listing(root) == before
 
 
@@ -569,7 +596,7 @@ def test_the_word_init_is_dispatched_before_typer_sees_it(monkeypatch, tmp_path,
     with pytest.raises(SystemExit) as exit_info:
         main()
     assert exit_info.value.code == EXIT_WOULD_CHANGE
-    assert "+# FINAL_RESULT" in capsys.readouterr().out
+    assert "samt init would create 2 files here" in capsys.readouterr().err
     assert not (root / FINAL_RESULT).exists()
 
 
@@ -615,8 +642,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert "mode        balanced" in result.stdout
-    assert f"samt: next: edit {FINAL_RESULT}, then samt watch" in result.stderr
-    assert "samt setup" not in result.stderr.split("samt: next:")[-1]  # setup is done; two commands in all
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt watch"]  # setup is done; two commands in all
 
 
 def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_path):
@@ -627,8 +653,7 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     assert result.exit_code == EXIT_OK, result.stderr
     assert "How much samt does on its own" not in result.stdout
     assert load(root)[0] == DEFAULT
-    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
-    assert "samt: setup asks whether to run `pytest`" in result.stderr
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt watch"]
 
 
 def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is_declined(tty, tmp_path, monkeypatch):
@@ -642,19 +667,18 @@ def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is
     root = pytest_project(tmp_path)
     first = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
     assert first.exit_code == EXIT_OK, first.stderr
-    assert "then samt setup, then samt watch" in first.stderr
+    assert next_steps(first.stderr)[1:] == ["samt setup   (asks whether to run `pytest`)", "samt watch"]
     save(root, Consent(mode="balanced", run_tests=True, set_at="2026-10-12T09:00:00Z"))
     (root / PROJECT_STATE).unlink()  # something to create, so the closing line is printed
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: next: samt watch" in result.stderr.splitlines()
-    assert "samt setup" not in result.stderr.split("samt: next:")[-1]
+    assert next_steps(result.stderr) == ["samt watch"]
     # Off a terminal the same: a setup on record is never asked for again.
     monkeypatch.setattr(samt.setup, "interactive", lambda: False)
     (root / PROJECT_STATE).unlink()
     piped = runner.invoke(init_app, [str(root), "--write"])
     assert piped.exit_code == EXIT_OK, piped.stderr
-    assert "samt: next: samt watch" in piped.stderr.splitlines()
+    assert next_steps(piped.stderr) == ["samt watch"]
 
 
 def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
@@ -664,7 +688,7 @@ def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
     result = runner.invoke(init_app, [str(root), "--write"], input="")
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0] == DEFAULT
-    assert "then samt setup, then samt watch" in result.stderr
+    assert next_steps(result.stderr)[1:] == ["samt setup", "samt watch"]
 
 
 def test_the_offer_is_made_only_after_a_write_and_never_off_a_terminal(tty, tmp_path):
@@ -689,7 +713,7 @@ def test_off_a_terminal_nothing_is_asked_and_the_flags_are_named(tmp_path):
     result = runner.invoke(init_app, [str(root), "--write"], input="y\nbalanced\ny\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() not in result.stdout and "How much samt does on its own" not in result.stdout
-    assert "samt setup takes every answer as a flag there" in result.stderr
+    assert "  samt setup takes every answer as a flag when no one is at the keyboard" in result.stderr.splitlines()
     assert load(root)[0] == DEFAULT
 
 
@@ -748,7 +772,9 @@ def test_at_a_terminal_init_write_offers_the_note_for_each_agent_file_that_exist
     assert after.startswith(before)
     assert after == before + b"\n" + ("\n".join(block()) + "\n").encode()
     assert after.count(BEGIN.encode()) == 1 and after.count(END.encode()) == 1
-    assert "samt: CLAUDE.md: the note for your coding agent added at the end" in result.stderr
+    # The outcome is a row of the Created section (the plan, step 3).
+    assert "Created" in result.stderr.splitlines()
+    assert "CLAUDE.md the note for your coding agent added at the end" in flat_stderr(result.stderr)
     assert not any((root / name).exists() for name in NAMES if name != "CLAUDE.md")
 
 
@@ -820,10 +846,10 @@ def test_another_agent_beside_a_file_prints_the_note_and_still_creates_the_file(
     from samt.notes import NOTE, inspect
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1 4\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1 4\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "\n".join(NOTE) in result.stdout
-    assert "Create CLAUDE.md with the note" in result.stdout
+    assert "Create " not in result.stdout  # the number typed is the yes (decided 2026-10-21)
     assert inspect(root, "CLAUDE.md").status == "current"
     assert not (root / "AGENTS.md").exists() and not (root / "GEMINI.md").exists()
 
@@ -843,46 +869,57 @@ def test_with_no_agent_file_init_asks_which_agent_and_enter_is_none(tty, tmp_pat
     assert not any((root / name).exists() for name in NAMES)
 
 
-def test_a_claude_code_user_gets_claude_md_and_only_on_a_typed_yes(tty, tmp_path):
+def test_a_claude_code_user_gets_claude_md_on_the_number_typed(tty, tmp_path):
     # The trial of 2026-10-08: offered AGENTS.md alone, a Claude Code user said
     # yes and CLAUDE.md was never written, so the agent never read the note.
-    from samt.notes import block, create_line, inspect
+    # The number typed is the yes (decided 2026-10-21, the plan
+    # question 5): the `Create ...? [y/N]` question that followed is gone.
+    from samt.notes import block, inspect
 
     root = bare(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n1\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert create_line(["CLAUDE.md"]).strip() in result.stdout
+    assert "Create " not in result.stdout
+    assert "A number creates that file with the note in it." in result.stdout
     assert set(listing(root)) - set(before) == {FINAL_RESULT, PROJECT_STATE, "CLAUDE.md"}
     assert read(root, "CLAUDE.md") == ("\n".join(block()) + "\n").encode()
     assert inspect(root, "CLAUDE.md").status == "current"
-    assert "samt: CLAUDE.md created with the note for your coding agent" in result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[lines.index("Created") + 1 :][:3] == [
+        f"  {FINAL_RESULT}   1 phase; every TODO is yours to replace",
+        f"  {PROJECT_STATE}  five sections for you, and the part samt keeps",
+        "  CLAUDE.md         created with the note for your coding agent",
+    ]
 
 
-def test_several_agents_are_several_files_in_one_typed_yes(tty, tmp_path):
-    from samt.notes import create_line, inspect
+def test_several_agents_are_several_files_on_one_answer(tty, tmp_path):
+    from samt.notes import inspect
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\n3 1\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n3 1\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert create_line(["CLAUDE.md", "GEMINI.md"]).strip() in result.stdout  # NAMES order, whatever was typed
     assert inspect(root, "CLAUDE.md").status == "current" and inspect(root, "GEMINI.md").status == "current"
     assert not (root / "AGENTS.md").exists()
+    flat = flat_stderr(result.stderr)
+    # NAMES order, whatever was typed.
+    assert flat.index("CLAUDE.md created with the note") < flat.index("GEMINI.md created with the note")
 
 
-def test_a_choice_without_the_typed_yes_creates_nothing(tty, tmp_path):
+def test_none_typed_at_the_choice_creates_nothing(tty, tmp_path):
     from samt.notes import NAMES
 
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\n2\n\n")  # Enter at Create is no
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\nnone\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Create AGENTS.md with the note" in result.stdout
+    assert "Create " not in result.stdout
     assert not any((root / name).exists() for name in NAMES)
+    assert "Created" in result.stderr.splitlines() and "CLAUDE.md" not in result.stderr
 
 
 def test_a_wrong_answer_at_the_choice_is_said_and_asked_again(tty, tmp_path):
     root = bare(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\nclaude\n7\n1\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\nclaude\n7\n1\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stdout.count("numbers 1 to 4, or `none` for no file") == 2
     assert (root / "CLAUDE.md").exists()
@@ -906,10 +943,10 @@ def test_off_a_terminal_with_no_agent_file_one_line_says_what_init_would_offer(t
     root = bare(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert (
-        "no CLAUDE.md, AGENTS.md or GEMINI.md here; samt init --write at a terminal "
-        "asks which coding agent reads this project and offers to create its file with the note"
-    ) in flat_stderr(result.stderr)
+    # One line under Next (the plan, step 3).
+    lines = result.stderr.splitlines()
+    assert lines.index("Next") < lines.index("  samt init --write at a terminal offers to add samt's note to CLAUDE.md,")
+    assert "samt init --write at a terminal offers to add samt's note to CLAUDE.md, AGENTS.md or GEMINI.md" in flat_stderr(result.stderr)
     assert all(len(line) <= 80 for line in result.stderr.splitlines())
     assert not (root / "AGENTS.md").exists()
 
@@ -922,7 +959,7 @@ def test_without_write_nothing_is_asked_even_at_a_terminal(tty, tmp_path):
     assert result.exit_code == EXIT_WOULD_CHANGE
     assert "note for your coding agent to" not in result.stdout
     assert listing(root) == before
-    assert "samt: CLAUDE.md has no note for your coding agent" in result.stderr
+    assert "CLAUDE.md has no note for your coding agent; samt init --write at a terminal offers one" in flat_stderr(result.stderr)
 
 
 OLDER = ("## Samt", "", "An earlier wording.")
@@ -948,7 +985,7 @@ def test_running_init_again_updates_only_an_older_block_and_asks_nothing_about_i
     result = runner.invoke(init_app, [str(root), "--write"], input="")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "note for your coding agent to" not in result.stdout  # no question: the block is Samt's
-    assert "samt: CLAUDE.md: Samt's note updated (the block only; your text is untouched)" in result.stderr
+    assert "CLAUDE.md Samt's note updated (the block only; your text is untouched)" in flat_stderr(result.stderr)
     assert read(root, "CLAUDE.md") == ("\n".join(["# rules", "", *block(), "", "## After", "- kept"]) + "\n").encode()
 
 
@@ -968,7 +1005,7 @@ def test_a_current_block_is_nothing_to_do_and_asks_nothing(tty, tmp_path):
     before = listing(root)
     result = runner.invoke(init_app, [str(root), "--write"], input="y\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do" in result.stderr
+    assert f"samt: {FINAL_RESULT} and {PROJECT_STATE}: nothing to do" in result.stderr.splitlines()
     assert "note for your coding agent" not in result.stdout
     assert "CLAUDE.md" not in result.stderr
     assert listing(root) == before
@@ -985,7 +1022,7 @@ def test_a_block_the_user_edited_is_reported_and_never_overwritten(tty, tmp_path
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # setup's offer alone
     assert result.exit_code == EXIT_OK, result.stderr
     assert "note for your coding agent to" not in result.stdout
-    assert "samt: CLAUDE.md: the note was edited by hand; left as yours" in result.stderr
+    assert "  CLAUDE.md: the note was edited by hand; left as yours" in result.stderr.splitlines()
     assert read(root, "CLAUDE.md") == text.encode()
 
 
@@ -997,7 +1034,7 @@ def test_a_marker_without_its_partner_is_reported_and_left(tty, tmp_path):
     agent_file(root, "AGENTS.md", text)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # setup's offer alone
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: AGENTS.md: a samt:agent marker without its partner; left as it is" in result.stderr
+    assert "  AGENTS.md: a samt:agent marker without its partner; left as it is" in result.stderr.splitlines()
     assert read(root, "AGENTS.md") == text.encode()
 
 
@@ -1017,7 +1054,7 @@ def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_
     draft_at = result.stdout.index("Draft the goal file from your own words")
     note_at = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
     assert setup_at < draft_at < note_at
-    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt watch"]
 
 
 def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, tmp_path, monkeypatch):
@@ -1040,7 +1077,8 @@ def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, t
     other = pytest_project(tmp_path / "other")
     keystore.forget(("OPENROUTER_API_KEY",))
     result = runner.invoke(init_app, [str(other), "--write"], input="n\n")
-    assert f"samt: {NO_KEY_NO_DRAFT}" in result.stderr.splitlines()
+    assert f"  {NO_KEY_NO_DRAFT}" in result.stderr.splitlines()  # under Next, a body line
+    assert result.stderr.splitlines().index("Next") < result.stderr.splitlines().index(f"  {NO_KEY_NO_DRAFT}")
 
 
 def test_end_of_input_at_the_note_question_is_a_no_never_a_hang(tty, tmp_path):
@@ -1109,4 +1147,5 @@ def test_off_a_terminal_init_write_says_the_entry_once_before_the_next_line(tmp_
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert result.stderr.count("cannot confirm it wrote") == 1
-    assert result.stderr.index("cannot confirm it wrote") < result.stderr.index("samt: next:")
+    lines = result.stderr.splitlines()
+    assert next(at for at, line in enumerate(lines) if "cannot confirm it wrote" in line) < lines.index("Next")

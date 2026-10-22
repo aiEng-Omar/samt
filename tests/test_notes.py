@@ -201,15 +201,18 @@ def test_end_of_input_at_the_choice_is_none():
     assert choose(scripted(), lambda line: None) == ()
 
 
-def test_create_line_names_the_chosen_files_and_offer_create_needs_a_typed_yes():
-    from samt.notes import create_line, offer_create
+def test_the_number_typed_is_the_yes_and_no_create_question_exists():
+    # Decided 2026-10-21 (the plan, question 5): choosing a file
+    # creates it, and the `Create ...? Enter is no [y/N]` question that
+    # followed is gone with its two helpers. The screen says so instead.
+    import samt.notes as notes_module
+    from samt.notes import ENTER_AGAIN, choices_lines, choose
 
-    assert create_line(["CLAUDE.md"]) == "Create CLAUDE.md with the note for your coding agent? Enter is no [y/N] "
-    assert create_line(["CLAUDE.md", "GEMINI.md"]).startswith("Create CLAUDE.md and GEMINI.md with")
-    assert create_line(NAMES).startswith("Create CLAUDE.md, AGENTS.md and GEMINI.md with")
-    assert offer_create(scripted("y"), ["CLAUDE.md"]) is True
-    assert offer_create(scripted(""), ["CLAUDE.md"]) is False
-    assert offer_create(scripted(), ["CLAUDE.md"]) is False
+    assert not hasattr(notes_module, "create_line") and not hasattr(notes_module, "offer_create")
+    assert choose(scripted("1 3"), lambda line: None) == ("CLAUDE.md", "GEMINI.md")
+    assert any(line.endswith("A number creates that file with the note in it.") for line in choices_lines())
+    assert ENTER_AGAIN[2] == "  A number creates the file with the note; Enter again, or `none`, skips it."
+    assert all(len(line) <= 80 for line in (*choices_lines(), *ENTER_AGAIN))
 
 
 # --- detection ----------------------------------------------------------------------------------

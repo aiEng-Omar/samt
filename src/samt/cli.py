@@ -150,6 +150,7 @@ from samt import measure as measure_module
 from samt import providers
 from samt import replica
 from samt import keystore
+from samt import screen
 from samt.env import ENV_FILE
 from samt.env import apply as _apply_env
 from samt.env import origin as env_origin
@@ -163,6 +164,7 @@ from samt import draft as draft_module
 from samt import seal as seal_module
 from samt.draft import DraftError
 from samt import notes as notes_module
+from samt import init as init_module
 from samt.init import InitError, detect_runner, is_scaffold
 from samt.init import plan as plan_init
 from samt.init import write as write_init
@@ -243,7 +245,8 @@ from samt.proposer import (
 )
 from samt.report import build, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
-from samt.sync import RETIRED, STALE, SyncError, stale
+from samt import sync as sync_module
+from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.verifier import (
@@ -1952,14 +1955,15 @@ def sync(
             help=(
                 "Write the block into ROOT/PROJECT_STATE.md (creating the file, "
                 "with empty sections, if there is none). Without this flag "
-                "nothing is written: the diff is printed and the exit code says "
-                "whether there is one."
+                "nothing is written: one screen says what would change "
+                "(--details shows the diff) and the exit code says whether "
+                "there is a change."
             ),
         ),
     ] = False,
     details: DetailsOption = False,
 ) -> None:
-    """Derive the disk half of PROJECT_STATE.md: files, directories, counts.
+    """Keep the part of PROJECT_STATE.md samt keeps: files, directories, counts.
 
     The result is one fenced block (`<!-- samt:derived begin -->` ... `<!--
     samt:derived end -->`), replaced where it stands or appended once at the
@@ -1988,7 +1992,8 @@ def sync(
 
     name = planned.path.name
     if not planned.changed:
-        print(f"samt: {name}: derived block up to date", file=sys.stderr)
+        print(f"samt: {screen.said('nothing_to_do', file=name)}", file=sys.stderr)
+        print(f"  {KEPT} is up to date", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     if write:
         try:
@@ -1996,16 +2001,49 @@ def sync(
         except SyncError as exc:
             print(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
-        did = "created" if planned.before is None else "written"
-        print(f"samt: {name}: derived block {did}", file=sys.stderr)
+        if planned.before is None:
+            print(f"samt: {name}: created; {STATE_WORDS}", file=sys.stderr)
+        else:
+            print(f"samt: {name}: samt's part written", file=sys.stderr)
         if planned.retired:
             print(f"samt: {RETIRED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
-    print(planned.diff)
-    print(f"samt: {name} is behind the disk; pass --write to apply", file=sys.stderr)
-    if planned.retired:
-        print(f"samt: {RETIRED.replace('removed', 'would be removed')}", file=sys.stderr)
+    # The screen in place of the diff (the plan, step 3): what
+    # would change, in the block's own numbers; the diff behind --details,
+    # on stdout as it always was, so a pipe sees what it saw.
+    if details:
+        print(planned.diff)
+    print(sync_screen(planned, name, details).render(), file=sys.stderr)
     raise typer.Exit(code=EXIT_WOULD_CHANGE)
+
+
+STATE_WORDS = f"five sections for you, and {KEPT}"
+"""What a state file samt creates holds, said the same by `samt init` and
+`samt sync --write` (rule 7)."""
+
+DETAILS_DIFF = "--details shows the change line by line."
+DETAILS_TEXT = "--details shows the full text of both."
+
+
+def sync_screen(planned: sync_module.Plan, name: str, details: bool) -> screen.Screen:
+    """Bare `samt sync`'s screen: the title says the file and that nothing
+    was written; the body says what the block would hold, with `(was N)`
+    beside each count that moved; a retired report block is named; the
+    last line names the flag that shows the diff."""
+    if planned.before is None:
+        title = f"samt sync would create {name} (nothing written; pass --write)"
+        body: list[str] = [f"{STATE_WORDS}: {planned.kept}"]
+    elif not planned.had_block:
+        title = f"samt sync would update {name} (nothing written; pass --write)"
+        body = [f"{KEPT}, added at the end: {planned.kept}"]
+    else:
+        title = f"samt sync would update {name} (nothing written; pass --write)"
+        body = [f"{KEPT}: {planned.summary}"] if planned.summary else []
+    if planned.retired:
+        body.append(f"the retired report block would be removed ({RETIRED.partition('(')[2]}")
+    if not details:
+        body.append(DETAILS_DIFF)
+    return screen.Screen(title, body=tuple(body))
 
 
 # --- samt hooks ---------------------------------------------------------------
@@ -2210,8 +2248,9 @@ def init(
             "--write",
             help=(
                 "Create the missing file(s) in ROOT. Without this flag nothing "
-                "is written: each file is printed as it would be created and "
-                "the exit code says whether there is anything to create."
+                "is written: one screen says what each file would hold "
+                "(--details shows the full text) and the exit code says whether "
+                "there is anything to create."
             ),
         ),
     ] = False,
@@ -2234,8 +2273,8 @@ def init(
     """Scaffold FINAL_RESULT.md and PROJECT_STATE.md for a project that has neither.
 
     PROJECT_STATE.md is created exactly as `samt sync --write` creates it: the
-    five sections empty and the derived block of observations (files,
-    directories, counts) beneath them. Done stays empty -- Samt never writes a
+    five sections empty and the part samt keeps (files, directories, counts)
+    beneath them. Done stays empty -- Samt never writes a
     Done line, because a Done line is the claim the verifier judges, and only
     yours can be checked.
 
@@ -2256,7 +2295,8 @@ def init(
     offers to create that agent's file. One marked block at
     the end of your file; your text is never reordered or rewritten; a later
     run updates Samt's block only, and a block you edited is reported, not
-    overwritten. Off a terminal nothing is asked and no such file is touched.
+    overwritten. When no one is at the keyboard (a hook, CI) nothing is asked
+    and no such file is touched.
 
     At a terminal, once the files exist, init first offers samt setup -- the
     provider and its key, the model, the mode, your tests, the hooks -- so a
@@ -2317,19 +2357,26 @@ def init(
 
     notes = notes_module.plan(root)
     if not planned.changed and not draft:
-        print(f"samt: {FINAL_RESULT} and {PROJECT_STATE} exist; nothing to do", file=sys.stderr)
+        print(f"samt: {screen.said('nothing_to_do', file=f'{FINAL_RESULT} and {PROJECT_STATE}')}", file=sys.stderr)
+        print(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
         # The two files are done; the note for the agent may not be.
-        _agent_notes(root, notes, write=write)
+        note_rows, said = _agent_notes(root, notes, write=write)
+        for line in said:
+            print("\n".join(screen.wrap(line)), file=sys.stderr)
+        if note_rows:
+            print(screen.Section("Created", tuple(note_rows)).render(), file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
-    for line in planned.skips:
-        if draft and line.startswith(FINAL_RESULT):
-            continue  # not left as it is: the draft replaces the scaffold on a yes
-        print(f"samt: {line}", file=sys.stderr)
-    missing = [name for name, half in ((FINAL_RESULT, planned.goal), (PROJECT_STATE, planned.state)) if half is not None]
+    # A skip is a row of the screen; with --draft the goal file is not left
+    # as it is: the draft replaces the scaffold on a yes.
+    skips = [screen.Row(name, words) for name, words in planned.skips if not (draft and name == FINAL_RESULT)]
     if not write:
-        print(planned.diff)
-        print(f"samt: nothing written; pass --write to create {' and '.join(missing)}", file=sys.stderr)
-        _agent_notes(root, notes, write=False)
+        # The screen in place of the diff (the plan, step 3): one
+        # row per file saying what it would hold; the full text behind
+        # --details, on stdout as it always was.
+        if details:
+            print(planned.diff)
+        _, said = _agent_notes(root, notes, write=False)
+        print(init_screen(planned, skips, said, details).render(), file=sys.stderr)
         raise typer.Exit(code=EXIT_WOULD_CHANGE)
 
     created: tuple[str, ...] = ()
@@ -2339,11 +2386,15 @@ def init(
         except (SyncError, InitError) as exc:
             print(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
+    # What the run made and what to do next are two sections printed after
+    # the questions (the plan's `Created` and `Next`), so the result is the
+    # last thing on the screen and sits nearest the prompt (rule 2).
+    rows: list[screen.Row] = []
     if FINAL_RESULT in created:
-        print(f"samt: {FINAL_RESULT} created: 1 phase; every TODO is yours to replace", file=sys.stderr)
+        rows.append(screen.Row(FINAL_RESULT, GOAL_CREATED))
     if PROJECT_STATE in created:
-        print(f"samt: {PROJECT_STATE} created: five sections for you, and one block samt keeps", file=sys.stderr)
-        print("samt: Done is empty on purpose: only a Done line you write can be checked", file=sys.stderr)
+        rows.append(screen.Row(PROJECT_STATE, STATE_WORDS))
+    rows.extend(skips)
 
     # Setup first: the provider and its key, the model, how much Samt may do
     # on its own -- so a first-timer has a key when the draft is offered
@@ -2377,35 +2428,87 @@ def init(
         scaffold=scaffold,
         expected=planned.goal if FINAL_RESULT in created else existing,
     )
+    if drafted.row is not None:
+        # One row for the goal file, whatever happened to it: created and
+        # then written from the draft, or the scaffold replaced.
+        rows = [row for row in rows if row.label != FINAL_RESULT]
+        rows.insert(0, screen.Row(FINAL_RESULT, drafted.row))
 
     # The agent: the files exist now, and the one who will write to them has
     # to be told. At a terminal, offer the note for each rules file that is
-    # here; anywhere else, one line says what a terminal would offer.
-    _agent_notes(root, notes, write=True)
+    # here; anywhere else, one line under Next says what a terminal would offer.
+    note_rows, said = _agent_notes(root, notes, write=True)
+    rows.extend(note_rows)
 
-    edit = f"edit {FINAL_RESULT}, then " if FINAL_RESULT in created and not drafted else ""
+    if rows:
+        body: list[str | screen.Row] = list(rows)
+        if PROJECT_STATE in created:
+            body.append(DONE_EMPTY)
+        print(screen.Section("Created", tuple(body)).render(), file=sys.stderr)
     # A setup on record -- this run's, or an earlier one's (`current` is
     # `load`'s lowered view, so an entry Samt cannot confirm does not
     # count) -- is not asked for again: the next command is `samt watch`.
     # Until 2026-10-12 declining the offer named setup though one was recorded.
-    if set_up or current.set_up:
-        print(f"samt: next: {edit}samt watch", file=sys.stderr)
-    else:
-        print(f"samt: next: {edit}samt setup, then samt watch", file=sys.stderr)
-        if runner is not None:
-            print(f"samt: setup asks whether to run `{runner.command}`", file=sys.stderr)
+    steps: list[str] = []
+    notes_after: list[str] = []
+    if FINAL_RESULT in created and drafted.row is None:
+        # The way back to the draft, for the one who ended it with two empty
+        # lines (the plan, step 3; the draft boundary).
+        way_back = f", or samt init --write --draft to have it written from your words" if drafted.nothing_typed else ""
+        steps.append(f"edit {FINAL_RESULT}{way_back}")
+    if not (set_up or current.set_up):
+        asks = f"   (asks whether to run `{runner.command}`)" if runner is not None else ""
+        steps.append(f"samt setup{asks}")
         if not interactive:
-            print("samt: not at a terminal: samt setup takes every answer as a flag there", file=sys.stderr)
+            notes_after.append(SETUP_BY_FLAGS)
+    steps.append("samt watch")
+    notes_after.extend(said)
+    if drafted.note is not None:
+        notes_after.append(drafted.note)
+    next_body: list[str | screen.Row] = [screen.Row(f"{number}.", step) for number, step in enumerate(steps, start=1)]
+    next_body.extend(notes_after)
+    print(screen.Section("Next", tuple(next_body)).render(), file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
 
+GOAL_CREATED = "1 phase; every TODO is yours to replace"
+DONE_EMPTY = "Done is empty on purpose: only a Done line you write can be checked."
+SETUP_BY_FLAGS = "samt setup takes every answer as a flag when no one is at the keyboard"
 NO_KEY_NO_DRAFT = "no key, so no draft; samt setup stores one, then samt init --write --draft"
 
 
-def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> bool:
+def init_screen(planned: init_module.Plan, skips: list[screen.Row], said: list[str], details: bool) -> screen.Screen:
+    """Bare `samt init`'s screen: the title counts the files it would create
+    and says nothing was written; one row per file says what it would hold,
+    one per file already here that it leaves alone; then what a terminal
+    would offer for the coding agent's note; last, the flag that shows the
+    full text."""
+    count = len(planned.rows)
+    title = f"samt init would create {count} file{'s' if count != 1 else ''} here (nothing written; pass --write)"
+    body: list[str | screen.Row] = [screen.Row(name, words) for name, words in planned.rows]
+    body.extend(skips)
+    body.extend(said)
+    if not details:
+        body.append(DETAILS_TEXT if count == 2 else "--details shows the full text.")
+    return screen.Screen(title, body=tuple(body))
+
+
+@dataclass(frozen=True)
+class Drafted:
+    """What the goal assistant left `samt init --write` to say: the goal
+    file's row under `Created` when a draft was written; whether the draft
+    ended on two empty lines at the description, so `Next` names the way
+    back; and a line for `Next` when no key meant no offer."""
+
+    row: str | None = None
+    nothing_typed: bool = False
+    note: str | None = None
+
+
+def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> Drafted:
     """The goal assistant at the end of `samt init --write`: offered at a
     terminal with a key (default no -- it is paid), run outright with --draft.
-    Returns whether the goal file was written from an approved draft.
+    Returns what the closing screen says about it (`Drafted`).
 
     Every call is announced on stderr before it is sent (`announce_price`)
     and lands in the ledger the moment it returns, as `kind="draft"`; the
@@ -2415,24 +2518,24 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     """
     if not wanted:
         if not setup_module.interactive() or not scaffold:
-            return False
+            return Drafted()
         if not keyed:
-            print(f"samt: {NO_KEY_NO_DRAFT}", file=sys.stderr)
-            return False
+            return Drafted(note=NO_KEY_NO_DRAFT)
     # Read, not `consent_for`: that one warns about an entry samt cannot
     # confirm, and setup, a question later, is about to replace it.
     consent, _ = load_trust(root)
     found = resolution(None, root)
     model = found.model
     selection = selected(root)
+    kept = f"{screen.INDENT}nothing written; the files created stay, and {FINAL_RESULT} is still the scaffold"
     if model == UNNAMED:
         # Before the offer: a model that does not resolve is the one message,
         # with nothing asked (the plan, Part 3). Typed, exit 2
         # as any model failure; offered, nothing was promised.
         print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         if not wanted:
-            return False
-        print(f"samt: nothing written; the files created stay, and {FINAL_RESULT} is still the scaffold", file=sys.stderr)
+            return Drafted()
+        print(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not wanted and not draft_module.offer(
         read_line,
@@ -2442,7 +2545,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         selection.source,
         ledger.price_words(wire(root), consent),
     ):
-        return False
+        return Drafted()
 
     def announce(model: str) -> None:
         announce_price(root, consent, model)
@@ -2457,65 +2560,72 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         if note is not None:
             print(f"samt: warning: {note}", file=sys.stderr)
 
+    said: list[str] = []
+
+    def say(line: str) -> None:
+        said.append(line)
+        print(line)
+
     try:
         approved = draft_module.run(
-            root, ask=read_line, say=print, announce=announce, record=record, model=model
+            root, ask=read_line, say=say, announce=announce, record=record, model=model
         )
     except (ProposerError, SnapshotError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
-        print(f"samt: nothing written; the files created stay, and {FINAL_RESULT} is still the scaffold", file=sys.stderr)
+        print(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if approved is None:
-        return False
+        return Drafted(nothing_typed=draft_module.NOTHING_TYPED in said)
     try:
         draft_module.write(root, approved.text, expected)
     except DraftError as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     guards = f"{approved.guards} guard{'s' if approved.guards != 1 else ''}, " if approved.guards else ""
-    print(
-        f"samt: {FINAL_RESULT} written: {approved.phases} phase{'s' if approved.phases != 1 else ''}, "
-        f"{approved.criteria} criteri{'a' if approved.criteria != 1 else 'on'}, {guards}from your description",
-        file=sys.stderr,
+    return Drafted(
+        row=(
+            f"{approved.phases} phase{'s' if approved.phases != 1 else ''}, "
+            f"{approved.criteria} criteri{'a' if approved.criteria != 1 else 'on'}, {guards}from your description"
+        )
     )
-    return True
 
 
-def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool) -> None:
+def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool) -> tuple[list[screen.Row], list[str]]:
     """The note for the user's coding agent, at the end of `samt init`.
 
     Writes only with --write at a terminal, and only where the user said yes
     (the init boundary): one question per rules file that exists and holds no
-    block, or one for creating AGENTS.md when none of the three exists. An
-    `older` block of Samt's own is updated without a question -- the user chose
-    that file once, and what changed is Samt's wording. A block the user
-    edited, or a marker without its partner, is said and left. Anywhere else
-    nothing is asked and no such file is touched: one line per file says what
-    a terminal would offer. Never moves the exit code.
+    block, or, when none of the three exists, which agent reads this project
+    -- the number typed creates that file (decided 2026-10-21). An `older`
+    block of Samt's own is updated without a question -- the user chose that
+    file once, and what changed is Samt's wording. A block the user edited,
+    or a marker without its partner, is said and left. Anywhere else nothing
+    is asked and no such file is touched: one line per file says what a
+    terminal would offer. Returns the rows for `Created` (each file written)
+    and the lines for the screen's body (what a terminal would offer, what
+    was left alone). Never moves the exit code.
     """
     present = [note for note in notes if note.exists]
     asking = write and setup_module.interactive()
+    rows: list[screen.Row] = []
+    said: list[str] = []
     if not present:
         if asking:
-            # Which agent, then whether to create: a Claude Code user offered
-            # AGENTS.md alone said yes and was never read (trial, 2026-10-08).
+            # Which agent: a Claude Code user offered AGENTS.md alone said yes
+            # and was never read (trial, 2026-10-08).
             chosen = notes_module.choose(read_line, print)
             if notes_module.OTHER in chosen:
                 # An agent with its own rules file: the note to paste, and
                 # no file Samt does not know written.
                 for line in notes_module.paste_lines():
                     print(line)
-            files = [name for name in chosen if name != notes_module.OTHER]
-            if files and notes_module.offer_create(read_line, files):
-                for name in files:
-                    _install_note(root, name)
+            for name in chosen:
+                if name != notes_module.OTHER:
+                    rows.extend(_install_note(root, name))
         else:
             names = notes_module.NAMES
-            _tell_wrapped(
-                f"no {', '.join(names[:-1])} or {names[-1]} here; samt init --write at a terminal asks which "
-                "coding agent reads this project and offers to create its file with the note"
-            )
-        return
+            said.append(f"samt init --write at a terminal offers to add samt's note to {', '.join(names[:-1])} or {names[-1]}")
+        return rows, said
     trapped = notes_module.shadowed(notes)
     for note in present:
         if note.status == "current":
@@ -2525,36 +2635,38 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             # CLAUDE.md that holds it. Offered there, with the reason.
             if asking:
                 if notes_module.offer(read_line, note, trapped=True):
-                    _install_note(root, note.name)
+                    rows.extend(_install_note(root, note.name))
             else:
-                _tell_wrapped(
+                said.append(
                     f"{note.name} has no note for your coding agent, and {notes_module.TRAP}; "
                     "samt init --write at a terminal offers to add it there"
                 )
             continue
         if note.status == "edited":
-            print(f"samt: {note.name}: the note was edited by hand; left as yours", file=sys.stderr)
+            said.append(f"{note.name}: the note was edited by hand; left as yours")
         elif note.status == "broken":
-            print(f"samt: {note.name}: a samt:agent marker without its partner; left as it is", file=sys.stderr)
+            said.append(f"{note.name}: a samt:agent marker without its partner; left as it is")
         elif note.status == "older":
             if asking:
-                _install_note(root, note.name)
+                rows.extend(_install_note(root, note.name))
             else:
-                _tell_wrapped(f"{note.name} holds an older Samt note; samt init --write at a terminal updates it")
+                said.append(f"{note.name} holds an older Samt note; samt init --write at a terminal updates it")
         elif asking:
             if notes_module.offer(read_line, note):
-                _install_note(root, note.name)
+                rows.extend(_install_note(root, note.name))
         else:
-            _tell_wrapped(f"{note.name} has no note for your coding agent; samt init --write at a terminal offers one")
+            said.append(f"{note.name} has no note for your coding agent; samt init --write at a terminal offers one")
+    return rows, said
 
 
-def _install_note(root: Path, name: str) -> None:
+def _install_note(root: Path, name: str) -> list[screen.Row]:
+    """Write the note; the row for `Created`, or none with the refusal said."""
     try:
-        said = notes_module.install(root, name)
+        done = notes_module.install(root, name)
     except notes_module.NotesError as exc:
         print(f"samt: {exc}", file=sys.stderr)
-        return
-    print(f"samt: {said}", file=sys.stderr)
+        return []
+    return [screen.Row(name, done.removeprefix(f"{name}: ").removeprefix(f"{name} "))]
 
 
 # --- samt setup / pause / resume ---------------------------------------------------

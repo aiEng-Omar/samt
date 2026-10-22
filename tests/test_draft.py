@@ -1195,8 +1195,11 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
         "`pytest tests/test_store.py` passes: the store round-trips an item",
     ]
     assert "Done" not in text.split("-->")[1]
-    assert f"samt: {FINAL_RESULT} written: 1 phase, 2 criteria, from your description" in result.stderr
-    assert "samt: next: samt setup, then samt watch" in result.stderr  # no "edit": the goal is written
+    # The outcome is the goal file's row under Created; no "edit" step under
+    # Next: the goal is written (the plan, step 3).
+    assert f"{FINAL_RESULT} 1 phase, 2 criteria, from your description" in " ".join(result.stderr.split())
+    after_next = result.stderr.split("\nNext\n")[-1]
+    assert "1.  samt setup" in after_next and "edit" not in after_next
     entries, skipped = ledger.read(root)
     assert skipped == 0 and [entry.kind for entry in entries] == ["draft"]
     assert entries[0].source == "cli" and entries[0].model == MODEL and entries[0].tokens == {"in": 1, "out": 1}
@@ -1222,7 +1225,7 @@ def test_a_drafted_guard_is_written_and_said_in_the_users_words(tmp_path: Path, 
         "`src/store.py` exists: items survive a restart",
     ]
     assert guards_head(1) in result.stdout and "  - the app has a store" in result.stdout and GUARDS_TAIL in result.stdout
-    assert f"samt: {FINAL_RESULT} written: 1 phase, 1 criterion, 1 guard, from your description" in result.stderr
+    assert f"{FINAL_RESULT} 1 phase, 1 criterion, 1 guard, from your description" in " ".join(result.stderr.split())
 
 
 def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp_path: Path, tty, keyed, monkeypatch):
@@ -1250,7 +1253,7 @@ def test_the_offer_appears_at_a_terminal_with_a_key_and_defaults_to_no(tmp_path:
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
     # Setup is offered first, so a key it stores is there when the draft is offered.
     assert result.stdout.index(SETUP_OFFER.strip()) < result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED))
-    assert f"samt: next: edit {FINAL_RESULT}, then samt setup, then samt watch" in result.stderr
+    assert f"  1.  edit {FINAL_RESULT}" in result.stderr.splitlines() and "  2.  samt setup" in result.stderr
     assert ledger.read(root)[0] == []
 
 
@@ -1296,7 +1299,9 @@ def test_without_a_key_the_offer_is_one_line_that_names_the_flag(tmp_path: Path,
     root = project(tmp_path)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: no key, so no draft; samt setup stores one, then samt init --write --draft" in result.stderr.splitlines()
+    lines = result.stderr.splitlines()
+    assert "  no key, so no draft; samt setup stores one, then samt init --write --draft" in lines
+    assert lines.index("Next") < lines.index("  no key, so no draft; samt setup stores one, then samt init --write --draft")
     assert "Draft FINAL_RESULT.md" not in result.stdout
     assert SETUP_OFFER.strip() in result.stdout
 
@@ -1328,7 +1333,7 @@ def test_both_files_existing_is_still_nothing_to_do_without_the_flag(tmp_path: P
     use_client(monkeypatch, client)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n")  # no to the note for the agent
     assert result.exit_code == EXIT_OK
-    assert "exist; nothing to do" in result.stderr and client.calls == []
+    assert f"samt: {FINAL_RESULT} and PROJECT_STATE.md: nothing to do" in result.stderr.splitlines() and client.calls == []
     assert not (root / "AGENTS.md").exists()
 
 

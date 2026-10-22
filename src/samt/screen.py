@@ -55,16 +55,48 @@ class Item:
 
 
 @dataclass(frozen=True)
+class Row:
+    """A labelled body line -- a file name, a numbered step -- in the shape
+    the report gives a path before its words: the label, then the text,
+    with every continuation line aligned under the text. The column is set
+    by the widest label among the rows of the same body, so the rows of
+    one screen line up and a label never pushes its own text out of line."""
+
+    label: str
+    text: str
+
+
+Body = tuple["str | Row", ...]
+"""What a screen or a section holds under its title: plain lines, wrapped
+at the indent, and rows, aligned (`body_lines`)."""
+
+
+def body_lines(body: Body) -> list[str]:
+    """`body` as indented lines: a plain line wrapped under the indent, a
+    `Row` with its label at the indent and its text at the rows' column."""
+    labels = [line.label for line in body if isinstance(line, Row)]
+    column = len(INDENT) + max((len(label) for label in labels), default=0) + 2
+    out: list[str] = []
+    for line in body:
+        if isinstance(line, Row):
+            first = f"{INDENT}{line.label}".ljust(column)
+            out.extend(wrap(line.text, indent=" " * column, first=first))
+        else:
+            out.extend(wrap(line))
+    return out
+
+
+@dataclass(frozen=True)
 class Screen:
     """A title, a body and the question last (rule 1). `items` are the four
     of rule 3 when the screen comes before a paid run, else empty; `body`
-    is any other indented line, given already in the user's words and
-    wrapped here; `question` is printed last, as given, and is the one line
-    that may not be indented -- it is an `input()` prompt."""
+    is any other indented line or `Row`, given already in the user's words
+    and wrapped here; `question` is printed last, as given, and is the one
+    line that may not be indented -- it is an `input()` prompt."""
 
     title: str
     items: tuple[Item, ...] = ()
-    body: tuple[str, ...] = ()
+    body: Body = ()
     question: str | None = None
 
     def lines(self) -> tuple[str, ...]:
@@ -73,8 +105,7 @@ class Screen:
         for item in self.items:
             first = f"{INDENT}{item.label}:".ljust(COLUMN)
             out.extend(wrap(item.text, indent=" " * COLUMN, first=first))
-        for line in self.body:
-            out.extend(wrap(line))
+        out.extend(body_lines(self.body))
         if self.question is not None:
             out.append(self.question)
         return tuple(out)
@@ -85,18 +116,16 @@ class Screen:
 
 @dataclass(frozen=True)
 class Section:
-    """A titled block after the run (`The agents`, `Result`): the title at
-    column 0 and each line indented, wrapped. The order of the lines is the
-    caller's (rule 2: the most important first); nothing is sorted here."""
+    """A titled block after the run (`Created`, `Next`, `The agents`,
+    `Result`): the title at column 0 and each line indented, wrapped, a
+    `Row` aligned. The order of the lines is the caller's (rule 2: the most
+    important first); nothing is sorted here."""
 
     title: str
-    body: tuple[str, ...] = ()
+    body: Body = ()
 
     def lines(self) -> tuple[str, ...]:
-        out = [self.title]
-        for line in self.body:
-            out.extend(wrap(line))
-        return tuple(out)
+        return (self.title, *body_lines(self.body))
 
     def render(self) -> str:
         return "\n".join(self.lines())
@@ -175,8 +204,9 @@ SAID: Mapping[str, str] = MappingProxyType(
 """One situation, one message (rule 7): the messages every command shares,
 printed through `said`. `not_set_up` and `no_key` are the two every paid
 door prints today, through `proposer.no_model` and `proposer.missing_key`;
-the other four are the words each command takes as its screen is
-converted (the plan, Part 4)."""
+`nothing_to_do` is `samt init`'s and `samt sync`'s since step 3 (the
+init and sync screens); the other three are the words each command takes
+as its screen is converted (the plan, Part 4)."""
 
 
 def said(key: str, **fields: object) -> str:
