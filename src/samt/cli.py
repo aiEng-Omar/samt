@@ -5013,23 +5013,29 @@ def doctor_command(
 
 agents_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
 
-AGENTS_NEEDS_TERMINAL = (
-    "samt agents needs a person at a terminal: it is a paid run of up to four agents over this "
-    "project, and it asks before it spends"
-)
-AGENTS_NOT_RUN = "agents: not run; nothing spent"
-AGENTS_PAUSED = "agents: paused -- `samt resume` to continue"
+AGENTS_NEEDS_TERMINAL = screen.said("needs_terminal", command="agents")
+AGENTS_NOT_RUN = screen.said("not_run")
+AGENTS_PAUSED = screen.said("paused")
+"""The three refusals `samt agents` shares with every paid command (rule 7 of
+docs/boundaries/screens.md), taken from `screen.SAID` when its screen was
+converted (step 6 of the plan, 2026-10-24)."""
 JUDGE_NEEDS_MODEL = "--judge-provider names the judge's row; name its model too (--judge-model ID)"
-JUDGE_CHOSEN = "chosen because it cleared the bar with these specialists on the sample projects"
+JUDGE_CHOSEN = "chosen because it cleared the bar with these agents on the sample projects"
 JUDGE_OWN = (
-    "agents: {pair} judging its own findings {standing}: findings are shown to you only "
-    "and never delivered to a coding agent{enable}"
+    "Findings are shown to you only and never delivered to a coding agent: {pair} judging "
+    "its own findings {standing}{enable}."
 )
+JUDGE_OWN_AHEAD = "its findings are shown to you only, never delivered to a coding agent"
+"""`JUDGE_OWN` in a clause of the `Model:` item, before the question; the
+whole sentence, with the standing and the key that would enable the judge
+that cleared, is the result's (decided 2026-10-24, step 6: both places)."""
 JUDGE_ENABLE = "; {key} would enable {judge}, the judge that cleared the bar with these specialists"
 DELIVERY_AHEAD = (
-    "agents: the {count} finding{s} below will be handed to your coding agent once, at its next stop, "
-    "where a samt stop hook is installed (samt hooks) -- worded as something to check, never an order"
+    "{they} will be handed to your coding agent once, at its next stop, where a samt stop hook is "
+    "installed (`samt hooks`), as something to check, never an order."
 )
+"""Said in the result section below the findings it is about (step 6 of
+the plan; until 2026-10-24 it came above them)."""
 JUDGE_STANDING: Mapping[str | None, str] = {
     None: "is not measured on the sample projects",
     measure_module.ONCE: "cleared the bar once on the sample projects, and one run can be luck",
@@ -5039,7 +5045,7 @@ JUDGE_STANDING: Mapping[str | None, str] = {
 agents` never refuses a below-the-bar pair. A judge that cleared with the
 specialists' destination and has its key is the computed default; else the
 same-model judge runs and one line says what that means."""
-CHECKS_FAILED = "agents: the checks could not run: {why}; the agents run without them, and the judge is told"
+CHECKS_FAILED = "The checks could not run: {why}; the agents run without them, and the judge is told"
 
 
 @dataclass(frozen=True)
@@ -5288,8 +5294,8 @@ def agents_command(
         str | None,
         typer.Option(
             "--judge-provider",
-            metavar="ROW",
-            help="The judge's row of the providers table when it is not the one the specialists use; needs --judge-model.",
+            metavar="PROVIDER",
+            help="The judge's provider when it is not the one the specialists use; needs --judge-model.",
         ),
     ] = None,
     no_git: Annotated[
@@ -5304,26 +5310,27 @@ def agents_command(
     line say; Tests whether the tests the goal's commands run test anything;
     Scope whether work pulls the project away from its goal or its
     principles (the `- ` bullets before the goal's first phase) and whether
-    goal went untouched. A judge, shown the checks' report and every
+    goal went untouched. A judge, shown the report of the checks and every
     finding with the lines around its citation, may only keep or drop; code
     drops what a check settled. Every finding is an observation -- a model's
     opinion, printed on stderr apart from the report -- and no verdict, tag,
     count or exit code depends on one.
 
     The run: the checks first, as `samt .` would with the project's setup
-    answers (the report on stdout, recorded in .samt/history/), then the
-    three specialists one after another, each up to 5 model calls and 20
-    file reads within 120 kB and 120 seconds, then the judge under a fourth
-    budget. On the first run the baseline is taken and kept beside
-    trust.json; later runs show the specialists the diff since it and, on a
-    repository, the subjects of what moved HEAD. Before anything is spent
-    the data screen says the models, the calls, the bytes and today's cost,
-    and asks. File text leaves this machine, and can include secrets
-    written into source code. Needs a terminal.
+    answers (said in one line; the report on stdout with --details, and
+    recorded in .samt/history/ always), then the three specialists one
+    after another, each up to 5 model calls and 20 file reads within 120 kB
+    and 120 seconds, then the judge under a fourth budget. On the first run
+    the baseline is taken and kept beside trust.json; later runs show the
+    specialists the diff since it and, on a repository, the subjects of
+    what moved HEAD. Before anything is spent the screen says what will
+    happen, the models, what is sent and the cost, and asks. File text
+    leaves this machine, and can include secrets written into source code.
+    Needs a terminal.
 
     Exit codes: 0 once the question was answered (yes or no), whatever the
     agents found or failed at. 2 refused before anything was spent. The
-    checks' own exit code is `samt .`'s to give.
+    exit code of the checks themselves is `samt .`'s to give.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -5393,95 +5400,73 @@ def agents_command(
             print(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         found_baseline = taken.baseline
-        _tell(baseline.taken_line(taken))
     changes = None if taken is not None else baseline.diff(root, snapshot, found_baseline)
     log = None if no_git else agents_module.git_log(root, found_baseline.commit)
 
-    # The data screen, the price, then the question.
+    # The screen: the four items, the lines beneath them, then the question
+    # (docs/boundaries/screens.md, rules 1 and 3; step 6 of the plan).
     calls = agents_module.DEFAULT.calls * (len(roles) + 1)
     checks_model = needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
     checks_words = ("1 model call" if checks_model else "no model call") + (
-        ", test commands per your setup answer" if run_tests else ", no test command (pass --run-tests)"
+        ", the goal's test commands run" if run_tests else ", no test command: pass --run-tests"
     )
-    if judging.destination == where:
-        judge_words = "the same"
-    else:
-        judge_words = f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
-        judge_words += f", {JUDGE_CHOSEN}" if judging.chosen else ""
-        judge_words += f"; its calls {ledger.price_words(judging.wire, consent)}"
+    checks_words += _probes_words(probes_ahead(inputs, run_tests))
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
-    walk_note = "; ".join(snapshot.notes) if snapshot.truncated and snapshot.notes else None
-    for line in agents_module.screen_lines(
-        specialists=destination_words(found, selection),
-        judge_words=judge_words,
-        calls=calls,
-        checks_calls=1 if checks_model else 0,
-        log_bytes=len(log_text.encode("utf-8")) if log is not None else None,
-        today=f"${ledger.dollars(ledger.today(root).spent)}",
-        listed=len(listed),
-        walk_note=walk_note,
-        changed=baseline.changed_words(changes) if changes is not None else None,
-        principles=len(inputs.principles),
-        git=agents_module.git_words(log, found_baseline.commit, off=no_git),
-        checks=checks_words,
-    ):
-        _tell(line)
+    named, notes = model_item(root, consent, model, measured=False)
+    if judging.destination == where:
+        named += "; judge the same model" + (f"; {JUDGE_OWN_AHEAD}" if own_line else "")
+    else:
+        same_row = judging.destination.provider.lower() == where.provider.lower() and judging.destination.base_url == where.base_url
+        there = "there" if same_row else f"on {judging.selection.provider.label} ({judging.selection.base_url or 'no base URL'})"
+        named += f"; judge {judging.model} {there}" + (f", {JUDGE_CHOSEN}" if judging.chosen else "")
+    cost, cost_details = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
+    body: list[str] = [*notes]
+    if taken is not None:
+        body.append(baseline.taken_line(taken))
     if excluded:
-        _tell(f"agents: scope does not run: {excluded}")
-    if judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
-        _tell(f"agents: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
-    # The cost, one line (2026-10-18): the typical figure from the recorded
-    # runs shipped with samt and the ceiling over this project -- the words
-    # code puts in each opening plus the byte budget of project text per
-    # call, every output at its cap, as `samt measure` counts its own -- at
-    # the typed price, else the one the provider lists now; the judge's
-    # calls counted apart when it is another model or row.
-    shared_for_cost = _agent_shared(inputs, snapshot, None, changes, log, attributed=[], candidates=[])
-    fixed = {role: len(agents_module.SPECIALIST + agents_module.ROLE_TEXT[role]) + len(agents_module.opening(role, shared_for_cost, "")) for role in roles}
-    judge_fixed = len(agents_module.JUDGE_SYSTEM) + len(shared_for_cost.scope_goal) + len(shared_for_cost.done) + len(shared_for_cost.listing)
-    checks_sizes: dict[str, tuple[int, int]] = {}
-    if checks_model:
-        request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
-        checks_sizes["project"] = (len(json.dumps(request)), request["max_tokens"])
-    s_in, s_out, s_caps = measure_module.agents_tokens(
-        {"project": fixed}, checks_sizes, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
+        body.append(f"scope does not run: {excluded}")
+    if details:
+        files = f"{len(listed)} file{'s' if len(listed) != 1 else ''} listed"
+        if snapshot.truncated and snapshot.notes:
+            files += f" ({'; '.join(snapshot.notes)})"
+        if changes is not None:
+            files += f"; {baseline.changed_words(changes)}"
+        body.extend([files, *cost_details])
+    before = screen.Screen(
+        agents_module.title(roles),
+        items=(
+            screen.Item(
+                "Does",
+                agents_module.does_words(
+                    roles,
+                    calls=calls + (1 if checks_model else 0),
+                    checks=checks_words,
+                    principles=len(inputs.principles),
+                    first_run=taken is not None,
+                ),
+            ),
+            screen.Item("Model", named),
+            screen.Item(
+                "Sent",
+                agents_module.sent_words(
+                    agents_module.DEFAULT.bytes * (calls // agents_module.DEFAULT.calls),
+                    changed=baseline.changed_words(changes) if changes is not None and changes.files else None,
+                    log=log,
+                    log_bytes=len(log_text.encode("utf-8")),
+                    since=found_baseline.commit,
+                    off=no_git,
+                ),
+            ),
+            screen.Item("Cost", cost),
+        ),
+        body=tuple(body),
     )
-    j_in, j_out, j_caps = measure_module.agents_tokens(
-        {"project": {agents_module.JUDGE: judge_fixed}}, {}, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
-    )
-    price = typed_price(consent, model, root)
-    source = "the price you typed"
-    if price is None:
-        price = listed_price(model, selection.provider)
-        source = f"the price {selection.provider.name} lists now"
-    judge_apart = judging.destination != where
-    judge_price, judge_source = price, source
-    if judge_apart:
-        judge_price = ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url)
-        judge_source = "the price you typed"
-        if judge_price is None:
-            judge_price = listed_price(judging.model, judging.selection.provider, judging.client)
-            judge_source = f"the price {judging.selection.provider.name} lists now for {judging.model}"
-    _tell(
-        "agents: "
-        + measure_module.agents_cost_words(
-            price=price,
-            source=source,
-            specialists=measure_module.Ceiling(deep_module.DEFAULT.calls * len(roles) + len(checks_sizes), s_in, s_out, tuple(s_caps)),
-            judge=measure_module.Ceiling(deep_module.DEFAULT.calls, j_in, j_out, tuple(j_caps)),
-            judge_price=judge_price,
-            judge_source=judge_source,
-            judge_apart=judge_apart,
-        )
-    )
-    if own_line:
-        _tell(own_line)
     try:
         permit_call(root, consent)
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    announce_price(root, consent, model, calls=calls + (1 if checks_model else 0), up_to=True)
+    print(before.render(), file=sys.stderr, flush=True)
     # One question covers both destinations when the judge is on another row.
     question = f"Send this to {selection.label}? [y/N] "
     if judging.own and judging.selection.label != selection.label:
@@ -5491,15 +5476,19 @@ def agents_command(
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
-        _tell(AGENTS_NOT_RUN)
+        print(f"samt: {AGENTS_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
 
-    # The checks, as samt . would run them; their report on stdout.
+    # The checks, as samt . would run them: one line on stderr, every problem
+    # named, and the report on stdout under --details (decided 2026-10-21,
+    # question 1); recorded in history either way.
     report: Report | None = None
+    kept_record: Recorded | None = None
     record_lines: tuple[str, ...] = ()
     checks_why: str | None = None
+    more: Callable[[str], None] = _tell if details else (lambda line: None)
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=_tell)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=more)
     except Held as exc:
         checks_why = str(exc)
     except (LoaderError, SnapshotError, ProposerError) as exc:
@@ -5507,13 +5496,15 @@ def agents_command(
         if isinstance(exc, TimedOut):
             unanswered(root, consent, "propose", exc)
     if checks_why is not None:
-        _tell(CHECKS_FAILED.format(why=checks_why))
+        checks_line = CHECKS_FAILED.format(why=checks_why)
     else:
         report = completed.report
-        record_lines = record(root, completed, source="cli", run_tests=run_tests)
-        for line in record_lines:
-            print(f"samt: {line}", file=sys.stderr)
-        print(render_text(report), end="", flush=True)
+        kept_record = recorded(root, completed, source="cli", run_tests=run_tests)
+        record_lines = kept_record.lines()  # the judge's view reads the notices from these, as before
+        checks_line = report_module.summary_line(report)
+        if details:
+            print(render_text(report), end="", flush=True)
+    print("\n".join(screen.wrap(checks_line, first="")), file=sys.stderr, flush=True)
 
     def written(problem: str | None) -> None:
         if problem:
@@ -5551,6 +5542,21 @@ def agents_command(
     def timed_out(exc: TimedOut, judge_model_: str | None) -> None:
         unanswered(root, consent, "investigate", exc, model=judge_model_)
 
+    def say(lines: Sequence[str]) -> None:
+        print("\n".join(lines), file=sys.stderr, flush=True)
+
+    def rounds(line: str) -> None:
+        # Each round, under --details, beneath the role it belongs to.
+        if details:
+            say(screen.wrap(line.removeprefix("agents: "), indent=screen.INDENT * 3))
+
+    def finished(outcome: agents_module.Outcome) -> None:
+        say(agents_module.role_line(outcome.role, agents_module.role_words(outcome)))
+        if excluded and outcome.role == roles[-1]:
+            say(agents_module.role_line("scope", "does not run on this goal (said above)"))
+
+    # The agents: one line per role as each finishes (rule 4).
+    print("The agents", file=sys.stderr, flush=True)
     agented = run_agents(
         root,
         inputs,
@@ -5570,12 +5576,14 @@ def agents_command(
         permit_judge=permit_judge,
         paid_for=paid_for,
         looked=looked,
-        tell=_tell,
+        tell=rounds,
         warn=_warn,
         timed_out=timed_out,
+        finished=finished,
     )
     outcomes, judgement, kept, ids = agented.outcomes, agented.judgement, agented.kept, agented.ids
     failed = agented.failed
+    say(agents_module.role_line(agents_module.JUDGE, agents_module.judge_words(judgement, len(ids))))
 
     # The result, stored outside the repo, then said.
     dropped = agented.dropped
@@ -5593,35 +5601,189 @@ def agents_command(
         dropped=len(dropped),
         findings=tuple(findings.stored(each, inputs) for each in kept),
     )
+    stored = True
     try:
         findings.write(root, result)
     except OSError as exc:
+        stored = False
         _warn(f"the agents' result could not be stored: {exc.strerror or exc}")
-    else:
-        if kept and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED:
-            _tell(DELIVERY_AHEAD.format(count=len(kept), s="" if len(kept) == 1 else "s"))
-    if judgement.failed is not None:
-        _tell(agents_module.judge_failed_line(judgement.failed, judgement.unchecked))
-    elif not ids:
-        _tell("agents: nothing reached the judge: no specialist raised a finding the gate kept")
-    _tell(agents_module.header_line(len(kept)))
-    for finding in kept:
-        for line in agents_module.finding_lines(finding):
-            _tell(line)
-    withheld = sum(1 for path in listed if deep_module.reads.withheld(path))
+    delivered = stored and bool(kept) and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED
+    withheld = sum(1 for path in listed if deep_module.reads.withheld(path) == deep_module.reads.CREDENTIALS)
     refused = sum(1 for state in found_baseline.files if state.why and not state.text and deep_module.reads.withheld(state.path) is None)
-    for line in agents_module.unread_lines(
-        listed,
-        agents_module.opened_files(outcomes),
-        changes.paths if changes is not None else [],
-        notes=snapshot.notes,
-        withheld=withheld,
-        refused=refused,
-    ):
-        _tell(line)
-    for line in dropped:
-        _warn(line)
+    opened = agents_module.opened_files(outcomes)
+    say(
+        agents_result(
+            kept,
+            judgement=judgement,
+            judged=len(ids),
+            failed=failed,
+            code_dropped=sum(len(outcome.dropped) for outcome in outcomes) + len(agented.code_dropped),
+            delivered=delivered,
+            own_line=own_line,
+            unread=agents_module.unread_words(listed, opened),
+            more=(
+                [agents_module.dropped_line(line) for line in dropped]
+                + agents_module.unread_lines(
+                    listed,
+                    opened,
+                    changes.paths if changes is not None else [],
+                    notes=snapshot.notes,
+                    withheld=withheld,
+                    refused=refused,
+                )
+                if details
+                else []
+            ),
+            kept_record=kept_record,
+            details=details,
+            checks_line=checks_line,
+        )
+    )
     raise typer.Exit(code=EXIT_OK)
+
+
+def agents_cost_item(
+    root: Path,
+    consent: Consent,
+    inputs: Inputs,
+    snapshot: Snapshot,
+    changes: baseline.Changes | None,
+    log: agents_module.GitLog | None,
+    *,
+    roles: Sequence[str],
+    model: str,
+    selection: Selection,
+    judging: JudgeWire,
+    where: Destination,
+    run_tests: bool,
+    checks_model: bool,
+) -> tuple[str, tuple[str, ...]]:
+    """`samt agents`' `Cost:` item and, for `--details`, how it was counted.
+    The figures (2026-10-18; arranged as the item on 2026-10-24): typically
+    what the recorded agents runs shipped with samt spent on one project,
+    at most the ceiling over this project -- the words code puts in each
+    opening plus the byte budget of project text per call, every output at
+    its cap, as `samt measure` counts its own -- each side at the typed
+    price, else the one its provider lists now; the judge's calls at their
+    own when it is another model or row. Then which source prices the
+    calls, the judge's too when it is on another row, and today's spend."""
+    shared = _agent_shared(inputs, snapshot, None, changes, log, attributed=[], candidates=[])
+    fixed = {role: len(agents_module.SPECIALIST + agents_module.ROLE_TEXT[role]) + len(agents_module.opening(role, shared, "")) for role in roles}
+    judge_fixed = len(agents_module.JUDGE_SYSTEM) + len(shared.scope_goal) + len(shared.done) + len(shared.listing)
+    checks_sizes: dict[str, tuple[int, int]] = {}
+    if checks_model:
+        request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
+        checks_sizes["project"] = (len(json.dumps(request)), request["max_tokens"])
+    s_in, s_out, s_caps = measure_module.agents_tokens(
+        {"project": fixed}, checks_sizes, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
+    )
+    j_in, j_out, j_caps = measure_module.agents_tokens(
+        {"project": {agents_module.JUDGE: judge_fixed}}, {}, budget_bytes=deep_module.DEFAULT.bytes, calls=deep_module.DEFAULT.calls, cap=proposer_module.MAX_TOKENS
+    )
+    specialists = measure_module.Ceiling(deep_module.DEFAULT.calls * len(roles) + len(checks_sizes), s_in, s_out, tuple(s_caps))
+    judge = measure_module.Ceiling(deep_module.DEFAULT.calls, j_in, j_out, tuple(j_caps))
+    price = typed_price(consent, model, root)
+    source = "the price you typed"
+    if price is None:
+        price = listed_price(model, selection.provider)
+        source = f"the price {selection.provider.name} lists now"
+    judge_apart = judging.destination != where
+    judge_price, judge_source = price, source
+    if judge_apart:
+        judge_price = ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url)
+        judge_source = "the price you typed"
+        if judge_price is None:
+            judge_price = listed_price(judging.model, judging.selection.provider, judging.client)
+            judge_source = f"the price {judging.selection.provider.name} lists now for {judging.model}"
+    typical, most = measure_module.agents_cost(price=price, specialists=specialists, judge=judge, judge_price=judge_price)
+    priced = ledger.price_words(wire(root), consent)
+    if priced.startswith("unpriced"):
+        priced += ", so no limit counts it"
+    elif typical is None and (price is None or judge_price is None):
+        priced += " (no listed price to estimate with)"
+    if judging.own:
+        theirs = ledger.price_words(judging.wire, consent)
+        priced += f"; the judge's calls {theirs}" + (", a typed run goes" if theirs.startswith("unpriced") else "")
+    day = ledger.today(root)
+    line = screen.cost_line(
+        priced=priced,
+        spent=day.spent,
+        limit=consent.daily_limit_usd,
+        typical=typical,
+        most=most,
+        unpriced=f"{day.unknown} unpriced{ledger.unpriced_words(day)}" if day.unknown else "",
+    )
+    counted = measure_module.agents_cost_details(
+        price=price,
+        source=source,
+        specialists=specialists,
+        judge=judge,
+        judge_price=judge_price,
+        judge_source=judge_source,
+        judge_apart=judge_apart,
+    )
+    return line, counted
+
+
+def agents_result(
+    kept: Sequence[Finding],
+    *,
+    judgement: agents_module.Judgement,
+    judged: int,
+    failed: Mapping[str, str],
+    code_dropped: int,
+    delivered: bool,
+    own_line: str | None,
+    unread: str,
+    more: Sequence[str],
+    kept_record: "Recorded | None",
+    details: bool,
+    checks_line: str,
+) -> tuple[str, ...]:
+    """`samt agents`' result section, the last thing on stderr (rule 2 of
+    docs/boundaries/screens.md): the findings first, each with its cited
+    line; that they are opinions; whether they reach the coding agent; how
+    many were dropped and how many files no agent read (`more`, under
+    `--details`, names them); the notices and the ledger's lines; where the
+    checks were recorded; and last the checks in one line, every problem
+    named. Until 2026-10-24 the findings came under a header that said
+    "nothing above depends on them", after the report and before the
+    unread block and the drops, each drop a warning."""
+    lines = ["Result"]
+    for finding in kept:
+        lines.extend(agents_module.result_lines(finding))
+    sentences: list[str] = []
+    if failed:
+        sentences.append(f"This result is incomplete: the {' and the '.join(failed)} agent{'s' if len(failed) > 1 else ''} failed.")
+    if judgement.failed is not None:
+        if judgement.unchecked == 1:
+            sentences.append("The judge failed, so the finding it was to check is not shown.")
+        else:
+            sentences.append(f"The judge failed, so none of the {judgement.unchecked} findings it was to check is shown.")
+    elif kept:
+        sentences.append(agents_module.opinion_words(len(kept)))
+    elif not judged:
+        sentences.append("No findings: no agent raised one that samt's check kept.")
+    else:
+        sentences.append("No findings: the judge and code dropped every one the agents raised.")
+    if delivered:
+        sentences.append(DELIVERY_AHEAD.format(they="It" if len(kept) == 1 else "They"))
+    if own_line:
+        sentences.append(own_line)
+    drops = agents_module.dropped_words(len(judgement.dropped), code_dropped)
+    sentences.extend([drops] if drops else [])
+    sentences.append(unread)
+    sentences.extend(more)
+    if kept_record is not None:
+        sentences.extend([*kept_record.notices, *kept_record.spent])
+        if details:
+            sentences.extend(kept_record.work)
+        sentences.extend(kept_record.recorded_lines())
+    sentences.append(checks_line)
+    for line in sentences:
+        hanging = len(screen.INDENT) + len(NOTICE) if line.startswith(NOTICE) else len(screen.INDENT)
+        lines.extend(screen.wrap(line, indent=" " * hanging, first=screen.INDENT))
+    return tuple(lines)
 
 
 @dataclass(frozen=True)
@@ -5690,6 +5852,7 @@ def run_agents(
     tell: Callable[[str], None],
     warn: Callable[[str], None],
     timed_out: Callable[[TimedOut, str | None], None],
+    finished: Callable[[agents_module.Outcome], None] | None = None,
 ) -> AgentsOutcome:
     """The three specialists one after another, the gate, the judge and code's
     drops -- the one body `samt agents` and `samt measure --layer agents`
@@ -5698,7 +5861,10 @@ def run_agents(
     `untouched` candidates can be read. `client` is the specialists' (None:
     `complete` builds its own), `judge_client` the judge's; `paid_for(role,
     judging-or-None)` gives each role's ledger hook; `timed_out` is told of a
-    first call no attempt answered, with the judge's model when it was its."""
+    first call no attempt answered, with the judge's model when it was its.
+    `finished` is handed each specialist's outcome as it ends, for `samt
+    agents`' line per role; without it (`samt measure`) `tell` is given the
+    lines it always was."""
     runs, note = baseline.record(root)
     if note:
         warn(note)
@@ -5733,7 +5899,9 @@ def run_agents(
                 timed_out(exc, None)
             outcome = agents_module.Outcome(role=role, failed=str(exc))
         outcomes.append(outcome)
-        if outcome.failed:
+        if finished is not None:
+            finished(outcome)
+        elif outcome.failed:
             tell(agents_module.failed_line(role, outcome.failed))
         else:
             tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} past the gate, {len(outcome.dropped)} dropped")

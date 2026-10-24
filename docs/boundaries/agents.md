@@ -16,8 +16,12 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   field for evidence, a claim or a verdict word, and a test pins that none
   carries `evidence`, `claims`, `confidence`, `score`, `probability` or a
   verdict name as a key. The checks it runs first are `full_run`, unchanged,
-  and their report is printed and recorded exactly as `samt .` would -- the
-  same bytes on stdout, pinned -- while the command's own exit code is 0 once
+  and their report is recorded exactly as `samt .` would; on screen they are
+  one line naming every problem the report holds (`report.summary_line`),
+  said when they finish and again last in the result, and the report is
+  printed under `--details` -- the same bytes on stdout, pinned (decided
+  2026-10-21, question 1 of the plan; built 2026-10-24) -- while
+  the command's own exit code is 0 once
   the question was answered, whatever the agents found or failed at: money
   spent must never buy an exit 2 and no output, and an observation never
   moves an exit code. A hook or a script that wants the checks' exit code
@@ -66,12 +70,14 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   discarded at 242 and 250 characters by a rule never told). Deduped on (kind,
   criterion, path), kept in the specialist's order, `agents.MAX_FINDINGS` (3)
   a role; the judge filters after and there is no second cap. Every drop is
-  one warning line (`finding dropped: ...`).
+  counted in the result section and named under `--details` as one
+  `dropped by code: ...` line -- never a warning: a drop is the gate doing
+  its job (decided 2026-10-21, question 6 of the plan).
 - **With no principles written, nothing moved.** The gate and code's drops
   are byte-identical to what they were before principles existed for a
   finding that names none; the schema has no `principle` key at all; the
-  data screen says `no principles written in FINAL_RESULT.md; drift is
-  measured from the criteria alone`. Pinned by a test on the same findings
+  screen's `Does:` item says `drift is measured from the criteria alone
+  (FINAL_RESULT.md writes no principles)`. Pinned by a test on the same findings
   under both facts.
 - **The judge sees everything and may only take away.** Its input is the
   checks' report as `report.build` wrote it (handed in by `cli.py` as text,
@@ -87,8 +93,9 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   the paths the findings cite -- its shelf is the listing cut to them, so
   any other path is `not in the listing` -- with no `search` and no
   `list_dir`: it checks the findings it was given, it does not look for new
-  ones. `why` is printed only on a drop's warning line, capped, and never
-  with a verdict word (one that carries one is not shown). Its prompt says
+  ones. `why` is printed only on a drop's `dropped by the judge: ...` line
+  under `--details`, capped, and never with a verdict word (one that carries
+  one is not shown). Its prompt says
   what `untouched` is (approved 2026-10-17, after the recorded judge dropped
   a planted one as a restatement of an unmet result): work since the
   baseline, which a report showing the criterion as not met neither settles
@@ -113,21 +120,33 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   done, and a claim the checks already refuse is not a disagreement. A
   `not-as-claimed` on a line met by a file and a head is kept: that
   disagreement is the point.
-- **The price before the question, the gate before every call.** The data
-  screen (`agents.screen_lines`) is said on stderr, flushed, before anything
-  is spent: the models with provider and base URL (the judge's too, when it
-  is another), the ceiling of calls, the bytes of file text and of commit
-  subjects, today's spend, the files listed and the walk's limits, the
-  changes since the baseline, the principles read, what of `.git` is sent,
-  that file text can include secrets, and how the checks will run, then
-  the cost in one line (2026-10-18, `measure.agents_cost_words`: typically
-  what the recorded agents runs shipped with Samt spent per project,
-  `measure.TYPICAL_AGENTS`, and at most the ceiling `samt measure` counts
-  for this project, `agents_tokens`, both in dollars at the typed price or
-  the provider's listed one, the judge's calls apart when it is another
-  model or row, no price said as unknown); then the
-  price line, then one question, `Send this to <provider>? [y/N]`, answered
-  once for the whole run (`N` or Enter: nothing spent, exit 0). After it
+- **The price before the question, the gate before every call.** The
+  screen is said on stderr, flushed, before anything is spent: a title
+  (`agents.title`) and the four items of docs/boundaries/screens.md, rule 3
+  (step 6 of the plan, 2026-10-24; until then eight `agents:`
+  lines, a 110-word cost line and the price line). `Does:` -- the checks
+  first and how they will run, the roles that read the project, the judge,
+  what drift is measured from (the principles read, or the criteria alone,
+  or nothing yet on the run that takes the baseline) and the ceiling of
+  model calls (`agents.does_words`); `Model:` -- the specialists' model with
+  provider and base URL, and the judge's (`there` on the same row, its own
+  provider and base URL on another), said chosen when code chose it;
+  `Sent:` -- the bytes of file text, that it can include secrets written
+  into source code and that .env and key-shaped files are withheld, the
+  diff of the files changed since the baseline, and what of `.git` is sent
+  (`agents.sent_words`); `Cost:` -- typically what the recorded agents runs
+  shipped with Samt spent per project, `measure.TYPICAL_AGENTS`, and at most
+  the ceiling `samt measure` counts for this project, `agents_tokens`, each
+  side at the typed price or the provider's listed one, the judge's at its
+  own when it is another model or row, no price said as no figure
+  (`measure.agents_cost`), then which source prices the calls, the judge's
+  on another row too, and today's spend (`cli.agents_cost_item`). Beneath
+  the items: the selection's notes, the baseline taken, scope's exclusion;
+  under `--details` the files listed with the walk's limits and the changes
+  since the baseline, and how the cost was counted
+  (`measure.agents_cost_details`). Then one question, `Send this to
+  <provider>? [y/N]`, answered once for the whole run (`N` or Enter:
+  `samt: not run; nothing spent`, exit 0). After it
   `hold_reason` is asked before every call with the trust file read afresh,
   so a limit reached or a `samt pause` typed elsewhere stops the run at the
   next call. Every model call is one ledger line of kind `investigate` with
@@ -138,8 +157,9 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   way, before the baseline is read.
 - **A failure after the question is a line, never an exit 2.** A specialist
   that fails -- a provider error, a timeout, a reply that is not a report, a
-  hold -- is one line (`the tests agent failed: <why>; this result is
-  incomplete`), its findings are none, the others go on, the judge sees the
+  hold -- is its role's line (`tests  failed: <why>; this result is
+  incomplete`) and the result's first sentence, its findings are none, the
+  others go on, the judge sees the
   rest, and the stored result is marked incomplete with the role and the
   reason. A judge that fails keeps nothing: the person sees *that* it failed,
   why, and how many findings went unchecked -- never their content, since an
@@ -183,16 +203,26 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   rewritten, follows the text; one on an older goal is shown with
   `on an older goal: ...` and is never delivered. Nothing is re-judged after
   the fact.
-- **Shown apart, everywhere.** The command's stdout is the checks' report;
-  stderr after `record`'s lines carries one header -- `agents (N kept by the
-  judge; the agents' opinions, nothing above depends on them):` -- then one
-  `agents: <role> raised <kind> on <P.C or path> <concern>` per finding with
-  its cited line beneath behind a gutter (a drift naming a principle reads
-  `against the goal's principle 1 ("...")`, attributed to the goal), then the
-  unread block (of the files listed, how many no specialist opened, by top
-  directory; how many changed since the baseline and never opened; the
-  walk's own limits; the names withheld and the files refused, counted;
-  never a file's text), then the warnings. `samt watch` shows the newest
+- **Shown apart, everywhere.** The command's stdout is the checks' report
+  under `--details`, and nothing else. Stderr after the question is the
+  checks in one line, then `The agents`, one line per role as it finishes
+  (`agents.role_line`: what it read, what it raised and what the gate
+  dropped, or why it failed; the judge what it kept and dropped; the rounds
+  beneath their role under `--details`), then `Result`, the last thing on
+  the screen (rule 2 of docs/boundaries/screens.md; `cli.agents_result`):
+  each kept finding first (`agents.result_lines`: its kind and what it is
+  on, the agent and its concern, a drift naming a principle `against the
+  goal's principle 1: "..."`, attributed to the goal, and the cited line
+  behind a gutter); that they are opinions, nothing the checks report
+  depending on them; whether they will reach the coding agent; how many
+  were dropped and by whom, and how many files no agent read (named under
+  `--details`: each drop, and the unread block -- of the files listed, how
+  many no agent opened, by top directory; how many changed since the
+  baseline and never opened; the walk's own limits; the files withheld as
+  credentials -- the goal and the state file, withheld for another reason,
+  are not counted, finding B of the plan -- and the files refused, counted;
+  never a file's text); the notices and the ledger's lines; where the
+  checks were recorded; and the checks in one line, last. `samt watch` shows the newest
   stored result in a section of its own under the body, read through
   `cli.agents_lines` as `staleness` is, so `watch.py` imports neither the
   store nor the agents, and gains no key that runs them. `samt history` has
@@ -213,15 +243,18 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   the plan changed; until then a same-model pair below the bar was refused
   without a `--judge-model`). With no judge typed, `cli.default_judge`
   takes the first judge whose pair with these specialists cleared
-  (`measure.cleared_judges`) and whose row has a key here, and the data
-  screen names it with its price and says it was chosen because it
-  cleared; the one question covers both destinations when the judge is on
-  another row. With none cleared, or the cleared judge's key missing, the
-  same model judges and one line before the question says the pair's
-  standing (below the bar, not measured, or cleared once) and that
-  findings are shown to the person only and never delivered to a coding
-  agent, naming the key that would enable the cleared judge when a key is
-  what is missing. A typed judge is never said to be chosen.
+  (`measure.cleared_judges`) and whose row has a key here, and the
+  `Model:` item names it and says it was chosen because it cleared, its
+  price on the `Cost:` item; the one question covers both destinations
+  when the judge is on another row. With none cleared, or the cleared
+  judge's key missing, the same model judges; the `Model:` item says before
+  the question that its findings are shown to the person only and never
+  delivered to a coding agent (`cli.JUDGE_OWN_AHEAD`), and the result says
+  it again with the pair's standing (below the bar, not measured, or
+  cleared once), naming the key that would enable the cleared judge when a
+  key is what is missing (`cli.JUDGE_OWN`; both places, decided 2026-10-24,
+  where the plan had the result alone). A typed judge is never said to be
+  chosen.
 - **Delivery to the coding agent: once, as "check this", only from a cleared
   pair** (step 4b of the plan, built 2026-10-18). The stop hook
   every agent already has (`hooks.stop_hook_check`) reads the newest stored
@@ -235,9 +268,9 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   it, that the judge kept it), "check each and decide", never an order,
   nothing Samt reports depending on it, every quoted line and every model
   sentence through `findings.sanitized` -- and the hook calls no model and
-  spends nothing. After a cleared run the command says so before anything
-  else about the findings (`cli.DELIVERY_AHEAD`); below the bar it says they
-  are shown to the person only (`cli.JUDGE_OWN`) -- and never delivered to a
+  spends nothing. After a cleared run the result says so below the findings
+  it is about (`cli.DELIVERY_AHEAD`; above them until 2026-10-24); below the
+  bar it says they are shown to the person only (`cli.JUDGE_OWN`) -- and never delivered to a
   coding agent unless the user approved an instruction built on it at a
   terminal (`samt next`, 2026-10-19, question 3 of the plan: a
   finding from a pair below the bar or not measured may become an

@@ -52,10 +52,17 @@ old screen stands; the ratchets below make sure it gets no worse.
    its own block under its word, what the investigator used, what the
    ledger or the history had to say, and last where the run was recorded;
    only a deep run's observations come after it, under their own title,
-   apart.
+   apart. `samt agents`' result section (step 6, `cli.agents_result`) puts
+   the kept findings first, then that they are opinions, whether they reach
+   the coding agent, the drops and the unread files counted, the notices and
+   where the checks were recorded, and the same summary line last; the
+   summary is said once more when the checks finish, before the agents run,
+   and the report itself is printed under `--details` (decided 2026-10-21,
+   question 1).
    *Test:* `test_the_summary_line_names_every_problem_the_report_holds`
    over every golden; `test_the_result_section_comes_after_the_report_and_names_the_problem_first`;
-   the drift fixture's order, when `samt agents` is converted.
+   `test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last`
+   (the `drift_module` golden's recorded run).
 3. **Four items before a question.** Between a before-the-run title and
    its question there are exactly four items with fixed labels, `Does:`,
    `Model:`, `Sent:`, `Cost:` (`screen.LABELS`, `screen.Item`): what will
@@ -80,11 +87,17 @@ old screen stands; the ratchets below make sure it gets no worse.
    (`cli.probes_ahead`: which symbols are probed is known only after the
    checks). And the cost line reached the draft and `samt seal` too, whose
    later calls each get one line (`cli.session_call`); `samt measure`'s
-   and the pre-commit's price lines wait for step 8, which owns them.
+   and the pre-commit's price lines wait for step 8, which owns them. Step 6
+   made `samt agents`' data screen these items (`agents.does_words`,
+   `agents.sent_words`, `cli.agents_cost_item`), its `Cost:` figures each
+   side at its own price, the judge's beside the specialists'
+   (`measure.agents_cost`), and how they were counted under `--details`
+   (`measure.agents_cost_details`).
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
    per command as converted (`test_setups_probe_is_the_four_items_before_its_question`,
    `test_samt_dot_is_the_four_items_before_its_call`,
-   `test_the_draft_and_seal_screens_are_the_four_items`).
+   `test_the_draft_and_seal_screens_are_the_four_items`,
+   `test_samt_agents_is_the_four_items_before_its_question`).
 4. **One line per role; the rounds behind `--details`.** The flag is
    `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
@@ -96,7 +109,12 @@ old screen stands; the ratchets below make sure it gets no worse.
    folded into the summary's `hooks` row are `samt hooks`' to show. On
    `samt .` (step 5) it shows the probe line (its count stays in `Does:`),
    the investigator's rounds (its one line is the result section's) and
-   the record of work's lines.
+   the record of work's lines. On `samt agents` (step 6) it shows the
+   report on stdout, the files listed and how the cost was counted beneath
+   the items, each role's rounds beneath its line in `The agents`
+   (`conformance  read 4 files; raised 1` is the line without it), each
+   drop and the unread block in the result, and the record of work's
+   lines; the counts of the drops and the unread files stay without it.
    *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
@@ -110,7 +128,11 @@ old screen stands; the ratchets below make sure it gets no worse.
    `--details` says which), an observation dropped the same way, a claim
    merged with another, and the `note:` lines that are information, which
    become body lines of their section. `screen.WARNINGS` enumerates every
-   warning text by its constant as its command is converted.
+   warning text by its constant as its command is converted. `samt agents`
+   (step 6) prints no drop as a warning any more: the result counts them,
+   `--details` names each as `dropped by code: ...` or `dropped by the
+   judge: ...` (`agents.dropped_line`); its own warnings are a ledger, a
+   store, a baseline or a record that cannot be read or written.
    *Test:* the `warning:` ratchet in `test_no_new_line_brings_an_internal_word_back_into_the_source`.
 7. **One situation, one message.** `screen.SAID` holds the messages every
    command shares, and every command prints them through `screen.said`:
@@ -144,7 +166,11 @@ old screen stands; the ratchets below make sure it gets no worse.
    `samt init`'s and `samt sync`'s since step 3 (one line, the fact
    beneath it indented: `both exist, and samt init never overwrites a
    file`, `the part samt keeps is up to date`); the other three rows take
-   their commands as those are converted.
+   their commands as those are converted. `samt agents` took them in step 6:
+   `samt agents spends money and asks first, so it needs a person at a
+   terminal`, `paused: nothing automatic runs until \`samt resume\``, and
+   `not run; nothing spent` after an N (`cli.AGENTS_NEEDS_TERMINAL`,
+   `AGENTS_PAUSED`, `AGENTS_NOT_RUN`).
    *Test:* the two `..._is_the_same_two_lines_on_every_paid_door` tests.
 8. **The user's words.** `screen.NEVER_ON_SCREEN` is the table of words
    that may not reach a screen or a `--help` text, and what is said

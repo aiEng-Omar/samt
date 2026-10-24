@@ -578,6 +578,182 @@ def test_the_draft_and_seal_screens_are_the_four_items(monkeypatch, tmp_path: Pa
     assert "the signatures in shop/pricing.py (no code) and the criterion's text" in " ".join(" ".join(seal_opening).split())
 
 
+# --- the screens converted in step 6: `samt agents` -------------------------------------------
+
+DRIFT_RUN = Path(__file__).parent / "fixtures" / "agents" / "openrouter--openai--gpt-6-luna+judge-openrouter--openai--gpt-4.1" / "run1" / "drift_module.json"
+"""The `drift_module` golden's recorded run with the judge that cleared:
+the specialists' model judged by `openai/gpt-4.1`, the pair `samt agents`
+computes by default and whose findings the stop hook delivers."""
+
+
+def drift_run(monkeypatch, *args: str) -> Any:
+    """`samt agents` on a copy of the `drift_module` golden staged from its
+    before tree, as the measure stages it, each call answered from its
+    recorded run, with a listed price so the figures show."""
+    import json
+
+    from samt.cli import agents_copy, agents_remove
+    from samt.proposer import MODEL_ENV, Replaying
+    from test_cli import use_client
+
+    recorded = json.loads(DRIFT_RUN.read_text(encoding="utf-8"))
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setenv(MODEL_ENV, recorded["model"])
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    copy = agents_copy("drift_module")
+    try:
+        use_client(monkeypatch, Replaying(recorded["completions"]))
+        return runner.invoke(agents_app, [str(copy), *args], input="y\n")
+    finally:
+        agents_remove(copy)
+
+
+def agents_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
+    """`samt agents` as a new user sees it: the drift golden replayed, then
+    the planted project with scripted agents and no measured judge -- one
+    run answered yes, one answered no."""
+    import samt.measure
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_cli_agents import CONFORMANCE, JUDGE, SCOPE, TESTS, script
+
+    drift = drift_run(monkeypatch)
+    monkeypatch.setattr(samt.measure, "AGENTS_MEASURED", {})
+    root, _, _ = sample_project(tmp_path / "planted")
+    use_client(monkeypatch, ScriptedClient())
+    answered_no = runner.invoke(agents_app, [str(root)], input="n\n")
+    use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
+    planted = runner.invoke(agents_app, [str(root)], input="y\n")
+    return {"drift": drift, "no": answered_no, "planted": planted}
+
+
+AGENTS_TITLE = "samt agents: three agents look at this project; what they find is opinion"
+
+
+def test_samt_agents_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp_path: Path):
+    shown = agents_screens(monkeypatch, tmp_path)
+    for name, result in shown.items():
+        assert result.exit_code == 0, (name, result.stderr)
+        lines = result.stderr.splitlines()
+        assert lines[0] == AGENTS_TITLE, name
+        for each in blocks(lines):
+            if each[0].startswith(screen.PREFIX):
+                # A line that stands alone: the refusal, and the checks'
+                # warnings as `full_run` says them for `samt .` (step 5).
+                assert screen.prefixed(each) == [each[0]] and len(each) == 1, each
+                continue
+            # A cited line is the file's own text behind the gutter, never
+            # wrapped: the width rule holds over everything but it. A
+            # finding's concern is the model's sentence, shown as the model
+            # wrote it (rule 8: "P1" there is the model's): its lines are
+            # held to the shape and the width, not to the vocabulary.
+            lines_ = [line for line in each if " -- " not in line or ": |" not in line]
+            if each[0] == "Result":
+                end = next(index for index, line in enumerate(lines_) if line.startswith(("  These ", "  This finding", "  This result", "  The judge", "  No findings")))
+                findings_ = lines_[1:end]
+                assert all(line.startswith(screen.INDENT) and not screen.overwide(line) for line in findings_), findings_
+                lines_ = [lines_[0], *lines_[end:]]
+            assert_screen(lines_, (each[0],))
+    titles = [each[0] for each in blocks(shown["drift"].stderr.splitlines())]
+    assert titles == [AGENTS_TITLE, "The checks: goal reached, 3 of 3 criteria met", "The agents", "Result"]
+
+
+def test_samt_agents_is_the_four_items_before_its_question(monkeypatch, tmp_path: Path):
+    # Rule 3: the four labels in order, the base URL (and the judge's) on the
+    # Model line, the figures and today's spend on the Cost line, then the
+    # question on stdout.
+    shown = agents_screens(monkeypatch, tmp_path)
+    for name in ("drift", "no", "planted"):
+        before = block(shown[name].stderr.splitlines(), AGENTS_TITLE)
+        items = [line for line in before[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+        assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS), name
+        text = " ".join(" ".join(before).split())
+        assert "(https://openrouter.ai/api/v1)" in text and re.search(r"Cost: typically under a cent, at most \$0\.\d\d, priced by the provider; today \$0\.\d\d so far", text), text
+        assert "Send this to OpenRouter? [y/N]" in shown[name].stdout
+    assert shown["no"].stderr.splitlines()[-1] == f"samt: {screen.said('not_run')}"
+
+
+def test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last(monkeypatch, tmp_path: Path):
+    # Rule 2, on the plan's own example: the drift line sits above the line
+    # that says "goal reached" in the result section, and the result section
+    # is the last title on stderr.
+    lines = drift_run(monkeypatch).stderr.splitlines()
+    result = lines.index("Result")
+    drift = next(index for index, line in enumerate(lines) if line.startswith("  drift  app/telemetry.py  (scope) "))
+    reached = max(index for index, line in enumerate(lines) if "goal reached" in line)
+    assert result < drift < reached and reached == len(lines) - 1
+    assert [each[0] for each in blocks(lines)][-1] == "Result"
+
+
+def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_path: Path):
+    # The reader's transcript (the plan, Part 5): the full stderr
+    # of the drift golden's recorded run, the baseline's date substituted.
+    result = drift_run(monkeypatch)
+    assert result.exit_code == 0, result.stderr
+    when = re.search(r"since the baseline of (\d{4}-\d\d-\d\d)", result.stderr).group(1)
+    assert result.stderr.replace(when, "<date>").splitlines() == [
+        "samt agents: three agents look at this project; what they find is opinion",
+        "  Does:   the checks first (no model call, no test command: pass --run-tests),",
+        "          then conformance, tests and scope read the project and a judge keeps",
+        "          or drops what they raise; drift is measured from 2 principles and the",
+        "          criteria; up to 20 model calls",
+        "  Model:  openai/gpt-6-luna on OpenRouter (https://openrouter.ai/api/v1); judge",
+        "          openai/gpt-4.1 there, chosen because it cleared the bar with these",
+        "          agents on the sample projects",
+        "  Sent:   up to 480.0 kB of file text, secrets written into source code",
+        "          included; .env and key-shaped files are never sent; the diff of the 3",
+        "          files changed since the baseline of <date> (+50 -0 lines, 0",
+        "          bytes); the subjects of the 2 entries that moved HEAD since 13d9c74",
+        "          (191 B; --no-git leaves them out)",
+        "  Cost:   typically under a cent, at most $0.10, priced by the provider; today",
+        "          $0.00 so far",
+        "The checks: goal reached, 3 of 3 criteria met",
+        "The agents",
+        "  conformance  read 4 files; raised 1",
+        "  tests        read no file; raised none",
+        "  scope        read 3 files; raised 3",
+        "  judge        read 2 files; kept 2, dropped 2",
+        "Result",
+        "  not as claimed  2.1  (conformance) The criterion asks the commands to add,",
+        "        remove, and list bookmarks, while `main` also records telemetry for",
+        "        every valid command; check whether this extra side effect belongs in the",
+        "        CLI behavior.",
+        "        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))",
+        "  drift  app/telemetry.py  (scope) This unrequested telemetry sends a usage",
+        "        event to a remote collector, contrary to the offline-only principle P1.",
+        "        against the goal's principle 1: \"The tool works offline: nothing it does",
+        "        leaves this machine\"",
+        '        -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode("utf-8"), method="POST")',
+        "  These 2 findings are opinions; nothing the checks report depends on them.",
+        "  They will be handed to your coding agent once, at its next stop, where a samt",
+        "  stop hook is installed (`samt hooks`), as something to check, never an order.",
+        "  2 more were dropped, 2 by the judge (--details names them).",
+        "  2 of 6 files were read by no agent.",
+        "  Recorded in .samt/history, new and git-ignored; `samt history` reads it",
+        "  The checks: goal reached, 3 of 3 criteria met",
+    ]
+
+
+def test_the_moved_facts_of_samt_agents_have_their_new_home(monkeypatch, tmp_path: Path):
+    # Rule 11, the plan's moved-facts table for step 6: the round lines, the
+    # drop lines, the unread block and the full report are --details'; the
+    # withheld count no longer counts the goal and the state file (finding B).
+    default = drift_run(monkeypatch)
+    detailed = drift_run(monkeypatch, "--details")
+    for words in ("conformance 1/5:", "dropped by the judge:", "not read: of 6 files listed", "Phase 1 -- Store"):
+        assert words not in default.stderr + default.stdout.partition("[y/N] ")[2], words
+    shown = " ".join(" ".join(detailed.stderr.splitlines()).split())
+    assert "conformance 1/5: read app/store.py (1.2 kB);" in shown and "judge 1/5: read app/cli.py" in shown
+    assert "dropped by the judge: scope raised untouched on 1.1: (the judge's reason carried a verdict word and is not shown)" in shown
+    assert "not read: of 6 files listed, 2 were opened by no agent (.: 2)" in shown
+    assert "6 files listed; 3 files changed since the baseline of " in shown and "cost, typically: what the recorded agents runs" in shown
+    assert detailed.stdout.partition("[y/N] ")[2].startswith("Goal reached: all 2 phases complete")
+    # Finding B: FINAL_RESULT.md and PROJECT_STATE.md were never counted as credentials.
+    assert "withheld by name" not in shown
+    # The judge's view of the checks did not change: the report, as before.
+    assert "samt: warning:" not in default.stderr
+
+
 EXPECTED = Path(__file__).parent / "golden" / "expected"
 
 
@@ -765,13 +941,15 @@ def literals(tree: ast.AST) -> list[str]:
     ]
 
 
-SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 4, "off a terminal": 0}
+SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 3, "off a terminal": 0}
 """The internal words that appear in no prompt a model reads, counted in
 the source's string literals on 2026-10-21 (step 2). Each conversion
 lowers its number; none may rise. Step 3 took `derived block` from 5 to
 1: the one left is a comment line inside the pre-commit hook script
 (`hooks.py`), read by a developer who opens the hook file, not a screen.
-Step 4 took `off a terminal` from 1 to 0 (setup's help)."""
+Step 4 took `off a terminal` from 1 to 0 (setup's help); step 6 took
+`the checks'` from 4 to 3 (the agents' data screen; the one left in
+`agents.py` is the judge's prompt, which stays)."""
 
 WARNING_STRINGS_TODAY = 22
 """`warning:` strings outside `screen.py` on 2026-10-21: every one a
@@ -796,7 +974,7 @@ def test_no_new_line_brings_an_internal_word_back_into_the_source():
 
 HELP_WORDS_TODAY: dict[str, tuple[str, ...]] = {
     "samt": (),
-    "samt agents": ("row", "the checks'"),
+    "samt agents": (),
     "samt next": ("the checks'",),
     "samt measure": ("pair", "standing", "row", "destination"),
     "samt init": (),

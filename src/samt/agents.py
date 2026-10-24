@@ -60,7 +60,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import measure, reads
+from samt import measure, reads, screen
 from samt.deep import (
     CLOSING_SECONDS,
     CONCERN_CHARS,
@@ -679,7 +679,7 @@ def _path(path: str) -> str:
 #
 # Fixed reasons, said once each in a warning. None names a verdict.
 
-OUTSIDE_ROLE = "a kind outside this agent's row"
+OUTSIDE_ROLE = "a kind this agent does not raise"
 NO_CRITERION = "names no criterion of the goal"
 NOT_A_TEST = "the path is not a test file"
 UNCHANGED = "the path did not change since the baseline"
@@ -1273,97 +1273,188 @@ def pair_standing(specialists: Destination, judge: Destination) -> str | None:
 
 
 # --- what is said ---------------------------------------------------------------------
+#
+# `samt agents`' screens (docs/boundaries/screens.md; step 6 of
+# the plan, 2026-10-24): the words of the four items before the
+# question, one line per role when it finishes, and the result section's
+# lines. Every number is code's; nothing here is read by a model.
 
-OPINIONS = "conformance, tests and scope, then a judge -- observations only; nothing samt reports depends on them"
-SECRETS = "file text can include secrets written into source code; only .env and key-shaped files are withheld"
+ROLE_COLUMN = len(screen.INDENT) + max(len(role) for role in (*ROLES, JUDGE)) + 2
+"""Where a role's words start in `The agents` (column 15): its lines are
+printed one at a time as each role finishes, so the column is fixed by the
+widest role's name, not measured over a body."""
+
+HANG = " " * 8
+"""A finding's continuation lines, its cited line and its principle, under
+the result section's label: the report's own detail column (rule 5)."""
+
+KIND_WORDS: Mapping[str, str] = {
+    "not-as-claimed": "not as claimed",
+    "cannot-fail": "cannot fail",
+    "drift": "drift",
+    "untouched": "untouched",
+    "unclear": "unclear",
+}
+"""A finding's kind as the screen says it. The stored kind and the words
+the writer of `samt next` is shown keep their own (`findings.py`,
+`instructions._kind_words`)."""
 
 
-def screen_lines(
+def title(roles: Sequence[str]) -> str:
+    """The screen's title: how many agents look, and that it is opinion."""
+    count = {1: "one", 2: "two", 3: "three"}.get(len(roles), str(len(roles)))
+    noun = "agent looks" if len(roles) == 1 else "agents look"
+    return f"samt agents: {count} {noun} at this project; what they find is opinion"
+
+
+def does_words(
+    roles: Sequence[str],
     *,
-    specialists: str,
-    judge_words: str,
     calls: int,
-    checks_calls: int,
-    log_bytes: int | None,
-    today: str,
-    listed: int,
-    walk_note: str | None,
-    changed: str | None,
-    principles: int,
-    git: str,
     checks: str,
-) -> tuple[str, ...]:
-    """The data screen, said before the question; every number is code's.
-    `specialists` and `judge_words` are the destinations as the price line
-    names them; `calls` is the agents' ceiling and `checks_calls` the checks'
-    own (0 or 1); `changed` is `baseline.changed_words` or None on the run
-    that took the baseline; `git` is the git line's tail; `checks` says how
-    the checks will run."""
-    text = f"up to {size_text(DEFAULT.bytes * (calls // DEFAULT.calls))} of file text"
-    if log_bytes:
-        text += f" and {size_text(log_bytes)} of commit subjects"
-    files = f"{listed} file{'s' if listed != 1 else ''} listed"
-    if walk_note:
-        files += f" ({walk_note})"
-    before = f" after the checks' {checks_calls}" if checks_calls else ""
-    lines = [
-        f"agents: {OPINIONS}",
-        f"agents: model {specialists}; the judge {judge_words}",
-        f"agents: up to {calls} model calls ({DEFAULT.calls} each){before}, {text}; today so far {today}",
-        f"agents: {files}; {changed or 'the baseline was taken this run: nothing has changed since, so drift and untouched findings are none'}",
-        (
-            f"agents: {principles} principle{'s' if principles != 1 else ''} read from FINAL_RESULT.md; drift is measured from them and the criteria"
-            if principles
-            else "agents: no principles written in FINAL_RESULT.md; drift is measured from the criteria alone"
-        ),
-        f"agents: git: {git}",
-        f"agents: {SECRETS}",
-        f"agents: the checks run first, as samt . does: {checks}",
+    principles: int,
+    first_run: bool,
+) -> str:
+    """The `Does:` item: the checks first (`checks`, how they will run), the
+    roles that read the project, the judge, what drift is measured from --
+    or, on the run that takes the baseline, that there is nothing to drift
+    from yet -- and the ceiling of model calls, the checks' included."""
+    named = ", ".join(roles[:-1]) + (" and " if len(roles) > 1 else "") + roles[-1]
+    if first_run:
+        drift = "the baseline is taken this run, so there is no drift or untouched work to find yet"
+    elif principles:
+        drift = f"drift is measured from {principles} principle{'s' if principles != 1 else ''} and the criteria"
+    else:
+        drift = "drift is measured from the criteria alone (FINAL_RESULT.md writes no principles)"
+    return (
+        f"the checks first ({checks}), then {named} read the project and a judge keeps or drops "
+        f"what they raise; {drift}; up to {calls} model calls"
+    )
+
+
+def sent_words(
+    budget_bytes: int,
+    *,
+    changed: str | None,
+    log: GitLog | None,
+    log_bytes: int,
+    since: str | None,
+    off: bool,
+) -> str:
+    """The `Sent:` item: how much file text may leave, that a secret written
+    into source code is sent like any line and what is withheld by name;
+    the diff since the baseline (`changed`, `baseline.changed_words`); and
+    what of `.git` goes -- the subjects of what moved HEAD, or why none."""
+    parts = [
+        f"up to {size_text(budget_bytes)} of file text, secrets written into source code included; "
+        ".env and key-shaped files are never sent"
     ]
-    return tuple(lines)
-
-
-def git_words(log: GitLog | None, since: str | None, *, off: bool) -> str:
+    if changed:
+        parts.append(f"the diff of the {changed}")
     if off:
-        return "--no-git: nothing of .git is sent"
-    if log is None:
-        return "no .git here; nothing sent"
-    count = len(log.entries)
-    where = f" since {since[:7]}" if since and log.since_found else ""
-    return f"{count} entr{'y' if count == 1 else 'ies'} moved HEAD{where}; their subjects are sent, --no-git leaves them out"
+        parts.append("no commit subjects (--no-git)")
+    elif log is None:
+        parts.append("no commit subjects (no .git here)")
+    elif not log.entries:
+        where = f" since {since[:7]}" if since and log.since_found else ""
+        parts.append(f"no commit subjects (nothing moved HEAD{where})")
+    else:
+        count = len(log.entries)
+        where = f" since {since[:7]}" if since and log.since_found else ""
+        parts.append(
+            f"the subjects of the {count} entr{'y' if count == 1 else 'ies'} that moved HEAD{where} "
+            f"({size_text(log_bytes)}; --no-git leaves them out)"
+        )
+    return "; ".join(parts)
 
 
-def header_line(kept: int) -> str:
-    return f"agents ({kept} kept by the judge; the agents' opinions, nothing above depends on them):"
+def role_line(role: str, text: str) -> list[str]:
+    """One role's line in `The agents`: its name at the indent, its words at
+    the fixed column, wrapped under them."""
+    return screen.wrap(text, indent=" " * ROLE_COLUMN, first=f"{screen.INDENT}{role}".ljust(ROLE_COLUMN))
 
 
-def finding_lines(finding: Finding) -> list[str]:
-    """One finding as the command prints it: who raised what on what, the
-    concern, and the cited line beneath behind a gutter code writes. A
-    drift that names a principle is attributed to the goal."""
-    against = ""
+def _files(count: int) -> str:
+    return "no file" if count == 0 else f"{count} file{'s' if count != 1 else ''}"
+
+
+def role_words(outcome: Outcome) -> str:
+    """What a specialist did, said when it finishes: the files it opened and
+    what it raised that samt's check kept, with what the check dropped; or
+    why it failed."""
+    if outcome.failed:
+        return f"failed: {outcome.failed}; this result is incomplete"
+    raised = len(outcome.findings)
+    text = f"read {_files(len(opened_files([outcome])))}; raised {raised if raised else 'none'}"
+    if outcome.dropped:
+        text += f", {len(outcome.dropped)} more dropped by code"
+    return text
+
+
+def judge_words(judgement: Judgement, judged: int) -> str:
+    """What the judge did: the files it opened and what it kept and dropped;
+    that it had nothing to judge; or why it failed and how many findings it
+    left unchecked."""
+    if judgement.failed is not None:
+        noun = "finding" if judgement.unchecked == 1 else "findings"
+        return f"failed: {judgement.failed}; {judgement.unchecked} {noun} went unchecked and are not shown"
+    if not judged:
+        return "nothing to judge: no agent raised a finding that samt's check kept"
+    return f"read {_files(len(opened_files([judgement])))}; kept {len(judgement.kept)}, dropped {len(judgement.dropped)}"
+
+
+def result_lines(finding: Finding) -> list[str]:
+    """One finding as the result section says it: its kind and what it is on
+    as the label, the agent that raised it and its concern, then -- for a
+    drift that names one -- the goal's principle it is against, attributed
+    to the goal, and the cited line behind the gutter code writes, never
+    wrapped: it is the file's own text."""
+    first = f"{screen.INDENT}{KIND_WORDS.get(finding.kind, finding.kind)}  {finding.where}  "
+    lines = screen.wrap(f"({finding.role}) {finding.concern}", indent=HANG, first=first)
     if finding.principle is not None:
-        against = f' against the goal\'s principle {finding.principle} ("{finding.principle_text}")'
-    lines = [f"agents: {finding.role} raised {finding.kind} on {finding.where}{against} {finding.concern}"]
+        lines.extend(screen.wrap(f'against the goal\'s principle {finding.principle}: "{finding.principle_text}"', indent=HANG))
     if finding.kind == "unclear":
-        lines.append(f"    -- the criterion: |{finding.line}")
+        lines.append(f"{HANG}-- the criterion: |{finding.line}")
     elif finding.path is not None and finding.line is not None:
-        lines.append(f"    -- {finding.path}: |{finding.line}")
+        lines.append(f"{HANG}-- {finding.path}: |{finding.line}")
     return lines
+
+
+def opinion_words(kept: int) -> str:
+    """Said under the findings: they are opinions, and no check depends on them."""
+    if kept == 1:
+        return "This finding is an opinion; nothing the checks report depends on it."
+    return f"These {kept} findings are opinions; nothing the checks report depends on them."
+
+
+def dropped_words(judge: int, code: int) -> str | None:
+    """How many findings were dropped and by whom, for the result section;
+    `--details` names them (decided 2026-10-21, question 6: a drop is the
+    judge or code doing its job, never a warning)."""
+    parts = [f"{judge} by the judge"] if judge else []
+    if code:
+        parts.append(f"{code} by code")
+    if not parts:
+        return None
+    total = judge + code
+    verb = "was" if total == 1 else "were"
+    return f"{total} more {verb} dropped, {' and '.join(parts)} (--details names {'it' if total == 1 else 'them'})."
+
+
+def dropped_line(line: str) -> str:
+    """A drop as `--details` names it: `dropped by code: ...` or `dropped by
+    the judge: ...` -- the gate's line, `finding dropped: ...`, is code's."""
+    text = line.removeprefix("finding ")
+    return "dropped by code: " + text.removeprefix("dropped: ") if text.startswith("dropped: ") else text
 
 
 def failed_line(role: str, why: str) -> str:
     return f"agents: the {role} agent failed: {why}; this result is incomplete"
 
 
-def judge_failed_line(why: str, unchecked: int) -> str:
-    noun = "finding" if unchecked == 1 else "findings"
-    return f"agents: the judge failed: {why}; {unchecked} {noun} went unchecked and are not shown"
-
-
-def opened_files(outcomes: Sequence[Outcome]) -> set[str]:
-    """Every listed file some specialist opened: a read that returned, or a
-    search that showed a line of it."""
+def opened_files(outcomes: Sequence[Outcome | Judgement]) -> set[str]:
+    """Every listed file a role opened: a read that returned, or a search
+    that showed a line of it."""
     files: set[str] = set()
     for outcome in outcomes:
         for result in outcome.looks:
@@ -1371,6 +1462,13 @@ def opened_files(outcomes: Sequence[Outcome]) -> set[str]:
             if result.tool == "read_file" and not result.refused:
                 files.add(result.target)
     return files
+
+
+def unread_words(listed: Sequence[str], opened: Collection[str]) -> str:
+    """The unread block in one line, for the result section: how many of the
+    files listed no agent opened."""
+    unopened = sum(1 for path in listed if path not in opened)
+    return f"{unopened} of {len(listed)} file{'s' if len(listed) != 1 else ''} {'was' if unopened == 1 else 'were'} read by no agent."
 
 
 def unread_lines(
@@ -1382,11 +1480,11 @@ def unread_lines(
     withheld: int = 0,
     refused: int = 0,
 ) -> list[str]:
-    """What no specialist read, said: of the files listed, how many were
-    opened by none, by top directory; how many changed since the baseline
-    and were never opened; the walk's own limits as the snapshot noted them;
-    the names withheld and the files refused for size or encoding, counted.
-    Never a file's text."""
+    """What no agent read, said under `--details`: of the files listed, how
+    many were opened by none, by top directory; how many changed since the
+    baseline and were never opened; the walk's own limits as the snapshot
+    noted them; the files withheld as credentials and the files refused for
+    size or encoding, counted. Never a file's text."""
     unopened = [path for path in listed if path not in opened]
     by_dir: dict[str, int] = {}
     for path in unopened:
@@ -1394,14 +1492,14 @@ def unread_lines(
         by_dir[top] = by_dir.get(top, 0) + 1
     where = ", ".join(f"{name}: {count}" for name, count in sorted(by_dir.items(), key=lambda item: (-item[1], item[0]))[:8])
     more = f" and {len(by_dir) - 8} more directories" if len(by_dir) > 8 else ""
-    lines = [f"agents: not read: of {len(listed)} files listed, {len(unopened)} were opened by no specialist" + (f" ({where}{more})" if where else "")]
+    lines = [f"not read: of {len(listed)} files listed, {len(unopened)} were opened by no agent" + (f" ({where}{more})" if where else "")]
     missed = sum(1 for path in changed if path not in opened)
     if changed:
-        lines.append(f"agents: not read: {missed} of {len(changed)} files changed since the baseline were never opened")
+        lines.append(f"not read: {missed} of {len(changed)} files changed since the baseline were never opened")
     for note in notes:
-        lines.append(f"agents: not listed: {note}")
+        lines.append(f"not listed: {note}")
     if withheld:
-        lines.append(f"agents: withheld by name: {withheld} file{'s' if withheld != 1 else ''} (credentials, by convention) were never read")
+        lines.append(f"withheld by name: {withheld} file{'s' if withheld != 1 else ''} (credentials, by convention) {'was' if withheld == 1 else 'were'} never read")
     if refused:
-        lines.append(f"agents: refused: {refused} file{'s' if refused != 1 else ''} too large or not UTF-8 were listed and never read")
+        lines.append(f"refused: {refused} file{'s' if refused != 1 else ''} too large or not UTF-8 {'was' if refused == 1 else 'were'} listed and never read")
     return lines

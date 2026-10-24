@@ -201,7 +201,7 @@ def test_a_link_is_listed_and_never_followed(project: Path, tmp_path: Path):
 def test_nothing_changed_is_no_change(project: Path):
     taken = take(project)
     changes = baseline.diff(project, snapshot.take(project), taken.baseline)
-    assert changes.files == () and baseline.changed_words(changes) == "0 changed since the baseline of 2026-10-02 (+0 -0 lines, 0 bytes)"
+    assert changes.files == () and baseline.changed_words(changes) == "0 files changed since the baseline of 2026-10-02 (+0 -0 lines, 0 bytes)"
 
 
 def test_added_removed_and_changed_files(project: Path):
@@ -228,7 +228,7 @@ def test_added_removed_and_changed_files(project: Path):
     assert by["src/new.py"].added == 2 and by["src/new.py"].lines == ()
     assert by["src/shop.py"].removed == 2
     assert changes.paths[-1] == "src/shop.py"  # the removed last
-    assert baseline.changed_words(changes).startswith("3 changed since the baseline of 2026-10-02 (+3 -3 lines, ")
+    assert baseline.changed_words(changes).startswith("3 files changed since the baseline of 2026-10-02 (+3 -3 lines, ")
 
 
 def test_a_changed_secret_is_said_and_never_diffed(project: Path):

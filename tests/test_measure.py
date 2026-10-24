@@ -1308,32 +1308,45 @@ def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_
     assert agents_typical_of([]) == (None, None)
 
 
-def test_agents_cost_words_say_typical_and_ceiling_in_one_line_with_the_judge_apart_when_it_differs():
-    from samt.measure import Ceiling, TYPICAL_AGENTS_FROM, agents_cost_words
+def test_agents_cost_is_two_figures_and_its_derivation_the_details_with_the_judge_apart_when_it_differs():
+    # Step 6 of the plan (2026-10-24): the one cost line of
+    # 2026-10-18 became the Cost: item's two figures (`agents_cost`) and,
+    # under --details, how they were counted (`agents_cost_details`).
+    from samt.measure import Ceiling, TYPICAL_AGENTS_FROM, agents_cost, agents_cost_details
     from samt.trust import Price
 
     price = Price(input_per_million=0.1, output_per_million=0.4)
     specialists = Ceiling(16, 400_000, 16 * 2_560, (2_560,))
     judge = Ceiling(5, 150_000, 5 * 2_560, (2_560,))
-    one = agents_cost_words(price=price, source="the price openrouter lists now", specialists=specialists, judge=judge)
-    # typical: 6.9 * (2340*0.1 + 160*0.4) + 1.1 * (1660*0.1 + 130*0.4) micro-dollars = 1,856.6 + 239.8 -> $0.0021 -> under a cent
-    assert one.startswith("cost: typically under a cent and at most about $0.08 at the price openrouter lists now ($0.1 in / $0.4 out per million tokens); from ")
-    assert f"from {TYPICAL_AGENTS_FROM}: 6.9 calls a project, 2,340 in and 160 out each for the checks and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge" in one
-    assert one.endswith("; the ceiling counts the prompts samt will send, about 550,000 tokens in all, and every output at the 2,560-token cap, 21 calls")
-    assert "\n" not in one
+    typical, most = agents_cost(price=price, specialists=specialists, judge=judge, judge_price=price)
+    # typical: 6.9 * (2340*0.1 + 160*0.4) + 1.1 * (1660*0.1 + 130*0.4) micro-dollars = 2,056.2 + 239.8
+    assert typical == pytest.approx(0.002296) and most == pytest.approx((550_000 * 0.1 + 21 * 2_560 * 0.4) / 1_000_000)
+    one = agents_cost_details(price=price, source="the price openrouter lists now", specialists=specialists, judge=judge)
+    assert one == (
+        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, 6.9 calls a project, 2,340 in and 160 out each for the checks "
+        "and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge",
+        "cost, at most: the prompts samt will send, about 550,000 tokens in all, and every output at the 2,560-token cap, 21 calls",
+        "cost, priced: at the price openrouter lists now ($0.1 in / $0.4 out per million tokens)",
+    )
     dear = Price(input_per_million=2.0, output_per_million=8.0)
-    apart = agents_cost_words(
+    typical, most = agents_cost(price=price, specialists=specialists, judge=judge, judge_price=dear)
+    # judge ceiling: 150000*2 + 12800*8 = 402,400 micro-dollars, beside the specialists' 400000*0.1 + 40960*0.4
+    assert most == pytest.approx((40_000 + 16_384 + 402_400) / 1_000_000)
+    apart = agents_cost_details(
         price=price, source="the price openrouter lists now", specialists=specialists, judge=judge,
         judge_price=dear, judge_source="the price openrouter lists now for openai/gpt-4.1", judge_apart=True,
     )
-    assert apart.startswith("cost: typically under a cent and at most about $0.06 for the checks and the specialists at the price openrouter lists now ($0.1 in / $0.4 out per million tokens); ")
-    # judge typical: 1.1 * (1660*2 + 130*8) = 4,796 micro-dollars -> $0.0048 -> under a cent; ceiling 150000*2 + 12800*8 = 402,400 -> $0.41
-    assert "; the judge's 5 calls counted apart at the price openrouter lists now for openai/gpt-4.1 ($2.00 in / $8.00 out per million tokens): typically under a cent and at most about $0.41; from " in apart
-    unknown = agents_cost_words(price=None, source="x", specialists=specialists, judge=judge, judge_apart=True)
-    assert unknown.startswith("cost: unknown in dollars for the checks and the specialists, no price is listed") and "the judge's 5 calls unknown in dollars" in unknown
-    assert agents_cost_words(price=None, source="x", specialists=specialists, judge=judge).startswith("cost: unknown in dollars, no price is listed for this model")
+    assert apart[2] == "cost, the checks and the specialists: at the price openrouter lists now ($0.1 in / $0.4 out per million tokens), typically under a cent, at most about $0.06"
+    assert apart[3] == "cost, the judge's 5 calls: at the price openrouter lists now for openai/gpt-4.1 ($2.00 in / $8.00 out per million tokens), typically under a cent, at most about $0.41"
+    # No price: no figure, never a guess; a free price counts nothing.
+    assert agents_cost(price=None, specialists=specialists, judge=judge, judge_price=price) == (None, None)
+    assert agents_cost(price=price, specialists=specialists, judge=judge, judge_price=None) == (None, None)
+    unknown = agents_cost_details(price=None, source="x", specialists=specialists, judge=judge, judge_apart=True)
+    assert unknown[2] == "cost, the checks and the specialists: no price is listed for this model by its provider and none is typed, so no figure"
+    assert unknown[3] == "cost, the judge's 5 calls: no price is listed for its model by its provider and none is typed, so no figure"
     free = Price(input_per_million=0, output_per_million=0)
-    assert agents_cost_words(price=free, source="x", specialists=specialists, judge=judge).startswith("cost: nothing, you priced it as free")
+    assert agents_cost(price=free, specialists=specialists, judge=judge, judge_price=free) == (None, None)
+    assert agents_cost_details(price=free, source="x", specialists=specialists, judge=judge)[2] == "cost, priced: priced by you as free, so the limit counts nothing here"
 
 
 def test_the_typical_figure_is_said_before_the_ceiling_with_what_it_is_based_on():
@@ -2051,17 +2064,22 @@ def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_j
     assert "          vague: " + run_.failed["vague"] in out and "          stub: " + run_.failed["stub"] in out
     assert f"samt: measure: stub: {run_.failed['stub']}" in result.stderr.splitlines()
     # `samt agents` now says, before the question, that this model judging
-    # its own findings is below the bar and nothing is delivered; it does
-    # not refuse (decided 2026-10-18). Answered n: nothing spent.
+    # its own findings is shown to the person only, and in the result why:
+    # below the bar (both places, decided 2026-10-24); it does not refuse
+    # (decided 2026-10-18). Answered n: nothing spent.
+    import samt.cli
+    from samt.cli import JUDGE_OWN, JUDGE_OWN_AHEAD, JUDGE_STANDING
+    from samt.trust import Consent
+
     root, _, _ = sample_project(tmp_path / "project")
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(agents_app, [str(root)], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert (
-        f"samt: agents: {MODEL} on openrouter judging its own findings measured below the bar on the sample projects: "
-        "findings are shown to you only and never delivered to a coding agent"
-    ) in result.stderr.splitlines()
+    assert f"; judge the same model; {JUDGE_OWN_AHEAD} Sent:" in " ".join(result.stderr.split())
     assert ledger.read(root)[0] == []
+    assert samt.cli.default_judge(root, Consent(), mine, samt.cli.judge_wire(root, Consent(), None, None, specialists=MODEL), specialists=MODEL)[1] == JUDGE_OWN.format(
+        pair=f"{MODEL} on openrouter", standing=JUDGE_STANDING[BELOW], enable=""
+    )
 
 
 def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, monkeypatch, tty, keyed, unshipped):

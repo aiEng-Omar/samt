@@ -110,9 +110,10 @@ reason (the twelfth rule). Twelve rules:
   run of three backticks broken, capped at the gate's own caps; the whole
   reason is written by `json.dumps` as every hook answer is. The hook calls
   no model and spends nothing here either: it reads what a run the user
-  typed stored and nothing else new, and `samt agents` says before the
-  question when its findings will reach the agent (`cli.DELIVERY_AHEAD`,
-  after a cleared run) and when they will not (`cli.JUDGE_OWN`). Any
+  typed stored and nothing else new, and `samt agents` says below the
+  findings when they will reach the agent (`cli.DELIVERY_AHEAD`, after a
+  cleared run) and, before the question and again in the result, when they
+  will not (`cli.JUDGE_OWN_AHEAD`, `cli.JUDGE_OWN`). Any
   failure in this half — a store that does not read, a damaged seal, a goal
   file the loader refuses, a count that cannot be written, a bug — is
   silence for this half and never touches the sync half or the exit code.

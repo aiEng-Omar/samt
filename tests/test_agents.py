@@ -19,7 +19,7 @@ import pytest
 from test_chat import ScriptedClient, prose
 from test_proposer import completion_with
 
-from samt import agents, reads
+from samt import agents, reads, screen
 from samt.deep import CONCERN_CHARS
 from samt.agents import (
     GOAL_NAMED,
@@ -810,7 +810,8 @@ def test_the_judge_may_open_the_cited_files_alone(project: Path):
 def test_a_judge_that_fails_keeps_nothing_and_counts_the_unchecked(project: Path):
     found = judged(project, ScriptedClient(prose("they all look fine")))
     assert found.kept == () and found.unchecked == 3 and found.failed is not None and found.calls == 1
-    assert agents.judge_failed_line(found.failed, found.unchecked).startswith("agents: the judge failed: ") and "3 findings went unchecked and are not shown" in agents.judge_failed_line(found.failed, found.unchecked)
+    words = agents.judge_words(found, 3)
+    assert words.startswith("failed: ") and words.endswith("; 3 findings went unchecked and are not shown")
     with pytest.raises(ProposerError, match="boom"):
         judged(project, ScriptedClient(ProposerError("boom")))
 
@@ -852,9 +853,13 @@ def test_the_reflog_is_read_as_text_since_the_baselines_commit_and_neutralised(p
     assert "is not in the log; the newest 2 entries follow" in agents.git_text(log, "f" * 40)
     # A plain folder: nothing to read.
     assert agents.git_log(project / "app", None) is None
-    assert agents.git_words(None, None, off=False) == "no .git here; nothing sent"
-    assert agents.git_words(log, None, off=True) == "--no-git: nothing of .git is sent"
-    assert agents.git_words(agents.git_log(project, b), b, off=False) == f"2 entries moved HEAD since {b[:7]}; their subjects are sent, --no-git leaves them out"
+    def sent(log_, since, off=False):
+        return agents.sent_words(1_000, changed=None, log=log_, log_bytes=191, since=since, off=off).rpartition("never sent; ")[2]
+
+    assert sent(None, None) == "no commit subjects (no .git here)"
+    assert sent(log, None, off=True) == "no commit subjects (--no-git)"
+    assert sent(agents.git_log(project, b), b) == f"the subjects of the 2 entries that moved HEAD since {b[:7]} (191 B; --no-git leaves them out)"
+    assert sent(agents.git_log(project, d), d) == f"no commit subjects (nothing moved HEAD since {d[:7]})"
 
 
 def test_the_diff_text_is_cut_at_its_limit_and_says_so():
@@ -885,68 +890,79 @@ def test_scope_does_not_run_on_a_goal_with_a_placeholder_or_an_empty_phase(proje
 # --- what is said ------------------------------------------------------------------------------
 
 
-def test_the_data_screen_names_everything_before_the_question_and_no_metric():
-    lines = agents.screen_lines(
-        specialists="openai/gpt-6-luna (the measured default) on openrouter (https://openrouter.ai/api/v1)",
-        judge_words="the same",
-        calls=20,
-        checks_calls=1,
-        log_bytes=12_000,
-        today="$0.04",
-        listed=412,
-        walk_note="the walk stopped at 2000 files; 37 not listed",
-        changed="18 changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)",
-        principles=2,
-        git="14 entries moved HEAD since a1b2c3d; their subjects are sent, --no-git leaves them out",
-        checks="1 model call, test commands per your setup answer",
+def test_the_screens_words_name_everything_before_the_question_and_no_metric():
+    # The four items' words (step 6 of the plan): the data
+    # screen's eight lines folded into Does and Sent.
+    assert agents.title(agents.ROLES) == "samt agents: three agents look at this project; what they find is opinion"
+    assert agents.title(("conformance", "tests")).startswith("samt agents: two agents look at this project")
+    does = agents.does_words(agents.ROLES, calls=21, checks="1 model call, the goal's test commands run", principles=2, first_run=False)
+    assert does == (
+        "the checks first (1 model call, the goal's test commands run), then conformance, tests and scope read the project "
+        "and a judge keeps or drops what they raise; drift is measured from 2 principles and the criteria; up to 21 model calls"
     )
-    assert lines == (
-        "agents: conformance, tests and scope, then a judge -- observations only; nothing samt reports depends on them",
-        "agents: model openai/gpt-6-luna (the measured default) on openrouter (https://openrouter.ai/api/v1); the judge the same",
-        "agents: up to 20 model calls (5 each) after the checks' 1, up to 480.0 kB of file text and 12.0 kB of commit subjects; today so far $0.04",
-        "agents: 412 files listed (the walk stopped at 2000 files; 37 not listed); 18 changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)",
-        "agents: 2 principles read from FINAL_RESULT.md; drift is measured from them and the criteria",
-        "agents: git: 14 entries moved HEAD since a1b2c3d; their subjects are sent, --no-git leaves them out",
-        "agents: file text can include secrets written into source code; only .env and key-shaped files are withheld",
-        "agents: the checks run first, as samt . does: 1 model call, test commands per your setup answer",
+    assert "drift is measured from the criteria alone (FINAL_RESULT.md writes no principles)" in agents.does_words(agents.ROLES, calls=20, checks="x", principles=0, first_run=False)
+    assert "the baseline is taken this run, so there is no drift or untouched work to find yet" in agents.does_words(agents.ROLES, calls=20, checks="x", principles=2, first_run=True)
+    assert "then conformance and tests read" in agents.does_words(("conformance", "tests"), calls=15, checks="x", principles=0, first_run=False)
+    sent = agents.sent_words(480_000, changed="18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)", log=None, log_bytes=0, since=None, off=False)
+    assert sent == (
+        "up to 480.0 kB of file text, secrets written into source code included; .env and key-shaped files are never sent; "
+        "the diff of the 18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB); no commit subjects (no .git here)"
     )
-    first_run = agents.screen_lines(specialists="m on p (u)", judge_words="x on y (z)", calls=15, checks_calls=0, log_bytes=None, today="$0.00", listed=3, walk_note=None, changed=None, principles=0, git="no .git here; nothing sent", checks="no model call, no test command (pass --run-tests)")
-    assert first_run[2] == "agents: up to 15 model calls (5 each), up to 360.0 kB of file text; today so far $0.00"
-    assert first_run[3] == "agents: 3 files listed; the baseline was taken this run: nothing has changed since, so drift and untouched findings are none"
-    assert first_run[4] == "agents: no principles written in FINAL_RESULT.md; drift is measured from the criteria alone"
-    assert "commit subjects" not in first_run[2]
-    for line in (*lines, *first_run):
+    for line in (does, sent):
         assert not re.search(r"precision|recall|\d+\.\d+%|\d+ of \d+ hit", line), line
         assert not re.search(r"\b(VERIFIED|UNVERIFIED|CONTRADICTED)\b", line)
+        assert screen.banned(line) == []
 
 
-def test_the_finding_lines_attribute_and_put_the_cited_line_behind_a_gutter():
-    drift = Finding(kind="drift", role="scope", path="app/telemetry.py", line=UPLOAD_LINE, concern="events leave the machine", principle=1, principle_text="The tool works offline")
-    assert agents.finding_lines(drift) == [
-        'agents: scope raised drift on app/telemetry.py against the goal\'s principle 1 ("The tool works offline") events leave the machine',
-        f"    -- app/telemetry.py: |{UPLOAD_LINE}",
-    ]
-    assert agents.finding_lines(Finding(kind="untouched", role="scope", phase=2, criterion=1, concern="nobody touched it")) == ["agents: scope raised untouched on 2.1 nobody touched it"]
-    assert agents.finding_lines(Finding(kind="unclear", role="tests", phase=1, criterion=2, line="the list is sorted", concern="by what?")) == [
-        "agents: tests raised unclear on 1.2 by what?",
-        "    -- the criterion: |the list is sorted",
-    ]
-    assert agents.header_line(2) == "agents (2 kept by the judge; the agents' opinions, nothing above depends on them):"
+def test_one_line_per_role_at_a_fixed_column():
+    done = agents.Outcome(role="scope", findings=(Finding(kind="untouched", role="scope", phase=2, criterion=1, concern="c"),), dropped=("finding dropped: x",))
+    assert agents.role_line("scope", agents.role_words(done)) == ["  scope        read no file; raised 1, 1 more dropped by code"]
+    assert agents.role_line("conformance", agents.role_words(agents.Outcome(role="conformance"))) == ["  conformance  read no file; raised none"]
+    failed = agents.role_line("tests", agents.role_words(agents.Outcome(role="tests", failed="the reply was not a report, which is a long reason to give")))
+    assert failed[0].startswith("  tests        failed: the reply was not a report") and failed[1].startswith(" " * agents.ROLE_COLUMN)
+    assert agents.judge_words(agents.Judgement(), 0) == "nothing to judge: no agent raised a finding that samt's check kept"
+    assert agents.judge_words(agents.Judgement(kept=(done.findings[0],), dropped=("a", "b")), 3) == "read no file; kept 1, dropped 2"
     assert agents.failed_line("tests", "the reply was not a report") == "agents: the tests agent failed: the reply was not a report; this result is incomplete"
-    for text in (agents.header_line(0), agents.OPINIONS, agents.SECRETS):
+
+
+def test_the_result_lines_attribute_and_put_the_cited_line_behind_a_gutter():
+    drift = Finding(kind="drift", role="scope", path="app/telemetry.py", line=UPLOAD_LINE, concern="events leave the machine", principle=1, principle_text="The tool works offline")
+    assert agents.result_lines(drift) == [
+        "  drift  app/telemetry.py  (scope) events leave the machine",
+        '        against the goal\'s principle 1: "The tool works offline"',
+        f"        -- app/telemetry.py: |{UPLOAD_LINE}",
+    ]
+    assert agents.result_lines(Finding(kind="untouched", role="scope", phase=2, criterion=1, concern="nobody touched it")) == ["  untouched  2.1  (scope) nobody touched it"]
+    assert agents.result_lines(Finding(kind="unclear", role="tests", phase=1, criterion=2, line="the list is sorted", concern="by what?")) == [
+        "  unclear  1.2  (tests) by what?",
+        "        -- the criterion: |the list is sorted",
+    ]
+    long = agents.result_lines(Finding(kind="cannot-fail", role="tests", phase=1, criterion=1, path="tests/t.py", line="assert True", concern="the test asserts a constant, so it passes whatever the code under it does, and no edit can fail it"))
+    assert long[0].startswith("  cannot fail  1.1  (tests) the test asserts") and all(len(line) <= 80 for line in long)
+    assert long[1].startswith(agents.HANG) and long[-1] == f"{agents.HANG}-- tests/t.py: |assert True"
+    assert agents.opinion_words(1) == "This finding is an opinion; nothing the checks report depends on it."
+    assert agents.opinion_words(2) == "These 2 findings are opinions; nothing the checks report depends on them."
+    assert agents.dropped_words(0, 0) is None
+    assert agents.dropped_words(1, 0) == "1 more was dropped, 1 by the judge (--details names it)."
+    assert agents.dropped_words(2, 1) == "3 more were dropped, 2 by the judge and 1 by code (--details names them)."
+    assert agents.dropped_line("finding dropped: scope raised drift on a.py: a kind this agent does not raise") == "dropped by code: scope raised drift on a.py: a kind this agent does not raise"
+    assert agents.dropped_line("finding dropped by the judge: x") == "dropped by the judge: x"
+    assert agents.dropped_line("finding dropped by code: x") == "dropped by code: x"
+    for text in (agents.opinion_words(2), agents.dropped_words(1, 1)):
         assert not re.search(r"\b(VERIFIED|UNVERIFIED|CONTRADICTED|met)\b", text)
 
 
 def test_the_unread_block_counts_and_never_quotes(project: Path):
     listed = [entry.path for entry in take(project).files]
     lines = agents.unread_lines(listed, {"app/store.py"}, ["app/telemetry.py", "app/store.py"], notes=["src: not descended into, depth limit reached"], withheld=1, refused=2)
-    assert lines[0] == f"agents: not read: of {len(listed)} files listed, {len(listed) - 1} were opened by no specialist (.: 3, app: 2, tests: 2)"
+    assert lines[0] == f"not read: of {len(listed)} files listed, {len(listed) - 1} were opened by no agent (.: 3, app: 2, tests: 2)"
     assert lines[1:] == [
-        "agents: not read: 1 of 2 files changed since the baseline were never opened",
-        "agents: not listed: src: not descended into, depth limit reached",
-        "agents: withheld by name: 1 file (credentials, by convention) were never read",
-        "agents: refused: 2 files too large or not UTF-8 were listed and never read",
+        "not read: 1 of 2 files changed since the baseline were never opened",
+        "not listed: src: not descended into, depth limit reached",
+        "withheld by name: 1 file (credentials, by convention) was never read",
+        "refused: 2 files too large or not UTF-8 were listed and never read",
     ]
+    assert agents.unread_words(listed, {"app/store.py"}) == f"{len(listed) - 1} of {len(listed)} files were read by no agent."
     assert ADD_LINE not in "\n".join(lines)
 
 

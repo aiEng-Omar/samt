@@ -606,11 +606,12 @@ def taken_line(taken: Taken) -> str:
 
 
 def changed_words(changes: Changes) -> str:
-    """`18 changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)`"""
+    """`18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)`"""
     added = sum(change.added for change in changes.files)
     removed = sum(change.removed for change in changes.files)
+    count = len(changes.files)
     return (
-        f"{len(changes.files)} changed since the baseline of {changes.since[:10]} "
+        f"{count} file{'s' if count != 1 else ''} changed since the baseline of {changes.since[:10]} "
         f"(+{added} -{removed} lines, {size_words(changes.size)})"
     )
 

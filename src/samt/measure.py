@@ -2202,7 +2202,31 @@ def _cap_words(ceiling: Ceiling) -> str:
     return f"the {low:,}-token cap" if low == high else f"each call's own cap, {low:,} to {high:,} tokens"
 
 
-def agents_cost_words(
+def agents_cost(
+    *,
+    price: Price | None,
+    specialists: Ceiling,
+    judge: Ceiling,
+    judge_price: Price | None,
+) -> tuple[float | None, float | None]:
+    """The two figures of `samt agents`' `Cost:` item, in dollars: typically
+    what the recorded runs shipped with Samt spent on one project
+    (`TYPICAL_AGENTS`) and at most the ceiling (`agents_tokens` over this
+    project: every call at its cap), each side at its own price -- the
+    judge's is the specialists' when it is the same model and row. None for
+    both when a side has no price, never guessed, or when both are priced
+    as free: a figure then would read as a cost the limit never counts."""
+    if price is None or judge_price is None or (price.free and judge_price.free):
+        return None, None
+    typical = (_micro(TYPICAL_AGENTS["specialists"], price) + _micro(TYPICAL_AGENTS["judge"], judge_price)) / 1_000_000
+    most = sum(
+        (side.tokens_in * at.input_per_million + side.tokens_out * at.output_per_million) / 1_000_000
+        for side, at in ((specialists, price), (judge, judge_price))
+    )
+    return typical, most
+
+
+def agents_cost_details(
     *,
     price: Price | None,
     source: str,
@@ -2211,53 +2235,43 @@ def agents_cost_words(
     judge_price: Price | None = None,
     judge_source: str = "",
     judge_apart: bool = False,
-) -> str:
-    """`samt agents`' one cost line, said before its question (2026-10-18):
-    the typical figure from the recorded runs shipped with Samt
-    (`TYPICAL_AGENTS`, one project) and the ceiling (`agents_tokens` over
-    this project: every call at its cap) in dollars at `price` (`source`
-    saying whose); with `judge_apart`, the judge's calls at `judge_price`
-    on their own clause, since the judge is another model or row. No price
-    is said as unknown, never guessed; a free price counts nothing."""
+) -> tuple[str, ...]:
+    """How `samt agents`' `Cost:` item was counted, said under `--details`:
+    what the typical figure is from, what the ceiling counts, and the price
+    each side is counted at -- with `judge_apart`, the judge's calls on a
+    line of their own with their own figures, since the judge is another
+    model or row. Until 2026-10-24 (step 6 of the plan) these
+    were one 110-word line before the question; the two figures are now the
+    item's (`agents_cost`)."""
     typical_s, typical_j = TYPICAL_AGENTS["specialists"], TYPICAL_AGENTS["judge"]
-    figures = (
-        f"from {TYPICAL_AGENTS_FROM}: {typical_s.calls:g} calls a project, {typical_s.tokens_in:,} in and {typical_s.tokens_out:,} out each"
-        f" for the checks and the specialists, {typical_j.calls:g} calls, {typical_j.tokens_in:,} in and {typical_j.tokens_out:,} out each for the judge"
-    )
-    counted = (
-        f"the ceiling counts the prompts samt will send, about {specialists.tokens_in + judge.tokens_in:,} tokens in all, "
+    lines = [
+        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, {typical_s.calls:g} calls a project, {typical_s.tokens_in:,} in "
+        f"and {typical_s.tokens_out:,} out each for the checks and the specialists, {typical_j.calls:g} calls, "
+        f"{typical_j.tokens_in:,} in and {typical_j.tokens_out:,} out each for the judge",
+        f"cost, at most: the prompts samt will send, about {specialists.tokens_in + judge.tokens_in:,} tokens in all, "
         f"and every output at {_cap_words(Ceiling(specialists.calls + judge.calls, 0, 0, specialists.caps + judge.caps))}, "
-        f"{specialists.calls + judge.calls} calls"
-    )
+        f"{specialists.calls + judge.calls} calls",
+    ]
+
+    def at(price_: Price | None, source_: str, whose: str) -> str:
+        if price_ is None:
+            return f"no price is listed for {whose} model by its provider and none is typed, so no figure"
+        if price_.free:
+            return "priced by you as free, so the limit counts nothing here"
+        return f"at {source_} ({_price_words(price_)})"
+
     if not judge_apart:
-        if price is None:
-            return f"cost: unknown in dollars, no price is listed for this model by its provider and none is typed; {figures}; {counted}"
-        if price.free:
-            return f"cost: nothing, you priced it as free, so the limit counts nothing here; {figures}"
-        whole = Ceiling(0, specialists.tokens_in + judge.tokens_in, specialists.tokens_out + judge.tokens_out, ())
-        return (
-            f"cost: typically {_dollars(_micro(typical_s, price) + _micro(typical_j, price))} and at most about "
-            f"${_ceiling_cents(whole, price) / 100:.2f} at {source} ({_price_words(price)}); {figures}; {counted}"
-        )
-    if price is None:
-        own = "unknown in dollars for the checks and the specialists, no price is listed for this model by its provider and none is typed"
-    elif price.free:
-        own = "nothing for the checks and the specialists, priced by you as free"
-    else:
-        own = (
-            f"typically {_dollars(_micro(typical_s, price))} and at most about ${_ceiling_cents(specialists, price) / 100:.2f} "
-            f"for the checks and the specialists at {source} ({_price_words(price)})"
-        )
-    if judge_price is None:
-        other = f"the judge's {judge.calls} calls unknown in dollars, no price is listed for its model by its provider and none is typed"
-    elif judge_price.free:
-        other = f"the judge's {judge.calls} calls nothing, priced by you as free"
-    else:
-        other = (
-            f"the judge's {judge.calls} calls counted apart at {judge_source} ({_price_words(judge_price)}): "
-            f"typically {_dollars(_micro(typical_j, judge_price))} and at most about ${_ceiling_cents(judge, judge_price) / 100:.2f}"
-        )
-    return f"cost: {own}; {other}; {figures}; {counted}"
+        lines.append(f"cost, priced: {at(price, source, 'this')}")
+        return tuple(lines)
+    for who, price_, source_, side, typical, whose in (
+        ("the checks and the specialists", price, source, specialists, typical_s, "this"),
+        (f"the judge's {judge.calls} calls", judge_price, judge_source, judge, typical_j, "its"),
+    ):
+        line = f"cost, {who}: {at(price_, source_, whose)}"
+        if price_ is not None and not price_.free:
+            line += f", typically {_dollars(_micro(typical, price_))}, at most about ${_ceiling_cents(side, price_) / 100:.2f}"
+        lines.append(line)
+    return tuple(lines)
 
 
 def agents_line(specialists: Destination, judge: Destination) -> str:

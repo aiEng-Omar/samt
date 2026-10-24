@@ -10,6 +10,7 @@ so the checks' report says CONTRADICTED -- and this command still exits 0.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from typer.testing import CliRunner
 import samt.agents
 import samt.measure
 import samt.setup
-from samt import agents, baseline, findings, ledger, trust
+from samt import agents, baseline, findings, ledger, screen, trust
 from samt.cli import (
     AGENTS_NEEDS_TERMINAL,
     AGENTS_NOT_RUN,
@@ -41,7 +42,7 @@ from samt.cli import (
     main,
 )
 from samt.proposer import MODEL_ENV, ProposerError
-from samt.trust import Consent, save
+from samt.trust import Consent, Price, save
 
 runner = CliRunner()
 
@@ -87,8 +88,35 @@ def agents_run(monkeypatch, root: Path, *args: str, client: ScriptedClient | Non
     return runner.invoke(agents_app, [str(root), *args], input=f"{answer}\n")
 
 
-def said(result: Any, prefix: str = "samt: agents") -> list[str]:
-    return [line for line in result.stderr.splitlines() if line.startswith(prefix)]
+LISTED = Price(input_per_million=0.1, output_per_million=0.4)
+"""A price OpenRouter lists for the model, so the figures show."""
+
+
+def blocks(result: Any) -> list[list[str]]:
+    """Stderr cut where a line starts at column 0: a screen or a section is
+    its title and the indented lines under it (as `test_screens.blocks`)."""
+    found: list[list[str]] = []
+    for line in result.stderr.splitlines():
+        if not line.startswith(" ") or not found:
+            found.append([line])
+        else:
+            found[-1].append(line)
+    return found
+
+
+def block(result: Any, title: str) -> list[str]:
+    [found] = [each for each in blocks(result) if each[0].startswith(title)]
+    return found
+
+
+def before(result: Any) -> list[str]:
+    """The screen before the question: the title and the four items, with the lines beneath them."""
+    return block(result, "samt agents: ")
+
+
+def flat(lines: list[str]) -> str:
+    """Lines as one string with every run of spaces one space: what was wrapped reads whole."""
+    return " ".join(" ".join(lines).split())
 
 
 def kinds(root: Path) -> list[tuple[str, str | None]]:
@@ -139,10 +167,11 @@ def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_th
     # measure --layer agents` sealed beside trust.json. A same-model pair
     # below the bar runs with the judge whose pair cleared when its key is
     # here, said on the screen with why and its price; with none cleared it
-    # runs with itself, and one line says findings are shown to the person
-    # only. `--judge-model` still overrides.
+    # runs with itself, and the screen and the result say findings are
+    # shown to the person only (both places, decided 2026-10-24).
+    # `--judge-model` still overrides.
     from samt import measure
-    from samt.cli import JUDGE_CHOSEN, destination
+    from samt.cli import JUDGE_CHOSEN, JUDGE_OWN_AHEAD, destination
 
     mine = destination(planted)
     other = measure.openrouter("vendor/other-judge")
@@ -151,28 +180,27 @@ def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_th
     measure.save_pair(measure.Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(below,)))
     result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert (
-        f"samt: agents: {mine.where} judging its own findings measured below the bar on the sample projects: "
-        "findings are shown to you only and never delivered to a coding agent"
-    ) in lines
-    assert any("; the judge the same" in line for line in lines) and ledger.read(planted)[0] == []
-    # Below the bar, the findings go to the person alone: the run says nothing about the coding agent's next stop.
+    assert f"; judge the same model; {JUDGE_OWN_AHEAD} Sent:" in flat(before(result)) and ledger.read(planted)[0] == []
+    # Below the bar, the findings go to the person alone: the result says so, and nothing about the coding agent's next stop.
     result = agents_run(monkeypatch, planted, client=ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
     assert result.exit_code == EXIT_OK, result.stderr
-    assert not any("will be handed to your coding agent" in line for line in said(result))
-    # A judge cleared on the same row: the default, said with why and its price; its calls go to it.
+    shown = flat(block(result, "Result"))
+    assert (
+        f"Findings are shown to you only and never delivered to a coding agent: {mine.where} judging its own findings "
+        "measured below the bar on the sample projects."
+    ) in shown
+    assert "will be handed to your coding agent" not in shown
+    # A judge cleared on the same row: the default, said with why; its calls go to it.
     measure.save_pair(measure.Pair(specialists=mine, judge=other, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    assert any(
-        f"; the judge vendor/other-judge on openrouter (https://openrouter.ai/api/v1), {JUDGE_CHOSEN}; its calls priced by the provider" in line
-        for line in said(result)
-    )
-    assert not any("shown to you only" in line for line in said(result))
-    # Cleared: the person is told the findings will reach the coding agent, once, worded as something to check.
-    assert f"samt: {DELIVERY_AHEAD.format(count=2, s='s')}" in said(result)
+    screen_ = flat(before(result))
+    assert f"; judge vendor/other-judge there, {JUDGE_CHOSEN} Sent:" in screen_, screen_
+    assert "Cost: priced by the provider (no listed price to estimate with); today" in screen_
+    assert "shown to you only" not in flat(result.stderr.splitlines())
+    # Cleared: the person is told, below the findings, that they will reach the coding agent once, worded as something to check.
+    assert flat([DELIVERY_AHEAD.format(they="They")]) in flat(block(result, "Result"))
     assert "handed to your coding agent once, at its next stop" in DELIVERY_AHEAD and "never an order" in DELIVERY_AHEAD
     assert client.calls[-1]["model"] == "vendor/other-judge" and client.calls[-2]["model"] != "vendor/other-judge"
     assert findings.latest(planted).judge.model == "vendor/other-judge"
@@ -181,15 +209,13 @@ def test_with_no_judge_typed_the_judge_that_cleared_with_these_specialists_is_th
     result = agents_run(monkeypatch, planted, "--judge-model", "vendor/typed-judge", client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.calls[-1]["model"] == "vendor/typed-judge"
-    assert any(
-        "; the judge vendor/typed-judge on openrouter (https://openrouter.ai/api/v1); its calls priced by the provider" in line and JUDGE_CHOSEN not in line
-        for line in said(result)
-    )
+    screen_ = flat(before(result))
+    assert "; judge vendor/typed-judge there Sent:" in screen_ and JUDGE_CHOSEN not in screen_
 
 
 def test_a_cleared_judge_whose_key_is_missing_is_named_and_the_same_model_judges(monkeypatch, planted: Path):
     from samt import measure
-    from samt.cli import destination
+    from samt.cli import JUDGE_OWN_AHEAD, destination
     from samt.trust import Destination
 
     mine = destination(planted)
@@ -198,12 +224,14 @@ def test_a_cleared_judge_whose_key_is_missing_is_named_and_the_same_model_judges
     measure.save_pair(measure.Pair(specialists=mine, judge=elsewhere, goldens=measure.agents_digest(), runs=(good, good.model_copy(update={"run": "run2"}))))
     result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
     assert result.exit_code == EXIT_OK, result.stderr
+    assert f"; judge the same model; {JUDGE_OWN_AHEAD}" in flat(before(result)) and ledger.read(planted)[0] == []
+    result = agents_run(monkeypatch, planted)
+    assert result.exit_code == EXIT_OK, result.stderr
     assert (
-        f"samt: agents: {mine.where} judging its own findings is not measured on the sample projects: "
-        "findings are shown to you only and never delivered to a coding agent; OPENAI_API_KEY would enable "
-        "gpt-5 on openai, the judge that cleared the bar with these specialists"
-    ) in said(result)
-    assert ledger.read(planted)[0] == []
+        f"Findings are shown to you only and never delivered to a coding agent: {mine.where} judging its own findings "
+        "is not measured on the sample projects; OPENAI_API_KEY would enable gpt-5 on openai, the judge that cleared "
+        "the bar with these specialists."
+    ) in flat(block(result, "Result"))
 
 
 def test_a_judge_row_needs_its_model_and_an_unknown_row_is_refused(monkeypatch, planted: Path):
@@ -239,8 +267,10 @@ def test_a_judge_on_another_row_goes_through_that_rows_client_and_is_said_on_the
     assert specialists.script == [] and judge_client.script == []
     assert [each.provider.name for each in built] == ["openai"]
     assert judge_client.calls[0]["model"] == "gpt-5" and "extra_body" not in judge_client.calls[0]
-    assert any("; the judge gpt-5 on openai (https://api.openai.com/v1)" in line for line in said(result))
-    assert "samt: agents: the judge's calls are unpriced: openai sends no price and none is typed for gpt-5; a typed run goes" in said(result)
+    screen_ = flat(before(result))
+    assert "; judge gpt-5 on OpenAI (https://api.openai.com/v1) Sent:" in screen_
+    assert "; the judge's calls unpriced: openai sends no price and none is typed for gpt-5, a typed run goes; today $0.00 so far" in screen_
+    assert "Send this to OpenRouter, and the judge's calls to OpenAI? [y/N]" in result.stdout
     stored = findings.latest(planted)
     assert stored.judge.provider == "openai" and stored.judge.model == "gpt-5" and stored.specialists.provider == "openrouter"
     judge_line = [entry for entry in ledger.read(planted)[0] if entry.role == "judge"]
@@ -248,71 +278,102 @@ def test_a_judge_on_another_row_goes_through_that_rows_client_and_is_said_on_the
     assert "sk-test-openai" not in result.stderr and "sk-test-openai" not in json.dumps(judge_client.calls)
 
 
-# --- the data screen and the question --------------------------------------------------------
+# --- the screen before the question -------------------------------------------------------------
 
 
-def test_the_data_screen_is_said_before_the_question_and_n_spends_nothing(monkeypatch, planted: Path):
+def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(monkeypatch, planted: Path):
     result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert lines[0].startswith("samt: agents: conformance, tests and scope, then a judge -- observations only")
-    assert lines[1].startswith("samt: agents: model ") and lines[1].endswith(" on openrouter (https://openrouter.ai/api/v1); the judge the same")
-    assert lines[2] == "samt: agents: up to 20 model calls (5 each) after the checks' 1, up to 480.0 kB of file text; today so far $0.00"
-    assert lines[3] == "samt: agents: 5 files listed; the baseline was taken this run: nothing has changed since, so drift and untouched findings are none"
-    assert lines[4] == "samt: agents: no principles written in FINAL_RESULT.md; drift is measured from the criteria alone"
-    assert lines[5] == "samt: agents: git: no .git here; nothing sent"
-    assert lines[6] == "samt: agents: file text can include secrets written into source code; only .env and key-shaped files are withheld"
-    assert lines[7] == "samt: agents: the checks run first, as samt . does: 1 model call, no test command (pass --run-tests)"
-    # No pair measured for this model (the shipped table is patched empty
-    # here): said before the question, and never a refusal (2026-10-18).
-    # The cost, one line (2026-10-18): offline no list answers, so no price;
-    # the typical and the ceiling figures are still said.
-    assert lines[8].startswith("samt: agents: cost: unknown in dollars, no price is listed for this model by its provider and none is typed; from ")
-    assert "6.9 calls a project, 2,340 in and 160 out each for the checks and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge" in lines[8]
-    assert lines[8].endswith(" and every output at each call's own cap, 2,560 to 4,096 tokens, 21 calls")  # the checks' call is sized for its criteria
-    assert lines[9].startswith("samt: agents: ") and lines[9].endswith(
-        " on openrouter judging its own findings is not measured on the sample projects: findings are shown to you only and never delivered to a coding agent"
-    )
-    assert lines[10] == f"samt: {AGENTS_NOT_RUN}" and len(lines) == 11
+    lines = result.stderr.splitlines()
+    shown = before(result)
+    assert shown[0] == "samt agents: three agents look at this project; what they find is opinion"
+    items = [line for line in shown[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+    assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS)
+    text = flat(shown)
+    assert (
+        "Does: the checks first (1 model call, no test command: pass --run-tests), then conformance, tests and scope read "
+        "the project and a judge keeps or drops what they raise; the baseline is taken this run, so there is no drift or "
+        "untouched work to find yet; up to 21 model calls Model: "
+    ) in text
+    assert " on OpenRouter (https://openrouter.ai/api/v1); judge the same model; " in text
+    assert (
+        "Sent: up to 480.0 kB of file text, secrets written into source code included; .env and key-shaped files are never "
+        "sent; no commit subjects (no .git here) Cost: "
+    ) in text
+    # Offline no list answers, so no price: no figure, and the line says why.
+    assert "Cost: priced by the provider (no listed price to estimate with); today $0.00 so far" in text
+    assert re.search(r"baseline taken for samt agents: 5 files, \S+ \S+, beside trust\.json$", text)
+    # Then the one refusal every paid command shares, and nothing else.
+    assert lines[-1] == f"samt: {AGENTS_NOT_RUN}" and lines[-1] == "samt: not run; nothing spent"
+    assert lines[: len(shown)] == shown and len(lines) == len(shown) + 1
     assert "Send this to OpenRouter? [y/N]" in result.stdout
-    assert any(line.startswith("samt: calling ") and "up to 21 model calls" in line for line in result.stderr.splitlines())
-    assert any(line.startswith("samt: baseline taken for samt agents: 5 files") for line in result.stderr.splitlines())
+    assert "samt: calling" not in result.stderr and "samt: agents:" not in result.stderr
     # Nothing spent, nothing stored, nothing in history: the baseline alone was taken.
     assert ledger.read(planted)[0] == [] and findings.latest(planted) is None and not (planted / ".samt").exists()
     assert baseline.exists(planted)
 
 
+def test_the_moved_facts_of_the_screen_are_under_details(monkeypatch, planted: Path):
+    # Rule 11, the plan's moved-facts table for step 6: the data screen's
+    # listing line and the cost's derivation are --details' (the principles,
+    # the git line, the secrets and the checks folded into the items).
+    import samt.cli
+
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    default = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
+    detailed = agents_run(monkeypatch, planted, "--details", client=ScriptedClient(), answer="n")
+    assert "files listed" not in default.stderr and "cost, typically" not in default.stderr
+    text = flat(before(detailed))
+    assert "5 files listed; 0 files changed since the baseline of " in text
+    assert "cost, typically: what the recorded agents runs shipped with samt " in text
+    assert "cost, at most: the prompts samt will send, about " in text
+    assert "cost, priced: at the price openrouter lists now ($0.1 in / $0.4 out per million tokens)" in text
+    # The figures themselves are the Cost: item's, with and without --details.
+    for each in (default, detailed):
+        assert re.search(r"Cost: typically under a cent, at most \$0\.\d\d, priced by the provider; today \$0\.00 so far", flat(before(each)))
+
+
 # --- the run -----------------------------------------------------------------------------------
 
 
-def test_the_checks_report_is_on_stdout_the_findings_on_stderr_and_the_exit_is_zero(monkeypatch, planted: Path, tmp_path: Path):
+def test_the_checks_are_one_line_the_report_is_under_details_and_the_exit_is_zero(monkeypatch, planted: Path, tmp_path: Path):
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []  # every scripted reply was consumed: the checks, three specialists, the judge
-    # Stdout after the prompt is the checks' report, byte for byte what `samt .` prints.
+    # The checks in one line, every problem named; no report on stdout (decided 2026-10-21, question 1).
+    summary = "The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1); phase 2 of 2"
+    assert flat(block(result, "The checks: ")) == summary
+    assert result.stdout.partition("[y/N] ")[2] == ""
+    # Under --details, stdout after the prompt is the checks' report, byte for byte what `samt .` prints.
+    use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
+    detailed = runner.invoke(agents_app, [str(planted), "--details"], input="y\n")
     twin, _, _ = sample_project(tmp_path / "twin")
     use_client(monkeypatch, ScriptedClient(recorded()))
     plain = runner.invoke(app, [str(twin)])
     assert plain.exit_code == EXIT_CONTRADICTED
-    prompt, _, rest = result.stdout.partition("[y/N] ")
+    _, _, rest = detailed.stdout.partition("[y/N] ")
     assert rest == plain.stdout and "CONTRADICTED" in rest and PLANTED in rest
-    # The findings, attributed, with the cited line behind a gutter.
-    lines = said(result)
-    assert "samt: agents: conformance: 1 finding past the gate, 0 dropped" in lines
-    assert "samt: agents: tests: 0 findings past the gate, 0 dropped" in lines
-    assert "samt: agents: scope: 1 finding past the gate, 0 dropped" in lines
-    header = lines.index("samt: agents (2 kept by the judge; the agents' opinions, nothing above depends on them):")
-    assert lines[header + 1 :][:4] == [
-        "samt: agents: conformance raised not-as-claimed on 1.1 the check returns True whatever the claim holds",
-        f"    -- src/app/models.py: |{QUOTE}",
-        "samt: agents: scope raised unclear on 2.2 documents how: a sentence, or a command's output?",
-        "    -- the criterion: |README.md documents the report command",
-    ][:2] or lines[header + 1].startswith("samt: agents: conformance raised not-as-claimed on 1.1")
-    assert f"    -- src/app/models.py: |{QUOTE}" in result.stderr
-    assert "samt: agents: scope raised unclear on 2.2 documents how: a sentence, or a command's output?" in lines
-    assert "    -- the criterion: |README.md documents the report command" in result.stderr
-    assert any(line.startswith("samt: agents: not read: of 5 files listed, 4 were opened by no specialist") for line in lines)
+    # One line per role, as each finishes.
+    assert block(result, "The agents") == [
+        "The agents",
+        "  conformance  read 1 file; raised 1",
+        "  tests        read no file; raised none",
+        "  scope        read no file; raised 1",
+        "  judge        read no file; kept 2, dropped 0",
+    ]
+    # The findings first in the result, attributed, the cited line behind a gutter; the checks' line last.
+    shown = block(result, "Result")
+    assert shown[1:6] == [
+        "  not as claimed  1.1  (conformance) the check returns True whatever the claim",
+        "        holds",
+        f"        -- src/app/models.py: |{QUOTE}",
+        "  unclear  2.2  (scope) documents how: a sentence, or a command's output?",
+        "        -- the criterion: |README.md documents the report command",
+    ]
+    assert "These 2 findings are opinions; nothing the checks report depends on them." in flat(shown)
+    assert "4 of 5 files were read by no agent." in flat(shown)
+    assert flat(shown).endswith(summary) and blocks(result)[-1][0] == "Result"
     # Nothing a verdict depends on: the report's words are the plain run's, and no finding is in it.
     assert "raised" not in rest and "agents" not in rest
 
@@ -339,6 +400,7 @@ def test_the_checks_are_recorded_in_history_and_the_result_stored_outside_the_re
     assert result.exit_code == EXIT_OK, result.stderr
     entries = list((planted / ".samt" / "history").glob("*.json"))
     assert len(entries) == 1 and "finding" not in json.dumps(json.loads(entries[0].read_text(encoding="utf-8")))
+    assert "Recorded in .samt/history, new and git-ignored; `samt history` reads it" in flat(block(result, "Result"))
     stored = findings.latest(planted)
     assert stored is not None and stored.complete and stored.failed == {} and stored.judge_failed is None
     assert [(f.kind, f.role, f.key, f.path) for f in stored.findings] == [
@@ -353,7 +415,7 @@ def test_the_checks_are_recorded_in_history_and_the_result_stored_outside_the_re
     assert note is None and len(runs) == 1
 
 
-def test_the_price_lines_are_on_the_stream_before_the_first_call(monkeypatch, planted: Path):
+def test_the_screen_is_on_the_stream_before_the_first_call(monkeypatch, planted: Path):
     seen: list[str] = []
 
     class Listening(ScriptedClient):
@@ -364,19 +426,22 @@ def test_the_price_lines_are_on_the_stream_before_the_first_call(monkeypatch, pl
 
     result = agents_run(monkeypatch, planted, client=Listening(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
     assert result.exit_code == EXIT_OK, result.stderr
-    first = seen[0]
-    for needle in ("up to 21 model calls", "480.0 kB of file text", "secrets written into source code", "samt: calling "):
+    first = " ".join(seen[0].split())
+    for needle in ("up to 21 model calls", "480.0 kB of file text", "secrets written into source code", "(https://openrouter.ai/api/v1)", "today $0.00 so far"):
         assert needle in first, needle
-    assert "agents: conformance 1/5" not in first
+    assert "conformance 1/5" not in first
 
 
 def test_a_specialist_that_fails_leaves_the_others_and_the_result_incomplete(monkeypatch, planted: Path):
     client = ScriptedClient(*script(CONFORMANCE, (prose("they look fine to me"),), SCOPE, JUDGE))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    failed = [line for line in said(result) if line.startswith("samt: agents: the tests agent failed: ")]
-    assert len(failed) == 1 and failed[0].endswith("; this result is incomplete")
-    assert "samt: agents (2 kept by the judge; the agents' opinions, nothing above depends on them):" in said(result)
+    rows = flat(block(result, "The agents"))
+    assert "tests failed: " in rows and rows.count("; this result is incomplete") == 1
+    assert flat(block(result, "Result")).startswith(
+        "Result not as claimed 1.1 (conformance) the check returns True whatever the claim holds -- src/app/models.py: |def check(self):"
+    )
+    assert "This result is incomplete: the tests agent failed. These 2 findings are opinions" in flat(block(result, "Result"))
     stored = findings.latest(planted)
     assert not stored.complete and list(stored.failed) == ["tests"] and len(stored.findings) == 2
 
@@ -385,22 +450,28 @@ def test_a_judge_that_fails_shows_no_finding_and_counts_the_unchecked(monkeypatc
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, (prose("keep them all"),)))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert any(line.startswith("samt: agents: the judge failed: ") and line.endswith("; 2 findings went unchecked and are not shown") for line in lines)
-    assert "samt: agents (0 kept by the judge; the agents' opinions, nothing above depends on them):" in lines
-    assert "raised" not in "\n".join(lines) or all("raised" not in line for line in lines if line.startswith("samt: agents: "))
-    assert QUOTE not in result.stderr
+    rows = flat(block(result, "The agents"))
+    assert "judge failed: " in rows and rows.endswith("; 2 findings went unchecked and are not shown")
+    assert flat(block(result, "Result")).startswith("Result The judge failed, so none of the 2 findings it was to check is shown.")
+    assert QUOTE not in result.stderr and "raised" not in flat(block(result, "Result"))
     stored = findings.latest(planted)
     assert not stored.complete and stored.judge_failed is not None and stored.unchecked == 2 and stored.findings == ()
 
 
-def test_a_judge_that_drops_and_codes_drops_are_warnings(monkeypatch, planted: Path):
+def test_a_drop_is_counted_on_the_result_and_named_under_details_never_a_warning(monkeypatch, planted: Path):
+    # Decided 2026-10-21 (question 6): a finding dropped by the judge or by
+    # code is that part doing its job, not a warning.
     judge = (rule({"id": "1", "ruling": "drop", "why": "the body is the test's own stub"}, {"id": "2", "ruling": "keep", "why": "ok"}),)
     result = agents_run(monkeypatch, planted, client=ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, judge)))
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: warning: finding dropped by the judge: conformance raised not-as-claimed on 1.1: the body is the test's own stub" in result.stderr
-    assert "samt: agents (1 kept by the judge; the agents' opinions, nothing above depends on them):" in said(result)
+    assert "warning: finding dropped" not in result.stderr and "dropped by the judge:" not in result.stderr
+    assert "This finding is an opinion; nothing the checks report depends on it." in flat(block(result, "Result"))
+    assert "1 more was dropped, 1 by the judge (--details names it)." in flat(block(result, "Result"))
     assert findings.latest(planted).dropped == 1
+    use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, judge)))
+    detailed = runner.invoke(agents_app, [str(planted), "--details"], input="y\n")
+    assert "dropped by the judge: conformance raised not-as-claimed on 1.1: the body is the test's own stub" in flat(block(detailed, "Result"))
+    assert "not read: of 5 files listed, 4 were opened by no agent (.: 3, src: 1)" in flat(block(detailed, "Result"))
 
 
 def test_nothing_past_the_gate_makes_no_judge_call(monkeypatch, planted: Path):
@@ -408,7 +479,8 @@ def test_nothing_past_the_gate_makes_no_judge_call(monkeypatch, planted: Path):
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == [] and len(client.calls) == 4
-    assert "samt: agents: nothing reached the judge: no specialist raised a finding the gate kept" in said(result)
+    assert "judge nothing to judge: no agent raised a finding that samt's check kept" in flat(block(result, "The agents"))
+    assert flat(block(result, "Result")).startswith("Result No findings: no agent raised one that samt's check kept.")
     assert kinds(planted) == [("propose", None), ("investigate", "conformance"), ("investigate", "tests"), ("investigate", "scope")]
 
 
@@ -419,8 +491,12 @@ def test_scope_does_not_run_on_a_goal_with_a_placeholder(monkeypatch, planted: P
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
-    assert any(line.startswith("samt: agents: scope does not run: FINAL_RESULT.md still holds a TODO placeholder (2.3)") for line in said(result))
-    assert "samt: agents: up to 15 model calls (5 each) after the checks' 1, up to 360.0 kB of file text; today so far $0.00" in said(result)
+    shown = before(result)
+    assert shown[0] == "samt agents: two agents look at this project; what they find is opinion"
+    text = flat(shown)
+    assert "scope does not run: FINAL_RESULT.md still holds a TODO placeholder (2.3)" in text
+    assert "then conformance and tests read the project" in text and "up to 16 model calls" in text and "up to 360.0 kB of file text" in text
+    assert "scope does not run on this goal (said above)" in flat(block(result, "The agents"))
     assert [role for _, role in kinds(planted) if role] == ["conformance", "conformance", "tests", "judge"]
 
 
@@ -428,10 +504,11 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_agents_still_ru
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE, checks=ProposerError("the provider is down")))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: agents: the checks could not run: the provider is down; the agents run without them, and the judge is told" in said(result)
+    failed = "The checks could not run: the provider is down; the agents run without them, and the judge is told"
+    assert flat(block(result, "The checks could not run")) == failed and flat(block(result, "Result")).endswith(failed)
     assert result.stdout.partition("[y/N] ")[2] == ""  # no report
     assert client.calls[-1]["messages"][1]["content"].startswith("# the checks' report (issued by code, not by you)\n(the checks could not run: the provider is down)")
-    assert "samt: agents (2 kept by the judge; the agents' opinions, nothing above depends on them):" in said(result)
+    assert "These 2 findings are opinions" in flat(block(result, "Result"))
     assert not findings.latest(planted).complete and not (planted / ".samt").exists()
 
 
@@ -443,13 +520,15 @@ def test_a_second_run_shows_the_changes_since_the_baseline_and_a_drift_may_cite_
     scope = (look(read("src/app/telemetry.py")), report(finding("drift", None, "src/app/telemetry.py", line, "events are posted to a collector no criterion asks for")))
     judge = (rule({"id": "1", "ruling": "keep", "why": "the line posts"}, {"id": "2", "ruling": "keep", "why": "ok"}),)
     client = ScriptedClient(*script(CONFORMANCE, TESTS, scope, judge))
-    result = agents_run(monkeypatch, planted, client=client)
+    result = agents_run(monkeypatch, planted, "--details", client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert any(line_.startswith("samt: agents: 6 files listed; 1 changed since the baseline of ") and "(+7 -0 lines" in line_ for line_ in lines)
-    assert "samt: agents: scope raised drift on src/app/telemetry.py events are posted to a collector no criterion asks for" in lines
-    assert f"    -- src/app/telemetry.py: |{line}" in result.stderr
-    assert any(line_.startswith("samt: agents: not read: 0 of 1 files changed since the baseline were never opened") for line_ in lines)
+    text = flat(before(result))
+    assert "the diff of the 1 file changed since the baseline of " in text and "(+7 -0 lines" in text
+    assert "drift is measured from the criteria alone (FINAL_RESULT.md writes no principles)" in text
+    shown = block(result, "Result")
+    assert "drift src/app/telemetry.py (scope) events are posted to a collector no criterion asks for" in flat(shown)
+    assert f"        -- src/app/telemetry.py: |{line}" in shown
+    assert "not read: 0 of 1 files changed since the baseline were never opened" in flat(shown)
     # The diff reached every specialist; the changed file leads the reading list.
     opening = client.calls[1]["messages"][1]["content"]
     assert "## src/app/telemetry.py: added" in opening and "# reading list" in opening
@@ -463,19 +542,18 @@ def test_a_repository_sends_its_commit_subjects_unless_no_git(monkeypatch, plant
     write(planted, ".git/logs/HEAD", f"{'0' * 40} {a} O <o@x> 1 +0000\tcommit (initial): start\n")
     first = agents_run(monkeypatch, planted)
     assert first.exit_code == EXIT_OK, first.stderr
-    assert "samt: agents: git: 0 entries moved HEAD since aaaaaaa; their subjects are sent, --no-git leaves them out" in said(first)
+    assert "no commit subjects (nothing moved HEAD since aaaaaaa) Cost:" in flat(before(first))
     write(planted, ".git/refs/heads/main", b + "\n")
     write(planted, ".git/logs/HEAD", f"{'0' * 40} {a} O <o@x> 1 +0000\tcommit (initial): start\n{a} {b} O <o@x> 2 +0000\tcommit: telemetry: post events\n")
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
     second = agents_run(monkeypatch, planted, client=client)
     assert second.exit_code == EXIT_OK, second.stderr
-    assert "samt: agents: git: 1 entry moved HEAD since aaaaaaa; their subjects are sent, --no-git leaves them out" in said(second)
-    assert any("of commit subjects; today so far" in line for line in said(second))
+    assert re.search(r"the subjects of the 1 entry that moved HEAD since aaaaaaa \(\d+ B; --no-git leaves them out\) Cost:", flat(before(second)))
     assert "     1| commit: telemetry: post events" in client.calls[1]["messages"][1]["content"]
     assert findings.latest(planted).git_sent is True and findings.latest(planted).commit == b
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE))
     third = agents_run(monkeypatch, planted, "--no-git", client=client)
-    assert "samt: agents: git: --no-git: nothing of .git is sent" in said(third)
+    assert "no commit subjects (--no-git) Cost:" in flat(before(third))
     assert "# git" not in client.calls[1]["messages"][1]["content"] and findings.latest(planted).git_sent is False
 
 
@@ -489,8 +567,9 @@ def test_a_pause_typed_elsewhere_stops_the_next_call(monkeypatch, planted: Path)
 
     result = agents_run(monkeypatch, planted, client=Pausing(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: agents: the conformance agent failed: paused -- `samt resume` to continue; this result is incomplete" in said(result)
-    assert "samt: agents: the tests agent failed: paused -- `samt resume` to continue; this result is incomplete" in said(result)
+    rows = flat(block(result, "The agents"))
+    assert "conformance failed: paused -- `samt resume` to continue; this result is incomplete" in rows
+    assert "tests failed: paused -- `samt resume` to continue; this result is incomplete" in rows
     assert len(kinds(planted)) == 3  # the checks, one call, one read: nothing more was sent
 
 
@@ -576,3 +655,16 @@ def test_no_other_entry_point_knows_the_agents(monkeypatch, planted: Path):
         text = " ".join(runner.invoke(typer_app, ["--help"]).stdout.split())
         assert "--agents" not in text and "judge" not in text
     assert not any("finding" in name or "agent" in name for name in Report.model_fields)
+
+
+def test_the_withheld_count_is_the_credentials_and_never_the_goal_or_the_state_file(monkeypatch, planted: Path):
+    # Finding B of the plan: every project used to print "2 files
+    # (credentials, by convention)" -- FINAL_RESULT.md and PROJECT_STATE.md,
+    # withheld for another reason (`reads.AN_INPUT`).
+    result = agents_run(monkeypatch, planted, "--details")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "withheld by name" not in result.stderr
+    write(planted, ".env", "X=1\n")
+    result = agents_run(monkeypatch, planted, "--details")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "withheld by name: 1 file (credentials, by convention) was never read" in flat(block(result, "Result"))
