@@ -123,17 +123,18 @@ CONCERN_CHARS = 240
 """The longest concern kept: one line, one sentence's worth."""
 
 ON = (
-    f"deep: observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
+    f"observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
     "printed on stderr apart from the report and never in it"
 )
-"""The price line when observing, whichever way it was decided."""
+"""The line beneath the four items of `samt . --deep` when observing,
+whichever way it was decided."""
 
 
 @dataclass(frozen=True)
 class Observing:
     on: bool
     line: str
-    """Why, said before the first call among the price lines: the flag, or
+    """Why, said before the first call beneath the four items: the flag, or
     the model's standing. No metric on it -- precision is a property of a
     transcript, computed by a test, never shown on the screen."""
 
@@ -150,12 +151,12 @@ def observing(destination: Destination, flag: bool | None) -> Observing:
     if flag is True:
         return Observing(True, ON)
     if flag is False:
-        return Observing(False, "deep: observations off -- --no-observe")
+        return Observing(False, "observations off -- --no-observe")
     found = standing_of(destination)
     why = standing_said(found, destination)
     if found.word == CLEARED:
         return Observing(True, f"{ON}; on by default: {why}")
-    return Observing(False, f"deep: observations off -- {why}; --observe turns them on")
+    return Observing(False, f"observations off -- {why}; --observe turns them on")
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -806,7 +807,9 @@ def size_text(size: int) -> str:
 
 def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     """What the investigation used, said once after it: calls, reads, text,
-    refusals, and the limit that ended the looking if one did."""
+    refusals, and the limit that ended the looking if one did. The
+    investigator's one line in the result section of `samt .` (rule 4 of
+    docs/boundaries/screens.md); the per-round lines are `--details`'."""
     looks = investigation.looks
     refused = sum(1 for each in looks if each.refused)
     files = {path for each in looks for path in each.shown} | {
@@ -814,7 +817,7 @@ def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     }
     calls = "1 model call" if investigation.calls == 1 else f"{investigation.calls} model calls"
     line = (
-        f"deep: {calls} of {budget.calls}, {len(looks)} of {budget.tools} requests, "
+        f"The investigator: {calls} of {budget.calls}, {len(looks)} of {budget.tools} requests, "
         f"{size_text(sum(each.size for each in looks))} of text from {len(files)} "
         f"file{'s' if len(files) != 1 else ''} sent"
     )
@@ -825,17 +828,23 @@ def summary_line(investigation: Investigation, budget: Budget = DEFAULT) -> str:
     return line
 
 
-def price_lines(model: str, budget: Budget = DEFAULT, *, observing: Observing | None = None) -> tuple[str, ...]:
-    """What is new about this run, said before its first call: project text
-    leaves the machine, how much at most, and what is not held back; and,
-    given the decision, whether the model's opinions will be printed and
-    why -- on, and where they go, or off, and what turns them on."""
-    lines = (
-        f"deep: up to {budget.tools} reads of this project within {budget.seconds:g}s -- at most "
-        f"{size_text(budget.bytes)} of file text is sent to {model}'s provider",
-        "deep: that text can include secrets written into source code: only .env and "
-        "key-shaped files are withheld, by name",
+def does_words(criteria: int, budget: Budget = DEFAULT) -> str:
+    """The `Does:` item of `samt . --deep` (docs/boundaries/screens.md,
+    rule 3): it reads before it proposes, for how many criteria, and the
+    budget -- calls, reads and seconds -- that bounds the looking."""
+    noun = "criterion" if criteria == 1 else "criteria"
+    return (
+        f"reads the project, then proposes evidence for {criteria} {noun}: up to {budget.calls} "
+        f"model calls and {budget.tools} reads within {budget.seconds:g}s; code judges it"
     )
-    if observing is not None:
-        lines += (observing.line,)
-    return lines
+
+
+def sent_words(budget: Budget = DEFAULT) -> str:
+    """The `Sent:` item of `samt . --deep`: project text leaves the machine,
+    how much at most, and what is not held back -- a secret written into
+    source code is sent like any line; only .env and key-shaped files are
+    withheld, by name. Replaced `price_lines`' two lines on 2026-10-24."""
+    return (
+        f"the file tree, symbol names and up to {size_text(budget.bytes)} of file text, "
+        "secrets written into source code included; .env and key-shaped files are never sent"
+    )

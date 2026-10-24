@@ -22,13 +22,13 @@ from test_trust import OPENROUTER
 from typer.testing import CliRunner
 
 import samt.cli
-from samt import deep, ledger, measure, reads, trust
-from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, full_run, investigator, mcp_app, recheck
+from samt import deep, ledger, measure, reads, screen, trust
+from samt.cli import CHECK_TITLE, EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, app, full_run, investigator, mcp_app, recheck
 from samt.models import Report, Verdict
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV
 from samt.trust import Consent, save
 from test_chat import ScriptedClient
-from test_cli import NO_MODEL, _Untouchable, anchored_project, declared_options, plain, tagged, use_client
+from test_cli import _Untouchable, anchored_project, declared_options, items_of, plain, tagged, use_client
 from test_deep import claim, contains, exists, find, look, ls, propose, read
 from test_proposer import PLANTED, sample_project, write
 
@@ -100,38 +100,47 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
 
     use_client(monkeypatch, Listening(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
-    lines = result.stderr.splitlines()
-    assert (
-        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: "
-        "up to 5 model calls; today $0.00 so far; priced by the provider"
-    ) in lines
-    assert (
-        f"samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text "
-        f"is sent to {MODEL}'s provider"
-    ) in lines
-    assert (
-        "samt: deep: that text can include secrets written into source code: only .env and "
-        "key-shaped files are withheld, by name"
-    ) in lines
-    # Before the call, never only after: all three were on the stream when
+    # The four items of rule 3 (docs/boundaries/screens.md): what the price
+    # line and the two `deep:` lines said before 2026-10-24.
+    assert result.stderr.splitlines()[0] == CHECK_TITLE
+    items = items_of(result.stderr)
+    assert items["Does"] == (
+        "reads the project, then proposes evidence for 3 criteria: up to 5 model calls and 20 reads within 120s; "
+        "code judges it"
+    )
+    assert items["Model"] == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1)"
+    assert items["Sent"] == (
+        "the file tree, symbol names and up to 120.0 kB of file text, secrets written into source code included; "
+        ".env and key-shaped files are never sent"
+    )
+    assert items["Cost"] == "priced by the provider (no listed price to estimate with); today $0.00 so far"
+    # Before the call, never only after: all of it was on the stream when
     # the first request went out.
-    before_first = said[0]
-    for needle in ("up to 5 model calls", "at most 120.0 kB of file text", "secrets written into source code"):
+    before_first = " ".join(said[0].split())
+    for needle in ("up to 5 model calls", "up to 120.0 kB of file text", "secrets written into source code", "today $0.00"):
         assert needle in before_first, needle
     assert "deep 1/5" not in before_first
 
 
-def test_each_round_and_the_summary_are_said(monkeypatch, planted: Path):
+def test_the_rounds_are_behind_details_and_the_summary_is_the_investigators_line(monkeypatch, planted: Path):
+    # Rule 4 (docs/boundaries/screens.md): one line per role when it
+    # finishes -- the investigator's, in the result section -- and the
+    # per-round lines under --details only.
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
-    lines = [line for line in result.stderr.splitlines() if line.startswith("samt: deep")]
-    # Three price lines first (the reads, the secrets, the observing decision), then the rounds.
-    assert lines[2].startswith("samt: deep: observations ")
-    assert lines[3].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in lines[3]
-    assert lines[4].startswith("samt: deep: 2 model calls of 5, 2 of 20 requests, ")
-    assert lines[4].endswith("of text from 1 file sent")
+    lines = result.stderr.splitlines()
+    assert not [line for line in lines if line.startswith("samt: deep")]
+    after = lines[lines.index("Result") :]
+    assert any(line.startswith("  The investigator: 2 model calls of 5, 2 of 20 requests, ") for line in after)
+    assert "of text from 1 file sent" in plain("\n".join(after))
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    detailed = runner.invoke(app, [str(planted), "--deep", "--details"])
+    rounds = [line for line in detailed.stderr.splitlines() if line.startswith("samt: deep")]
+    assert len(rounds) == 1
+    assert rounds[0].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in rounds[0]
+    assert rounds[0] in detailed.stderr.split("Result")[0]  # said as it happens, before the result
     # Stdout is the report and nothing else.
-    assert "deep" not in result.stdout
+    assert "deep" not in result.stdout and detailed.stdout == result.stdout
 
 
 def test_every_call_and_every_read_is_a_ledger_line_and_the_proposal_is_not_counted_twice(monkeypatch, planted: Path):
@@ -151,7 +160,7 @@ def test_a_refused_read_is_recorded_with_its_reason_and_no_text(monkeypatch, pla
     write(planted, ".env", "API_TOKEN=HIDDEN_ENV_VALUE\n")
     script = (look(read(".env"), read("../../etc/pass\x1bwd"), find("HIDDEN_")), propose(PROPOSAL))
     use_client(monkeypatch, ScriptedClient(*script))
-    result = runner.invoke(app, [str(planted), "--deep"])
+    result = runner.invoke(app, [str(planted), "--deep", "--details"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     looked = [entry for entry in ledger.read(planted)[0] if entry.kind == "read"]
     assert [(e.tool, e.target, e.refused) for e in looked] == [
@@ -185,7 +194,7 @@ def test_a_goal_code_checks_end_to_end_never_invokes_it(monkeypatch, tmp_path: P
     deep_run = runner.invoke(app, [str(root), "--run-tests", "--deep"])
     assert deep_run.exit_code == plain_run.exit_code == EXIT_OK, deep_run.stderr
     assert deep_run.stdout == plain_run.stdout
-    assert deep_run.stderr.count(f"{NO_MODEL} (2)") == 1
+    assert deep_run.stderr.splitlines()[0] == "samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call"
     assert "deep" not in deep_run.stderr and "calling" not in deep_run.stderr
     assert set(kinds(root)) == {"command"}
 
@@ -232,7 +241,8 @@ def test_without_the_flag_the_plain_proposer_is_called_as_before(monkeypatch, pl
     use_client(monkeypatch, client)
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "deep" not in result.stderr and "calling" in result.stderr and "up to" not in result.stderr
+    assert "deep" not in result.stderr and result.stderr.splitlines()[0] == CHECK_TITLE
+    assert "reads the project" not in result.stderr and "up to" not in result.stderr
     assert kinds(planted) == ["propose"]
     [body] = client.calls
     assert body["tools"][0]["function"]["name"] == "propose_claims" and "timeout" not in body
@@ -292,7 +302,8 @@ def test_off_a_terminal_in_automatic_mode_it_goes_under_the_limit(monkeypatch, p
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "up to 5 model calls; today $0.00 so far of $5.00" in result.stderr
+    items = items_of(result.stderr)
+    assert "up to 5 model calls" in items["Does"] and items["Cost"].endswith("; today $0.00 so far of $5.00")
     assert kinds(planted) == ["investigate", "read", "read", "investigate"]
 
 
@@ -486,11 +497,20 @@ from test_deep import observation, observe  # noqa: E402
 OPINION = "the criterion speaks of a check, and this line is the only thing the class does"
 OBSERVED = observation("1.1", OPINION, path="src/app/models.py", line=QUOTE)
 OBSERVING = (look(read("src/app/models.py"), ls("src/app")), observe(PROPOSAL, [OBSERVED]))
-HEADER = "samt: observations (1, the investigator's opinions; nothing above depends on them):"
+HEADER = "Observations (1, the investigator's opinions)"
 
 
 def observation_lines_of(stderr: str) -> list[str]:
-    return [line for line in stderr.splitlines() if "observation" in line]
+    """The observations' section: from its title to the end of stderr."""
+    lines = stderr.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("Observations (")), len(lines))
+    return lines[at:]
+
+
+def concern_lines(concern: str, criterion: str = "1.1") -> list[str]:
+    """One kept observation's concern as the section wraps it."""
+    label = f"  {criterion}  "
+    return screen.wrap(concern, indent=" " * len(label), first=label)
 
 
 @pytest.mark.parametrize("flag", ["--observe", "--no-observe"])
@@ -511,10 +531,13 @@ def test_the_kept_observations_are_printed_on_stderr_under_their_own_header(monk
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     lines = result.stderr.splitlines()
     at = lines.index(HEADER)
-    assert lines[at + 1] == f"samt: observation: 1.1 {OPINION}"
-    assert lines[at + 2] == f"samt:     -- src/app/models.py: |{QUOTE}"
-    # Last on stderr: after the record's lines, apart from everything else.
-    assert at + 3 == len(lines)
+    assert lines[at + 1] == "  nothing in the report depends on them"
+    concern = concern_lines(OPINION)
+    assert lines[at + 2 : at + 2 + len(concern)] == concern
+    assert lines[at + 2 + len(concern)] == f"       -- src/app/models.py: |{QUOTE}"
+    # Last on stderr: after the result section, apart from everything else.
+    assert at + 3 + len(concern) == len(lines)
+    assert lines.index("Result") < at
     # Nothing on stdout, and no verdict word on any observation line.
     assert "observ" not in result.stdout
     for line in lines[at:]:
@@ -557,14 +580,14 @@ def test_a_dropped_observation_is_a_warning_and_a_kept_one_is_not(monkeypatch, p
     lines = result.stderr.splitlines()
     assert f"samt: warning: observation on 1.1 dropped: {deep.NOT_SHOWN}" in lines
     assert lines.index(HEADER) > lines.index(f"samt: warning: observation on 1.1 dropped: {deep.NOT_SHOWN}")
-    assert sum(1 for line in lines if OPINION in line) == 1  # printed once, as an observation, not as a warning
+    assert plain(result.stderr).count(OPINION) == 1  # printed once, as an observation, not as a warning
 
 
 def test_a_run_with_nothing_observed_prints_no_section(monkeypatch, planted: Path):
     use_client(monkeypatch, ScriptedClient(OBSERVING[0], observe(PROPOSAL, [])))
     result = runner.invoke(app, [str(planted), "--deep", "--observe"])
     assert result.exit_code == EXIT_CONTRADICTED
-    assert [line for line in observation_lines_of(result.stderr) if "deep: observations on" not in line] == []
+    assert observation_lines_of(result.stderr) == []
 
 
 def test_the_price_line_names_observations_before_the_first_call(monkeypatch, planted: Path):
@@ -581,23 +604,23 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
     use_client(monkeypatch, Listening(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep", "--observe"])
     line = (
-        "samt: deep: observations on -- up to 3, the investigator's opinions, "
+        "observations on -- up to 3, the investigator's opinions, "
         "printed on stderr apart from the report and never in it"
     )
-    assert line in result.stderr.splitlines() and line in said[0]
+    assert line in plain(result.stderr) and line in " ".join(said[0].split())
     # Without the flag the default destination decides: the default model
     # through OpenRouter is measured below the bar, so the line says off and
     # why, and the capability is not offered.
     monkeypatch.delenv(MODEL_ENV, raising=False)
     assert measure.shipped(OPENROUTER) == measure.BELOW and OPENROUTER.model == MODEL
     use_client(monkeypatch, ScriptedClient(*SCRIPT))
-    lines = runner.invoke(app, [str(planted), "--deep"]).stderr.splitlines()
-    assert line not in lines
-    assert f"samt: {deep.observing(OPENROUTER, None).line}" in lines
+    shown = plain(runner.invoke(app, [str(planted), "--deep"]).stderr)
+    assert line not in shown
+    assert deep.observing(OPENROUTER, None).line in shown
     assert (
-        f"samt: deep: observations off -- {MODEL} on openrouter measured below the bar on its recorded runs; "
+        f"observations off -- {MODEL} on openrouter measured below the bar on its recorded runs; "
         "--observe turns them on"
-    ) in lines
+    ) in shown
 
 
 def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_it_off(monkeypatch, planted: Path):
@@ -617,16 +640,16 @@ def test_a_measured_model_that_cleared_observes_by_default_and_no_observe_turns_
     use_client(monkeypatch, Listening(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    line = f"samt: {deep.ON}; on by default: {cleared} on openrouter cleared the bar on every recorded run"
-    assert line in result.stderr.splitlines() and line in said[0]
+    line = f"{deep.ON}; on by default: {cleared} on openrouter cleared the bar on every recorded run"
+    assert line in plain(result.stderr) and line in " ".join(said[0].split())
     assert HEADER in result.stderr.splitlines()
-    assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
+    assert OPINION in plain("\n".join(observation_lines_of(result.stderr)))
     # `--no-observe`: off, said, and a sent observation is withheld in silence.
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep", "--no-observe"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "samt: deep: observations off -- --no-observe" in result.stderr.splitlines()
-    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    assert "  observations off -- --no-observe" in result.stderr.splitlines()
+    assert observation_lines_of(result.stderr) == []
     # The same report either way: the decision moves nothing but stderr.
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     on = runner.invoke(app, [str(planted), "--deep", "--json"])
@@ -655,17 +678,17 @@ def test_a_run_below_the_bar_here_turns_a_shipped_cleared_off_and_the_line_befor
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     line = (
-        f"samt: deep: observations off -- {cleared.model} on openrouter measured below the bar on your recorded runs; "
+        f"observations off -- {cleared.model} on openrouter measured below the bar on your recorded runs; "
         "the standing shipped with samt has it clearing the bar, but the stricter decides: your runs are newer and on "
         "your machine, and a provider can change a model under the same name; --observe turns them on"
     )
-    assert line in result.stderr.splitlines() and line in said[0]
-    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    assert line in plain(result.stderr) and line in " ".join(said[0].split())
+    assert observation_lines_of(result.stderr) == []
     # `--observe` typed is the user's act and still turns them on.
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep", "--observe"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert f"samt: observation: 1.1 {OPINION}" in result.stderr.splitlines()
+    assert OPINION in plain("\n".join(observation_lines_of(result.stderr)))
 
 
 def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted: Path):
@@ -673,8 +696,8 @@ def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted:
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "samt: deep: observations off -- nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects; --observe turns them on" in result.stderr.splitlines()
-    assert [each for each in observation_lines_of(result.stderr) if not each.startswith("samt: deep: observations")] == []
+    assert "observations off -- nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects; --observe turns them on" in plain(result.stderr)
+    assert observation_lines_of(result.stderr) == []
     # `--observe` still turns them on.
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep", "--observe"])
@@ -711,13 +734,14 @@ def test_nothing_but_the_typed_flag_or_the_measured_model_turns_observing_on(mon
     use_client(monkeypatch, ScriptedClient(*OBSERVING))
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    lines = observation_lines_of(result.stderr)
-    assert lines == [f"samt: {deep.observing(OPENROUTER, None).line}"]  # off, said why; the sent one withheld in silence
+    assert observation_lines_of(result.stderr) == []  # the sent one withheld in silence
+    assert deep.observing(OPENROUTER, None).line in plain(result.stderr)  # off, said why
     assert not deep.observing(OPENROUTER, None).on
 
 
 def test_a_plain_run_says_once_when_its_destination_was_never_measured(monkeypatch, planted: Path):
-    # One line beside the price, a fact about the model and nothing a verdict
+    # Beside the model in the `Model:` item (the `note:` line under the price
+    # line until 2026-10-24), a fact about the model and nothing a verdict
     # rests on: the same report, the same exit code, with or without it.
     from test_proposer import FakeClient, tool_call
 
@@ -725,16 +749,16 @@ def test_a_plain_run_says_once_when_its_destination_was_never_measured(monkeypat
     use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
     result = runner.invoke(app, [str(planted), "--json"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    lines = result.stderr.splitlines()
-    note = "samt: note: nobody/measured-this on openrouter is not measured; samt measure says how it does on the sample projects"
-    assert lines.count(note) == 1
-    assert lines.index(note) == next(i for i, line in enumerate(lines) if line.startswith("samt: calling ")) + 1
+    assert items_of(result.stderr)["Model"] == (
+        "nobody/measured-this (not measured on the sample projects) on OpenRouter (https://openrouter.ai/api/v1)"
+    )
+    assert plain(result.stderr).count("not measured") == 1
     assert "measure" not in result.stdout
     # The default destination ships a standing, so nothing is said.
     monkeypatch.delenv(MODEL_ENV)
     use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
     again = runner.invoke(app, [str(planted), "--json"])
-    assert again.exit_code == EXIT_CONTRADICTED and not [line for line in again.stderr.splitlines() if line.startswith("samt: note: ")]
+    assert again.exit_code == EXIT_CONTRADICTED and "not measured" not in again.stderr
     assert again.stdout == result.stdout
 
 

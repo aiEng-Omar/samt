@@ -7,7 +7,9 @@ than what was meant. Once the files exist, `samt init --write` at a terminal
 with a key offers to draft the goal from the user's own words (default No — it
 is paid; setup's offer stays Enter-is-yes because it is free). The offer names
 the model, the provider and endpoint it goes to and why that row was chosen —
-`Selection.wire` and `Selection.source`, the doctor's words — because a key
+the provider's label, its base URL and `Selection.source`, the doctor's
+words, in the four-item shape of every paid question since 2026-10-24
+(`draft.offer_screen`, docs/boundaries/screens.md rule 3) — because a key
 exported for one provider decides where the project's text goes, and until a
 trial of 2026-10-08 the line said only the model. `--draft` asks
 for that without the offer. The model may ask a few questions shaped by the
@@ -108,8 +110,11 @@ or discards. It draws the agent layer's rules into code:
   `MAX_QUESTIONS` (3) questions, then a draft; on the last allowed call the
   schema carries only the draft branch, so a session always ends in one.
   Feedback at review is one more call each, `MAX_CALLS` (8) in all. The CLI
-  announces each call on stderr through `announce_price` before it is sent
-  and appends the ledger line (`kind="draft"`) the moment it returns, so a
+  prices the first call on the screen that opens the session -- the offer,
+  or, typed with `--draft`, the same four items before the description is
+  asked -- and every later call on one line before it is sent
+  (`cli.session_call`: which call, the most it can cost at its own
+  request's size, today's spend), and appends the ledger line (`kind="draft"`) the moment it returns, so a
   session that dies still has every line. Exchanges re-enter as plain text
   (the question or the shown draft with its drops, then the answer or the
   feedback), so `proposer.chat_completion_body` is reused unchanged. It runs

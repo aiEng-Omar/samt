@@ -45,8 +45,17 @@ old screen stands; the ratchets below make sure it gets no worse.
    line (`report.summary_line`, built in step 5) names every problem the
    report holds -- each Done line contradicted with its number, each guard
    broken, the criteria not met -- never only a count (the user's condition
-   on question 1). The report keeps its own order.
-   *Test:* the drift fixture's order, when `samt agents` is converted.
+   on question 1). The report keeps its own order. `samt .`'s result
+   section (step 5, `cli.result_section`) opens with that line -- the same
+   words `samt agents` and `samt next` will print (decided 2026-10-24, in
+   place of the plan's mockup sentences, rule 7) -- then the notices, each
+   its own block under its word, what the investigator used, what the
+   ledger or the history had to say, and last where the run was recorded;
+   only a deep run's observations come after it, under their own title,
+   apart.
+   *Test:* `test_the_summary_line_names_every_problem_the_report_holds`
+   over every golden; `test_the_result_section_comes_after_the_report_and_names_the_problem_first`;
+   the drift fixture's order, when `samt agents` is converted.
 3. **Four items before a question.** Between a before-the-run title and
    its question there are exactly four items with fixed labels, `Does:`,
    `Model:`, `Sent:`, `Cost:` (`screen.LABELS`, `screen.Item`): what will
@@ -56,9 +65,26 @@ old screen stands; the ratchets below make sure it gets no worse.
    most, and today's spend. The agent layer's rule 5 is these lines;
    nothing of it goes behind a flag. Setup's probe is one of these
    screens (decided 2026-10-24, step 4: the plan's mockup of it had two
-   lines of prose and no base URL; rule 3 and rule 5 won).
+   lines of prose and no base URL; rule 3 and rule 5 won). Step 5 made
+   `samt .` (plain and `--deep`), the goal assistant's offer and its typed
+   opening, and `samt seal`'s opening these screens, with the price line's
+   facts in them and its `note:` lines beneath them; `samt .` asks
+   nothing, so its items are the whole screen but for those lines. Three
+   choices were the user's, on 2026-10-24: the `Cost:` figures are counted
+   on the request about to be sent -- typically its prompt and what the
+   recorded runs got back (`measure.TYPICAL`), at most its prompt and its
+   output cap (under `--deep`, every call of the budget carrying all the
+   text it may read), at the price the provider lists now or the one typed
+   (`cli.cost_words`, `ledger.Usage`); with no price, no figure. The
+   probes' count in `Does:` is a ceiling read from the goal
+   (`cli.probes_ahead`: which symbols are probed is known only after the
+   checks). And the cost line reached the draft and `samt seal` too, whose
+   later calls each get one line (`cli.session_call`); `samt measure`'s
+   and the pre-commit's price lines wait for step 8, which owns them.
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
-   per command as converted (`test_setups_probe_is_the_four_items_before_its_question`).
+   per command as converted (`test_setups_probe_is_the_four_items_before_its_question`,
+   `test_samt_dot_is_the_four_items_before_its_call`,
+   `test_the_draft_and_seal_screens_are_the_four_items`).
 4. **One line per role; the rounds behind `--details`.** The flag is
    `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
@@ -67,7 +93,10 @@ old screen stands; the ratchets below make sure it gets no worse.
    and plumbed by step 2; a command's screen reads it once that screen is
    converted, and until then the flag folds nothing on it. `samt setup`
    has none (decided 2026-10-24, step 4): the hooks' install lines it
-   folded into the summary's `hooks` row are `samt hooks`' to show.
+   folded into the summary's `hooks` row are `samt hooks`' to show. On
+   `samt .` (step 5) it shows the probe line (its count stays in `Does:`),
+   the investigator's rounds (its one line is the result section's) and
+   the record of work's lines.
    *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter

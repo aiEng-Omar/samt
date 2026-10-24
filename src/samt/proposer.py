@@ -685,6 +685,17 @@ def strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def request_tokens(request: Mapping[str, Any]) -> int:
+    """About how many tokens a provider-neutral request sends -- its system
+    text, messages and tool schema at `measure.CHARS_PER_TOKEN` -- for the
+    figures said before the call. An estimate: Samt counts no tokens
+    itself, so the screen says `typically` and `at most`, never a count."""
+    text = str(request.get("system", "")) + json.dumps(
+        [request.get("messages", []), request.get("tools", [])], ensure_ascii=False
+    )
+    return measure.tokens_of(len(text))
+
+
 # --- the wire (OpenAI chat-completions shape, to the provider selected) -------
 
 

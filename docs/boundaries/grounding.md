@@ -109,9 +109,12 @@ an unquoted symbol is. A line the proposer would not be asked about anyway
 — a `TODO`, a command line without the flag (`proposer.askable`) — is not
 open. When no criterion is open there is no `propose` and no `announce`: no
 key, no permit, no price, no ledger line but the commands', and one stderr
-line through `tell` — `samt: no model called: code checks every criterion
-in FINAL_RESULT.md from the commands and symbols it quotes (N)`, with how
-many more are not run without `--run-tests` when some are. The history entry
+line before the run -- `samt .: checks N criteria of FINAL_RESULT.md by
+code; no model call` (`cli.free_screen`, since 2026-10-24), with the
+symbols it may probe and how many more are not run without `--run-tests`
+beneath it; the pre-commit keeps `samt: no model called: code checks every
+criterion in FINAL_RESULT.md from the commands and symbols it quotes (N)`
+through `tell`. The history entry
 has no model, as a placeholder goal's has. All or nothing for `samt .`: one
 open criterion and the whole goal goes to the model as before, merged as
 before. Under `--deep` the investigator is asked about the open lines alone

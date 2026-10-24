@@ -660,6 +660,24 @@ def price_line(
     return line
 
 
+@dataclass(frozen=True)
+class Usage:
+    """What a call or a run is expected to take, for a figure said before
+    it: how many calls, and the tokens each sends and gets back."""
+
+    calls: float
+    tokens_in: int
+    tokens_out: int
+
+
+def dollars_for(usage: Usage, price: Price | None) -> float | None:
+    """`usage` at `price`, in dollars; None with no price, or a free one --
+    a figure then would read as a cost the limit never counts."""
+    if price is None or price.free:
+        return None
+    return usage.calls * (usage.tokens_in * price.input_per_million + usage.tokens_out * price.output_per_million) / 1_000_000
+
+
 KIND_WORDS: Mapping[str, str] = MappingProxyType(
     {
         "propose": "samt . call",

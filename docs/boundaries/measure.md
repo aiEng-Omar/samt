@@ -82,7 +82,8 @@ destination, scored by code. Seven rules:
   `proposer.resolution`, after `SAMT_MODEL` and after the destination the
   user chose at `samt setup` -- the rule is that Samt proposes and the user
   switches, so a chosen model is never moved and one note beside the price
-  says when the measured default outranks it; the price line says `(the
+  says when the measured default outranks it; the `Model:` item of the
+  screen before a call (the price line until 2026-10-24) says `(the
   measured default)` beside a derived model, with `not confirmed listed:
   <why>` when no list could be read; `samt doctor`'s model and `listed`
   lines; and `samt setup`'s model question. The shipped rank
@@ -321,7 +322,8 @@ destination, scored by code. Seven rules:
   would be the agent's path with one step more -- so the next measure
   says they are set aside and re-makes those calls.
 
-Where it is said. `samt . --deep`'s price line says the standing and its
+Where it is said. `samt . --deep`'s observations line, beneath the four
+items before its first call, says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded
 runs (2026-10-09)`, or `... cleared the bar on every recorded run` for a
 shipped one; off: `measured below the bar on its/your recorded runs`,

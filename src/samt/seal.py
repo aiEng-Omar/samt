@@ -575,6 +575,16 @@ def plain_file(root: Path, path: str) -> bool:
     return inside in resolved.parents and resolved == inside / path
 
 
+def opening(root: Path, criterion: str, model: str) -> tuple[tuple[str, ...], dict[str, Any]]:
+    """What the screen before a sealing session says and sizes: the files
+    whose signatures go on the wire (never their code), and the first call
+    as `run` will send it. Raises `SealError` as `target` does, before
+    anything is shown or sent."""
+    wanted = target(Path(root), criterion)
+    request = build_request(criterion, wanted.shown, model=model, framework=wanted.framework, imports=wanted.imports)
+    return tuple(wanted.subjects), request
+
+
 def target(root: Path, criterion: str) -> Target:
     """Everything about one criterion a sealing session needs, or `SealError`
     saying why there is nothing to seal against: it names no file that exists
@@ -661,7 +671,7 @@ def run(
     *,
     ask: Callable[[str], str],
     say: Callable[[str], None],
-    announce: Callable[[str], None],
+    announce: Callable[[str, dict[str, Any]], None],
     record: Callable[[dict[str, int] | None, float | None], None],
     execute: RunFn,
     ran: Callable[[tuple[tuple[str, Any], ...]], None] = lambda runs: None,
@@ -672,7 +682,7 @@ def run(
 
     Draft, screen, show, run once on a copy, and seal only on a typed yes
     after a run that passed. Returns the sealed entry, or None with the reason
-    already said. `announce(model)` is called before every model call and
+    already said. `announce(model, request)` is called before every model call and
     `record(usage, cost, retries)` the moment each returns; `ran(runs)` is handed every
     command the pre-run made, for the ledger. Raises `SealError` when the
     criterion cannot be sealed at all, `ProposerError` for what the provider
@@ -681,8 +691,6 @@ def run(
     base = Path(root)
     model = resolve_model(model)
     wanted = target(base, criterion)
-    for path in wanted.subjects:
-        say(f"samt: the signatures in {path} (no code) and the criterion's text go to {model}")
     try:
         TestPassesEvidence(type="test_passes", argv=wanted.argv)
     except ValidationError as exc:
@@ -703,7 +711,7 @@ def run(
             imports=wanted.imports,
             exchanges=exchanges,
         )
-        announce(model)
+        announce(model, request)
         completion = complete(chat_completion_body(request), client)
         calls += 1
         record(usage_of(completion), cost_of(completion), retries_of(completion))

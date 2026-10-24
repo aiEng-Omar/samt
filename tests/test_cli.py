@@ -30,7 +30,8 @@ import samt.cli
 import samt.proposer
 import re
 import subprocess
-from samt.cli import EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
+from samt import screen
+from samt.cli import CHECK_TITLE, EXIT_CONTRADICTED, EXIT_NO_REPORT, EXIT_OK, _utf8, app, main
 from samt.loader import load
 from samt.models import Report, Verdict
 from samt.proposer import GUESSED, KEY_ENV, MODEL, MODEL_ENV, propose, resolution
@@ -131,6 +132,44 @@ def tagged(model: str) -> str:
     bare when the environment or a choice at setup named it."""
     found = resolution()  # the module bound at collection, as the commands under test are
     return f"{model} ({found.tag})" if found.model == model and found.tag else model
+
+
+def items_of(stderr: str) -> dict[str, str]:
+    """The four items of the screen before a model call (docs/boundaries/
+    screens.md, rule 3), each label's text with its wrapped lines joined
+    by one space: what the price line said before 2026-10-24."""
+    found: dict[str, str] = {}
+    label = None
+    for line in stderr.splitlines():
+        match = re.match(r"^  (Does|Model|Sent|Cost):\s+(.*)$", line)
+        if match:
+            label = match.group(1)
+            found[label] = match.group(2)
+        elif label is not None and line.startswith(" " * screen.COLUMN):
+            found[label] += " " + line.strip()
+        else:
+            label = None
+    return found
+
+
+def notices_of(stderr: str) -> list[str]:
+    """The notices in `samt .`'s result section, each with its wrapped lines
+    joined by one space: `notice: ...`, the `samt: notice:` lines of
+    `record` until 2026-10-24. A notice starts with its word under the
+    indent; its long text continues under the text, never at the indent."""
+    found: list[str] = []
+    word = screen.INDENT + samt.cli.NOTICE
+    hanging = " " * len(word)
+    inside = False
+    for line in stderr.splitlines():
+        if line.startswith(word):
+            found.append(line.strip())
+            inside = True
+        elif inside and line.startswith(hanging):
+            found[-1] += " " + line.strip()
+        else:
+            inside = False
+    return found
 
 
 def use_client(monkeypatch, client) -> None:
@@ -491,8 +530,12 @@ def test_a_goal_anchored_end_to_end_is_checked_without_a_model(monkeypatch, tmp_
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(app, [str(root), "--run-tests"])
     assert result.exit_code == 0, result.stderr
-    assert result.stderr.count(f"{NO_MODEL} (2)") == 1
-    assert "calling" not in result.stderr
+    # One line before the run, not four items: there is no call to price.
+    assert result.stderr.splitlines()[:2] == [
+        "samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call",
+        "  then probes up to 1 symbol on a copy",
+    ]
+    assert "calling" not in result.stderr and "Cost:" not in result.stderr
     assert "Goal reached: all 2 phases complete" in result.stdout
     assert "1.1 [met]" in result.stdout and "2.1 [met]" in result.stdout
     assert "Not proposed" not in result.stdout
@@ -510,9 +553,10 @@ def test_without_the_flag_an_anchored_goal_still_needs_no_model_and_says_what_wa
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(app, [str(root)])
     assert result.exit_code == 0, result.stderr
-    assert result.stderr.count(
-        f"{NO_MODEL} (1; 1 more names a command result and is not run without --run-tests)"
-    ) == 1
+    assert result.stderr.splitlines()[:2] == [
+        "samt .: checks 1 criterion of FINAL_RESULT.md by code; no model call",
+        "  1 more names a command result and is not run without --run-tests",
+    ]
     assert "1.1 [met]" in result.stdout and "2.1 [not run: pass --run-tests]" in result.stdout
     assert ledger.read(root) == ([], 0)
 
@@ -564,7 +608,10 @@ def test_one_line_left_for_a_model_and_the_goal_goes_to_the_model_as_before(monk
     result = runner.invoke(app, [str(root), "--run-tests"])
     assert result.exit_code == 0, result.stderr
     assert len(client.calls) == 1
-    assert "no model called" not in result.stderr and "samt: calling" in result.stderr
+    assert "no model call" not in result.stderr and result.stderr.splitlines()[0] == CHECK_TITLE
+    # The paired line is probed after the checks: its count, a ceiling read
+    # from the goal, is on the screen before the call.
+    assert items_of(result.stderr)["Does"].endswith("; code judges it, then probes up to 1 symbol on a copy")
 
 
 def test_an_unknown_option_is_a_usage_error():
@@ -943,9 +990,12 @@ def test_a_key_stored_at_setup_beats_a_key_exported_for_another_program(planted:
     model = resolve_model()
     assert model == MODEL
     lines = result.stderr.splitlines()
-    assert lines[0].startswith(f"samt: calling {tagged(model)} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far")
-    assert lines[1] == "samt: note: GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it"
-    assert "gemini" not in lines[0] and "sk-or-stored" not in result.output
+    assert lines[0] == CHECK_TITLE
+    items = items_of(result.stderr)
+    assert items["Model"] == f"{tagged(model)} on OpenRouter (https://openrouter.ai/api/v1)"
+    # Beneath the four items, where the price line's note was.
+    assert "  GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it" in lines
+    assert "gemini" not in items["Model"].lower() and "sk-or-stored" not in result.output
     (entry,) = ledger.read(planted)[0]
     assert entry.model == model
 
@@ -957,8 +1007,14 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     first = runner.invoke(app, [str(planted)])
     assert first.exit_code == EXIT_CONTRADICTED
     model = resolve_model()
-    via = "openrouter at https://openrouter.ai/api/v1"
-    assert f"samt: calling {tagged(model)} via {via}: 1 model call; today $0.00 so far; priced by the provider" in first.stderr
+    items = items_of(first.stderr)
+    assert first.stderr.splitlines()[0] == CHECK_TITLE
+    assert items["Does"] == "proposes evidence for 3 criteria, 1 model call; code judges it"
+    assert items["Model"] == f"{tagged(model)} on OpenRouter (https://openrouter.ai/api/v1)"
+    assert items["Sent"] == "the file tree and symbol names, never file contents"
+    # No price listed here (the provider list is not answered in tests), so
+    # no figure: who prices it and today's spend, as the price line said.
+    assert items["Cost"] == "priced by the provider (no listed price to estimate with); today $0.00 so far"
     entries, skipped = ledger.read(planted)
     assert skipped == 0 and len(entries) == 1
     (entry,) = entries
@@ -967,7 +1023,7 @@ def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_l
     assert not str(ledger.file(planted)).startswith(str(planted))  # outside the project
 
     second = runner.invoke(app, [str(planted)])
-    assert f"samt: calling {tagged(model)} via {via}: 1 model call; today $0.000906 so far" in second.stderr
+    assert items_of(second.stderr)["Cost"].endswith("; today under a cent so far")
     assert len(ledger.read(planted)[0]) == 2
 
 
@@ -987,7 +1043,9 @@ def test_a_typed_price_counts_the_call_and_lifts_the_refusal_for_its_row_and_mod
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST, price=price))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code in (EXIT_OK, EXIT_CONTRADICTED), result.stderr
-    assert "priced by you: $0.4 in / $1.6 out per million tokens" in result.stderr
+    assert "priced by you: $0.4 in / $1.6 out per million tokens" in items_of(result.stderr)["Cost"]
+    # A typed price is a price: the figures are counted at it.
+    assert items_of(result.stderr)["Cost"].startswith("typically under a cent, at most $0.01, priced by you")
     (entry,) = ledger.read(planted)[0]
     assert entry.priced == "user" and entry.tokens is not None
     assert entry.cost == pytest.approx(entry.tokens["in"] / 1e6 * 0.4 + entry.tokens["out"] / 1e6 * 1.6)
@@ -1086,7 +1144,9 @@ def test_a_free_price_typed_for_the_loopback_server_covers_no_other_host(planted
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
-    assert "calling llama3 via local at https://evil.example/v1" in went.stderr and "priced by you: $0.1 in" in went.stderr
+    items = items_of(went.stderr)
+    assert items["Model"].startswith("llama3") and items["Model"].endswith("on the local server (https://evil.example/v1)")
+    assert "priced by you: $0.1 in" in items["Cost"]
     (entry,) = ledger.read(planted)[0]
     assert entry.priced == "user"
 
@@ -1110,7 +1170,8 @@ def test_a_dot_env_naming_another_model_on_openrouter_is_refused_off_a_terminal(
     use_client(monkeypatch, FakeClient(recorded()))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
-    assert "calling anthropic/claude-sonnet-4-5 via openrouter at https://openrouter.ai/api/v1" in went.stderr
+    model_said = items_of(went.stderr)["Model"]
+    assert model_said.startswith("anthropic/claude-sonnet-4-5") and model_said.endswith("on OpenRouter (https://openrouter.ai/api/v1)")
 
 
 def test_a_run_that_calls_no_model_announces_no_price(tmp_path: Path):
@@ -1302,7 +1363,7 @@ def test_off_a_terminal_a_run_in_automatic_mode_goes_under_the_limit_and_is_held
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code == EXIT_CONTRADICTED, went.stderr
-    assert "calling" in went.stderr and "no model call" not in went.stderr
+    assert CHECK_TITLE in went.stderr.splitlines() and "no model call" not in went.stderr
     assert [entry.kind for entry in ledger.read(planted)[0]] == ["propose"]
 
     save(planted, Consent(mode="automatic", daily_limit_usd=0.0005, destination=OPENROUTER))
@@ -1355,9 +1416,10 @@ def test_at_a_terminal_a_provider_that_sends_no_price_still_goes_with_a_note(pla
     save(planted, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENAI_DEST))
     went = runner.invoke(app, [str(planted)])
     assert went.exit_code == EXIT_CONTRADICTED, went.stderr
-    assert "via openai at https://api.openai.com/v1:" in went.stderr
-    assert "samt: note: the provider (openai) sends no price" in went.stderr
-    assert "(a typed run still goes)" in went.stderr
+    assert items_of(went.stderr)["Model"].endswith("on OpenAI (https://api.openai.com/v1)")
+    # Beneath the four items, where the price line's note was.
+    assert "the provider (openai) sends no price" in plain(went.stderr)
+    assert "(a typed run still goes)" in plain(went.stderr) and "note:" not in went.stderr
     (entry,) = ledger.read(planted)[0]
     assert entry.kind == "propose"
 
@@ -1444,7 +1506,8 @@ def test_a_call_the_sdk_retried_is_said_after_the_call_and_counted_in_the_ledger
     use_client(monkeypatch, mock_client(500, 503, answer))
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
-    assert "retried twice -- 3 attempts sent, each counted toward the limit" in result.stderr
+    # In the result section, after the call: the attempts are known only then.
+    assert "retried twice -- 3 attempts sent, each counted toward the limit" in plain(result.stderr)
     (entry,) = [each for each in ledger.read(planted)[0] if each.kind == "propose"]
     assert entry.retries == 2 and entry.cost == 0.002
     assert ledger.today(planted).spent == pytest.approx(0.006)

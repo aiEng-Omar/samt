@@ -1047,7 +1047,7 @@ def test_a_marker_without_its_partner_is_reported_and_left(tty, tmp_path):
 def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_exit_code(tty, tmp_path, monkeypatch):
     # Setup first (2026-10-11), so a first-timer has a key when the draft is
     # offered; the note for the coding agent last, as before.
-    from samt.draft import offer_line as draft_offer
+    from samt.draft import OFFER_TITLE
     from samt.notes import inspect, offer_line
     from samt.setup import OFFER
 
@@ -1057,7 +1057,7 @@ def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_
     result = runner.invoke(init_app, [str(root), "--write"], input="n\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     setup_at = result.stdout.index(OFFER.strip())
-    draft_at = result.stdout.index("Draft the goal file from your own words")
+    draft_at = result.stdout.index(OFFER_TITLE)
     note_at = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
     assert setup_at < draft_at < note_at
     assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt watch"]
@@ -1068,6 +1068,7 @@ def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, t
 
     from samt import keystore
     from samt.cli import NO_KEY_NO_DRAFT
+    from samt.draft import OFFER_TITLE
 
     root = pytest_project(tmp_path)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -1077,7 +1078,7 @@ def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, t
     result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\nn\nn\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert keystore.read("OPENROUTER_API_KEY").value == "sk-or-typed-at-init"
-    assert "Draft the goal file from your own words" in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
+    assert OFFER_TITLE in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
     assert "sk-or-typed-at-init" not in result.output
     # Declined, with no key anywhere: one line names setup as the way to store one.
     other = pytest_project(tmp_path / "other")

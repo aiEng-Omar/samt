@@ -739,19 +739,26 @@ def test_the_summary_says_what_was_used_and_why_the_looking_ended(project: Path)
     line = deep.summary_line(found, deep.Budget(tools=3))
     sent = deep.size_text(sum(each.size for each in found.looks))
     assert line == (
-        f"deep: 2 model calls of 5, 3 of 3 requests, {sent} of text from 1 file sent, 1 refused; "
+        f"The investigator: 2 model calls of 5, 3 of 3 requests, {sent} of text from 1 file sent, 1 refused; "
         "looking ended early: the limit of 3 requests is reached"
     )
 
 
-def test_the_lines_before_the_first_call_say_what_leaves_the_machine():
-    first, second = deep.price_lines("a/b")
-    assert first == (
-        "deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text is sent to a/b's provider"
+def test_the_items_before_the_first_call_say_what_it_does_and_what_leaves_the_machine():
+    # The `Does:` and `Sent:` items of `samt . --deep` (docs/boundaries/
+    # screens.md, rule 3), which replaced the two `deep:` price lines on
+    # 2026-10-24: the budget, how much file text at most, and that a secret
+    # written into source code is sent like any line.
+    assert deep.does_words(3) == (
+        "reads the project, then proposes evidence for 3 criteria: up to 5 model calls and 20 reads within 120s; "
+        "code judges it"
     )
-    assert second == (
-        "deep: that text can include secrets written into source code: only .env and key-shaped files "
-        "are withheld, by name"
+    assert deep.does_words(1, deep.Budget(calls=2, tools=4, seconds=30)).startswith(
+        "reads the project, then proposes evidence for 1 criterion: up to 2 model calls and 4 reads within 30s"
+    )
+    assert deep.sent_words() == (
+        "the file tree, symbol names and up to 120.0 kB of file text, secrets written into source code included; "
+        ".env and key-shaped files are never sent"
     )
 
 
@@ -984,17 +991,15 @@ def test_nothing_in_a_file_changes_what_observing_offers_or_keeps(project: Path)
 
 
 ON_LINE = (
-    "deep: observations on -- up to 3, the investigator's opinions, printed on stderr apart from the report and never in it"
+    "observations on -- up to 3, the investigator's opinions, printed on stderr apart from the report and never in it"
 )
 
 
-def test_the_price_lines_carry_the_decision_and_why():
+def test_the_observations_line_carries_the_decision_and_why():
     on = deep.observing(measure.openrouter("a/b"), True)
-    assert deep.price_lines("a/b", observing=on)[:2] == deep.price_lines("a/b")
-    assert deep.price_lines("a/b", observing=on)[2] == on.line == ON_LINE
+    assert on.line == ON_LINE
     off = deep.observing(measure.openrouter("a/b"), None)
-    assert deep.price_lines("a/b", observing=off)[2] == off.line
-    assert len(deep.price_lines("a/b")) == 2
+    assert off.line.startswith("observations off -- ") and off.line.endswith("; --observe turns them on")
 
 
 def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch):
@@ -1005,17 +1010,17 @@ def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch)
     # A typed flag wins whatever the destination.
     for destination in (cleared, below, unmeasured):
         assert deep.observing(destination, True) == deep.Observing(True, ON_LINE)
-        assert deep.observing(destination, False) == deep.Observing(False, "deep: observations off -- --no-observe")
+        assert deep.observing(destination, False) == deep.Observing(False, "observations off -- --no-observe")
     # Without one, the standing decides, and the line says which case it is.
     assert deep.observing(cleared, None) == deep.Observing(
         True, f"{ON_LINE}; on by default: {cleared.where} cleared the bar on every recorded run"
     )
     assert deep.observing(below, None) == deep.Observing(
-        False, f"deep: observations off -- {below.where} measured below the bar on its recorded runs; --observe turns them on"
+        False, f"observations off -- {below.where} measured below the bar on its recorded runs; --observe turns them on"
     )
     assert deep.observing(unmeasured, None) == deep.Observing(
         False,
-        f"deep: observations off -- {unmeasured.where} is not measured; samt measure says how it does on the "
+        f"observations off -- {unmeasured.where} is not measured; samt measure says how it does on the "
         "sample projects; --observe turns them on",
     )
     once = measure.openrouter("once/model")
@@ -1023,7 +1028,7 @@ def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch)
     monkeypatch.setattr(measure, "MEASURED", {once: measure.Entry(destination=once, goldens=measure.SHIPPED, observe=(one_run,))})
     assert deep.observing(once, None) == deep.Observing(
         False,
-        "deep: observations off -- once/model on openrouter is not measured enough: every recorded run cleared "
+        "observations off -- once/model on openrouter is not measured enough: every recorded run cleared "
         "the bar, but one run can be luck; --observe turns them on",
     )
     assert deep.observing(cleared, None).on is False  # the table and the file are the only things read
@@ -1062,7 +1067,7 @@ def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_w
     decided = deep.observing(cleared, None)
     assert decided.on is False
     assert decided.line == (
-        f"deep: observations off -- {cleared.where} measured below the bar on your recorded runs; the standing shipped "
+        f"observations off -- {cleared.where} measured below the bar on your recorded runs; the standing shipped "
         "with samt has it clearing the bar, but the stricter decides: your runs are newer and on your machine, and a "
         "provider can change a model under the same name; --observe turns them on"
     )
@@ -1071,7 +1076,7 @@ def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_w
     decided = deep.observing(below, None)
     assert decided.on is False
     assert decided.line == (
-        f"deep: observations off -- {below.where} measured below the bar on its recorded runs; your 2 recorded runs "
+        f"observations off -- {below.where} measured below the bar on its recorded runs; your 2 recorded runs "
         "(2026-10-09) have it clearing the bar, but the stricter decides: a run below the bar is below it wherever it "
         "was recorded; --observe turns them on"
     )

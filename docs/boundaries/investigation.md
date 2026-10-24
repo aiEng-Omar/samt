@@ -19,7 +19,8 @@ for the answer key. Thirteen rules:
   gone. Typed-only stands.
 - **Only the open criteria, and never a goal code checks end to end.** The
   question is the one `full_run` already asks (`Anchoring.open`). Nothing
-  open: no model, the same `no model called` line, the flag changes nothing.
+  open: no model, the same one line before the run (`by code; no model
+  call`), the flag changes nothing.
   Something open: the investigator *replaces* the proposer for this run and
   is asked about the open criteria alone — the schema's keys are the open
   set (`proposer.tool_schema(keys=)`), and a key outside it is rejected by

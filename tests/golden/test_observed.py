@@ -242,10 +242,11 @@ def test_an_observation_moves_no_byte_of_the_report_the_json_or_the_exit_code(mo
     assert observed.exit_code == plain.exit_code == EXIT.get(name, 0), observed.stderr
     assert observed.stdout == plain.stdout
     assert "observ" not in observed.stdout
-    header = f"samt: observations (1, the investigator's opinions; nothing above depends on them):"
-    assert header in observed.stderr.splitlines(), observed.stderr
-    assert f"samt:     -- {path}: |{line}" in observed.stderr.splitlines()
-    assert not [line for line in plain.stderr.splitlines() if line.startswith("samt: observation")]
+    lines = observed.stderr.splitlines()
+    assert "Observations (1, the investigator's opinions)" in lines, observed.stderr
+    assert f"       -- {path}: |{line}" in lines
+    assert lines.index("Result") < lines.index("Observations (1, the investigator's opinions)")
+    assert not [line for line in plain.stderr.splitlines() if line.startswith("Observations")]
 
 
 # --- the live transcripts, under the same measure --------------------------------------------

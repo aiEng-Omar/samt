@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 from test_chat import ScriptedClient
-from test_cli import runner, tagged, use_client
+from test_cli import items_of, runner, tagged, use_client
 from test_proposer import tool_call
 
 import samt.cli
@@ -401,7 +401,7 @@ class Session:
     def say(self, line: str) -> None:
         self.said.append(line)
 
-    def announce(self, model: str) -> None:
+    def announce(self, model: str, request: dict) -> None:
         self.events.append("announce")
 
     def record(self, usage, cost, retries) -> None:
@@ -437,7 +437,6 @@ def test_a_test_is_sealed_only_after_a_run_that_passed_and_two_typed_yeses(shop:
     assert session.events == ["announce", "record", f"ask: {seal.RUN_IT}", f"ask: {seal.SEAL_IT}"]
     assert len(client.calls) == 1 and len(session.ran) == 1
     said = "\n".join(session.said)
-    assert "the signatures in shop/pricing.py (no code) and the criterion's text go to" in session.said[0]
     assert said.index("This test checks:") < said.index("The code:")
     assert "It passes on a copy of the project today" in said
 
@@ -509,7 +508,7 @@ def test_what_cannot_be_sealed_costs_no_call(shop: Path):
     client = ScriptedClient(drafted())
     with pytest.raises(SealError):
         seal.run(
-            shop, "1.2", "`shop/cart.py` exists", ask=input, say=print, announce=lambda m: None,
+            shop, "1.2", "`shop/cart.py` exists", ask=input, say=print, announce=lambda m, r: None,
             record=lambda u, c, r: None, execute=Staged(untouched=0), client=client, model=MODEL,
         )
     assert client.calls == []
@@ -544,7 +543,14 @@ def test_sealing_from_the_command_line_prices_records_and_seals(shop: Path, tty,
     monkeypatch.setitem(seal.run.__globals__, "complete", lambda body, client_=None: client.create(**body))
     result = runner.invoke(seal_app, [str(shop), "1.1"], input="y\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr + result.stdout
-    assert f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: 1 model call" in result.stderr
+    # The screen before the first call (docs/boundaries/screens.md, rule
+    # 3): what leaves the machine is the signatures, never the code -- the
+    # line `seal.run` said on stdout until 2026-10-24.
+    lines = result.stderr.splitlines()
+    assert lines[0] == "samt seal: drafts a sealed test for 1.1"
+    assert items_of(result.stderr)["Model"] == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1)"
+    assert "Sent: the signatures in shop/pricing.py (no code) and the criterion's text" in " ".join(result.stderr.split())
+    assert "samt: calling" not in result.stderr  # one call: the screen priced it
     assert "samt: sealed for 1.1: 2 checks, kept outside the project." in result.stderr
     # Commands may not run here yet: the user is told what the line will read.
     assert "1.1 will read [not run: pass --run-tests]" in result.stderr

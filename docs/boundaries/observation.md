@@ -15,11 +15,13 @@ extra model call, no new ledger kind. Nine rules:
   not on `Report`, not in `samt . --json`, not in a history entry and not in
   any MCP result — by construction: no field exists for it, so
   `server.ReportResult(Report)` cannot carry one and `history.Entry` cannot
-  store one. It is printed where the notices and the canary are printed, on
-  stderr after `record`'s lines, under one header of its own
-  (`cli.observation_lines`): `samt: observations (N, the investigator's
-  opinions; nothing above depends on them):`, then one `samt: observation:
-  P.C <concern>` with the cited line beneath it. Display only, pinned the
+  store one. It is printed on stderr after the result section that holds
+  the notices and the canary -- last, apart from it -- under a title of its
+  own (`cli.observation_lines`): `Observations (N, the investigator's
+  opinions)`, the line `nothing in the report depends on them`, then each
+  as `P.C  <concern>` with the cited line beneath it (until 2026-10-24,
+  step 5 of the plan, the header said "nothing above depends on
+  them" and was printed above the report it meant). Display only, pinned the
   way the canary is: the same scripted transcript with and without
   `--observe` prints the same stdout, the same `--json`, the same exit code
   and the same history entry. It is not put in `Run.warnings`, so the
@@ -119,13 +121,16 @@ extra model call, no new ledger kind. Nine rules:
   also reaches one labelled section on a person's stderr, which moves no
   verdict, tag, count, exit code, byte of `--json`, history entry or MCP
   result, and `--no-observe` is the person's override.
-- **Priced before, like everything else.** `deep.price_lines` carries the
-  decision as one line, every run under `--deep` — on: `deep: observations
+- **Priced before, like everything else.** The screen before the first
+  call (`cli.deep_screen`, the four items of docs/boundaries/screens.md
+  rule 3) carries the decision as one line beneath the items, every run
+  under `--deep` (`deep.Observing.line`; until 2026-10-24 the third of
+  `deep.price_lines`, prefixed `deep:`) — on: `observations
   on -- up to 3, the investigator's opinions, printed on stderr apart from
   the report and never in it`, with `; on by default: <destination> cleared
   the bar on every recorded run` (or `on your 2 recorded runs (<dates>)` for
-  a standing measured here) when no flag was typed; off: `deep:
-  observations off -- ` then `--no-observe`, or `<destination> measured
+  a standing measured here) when no flag was typed; off: `observations
+  off -- ` then `--no-observe`, or `<destination> measured
   below the bar on its recorded runs; --observe turns them on`, or
   `<destination> is not measured enough: every recorded run cleared the bar,
   but one run can be luck; --observe turns them on`, or `<destination> is
@@ -193,7 +198,7 @@ A measured fact about those runs on these goldens,
 not a promise, and said here as for `--deep`: other projects, other models.
 No number is put beside an observation (agent rule 2): precision is a
 property of a transcript, computed by a test, never shown beside a line or
-on the price line.
+on the screen before a call.
 
 One drop is worth recording because it must *not* move the gate. In gpt-4.1
 run 2 both `overreach` observations cited `app/counter.py` by the heads

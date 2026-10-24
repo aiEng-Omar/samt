@@ -21,8 +21,13 @@ import pytest
 from typer.testing import CliRunner
 
 import samt.cli
+import samt.draft
+import samt.ledger
 import samt.setup
+from samt import report as report_module
 from samt import screen
+from samt.models import Report, guard
+from samt.trust import Price
 from samt.cli import (
     EXIT_NO_REPORT,
     agents_app,
@@ -399,6 +404,235 @@ def test_the_moved_facts_of_setup_have_their_new_home(monkeypatch, tmp_path: Pat
     assert "  ok  " in out and "strict" not in out and "unrecorded" not in out
     # The timeout, on the run-tests row.
     assert "  run tests   yes, 120s per command (the default)" in out.splitlines()
+
+
+# --- the screens converted in step 5: `samt .`, the draft and `samt seal` --------------------
+
+LISTED = Price(input_per_million=0.1, output_per_million=0.4)
+"""A price OpenRouter lists for the model, so the figures show: the list is
+read once per process in a real run and never in a test."""
+
+
+def blocks(lines: list[str]) -> list[list[str]]:
+    """Stderr cut where a line starts at column 0: a screen or a section is
+    its title and the indented lines under it; a standalone `samt:` line is
+    a block of its own."""
+    found: list[list[str]] = []
+    for line in lines:
+        if not line.startswith(" ") or not found:
+            found.append([line])
+        else:
+            found[-1].append(line)
+    return found
+
+
+def block(lines: list[str], title: str) -> list[str]:
+    [found] = [each for each in blocks(lines) if each[0].startswith(title)]
+    return found
+
+
+def check_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
+    """`samt .` as a new user sees it: plain on the planted project, with
+    --deep --observe on a copy, and on a goal code checks end to end, with
+    a listed price so the figures show."""
+    from test_chat import ScriptedClient
+    from test_cli import PROPOSAL, anchored_project, use_client
+    from test_cli_deep import OBSERVING
+    from test_proposer import FakeClient, tool_call
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setitem(samt.cli.call_price.__globals__, "listed_price", lambda model, provider, client=None: LISTED)
+    plain_root, _, _ = sample_project(tmp_path / "plain")
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    plain_run = runner.invoke(app, [str(plain_root)])
+    deep_root, _, _ = sample_project(tmp_path / "deep")
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    deep_run = runner.invoke(app, [str(deep_root), "--deep", "--observe"])
+    free_run = runner.invoke(app, [str(anchored_project(tmp_path / "anchored")), "--run-tests"])
+    return {"plain": plain_run, "deep": deep_run, "free": free_run}
+
+
+def test_samt_dot_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp_path: Path):
+    shown = check_screens(monkeypatch, tmp_path)
+    for name in ("plain", "deep"):
+        lines = shown[name].stderr.splitlines()
+        assert lines[0] == samt.cli.CHECK_TITLE, name
+        for title in (samt.cli.CHECK_TITLE, "Result"):
+            each = block(lines, title)
+            assert_screen(each, (each[0],))
+    observed = block(shown["deep"].stderr.splitlines(), "Observations (")
+    # The cited line is the file's own text behind the gutter, never wrapped:
+    # the width rule holds over everything but it.
+    assert_screen([line for line in observed if "-- src/app/models.py: |" not in line], (observed[0],))
+    free = shown["free"].stderr.splitlines()
+    assert free[:2] == ["samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 1 symbol on a copy"]
+    for each in blocks(free):
+        assert_screen(each, (each[0],))
+
+
+def test_samt_dot_is_the_four_items_before_its_call(monkeypatch, tmp_path: Path):
+    # Rule 3: the four labels in order, the base URL on the Model line, the
+    # figures and today's spend on the Cost line; nothing is asked (a typed
+    # `samt .` is its own yes), so the items are the whole screen but for
+    # the lines beneath them.
+    shown = check_screens(monkeypatch, tmp_path)
+    for name in ("plain", "deep"):
+        before = block(shown[name].stderr.splitlines(), samt.cli.CHECK_TITLE)
+        items = [line for line in before[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+        assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS), name
+        text = " ".join(" ".join(before).split())
+        assert "(https://openrouter.ai/api/v1)" in text and "Cost: typically under a cent, at most $0." in text
+        assert "priced by the provider; today $0.00 so far" in text
+    deep = " ".join(" ".join(block(shown["deep"].stderr.splitlines(), samt.cli.CHECK_TITLE)).split())
+    assert "up to 5 model calls and 20 reads within 120s" in deep and "up to 120.0 kB of file text" in deep
+    assert "observations on -- up to 3" in deep  # the decision, beneath the items
+
+
+def test_the_result_section_comes_after_the_report_and_names_the_problem_first(monkeypatch, tmp_path: Path):
+    # Rule 2: the report on stdout, then the result section on stderr, its
+    # first line the report in one line with every problem named; the
+    # observations after it, apart, saying nothing in the report depends on
+    # them.
+    shown = check_screens(monkeypatch, tmp_path)
+    lines = shown["deep"].stderr.splitlines()
+    result = block(lines, "Result")
+    assert result[1:3] == ["  The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1);", "  phase 2 of 2"]
+    assert result[-1] == "  Recorded in .samt/history, new and git-ignored; `samt history` reads it"
+    assert lines.index("Result") < lines.index("Observations (1, the investigator's opinions)")
+    assert lines[lines.index("Observations (1, the investigator's opinions)") + 1] == "  nothing in the report depends on them"
+    assert [each[0] for each in blocks(lines)][-2:] == ["Result", "Observations (1, the investigator's opinions)"]
+
+
+def test_the_moved_facts_of_samt_dot_have_their_new_home(monkeypatch, tmp_path: Path):
+    # Rule 11, the plan's moved-facts table for step 5.
+    from test_cli import anchored_project
+
+    shown = check_screens(monkeypatch, tmp_path)
+    plain = shown["plain"].stderr
+    # The price line's words, now the items: no `calling` line, no `note:`.
+    assert "samt: calling" not in plain and "note:" not in plain
+    # The first run's `history: ... created` line: the result's last line.
+    assert "created" not in plain and plain.splitlines()[-1].startswith("  Recorded in .samt/history, new")
+    # The investigator's rounds: --details; its one line: the result section.
+    deep = shown["deep"].stderr
+    assert "samt: deep 1/5" not in deep and "  The investigator: 2 model calls of 5" in block(deep.splitlines(), "Result")[3]
+    # The probe line: --details, the count kept on the screen before the run.
+    root = anchored_project(tmp_path / "probed")
+    default = runner.invoke(app, [str(root), "--run-tests"]).stderr
+    detailed = runner.invoke(app, [str(root), "--run-tests", "--details"]).stderr
+    assert "probing 1 symbol" not in default and "  then probes up to 1 symbol on a copy" in default.splitlines()
+    assert "samt: probing 1 symbol on a copy of the project: up to 3 more runs of your tests" in detailed
+    # The record of work's lines: --details.
+    monkeypatch.setattr(samt.cli, "_record_work", lambda root, run: ["record of work not written: read-only file system"])
+    default = runner.invoke(app, [str(root), "--run-tests"]).stderr
+    detailed = runner.invoke(app, [str(root), "--run-tests", "--details"]).stderr
+    assert "record of work" not in default
+    assert "  record of work not written: read-only file system" in block(detailed.splitlines(), "Result")
+
+
+def test_the_draft_and_seal_screens_are_the_four_items(monkeypatch, tmp_path: Path):
+    # Converted with `samt .` (decided 2026-10-24: no step owns them, so the
+    # cost line reaches them now): the draft's offer and its typed opening,
+    # and `samt seal`'s opening, each the four items of rule 3.
+    import samt.seal
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_draft import drafted, project as draft_project, scaffolded
+    from test_proposer import FakeClient
+    from test_seal import GOAL, PRICING, STATE, drafted as sealed_draft
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setitem(samt.cli.call_price.__globals__, "listed_price", lambda model, provider, client=None: LISTED)
+    typed_root = scaffolded(draft_project(tmp_path / "typed"))
+    use_client(monkeypatch, FakeClient(drafted()))
+    typed = runner.invoke(init_app, [str(typed_root), "--write", "--draft"], input="n\na todo app\n\ny\n")
+    assert typed.exit_code == 0, typed.stderr
+    opening = block(typed.stderr.splitlines(), samt.draft.OFFER_TITLE)
+    offered_root = draft_project(tmp_path / "offered")
+    use_client(monkeypatch, FakeClient(drafted()))
+    offered = runner.invoke(init_app, [str(offered_root), "--write"], input="n\nn\n")
+    out = offered.stdout.splitlines()
+    at = next(index for index, line in enumerate(out) if line.endswith(samt.draft.OFFER_TITLE))
+    question = next(index for index in range(at, len(out)) if out[index].startswith("Draft FINAL_RESULT.md now?"))
+    offer = [samt.draft.OFFER_TITLE, *out[at + 1 : question]]
+
+    shop = tmp_path / "shop-project"
+    (shop / "shop").mkdir(parents=True)
+    (shop / "shop" / "__init__.py").write_bytes(b"")
+    (shop / "shop" / "pricing.py").write_bytes(PRICING.encode("utf-8"))
+    (shop / "FINAL_RESULT.md").write_bytes(GOAL.encode("utf-8"))
+    (shop / "PROJECT_STATE.md").write_bytes(STATE.encode("utf-8"))
+    client = ScriptedClient(sealed_draft())
+    use_client(monkeypatch, client)
+    monkeypatch.setitem(samt.seal.run.__globals__, "complete", lambda body, client_=None: client.create(**body))
+    sealed = runner.invoke(seal_app, [str(shop), "1.1"], input="y\ny\n")
+    assert sealed.exit_code == 0, sealed.stderr
+    seal_opening = block(sealed.stderr.splitlines(), "samt seal: drafts a sealed test for 1.1")
+
+    for lines in (opening, offer, seal_opening):
+        assert_screen(lines, (lines[0],))
+        items = [line for line in lines[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+        assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS), lines[0]
+        text = " ".join(" ".join(lines).split())
+        assert "(https://openrouter.ai/api/v1)" in text and "at most $0.01 a call, priced by the provider; today $0.00 so far" in text
+    assert "the signatures in shop/pricing.py (no code) and the criterion's text" in " ".join(" ".join(seal_opening).split())
+
+
+EXPECTED = Path(__file__).parent / "golden" / "expected"
+
+
+@pytest.mark.parametrize("path", sorted(EXPECTED.glob("*.json")), ids=lambda path: path.stem)
+def test_the_summary_line_names_every_problem_the_report_holds(path: Path):
+    # The user's condition on question 1 (decided 2026-10-21): never only a
+    # count. A golden whose report has a CONTRADICTED, a broken guard or a
+    # `[NOT met]` has its number on the line, in that order.
+    report = Report.model_validate_json(path.read_text(encoding="utf-8"))
+    line = report_module.summary_line(report)
+    assert line.startswith("The checks: ") and not screen.banned(line)
+    named = line.split("; ")[0]
+    for each in report.contradictions:
+        assert f"{each.claim.phase}.{each.claim.criterion}" in named.split(" contradicted (")[1].split(")")[0], line
+    problems = False
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            word = report_module.tag(criterion)
+            number = f"{phase.number}.{criterion.number}"
+            if word == report_module.GUARD_BROKEN:
+                assert number in named.split(" broken (")[1].split(")")[0], line
+                problems = True
+            elif word == report_module.NOT_MET and not guard(criterion.text):
+                assert number in named.split(" not met (")[1].split(")")[0], line
+                problems = True
+    if not problems and not report.contradictions:
+        assert line.endswith(" criteria met") or line.endswith(" criterion met"), line
+    where = "goal reached" if report.current_phase is None else f"phase {report.current_phase} of {len(report.phases)}"
+    assert where in line
+
+
+def test_the_summary_line_reads_as_the_plan_says():
+    # The plan's own examples, from the planted project's report.
+    report = Report.model_validate_json((EXPECTED / "planted.json").read_text(encoding="utf-8"))
+    assert report_module.summary_line(report) == "The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1); phase 2 of 2"
+    reached = Report.model_validate_json((EXPECTED / "complete.json").read_text(encoding="utf-8"))
+    met, _, _, total = report_module.criteria_counts(reached)
+    assert report_module.summary_line(reached) == f"The checks: goal reached, {met} of {total} criteria met"
+
+
+def test_the_cost_line_says_typical_and_most_who_prices_and_today():
+    assert screen.cost_line(priced="priced by the provider", spent=0.0, typical=0.001, most=0.0123) == (
+        "typically under a cent, at most $0.02, priced by the provider; today $0.00 so far"
+    )
+    assert screen.cost_line(priced="priced by you", spent=0.25, limit=2.0, most=0.004, each=True) == (
+        "at most $0.01 a call, priced by you; today $0.25 so far of $2.00"
+    )
+    assert screen.cost_line(priced="priced by the provider", spent=0.0, unpriced="1 unpriced: 1 samt . call") == (
+        "priced by the provider; today $0.00 so far (1 unpriced: 1 samt . call)"
+    )
+    # A ceiling rounds up and never reads as free.
+    assert screen.ceiling(0.0001) == "$0.01" and screen.ceiling(0.011) == "$0.02" and screen.ceiling(0.0) == "$0.00"
+    assert samt.ledger.dollars_for(samt.ledger.Usage(2, 1_000_000, 500_000), LISTED) == pytest.approx(0.6)
+    assert samt.ledger.dollars_for(samt.ledger.Usage(1, 1, 1), None) is None
+    assert samt.ledger.dollars_for(samt.ledger.Usage(1, 1, 1), Price(input_per_million=0, output_per_million=0)) is None
 
 
 # --- the table of shared messages (rule 7) --------------------------------------------

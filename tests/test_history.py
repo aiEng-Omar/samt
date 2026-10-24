@@ -38,7 +38,7 @@ from samt.models import (
     Verdict,
 )
 from samt.proposer import KEY_ENV
-from test_cli import declared_options, planted, use_client  # noqa: F401
+from test_cli import declared_options, notices_of, planted, use_client  # noqa: F401
 from test_proposer import FakeClient, needs_fixture, recorded
 
 runner = CliRunner()
@@ -584,11 +584,14 @@ def test_the_credential_reaches_no_history_byte(monkeypatch, planted):  # noqa: 
 @needs_fixture
 def test_the_first_run_says_the_directory_now_exists_and_later_runs_do_not(monkeypatch, planted):  # noqa: F811
     use_client(monkeypatch, FakeClient(recorded()))
+    # The last line of the result section (the plan, `samt .`):
+    # new and git-ignored the first time, how many runs it keeps after.
     first = runner.invoke(app, [str(planted)])
-    assert "created" in first.stderr and history.RUNS in first.stderr
+    assert first.stderr.splitlines()[-1] == f"  Recorded in .samt/{history.RUNS}, new and git-ignored; `samt history` reads it"
 
     use_client(monkeypatch, FakeClient(recorded()))
-    assert "created" not in runner.invoke(app, [str(planted)]).stderr
+    second = runner.invoke(app, [str(planted)]).stderr
+    assert "new and git-ignored" not in second and second.splitlines()[-1] == f"  Recorded in .samt/{history.RUNS} (2 runs kept)"
 
 
 @needs_fixture
@@ -601,7 +604,7 @@ def test_a_history_that_cannot_be_written_warns_and_changes_no_outcome(monkeypat
     result = runner.invoke(app, [str(planted)])
     assert result.exit_code == EXIT_CONTRADICTED  # the lie is still a lie
     assert "CONTRADICTED" in result.stdout
-    assert "history not written: read-only file system" in result.stderr
+    assert result.stderr.splitlines()[-1] == "  Not recorded in .samt/history: read-only file system"
     assert not (planted / ".samt").exists()
 
 
@@ -1186,7 +1189,7 @@ def test_a_second_run_prints_its_notices_on_stderr_and_the_same_report_on_stdout
     second = runner.invoke(app, [str(planted)])
     assert second.exit_code == first.exit_code == EXIT_CONTRADICTED
     assert second.stdout == first.stdout
-    assert "samt: notice: 1.1's text changed since it was last met" in second.stderr
+    assert any(each.startswith("notice: 1.1's text changed since it was last met") for each in notices_of(second.stderr))
     assert "notice" not in second.stdout
     assert "notice" not in first.stderr
 

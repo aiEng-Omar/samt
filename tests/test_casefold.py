@@ -403,7 +403,7 @@ def test_samt_dot_accuses_a_case_different_done_line_only_where_the_disk_folds(p
     write(project, "FINAL_RESULT.md", GOAL)
     write(project, "PROJECT_STATE.md", STATE)
     result = runner.invoke(app, [str(project)])
-    assert "no model called" in result.stderr, result.stderr
+    assert "by code; no model call" in result.stderr, result.stderr
     if folds:
         assert result.exit_code == 1, result.stdout + result.stderr
         assert "CONTRADICTED" in result.stdout and "`shop/models.py` -- the model, with nope" in result.stdout

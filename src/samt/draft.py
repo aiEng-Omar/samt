@@ -49,7 +49,6 @@ imported by `cli.py` alone — `init.py` still imports no model.
 import os
 import re
 import tempfile
-import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -58,6 +57,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from samt import screen
 from samt.init import Runner, detect_runner
 from samt.languages import probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE
@@ -693,21 +693,6 @@ def write(root: Path, text: str, expected: bytes | None) -> None:
 
 # --- the session -------------------------------------------------------------------
 
-def wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
-    """`text` as lines of at most 80 columns, broken between words only
-    (`setup.wrap`'s rule, kept here so the draft imports no more than it
-    does): the first line starts with `first` (`indent` when None), the
-    rest with `indent`."""
-    return textwrap.fill(
-        text,
-        width=80,
-        initial_indent=indent if first is None else first,
-        subsequent_indent=indent,
-        break_long_words=False,
-        break_on_hyphens=False,
-    )
-
-
 EXAMPLE = "A Python CLI that converts temperatures, with tests that pass and a README."
 """The one example every free-text prompt of the draft shows (2026-10-12:
 three trials ended at `>` because the prompt did not say what to write)."""
@@ -780,50 +765,58 @@ class Approved:
     guards: int = 0
 
 
-def priced_words(priced: str) -> str:
-    """What the offer says about each call's cost, from the price line's own
-    words (`ledger.price_words`): priced before it is made, by whom; or
-    unpriced -- and then what that means, that no limit counts it. A second
-    trial (2026-10-09) read "each call is priced before it is made" on a
-    provider that sends no price with none typed, which was not true."""
-    if priced.startswith("unpriced"):
-        return f"each call is {priced}, and is not counted against any limit"
-    return f"each call is priced before it is made ({priced})"
+OFFER_TITLE = f"samt init --draft: a model writes {FINAL_RESULT} from your description"
+"""The title of the draft's screen before its first call (docs/boundaries/screens.md, rule 1)."""
+
+SENT = "your description and the project's file names and symbol names, never file contents"
+"""What leaves the machine on every call of a drafting session."""
 
 
-def offer_line(model: str, spent: str, wire: str, source: str, priced: str) -> str:
-    """The offer at the end of `samt init --write`: the model, the provider
-    and endpoint it goes to and why that row was chosen (`Selection.wire` and
-    `Selection.source`, the doctor's words), the most it will ask, how each
-    call is priced (`priced_words`), and what today has cost, before anything
-    is paid. Default No — a paid action, unlike setup's free offer. The
-    provider was missing until a trial of 2026-10-08: the line named the
-    model alone, and a key exported for one provider chose the destination
-    without saying so."""
-    return "\n".join(
-        (
-            "Draft the goal file from your own words",
-            f"  A model writes {FINAL_RESULT} from a description you type. It may ask",
-            f"  up to {MAX_QUESTIONS} questions first. You see the draft and say yes, no or what",
-            "  to change; nothing is written without your yes.",
-            wrap(f"Model: {model} via {wire}", indent="    ", first="  "),
-            f"    ({source})",
-            "  Sent: your description and the project's file names and symbol names,",
-            "    never file contents.",
-            wrap(f"Cost: {priced_words(priced)}; today {spent} so far.", indent="    ", first="  "),
-            f"Draft {FINAL_RESULT} now? Enter is no [y/N] ",
-        )
+def offer_screen(model: str, cost: str, notes: tuple[str, ...] = (), *, question: bool = True) -> screen.Screen:
+    """The draft's screen before its first call: the four items of every
+    paid question (docs/boundaries/screens.md, rule 3) -- what happens and
+    how many calls at most; the model, the provider and endpoint it goes to
+    and why that one was chosen (`model`, from `cli.model_item`: the
+    doctor's words, since a key exported for one provider decides where the
+    project's text goes and until a trial of 2026-10-08 the line said only
+    the model); what leaves the machine; the most a call can cost and
+    today's spend (`cost`, `ledger.cost_words`) -- and the notes beneath
+    them. With `question` it is the offer at the end of `samt init
+    --write`, default No -- a paid action, unlike setup's free offer;
+    without, the opening of a typed `--draft`, which asks nothing."""
+    return screen.Screen(
+        OFFER_TITLE,
+        items=(
+            screen.Item(
+                "Does",
+                f"asks for a description and up to {MAX_QUESTIONS} questions, then shows a draft; "
+                f"nothing is written without your yes; up to {MAX_CALLS} model calls",
+            ),
+            screen.Item("Model", model),
+            screen.Item("Sent", SENT),
+            screen.Item("Cost", cost),
+        ),
+        body=notes,
+        question=f"Draft {FINAL_RESULT} now? Enter is no [y/N] " if question else None,
     )
 
 
-def offer(ask: Callable[[str], str], model: str, spent: str, wire: str, source: str, priced: str) -> bool:
+def offer(ask: Callable[[str], str], shown: screen.Screen) -> bool:
     """The offer, at a terminal only (the caller checks). Only a yes is a
     yes; Enter and end of input are no."""
     try:
-        answer = ask(offer_line(model, spent, wire, source, priced)).strip().lower()
+        answer = ask(shown.render()).strip().lower()
     except EOFError:
         return False
     return answer in ("y", "yes")
+
+
+def first_request(root: Path, model: str) -> dict[str, Any]:
+    """The first call of a session as it would go before a word is typed,
+    for the figures the screen says before anything is asked: the same
+    outline and runner `run` will send, with an empty description."""
+    root = Path(root)
+    return build_request("", (), render_snapshot(take(root)), model=model, runner=detect_runner(root), questions_left=True)
 
 
 def run(
@@ -831,7 +824,7 @@ def run(
     *,
     ask: Callable[[str], str],
     say: Callable[[str], None],
-    announce: Callable[[str], None],
+    announce: Callable[[str, dict[str, Any]], None],
     record: Callable[[dict[str, int] | None, float | None], None],
     client: Any = None,
     model: str | None = None,
@@ -840,7 +833,7 @@ def run(
     """One drafting session at a terminal: the description, at most
     `MAX_QUESTIONS` questions, a draft shown in full with what the gate
     dropped, then approval, feedback or no. Returns what was approved, or
-    None with the reason already said. `announce(model)` is called before
+    None with the reason already said. `announce(model, request)` is called before
     every call and `record(usage, cost, retries)` the moment each returns, so the
     price is on screen first and the ledger holds every call even if the
     session dies. Raises `ProposerError` for what the provider or the model
@@ -870,7 +863,7 @@ def run(
             runner=runner,
             questions_left=questions_left,
         )
-        announce(model)
+        announce(model, request)
         completion = complete(chat_completion_body(request), client)
         calls += 1
         record(usage_of(completion), cost_of(completion), retries_of(completion))

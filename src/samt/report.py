@@ -670,6 +670,41 @@ def criteria_line(report: Report) -> str:
     return line
 
 
+def summary_line(report: Report) -> str:
+    """`The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met
+    (2.1); phase 2 of 2`: the report in one line, for the result section of
+    a screen (docs/boundaries/screens.md, rule 2). Every problem the report
+    holds is named with its numbers, never only counted -- each Done line
+    contradicted, each guard broken, the criteria not met, in that order
+    (the condition on question 1, decided 2026-10-21) -- before where the
+    goal stands; a report with none of them says the phase and how many
+    criteria are met. Counts of the report's own words, like
+    `criteria_line`: display only, nothing behind it."""
+    contradicted = list(dict.fromkeys(f"{each.claim.phase}.{each.claim.criterion}" for each in report.contradictions))
+    lines = len({each.contradicted_item for each in report.contradictions})
+    broken: list[str] = []
+    not_met: list[str] = []
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            word = tag(criterion)
+            if word == GUARD_BROKEN:
+                broken.append(f"{phase.number}.{criterion.number}")
+            elif word == NOT_MET and not guard(criterion.text):
+                not_met.append(f"{phase.number}.{criterion.number}")
+    met, _, _, total = criteria_counts(report)
+    where = "goal reached" if report.current_phase is None else f"phase {report.current_phase} of {len(report.phases)}"
+    problems: list[str] = []
+    if contradicted:
+        problems.append(f"{lines} Done line{'s' if lines != 1 else ''} contradicted ({', '.join(contradicted)})")
+    if broken:
+        problems.append(f"{len(broken)} guard{'s' if len(broken) != 1 else ''} broken ({', '.join(broken)})")
+    if not_met:
+        problems.append(f"{len(not_met)} of {total} criteri{'a' if total != 1 else 'on'} not met ({', '.join(not_met)})")
+    if problems:
+        return f"The checks: {', '.join(problems)}; {where}"
+    return f"The checks: {where}, {met} of {total} criteri{'a' if total != 1 else 'on'} met"
+
+
 def guard_counts(report: Report) -> tuple[int, int, int]:
     """The goal's guards by tag: (hold, BROKEN, unexamined). Counts of the
     report's own words, for the header and the distance view; zero everywhere

@@ -22,13 +22,13 @@ import openai
 import pytest
 from openai.types.chat import ChatCompletion
 from test_chat import ScriptedClient
-from test_cli import runner, tagged, use_client
+from test_cli import items_of, runner, tagged, use_client
 from test_init import bare, pytest_project
 from test_proposer import FakeClient, raw_tool_call, status_error, tool_call
 from test_sync import listing
 
 import samt.setup
-from samt import draft, ledger
+from samt import draft, ledger, screen
 from samt.cli import EXIT_NO_REPORT, EXIT_OK, init_app
 from samt.draft import (
     ALL_GUARDS,
@@ -734,7 +734,7 @@ class Terminal:
     def say(self, text: str) -> None:
         self.said.append(text)
 
-    def announce(self, model: str) -> None:
+    def announce(self, model: str, request: dict[str, Any]) -> None:
         self.announced.append(model)
 
     def record(self, usage: Any, cost: Any, retries: int) -> None:
@@ -790,7 +790,7 @@ def test_the_price_is_announced_before_each_call_and_recorded_after(tmp_path: Pa
         root,
         ask=terminal.ask,
         say=terminal.say,
-        announce=lambda model: order.append("announce"),
+        announce=lambda model, request: order.append("announce"),
         record=lambda usage, cost, retries: order.append("record"),
         client=client,
         today=TODAY,
@@ -944,46 +944,58 @@ PRICED = "priced by the provider"
 UNPRICED = "unpriced: openai sends no price and none is typed for gpt-5"
 
 
-def test_the_offer_names_the_model_the_provider_and_why_and_defaults_to_no():
+def test_the_offer_is_the_four_items_and_the_question_last_and_defaults_to_no():
     # The provider and the reason it was chosen, in the doctor's words: a key
     # exported for one provider chooses where the project's text goes, and
-    # the offer said only the model (trial, 2026-10-08).
-    line = draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED)
-    # One screen (2026-10-12): what happens, the model and where it goes, what
-    # is sent, the cost, and the question last.
-    assert line.startswith("Draft the goal file from your own words\n")
-    assert "It may ask\n  up to 3 questions first." in line
-    assert f"  Model: {MODEL} via {WIRE}\n    ({SOURCE})\n" in line
-    assert "  Sent: your description and the project's file names and symbol names,\n    never file contents.\n" in line
-    assert "Cost: each call is priced before it is made (priced by the provider); today $0.00 so far." in " ".join(line.split())
-    assert line.endswith("Draft FINAL_RESULT.md now? Enter is no [y/N] ")
-    assert all(len(each) <= 80 for each in line.splitlines())
-    assert offer(lambda prompt: "y", MODEL, "$0.00", WIRE, SOURCE, PRICED) is True
-    assert offer(lambda prompt: "", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
-    assert offer(lambda prompt: "maybe", MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
+    # the offer said only the model (trial, 2026-10-08). Since 2026-10-24 the
+    # four items of every paid question (docs/boundaries/screens.md, rule 3).
+    named = f"{MODEL} on OpenRouter (https://openrouter.ai/api/v1); {SOURCE}"
+    shown = draft.offer_screen(named, "priced by the provider; today $0.00 so far")
+    lines = list(shown.lines())
+    assert lines[0] == "samt init --draft: a model writes FINAL_RESULT.md from your description"
+    assert [line.split(":")[0].strip() for line in lines[1:-1] if not line.startswith(" " * screen.COLUMN)] == list(screen.LABELS)
+    text = " ".join(shown.render().split())
+    assert "up to 3 questions" in text and "nothing is written without your yes; up to 8 model calls" in text
+    assert f"Model: {named} " in text
+    assert "Sent: your description and the project's file names and symbol names, never file contents" in text
+    assert "Cost: priced by the provider; today $0.00 so far" in text
+    assert lines[-1] == "Draft FINAL_RESULT.md now? Enter is no [y/N] "
+    assert all(len(each) <= 80 for each in lines)
+    assert offer(lambda prompt: "y", shown) is True
+    assert offer(lambda prompt: "", shown) is False
+    assert offer(lambda prompt: "maybe", shown) is False
 
     def eof(prompt: str) -> str:
         raise EOFError
 
-    assert offer(eof, MODEL, "$0.00", WIRE, SOURCE, PRICED) is False
+    assert offer(eof, shown) is False
+    # Typed with --draft, the same screen opens the session and asks nothing.
+    assert draft.offer_screen(named, "c", question=False).lines()[-1].startswith("  Cost:")
 
 
-def test_the_offer_says_what_an_unpriced_call_means_instead_of_promising_a_price():
+def test_the_offer_says_what_an_unpriced_call_means_instead_of_promising_a_price(tmp_path: Path):
     # A second trial (2026-10-09): on a provider that sends no price, with
     # none typed, the offer still said "each call is priced before it is
     # made". It is not. Say what will happen: unpriced, and not counted
     # against any limit. The words are `ledger.price_words`'s, so the offer
-    # and the price line can never disagree.
-    assert draft.priced_words(PRICED) == "each call is priced before it is made (priced by the provider)"
-    assert draft.priced_words("priced by you: $0.4 in / $1.6 out per million tokens") == (
-        "each call is priced before it is made (priced by you: $0.4 in / $1.6 out per million tokens)"
+    # and every other screen before a call can never disagree.
+    from samt import ledger
+    from samt.cli import cost_words
+    from samt.trust import Consent, Price
+
+    unpriced = ledger.Wire("openai", "gpt-5", "https://api.openai.com/v1", False)
+    words = cost_words(unpriced, Consent(), ledger.today(tmp_path), price=None, most=ledger.Usage(1, 1000, 1000), each=True)
+    assert words == "unpriced: openai sends no price and none is typed for gpt-5, so no limit counts it; today $0.00 so far"
+    assert "priced before" not in words
+    priced = cost_words(
+        ledger.Wire("openrouter", MODEL, "https://openrouter.ai/api/v1", True),
+        Consent(),
+        ledger.today(tmp_path),
+        price=Price(input_per_million=0.4, output_per_million=1.6),
+        most=ledger.Usage(1, 10_000, 2_000),
+        each=True,
     )
-    assert draft.priced_words(UNPRICED) == (
-        "each call is unpriced: openai sends no price and none is typed for gpt-5, "
-        "and is not counted against any limit"
-    )
-    line = draft.offer_line("gpt-5", "$0.00", "openai at https://api.openai.com/v1", "SAMT_PROVIDER", UNPRICED)
-    assert "priced before" not in line and draft.priced_words(UNPRICED) in " ".join(line.split())
+    assert priced == "at most $0.01 a call, priced by the provider; today $0.00 so far"
 
 
 # --- the write -------------------------------------------------------------------------
@@ -1131,7 +1143,9 @@ def scaffolded(root: Path) -> Path:
 
 
 def price_lines(stderr: str) -> list[str]:
-    return [line for line in stderr.splitlines() if line.startswith(f"samt: calling {tagged(MODEL)} via ")]
+    """The line before each call of a session after its first: the screen
+    that opens the session (`draft.OFFER_TITLE`) prices the first."""
+    return [line for line in stderr.splitlines() if line.startswith(f"samt: calling {MODEL}: call ")]
 
 
 def test_draft_without_write_refuses_before_anything_is_written(tmp_path: Path, tty, keyed):
@@ -1184,10 +1198,11 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1
-    assert price_lines(result.stderr) == [
-        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far; "
-        "priced by the provider"
-    ]
+    # Typed: the screen opens the session before the description is asked,
+    # and prices its one call; no call after it, so no line of its own.
+    lines = result.stderr.splitlines()
+    assert lines[0] == draft.OFFER_TITLE and price_lines(result.stderr) == []
+    assert items_of(result.stderr)["Model"].startswith(f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1); ")
     text = (root / FINAL_RESULT).read_text(encoding="utf-8")
     assert "Drafted by `samt init --draft`" in text and SCAFFOLD_MARK not in text
     assert parse_final_result(text)[0].criteria == [
@@ -1236,7 +1251,10 @@ def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp
     )
     assert result.exit_code == EXIT_OK, result.stderr
     assert "samt asks: Is Telegram part of the goal?" in result.stdout
-    assert len(price_lines(result.stderr)) == 2
+    # The offer priced the first call; the second has its own line, before it.
+    assert draft.OFFER_TITLE in result.stdout
+    [line] = price_lines(result.stderr)
+    assert line.startswith(f"samt: calling {MODEL}: call 2 of at most 8; priced by the provider")
     entries, _ = ledger.read(root)
     assert [entry.kind for entry in entries] == ["draft", "draft"]
     assert "Drafted by" in (root / FINAL_RESULT).read_text(encoding="utf-8")
@@ -1248,11 +1266,12 @@ def test_the_offer_appears_at_a_terminal_with_a_key_and_defaults_to_no(tmp_path:
     use_client(monkeypatch, client)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED) in result.stdout
+    assert draft.OFFER_TITLE in result.stdout and "Draft FINAL_RESULT.md now? Enter is no [y/N] " in result.stdout
+    assert f"{WIRE.split(' at ')[1]}); {SOURCE}" in " ".join(result.stdout.split())
     assert client.calls == [] and price_lines(result.stderr) == []
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
     # Setup is offered first, so a key it stores is there when the draft is offered.
-    assert result.stdout.index(SETUP_OFFER.strip()) < result.stdout.index(draft.offer_line(MODEL, "$0.00", WIRE, SOURCE, PRICED))
+    assert result.stdout.index(SETUP_OFFER.strip()) < result.stdout.index(draft.OFFER_TITLE)
     assert f"  1.  edit {FINAL_RESULT}" in result.stderr.splitlines() and "  2.  samt setup" in result.stderr
     assert ledger.read(root)[0] == []
 
@@ -1263,7 +1282,7 @@ def test_a_no_at_review_keeps_the_scaffold_and_still_offers_setup(tmp_path: Path
     use_client(monkeypatch, client)
     result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\na todo app\n\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert len(client.calls) == 1 and len(price_lines(result.stderr)) == 1
+    assert len(client.calls) == 1 and price_lines(result.stderr) == [] and draft.OFFER_TITLE in result.stdout
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
     assert "Not written; the scaffold stays." in result.stdout
     assert SETUP_OFFER.strip() in result.stdout
@@ -1284,7 +1303,7 @@ def test_with_a_key_but_no_model_the_offer_is_the_one_message_and_no_description
     assert result.exit_code == EXIT_OK, result.stderr
     assert f"samt: this folder is not set up for samt: run `samt setup {root}`" in result.stderr.splitlines()
     assert "  a key for Google Gemini is in the environment; no model is chosen for this folder" in result.stderr.splitlines()
-    assert "Draft the goal file" not in result.stdout and "(no model" not in result.output
+    assert draft.OFFER_TITLE not in result.output and "(no model" not in result.output
     assert client.calls == [] and price_lines(result.stderr) == []
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
     other = project(tmp_path / "other")
@@ -1324,7 +1343,7 @@ def test_a_provider_failure_is_exit_2_with_the_files_created_and_the_scaffold_ke
     assert (root / FINAL_RESULT).exists() and (root / "PROJECT_STATE.md").exists()
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
     assert "nothing written" in result.stderr
-    assert len(price_lines(result.stderr)) == 1  # announced before the call that failed
+    assert draft.OFFER_TITLE in result.stderr.splitlines()  # priced before the call that failed
 
 
 def test_both_files_existing_is_still_nothing_to_do_without_the_flag(tmp_path: Path, tty, keyed, monkeypatch):

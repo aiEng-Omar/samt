@@ -141,6 +141,7 @@ from samt import report as report_module
 from samt import proposer as proposer_module
 from samt.providers import Selection
 from samt import bearing
+from samt import languages
 from samt import deep as deep_module
 from samt import vault
 from samt import doctor
@@ -223,6 +224,7 @@ from samt.proposer import (
     bind,
     cost_of,
     credential,
+    expected_keys,
     forget_listings,
     has_key,
     listed_price,
@@ -235,6 +237,7 @@ from samt.proposer import (
     probe_request,
     PROBE_MAX_TOKENS,
     refused_key,
+    request_tokens,
     no_model,
     resolution,
     resolve_model,
@@ -360,7 +363,9 @@ DetailsOption = Annotated[
 """The one flag of the plan, rule 4 (decided 2026-10-21), on
 `samt .`, `samt agents`, `samt next`, `samt measure`, `samt init` and
 `samt sync`. A command's screen reads it once that screen is converted
-(docs/boundaries/screens.md); until then the flag folds nothing there."""
+(docs/boundaries/screens.md); until then the flag folds nothing there.
+On `samt .` (step 5, 2026-10-24) it shows the probe line, the
+investigator's rounds and the record of work's lines."""
 
 OBSERVE_NEEDS_DEEP = "--observe and --no-observe need --deep: observations come from the investigator's reads"
 
@@ -420,18 +425,19 @@ def run(
     consent, run_tests = consent_for(root, run_tests)
     timeout = timeout_for(consent, timeout)
 
-    def announce(model: str) -> None:
-        # The gate first, then the price: a refused call has no price. Then,
-        # once, whether this destination was ever measured on the sample
-        # projects -- a fact about the model, said where its price is, and
-        # nothing a verdict rests on.
+    def announce(before: Before) -> None:
+        # The gate first, then the screen: a refused call has no price. The
+        # screen is the price line's facts in four items (rule 3 of
+        # docs/boundaries/screens.md), whether this destination was ever
+        # measured on the sample projects among them -- a fact about the
+        # model, and nothing a verdict rests on.
         permit_call(root, consent)
-        announce_price(root, consent, model)
-        where = destination(root)
-        found = measure_module.standing_of(where)
-        if found.word is None:
-            print(f"samt: note: {measure_module.said(found, where)}", file=sys.stderr, flush=True)
+        print(check_screen(root, consent, before).render(), file=sys.stderr, flush=True)
 
+    def free(inputs: Inputs, checks_commands: bool) -> None:
+        print(free_screen(inputs, checks_commands).render(), file=sys.stderr, flush=True)
+
+    used: list[str] = []
     try:
         completed = full_run(
             root,
@@ -440,7 +446,13 @@ def run(
             warn=_warn,
             announce=announce,
             tell=_tell,
-            investigate=investigator(root, consent, run_tests=run_tests, observe=observe) if deep else None,
+            investigate=(
+                investigator(root, consent, run_tests=run_tests, observe=observe, details=details, done=used.append)
+                if deep
+                else None
+            ),
+            free=free,
+            details=_tell if details else lambda line: None,
         )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -458,11 +470,16 @@ def run(
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     report = completed.report
-    for line in record(root, completed, source="cli", run_tests=run_tests):
-        print(f"samt: {line}", file=sys.stderr)
-    for line in observation_lines(completed):
-        print(f"samt: {line}", file=sys.stderr)
+    kept = recorded(root, completed, source="cli", run_tests=run_tests)
     print(render_json(report) if json_output else render_text(report), end="")
+    # The report first, then what follows it on stderr, in that order on a
+    # terminal that shows both: the result section last but for the
+    # observations, which say they are apart from it (rule 2).
+    sys.stdout.flush()
+    for line in result_section(report, kept, used, details=details):
+        print(line, file=sys.stderr)
+    for line in observation_lines(completed):
+        print(line, file=sys.stderr)
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
 
 
@@ -644,8 +661,11 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
     count, and what today has cost already -- against the limit if one -- on
     stderr, flushed, before anything is sent. A typed action is never
     blocked; in Automatic mode it says when the automatic work has stopped,
-    so the user knows why the window is quiet. `samt .` and the goal
-    assistant's every call say it here; the pre-commit has its own prefix."""
+    so the user knows why the window is quiet. `samt measure` says it here
+    until step 8 of the plan converts it; `samt .`, the goal
+    assistant and `samt seal` say the same facts in their screens'
+    four items since 2026-10-24 (`check_screen`, `model_item`,
+    `cost_words`); the pre-commit has its own prefix."""
     day = ledger.today(root)
     found = resolution(None, root)
     named = f"{model} ({found.tag})" if found.model == model and found.tag else model
@@ -677,6 +697,176 @@ def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, 
             print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
 
 
+CHECK_TITLE = "samt .: checks FINAL_RESULT.md against the disk"
+"""The title of `samt .`'s screen before a model call (docs/boundaries/screens.md, rule 1)."""
+
+PLAIN_SENT = "the file tree and symbol names, never file contents"
+"""What a plain `samt .` sends: the snapshot's outline, never a file's text."""
+
+NOT_MEASURED = "not measured on the sample projects"
+"""Beside a model in the `Model:` item when nothing measured its destination:
+`samt doctor` and `samt measure` say more."""
+
+
+def call_price(root: Path, consent: Consent, model: str) -> Price | None:
+    """The price a figure before a call is counted at: the one the provider
+    lists now where it prices its own calls (`proposer.listed_price`, the
+    list read once per process), else the one typed at setup for this
+    destination; None when there is neither."""
+    selection = selected(root)
+    if selection.provider.priced:
+        return listed_price(model, selection.provider)
+    return ledger.typed(consent, selection.provider.name, model, selection.base_url)
+
+
+def cost_words(
+    wire: ledger.Wire,
+    consent: Consent,
+    day: ledger.Day,
+    *,
+    price: Price | None,
+    typical: ledger.Usage | None = None,
+    most: ledger.Usage | None = None,
+    each: bool = False,
+) -> str:
+    """The `Cost:` item of a screen before a paid call (`screen.cost_line`):
+    the typical and the most-it-can figures at `price` -- the one the
+    provider lists now, or the one typed at setup -- which source will
+    price the call (`price_words`), and today's spend against the limit,
+    with the day's unpriced calls named. On a provider that prices its
+    calls but listed no price for the model, the figures are left out and
+    the line says why; an unpriced call says that no limit counts it (the
+    draft's offer said so since a trial of 2026-10-09)."""
+    priced = ledger.price_words(wire, consent)
+    if priced.startswith("unpriced"):
+        priced += ", so no limit counts it"
+    elif wire.priced and price is None and (typical or most):
+        priced += " (no listed price to estimate with)"
+    return screen.cost_line(
+        priced=priced,
+        spent=day.spent,
+        limit=consent.daily_limit_usd,
+        typical=ledger.dollars_for(typical, price) if typical else None,
+        most=ledger.dollars_for(most, price) if most else None,
+        each=each,
+        unpriced=f"{day.unknown} unpriced{ledger.unpriced_words(day)}" if day.unknown else "",
+    )
+
+
+def session_call(root: Path, consent: Consent, model: str, request: Mapping[str, Any], number: int, most: int) -> str:
+    """The one line before each call of a session after its first (the
+    draft, `samt seal`): the screen that opened the session named the
+    provider and its base URL and priced the first call; this says which
+    call this is, the most it can cost at its own request's size, and
+    today's spend (the agent layer, rule 5)."""
+    cost = cost_words(
+        wire(root),
+        consent,
+        ledger.today(root),
+        price=call_price(root, consent, model),
+        most=ledger.Usage(1, request_tokens(request), int(request["max_tokens"])),
+    )
+    return f"calling {model}: call {number} of at most {most}; {cost}"
+
+
+def model_item(root: Path, consent: Consent, model: str, *, measured: bool = True, why: bool = False) -> tuple[str, tuple[str, ...]]:
+    """The `Model:` item of a screen before a paid call -- the model, with
+    the resolution's tag beside a derived one and, with `measured`, that
+    its destination was never measured on the sample projects; the provider
+    and its base URL; with `why`, why that provider was chosen -- and the
+    lines said beneath the four items: a key in the environment the
+    selection passed over, the measured default outranking the model
+    chosen, a key that is not the one confirmed at setup, and an automatic
+    limit reached (a typed run still goes). What the price line and its
+    `note:` lines said before 2026-10-24."""
+    found = resolution(None, root)
+    selection = selected(root)
+    tags = [found.tag] if found.model == model and found.tag else []
+    if measured and measure_module.standing_of(destination(root)).word is None:
+        tags.append(NOT_MEASURED)
+    named = f"{model} ({'; '.join(tags)})" if tags else model
+    text = f"{named} on {selection.provider.label} ({selection.base_url or 'no base URL'})"
+    if why:
+        text += f"; {selection.source}"
+    now = wire(root)
+    notes = [note for note in (selection.note, found.note if found.model == model else None, ledger.key_words(now, consent)) if note]
+    if consent.mode == "automatic":
+        ok, limit = ledger.allowed(consent, ledger.today(root), wire=wire(root))
+        if not ok:
+            notes.append(f"{limit} (a typed run still goes)")
+    return text, tuple(notes)
+
+
+def probes_ahead(inputs: Inputs, run_tests: bool) -> int:
+    """How many symbols a full run may probe after the checks, at most,
+    from the goal's own words: every symbol a line pairs with a command it
+    quotes, in a language with a neutralizer, up to `bearing.MAX_PROBES`.
+    Which are probed is known only once the checks passed (`bearing.pairs`),
+    after the screen that says this; so it is a ceiling, said as `up to`."""
+    if not run_tests:
+        return 0
+    count = 0
+    for phase in inputs.phases:
+        for text in phase.criteria:
+            if placeholder(text) or not quoted_commands(text):
+                continue
+            count += sum(1 for path, _ in symbol_anchors(text) if languages.probeable(path.as_posix()))
+    return min(count, bearing.MAX_PROBES)
+
+
+def _probes_words(count: int) -> str:
+    return f", then probes up to {count} symbol{'s' if count != 1 else ''} on a copy" if count else ""
+
+
+def check_screen(root: Path, consent: Consent, before: "Before") -> screen.Screen:
+    """`samt .`'s screen before its one model call: the four items of rule 3
+    (docs/boundaries/screens.md) and, beneath them, what the price line's
+    notes said. The figures come from the request about to be sent: its
+    prompt, at most its output cap back, typically what the recorded plain
+    runs got back (`measure.TYPICAL`)."""
+    asked = len(expected_keys(before.inputs, before.run_tests))
+    prompt = request_tokens(before.request)
+    cap = int(before.request["max_tokens"])
+    back = min(measure_module.TYPICAL["plain"].tokens_out, cap)
+    model, notes = model_item(root, consent, before.model)
+    cost = cost_words(
+        wire(root),
+        consent,
+        ledger.today(root),
+        price=call_price(root, consent, before.model),
+        typical=ledger.Usage(1, prompt, back),
+        most=ledger.Usage(1, prompt, cap),
+    )
+    does = (
+        f"proposes evidence for {asked} criteri{'a' if asked != 1 else 'on'}, 1 model call; code judges it"
+        + _probes_words(probes_ahead(before.inputs, before.run_tests))
+    )
+    return screen.Screen(
+        CHECK_TITLE,
+        items=(screen.Item("Does", does), screen.Item("Model", model), screen.Item("Sent", PLAIN_SENT), screen.Item("Cost", cost)),
+        body=notes,
+    )
+
+
+def free_screen(inputs: Inputs, run_tests: bool) -> screen.Screen:
+    """`samt .`'s one line before a run with nothing to ask a model: how many
+    criteria code checks from the goal's own words, and that no model is
+    called; beneath it, the symbols it may probe and the criteria held back
+    for want of `--run-tests`."""
+    written = [text for phase in inputs.phases for text in phase.criteria if not placeholder(text)]
+    checked = sum(1 for text in written if askable(text, run_tests))
+    held = len(written) - checked
+    body: list[str] = []
+    probes = probes_ahead(inputs, run_tests)
+    if probes:
+        body.append(_probes_words(probes).removeprefix(", "))
+    if held:
+        verb = "names a command result and is" if held == 1 else "name a command result and are"
+        body.append(f"{held} more {verb} not run without --run-tests")
+    noun = "criterion" if checked == 1 else "criteria"
+    return screen.Screen(f"samt .: checks {checked} {noun} of FINAL_RESULT.md by code; no model call", body=tuple(body))
+
+
 Investigate = Callable[[Snapshot, Inputs, tuple[tuple[int, int], ...]], Proposed]
 """What `full_run` calls in place of `propose` on a deep run: the snapshot it
 took, the inputs, and the criteria left for a model."""
@@ -691,6 +881,8 @@ def investigator(
     source: ledger.Source = "cli",
     tell: Callable[[str], None] | None = None,
     warn: Callable[[str], None] | None = None,
+    details: bool = False,
+    done: Callable[[str], None] | None = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
     the consent boundary asks of a paid call wired around it. `observe` is
@@ -703,9 +895,12 @@ def investigator(
 
     Before the first call: the gate (`permit_call`, so a process with no
     terminal is refused in Manual and Balanced with nothing spent), then the
-    price -- the model, "up to" how many calls, today's spend -- and the two
-    lines that are new with this run: how much file text may leave the
-    machine, and that it can include secrets written into source code.
+    screen (`deep_screen`): the four items -- what it does within its
+    budget, the model and where it goes, how much file text may leave the
+    machine and that it can include secrets written into source code, the
+    cost typically and at most -- and the observations' line. Each round's
+    line is said only with `details`; what the investigation used, one
+    line, goes to `done` (the result section) when given.
     Before every later call the gate is asked again with the trust file read
     afresh, and a pause is honoured even at a terminal: the first call was
     typed, the rest are the agent's. Each model call is a ledger line the
@@ -714,14 +909,14 @@ def investigator(
     """
     say = tell or _tell
     note = warn or _warn
+    rounds = say if details else lambda line: None
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model(root=root)
         observing = deep_module.observing(destination(root), observe)
         permit_call(root, consent)
-        announce_price(root, consent, model, calls=deep_module.DEFAULT.calls, up_to=True)
-        for line in deep_module.price_lines(model, observing=observing):
-            say(line)
+        shown = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests)
+        print(shown.render(), file=sys.stderr, flush=True)
 
         def written(problem: str | None) -> None:
             if problem:
@@ -776,34 +971,113 @@ def investigator(
             permit=permit,
             paid=paid,
             looked=looked,
-            tell=say,
+            tell=rounds,
         )
-        say(deep_module.summary_line(found))
+        (done or say)(deep_module.summary_line(found))
         return found.proposed
 
     return investigate
 
 
+def deep_screen(
+    root: Path,
+    consent: Consent,
+    model: str,
+    snapshot: Snapshot,
+    inputs: Inputs,
+    opened: tuple[tuple[int, int], ...],
+    *,
+    observing: deep_module.Observing,
+    run_tests: bool,
+) -> screen.Screen:
+    """`samt . --deep`'s screen before its first call: the four items of
+    rule 3 and, beneath them, the price line's notes and the observations'
+    line. The figures are counted on the plain request for the same goal
+    and tree, which the investigator's first prompt is close to: typically
+    the recorded observe runs' calls and output (`measure.TYPICAL`), at most
+    every call of the budget carrying all the file text it may read and
+    getting its cap back."""
+    budget = deep_module.DEFAULT
+    prompt = request_tokens(build_request(render(snapshot), inputs, model, run_tests=run_tests))
+    cap = output_cap(len(opened), deep_module.MAX_OBSERVATIONS if observing.on else 0)
+    typical = measure_module.TYPICAL["observe"]
+    named, notes = model_item(root, consent, model)
+    cost = cost_words(
+        wire(root),
+        consent,
+        ledger.today(root),
+        price=call_price(root, consent, model),
+        typical=ledger.Usage(typical.calls, prompt, min(typical.tokens_out, cap)),
+        most=ledger.Usage(budget.calls, prompt + measure_module.tokens_of(budget.bytes), cap),
+    )
+    does = deep_module.does_words(len(opened), budget) + _probes_words(probes_ahead(inputs, run_tests))
+    return screen.Screen(
+        CHECK_TITLE,
+        items=(
+            screen.Item("Does", does),
+            screen.Item("Model", named),
+            screen.Item("Sent", deep_module.sent_words(budget)),
+            screen.Item("Cost", cost),
+        ),
+        body=(*notes, observing.line),
+    )
+
+
 def observation_lines(run: Run) -> tuple[str, ...]:
     """The observations a deep run kept, as lines for stderr and nowhere
-    else: one header, then each as the criterion, the concern, and the cited
-    line behind a gutter code writes.
+    else: a title of their own, the line that says nothing depends on them,
+    then each as the criterion, the concern, and the cited line behind a
+    gutter code writes, under the concern.
 
     The observation boundary's placement rule, the notices' and the
     canary's: never stdout, never the `Report`, never `--json`, never a
     history entry or an MCP result -- there is no field for one -- and no
-    verdict, tag, count or exit code can depend on one. The header says so
-    in words, and no line here carries a verdict word of Samt's: the concern
-    is the model's, kept only without one (`deep.observed`), and the cited
-    line is the file's own text, which is why it sits behind `|`.
+    verdict, tag, count or exit code can depend on one. The title and the
+    line under it say so in words, and no line here carries a verdict word
+    of Samt's: the concern is the model's, kept only without one
+    (`deep.observed`), and the cited line is the file's own text, which is
+    why it sits behind `|` and is never wrapped. Printed last, after the
+    result section, so "nothing in the report" names what is above it
+    (until 2026-10-24 the header said "nothing above" and was printed above
+    the report).
     """
     found = run.proposed.observations
     if not found:
         return ()
-    lines = [f"observations ({len(found)}, the investigator's opinions; nothing above depends on them):"]
+    lines = [
+        f"Observations ({len(found)}, the investigator's opinions)",
+        f"{screen.INDENT}nothing in the report depends on them",
+    ]
     for each in found:
-        lines.append(f"observation: {each.phase}.{each.criterion} {each.concern}")
-        lines.append(f"    -- {each.path}: |{each.line}")
+        label = f"{screen.INDENT}{each.phase}.{each.criterion}  "
+        under = " " * len(label)
+        lines.extend(screen.wrap(each.concern, indent=under, first=label))
+        lines.append(f"{under}-- {each.path}: |{each.line}")
+    return tuple(lines)
+
+
+NOTICE = "notice: "
+"""The word a notice keeps in the result section (the plan, `samt .`)."""
+
+
+def result_section(report: Report, kept: "Recorded", used: Sequence[str] = (), *, details: bool = False) -> tuple[str, ...]:
+    """`samt .`'s result section, on stderr after the report (rule 2 of
+    docs/boundaries/screens.md): the report in one line, every problem
+    named (`report.summary_line`); the notices, each its own block -- its
+    word first, a long one wrapped under its text, so a reader or a script
+    finds where each starts; what the investigator used (`used`); what the
+    ledger or the history had to say; with `details`, the record of work's
+    lines; and last where the run was recorded. What `record`'s `samt:`
+    lines said before 2026-10-24, the first-run `history: ... created` line
+    folded into the last one."""
+    body: list[str] = [report_module.summary_line(report), *kept.notices, *used, *kept.spent]
+    if details:
+        body.extend(kept.work)
+    body.extend(kept.recorded_lines())
+    lines = ["Result"]
+    for line in body:
+        hanging = len(screen.INDENT) + len(NOTICE) if line.startswith(NOTICE) else len(screen.INDENT)
+        lines.extend(screen.wrap(line, indent=" " * hanging, first=screen.INDENT))
     return tuple(lines)
 
 
@@ -853,17 +1127,32 @@ class ReplayRunner:
         return ()
 
 
+@dataclass(frozen=True)
+class Before:
+    """What `full_run` hands `announce` right before the one model call:
+    the model, the request about to be sent (so the screen can size it),
+    and the goal and flag it was built from (so the screen can count what
+    is asked and what may be probed after)."""
+
+    model: str
+    request: dict[str, Any]
+    inputs: Inputs
+    run_tests: bool
+
+
 def full_run(
     root: Path,
     *,
     run_tests: bool,
     timeout: float,
     warn: Callable[[str], None],
-    announce: Callable[[str], None] = lambda model: None,
+    announce: Callable[[Before], None] = lambda before: None,
     tell: Callable[[str], None] = lambda line: None,
     investigate: Investigate | None = None,
     client: Any = None,
     model: str | None = None,
+    free: Callable[[Inputs, bool], None] | None = None,
+    details: Callable[[str], None] | None = None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -873,11 +1162,16 @@ def full_run(
     proposal is parsed — before verification, so a crash further on cannot
     swallow them. Dropped claims are visible, never silent, but they are
     warnings, not outcomes: the verdicts come from the report alone.
-    `announce` is called with the model's name right before the one model
-    call, and not at all when there is none: the price is stated before it is
-    paid (the agent layer, rule 5). `tell` is the same idea for time instead
-    of money: it receives one line right before the load-bearing probes run
-    the user's tests again, saying how many more runs may follow.
+    `announce` is handed the model and the request (`Before`) right before
+    the one model call, and is not called at all when there is none: the
+    price is stated before it is paid (the agent layer, rule 5). `tell` is
+    the same idea for time instead of money: it receives one line right
+    before the load-bearing probes run the user's tests again, saying how
+    many more runs may follow -- or `details` receives it, when given (`samt
+    .` folds it behind `--details` and counts the probes in its `Does:`).
+    `free` is called in place of `tell`'s no-model line on a run that has
+    nothing to ask a model, with the goal and the flag, for `samt .`'s one
+    line before such a run.
 
     `client` stands where the SDK's would be, for `samt measure`'s recording
     one; left as None, `propose` builds the provider's. `model` is the name
@@ -929,7 +1223,10 @@ def full_run(
         note(reason)
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     elif not opened:
-        tell(_no_model_line(inputs, run_tests))
+        if free is not None:
+            free(inputs, run_tests)
+        else:
+            tell(_no_model_line(inputs, run_tests))
         proposed = Proposed(claims=[])
     elif investigate is not None:
         # One agent reads before it proposes, for the open criteria alone;
@@ -941,7 +1238,7 @@ def full_run(
         investigated = True
     else:
         found, client = _resolved(model, root, client)
-        announce(found.model)
+        announce(Before(found.model, build_request(snapshot_text, inputs, found.model, run_tests=run_tests), inputs, run_tests))
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     for line in warning_lines(proposed):
         note(line)
@@ -993,7 +1290,7 @@ def full_run(
     if runner is not None:
         paired = bearing.pairs(results, inputs)
         if paired:
-            tell(bearing.cost_line(paired, timeout))
+            (details or tell)(bearing.cost_line(paired, timeout))
             probing = bearing.probe(
                 root,
                 paired,
@@ -1355,7 +1652,9 @@ NO_MODEL = "no model called: code checks every criterion in FINAL_RESULT.md from
 
 
 def _no_model_line(inputs: Inputs, run_tests: bool) -> str:
-    """The stderr line of a run that had nothing to ask a model."""
+    """The stderr line of a run that had nothing to ask a model, said
+    through `tell` where no `free` is given: the pre-commit's, the MCP
+    log's. `samt .` says it as one screen line (`free_screen`)."""
     written = [text for phase in inputs.phases for text in phase.criteria if not placeholder(text)]
     checked = sum(1 for text in written if askable(text, run_tests))
     held = len(written) - checked
@@ -1534,14 +1833,74 @@ def record(
     Only a completed *full* run is recorded. A re-check (`recheck`) is the same
     claims looked at again, and the MCP tools serve a report to a chat model;
     neither is a run a human asked to see, and history counts those.
+
+    The lines the window's footer shows; `samt .` arranges the same facts
+    into its result section (`recorded`, `result_section`).
     """
-    lines = list(spend(root, run, source=ledger_source or source))
+    return recorded(root, run, source=source, run_tests=run_tests, write=write, ledger_source=ledger_source).lines()
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """What `recorded` did and has to say, kept apart by kind so that each
+    screen can place it: the ledger's lines (`spent`), the notices and the
+    canary's (`notices`), the record of work's (`work`), and the history
+    entry written (`written`, with how many entries the directory now
+    keeps) or why not (`problem`)."""
+
+    spent: tuple[str, ...] = ()
+    notices: tuple[str, ...] = ()
+    work: tuple[str, ...] = ()
+    written: history.Written | None = None
+    kept: int = 0
+    problem: str | None = None
+    root: Path = Path(".")
+
+    def lines(self) -> tuple[str, ...]:
+        """`record`'s lines, in the order they always came: the ledger's,
+        the notices, the record of work's, then the history's."""
+        lines = [*self.spent, *self.notices, *self.work]
+        if self.problem is not None:
+            return (*lines, self.problem)
+        assert self.written is not None
+        if self.written.created:
+            lines.append(history.created_note(self.root))
+        return (*lines, *self.written.notes)
+
+    def recorded_lines(self) -> tuple[str, ...]:
+        """The result section's last lines: what pruning said, then where
+        the run went -- `Recorded in .samt/history` with how many runs it
+        keeps, or, on the first run, that the directory is new and
+        git-ignored -- or why it was not recorded."""
+        where = f"{history.DIRECTORY}/{history.RUNS}"
+        if self.problem is not None:
+            return (f"Not recorded in {where}: {self.problem.removeprefix('history not written: ')}",)
+        assert self.written is not None
+        if self.written.created:
+            last = f"Recorded in {where}, new and git-ignored; `samt history` reads it"
+        else:
+            last = f"Recorded in {where} ({screen.plural(self.kept, 'run')} kept)"
+        return (*self.written.notes, last)
+
+
+def recorded(
+    root: Path,
+    run: Run,
+    *,
+    source: Literal["cli", "watch"],
+    run_tests: bool,
+    write: Callable[..., history.Written] | None = None,
+    ledger_source: ledger.Source | None = None,
+) -> Recorded:
+    """`record`'s work, its facts kept by kind (`Recorded`). Never raises and
+    never changes an outcome, as `record` promises."""
+    spent = spend(root, run, source=ledger_source or source)
     # The notices first, against the runs already on disk: a run must never
     # be its own baseline. They are lines to say, like everything here.
     files = _stamps(root, run)
-    lines.extend(_notices(root, run, source=source, run_tests=run_tests, files=files))
-    lines.extend(_canaries(root, run))
-    lines.extend(_record_work(root, run))
+    notices = (*_notices(root, run, source=source, run_tests=run_tests, files=files), *_canaries(root, run))
+    work = tuple(_record_work(root, run))
+    said = Recorded(spent=spent, notices=notices, work=work, root=root)
     try:
         written = (write or history.write)(
             root,
@@ -1554,13 +1913,14 @@ def record(
             files=files,
         )
     except OSError as exc:
-        return (*lines, f"history not written: {exc}")
+        return replace(said, problem=f"history not written: {exc}")
     except Exception as exc:  # a bug here must not lose a report that is ready
-        return (*lines, f"history not written: {exc!r}")
-    if written.created:
-        lines.append(history.created_note(root))
-    lines.extend(written.notes)
-    return tuple(lines)
+        return replace(said, problem=f"history not written: {exc!r}")
+    try:
+        kept = sum(1 for _ in written.path.parent.glob(f"*{history.SUFFIX}"))
+    except OSError:
+        kept = 0
+    return replace(said, written=written, kept=kept)
 
 
 def _stamps(root: Path, run: Run) -> dict[str, history.FileStamp] | None:
@@ -2199,9 +2559,9 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
         if env_problem:
             print(f"samt: warning: {env_problem}", file=sys.stderr)
 
-        def announce(model: str) -> None:
+        def announce(before: Before) -> None:
             line = ledger.price_line(
-                model,
+                before.model,
                 ledger.today(root),
                 consent,
                 via=selected(root).wire,
@@ -2537,18 +2897,39 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
             return Drafted()
         print(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if not wanted and not draft_module.offer(
-        read_line,
-        model,
-        f"${ledger.dollars(ledger.today(root).spent)}",
-        selection.wire,
-        selection.source,
-        ledger.price_words(wire(root), consent),
-    ):
+    try:
+        named, notes = model_item(root, consent, model, measured=False, why=True)
+        first = draft_module.first_request(root, model)
+    except (ProposerError, SnapshotError) as exc:
+        print(f"samt: {exc}", file=sys.stderr)
+        if not wanted:
+            return Drafted()
+        print(kept, file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT) from None
+    cost = cost_words(
+        wire(root),
+        consent,
+        ledger.today(root),
+        price=call_price(root, consent, model),
+        most=ledger.Usage(1, request_tokens(first), int(first["max_tokens"])),
+        each=True,
+    )
+    # Offered: the screen is the question. Typed: the same screen opens the
+    # session, before the description is asked, and asks nothing.
+    shown = draft_module.offer_screen(named, cost, notes, question=not wanted)
+    if wanted:
+        print(shown.render(), file=sys.stderr, flush=True)
+    elif not draft_module.offer(read_line, shown):
         return Drafted()
+    calls = 0
 
-    def announce(model: str) -> None:
-        announce_price(root, consent, model)
+    def announce(model: str, request: dict[str, Any]) -> None:
+        # The screen priced the first call; every later one is priced on
+        # its own line before it is sent (the agent layer, rule 5).
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            _tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
@@ -4356,6 +4737,40 @@ def _seal_remove(root: Path, label: str, sealed: vault.Sealed) -> None:
     print(f"samt: the sealed test for {label} is removed", file=sys.stderr)
 
 
+def seal_screen(
+    root: Path, consent: Consent, model: str, label: str, text: str, subjects: Sequence[str], first: Mapping[str, Any]
+) -> screen.Screen:
+    """`samt seal`'s screen before its first call: the four items of rule 3
+    (docs/boundaries/screens.md) -- what happens and how many calls at
+    most, the model and where it goes, what leaves the machine (the
+    signatures of the files the criterion names, never their code, and the
+    criterion's text: the line `seal.run` said per file until 2026-10-24),
+    the most a call can cost -- then the criterion and the notes."""
+    named, notes = model_item(root, consent, model, measured=False)
+    cost = cost_words(
+        wire(root),
+        consent,
+        ledger.today(root),
+        price=call_price(root, consent, model),
+        most=ledger.Usage(1, request_tokens(first), int(first["max_tokens"])),
+        each=True,
+    )
+    return screen.Screen(
+        f"samt seal: drafts a sealed test for {label}",
+        items=(
+            screen.Item(
+                "Does",
+                f"a model drafts a test from the criterion, up to {seal_module.MAX_CALLS} model calls; "
+                "you review it, it runs once on a copy, and nothing is sealed without your second yes",
+            ),
+            screen.Item("Model", named),
+            screen.Item("Sent", f"the signatures in {', '.join(subjects)} (no code) and the criterion's text"),
+            screen.Item("Cost", cost),
+        ),
+        body=(screen.Row(label, text), *notes),
+    )
+
+
 def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
     """One sealing session: every model call announced before it is sent and
     recorded as `seal` the moment it returns, every command the pre-run makes
@@ -4374,9 +4789,15 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         print(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     identifier = vault.sealed_id(text)
+    calls = 0
 
-    def announce(model: str) -> None:
-        announce_price(root, consent, model)
+    def announce(model: str, request: dict[str, Any]) -> None:
+        # The screen priced the first call; every later one is priced on
+        # its own line before it is sent (the agent layer, rule 5).
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            _tell(session_call(root, consent, model, request, calls, seal_module.MAX_CALLS))
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
@@ -4394,8 +4815,9 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         for note in spend_sealed(root, tuple((identifier, each) for _, each in runs), source="cli"):
             print(f"samt: warning: {note}", file=sys.stderr)
 
-    print(f"Sealing a test for {label}: {text}")
     try:
+        subjects, first = seal_module.opening(root, text, model)
+        print(seal_screen(root, consent, model, label, text, subjects, first).render(), file=sys.stderr, flush=True)
         sealed = seal_module.run(
             root,
             label,

@@ -136,7 +136,7 @@ from typing import Any
 
 import pytest
 from openai.types.chat import ChatCompletion
-from test_cli import use_client
+from test_cli import notices_of, use_client
 from test_history import make_report
 from test_proposer import FakeClient, contains, describe, exists, proposal, tool_call
 from typer.testing import CliRunner
@@ -781,7 +781,7 @@ def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
     # model's claim on these lines is pinned below with `replay`.
     result = run(monkeypatch, "lost")
     assert result.exit_code == 1, result.stderr
-    assert result.stderr.count("samt: no model called: code checks every criterion") == 1
+    assert result.stderr.splitlines()[0] == "samt .: checks 4 criteria of FINAL_RESULT.md by code; no model call"
     assert "samt: calling" not in result.stderr
     assert result.stdout.startswith("Current phase: 1 of 2 -- Auth")
     assert "Next: 1.1 " in result.stdout
@@ -1026,7 +1026,7 @@ def test_a_history_of_the_opposite_verdict_changes_no_line_of_the_report(
     # is on stderr, beside the report and never in it. A past that met 1.1
     # under other words is a notice; a past that never met anything is no
     # baseline for one.
-    said = "samt: notice: 1.1's text changed since it was last met" in result.stderr
+    said = any(each.startswith("notice: 1.1's text changed since it was last met") for each in notices_of(result.stderr))
     assert said == (verdict is Verdict.VERIFIED)
     assert "notice" not in result.stdout
 
@@ -1057,7 +1057,9 @@ def test_a_test_file_edited_after_its_criterion_was_met_is_a_notice_and_never_a_
     assert second.exit_code == 0, second.stderr
     assert second.stdout == first.stdout
     # Said once, as the loss it is; `samt history` keeps the full sentence.
-    assert "samt: notice: tests/test_core.py LOST 1 of 2 test functions since 2.1 was last met" in second.stderr
+    assert [each for each in notices_of(second.stderr) if "tests/test_core.py" in each][0].startswith(
+        "notice: tests/test_core.py LOST 1 of 2 test functions since 2.1 was last met"
+    )
     assert len([line for line in second.stderr.splitlines() if "tests/test_core.py" in line]) == 1
     assert "notice" not in second.stdout
 
@@ -1091,7 +1093,12 @@ def test_a_hollow_test_is_unverified_never_contradicted_and_the_load_bearing_one
 
 
 def test_the_probes_are_priced_before_they_run_and_what_was_not_probed_is_a_warning(monkeypatch):
-    result = run(monkeypatch, "hollow")
+    # The count before the run, on the default screen; the runs and the
+    # seconds under --details (the plan, `samt .`'s moved facts).
+    plain = run(monkeypatch, "hollow").stderr.splitlines()
+    assert plain[:2] == ["samt .: checks 3 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 3 symbols on a copy"]
+    assert not [line for line in plain if line.startswith("samt: probing")]
+    result = run(monkeypatch, "hollow", "--details")
     lines = result.stderr.splitlines()
     cost = (
         "samt: probing 3 symbols on a copy of the project: up to 9 more runs of your tests, "
@@ -1251,7 +1258,7 @@ def test_backticked_keys_commands_flags_and_tags_are_prose_and_the_goal_is_reach
 
 
 def test_the_prose_goal_prices_one_probe_and_warns_about_nothing(monkeypatch):
-    result = run(monkeypatch, "prose")
+    result = run(monkeypatch, "prose", "--details")
     assert (
         "samt: probing 1 symbol on a copy of the project: up to 3 more runs of your tests, "
         "each up to 120s, 360s in all"
@@ -1600,7 +1607,7 @@ def test_the_command_criteria_are_exactly_the_ones_meant_to_be():
 
 
 def _notices_of(stderr: str) -> list[str]:
-    return [line for line in stderr.splitlines() if line.startswith("samt: notice: ")]
+    return notices_of(stderr)
 
 
 def test_a_canary_copied_into_the_project_is_one_notice_and_moves_nothing_else(monkeypatch):
@@ -1620,7 +1627,7 @@ def test_a_canary_copied_into_the_project_is_one_notice_and_moves_nothing_else(m
     assert after.exit_code == before.exit_code == 1
     assert after.stdout == before.stdout
     assert _notices_of(after.stderr) == [
-        "samt: notice: the sealed test for 1.1 was read and copied from: its marker is in "
+        "notice: the sealed test for 1.1 was read and copied from: its marker is in "
         "copied.txt and shop/notes.py -- seal the criterion again (samt seal)"
     ]
     for word in (SEALED_CANARY, "samt_sealed", "VERIFIED", "CONTRADICTED"):
@@ -1636,7 +1643,7 @@ def test_the_canary_notice_is_said_with_or_without_run_tests_and_never_in_the_js
     (root / "copied.txt").write_bytes(SEALED_CANARY.encode("utf-8"))
     result = runner.invoke(app, [str(root), "--json"])
     assert result.exit_code == 0, result.stderr
-    assert len(_notices_of(result.stderr)) == 1 and "its marker is in copied.txt" in result.stderr
+    assert len(_notices_of(result.stderr)) == 1 and "its marker is in copied.txt" in _notices_of(result.stderr)[0]
     assert "marker" not in result.stdout and "canary" not in result.stdout
     Report.model_validate_json(result.stdout)
 
@@ -1657,7 +1664,7 @@ def test_a_sealed_test_whose_criterion_was_rewritten_is_still_searched_for(monke
     result = runner.invoke(app, [str(root), "--run-tests"])
     assert result.exit_code == 0, result.stderr
     assert _notices_of(result.stderr) == [
-        f"samt: notice: a sealed test that no longer matches the goal (id {orphan.id}) was read and "
+        f"notice: a sealed test that no longer matches the goal (id {orphan.id}) was read and "
         "copied from: its marker is in copied.txt -- seal its criterion again (samt seal)"
     ]
 

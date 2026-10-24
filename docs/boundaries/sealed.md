@@ -128,7 +128,10 @@ a copy. Twelve rules:
   (`setup.interactive`) everything but the list exits 2 with nothing done:
   removing a sealed test lowers a protection, and showing one ends it.
   Every model call is priced before and recorded as `seal` in the ledger,
-  at most `seal.MAX_CALLS` a session; every run is a ledger `command` line
+  at most `seal.MAX_CALLS` a session -- the first on the screen that opens
+  the session (`cli.seal_screen`: its `Sent:` item names the files whose
+  signatures go, the line `seal.run` printed per file until 2026-10-24),
+  each later one on its own line (`cli.session_call`); every run is a ledger `command` line
   carrying the test's id (`Call.sealed`). It runs in every mode: a typed
   action.
 - **Each sealed test carries a canary, and a copy of it in the project is

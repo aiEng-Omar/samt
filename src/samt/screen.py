@@ -175,6 +175,45 @@ def money(usd: float) -> str:
     return f"${usd:.2f}"
 
 
+def ceiling(usd: float) -> str:
+    """A most-it-can-cost figure: rounded up to the cent, so a ceiling never
+    reads lower than it is and never as free (`$0.01` for anything under)."""
+    cents = -(-int(round(usd * 100_000)) // 1_000)  # up, from a figure rounded to a thousandth of a cent
+    return f"${max(cents, 1 if usd > 0 else 0) / 100:.2f}"
+
+
+def cost_line(
+    *,
+    priced: str,
+    spent: float,
+    limit: float | None = None,
+    typical: float | None = None,
+    most: float | None = None,
+    each: bool = False,
+    unpriced: str = "",
+) -> str:
+    """The `Cost:` item before a paid run (rule 3): what it typically costs
+    and the most it can, when a price is known; which source prices it
+    (`priced`, the ledger's words); and today's spend, against the limit
+    when there is one, with the day's calls nothing priced (`unpriced`, the
+    ledger's parenthesis). `each` says the ceiling is per call, for a
+    session whose number of calls the person decides. Replaced the price
+    line's `today $0.0009 so far` on `samt .`, the draft and `samt seal` on
+    2026-10-24 (step 5 of the plan)."""
+    figures = []
+    if typical is not None:
+        figures.append(f"typically {money(typical)}")
+    if most is not None:
+        figures.append(f"at most {ceiling(most)}{' a call' if each else ''}")
+    head = ", ".join([*figures, priced])
+    line = f"{head}; today {money(spent)} so far"
+    if limit is not None:
+        line += f" of ${limit:.2f}"
+    if unpriced:
+        line += f" ({unpriced})"
+    return line
+
+
 def moment(stamp: str) -> str:
     """`2026-10-21T09:15:02Z` as `2026-10-21 09:15Z`. The field is
     pattern-checked where it is read, so this is a slice, not a parse."""
