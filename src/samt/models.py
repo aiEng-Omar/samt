@@ -116,9 +116,11 @@ the setup and the doctor read one number without the doctor importing the
 verifier (2026-10-13, piece 7 of the plan)."""
 
 TIMEOUT_HINT = "samt setup --timeout SECONDS remembers another for this project"
-"""Said beside the default limit wherever it is shown -- `samt setup --show`,
-the doctor, the pre-commit -- so the person who meets the timed-out header on
-every run of a slow suite learns where to say the limit once."""
+"""Said beside the default limit wherever it is shown -- the doctor, the
+pre-commit -- so the person who meets the timed-out header on every run of a
+slow suite learns where to say the limit once. `samt setup` asks the limit
+itself, after a yes to the tests, and its summary says it on the `run tests`
+row (2026-10-24)."""
 
 
 def timeout_words(timeout: float | None) -> str:

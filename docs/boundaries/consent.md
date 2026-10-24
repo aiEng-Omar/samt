@@ -10,13 +10,25 @@ command reads it. Three modes, chosen once and changed by re-running setup:
   hooks); anything that runs code or costs money is typed.
 - **Automatic** — everything runs on its own, within a daily spend limit.
 
-Setup asks the mode, whether to run the project's tests, whether to install
-the hooks (not asked in Manual — a hook is an automatic check; the question
-names the coding agents found here, `hooks.question_words` over
-`hooks.detect`, or says how to add a stop hook later when none is), a daily
-spend limit (required for Automatic), and — on a provider whose row sends
-no price with its responses — the price: what the selected model costs per
-million input and output tokens (`--price-in`, `--price-out`). Since
+At a terminal setup opens with one screen naming its five questions, in
+the order it asks them (`setup.OPENING`; step 4 of the plan,
+2026-10-24 -- until then the model was asked after the hooks though init's
+offer promised it second): 1, where model calls go and the key (below,
+"The stored key"); 2, the model; 3, the mode; 4, whether to run the
+project's tests; 5, whether to install the hooks (not asked in Manual — a
+hook is an automatic check, and the screen says so under its mark; the
+question names the coding agents found here, `hooks.question_words` over
+`hooks.detect`, or says how to add a stop hook later when none is). Each
+is a progress mark and a title (`setup.mark`: `3 of 5  How much samt does
+on its own`), a follow-up keeping its question's number. Two more are
+asked only where they apply, each titled `one more:` (`setup.one_more`):
+a daily spend limit (required for Automatic), and — on a provider whose
+row sends no price with its responses — the price: what the selected
+model costs per million input and output tokens (`--price-in`,
+`--price-out`). A question the environment answers (`SAMT_PROVIDER`,
+`SAMT_MODEL`, a key exported) is said under its mark with what answered
+it and not asked; the variables that can answer one are named once, in
+the opening. Since
 2026-10-13 (piece 7 of the plan) a yes typed at the
 tests question has one follow-up: how long each test command may take
 (`setup._ask_timeout`: Enter keeps the recorded answer, else the default,
@@ -48,18 +60,29 @@ with `tool_choice` and no variant suffix, cheapest first at Samt's own
 mix; elsewhere by name), twenty a screen, every entry labelled not
 measured; *type a model name* asks for one. An id typed at the question,
 `list` and `none` are still read, unadvertised; `none` leaves it unset
-(`setup.NO_MODEL_CHOSEN`); end of input keeps what Samt would use.
+(`setup.NO_MODEL_CHOSEN`); end of input keeps what Samt would use; a
+number beyond the rows or the list is asked again, never taken as an id
+(2026-10-24: `9` was recorded as the model).
 Choosing pins the model: `proposer.resolution` reads the chosen
 destination before the measured default, Samt never switches it, and one
 note beside the price says when the measured default outranks it. Off a
 terminal nothing is asked and nothing chosen, never a guess. Every screen
-setup shows reads by the init boundary's rule (2026-10-12): a title, the
-options in columns, the question last saying what Enter does, no line
-wider than 80, and no internal term -- the destination is said as
-"automatic work goes to <model> on <provider>", on the screen and on the
-summary's `model` line; the word stays in this document, the doctor and
-the code. The price is
-for that destination. It is required for Automatic on
+setup shows keeps to the rules of docs/boundaries/screens.md (2026-10-21;
+the init boundary's rule of 2026-10-12, generalized): a title, the body
+indented, the question last saying what Enter does, no line wider than
+80, and no internal term -- the destination is said as "automatic work
+goes to <model> on <provider> and nowhere else", once every question is
+answered (`setup.said_back`), and on the summary's `model` line; the word
+stays in this document, the doctor and the code. The summary is one row
+per answer, the most telling first, the tests' timeout on the `run tests`
+row and the hook files on the `hooks` row (`setup.Applied`; what `samt
+hooks --install` would say beyond them is `samt hooks`' to show,
+decided 2026-10-24, since setup has no `--details`), and where the answers
+are recorded on its last line, once. Setup's last question, the probe,
+is the four items of every paid question (screens.md, rule 3, decided
+2026-10-24) and its answer is setup's own (`setup.probe_lines`); the
+strict words and the upstream stay on `samt doctor`'s provider line. The
+price is for that destination. It is required for Automatic on
 a row that sends none, free by default for a server on this machine
 (`setup.loopback`: `localhost`, a 127.x address, `::1`; said), and a price
 of 0 anywhere else — a local server off this machine included — is typed

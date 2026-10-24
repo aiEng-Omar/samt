@@ -630,13 +630,19 @@ def tty(monkeypatch):
 
 
 def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tmp_path):
-    from samt.setup import OFFER
+    from samt.setup import OFFER, OPENING
     from samt.trust import load
 
     root = pytest_project(tmp_path)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\n\nn\n\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\n\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert OFFER.strip() in result.stdout and "How much samt does on its own" in result.stdout
+    # The promise is said once: setup's opening is the offer, and the wizard
+    # that follows does not open again (the plan, step 4).
+    assert result.stdout.startswith(OPENING.render() + "\n" + OFFER.strip())
+    assert result.stdout.count(OPENING.title) == 1
+    # The tests question names the command the scaffold quotes.
+    assert "the commands FINAL_RESULT.md quotes (`pytest`)." in " ".join(result.stdout.split())
     # The same questions as samt setup: the model too, and the destination recorded.
     assert "Which model on OpenRouter" in result.stdout and load(root)[0].destination is not None
     consent, _ = load(root)
@@ -1066,9 +1072,9 @@ def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, t
     root = pytest_project(tmp_path)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(samt.setup, "read_secret", lambda prompt: "sk-or-typed-at-init")
-    # Setup: Enter; mode balanced; no tests; no hooks; the model kept; no to the probe.
+    # Setup: Enter; the model kept; mode balanced; no tests; no hooks; no to the probe.
     # Then the draft is offered (Enter is no), then the agent's choice (none).
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\nn\nn\n\n\n\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\nn\nn\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert keystore.read("OPENROUTER_API_KEY").value == "sk-or-typed-at-init"
     assert "Draft the goal file from your own words" in result.stdout and NO_KEY_NO_DRAFT not in result.stderr
@@ -1122,7 +1128,7 @@ def test_at_a_terminal_init_write_does_not_warn_about_the_entry_setup_replaces(t
 
     root = bare(tmp_path)
     stale_entry(root)
-    result = runner.invoke(init_app, [str(root), "--write"], input="\nbalanced\ny\n\nn\n\n\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="\n\nbalanced\ny\n\nn\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "warning" not in result.stderr and "cannot confirm" not in result.stderr
     consent, note = load(root)

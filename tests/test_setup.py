@@ -160,7 +160,8 @@ def test_without_a_terminal_one_lowering_flag_is_recorded_and_the_rest_kept(no_t
     assert lowered.exit_code == EXIT_OK, lowered.stderr
     consent = load(root)[0]
     assert consent.mode == "automatic" and consent.daily_limit_usd == 5.0 and not consent.run_tests
-    assert "recorded in" in lowered.stderr
+    # Where the answers are recorded is the summary's last line, said once.
+    assert lowered.stdout.splitlines()[-1].startswith("  recorded in ") and "recorded in" not in lowered.stderr
     cheaper = runner.invoke(setup_app, [str(root), "--limit", "1"])
     assert cheaper.exit_code == EXIT_OK and load(root)[0].daily_limit_usd == 1.0
     calmer = runner.invoke(setup_app, [str(root), "--mode", "balanced"])
@@ -174,7 +175,7 @@ def test_at_a_terminal_every_flag_given_asks_nothing_and_is_recorded(tty, tmp_pa
     consent, note = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert note is None
-    assert "recorded in" in result.stderr
+    assert "  recorded in " in result.stdout
     assert "mode        balanced" in result.stdout
 
 
@@ -192,7 +193,7 @@ def test_at_a_terminal_automatic_needs_a_limit_and_the_wizard_asks_for_it(tty, t
     ended = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"])
     assert ended.exit_code == EXIT_NO_REPORT and "end of input" in ended.stderr  # the limit was asked
     assert not path().exists()
-    given = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"], input="2\n")
+    given = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--run-tests", "--no-hooks"], input="\n2\n")
     assert given.exit_code == EXIT_OK, given.stderr
     assert load(root)[0].daily_limit_usd == 2.0
 
@@ -240,12 +241,28 @@ def test_show_prints_the_answers_asks_nothing_and_writes_nothing(no_tty, tmp_pat
 # --- a terminal: the wizard --------------------------------------------------------------
 
 
-def test_the_wizard_asks_the_four_questions_and_records_the_answers(tty, tmp_path):
+def test_the_wizard_asks_the_five_questions_in_the_order_the_opening_promises(tty, tmp_path):
+    # the plan, step 4: one opening naming the five, then each
+    # question under its mark -- the model second, as promised (it was asked
+    # after the hooks until 2026-10-24) -- and the limit as one more.
     root = git_dir(project(tmp_path))
-    result = runner.invoke(setup_app, [str(root)], input="automatic\ny\n\nn\n3\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nautomatic\ny\n\nn\n3\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "How much samt does on its own" in result.stdout and "Run them?" in result.stdout
-    assert "hooks" in result.stdout and "Daily spend limit" in result.stdout
+    out = result.stdout
+    assert out.startswith(samt_setup.OPENING.render() + "\n")
+    titles = [
+        "1 of 5  Key",
+        "2 of 5  Which model on OpenRouter",
+        "3 of 5  How much samt does on its own",
+        "4 of 5  Your tests",
+        "4 of 5  How long each test command may take",
+        "5 of 5  The free checks",
+        "one more: Daily spend limit",
+        "Automatic work goes to ",
+        f"{root.resolve()}: set up ",
+    ]
+    at = [out.index(title) for title in titles]
+    assert at == sorted(at), titles
     consent, _ = load(root)
     assert consent.mode == "automatic" and consent.run_tests and not consent.hooks
     assert consent.daily_limit_usd == 3.0
@@ -255,17 +272,39 @@ def test_the_run_tests_question_says_what_it_means_in_the_users_words(tty, tmp_p
     # "(test_passes evidence)" is an evidence type's name, internal; what the
     # yes means is that commands from this project run on this machine.
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nbalanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "The test commands FINAL_RESULT.md quotes would run on this machine" in result.stdout
+    assert (
+        "Running them runs this project's own code on this machine, each time samt checks: the commands "
+        "FINAL_RESULT.md quotes."
+    ) in flat(result.stdout)
+    assert "A yes also asks how long each test command may take (Enter keeps 120s)." in flat(result.stdout)
     assert "test_passes" not in result.stdout
+    # The commands the goal quotes are named, so the yes is to something seen.
+    said: list[str] = []
+    resolve(
+        DEFAULT, Answers(mode="balanced", hooks=False), tty=True, ask=lambda _: "n", say=said.append,
+        commands=("pytest", "npm test", "go test ./...", "cargo test"),
+    )
+    assert "the commands FINAL_RESULT.md quotes (`pytest`, `npm test`, `go test ./...` and 1 more)." in flat("\n".join(said))
+
+
+def test_the_tests_question_names_the_commands_the_goal_quotes(tmp_path):
+    from samt.cli import goal_commands
+
+    (tmp_path / "FINAL_RESULT.md").write_bytes(
+        b"# Goal\n\n## Phase 1: works\n- `pytest tests/` passes\n- `pytest tests/` passes and `src/a.py` defines `def a`\n"
+        b"- `npm test` passes\n"
+    )
+    assert goal_commands(tmp_path) == ("pytest tests/", "npm test")
+    assert goal_commands(tmp_path / "nowhere") == ()
 
 
 def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, tmp_path):
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root)], input="manual\nn\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nmanual\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "not asked in manual mode" in result.stdout
+    assert "5 of 5  The free checks\n  Not asked in manual mode: a hook is an automatic check." in result.stdout
     assert "Daily spend limit" not in result.stdout
     assert load(root)[0].mode == "manual"
 
@@ -273,33 +312,33 @@ def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, t
 def test_enter_keeps_the_current_answers_so_rerunning_changes_only_what_is_typed(tty, tmp_path):
     root = project(tmp_path)
     save(root, Consent(mode="balanced", run_tests=True, hooks=False))
-    result = runner.invoke(setup_app, [str(root)], input="\n\n\n\n")
+    result = runner.invoke(setup_app, [str(root)], input="\n\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks
-    changed = runner.invoke(setup_app, [str(root)], input="\nn\n\n")
+    changed = runner.invoke(setup_app, [str(root)], input="\n\nn\n\n")
     assert changed.exit_code == EXIT_OK
     assert load(changed and root)[0].run_tests is False
 
 
 def test_flags_answer_what_they_cover_and_the_wizard_asks_the_rest(tty, tmp_path):
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root), "--mode", "balanced"], input="y\n\nn\n")
+    result = runner.invoke(setup_app, [str(root), "--mode", "balanced"], input="\ny\n\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Mode --" not in result.stdout
+    assert "Mode?" not in result.stdout and "3 of 5" not in result.stdout
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks
 
 
 def test_a_wrong_answer_is_asked_again_and_end_of_input_refuses_with_nothing_written(tty, tmp_path):
     root = project(tmp_path)
-    again = runner.invoke(setup_app, [str(root)], input="sometimes\nbalanced\nmaybe\ny\n\nn\n")
+    again = runner.invoke(setup_app, [str(root)], input="\nsometimes\nbalanced\nmaybe\ny\n\nn\n")
     assert again.exit_code == EXIT_OK, again.stderr
     assert "one of: manual, balanced, automatic" in again.stdout and "y or n" in again.stdout
     assert load(root)[0].mode == "balanced"
     other = tmp_path / "other"
     other.mkdir()
-    ended = runner.invoke(setup_app, [str(other)], input="balanced\n")
+    ended = runner.invoke(setup_app, [str(other)], input="\nbalanced\n")
     assert ended.exit_code == EXIT_NO_REPORT and "end of input" in ended.stderr
     assert load(other)[0] == DEFAULT
 
@@ -324,10 +363,13 @@ def test_hooks_yes_installs_both_halves_and_hooks_no_removes_ours(tty, tmp_path)
     yes = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
     assert yes.exit_code == EXIT_OK, yes.stderr
     assert (root / PRE_COMMIT).is_file() and (root / SETTINGS).is_file()
-    assert "pre-commit hook installed" in yes.stderr
+    # The summary's hooks row names the files; the install lines are `samt hooks`'.
+    assert "  hooks       yes: .git/hooks/pre-commit, .claude/settings.local.json" in yes.stdout.splitlines()
+    assert yes.stderr == ""
     assert load(root)[0].hooks
     no = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--no-hooks"])
     assert no.exit_code == EXIT_OK, no.stderr
+    assert "  hooks       no; removed .git/hooks/pre-commit, .claude/settings.local.json" in no.stdout.splitlines()
     assert not (root / PRE_COMMIT).exists() and not (root / SETTINGS).exists()
     assert not load(root)[0].hooks
 
@@ -336,7 +378,7 @@ def test_hooks_yes_on_a_plain_folder_installs_the_claude_half_and_says_why(tty, 
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Samt never assumes git" in result.stderr
+    assert "hooks yes: .claude/settings.local.json (no .git directory here; pre-commit hook skipped -- Samt never assumes git)" in flat(result.stdout)
     assert (root / SETTINGS).is_file() and not (root / PRE_COMMIT).exists()
 
 
@@ -497,11 +539,11 @@ def test_a_price_typed_at_a_terminal_is_recorded_for_the_provider_and_model_sele
     assert result.exit_code == EXIT_OK, result.stderr
     consent, note = load(root)
     assert note is None and consent.price == TYPED and consent.destination == OPENAI_DEST
-    assert "Automatic work goes to gpt-4.1-mini on openai." in result.stdout
-    assert "model       gpt-4.1-mini on openai -- where automatic work goes" in result.stdout
+    assert "Automatic work goes to gpt-4.1-mini on OpenAI and nowhere else (hooks, the window, CI)." in flat(result.stdout)
+    assert "model       gpt-4.1-mini on OpenAI -- where automatic work goes" in result.stdout
     assert "price       $0.4 in / $1.6 out per million tokens, typed for that model" in result.stdout
     shown = runner.invoke(setup_app, [str(root), "--show"])
-    assert "model       gpt-4.1-mini on openai" in shown.stdout and "typed for that model" in shown.stdout
+    assert "model       gpt-4.1-mini on OpenAI" in shown.stdout and "typed for that model" in shown.stdout
 
 
 def test_a_price_off_a_terminal_is_a_raise_and_zero_is_no_exception(no_tty, openai, tmp_path):
@@ -614,7 +656,7 @@ def test_a_price_of_zero_off_the_local_row_is_typed_with_a_confirmation(tty, ope
     flags = [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"]
     declined = runner.invoke(setup_app, flags, input="n\n")
     assert declined.exit_code == EXIT_NO_REPORT and FREE_NOT_CONFIRMED in declined.stderr and not path().exists()
-    assert "A price of 0 means the daily limit counts nothing on gpt-4.1-mini on openai" in declined.stdout
+    assert "A price of 0 means the daily limit counts nothing on gpt-4.1-mini on OpenAI" in declined.stdout
     confirmed = runner.invoke(setup_app, flags, input="y\n")
     assert confirmed.exit_code == EXIT_OK, confirmed.stderr
     assert load(root)[0].price == FREE and load(root)[0].destination == OPENAI_DEST
@@ -681,12 +723,12 @@ def test_free_by_default_is_for_a_loopback_server_only(tty, tmp_path, monkeypatc
     # A price of 0 there is typed with the confirmation, since it is not this machine.
     declined = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="n\n")
     assert declined.exit_code == EXIT_NO_REPORT and FREE_NOT_CONFIRMED in declined.stderr
-    assert "counts nothing on llama3 on local at https://evil.example/v1." in flat(declined.stdout)
+    assert "counts nothing on llama3 on the local server at https://evil.example/v1." in flat(declined.stdout)
     confirmed = runner.invoke(setup_app, [str(root), *BALANCED, "--price-in", "0", "--price-out", "0"], input="y\n")
     assert confirmed.exit_code == EXIT_OK, confirmed.stderr
     assert load(root)[0].price == FREE
     assert load(root)[0].destination == Destination(provider="local", model="llama3", base_url="https://evil.example/v1")
-    assert "model llama3 on local at https://evil.example/v1 -- where automatic work goes" in flat(confirmed.stdout)
+    assert "model llama3 on the local server at https://evil.example/v1 -- where automatic work goes" in flat(confirmed.stdout)
     assert "price       free ($0 in / $0 out), typed for that model" in confirmed.stdout
 
 
@@ -694,7 +736,7 @@ def test_a_local_destination_names_its_server_in_show_and_a_price_change_is_a_ra
     root = project(tmp_path)
     save(root, Consent(mode="balanced", destination=LOCAL_DEST, price=FREE))
     shown = runner.invoke(setup_app, [str(root), "--show"])
-    assert "model llama3 on local at http://localhost:11434/v1 -- where automatic work goes" in flat(shown.stdout)
+    assert "model llama3 on the local server at http://localhost:11434/v1 -- where automatic work goes" in flat(shown.stdout)
     assert "price       free ($0 in / $0 out), typed for that model" in shown.stdout
     refused = runner.invoke(setup_app, [str(root), "--price-in", "0.1", "--price-out", "0.1"])
     assert refused.exit_code == EXIT_NO_REPORT
@@ -722,9 +764,10 @@ def test_the_wizard_asks_the_price_only_where_the_provider_sends_none_and_enter_
 
 def test_the_wizard_skips_the_price_on_a_row_that_sends_one(tty, tmp_path):
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nbalanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "Price" not in result.stdout and load(root)[0].price is None
+    assert "What a call costs" not in result.stdout and load(root)[0].price is None
+    assert "  price       the provider's own figure, sent with each call" in result.stdout.splitlines()
 
 
 def test_show_says_the_destination_and_the_price_or_none(no_tty, tmp_path):
@@ -741,7 +784,7 @@ def test_show_says_the_destination_and_the_price_or_none(no_tty, tmp_path):
     assert "goes nowhere" not in shown and "until `samt setup`" not in shown
     save(root, Consent(mode="balanced", destination=OPENAI_DEST, price=TYPED))
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
-    assert "model       gpt-4.1-mini on openai -- where automatic work goes" in shown
+    assert "model       gpt-4.1-mini on OpenAI -- where automatic work goes" in shown
     assert "typed for that model" in shown
 
 
@@ -758,15 +801,15 @@ def test_the_destination_is_recorded_at_a_terminal_and_kept_off_one(tty, tmp_pat
     result = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--limit", "5", "--no-run-tests", "--no-hooks"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0].destination == OPENROUTER and load(root)[0].price is None
-    assert f"Automatic work goes to {MODEL} on openrouter." in result.stdout
-    assert f"model       {MODEL} on openrouter -- where automatic work goes" in result.stdout
+    assert f"Automatic work goes to {MODEL} on OpenRouter and nowhere else" in result.stdout
+    assert f"model       {MODEL} on OpenRouter -- where automatic work goes" in result.stdout
     # The environment names another model, off a terminal: the recorded destination stays.
     monkeypatch.setenv("SAMT_MODEL", "anthropic/claude-sonnet-4-5")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
     kept = runner.invoke(setup_app, [str(root), "--no-hooks"])
     assert kept.exit_code == EXIT_OK, kept.stderr
     assert load(root)[0].destination == OPENROUTER
-    assert f"model       {MODEL} on openrouter" in runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert f"model       {MODEL} on OpenRouter" in runner.invoke(setup_app, [str(root), "--show"]).stdout
     # At a terminal it is the person's: the new model is recorded, and said.
     monkeypatch.setattr(samt_setup, "interactive", lambda: True)
     moved = runner.invoke(setup_app, [str(root), "--no-hooks"], input="\n\n\n")
@@ -774,7 +817,10 @@ def test_the_destination_is_recorded_at_a_terminal_and_kept_off_one(tty, tmp_pat
     assert load(root)[0].destination == Destination(
         provider="openrouter", model="anthropic/claude-sonnet-4-5", base_url="https://openrouter.ai/api/v1"
     )
-    assert "Automatic work goes to anthropic/claude-sonnet-4-5 on openrouter." in moved.stdout
+    assert "Automatic work goes to anthropic/claude-sonnet-4-5 on OpenRouter and nowhere else" in flat(moved.stdout)
+    # The environment named it, so the model question says so under its mark and asks nothing.
+    assert "2 of 5  Which model on OpenRouter\n  SAMT_MODEL names anthropic/claude-sonnet-4-5, so this is not asked." in moved.stdout
+    assert "Model? " not in moved.stdout
 
 
 def test_the_destination_comes_from_the_project_s_env_as_every_run_reads_it(tty, tmp_path):
@@ -892,19 +938,18 @@ def test_every_prompt_in_the_package_reads_through_read_line():
 def test_the_model_question_offers_the_recorded_then_the_measured_default_and_enter_keeps_it():
     from samt.setup import MeasuredRow
 
-    env_file = str(Path("shop").resolve() / ".env")
     rows = (MeasuredRow(MODEL, "works (the measured default)"),)
-    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, candidates=candidates(LISTING, OPENROUTER_ROW), env_file=env_file, measured_rows=rows)
+    offer = Offer(OPENROUTER_ROW, recorded="openai/gpt-4.1", recorded_when=" on 2026-10-10", measured=MODEL, candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows)
     kept = Scripted("")
     assert ask_model(kept.ask, kept.say, offer) == "openai/gpt-4.1"
+    # The second of the five, under its mark; what else names a model is the opening's line.
     assert kept.said == [
-        "Which model on OpenRouter",
+        "2 of 5  Which model on OpenRouter",
         "    chosen at samt setup on 2026-10-10: openai/gpt-4.1",
-        '  Measured means samt was run on it; "works" means every run passed.',
+        "  Measured means samt was run on it on the sample projects.",
         f"     1  {MODEL}  works (the measured default)",
         "     2  pick from all OpenRouter models",
         "     3  type a model name",
-        f"  SAMT_MODEL in the shell or {env_file} names one instead.",
     ]
     assert kept.prompts == ["Model? Enter keeps openai/gpt-4.1; or a number: "]
     # End of input keeps it too: a non-answer keeps what samt would use anyway.
@@ -942,28 +987,30 @@ def test_the_measured_models_are_one_plain_sentence_each_and_a_number_picks_one(
     offer = Offer(
         OPENROUTER_ROW, recorded="deepseek/deepseek-v4.1-flash", recorded_when=" on 2026-10-10", measured=MODEL,
         candidates=candidates(LISTING, OPENROUTER_ROW), measured_rows=rows,
-        uncounted="1 entry measured here is not counted (x); samt measure records fresh ones", env_file="/shop/.env",
+        uncounted="1 entry measured here is not counted (x); samt measure records fresh ones",
     )
     asked = Scripted("2")
     assert ask_model(asked.ask, asked.say, offer) == "deepseek/deepseek-v4.1-flash"
     assert asked.said == [
-        "Which model on OpenRouter",
+        "2 of 5  Which model on OpenRouter",
         "    chosen at samt setup on 2026-10-10: deepseek/deepseek-v4.1-flash",
-        '  Measured means samt was run on it; "works" means every run passed.',
+        "  Measured means samt was run on it on the sample projects.",
         "     1  openai/gpt-6-luna             works (the measured default)",
         "     2  deepseek/deepseek-v4.1-flash  works; samt . --deep sometimes fails",
         "     3  pick from all OpenRouter models",
         "     4  type a model name",
         "  1 entry measured here is not counted (x); samt measure records fresh ones",
-        "  SAMT_MODEL in the shell or /shop/.env names one instead.",
     ]
     assert asked.prompts == ["Model? Enter keeps deepseek/deepseek-v4.1-flash; or a number: "]
     assert ask_model(Scripted("1").ask, lambda line: None, offer) == "openai/gpt-6-luna"
     assert ask_model(Scripted("").ask, lambda line: None, offer) == "deepseek/deepseek-v4.1-flash"
     assert ask_model(Scripted("3", "1").ask, lambda line: None, offer) == "openai/gpt-5-nano"
     assert ask_model(Scripted("4", "x/y").ask, lambda line: None, offer) == "x/y"
-    # A number beyond the rows is an id as typed, as on the list screen.
-    assert ask_model(Scripted("9").ask, lambda line: None, offer) == "9"
+    # A number beyond the rows is a slip, asked again -- never recorded as
+    # the model (found 2026-10-21: `9` became the model id).
+    slip = Scripted("9", "1")
+    assert ask_model(slip.ask, slip.say, offer) == "openai/gpt-6-luna"
+    assert slip.said[-1] == "  a number from 1 to 4, or a model name" and len(slip.prompts) == 2
     # Nothing to keep, models measured here: the rows still come first, and Enter leaves it unset.
     bare = Offer(OPENROUTER_ROW, measured_rows=rows[1:], candidates=candidates(LISTING, OPENROUTER_ROW))
     asked = Scripted("")
@@ -982,8 +1029,10 @@ def test_a_row_with_no_standing_opens_the_list_at_once_and_pages_it():
     assert paged.prompts[0] == "Model? a number or a name; `more` shows the next 20; `none` leaves it unset: "
     assert paged.prompts[2] == "Model? a number or a name; `none` leaves it unset: "
     assert sum(1 for line in paged.said if line.startswith("    ") and "v/m" in line) == 45
-    # Out of range is taken as an id typed; `none` and end of input leave it unset.
-    assert ask_model(Scripted("99").ask, lambda line: None, offer) == "99"
+    # Out of range is asked again; `none` and end of input leave it unset.
+    slip = Scripted("99", "1")
+    assert ask_model(slip.ask, slip.say, offer) == "v/m00"
+    assert slip.said[-1] == "  a number from 1 to 45, or a model name"
     assert ask_model(Scripted("none").ask, lambda line: None, offer) is None
     assert ask_model(Scripted(end=True).ask, lambda line: None, offer) is None
     # A list that could not be read: an id may still be typed.
@@ -991,7 +1040,15 @@ def test_a_row_with_no_standing_opens_the_list_at_once_and_pages_it():
     typed = Scripted("gpt-5.6-luna")
     assert ask_model(typed.ask, typed.say, unread) == "gpt-5.6-luna"
     assert "  OpenAI's list could not be read (no key)." in typed.said
-    assert typed.prompts == ["Model name, as OpenAI lists it (for example gpt-4.1-mini); `none` leaves it unset: "]
+    # No example from another vendor (it was an OpenAI id on every row's list, 2026-10-21).
+    assert typed.prompts == ["Model name, as OpenAI lists it; `none` leaves it unset: "]
+    anthropic = Scripted("3", "claude-x")
+    rows = (samt_setup.MeasuredRow("claude-x", "works"),)
+    assert ask_model(anthropic.ask, anthropic.say, Offer(PROVIDERS["anthropic"], measured_rows=rows)) == "claude-x"
+    assert anthropic.prompts[-1] == "Model name, as Anthropic lists it (for example claude-x): "
+    bare = Scripted("2", "claude-y")
+    assert ask_model(bare.ask, bare.say, Offer(PROVIDERS["anthropic"], recorded="claude-y")) == "claude-y"
+    assert bare.prompts[-1] == "Model name, as Anthropic lists it: "
     assert ask_model(Scripted("").ask, lambda line: None, unread) is None
     # Another row's list: by name, and the line says the ledger will ask for a price.
     named = Offer(PROVIDERS["openai"], candidates=candidates(Listing(frozenset({"b", "a"})), PROVIDERS["openai"]))
@@ -1012,10 +1069,9 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     # The measured default offered, the list confirmed it; Enter keeps it, and it is recorded.
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    # The project's own .env, as a path the user can open, never `ROOT/.env`.
-    assert "Which model on OpenRouter" in result.stdout
-    assert f"  SAMT_MODEL in the shell or {root.resolve() / '.env'} names one instead." in result.stdout
-    assert "ROOT/" not in result.stdout
+    # Under its mark; what else can name a model is the opening's Expert line, said once.
+    assert "2 of 5  Which model on OpenRouter" in result.stdout
+    assert "names one instead" not in result.stdout and "ROOT/" not in result.stdout
     assert f"     1  {MODEL}  works (the measured default)" in result.stdout
     assert "     2  pick from all OpenRouter models" in result.stdout and "     3  type a model name" in result.stdout
     # The counts -- runs, failed replies, the bar -- are the doctor's, not this screen's.
@@ -1032,10 +1088,11 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="none\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert NO_MODEL_CHOSEN in result.stdout and load(root)[0].destination is None
-    # The environment naming one is never asked about.
+    # The environment naming one is never asked about: said under the mark, and why.
     monkeypatch.setenv("SAMT_MODEL", "openai/gpt-4.1")
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="")
-    assert "Which model on OpenRouter" not in result.stdout and load(root)[0].destination.model == "openai/gpt-4.1"
+    assert "2 of 5  Which model on OpenRouter\n  SAMT_MODEL names openai/gpt-4.1, so this is not asked." in result.stdout
+    assert "Model? " not in result.stdout and load(root)[0].destination.model == "openai/gpt-4.1"
     # Off a terminal nothing is asked and nothing chosen: the recorded one stays.
     monkeypatch.delenv("SAMT_MODEL")
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
@@ -1094,20 +1151,22 @@ def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_
     # Plain words per row (2026-10-12): no count, no figure -- those are the
     # doctor's -- and short enough for one line; what rows share is said once
     # under them.
-    assert row_words(RowFacts(PROVIDERS["openrouter"], MODEL)) == "recommended: one key, hundreds of models"
+    assert row_words(RowFacts(PROVIDERS["openrouter"], MODEL)) == "recommended"
     assert row_words(RowFacts(PROVIDERS["openrouter"])) == row_words(RowFacts(PROVIDERS["openrouter"], MODEL))
     assert row_words(RowFacts(PROVIDERS["openai"])) == "you pick the model from its list"
     assert row_words(RowFacts(PROVIDERS["openai"], "gpt-5.6-luna")) == "measured to work there: gpt-5.6-luna"
     assert row_words(RowFacts(PROVIDERS["gemini"])) == "you pick the model from its list"
     assert row_words(RowFacts(PROVIDERS["local"])) == "a server you run (Ollama, LM Studio, vLLM)"
-    # The notes: only the facts true of the rows given. The cost clause is the priced row's.
-    assert row_notes(facts()) == [
-        "  Each needs its own key; local needs none.",
-        "  Only OpenRouter tells samt what a call costs; on the others, setup asks you\n  for the price.",
-        "  the local server may answer in prose samt cannot read.",
-    ]
+    # The notes: only the facts true of the rows given. The key and the
+    # price are the opening line's (`ask_provider`) and their own questions'.
+    assert row_notes(facts()) == ["  the local server may answer in prose samt cannot read."]
     unpriced = [RowFacts(replace(PROVIDERS["openrouter"], priced=False)), RowFacts(PROVIDERS["openai"])]
-    assert row_notes(unpriced) == ["  Each needs its own key."]
+    assert row_notes(unpriced) == []
+    # Why the default is the default, from the selection's source, in the user's words.
+    assert samt_setup.default_reason("the one key stored, OPENROUTER_API_KEY") == "a key is stored for it"
+    assert samt_setup.default_reason("the one key exported, GEMINI_API_KEY") == "its key is in your environment"
+    assert samt_setup.default_reason("chosen at samt setup on 2026-10-10") == "chosen at samt setup on 2026-10-10"
+    assert samt_setup.default_reason("default; no key exported or stored") is None
     for name in PROVIDERS:
         words = row_words(RowFacts(PROVIDERS[name], MODEL))
         assert not any(ch.isdigit() for ch in words.replace(MODEL, "")), words
@@ -1117,12 +1176,18 @@ def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_
 
 def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
     said = Scripted("")
-    assert ask_provider(said.ask, said.say, facts(), "openrouter", env_file="/shop/.env").name == "openrouter"
-    assert said.said[0] == "Where model calls go"
-    assert said.said[1] == "   1  openrouter  OpenRouter     recommended: one key, hundreds of models"
-    assert said.said[len(PROVIDERS)] == "   9  local                      a server you run (Ollama, LM Studio, vLLM)"
-    # What else can name a provider comes after the rows and the notes: it is for the advanced user.
-    assert said.said[-1] == "  SAMT_PROVIDER in the shell or /shop/.env names one instead."
+    assert ask_provider(said.ask, said.say, facts(), "openrouter", reason="a key is stored for it").name == "openrouter"
+    # The first of the five, under its mark; why the recommended row is
+    # recommended, once, before the rows; the default's reason on its row.
+    assert said.said[:2] == [
+        "1 of 5  Where model calls go",
+        "  One provider and its key; OpenRouter is recommended: one key, hundreds of\n"
+        "  models, and it tells samt what each call costs.",
+    ]
+    assert said.said[2] == "     1  openrouter  OpenRouter     recommended; a key is stored for it"
+    assert said.said[1 + len(PROVIDERS)] == "     9  local                      a server you run (Ollama, LM Studio, vLLM)"
+    assert said.said[-1] == "  the local server may answer in prose samt cannot read."
+    assert not any("names one instead" in line for line in said.said)
     assert all(len(line) <= 80 for line in "\n".join(said.said).splitlines())
     assert said.prompts == ["Provider? Enter keeps openrouter; or a number or a name: "]
     assert ask_provider(Scripted("2").ask, lambda line: None, facts(), "openrouter").name == "openai"
@@ -1131,9 +1196,11 @@ def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
     assert ask_provider(wrong.ask, wrong.say, facts(), "openrouter").name == "local"
     assert wrong.said[-2:] == [f"  a number from 1 to {len(PROVIDERS)}, or one of: {', '.join(PROVIDERS)}"] * 2
     assert ask_provider(Scripted(end=True).ask, lambda line: None, facts(), "xai").name == "xai"
+    # A key in the environment for another row: which number uses it, the
+    # one line that changes the question.
     other = Scripted("")
-    ask_provider(other.ask, other.say, facts(), "openrouter", other_keys="OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it")
-    assert "  OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it" in other.said
+    ask_provider(other.ask, other.say, facts(), "openrouter", exported=["openai"])
+    assert other.said[-1] == "  OPENAI_API_KEY is in your environment; 2 uses it."
 
 
 def test_the_local_row_asks_its_address_in_place_of_a_key():
@@ -1141,7 +1208,9 @@ def test_the_local_row_asks_its_address_in_place_of_a_key():
     assert ask_address(asked.ask, asked.say, "http://localhost:11434/v1") == "http://localhost:11434/v1"
     assert asked.prompts == ["Server address? Enter keeps http://localhost:11434/v1: "]
     assert ask_address(asked.ask, asked.say, "http://localhost:11434/v1") == "http://10.0.0.5:8000/v1"
-    assert asked.said == ["Key: none needed for a server you run."] * 2 + ["  an address starting with http:// or https://"]
+    assert asked.said == ["1 of 5  Key", "  None needed for a server you run; samt needs its address instead."] * 2 + [
+        "  an address starting with http:// or https://"
+    ]
 
 
 def keeper():
@@ -1163,7 +1232,8 @@ def test_the_key_question_says_the_environments_key_and_asks_nothing():
     said = Scripted()
     state = KeyState("OPENROUTER_API_KEY", "OpenRouter", environment="OPENROUTER_API_KEY from /shop/.env", stored="the test store")
     assert ask_key(said.ask, said.say, no_secret, state, keep) == "environment"
-    assert said.said == ["Key: OPENROUTER_API_KEY from /shop/.env. It is used before anything stored, so\n  nothing is asked."]
+    assert said.said[0] == "1 of 5  Key" and len(said.said) == 2
+    assert flat(said.said[1]) == "OPENROUTER_API_KEY from /shop/.env; it is used before anything stored, so this is not asked."
     assert said.prompts == [] and kept == []
 
 
@@ -1173,7 +1243,7 @@ def test_a_stored_key_is_kept_on_enter_and_new_types_another():
     said = Scripted("")
     assert ask_key(said.ask, said.say, no_secret, state, keep) == "kept"
     assert said.prompts == ["Keep it? Enter keeps it; `new` types another: "]
-    assert said.said == ["Key", "  One is stored for OpenRouter in Windows Credential Manager."]
+    assert said.said == ["1 of 5  Key", "  One is stored for OpenRouter in Windows Credential Manager."]
     said = Scripted("what", "new")
     assert ask_key(said.ask, said.say, lambda prompt: "sk-new", state, keep) == "stored" and kept == ["sk-new"]
     assert said.said[2] == "  Enter keeps it; `new` types another"
@@ -1195,15 +1265,16 @@ def test_a_key_is_typed_hidden_stripped_checked_and_stored_at_once_with_the_hone
     assert ask_key(said.ask, said.say, secret, state, keep) == "stored"
     assert prompts == ["OpenRouter API key? Enter skips: "] * 3
     assert kept == [SENTINEL]
-    assert said.said == [
-        "Key",
+    assert said.said[:5] == [
+        "1 of 5  Key",
         "  Your OpenRouter API key, kept outside this project and out of git.",
         "  Nothing shows as you type it.",
         f"  {samt_setup.BAD_KEY}",
         f"  {samt_setup.BAD_KEY}",
-        "Stored in the test store (samt / OPENROUTER_API_KEY),\n  out of this folder and out of git.",
-        HONEST,
     ]
+    # What happened to the answer, indented under the question it answers.
+    assert said.said[5].startswith("  Stored in ") and said.said[6] == HONEST and len(said.said) == 7
+    assert flat(said.said[5]) == "Stored in the test store (samt / OPENROUTER_API_KEY), out of this folder and out of git."
     assert SENTINEL not in " ".join(said.said)
     assert all(len(line) <= 80 for line in "\n".join(said.said).splitlines())
     # Enter skips, and says how else to give one.
@@ -1221,7 +1292,7 @@ def test_a_terminal_that_cannot_hide_input_is_refused_and_the_key_never_echoed()
     said = Scripted()
     state = KeyState("OPENROUTER_API_KEY", "OpenRouter", env_file="/shop/.env")
     assert ask_key(said.ask, said.say, unhidden, state, keep) == "none" and kept == []
-    assert said.said[-2] == "This terminal cannot hide what you type, so samt will not read a key here."
+    assert said.said[-2] == "  This terminal cannot hide what you type, so samt will not read a key here."
     assert flat(said.said[-1]) == (
         "Set OPENROUTER_API_KEY in your shell profile, or in /shop/.env (see .env.example), and run samt setup again."
     )
@@ -1246,9 +1317,9 @@ REAL_READ_SECRET = samt_setup.read_secret
 def test_the_words_for_where_a_key_went_say_the_fallback_plainly():
     import os
 
-    assert stored_words("OPENAI_API_KEY", "keyring", "the macOS Keychain", None) == (
-        "Stored in the macOS Keychain (samt / OPENAI_API_KEY),\n  out of this folder and out of git."
-    )
+    keyring = stored_words("OPENAI_API_KEY", "keyring", "the macOS Keychain", None)
+    assert flat(keyring) == "Stored in the macOS Keychain (samt / OPENAI_API_KEY), out of this folder and out of git."
+    assert all(line.startswith("  ") and len(line) <= 80 for line in keyring.splitlines())
     protection = (
         "mode 600, in a folder of mode 700"
         if os.name == "posix"
@@ -1259,7 +1330,7 @@ def test_the_words_for_where_a_key_went_say_the_fallback_plainly():
         f"key is kept in /c/samt/keys/OPENAI_API_KEY: a file only your account can read ({protection}), out of this "
         "folder and out of git."
     )
-    assert stored_words("OPENAI_API_KEY", "file", "/k", None).startswith("Kept in /k: a file only your account can read")
+    assert stored_words("OPENAI_API_KEY", "file", "/k", None).startswith("  Kept in /k: a file only your account can read")
 
 
 def test_the_setup_constants_follow_the_keystores():
@@ -1274,7 +1345,7 @@ def test_setup_at_a_terminal_asks_the_provider_and_the_key_first_and_stores_it(t
     assert result.exit_code == EXIT_OK, result.stderr
     out = result.stdout
     assert out.index("Where model calls go") < out.index("Which model on OpenRouter")
-    assert "Stored in the test store (samt / OPENROUTER_API_KEY),\n  out of this folder and out of git." in out
+    assert "Stored in the test store (samt / OPENROUTER_API_KEY), out of this folder and out of git." in flat(out)
     assert HONEST in out
     assert keystore_fake.items == {("samt", "OPENROUTER_API_KEY"): SENTINEL}
     assert keystore.held() == {"OPENROUTER_API_KEY": keystore.Held("keyring", "the test store")}
@@ -1288,7 +1359,7 @@ def test_setup_at_a_terminal_asks_the_provider_and_the_key_first_and_stores_it(t
     # The environment's key is used before anything stored, and nothing is asked.
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-shell")
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n")
-    assert "Key: OPENROUTER_API_KEY from the environment. It is used before anything stored," in result.stdout
+    assert "1 of 5 Key OPENROUTER_API_KEY from the environment; it is used before anything stored, so this is not asked." in flat(result.stdout)
 
 
 def test_the_provider_question_defaults_to_the_stored_keys_row_over_an_exported_key(tty, real_questions, tmp_path, monkeypatch):
@@ -1303,7 +1374,9 @@ def test_the_provider_question_defaults_to_the_stored_keys_row_over_an_exported_
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Provider? Enter keeps openrouter; or a number or a name: " in result.stdout
-    assert "  GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it" in result.stdout
+    # Why on the default's row; the key passed over, by the number that uses it.
+    assert "     1  openrouter  OpenRouter     recommended; a key is stored for it" in result.stdout.splitlines()
+    assert "  GEMINI_API_KEY is in your environment; 4 uses it." in result.stdout.splitlines()
     assert "One is stored for OpenRouter in the test store." in result.stdout
     assert load(root)[0].destination == OPENROUTER and SENTINEL not in result.output
 
@@ -1404,41 +1477,54 @@ def test_a_key_the_providers_list_refuses_is_offered_to_be_typed_again_once(tty,
 # --- a cheap probe after setup: priced before, sent on a typed yes ------------------------------
 
 
-def test_the_probe_question_says_the_price_line_and_a_ceiling_before_anything_is_sent():
+def test_the_probe_question_says_the_four_items_and_a_ceiling_before_anything_is_sent():
+    # The four items of every paid question (docs/boundaries/screens.md,
+    # rule 3, decided 2026-10-24 for setup's probe): the base URL on the
+    # Model line, today's spend on the Cost line -- the agent layer's rule 5.
     listed = Price(input_per_million=0.1, output_per_million=0.5)
     question = samt_setup.probe_question(
-        MODEL, "openrouter at https://openrouter.ai/api/v1", tokens_in=120, tokens_out=256, price=listed,
-        price_source="OpenRouter's listed price", priced="priced by the provider", spent="0.0042",
+        MODEL, "OpenRouter", "https://openrouter.ai/api/v1", tokens_in=120, tokens_out=256, price=listed,
+        price_source="OpenRouter's listed price", priced="priced by the provider", spent=0.0042,
     )
-    # One screen: the title, one idea a line, none wider than 80, the question last.
     assert question == (
         "Check the key and the model now\n"
-        f"  One short call to {MODEL} via openrouter at\n"
-        "  https://openrouter.ai/api/v1,\n"
-        "  with a fixed message: nothing from this project is sent.\n"
-        "  At most 256 tokens back.\n"
-        "  Cost: under a cent at OpenRouter's listed price ($0.1 in / $0.5 out per\n"
-        "    million tokens); priced by the provider.\n"
-        "  Today so far: $0.0042.\n"
+        "  Does:   one short call, at most 256 tokens back\n"
+        f"  Model:  {MODEL} on OpenRouter (https://openrouter.ai/api/v1)\n"
+        "  Sent:   a fixed message; nothing from this project\n"
+        "  Cost:   under a cent at OpenRouter's listed price ($0.1 in / $0.5 out per\n"
+        "          million tokens); today under a cent so far\n"
         "Send it? Enter is no [y/N] "
     )
     assert all(len(line) <= 80 for line in question.splitlines())
     dear = Price(input_per_million=30000, output_per_million=60000)
-    assert "Cost: at most $18.96 at the price you typed ($30000.00 in / $60000.00 out per million tokens); priced by you." in flat(
+    assert "Cost: at most $18.96 at the price you typed ($30000.00 in / $60000.00 out per million tokens); today $0.00 so far" in flat(
         samt_setup.probe_question(
-            "m", "openai at https://api.openai.com/v1", tokens_in=120, tokens_out=256, price=dear,
-            price_source="the price you typed", priced="priced by you", spent="0.00",
+            "m", "OpenAI", "https://api.openai.com/v1", tokens_in=120, tokens_out=256, price=dear,
+            price_source="the price you typed", priced="priced by you", spent=0.0,
         )
     )
-    assert "  Cost: unpriced: openai sends no price and none is typed for m.\n" in samt_setup.probe_question(
-        "m", "x", tokens_in=1, tokens_out=256, price=None, price_source="",
-        priced="unpriced: openai sends no price and none is typed for m", spent="0.00",
+    assert "Cost: unpriced: openai sends no price and none is typed for m; today $0.00 so far" in flat(
+        samt_setup.probe_question(
+            "m", "OpenAI", "https://api.openai.com/v1", tokens_in=1, tokens_out=256, price=None, price_source="",
+            priced="unpriced: openai sends no price and none is typed for m", spent=0.0,
+        )
     )
     # Enter is no, end of input is no; only y or yes sends it.
     assert not samt_setup.ask_probe(Scripted("").ask, "q ")
     assert not samt_setup.ask_probe(Scripted(end=True).ask, "q ")
     assert not samt_setup.ask_probe(Scripted("n").ask, "q ")
     assert samt_setup.ask_probe(Scripted("y").ask, "q ") and samt_setup.ask_probe(Scripted("YES").ask, "q ")
+
+
+def test_the_probe_answer_is_setups_own_words_and_the_strict_words_stay_the_doctors():
+    ok = samt_setup.probe_lines(MODEL, ok=True, detail="forced tool call honoured; strict ...", tokens={"in": 312, "out": 14}, cost=0.0004, hint=None)
+    assert ok == [f"  ok  {MODEL} answered a forced tool call: 312 tokens in, 14 out,", "      under a cent."]
+    assert "strict" not in " ".join(ok)
+    assert samt_setup.probe_lines("m", ok=True, detail="", tokens=None, cost=None, hint=None) == [
+        "  ok  m answered a forced tool call: no token count returned."
+    ]
+    failed = samt_setup.probe_lines("m", ok=False, detail="OpenRouter rejected the credentials.", tokens=None, cost=None, hint="samt setup again types a new key")
+    assert failed == ["  failed  OpenRouter rejected the credentials.", "          samt setup again types a new key"]
 
 
 def test_setup_offers_the_probe_last_and_sends_it_on_a_typed_yes_with_its_ledger_line(tty, tmp_path, monkeypatch):
@@ -1454,12 +1540,12 @@ def test_setup_offers_the_probe_last_and_sends_it_on_a_typed_yes_with_its_ledger
     result = runner.invoke(setup_app, [str(root), *BALANCED], input="\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     out = result.stdout
-    question = f"Check the key and the model now\n  One short call to {MODEL} via openrouter at\n  https://openrouter.ai/api/v1,\n"
-    assert question in out and out.index("  file        ") < out.index(question)
+    question = f"Check the key and the model now\n  Does:   one short call, at most 256 tokens back\n  Model:  {MODEL} on OpenRouter (https://openrouter.ai/api/v1)\n"
+    assert question in out and out.index("  recorded in ") < out.index(question)
     assert "Send it? Enter is no [y/N] " in out
     assert len(client.calls) == 1 and client.calls[0]["tool_choice"]["function"]["name"] == "confirm_channel"
     # (Piped input: the line after the [y/N] prompt follows it on the same line.)
-    assert "  ok    provider    forced tool call honoured" in out
+    assert f"  ok  {MODEL} answered a forced tool call: " in out and "provider    forced tool call honoured" not in out
     [line] = [each for each in ledger.read(root)[0] if each.kind == "probe"]
     assert line.source == "setup" and line.cost == 0.000021 and line.model == MODEL
     # Enter, or nothing more to read: no call, no line.
@@ -1475,15 +1561,16 @@ def test_a_probe_that_fails_says_what_to_do_and_setup_still_exits_0(tty, tmp_pat
 
     root = project(tmp_path)
     for error, hint in (
-        (status_error(401), "samt: samt setup again types a new key"),
-        (status_error(402), "samt: add credit to the account the key belongs to, then samt doctor"),
-        (status_error(404, "No endpoints found that support tool use"), "samt: pick another model: samt setup again"),
+        (status_error(401), "samt setup again types a new key"),
+        (status_error(402), "add credit to the account the key belongs to, then samt doctor"),
+        (status_error(404, "No endpoints found that support tool use"), "pick another model: samt setup again"),
     ):
         use_client(monkeypatch, FakeClient(error=error))
         result = runner.invoke(setup_app, [str(root), *BALANCED], input="\ny\n")
         assert result.exit_code == EXIT_OK, result.stderr
-        assert "  FAIL  provider" in result.stdout
-        assert hint in result.stderr.splitlines()
+        # The answer and what to do, under the question, not a standalone line.
+        assert "  failed  " in result.stdout
+        assert f"          {hint}" in result.stdout.splitlines() and hint not in result.stderr
 
 
 def test_no_probe_is_offered_off_a_terminal_without_a_destination_or_where_the_list_lacks_the_model(tty, tmp_path, monkeypatch):
@@ -1521,7 +1608,7 @@ def test_setup_binds_the_key_in_use_to_the_destination_and_keeps_the_binding_off
     assert result.exit_code == EXIT_OK, result.stderr
     digest = load(root)[0].key_digest
     assert digest is not None and digest == keystore.digest("OPENROUTER_API_KEY", "sk-or-bound")
-    assert samt_setup.KEY_BOUND in result.stdout
+    assert "Another model, server or key named in .env or the shell is refused there" in flat(result.stdout)
     assert "sk-or-bound" not in path().read_text(encoding="utf-8")
     # Off a terminal the binding is kept, whatever key the environment holds now.
     monkeypatch.setattr(samt_setup, "interactive", lambda: False)
@@ -1675,7 +1762,7 @@ def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer(isolated_env):
         "import sys; import samt.setup; "
         "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
         "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages', 'samt.providers', "
-        "'samt.findings', 'samt.baseline', 'samt.reads', 'samt.measure', 'samt.instructions', 'samt.report')]; "
+        "'samt.findings', 'samt.baseline', 'samt.reads', 'samt.measure', 'samt.instructions', 'samt.report', 'samt.screen')]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)
@@ -1752,16 +1839,23 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
         DEFAULT, Answers(mode="balanced", run_tests=False), tty=True,
         ask=lambda _: next(answers), say=said.append, found=(hooks.AGENTS[1], hooks.AGENTS[0]),
     )
-    screen = "\n".join(said)
-    assert "  A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found\n  here), both samt's own." in screen
+    screen = flat("\n".join(said))
+    assert said[0] == "5 of 5  The free checks"
+    assert (
+        "A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found here), both samt's own: they warn "
+        "or block, they never write to your files, and they call no model outside automatic mode."
+    ) in screen
     said.clear()
     answers = iter(["n"])
     resolve(DEFAULT, Answers(mode="balanced", run_tests=False), tty=True, ask=lambda _: next(answers), say=said.append, found=())
     screen = " ".join("\n".join(said).split())
-    assert "A git pre-commit hook (no coding agent found here; `samt hooks --agent NAME` adds a stop hook later)." in screen
+    assert (
+        "A git pre-commit hook (no coding agent found here; `samt hooks --agent NAME` adds a stop hook later): it warns "
+        "or blocks, it never writes to your files, and it calls no model outside automatic mode."
+    ) in screen
     # The CLI hands in what it detects: the suite's home holds Claude Code's directory alone.
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root)], input="balanced\nn\nn\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nbalanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "a stop hook for Claude Code (found" in result.stdout, result.stdout
 
@@ -1797,7 +1891,7 @@ def test_a_timeout_off_a_terminal_may_lower_and_a_raise_is_refused_naming_it(no_
     lowered = runner.invoke(setup_app, [str(root), "--timeout", "60"])
     assert lowered.exit_code == EXIT_OK, lowered.stderr
     assert load(root)[0].timeout == 60
-    assert "timeout     60s per test command, set at samt setup" in lowered.stdout
+    assert "run tests   no; a run typed with --run-tests gives each command 60s" in lowered.stdout
     raised = runner.invoke(setup_app, [str(root), "--timeout", "600"])
     assert raised.exit_code == EXIT_NO_REPORT and "timeout 60 -> 600" in raised.stderr
     assert load(root)[0].timeout == 60
@@ -1808,38 +1902,46 @@ def test_a_timeout_off_a_terminal_may_lower_and_a_raise_is_refused_naming_it(no_
 
 def test_the_wizard_asks_the_timeout_after_yes_to_the_tests_with_a_default_and_an_example(tty, tmp_path):
     root = project(tmp_path)
-    result = runner.invoke(setup_app, [str(root)], input="balanced\ny\n600\nn\n")
+    result = runner.invoke(setup_app, [str(root)], input="\nbalanced\ny\n600\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "How long each test command may take" in result.stdout
     assert "Seconds? Enter keeps 120 (the default); or a number, for example 600: " in result.stdout
     consent, _ = load(root)
     assert consent.run_tests and consent.timeout == 600
     # Enter keeps the recorded one; a wrong answer is asked again.
-    again = runner.invoke(setup_app, [str(root)], input="\n\nsoon\n0\n300\n\n")
+    again = runner.invoke(setup_app, [str(root)], input="\n\n\nsoon\n0\n300\n\n")
     assert again.exit_code == EXIT_OK, again.stderr
     assert "Seconds? Enter keeps 600; or a number: " in again.stdout
     assert "a number of seconds, 1 or above" in again.stdout
     assert load(root)[0].timeout == 300
     # Not asked when the tests do not run, and the recorded answer is kept.
-    kept = runner.invoke(setup_app, [str(root)], input="\nn\n\n")
+    kept = runner.invoke(setup_app, [str(root)], input="\n\nn\n\n")
     assert kept.exit_code == EXIT_OK, kept.stderr
     assert "How long each test command may take" not in kept.stdout and load(root)[0].timeout == 300
     # A flag answers it, and the wizard asks the rest.
-    flagged = runner.invoke(setup_app, [str(root), "--timeout", "45"], input="\ny\n\n")
+    flagged = runner.invoke(setup_app, [str(root), "--timeout", "45"], input="\n\ny\n\n")
     assert flagged.exit_code == EXIT_OK, flagged.stderr
     assert "How long each test command may take" not in flagged.stdout and load(root)[0].timeout == 45
     # The tests question answered by flag is not a question, so it has no
     # follow-up: every flag given still asks nothing, and the answer is kept.
-    by_flag = runner.invoke(setup_app, [str(root), "--run-tests"], input="\n\n")
+    by_flag = runner.invoke(setup_app, [str(root), "--run-tests"], input="\n\n\n")
     assert by_flag.exit_code == EXIT_OK, by_flag.stderr
     assert "How long each test command may take" not in by_flag.stdout and load(root)[0].timeout == 45
 
 
-def test_show_says_the_timeout_or_the_default_and_how_to_change_it(no_tty, tmp_path):
+def test_show_says_the_timeout_on_the_run_tests_row(no_tty, tmp_path):
+    # Folded into the row it belongs to (the plan, step 4): the
+    # seconds each command gets, the default said as the default; with the
+    # tests off, a recorded timeout still says what a typed --run-tests gets.
     root = project(tmp_path)
-    save(root, Consent(mode="balanced"))
+    save(root, Consent(mode="balanced", run_tests=True))
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
-    assert "timeout     120s per test command, the default; samt setup --timeout" in shown
+    assert "  run tests   yes, 120s per command (the default)" in shown.splitlines()
+    save(root, Consent(mode="balanced", run_tests=True, timeout=600))
+    shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
+    assert "  run tests   yes, 600s per command" in shown.splitlines()
     save(root, Consent(mode="balanced", timeout=600))
     shown = runner.invoke(setup_app, [str(root), "--show"]).stdout
-    assert "timeout     600s per test command, set at samt setup" in shown
+    assert "run tests   no; a run typed with --run-tests gives each command 600s" in shown
+    save(root, Consent(mode="balanced"))
+    assert "  run tests   no" in runner.invoke(setup_app, [str(root), "--show"]).stdout.splitlines()

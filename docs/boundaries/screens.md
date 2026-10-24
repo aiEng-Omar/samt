@@ -54,16 +54,20 @@ old screen stands; the ratchets below make sure it gets no worse.
    URL (and the judge's); what leaves this machine, with the withheld
    files named in the same words everywhere; the cost, typical and at
    most, and today's spend. The agent layer's rule 5 is these lines;
-   nothing of it goes behind a flag.
+   nothing of it goes behind a flag. Setup's probe is one of these
+   screens (decided 2026-10-24, step 4: the plan's mockup of it had two
+   lines of prose and no base URL; rule 3 and rule 5 won).
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
-   per command as converted.
+   per command as converted (`test_setups_probe_is_the_four_items_before_its_question`).
 4. **One line per role; the rounds behind `--details`.** The flag is
    `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
    (`cli.DetailsOption`). It hides nothing a rule names: never a rule-5
    fact, a warning, a notice, a verdict, a finding or a refusal. Declared
    and plumbed by step 2; a command's screen reads it once that screen is
-   converted, and until then the flag folds nothing on it.
+   converted, and until then the flag folds nothing on it. `samt setup`
+   has none (decided 2026-10-24, step 4): the hooks' install lines it
+   folded into the summary's `hooks` row are `samt hooks`' to show.
    *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
@@ -119,7 +123,8 @@ old screen stands; the ratchets below make sure it gets no worse.
    the checks' N, P1, destination, off a terminal, proven error, raised
    error. Model text is shown as the model wrote it; a prompt a model
    reads is not a screen. `screen.banned` finds them as whole words.
-   *Test:* `assert_shape` over every captured screen; the help ratchet
+   *Test:* `assert_shape`, `assert_screen` and `assert_wizard` (setup's
+   marks, bodies and questions) over every captured screen; the help ratchet
    (`HELP_WORDS_TODAY`, one row per command, a row never grows); the
    source ratchet (`SOURCE_WORDS_TODAY`) over the four words that appear
    in no prompt, pinned at the counts of 2026-10-21 and allowed only to

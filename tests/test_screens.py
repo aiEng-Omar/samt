@@ -13,6 +13,7 @@ source's string literals, and the count of `warning:` strings outside
 """
 
 import ast
+import re
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,7 @@ from samt.cli import (
     watch_app,
 )
 from samt.proposer import KEY_ENV
+from samt.trust import path as trust_path
 from test_cli import declared_options, plain
 from test_proposer import sample_project
 
@@ -266,6 +268,139 @@ def test_a_row_aligns_its_text_under_the_widest_label_of_its_body():
     ]
 
 
+# --- the screens converted in step 4: `samt setup` ------------------------------------------
+
+REAL_ASK_PROVIDER = samt.setup.ask_provider  # before conftest stands its stub in for every test
+
+
+def _echoing(prompt: str = "") -> str:
+    """`input` as a terminal shows it: the prompt, then the typed answer on
+    the same line, then a new line -- so each question is one line of the
+    captured screen, as the user reads it."""
+    import sys
+
+    sys.stdout.write(prompt)
+    line = sys.stdin.readline()
+    if not line:
+        sys.stdout.write("\n")
+        raise EOFError
+    sys.stdout.write(line if line.endswith("\n") else line + "\n")
+    return line.rstrip("\n")
+
+
+def setup_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
+    """Every screen `samt setup` prints at a terminal, captured offline with
+    the real provider question and an echoing `input`: a first setup that
+    keeps a stored key, installs the hooks and sends the probe; automatic
+    with its limit; a provider and a model the environment names, with a
+    typed price; manual with no model; a probe that fails; and `--show`."""
+    import builtins
+
+    from test_cli import use_client
+    from test_doctor import probe_answer
+    from test_hooks import git_dir, sampled
+    from test_proposer import FakeClient, status_error
+
+    from samt import keystore
+
+    monkeypatch.setattr(builtins, "input", _echoing)
+    monkeypatch.setattr(samt.setup, "ask_provider", REAL_ASK_PROVIDER)
+    shown: dict[str, Any] = {}
+
+    keystore.write(KEY_ENV, "sk-or-stored-0123456789")
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    use_client(monkeypatch, FakeClient(probe_answer(cost=0.000021)))
+    first = git_dir(sampled(tmp_path / "first"))
+    shown["first"] = runner.invoke(setup_app, [str(first)], input="\n\n\nbalanced\ny\n\ny\ny\n")
+    shown["first root"] = first
+    monkeypatch.delenv("GEMINI_API_KEY")
+    keystore.forget((KEY_ENV,))
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-shell-0123456789")
+    shown["automatic"] = runner.invoke(setup_app, [str(sampled(tmp_path / "auto"))], input="\n\nautomatic\nn\nn\n5\n\n")
+    shown["manual"] = runner.invoke(setup_app, [str(sampled(tmp_path / "manual"))], input="\nnone\nmanual\nn\n")
+    use_client(monkeypatch, FakeClient(error=status_error(401)))
+    shown["probe fails"] = runner.invoke(
+        setup_app, [str(sampled(tmp_path / "fails")), "--mode", "balanced", "--no-run-tests", "--no-hooks"], input="\n\ny\n"
+    )
+    shown["--show"] = runner.invoke(setup_app, [str(first), "--show"])
+    with monkeypatch.context() as named:
+        named.setenv("SAMT_PROVIDER", "openai")
+        named.setenv("OPENAI_API_KEY", "sk-test")
+        named.setenv("SAMT_MODEL", "gpt-4.1-mini")
+        shown["priced"] = runner.invoke(setup_app, [str(sampled(tmp_path / "priced"))], input="balanced\nn\nn\n0.4\n1.6\n\n")
+    return shown
+
+
+WIZARD_TITLE = re.compile(
+    r"^(\d of 5  \S|one more: \S|samt setup: |Automatic work goes to |No model chosen |Check the key and the model now$"
+    r"|.+: set up \d{4}-\d\d-\d\d \d\d:\d\dZ$|.+: never set up$)"
+)
+"""A title line of setup's screens: the opening, a question's mark, one more,
+where automatic work goes said back, the summary's first line, the probe."""
+
+QUESTION = re.compile(r"^[A-Z][^:?]*\? ")
+"""An `input()` prompt, with the answer echoed after it."""
+
+
+def assert_wizard(lines: list[str]) -> None:
+    """Rule 1 for setup's screens: every line is a title, an indented body
+    line or a question; none carries the standalone prefix; rule 10's width
+    and rule 8's words."""
+    assert screen.prefixed(lines) == []
+    for line in lines:
+        assert WIZARD_TITLE.match(line) or QUESTION.match(line) or line.startswith(screen.INDENT), line
+    assert [line for line in lines if screen.overwide(line)] == []
+    assert [(line, screen.banned(line)) for line in lines if screen.banned(line)] == []
+
+
+def test_setup_screens_are_marks_bodies_and_questions_in_the_users_words(monkeypatch, tmp_path: Path):
+    shown = setup_screens(monkeypatch, tmp_path)
+    for name in ("first", "automatic", "manual", "probe fails", "--show", "priced"):
+        result = shown[name]
+        assert result.exit_code == 0, (name, result.stderr)
+        # Nothing stands alone on stderr: the hooks' install lines and the
+        # `recorded in` line folded into the summary (rule 11 below).
+        assert result.stderr == "", (name, result.stderr)
+        assert_wizard(result.stdout.splitlines())
+    marks = [line[:6] for line in shown["first"].stdout.splitlines() if re.match(r"^\d of 5  ", line)]
+    assert marks == ["1 of 5", "1 of 5", "2 of 5", "3 of 5", "4 of 5", "4 of 5", "5 of 5"]
+
+
+def test_setups_probe_is_the_four_items_before_its_question(monkeypatch, tmp_path: Path):
+    # Rule 3 for setup's probe (decided 2026-10-24): the four labels in
+    # order, the base URL on the Model line, today's spend on the Cost line.
+    lines = setup_screens(monkeypatch, tmp_path)["first"].stdout.splitlines()
+    at = lines.index(samt.setup.PROBE_TITLE)
+    question = next(index for index in range(at, len(lines)) if lines[index].startswith("Send it? "))
+    items = [line for line in lines[at + 1 : question] if not line.startswith(" " * screen.COLUMN)]
+    assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS)
+    assert "(https://openrouter.ai/api/v1)" in items[1]
+    assert "today $" in " ".join(lines[at + 1 : question])
+
+
+def test_the_moved_facts_of_setup_have_their_new_home(monkeypatch, tmp_path: Path):
+    # Rule 11, the plan's moved-facts table for step 4.
+    shown = setup_screens(monkeypatch, tmp_path)
+    out = shown["first"].stdout
+    # The expert lines: once, in the opening; never under a question.
+    assert out.count("SAMT_PROVIDER") == 1 and out.count("SAMT_MODEL") == 1
+    assert "names one instead" not in out
+    # The default's reason, on its row (new on screen).
+    assert "     1  openrouter  OpenRouter     recommended; a key is stored for it" in out.splitlines()
+    # The trust path: said once, on the summary's last line.
+    trust_file = str(trust_path())
+    assert out.count(trust_file) == 1 and f"  recorded in {trust_file}" in out.splitlines()
+    # The hooks' install lines: the summary names the files, `samt hooks` the rest.
+    assert "  hooks       yes: .git/hooks/pre-commit, .claude/settings.local.json" in out.splitlines()
+    status = runner.invoke(hooks_app, [str(shown["first root"])]).stdout
+    assert "git pre-commit    installed" in status and "claude stop hook  installed" in status
+    # The probe's strict and upstream words: `samt doctor`'s provider line, not setup's.
+    assert "  ok  " in out and "strict" not in out and "unrecorded" not in out
+    # The timeout, on the run-tests row.
+    assert "  run tests   yes, 120s per command (the default)" in out.splitlines()
+
+
 # --- the table of shared messages (rule 7) --------------------------------------------
 
 
@@ -396,16 +531,18 @@ def literals(tree: ast.AST) -> list[str]:
     ]
 
 
-SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 4, "off a terminal": 1}
+SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 4, "off a terminal": 0}
 """The internal words that appear in no prompt a model reads, counted in
 the source's string literals on 2026-10-21 (step 2). Each conversion
 lowers its number; none may rise. Step 3 took `derived block` from 5 to
 1: the one left is a comment line inside the pre-commit hook script
-(`hooks.py`), read by a developer who opens the hook file, not a screen."""
+(`hooks.py`), read by a developer who opens the hook file, not a screen.
+Step 4 took `off a terminal` from 1 to 0 (setup's help)."""
 
-WARNING_STRINGS_TODAY = 25
+WARNING_STRINGS_TODAY = 22
 """`warning:` strings outside `screen.py` on 2026-10-21: every one a
-print site that becomes `screen.warning` as its command is converted."""
+print site that becomes `screen.warning` as its command is converted.
+Step 4 converted setup's three (25 to 22)."""
 
 
 def test_no_new_line_brings_an_internal_word_back_into_the_source():
@@ -433,7 +570,7 @@ HELP_WORDS_TODAY: dict[str, tuple[str, ...]] = {
     "samt doctor": (),
     "samt history": ("row",),
     "samt hooks": (),
-    "samt setup": ("standing", "off a terminal"),
+    "samt setup": (),
     "samt watch": (),
     "samt seal": (),
     "samt mcp": (),

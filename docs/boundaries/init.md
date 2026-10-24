@@ -9,20 +9,21 @@ Seven rules, and one on how every screen of the first minute reads:
 - **Written for a beginner, still exact for an expert** (2026-10-12, after
   three trials ended at a prompt that did not say what to type). Every
   screen `samt init --write` shows -- setup's offer, the provider, the key,
-  the mode, the tests, the hooks, the limit, the model, the price, the
+  the model, the mode, the tests, the hooks, the limit, the price, the
   summary, the probe, the draft's prompts, the note's questions -- and
-  every `samt:` line it prints off a terminal keeps to five rules. One
-  idea per line, no line wider than 80 columns, broken between words
-  (`setup.wrap`, `cli._tell_wrapped`; a path or a model id longer than the
-  width stays whole). Each screen is a short title line, then the options
-  aligned in columns, then the question last, saying what Enter does
-  (`Enter keeps openrouter`, `Enter is no`) with the `[Y/n]` / `[y/N]`
-  convention kept as it is. Plain words first: destination, sealed,
-  evidence, probe and standing are not shown to a first-time user; the
-  screen says what they mean instead, and the exact word stays in `samt
-  doctor` and `samt setup --show`'s file line. Every question that asks for
-  free text shows one short example (`draft.EXAMPLE`, `setup.NAME_PROMPT`,
-  the price's `for example 0.40`), and so does its "Nothing typed" line.
+  every `samt:` line it prints off a terminal keeps to the twelve rules of
+  docs/boundaries/screens.md, which generalized this one to every command
+  (2026-10-21): a title, the body indented, the question last saying what
+  Enter does (`Enter keeps openrouter`, `Enter is no`, the `[Y/n]` /
+  `[y/N]` convention kept as it is); one idea per line, no line wider than
+  80 columns, broken between words (`screen.wrap`, `setup.wrap`; a path or
+  a model id longer than the width stays whole); the user's words, never
+  the internal ones (`screen.NEVER_ON_SCREEN`), the exact word kept in
+  `samt doctor`. Every question that asks for free text shows one short
+  example (`draft.EXAMPLE`, the price's `for example 0.40`), and so does
+  its "Nothing typed" line -- except a model name on a provider whose own
+  ids the screen has not shown (`setup.NAME_PROMPT`): an example from
+  another vendor would mislead, so there is none (2026-10-24).
   No wording change may weaken what a line says about money, keys, or
   where project text goes: the draft's offer now says what is sent (file
   names and symbol names, never file contents), the probe's that nothing
@@ -81,10 +82,13 @@ Seven rules, and one on how every screen of the first minute reads:
   backtick rule in one line, and the three rules a goal file cannot do
   without; the longer explanation is the README's.
 - **The first question is setup's.** Once the files exist, `--write` at a
-  terminal offers `samt setup` (`setup.offer`; Enter is yes, end of input is
-  no) and runs the same flow as `samt setup` in-process -- the provider and
-  its key, the mode, the tests, the hooks, the model, the price, the probe --
-  before the draft is offered, so a first-timer has a key when it is
+  terminal offers `samt setup` (`setup.offer`: setup's opening screen,
+  `setup.OPENING`, naming its five questions, then the question; Enter is
+  yes, end of input is no) and runs the same flow as `samt setup`
+  in-process, without saying the opening twice -- the provider and its
+  key, the model, the mode, the tests, the hooks, the limit and the price
+  where they apply, the probe -- before the draft is offered, so a
+  first-timer has a key when it is
   (2026-10-11: the draft came first, and the setup offered after it recorded
   no destination); a new user types two commands: `samt init --write`, then
   `samt watch`. Off a terminal nothing is asked and

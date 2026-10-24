@@ -77,12 +77,6 @@ SEAL_VERSION = 1
 Mode = Literal["manual", "balanced", "automatic"]
 MODES: tuple[Mode, ...] = ("manual", "balanced", "automatic")
 
-MODE_MEANING: dict[Mode, str] = {
-    "manual": "you run every check yourself; only the built-in protections are on",
-    "balanced": "free checks run on their own (on save, on commit); running your tests or spending money waits for you",
-    "automatic": "everything runs on its own, within a daily spend limit you set",
-}
-
 NO_LIMIT = "Automatic mode needs a daily spend limit in USD; none was given"
 
 

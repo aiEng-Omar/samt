@@ -179,7 +179,7 @@ from samt.trust import key as trust_key
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
-from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load, parse_final_result, read_input
 from pydantic import ValidationError
 
 from samt.models import (
@@ -2411,7 +2411,7 @@ def init(
         if note is not None and not trust_unconfirmed(note):
             print(f"samt: warning: {note}", file=sys.stderr)
         try:
-            set_up = _setup_answers(root, current, Answers(), tty=True, store="auto")
+            set_up = _setup_answers(root, current, Answers(), tty=True, store="auto", opened=True)
         finally:
             pick(None)
     elif note is not None:
@@ -2717,7 +2717,6 @@ def model_offer(found: Resolution, current: Consent, selection: providers.Select
         measured=measured,
         candidates=setup_module.candidates(listing, selection.provider),
         unread=why if listing is None else "",
-        env_file=str(Path(root).resolve() / ENV_FILE),
         measured_rows=tuple(rows),
         uncounted=uncounted or "",
     )
@@ -2742,7 +2741,7 @@ def setup(
         bool | None,
         typer.Option(
             "--run-tests/--no-run-tests",
-            help="Run the project's tests when Samt checks -- a standing yes to --run-tests.",
+            help="Run the project's tests each time Samt checks, as if --run-tests were typed every time.",
         ),
     ] = None,
     hooks_answer: Annotated[
@@ -2816,18 +2815,19 @@ def setup(
 ) -> None:
     """Choose, once per project, where model calls go and how much Samt does on its own.
 
-    At a terminal it asks first the provider (OpenRouter recommended) and
-    its key -- typed with the input hidden and kept in the OS credential
-    store, or where none answers in a file only you can read (--store) --
-    unless the environment holds one, which is used before anything
-    stored. Then four questions -- the mode, whether to run the project's
-    tests (and then how long each test command may take, --timeout, which
-    every run here then uses), whether to install the hooks, and a daily
-    spend limit (required for automatic) -- the model, and on a provider
-    that sends no price with its responses what that model costs, per
-    million input and output tokens (--price-in, --price-out), so the limit
-    has something to count; required for automatic there, free by default
-    on a local server. Records the answers outside the project, in your
+    At a terminal it asks five questions. 1: the provider (OpenRouter
+    recommended) and its key -- typed with the input hidden and kept in the
+    OS credential store, or where none answers in a file only you can read
+    (--store) -- unless the environment holds one, which is used before
+    anything stored. 2: the model. 3: the mode. 4: whether to run the
+    project's tests (and then how long each test command may take,
+    --timeout, which every run here then uses). 5: whether to install the
+    free checks (the hooks). One more where it applies: a daily spend limit
+    (required for automatic), and on a provider that sends no price with
+    its responses what that model costs, per million input and output
+    tokens (--price-in, --price-out), so the limit has something to count;
+    required for automatic there, free by default on a local server.
+    Records the answers outside the project, in your
     config directory, keyed by this folder's path. Re-run it to change
     them. Without a terminal nothing is asked, and a flag may only lower an
     answer -- a lower mode, a lower limit, a shorter timeout,
@@ -2839,7 +2839,7 @@ def setup(
     Exit codes: 0 recorded (or shown, or forgotten). 2 refused -- a raise
     with no terminal, no flag at all with no terminal, --hooks with manual,
     automatic without --limit, automatic on a provider that sends no price
-    without a price, --store keyring where no store answers, --store off a
+    without a price, --store keyring where no store answers, --store with no
     terminal, --forget-key with another flag, a hooks plan that refused, a
     trust file that could not be written -- and then nothing changed but a
     key already typed, which is said.
@@ -2874,7 +2874,7 @@ def setup(
     if note is not None and not trust_unconfirmed(note):
         # Setup is about to write a fresh entry and its fingerprint: the note
         # about the one it replaces is not a warning, --show still says it.
-        print(f"samt: warning: {note}", file=sys.stderr)
+        print(screen.warning(note), file=sys.stderr)
     given = Answers(  # type: ignore[arg-type]
         mode=mode,
         run_tests=run_tests,
@@ -2888,7 +2888,7 @@ def setup(
     # project's .env read as every run reads it, then the one selection rule.
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
+        print(screen.warning(env_problem), file=sys.stderr)
     try:
         recorded = _setup_answers(root, current, given, tty=tty, store=store or "auto")
     finally:
@@ -2896,14 +2896,17 @@ def setup(
     raise typer.Exit(code=EXIT_OK if recorded else EXIT_NO_REPORT)
 
 
-def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str) -> bool:
+def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str, opened: bool = False) -> bool:
     """Setup's questions and what they record, after the flags are read:
-    the provider and the key first at a terminal, then `setup.resolve`'s
-    questions, then the answers applied and said, then the probe's offer.
+    at a terminal the opening (`setup.OPENING`, unless `opened`: `samt init
+    --write` showed it as its offer), the provider and the key first, then
+    `setup.resolve`'s questions, then the summary, then the probe's offer.
     Returns whether the answers were recorded; a refusal is said here. The
     one flow `samt setup` and `samt init --write` both run."""
     typed_key = False
     if tty:
+        if not opened:
+            print(setup_module.OPENING.render())
         # Where calls go and what key they carry, first: the model's list
         # needs the key.
         try:
@@ -2942,8 +2945,9 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
             offer=offer,
             key_digest=bound,
             found=detect_agents(root, agents_home(), os.environ),
+            commands=goal_commands(root),
         )
-        lines = apply_setup(root, consent)
+        applied = apply_setup(root, consent)
     except SetupError as exc:
         print(f"samt: {exc}", file=sys.stderr)
         if typed_key:
@@ -2953,13 +2957,25 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
         print("samt: internal error, this is a bug in Samt", file=sys.stderr)
         traceback.print_exc()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    for line in lines:
-        print(f"samt: {line}", file=sys.stderr)
+    # The summary says what the hooks answer did and where the answers are
+    # recorded, once, on its last line; the install lines are `samt hooks`'.
     recorded, _ = load_trust(root)
-    print(render_setup(root, recorded, None, key_line(root)), end="")
+    print(render_setup(root, recorded, None, key_line(root), applied), end="")
     if tty and recorded.destination is not None:
         offer_probe(root, recorded)
     return True
+
+
+def goal_commands(root: Path) -> tuple[str, ...]:
+    """The test commands FINAL_RESULT.md quotes, each once, in the goal's
+    order: what setup's tests question names. None where the goal is
+    missing or does not parse -- the question still asks."""
+    try:
+        phases = parse_final_result(read_input(Path(root) / FINAL_RESULT))
+    except Exception:
+        return ()
+    quoted = (" ".join(argv) for phase in phases for text in phase.criteria for argv in quoted_commands(text))
+    return tuple(dict.fromkeys(quoted))
 
 
 PROBE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -2997,13 +3013,14 @@ def offer_probe(root: Path, consent: Consent) -> None:
         price, source = ledger.typed(consent, provider.name, model, selection.base_url), "the price you typed"
     question = setup_module.probe_question(
         model,
-        selection.wire,
+        selection.label,
+        selection.base_url or "",
         tokens_in=measure_module.tokens_of(len(json.dumps(probe_request(model)))),
         tokens_out=PROBE_MAX_TOKENS,
         price=price,
         price_source=source,
         priced=ledger.price_words(wire(root), consent),
-        spent=ledger.dollars(ledger.today(root).spent),
+        spent=ledger.today(root).spent,
     )
     if not setup_module.ask_probe(read_line, question):
         return
@@ -3013,7 +3030,13 @@ def offer_probe(root: Path, consent: Consent) -> None:
         print(f"samt: no probe: {exc}", file=sys.stderr)
         return
     checked = doctor.live(model, selection=selection)
-    for line in doctor.render_check(checked):
+    # Setup's own words for the answer; the doctor's provider line, with the
+    # strict words and the upstream, is `samt doctor`'s and is not this.
+    failed = checked.status is doctor.Status.FAIL
+    hint = next((hint for words, hint in PROBE_HINTS if any(each in checked.detail for each in words)), None) if failed else None
+    for line in setup_module.probe_lines(
+        model, ok=not failed, detail=checked.detail, tokens=checked.tokens, cost=checked.cost, hint=hint
+    ):
         print(line, flush=True)
     if checked.retries:
         print(f"samt: {retried_line(model, checked.retries)}", file=sys.stderr)
@@ -3031,12 +3054,7 @@ def offer_probe(root: Path, consent: Consent) -> None:
         ),
     )
     if note:
-        print(f"samt: warning: {note}", file=sys.stderr)
-    if checked.status is doctor.Status.FAIL:
-        for words, hint in PROBE_HINTS:
-            if any(each in checked.detail for each in words):
-                print(f"samt: {hint}", file=sys.stderr)
-                break
+        print(screen.warning(note), file=sys.stderr)
 
 
 STORE_NEEDS_TERMINAL = "--store chooses where a key typed at the key question goes; run samt setup at a terminal"
@@ -3115,23 +3133,40 @@ def provider_and_key(root: Path, store: str) -> bool:
     named = (os.environ.get(providers.PROVIDER_ENV) or "").strip()
     if named:
         where = env_origin(providers.PROVIDER_ENV)
-        print(f"Provider: {selection.provider.name}; {providers.PROVIDER_ENV} names it in {where or 'the shell'}.")
+        print(setup_module.mark(1, "Where model calls go"))
+        print(
+            setup_module.wrap(
+                f"{providers.PROVIDER_ENV} names {selection.provider.name} in {where or 'the shell'}, so this is not asked."
+            )
+        )
         provider = selection.provider
     else:
-        others = [
-            f"{key} is in the environment; {providers.PROVIDER_ENV}={row.name} uses it"
+        # The rows whose key is in the environment and which are not the
+        # default: the one line that changes the question, by number.
+        exported = [
+            row.name
             for row in providers.PROVIDERS.values()
-            for key in (row.key_env,)
-            if key and key in os.environ and row is not selection.provider
+            if row.key_env and row.key_env in os.environ and row is not selection.provider
         ]
         provider = setup_module.ask_provider(
-            read_line, print, provider_rows(), selection.provider.name, env_file=env_file, other_keys="; ".join(others) or None
+            read_line,
+            print,
+            provider_rows(),
+            selection.provider.name,
+            reason=setup_module.default_reason(selection.source),
+            exported=exported,
         )
         base_url = provider.base_url
         if base_url is None:
             url = (os.environ.get(providers.BASE_URL_ENV) or "").strip()
             if url:
-                print(f"Key: none needed for a server you run. {providers.BASE_URL_ENV} names {url}.")
+                print(setup_module.mark(1, "Key"))
+                print(
+                    setup_module.wrap(
+                        f"None needed for a server you run. {providers.BASE_URL_ENV} names its address, {url}, "
+                        "so this is not asked."
+                    )
+                )
                 base_url = url
             else:
                 start = selection.base_url if selection.provider is provider and selection.base_url else setup_module.LOCAL_ADDRESS
@@ -3141,7 +3176,8 @@ def provider_and_key(root: Path, store: str) -> bool:
     name = provider.key_env
     if name is None:
         if named:
-            print("Key: none needed.")
+            print(setup_module.mark(1, "Key"))
+            print("  None needed for a server you run.")
         return False
     found = credential(selection)
     held = keystore.held().get(name)
