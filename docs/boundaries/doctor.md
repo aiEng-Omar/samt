@@ -72,9 +72,15 @@ run, never the project's progress, and four rules keep that structural:
   key skips it, no terminal skips it unless the project is Automatic under
   its limit (protection 8, a `skip` line with the reason), and nothing in
   the project can make it happen without a key. `--help`, the
-  README and the line printed and flushed before the call (stdout; stderr
-  under `--json`, so stdout stays one document) all state it, and the line
-  after says what the provider counted. The key is never printed: names come
+  README and the line printed and flushed before the call all state it,
+  and the line after says what the provider counted. That line is on
+  stderr in text mode and under `--json` alike (`doctor.calling_line`,
+  naming the model, the provider and its base URL), and in text mode it
+  is the only line before the call: the checks are printed once every one
+  is in, the summary line first, since it is the verdict on whether samt
+  can run here (step 8 of the plan, decided 2026-10-25; until
+  then the checks streamed as they ran, the notice a continuation under
+  `listed` and the summary last). The key is never printed: names come
   from `env.apply` and `env.names`, presence from `proposer.has_key`, values
   from nowhere.
 - **Nothing written in the project, nothing recorded in history.** No file,
@@ -110,8 +116,13 @@ report's. A third line, 2026-10-09: `measured`, after the provider's -- the
 standing of the destination a call would go to on the sample projects, in
 the measure's words (`measure.said`, "The measure boundary"): `ok` where
 Samt ships one or `samt measure` recorded one here, with the hint that
-observations are off by default for it when they are; `warn` where nothing
-measured it, the hint naming `samt measure`. Doctor imports `measure`,
+observations are off by default for it when they are (`did not clear the
+bar on the sample projects (your 2 runs)`, the user's words since step 8 of
+the plan); `warn` where nothing measured it, the hint naming
+`samt measure`; `skip`, `not checked: no model`, where no model resolves --
+the `model` line already says the folder is not set up, and until
+2026-10-25 this line named `(no model: set SAMT_MODEL)` as if it were a
+model. Doctor imports `measure`,
 which reaches no model, and still does not know the investigation's flags:
 a test pins that neither `--deep` nor `--observe` is in its source (the
 `--deep` half since 2026-10-10, when the pin was found to hold `--observe`

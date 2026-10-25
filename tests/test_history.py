@@ -371,8 +371,13 @@ def test_the_trend_has_one_row_per_run_and_says_what_the_window_holds():
 
 def test_the_trend_shows_what_each_run_cost_when_the_provider_said():
     priced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 21837, "out": 612}, cost=0.0009056)
+    # Rule 9 of docs/boundaries/screens.md (step 8 of the plan):
+    # separators in the tokens, money in two decimals, and a run under a
+    # cent said in words so a priced run never reads as free (decided 2026-10-25).
     row = history.trend([priced])[3].split()
-    assert row[9] == "21837/612" and row[10] == "$0.000906"
+    assert row[9] == "21,837/612" and row[10:13] == ["under", "a", "cent"]
+    dear = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 1_218_370, "out": 6_120}, cost=0.0431)
+    assert history.trend([dear])[3].split()[9:11] == ["1,218,370/6,120", "$0.04"]
     unpriced = entry(make_report([(True, Verdict.VERIFIED)]), 0, tokens={"in": 1, "out": 1})
     assert history.trend([unpriced])[3].split()[10] == "-"  # an entry from before the field, or no price sent
 

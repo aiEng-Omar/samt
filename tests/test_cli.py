@@ -1256,13 +1256,14 @@ def test_history_spend_reads_the_ledger_back_by_day(planted: Path, replayed):
     from samt.cli import history_app
 
     before = runner.invoke(history_app, [str(planted), "--spend"])
-    assert before.exit_code == EXIT_OK and "no model calls or commands recorded" in before.stdout
+    assert before.exit_code == EXIT_OK and "  nothing recorded yet: no model call and no test command" in before.stdout.splitlines()
     assert runner.invoke(app, [str(planted)]).exit_code == EXIT_CONTRADICTED
     after = runner.invoke(history_app, [str(planted), "--spend"])
     assert after.exit_code == EXIT_OK
+    # A title, then the table indented (step 8 of the plan), money at four decimals.
     rows = after.stdout.splitlines()
-    assert rows[0].split()[:3] == ["day", "calls", "commands"]
-    assert "$0.000906" in rows[1] and rows[2].startswith("total")
+    assert rows[0].startswith("What samt spent on ") and rows[1].split()[:3] == ["day", "model", "calls"]
+    assert "$0.0009" in rows[2] and rows[3].strip().startswith("total")
     mixed = runner.invoke(history_app, [str(planted), "--spend", "--json"])
     assert mixed.exit_code == EXIT_NO_REPORT and "stands alone" in mixed.stderr
 

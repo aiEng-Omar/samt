@@ -523,7 +523,8 @@ def test_the_measured_line_says_the_destinations_standing_and_where_it_comes_fro
     # The default destination ships a standing: ok, in the measure's words, with what the default means.
     line = doctor.measured(providers.select())
     assert line.status is Status.OK and line.group == "connection"
-    assert line.detail == f"{MODEL} on openrouter measured below the bar on its recorded runs"
+    # In the user's words since step 8 of the plan: what was run, and whose runs.
+    assert line.detail == f"{MODEL} on openrouter did not clear the bar on the sample projects (the runs shipped with samt)"
     assert line.hint == doctor.OFF_BY_DEFAULT_HINT
     # A destination never measured: warn, and the hint names the command.
     monkeypatch.setenv(MODEL_ENV, "nobody/measured-this")
@@ -580,10 +581,9 @@ def test_the_model_line_says_when_the_measured_default_outranks_the_chosen_model
     assert line.status is Status.OK and line.detail.startswith("openai/gpt-4.1 (chosen at samt setup on ")
     found = resolution(None, tmp_path)
     assert line.hint == found.note and found.note.startswith(f"the measured default on openrouter is {MODEL} (")
-    # The same words `samt .` prints beside its price, for the same project.
-    samt.cli.announce_price(tmp_path, trust.load(tmp_path)[0], "openai/gpt-4.1")
-    noted = [each for each in capsys.readouterr().err.splitlines() if each.startswith("samt: note: ")]
-    assert noted == [f"samt: note: {line.hint}"]
+    # The same words `samt .` prints beneath its four items, for the same project.
+    _, noted = samt.cli.model_item(tmp_path, trust.load(tmp_path)[0], "openai/gpt-4.1")
+    assert noted == (line.hint,)
     # Text and JSON carry it; the probe still goes to the chosen model.
     result = runner.invoke(doctor_app, [str(tmp_path), "--offline", "--json"])
     [model] = [check for check in json.loads(result.stdout)["checks"] if check["name"] == "model"]
@@ -615,7 +615,7 @@ def test_the_measured_line_warns_where_every_investigator_reply_failed_and_count
     monkeypatch.setenv(MODEL_ENV, "x/fails-deep")
     line = doctor.measured(providers.select())
     assert line.status is Status.WARN
-    assert line.detail == "x/fails-deep on openrouter measured below the bar on your recorded runs"
+    assert line.detail == "x/fails-deep on openrouter did not clear the bar on the sample projects (your 2 runs)"
     assert line.hint == (
         "investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it; "
         "samt . replies failed on 0 of 36 sample projects"
@@ -856,7 +856,7 @@ def test_no_key_means_zero_calls_a_skip_and_exit_1(monkeypatch, project: Path):
     assert row("FAIL", "key", "missing") in result.stdout
     assert row("skip", "provider", "no key") in result.stdout
     assert "calling" not in result.stdout
-    assert result.stdout.splitlines()[-1] == "FAIL  samt is not ready to run here; 1 check failed (key)"
+    assert result.stdout.splitlines()[0] == "FAIL  samt is not ready to run here; 1 check failed (key)"
 
 
 def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
@@ -866,22 +866,35 @@ def test_offline_makes_zero_calls_and_says_skipped(monkeypatch, project: Path):
     assert result.exit_code == EXIT_OK, result.stderr
     assert row("skip", "provider", "--offline") in result.stdout
     assert "calling" not in result.stdout
-    assert result.stdout.splitlines()[-1] == "ok    samt is ready to run here; provider not tested (--offline)"
+    assert result.stdout.splitlines()[0] == "ok    samt is ready to run here; provider not tested (--offline)"
 
 
 def test_the_calling_line_is_printed_before_the_call(monkeypatch, project: Path):
-    # Even when the call fails: the price was on screen before money moved. It
-    # is a continuation under `listed`, two lines under `model`, the line
-    # that names what is called.
+    # Even when the call fails: the price was on screen before money moved.
+    # Since step 8 of the plan (decided 2026-10-25) it is the one
+    # line printed before the probe, on stderr, naming the model and where
+    # it goes; the checks follow once every one is in, the summary first.
     monkeypatch.setenv(KEY_ENV, SECRET)
-    use_client(monkeypatch, FakeClient(error=status_error(402)))
+    client = FakeClient(error=status_error(402))
+    seen: list[tuple[str, str]] = []
+    create = client.chat.completions.create
+
+    def watched(**kwargs):
+        sys.stderr.flush()
+        sys.stdout.flush()
+        seen.append((sys.stderr.buffer.getvalue().decode("utf-8"), sys.stdout.buffer.getvalue().decode("utf-8")))
+        return create(**kwargs)
+
+    client.chat.completions.create = watched
+    use_client(monkeypatch, client)
     result = runner.invoke(doctor_app, [str(project)])
+    [(err, out)] = seen
+    assert err.splitlines() == [f"samt: calling {MODEL} via openrouter at https://openrouter.ai/api/v1 once: a fixed probe, no project content is sent"]
+    assert out == ""
     lines = result.stdout.splitlines()
-    calling = lines.index(CONTINUATION + "calling it once: a fixed probe, no project content is sent")
-    assert lines[calling - 2].startswith(row("ok", "model", MODEL))
-    assert lines[calling - 1].startswith(row("skip", "listed", "not checked: OpenRouter did not answer the list"))
-    assert len(lines[calling]) <= 80
-    assert lines[calling + 1] == row("FAIL", "provider", "OpenRouter account has insufficient credits.")
+    assert lines[0] == "FAIL  samt is not ready to run here; 1 check failed (provider)"
+    assert row("FAIL", "provider", "OpenRouter account has insufficient credits.") in lines
+    assert "calling" not in result.stdout
     assert result.exit_code == EXIT_CONTRADICTED
 
 
@@ -960,12 +973,13 @@ def test_verbose_lists_every_item_one_per_line(monkeypatch, project: Path):
     ],
     ids=["ok", "warnings", "skip", "warn-and-skip", "one-fail", "three-fails"],
 )
-def test_the_last_line_speaks_about_samts_readiness_and_names_the_lines(lines, expected):
+def test_the_first_line_speaks_about_samts_readiness_and_names_the_lines(lines, expected):
     # "samt is ready", never "the project is": the fold is `exit_code`'s, with
     # the labels named so CI shows what to fix without scrolling up.
     checks = [check(name, status, detail, label=label) for name, status, label, detail in lines]
     assert doctor.summary_line(checks) == expected
-    assert doctor.render_text(checks).splitlines()[-1] == expected
+    # First since step 8 of the plan: it is the verdict on whether samt can run here.
+    assert doctor.render_text(checks).splitlines()[0] == expected
 
 
 def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
@@ -1061,7 +1075,7 @@ def test_text_lines_are_aligned_in_one_column(monkeypatch, project: Path):
     result = runner.invoke(doctor_app, [str(project), "--verbose"])
     statuses = {status.value for status in Status}
     lines = result.stdout.splitlines()
-    for line in lines[:-1]:
+    for line in lines[1:]:
         if line in GROUPS:
             continue  # a heading
         if line.startswith(CONTINUATION):
@@ -1070,7 +1084,7 @@ def test_text_lines_are_aligned_in_one_column(monkeypatch, project: Path):
         assert line[len(INDENT) : len(INDENT) + STATUS_WIDTH].strip() in statuses, line
         assert line[len(INDENT) + STATUS_WIDTH : len(INDENT) + STATUS_WIDTH + 2] == "  ", line
         assert line[len(INDENT) + STATUS_WIDTH + 2 + NAME_WIDTH :].startswith("  "), line
-    assert lines[-1][:STATUS_WIDTH].strip() in statuses  # the summary, flush left
+    assert lines[0][:STATUS_WIDTH].strip() in statuses  # the summary, first and flush left
 
 
 def test_the_word_doctor_is_dispatched_before_typer_sees_it(monkeypatch, project: Path, capsys):
@@ -1308,7 +1322,7 @@ def test_a_model_the_provider_does_not_list_fails_before_any_paid_call(monkeypat
     assert row("ok", "model", f"openai/gpt-4.1-mini-2024 ({MODEL_ENV} from the environment)") in lines
     assert row("FAIL", "listed", f"OpenRouter does not list openai/gpt-4.1-mini-2024 (2 models); closest: openai/gpt-4.1-mini, {MODEL}") in lines
     assert row("skip", "provider", "listed failed") in lines
-    assert "calling" not in result.stdout and lines[-1].startswith("FAIL  samt is not ready to run here; 1 check failed (listed)")
+    assert "calling" not in result.stdout + result.stderr and lines[0].startswith("FAIL  samt is not ready to run here; 1 check failed (listed)")
     # On the list: ok, and the probe goes.
     monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1-mini")
     space["_LISTINGS"].clear()
@@ -1338,6 +1352,9 @@ def test_a_model_the_provider_does_not_list_fails_before_any_paid_call(monkeypat
         "keys for OpenRouter and OpenAI are in the environment; no model is chosen for this folder"
     )
     assert row("skip", "listed", "not checked: no model") in lines and row("skip", "provider", "no model") in lines
+    # And the measured line, which named `(no model: set SAMT_MODEL)` as if it
+    # were a model until step 8 of the plan (2026-10-25).
+    assert row("skip", "measured", "not checked: no model") in lines and "(no model" not in result.stdout
     # A provider name Samt does not know is that problem on the model line too, not the message.
     monkeypatch.setenv("SAMT_PROVIDER", "opnai")
     result = runner.invoke(doctor_app, [str(project)])
@@ -1453,13 +1470,13 @@ def test_off_a_terminal_the_probe_is_skipped_with_the_reason_unless_automatic(mo
     (provider,) = [line for line in lines if line.startswith(row("skip", "provider").rstrip())]
     assert NO_TERMINAL in provider and "manual mode" in result.stdout and "samt setup" in result.stdout
     assert "calling" not in result.stdout
-    assert result.stdout.splitlines()[-1].startswith("ok    samt is ready to run here; provider not tested (")
+    assert result.stdout.splitlines()[0].startswith("ok    samt is ready to run here; provider not tested (")
     # Automatic under its limit: the one case a no-terminal probe goes.
     save(project, Consent(mode="automatic", daily_limit_usd=5.0, destination=OPENROUTER))
     use_client(monkeypatch, FakeClient(probe_answer()))
     went = runner.invoke(doctor_app, [str(project)])
     assert went.exit_code == EXIT_OK, went.stderr
-    assert "calling it once" in went.stdout and NO_TERMINAL not in went.stdout
+    assert "once: a fixed probe" in went.stderr and NO_TERMINAL not in went.stdout
 
 
 def test_off_a_terminal_no_key_still_wins_the_skip_reason(monkeypatch, project: Path, no_terminal):
@@ -1518,7 +1535,7 @@ def test_the_agent_line_is_a_skip_when_no_rules_file_is_here_and_the_summary_ign
     assert agent.status is Status.SKIP and agent.group == "project"
     assert agent.detail == "no CLAUDE.md, AGENTS.md or GEMINI.md here to hold the note for a coding agent"
     result = runner.invoke(doctor_app, [str(project), "--offline"])
-    last = result.stdout.splitlines()[-1]
+    last = result.stdout.splitlines()[0]
     assert "provider not tested (--offline)" in last  # the provider's skip, as before
     assert "agent" not in last and "to hold" not in last  # the agent's skip is not Samt's readiness
 

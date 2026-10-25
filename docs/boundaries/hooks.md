@@ -196,8 +196,11 @@ reason (the twelfth rule). Twelve rules:
   present and the pre-commit always; a directory is created only for an
   agent found by its home or named with `--agent`; an agent absent on both
   counts gets a skip line, never a file. `--agent NAME` (repeatable) writes
-  that one regardless, `--agent none` the pre-commit alone. Setup's one
-  hooks question is worded from the same detection (`hooks.question_words`).
+  that one regardless, `--agent none` the pre-commit alone; it takes
+  `--install`, so every line that names it says `samt hooks --install
+  --agent NAME` (until 2026-10-25 the status rows, the install's skips and
+  setup's question said `samt hooks --agent NAME`, which is refused). Setup's
+  one hooks question is worded from the same detection (`hooks.question_words`).
 - **Personal where the agent has a personal file, excluded from git where
   it has not.** Claude Code documents `settings.local.json` as gitignored
   and Copilot CLI documents `.github/copilot/settings.local.json` as "user
@@ -240,7 +243,19 @@ reason (the twelfth rule). Twelve rules:
   are that it is outside the repo and outside every prompt and tool (see
   "The sealed boundary"). A lock on the door a well-behaved agent would have
   used, and described as nothing more. The other agents' ignore files are
-  an idea in the ideas list, not a rule here.
+  an idea in the ideas list, not a rule here. On screen it is the `claude
+  file rule` (`hooks.FILE_RULE`, docs/boundaries/screens.md rule 8; "sealed
+  read rule" until 2026-10-25): its status row says it `keeps Claude Code's
+  file tools out of samt's sealed tests`, which claims no more than the
+  paragraph above, and an install or an uninstall says `and the file rule
+  added` or `removed`.
+
+Bare `samt hooks` is the status: one row per hook (the pre-commit, a stop
+hook per agent, the file rule), its words wrapped to 80 columns under the
+label's column with a backtick-quoted command kept whole (decided
+2026-10-25, step 8 of the plan, over the plan's "rows as they
+are": rule 10 of the screens boundary), then `To change` and one command a
+line (`hooks.TO_CHANGE`).
 
 ## The four dialects
 

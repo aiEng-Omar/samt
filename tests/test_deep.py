@@ -1016,7 +1016,7 @@ def test_observing_is_the_typed_flag_else_the_destinations_standing(monkeypatch)
         True, f"{ON_LINE}; on by default: {cleared.where} cleared the bar on every recorded run"
     )
     assert deep.observing(below, None) == deep.Observing(
-        False, f"observations off -- {below.where} measured below the bar on its recorded runs; --observe turns them on"
+        False, f"observations off -- {below.where} did not clear the bar on the sample projects (the runs shipped with samt); --observe turns them on"
     )
     assert deep.observing(unmeasured, None) == deep.Observing(
         False,
@@ -1067,7 +1067,7 @@ def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_w
     decided = deep.observing(cleared, None)
     assert decided.on is False
     assert decided.line == (
-        f"observations off -- {cleared.where} measured below the bar on your recorded runs; the standing shipped "
+        f"observations off -- {cleared.where} did not clear the bar on the sample projects (your 2 runs); the standing shipped "
         "with samt has it clearing the bar, but the stricter decides: your runs are newer and on your machine, and a "
         "provider can change a model under the same name; --observe turns them on"
     )
@@ -1076,7 +1076,7 @@ def test_the_stricter_standing_decides_the_default_and_the_line_says_which_and_w
     decided = deep.observing(below, None)
     assert decided.on is False
     assert decided.line == (
-        f"observations off -- {below.where} measured below the bar on its recorded runs; your 2 recorded runs "
+        f"observations off -- {below.where} did not clear the bar on the sample projects (the runs shipped with samt); your 2 recorded runs "
         "(2026-10-09) have it clearing the bar, but the stricter decides: a run below the bar is below it wherever it "
         "was recorded; --observe turns them on"
     )

@@ -919,6 +919,153 @@ def test_the_cost_line_says_typical_and_most_who_prices_and_today():
     assert samt.ledger.dollars_for(samt.ledger.Usage(1, 1, 1), Price(input_per_million=0, output_per_million=0)) is None
 
 
+# --- the screens converted in step 8: `samt history --spend`, `samt hooks`, `samt measure`, `samt doctor`
+
+
+def measure_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
+    """`samt measure`'s screens, captured offline: the four items before the
+    question answered n, with and without --details, and a plain run on the
+    recorded proposals (`Running` on stderr, `Result` on stdout)."""
+    from golden.test_golden import completion_for
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_measure import Listing
+
+    from samt import measure
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    use_client(monkeypatch, Listing())
+    shown: dict[str, Any] = {
+        "question": runner.invoke(measure_app, [str(tmp_path)], input="n\n"),
+        "question --details": runner.invoke(measure_app, [str(tmp_path), "--details"], input="n\n"),
+    }
+    names = [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+    use_client(monkeypatch, ScriptedClient(*(completion_for(name) for name in names)))
+    shown["run"] = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
+    shown["again --details"] = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1", "--details"], input="y\n")
+    return shown
+
+
+def test_samt_measure_is_the_four_items_before_its_question(monkeypatch, tmp_path: Path):
+    # Rule 3 (step 8 of the plan): between the title and the
+    # question exactly the four labels, in order; the `Model:` item carries
+    # the base URL and the `Cost:` item today's spend. The question is the
+    # last thing asked, on stdout, and no longer repeats the count.
+    shown = measure_screens(monkeypatch, tmp_path)
+    question = shown["question"]
+    lines = question.stderr.splitlines()
+    assert lines[-1] == f"samt: {samt.cli.MEASURE_NOT_RUN}"
+    assert_screen(lines[:-1], (samt.cli.MEASURE_TITLE,))
+    assert [line[2:].split(":")[0] for line in lines[1:-1] if not line.startswith(" " * screen.COLUMN)] == list(screen.LABELS)
+    said = " ".join(" ".join(lines).split())
+    assert "(https://openrouter.ai/api/v1)" in said and "today $0.00 so far" in said
+    assert question.stdout == samt.cli.MEASURE_QUESTION
+
+
+def test_samt_measure_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp_path: Path):
+    # Rule 1 over the run: the screen, then `Running` with one line a project
+    # on stderr; `Result` on stdout, where the summary always was (the
+    # streams do not change), every line in the user's words and within the width.
+    shown = measure_screens(monkeypatch, tmp_path)
+    for name in ("run", "again --details"):
+        result = shown[name]
+        assert result.exit_code == 0, result.stderr
+        assert_screen(result.stderr.splitlines(), (samt.cli.MEASURE_TITLE, "Running"))
+        out = result.stdout.split(samt.cli.MEASURE_QUESTION, 1)[1].splitlines()
+        assert_screen(out, ("Result",))
+    assert_screen(shown["question --details"].stderr.splitlines()[:-1], (samt.cli.MEASURE_TITLE,))
+    run = shown["run"].stdout.splitlines()
+    # The checks' row first, the observations' after it; then what was made, and the flag.
+    rows = [line for line in run if line.startswith("  ") and not line.startswith("   ")]
+    assert rows[0].startswith("  the checks (samt .)") and rows[1].startswith("  observations (samt . --deep)")
+    assert run[-1] == "  --details shows each run against the bar and where the transcripts are."
+
+
+def test_the_moved_facts_of_step_8_have_their_new_home(monkeypatch, tmp_path: Path):
+    # Rule 11, the plan's moved facts for step 8, each asserted in its new home.
+    from samt import hooks, measure
+
+    shown = measure_screens(monkeypatch, tmp_path)
+    flat = lambda text: " ".join(text.split())  # noqa: E731
+    bare, detailed = flat(shown["question"].stderr), flat(shown["question --details"].stderr)
+    # The names of the projects, the calls each layer takes, how the ceiling
+    # was counted and where the result goes: under --details, once.
+    assert "flaky_tests" not in bare and detailed.count("flaky_tests") == 1
+    assert "1 model call per project" in detailed and "the ceiling in dollars is unknown" in detailed
+    assert f"the result goes to {measure.path()}" in detailed
+    # The price line before each project: today's spend on its progress line,
+    # the model and where it goes once, in `Model:`.
+    run = shown["run"].stderr.splitlines()
+    assert not any(line.startswith("samt: calling") for line in run)
+    progress = run[run.index("Running") + 1 :]
+    assert all(" today " in line for line in progress) and len(progress) == 18
+    # Each run against the bar and the transcripts: in the result under --details.
+    assert "the checks, run 1: 18 of 18 projects accused exactly the Done lines expected" in flat(shown["again --details"].stdout)
+    assert f"transcripts: {measure.transcripts(measure.openrouter(samt.proposer.MODEL))}" in flat(shown["again --details"].stdout)
+    assert f"recorded in {measure.path()}" in flat(shown["run"].stdout)
+    # The spend view's window: in its title; the reads per day: in their line.
+    root = tmp_path / "spent"
+    root.mkdir()
+    text = samt.ledger.render_days(root, [samt.ledger.Day(day="2026-10-10", calls=1, commands=0, tokens_in=1, tokens_out=1, spent=0.1, unknown=0, reads=3)])
+    assert text.splitlines()[0].endswith(f"(the last {samt.ledger.KEEP_DAYS} days)")
+    assert "  An investigation also read files 3 times (3 on 2026-10-10); reads are free." in text.splitlines()
+    # The doctor's calling line: on stderr before the probe (test_doctor
+    # pins the order); its summary: first.
+    assert "calling" not in samt.doctor.render_text([]) and samt.doctor.render_text([]).startswith("ok    samt is ready")
+    # The hooks' footer: under its title, one command a line.
+    assert hooks.status(tmp_path).split("\n\n")[1].splitlines() == ["To change", *(f"  {line}" for line in hooks.TO_CHANGE)]
+
+
+def test_the_spend_view_is_a_title_and_an_indented_body(tmp_path: Path):
+    # Rules 1, 9 and 10 on `samt history --spend`: the title names the
+    # project and the window; the table and the notes are body lines; the
+    # counts carry separators, the money four decimals.
+    from samt import ledger
+
+    root = tmp_path / "spent"
+    root.mkdir()
+    day = ledger.Day(day="2026-10-10", calls=324, commands=39, tokens_in=821_130, tokens_out=136_540, spent=0.157096, unknown=3, reasoning=108_226, retries=1, reads=372)
+    lines = ledger.render_days(root, [day]).splitlines()
+    assert lines[0] == f"What samt spent on {root.resolve()}, by day (the last {ledger.KEEP_DAYS} days)"
+    assert_screen(lines, (lines[0],))
+    assert "821,130 / 136,540" in lines[2] and "$0.1571" in lines[2]
+    assert all(re.search(r"\d{1,3}(,\d{3})+", text) for text in ("108,226", lines[2]))
+    said = " ".join(" ".join(lines).split())
+    assert "108,226 of the out tokens were the model's reasoning" in said and "the SDK sent 1 attempt again" in said
+
+
+def test_samt_hooks_status_wraps_to_the_width_and_says_the_users_words(tmp_path: Path):
+    # Rule 10 over the status rows (decided 2026-10-25 over the plan's "rows
+    # as they are"), rule 8 over every line: "claude file rule", never
+    # "sealed read rule".
+    from samt import hooks
+
+    text = hooks.status(tmp_path)
+    lines = text.splitlines()
+    assert [line for line in lines if screen.overwide(line)] == []
+    assert [(line, screen.banned(line)) for line in lines if screen.banned(line)] == []
+    assert any(line.startswith("claude file rule  ") for line in lines)
+
+
+def test_samt_doctor_says_its_summary_first(monkeypatch, tmp_path: Path):
+    # Step 8: the summary line is the verdict on whether samt can run here,
+    # so it comes first; the measured line never names `(no model ...)`.
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    root = planted_root(tmp_path)
+    lines = runner.invoke(doctor_app, [str(root), "--offline"]).stdout.splitlines()
+    assert lines[0] == "FAIL  samt is not ready to run here; 1 check failed (model)"
+    assert lines[1] == "connection"
+    assert "(no model" not in "\n".join(lines)
+    assert [(line, screen.banned(line)) for line in lines if screen.banned(line)] == []
+
+
+def planted_root(tmp_path: Path) -> Path:
+    root, _, _ = sample_project(tmp_path)
+    return root
+
+
 # --- the table of shared messages (rule 7) --------------------------------------------
 
 
@@ -1049,7 +1196,7 @@ def literals(tree: ast.AST) -> list[str]:
     ]
 
 
-SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 2, "off a terminal": 0}
+SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 0, "the checks'": 1, "off a terminal": 0}
 """The internal words that appear in no prompt a model reads, counted in
 the source's string literals on 2026-10-21 (step 2). Each conversion
 lowers its number; none may rise. Step 3 took `derived block` from 5 to
@@ -1059,7 +1206,9 @@ Step 4 took `off a terminal` from 1 to 0 (setup's help); step 6 took
 `the checks'` from 4 to 3 (the agents' data screen; the one left in
 `agents.py` is the judge's prompt, which stays); step 7 took it from 3 to 2
 (`samt next`'s calls line; the one left in `cli.py` is `samt measure`'s,
-step 8's)."""
+step 8's). Step 8 took it from 2 to 1 (`samt measure`'s agents layer line)
+and `sealed read rule` from 1 to 0 (`samt hooks`' status row, now `claude
+file rule`)."""
 
 WARNING_STRINGS_TODAY = 21
 """`warning:` strings outside `screen.py` on 2026-10-21: every one a
@@ -1088,11 +1237,11 @@ HELP_WORDS_TODAY: dict[str, tuple[str, ...]] = {
     "samt": (),
     "samt agents": (),
     "samt next": (),
-    "samt measure": ("pair", "standing", "row", "destination"),
+    "samt measure": (),
     "samt init": (),
     "samt sync": (),
     "samt doctor": (),
-    "samt history": ("row",),
+    "samt history": (),
     "samt hooks": (),
     "samt setup": (),
     "samt watch": (),

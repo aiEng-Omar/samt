@@ -57,7 +57,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from samt import findings, instructions, measure, trust
+from samt import findings, instructions, measure, screen, trust
 from samt.loader import PROJECT_STATE, casefolds, load
 from samt.reads import digest as digest_listed
 from samt.reads import shelf as shelf_of
@@ -637,7 +637,7 @@ def question_words(found: Sequence[Agent]) -> str:
     if not found:
         return (
             "A git pre-commit hook (no coding agent found here; "
-            "`samt hooks --agent NAME` adds a stop hook later)."
+            "`samt hooks --install --agent NAME` adds a stop hook later)."
         )
     titles = [agent.title for agent in found]
     named = titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " and " + titles[-1]
@@ -667,7 +667,7 @@ def plan_install(root: Path = Path("."), agents: Sequence[str] | None = None) ->
         else:
             skips.append(
                 f"no {agent.title} found ({agent.absent()}); its stop hook skipped -- "
-                f"`samt hooks --agent {agent.name}` adds it"
+                f"`samt hooks --install --agent {agent.name}` adds it"
             )
     _plan_exclude_install(root, [agent.file for agent in chosen if agent.excluded], artifacts)
     return Plan(tuple(artifacts), tuple(skips), tuple(refusals))
@@ -869,10 +869,10 @@ def _plan_agent_install(agent: Agent, root: Path, artifacts: list[Artifact], ref
         what = "Stop hook installed (runs the free sync check; never a model)"
         changed = True
     if agent.name == "claude" and _deny_sealed(data, permissions):
-        # The read rule for the sealed directory goes in with Claude Code's
+        # The file rule for the sealed directory goes in with Claude Code's
         # Stop entry and comes out with it: one more thing of Samt's in the
         # same file, and Claude Code's permission syntax alone.
-        what += "; read rule for the sealed directory added"
+        what += ("; " if what.endswith("unchanged") else " and ") + "the file rule added"
         changed = True
     artifacts.append(
         Artifact(path, before, _dump_settings(data) if changed else before, f"{agent.file}: {what}")
@@ -994,9 +994,9 @@ def _plan_agent_uninstall(
             Artifact(path, before, None, f"{agent.file}: removed (held nothing but Samt's entry)")
         )
     else:
-        what = "Stop hook removed" if hooked else "read rule for the sealed directory removed"
+        what = "Stop hook removed" if hooked else "the file rule removed"
         if hooked and denied:
-            what += "; read rule for the sealed directory removed"
+            what += " and the file rule removed"
         artifacts.append(Artifact(path, before, _dump_settings(data), f"{agent.file}: {what}"))
 
 
@@ -1113,16 +1113,42 @@ def status(root: Path = Path(".")) -> str:
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
     deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
     sealed = "installed" if isinstance(deny, list) and all(rule in deny for rule in sealed_rules()) else "not installed"
-    rows.append(("sealed read rule", f"{sealed} at {SETTINGS} (Claude Code only: keeps its file tools out of samt's sealed tests)"))
+    rows.append((FILE_RULE, f"{sealed} at {SETTINGS} ({FILE_RULE_WORDS})"))
 
-    lines = [f"{label:<18}{words}" for label, words in rows]
-    lines += [
-        "",
-        "`samt hooks --install` writes the pre-commit and a stop hook per agent found here;",
-        "`--agent NAME` adds one agent's; `samt hooks --uninstall` removes only ours.",
-        "",
-    ]
+    # One row per hook, its words wrapped to the width under the label's
+    # column (docs/boundaries/screens.md, rule 10; decided 2026-10-25 over
+    # the plan's "rows as they are", whose rows reached 130 columns).
+    lines: list[str] = []
+    for label, words in rows:
+        # A backtick-quoted command is one word: it is typed whole, so it is read whole.
+        whole = _QUOTED.sub(lambda quoted: quoted.group(0).replace(" ", "\x00"), words)
+        wrapped = screen.wrap(whole, indent=" " * STATUS_COLUMN, first=f"{label} ".ljust(STATUS_COLUMN))
+        lines.extend(line.replace("\x00", " ") for line in wrapped)
+    lines += ["", screen.Section("To change", TO_CHANGE).render(), ""]
     return "\n".join(lines)
+
+
+STATUS_COLUMN = 18
+"""Where a status row's words start: the widest label and a space."""
+
+_QUOTED = re.compile(r"`[^`]*`")
+
+FILE_RULE = "claude file rule"
+"""The status row of the `permissions.deny` rules `sealed_rules` writes: a
+Claude Code file rule, said in the user's words (rule 8 of
+docs/boundaries/screens.md; "sealed read rule" until 2026-10-25)."""
+
+FILE_RULE_WORDS = "keeps Claude Code's file tools out of samt's sealed tests"
+"""What the file rule does, said exactly as `sealed_rules` says it is worth:
+no more than a lock on the door a well-behaved Claude Code would use."""
+
+TO_CHANGE: tuple[str, ...] = (
+    "`samt hooks --install` writes the pre-commit and a stop hook per agent here",
+    "`samt hooks --install --agent NAME` writes one agent's, found here or not",
+    "`samt hooks --uninstall` removes only what samt wrote",
+)
+"""The status's footer, one command a line under its title (step 8 of
+the plan)."""
 
 
 def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str, ...]) -> str:
@@ -1131,7 +1157,7 @@ def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str
     if raw is None:
         if at_home(agent, home(), os.environ) or (root / agent.project_dir).is_dir():
             return f"not installed at {agent.file} (`samt hooks --install` adds it)"
-        return f"not installed ({agent.absent()}; `samt hooks --agent {agent.name}` adds it)"
+        return f"not installed ({agent.absent()}; `samt hooks --install --agent {agent.name}` adds it)"
     data, refusal = _load_settings(raw, "read", agent.file)
     if refusal is not None:
         return f"unreadable: {agent.file} is not valid JSON"

@@ -36,7 +36,19 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   every model call and every command, wherever it ran, one line each with its
   cost, beside the trust file outside the repo (see "The consent boundary").
   It holds no verdict, so nothing in the pipeline reading it would matter,
-  and nothing in the pipeline reads it either.
+  and nothing in the pipeline reads it either. What the two views say, since
+  step 8 of the plan (2026-10-25; docs/boundaries/screens.md
+  rule 9): the run table keeps its columns, its tokens with a separator at
+  every thousand (`21,837/612`) and its cost in prose money (`$0.04`, and
+  `under a cent` below it, decided that day so a priced run never reads as
+  free; the exact figure stays in the entry); `samt history --spend`
+  (`ledger.render_days`) is a title naming the project and the window, the
+  table indented beneath it (`model calls`, `test commands`, `tokens in /
+  out` with separators, `cost` at four decimals, `typed` only when a typed
+  price was used, `unpriced`), then what the figures are -- the provider's,
+  the calls with no price, the reasoning, the SDK's attempts sent again (`1
+  attempt`, never `1 attempts`), an investigation's reads by day -- and the
+  ledger's path last.
 - **The record of work is not history** (`baseline.py`, step 1 of
   the plan). At `cli.record`'s moment, after the report is
   frozen, a project with a `samt agents` baseline also gets one line in

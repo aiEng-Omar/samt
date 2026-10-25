@@ -41,8 +41,8 @@ is an automatic action and `allowed` decides (protection 8).
 
 **No verdict.** A line names a model, a command, counts and money; nothing a
 verdict could ride in on. The pipeline never reads it, and nothing here reads
-the pipeline: this module imports `trust` for the directory and nothing else
-of Samt.
+the pipeline: this module imports `trust` for the directory and `screen` for
+the spend view's shape, and nothing else of Samt.
 """
 
 import hashlib
@@ -57,7 +57,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import trust
+from samt import screen, trust
 from samt.trust import NO_LIMIT, Consent, Price
 
 DIRECTORY = "spend"
@@ -711,46 +711,86 @@ def unpriced_words(day: Day) -> str:
     return ": " + ", ".join(parts)
 
 
+def spend(usd: float) -> str:
+    """The spend table's money: four decimals (`$0.1571`), the exact figure
+    staying in the ledger file; a sum that is not nothing but would read as
+    `$0.0000` is said as under the smallest step, never as free."""
+    if 0 < usd < 0.00005:
+        return "under $0.0001"
+    return f"${usd:.4f}"
+
+
 def render_days(root: Path, days: list[Day], skipped: int = 0) -> str:
-    """`samt history --spend`: one row per local day, oldest first."""
+    """`samt history --spend`: a title naming the project and the window,
+    one row per local day, oldest first, and the total; beneath them what
+    the figures are -- the provider's, the part typed at a price, the calls
+    with no price, the reasoning, the SDK's retries, an investigation's
+    reads -- and where the ledger is (docs/boundaries/screens.md, rules 1,
+    9 and 10; step 8 of the plan). The `typed` column is there
+    only when a typed price was used."""
+    lines = [f"What samt spent on {Path(root).resolve()}, by day (the last {KEEP_DAYS} days)"]
+    notes: list[str] = []
     if not days:
-        return f"no model calls or commands recorded for {Path(root).resolve()}\n(ledger: {file(root)})\n"
-    header = f"{'day':<10}  {'calls':>5}  {'commands':>8}  {'tokens in/out':>16}  {'cost':>10}  {'typed':>10}  unpriced"
-    rows = [header]
-    for day in days:
+        notes.append("nothing recorded yet: no model call and no test command")
+    else:
+        typed = any(day.typed_calls for day in days)
+        headers = ("day", "model calls", "test commands", "tokens in / out", "cost", *(("typed",) if typed else ()), "unpriced")
+        rows = [
+            (
+                day.day,
+                screen.count(day.calls),
+                screen.count(day.commands),
+                f"{screen.count(day.tokens_in)} / {screen.count(day.tokens_out)}",
+                spend(day.spent),
+                *((spend(day.typed) if day.typed_calls else "",) if typed else ()),
+                screen.count(day.unknown) if day.unknown else "",
+            )
+            for day in days
+        ]
         rows.append(
-            f"{day.day:<10}  {day.calls:>5}  {day.commands:>8}  "
-            f"{f'{day.tokens_in}/{day.tokens_out}':>16}  {'$' + dollars(day.spent):>10}  "
-            f"{'$' + dollars(day.typed) if day.typed_calls else '':>10}  "
-            f"{day.unknown if day.unknown else ''}"
+            (
+                "total",
+                screen.count(sum(day.calls for day in days)),
+                screen.count(sum(day.commands for day in days)),
+                "",
+                spend(sum(day.spent for day in days)),
+                *((spend(sum(day.typed for day in days)),) if typed else ()),
+                "",
+            )
         )
-    total = sum(day.spent for day in days)
-    estimated = sum(day.typed for day in days)
-    rows.append(
-        f"{'total':<10}  {sum(d.calls for d in days):>5}  {sum(d.commands for d in days):>8}  {'':>16}  "
-        f"{'$' + dollars(total):>10}  {'$' + dollars(estimated) if any(d.typed_calls for d in days) else '':>10}"
-    )
-    if any(day.typed_calls for day in days):
-        rows.append(
-            "(typed: counted at the price you typed, tokens times USD per million -- "
-            "an estimate inside cost, not the provider's figure)"
-        )
-    retried = sum(day.retries for day in days)
-    if retried:
-        rows.append(
-            f"(retries: {retried} attempts the SDK sent again after a timeout or a provider error, "
-            "each counted at its call's cost)"
-        )
-    reasoned = sum(day.reasoning for day in days)
-    if reasoned:
-        rows.append(f"(reasoning: {reasoned} of the out tokens were the model's reasoning, billed as output)")
-    looked = [day for day in days if day.reads]
-    if looked:
-        # Apart from the table: a read is neither a call nor a command, and
-        # most ledgers hold none.
-        each = ", ".join(f"{day.day} {day.reads}" for day in looked)
-        rows.append(f"(file reads by an investigation, not model calls: {each})")
+        widths = [max(len(row[index]) for row in (headers, *rows)) for index in range(len(headers))]
+        for row in (headers, *rows):
+            cells = [row[0].ljust(widths[0]), *(cell.rjust(width) for cell, width in zip(row[1:], widths[1:]))]
+            lines.append((screen.INDENT + "  ".join(cells)).rstrip())
+        if typed:
+            said = 'cost is what the provider reported, and "typed" the part of it counted at a price you typed: an estimate.'
+        else:
+            said = 'cost is what the provider reported; "typed" would mark the part counted at a price you typed, an estimate.'
+        unknown = sum(day.unknown for day in days)
+        if unknown:
+            said += f" {screen.plural(unknown, 'call')} had no price and {'counts' if unknown == 1 else 'count'} as $0."
+        notes.append(said)
+        reasoned = sum(day.reasoning for day in days)
+        if reasoned:
+            notes.append(f"{screen.count(reasoned)} of the out tokens were the model's reasoning, billed as output.")
+        retried = sum(day.retries for day in days)
+        if retried:
+            notes.append(
+                f"the SDK sent {screen.plural(retried, 'attempt')} again after a timeout or a provider error, "
+                "each counted at its call's cost."
+            )
+        looked = [day for day in days if day.reads]
+        if looked:
+            # Apart from the table: a read is neither a call nor a command, and
+            # most ledgers hold none.
+            each = ", ".join(f"{screen.count(day.reads)} on {day.day}" for day in looked)
+            notes.append(
+                f"An investigation also read files {screen.plural(sum(day.reads for day in looked), 'time')} ({each}); reads are free."
+            )
     if skipped:
-        rows.append(f"({skipped} unreadable line{'s' if skipped != 1 else ''} skipped)")
-    rows.append(f"(ledger: {file(root)}; keeps {KEEP_DAYS} days)")
-    return "\n".join(rows) + "\n"
+        notes.append(f"{screen.plural(skipped, 'unreadable line')} skipped.")
+    for note in notes:
+        lines.extend(screen.wrap(note))
+    # On its own line and whole, the path beside its label (rule 10 excuses it).
+    lines.append(f"{screen.INDENT}Ledger: {file(root)}")
+    return "\n".join(lines) + "\n"

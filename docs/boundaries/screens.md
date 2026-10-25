@@ -62,7 +62,14 @@ old screen stands; the ratchets below make sure it gets no worse.
    was written -- by the model, as samt's fixed text and why, approved,
    deleted, not reached -- then the notices, the ledger's lines and where
    the checks were recorded, and the same summary line last; the summary is
-   said once more when the checks finish, before `To write`.
+   said once more when the checks finish, before `To write`. `samt measure`'s (step 8,
+   `cli.measure_result`, on stdout where its summary always was) opens with
+   one row per measure -- `the checks (samt .)`, `observations (samt .
+   --deep)`, `the agents (samt agents)`, each in the user's words -- then
+   each difference and each reply that failed, by project and run, then
+   what the run made and spent and where it is recorded; each run against
+   the bar is `--details`'. `samt doctor`'s summary line comes first since
+   step 8: it is the verdict on whether samt can run here.
    *Test:* `test_the_summary_line_names_every_problem_the_report_holds`
    over every golden; `test_the_result_section_comes_after_the_report_and_names_the_problem_first`;
    `test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last`
@@ -91,8 +98,18 @@ old screen stands; the ratchets below make sure it gets no worse.
    probes' count in `Does:` is a ceiling read from the goal
    (`cli.probes_ahead`: which symbols are probed is known only after the
    checks). And the cost line reached the draft and `samt seal` too, whose
-   later calls each get one line (`cli.session_call`); `samt measure`'s
-   and the pre-commit's price lines wait for step 8, which owns them. Step 6
+   later calls each get one line (`cli.session_call`). Step 8 made `samt
+   measure`'s opening these items (`cli.measure_screen`): the projects, the
+   layers, the runs and the most calls with the transcripts reused; the
+   model with the judge's for the agents layer; the sample projects as all
+   that is sent; the typical and the most-it-can-cost figures
+   (`measure.typical_dollars`, `ceiling_dollars`) with today's spend; the
+   question no longer repeats the count, and the price line before each
+   project is gone -- each project's line under `Running` carries today's
+   spend (`cli.progress_line`), the one rule-5 fact that moves while the
+   screen stands. `cli.announce_price` went with it, its last caller. The
+   pre-commit's price line stays as it is: a hook's line, standalone under
+   rule 1, which the plan's Part 2 does not reword. Step 6
    made `samt agents`' data screen these items (`agents.does_words`,
    `agents.sent_words`, `cli.agents_cost_item`), its `Cost:` figures each
    side at its own price, the judge's beside the specialists'
@@ -109,7 +126,8 @@ old screen stands; the ratchets below make sure it gets no worse.
    `test_samt_dot_is_the_four_items_before_its_call`,
    `test_the_draft_and_seal_screens_are_the_four_items`,
    `test_samt_agents_is_the_four_items_before_its_question`,
-   `test_samt_next_is_the_four_items_before_its_question`).
+   `test_samt_next_is_the_four_items_before_its_question`,
+   `test_samt_measure_is_the_four_items_before_its_question`).
 4. **One line per role; the rounds behind `--details`.** The flag is
    `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
@@ -129,7 +147,13 @@ old screen stands; the ratchets below make sure it gets no worse.
    lines; the counts of the drops and the unread files stay without it. On
    `samt next` (step 7) it shows the report on stdout, the picture in tokens
    and how each most-it-can-cost was counted, where an approved instruction
-   is stored, and the record of work's lines.
+   is stored, and the record of work's lines. On `samt measure` (step 8) it
+   shows, beneath the items, the projects' names, what each layer takes and
+   how the figures were counted, and where the result and the transcripts
+   go; under `Running`, each agent's rounds and its line for the agents
+   layer; in the result, each run against the bar with its diagnostics and
+   where the transcripts are. The differences and the failed replies stay
+   without it.
    *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
@@ -191,7 +215,9 @@ old screen stands; the ratchets below make sure it gets no worse.
    terminal`, `paused: nothing automatic runs until \`samt resume\``, and
    `not run; nothing spent` after an N (`cli.AGENTS_NEEDS_TERMINAL`,
    `AGENTS_PAUSED`, `AGENTS_NOT_RUN`); `samt next` in step 7
-   (`cli.NEXT_NEEDS_TERMINAL`, `NEXT_PAUSED`, `NEXT_NOT_RUN`).
+   (`cli.NEXT_NEEDS_TERMINAL`, `NEXT_PAUSED`, `NEXT_NOT_RUN`); `samt
+   measure` in step 8 (`cli.MEASURE_NEEDS_TERMINAL`, `MEASURE_PAUSED`,
+   `MEASURE_NOT_RUN`).
    *Test:* the two `..._is_the_same_two_lines_on_every_paid_door` tests.
 8. **The user's words.** `screen.NEVER_ON_SCREEN` is the table of words
    that may not reach a screen or a `--help` text, and what is said
@@ -209,13 +235,24 @@ old screen stands; the ratchets below make sure it gets no worse.
    separator (`screen.count`); money is `$0.04` in prose and "under a
    cent" below it (`screen.money`; the spend table keeps four decimals and
    the ledger the exact figure); a moment is `2026-10-21 09:15Z`
-   (`screen.moment`); plurals are right (`screen.plural`).
-   *Test:* `test_numbers_money_and_moments_read_as_the_plan_says`.
+   (`screen.moment`); plurals are right (`screen.plural`). Step 8 brought
+   `samt history`'s run table (tokens with separators, cost as prose money,
+   `under a cent` below a cent -- decided 2026-10-25 in place of the plan's
+   `$0.00`, which reads a priced run as free) and `samt history --spend`
+   (`ledger.render_days`: a title and an indented body, the money at four
+   decimals through `ledger.spend`, `under $0.0001` below that, `1 attempt`
+   -- defect C).
+   *Test:* `test_numbers_money_and_moments_read_as_the_plan_says`;
+   `test_the_spend_view_is_a_title_and_an_indented_body`.
 10. **Width and one idea per line.** No line wider than 80 columns, broken
     between words (`screen.wrap`); a path or a model id longer than that
     stays whole, and a line is excused only when one such word accounts
-    for the overrun (`screen.overwide`).
-    *Test:* `assert_shape`; `test_the_width_rule_excuses_one_whole_path_or_model_id_and_nothing_else`.
+    for the overrun (`screen.overwide`). `samt hooks`' status rows wrap
+    under their label's column, a backtick-quoted command kept whole
+    (decided 2026-10-25 over the plan's "rows as they are", whose rows
+    reached 130 columns).
+    *Test:* `assert_shape`; `test_the_width_rule_excuses_one_whole_path_or_model_id_and_nothing_else`;
+    `test_samt_hooks_status_wraps_to_the_width_and_says_the_users_words`.
 11. **Every fact keeps a home.** A fact that leaves a default screen has a
     named new home: `--details`, the result section's count, `samt
     history`, `samt doctor` or `samt setup --show`. The plan's moved-facts

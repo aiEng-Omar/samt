@@ -1635,13 +1635,11 @@ def test_the_wire_carries_the_key_in_use_where_the_entry_is_bound_and_a_typed_ru
     found = samt.cli.wire(tmp_path)
     assert found.key == digest and found.key_from == "OPENROUTER_API_KEY from the environment"
     consent = load(tmp_path)[0]
-    samt.cli.announce_price(tmp_path, consent, MODEL)
-    assert "not the key confirmed at samt setup" not in capsys.readouterr().err
+    # Said beneath a screen's four items (`model_item`, the price line's words since 2026-10-24).
+    assert not any("not the key confirmed at samt setup" in note for note in samt.cli.model_item(tmp_path, consent, MODEL)[1])
     # Another key in the environment: a typed run goes and says so; off a terminal it is refused.
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-agent")
-    samt.cli.announce_price(tmp_path, consent, MODEL)
-    [line] = [each for each in capsys.readouterr().err.splitlines() if each.startswith("samt: calling ")]
-    assert line.endswith("; key: OPENROUTER_API_KEY from the environment, not the key confirmed at samt setup")
+    assert "key: OPENROUTER_API_KEY from the environment, not the key confirmed at samt setup" in samt.cli.model_item(tmp_path, consent, MODEL)[1]
     monkeypatch.setattr(samt_setup, "terminal", lambda: False)
     with pytest.raises(samt.cli.Held) as held:
         samt.cli.permit_call(tmp_path, consent)
@@ -1850,7 +1848,7 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
     resolve(DEFAULT, Answers(mode="balanced", run_tests=False), tty=True, ask=lambda _: next(answers), say=said.append, found=())
     screen = " ".join("\n".join(said).split())
     assert (
-        "A git pre-commit hook (no coding agent found here; `samt hooks --agent NAME` adds a stop hook later): it warns "
+        "A git pre-commit hook (no coding agent found here; `samt hooks --install --agent NAME` adds a stop hook later): it warns "
         "or blocks, it never writes to your files, and it calls no model outside automatic mode."
     ) in screen
     # The CLI hands in what it detects: the suite's home holds Claude Code's directory alone.

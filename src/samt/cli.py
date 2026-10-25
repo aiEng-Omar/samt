@@ -656,47 +656,6 @@ def retried_line(model: str, retries: int) -> str:
     return f"{model}: {ledger.retried_words(retries)} -- {retries + 1} attempts sent, each counted toward the limit"
 
 
-def announce_price(root: Path, consent: Consent, model: str, *, calls: int = 1, up_to: bool = False) -> None:
-    """The price before the call (the agent layer, rule 5): the model, the
-    count, and what today has cost already -- against the limit if one -- on
-    stderr, flushed, before anything is sent. A typed action is never
-    blocked; in Automatic mode it says when the automatic work has stopped,
-    so the user knows why the window is quiet. `samt measure` says it here
-    until step 8 of the plan converts it; `samt .`, the goal
-    assistant and `samt seal` say the same facts in their screens'
-    four items since 2026-10-24 (`check_screen`, `model_item`,
-    `cost_words`); the pre-commit has its own prefix."""
-    day = ledger.today(root)
-    found = resolution(None, root)
-    named = f"{model} ({found.tag})" if found.model == model and found.tag else model
-    now = wire(root)
-    line = ledger.price_line(
-        named,
-        day,
-        consent,
-        calls=calls,
-        up_to=up_to,
-        via=selected(root).wire,
-        priced=ledger.price_words(now, consent),
-        key=ledger.key_words(now, consent),
-    )
-    print(f"samt: {line}", file=sys.stderr, flush=True)
-    passed = selected(root).note
-    if passed:
-        # A key in the environment the selection passed over, or a base URL
-        # it ignores: said beside the price, as the doctor's endpoint line
-        # says it, so the provider the call goes to is never a surprise.
-        print(f"samt: note: {passed}", file=sys.stderr, flush=True)
-    if found.model == model and found.note:
-        # The measured default outranks the model the user chose: said, and
-        # nothing moves -- Samt proposes, the user switches.
-        print(f"samt: note: {found.note}", file=sys.stderr, flush=True)
-    if consent.mode == "automatic":
-        ok, why = ledger.allowed(consent, day, wire=wire(root))
-        if not ok:
-            print(f"samt: note: {why} (a typed run still goes)", file=sys.stderr, flush=True)
-
-
 CHECK_TITLE = "samt .: checks FINAL_RESULT.md against the disk"
 """The title of `samt .`'s screen before a model call (docs/boundaries/screens.md, rule 1)."""
 
@@ -2870,7 +2829,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     terminal with a key (default no -- it is paid), run outright with --draft.
     Returns what the closing screen says about it (`Drafted`).
 
-    Every call is announced on stderr before it is sent (`announce_price`)
+    Every call is announced on stderr before it is sent (its screen's `Cost:`, `session_call`)
     and lands in the ledger the moment it returns, as `kind="draft"`; the
     file is replaced only if it is still the bytes the session started from.
     A provider or model failure is exit 2 with the files already created
@@ -3762,8 +3721,8 @@ def history_command(
         typer.Option(
             "--spend",
             help=(
-                "What Samt spent on ROOT instead of what it found: one row per day "
-                "of model calls, commands run, tokens and cost, from the ledger in "
+                "What Samt spent on ROOT instead of what it found: one line per day "
+                "of model calls, test commands run, tokens and cost, from the ledger in "
                 "your config directory."
             ),
         ),
@@ -3875,12 +3834,149 @@ asked, then four budgets of five."""
 
 JUDGE_FOR_AGENTS = "--judge-model and --judge-provider name the judge for --layer agents; pass that layer"
 
-MEASURE_NEEDS_TERMINAL = (
-    "samt measure needs a person at a terminal: it is a paid run of the sample projects "
-    "against your provider, and it asks before it spends"
-)
-MEASURE_NOT_RUN = "measure: not run; nothing spent"
+MEASURE_NEEDS_TERMINAL = screen.said("needs_terminal", command="measure")
+MEASURE_NOT_RUN = screen.said("not_run")
+MEASURE_PAUSED = screen.said("paused")
+"""The three refusals `samt measure` shares with every paid command (rule 7
+of docs/boundaries/screens.md), taken from `screen.SAID` when its screen was
+converted (step 8 of the plan)."""
+
 MEASURE_STOPPED = "measure: stopped -- {why}; the run is incomplete and is not counted (its transcripts stay)"
+
+MEASURE_TITLE = "samt measure: runs your model on the sample projects and records how it did"
+MEASURE_SENT = "the sample projects shipped with samt; nothing of this project"
+MEASURE_QUESTION = "Run it? [y/N] "
+"""`samt measure`'s screen before its question (rules 1 and 3): the title,
+what the `Sent:` item says -- the sample projects only, never ROOT's files --
+and the question, which says the most calls no more: the `Does:` item does."""
+
+
+def measure_screen(
+    root: Path,
+    consent: Consent,
+    model: str,
+    *,
+    layers: Sequence[str],
+    projects: int,
+    agents_projects: int,
+    runs: int,
+    most: int,
+    reused: int,
+    judging: "JudgeWire | None",
+    where: Destination,
+    typical: float | None,
+    most_usd: float | None,
+    priced_known: bool,
+    details: tuple[str, ...],
+) -> screen.Screen:
+    """`samt measure`'s screen before its question: the four items -- how
+    many sample projects, which layers, how many runs and the most model
+    calls, with the transcripts recorded here that answer in place of a
+    call; the model on its provider and base URL, and the judge's for the
+    agents; what is sent; the cost, typically and at most, which source
+    prices it and today's spend -- then the model's notes and, under
+    `--details`, the names of the projects, what each layer takes and how
+    the figures were counted (step 8 of the plan, 2026-10-25)."""
+    checked = [measure_module.LAYER_WORDS[each] for each in layers if each != measure_module.AGENTS_LAYER]
+    each_run = f"{runs} run{'s' if runs != 1 else ''} each"
+    if checked and judging is not None:
+        does = f"{projects} sample projects for {' and '.join(checked)}, {agents_projects} for the agents and their judge, {each_run}"
+    elif checked:
+        layer_count = f"{len(checked)} layer{'s' if len(checked) != 1 else ''}"
+        does = f"{projects} sample projects, {layer_count} ({', '.join(checked)}), {each_run}"
+    else:
+        does = f"{agents_projects} sample projects for the agents and their judge, {each_run}"
+    recorded = f"{reused} transcript{'s' if reused != 1 else ''} recorded here"
+    if most:
+        does += f"; up to {most} model calls" + (f", {recorded} reused" if reused else "")
+    else:
+        does += f"; no model call: {recorded} answer every run"
+    named, notes = model_item(root, consent, model, measured=False)
+    if judging is not None:
+        if judging.destination == where:
+            named += "; judge the same model"
+        else:
+            same_row = judging.destination.provider.lower() == where.provider.lower() and judging.destination.base_url == where.base_url
+            there = "there" if same_row else f"on {judging.selection.provider.label} ({judging.selection.base_url or 'no base URL'})"
+            named += f"; judge {judging.model} {there}" + (f", {JUDGE_CHOSEN}" if judging.chosen else "")
+    priced = ledger.price_words(wire(root), consent)
+    if priced.startswith("unpriced"):
+        priced += ", so no limit counts it"
+    elif most and not priced_known:
+        priced += " (no listed price to estimate with)"
+    if judging is not None and judging.own:
+        theirs = ledger.price_words(judging.wire, consent)
+        priced += f"; the judge's calls {theirs}" + (", a typed run goes" if theirs.startswith("unpriced") else "")
+    day = ledger.today(root)
+    cost = screen.cost_line(
+        priced=priced,
+        spent=day.spent,
+        limit=consent.daily_limit_usd,
+        typical=typical,
+        most=most_usd,
+        unpriced=f"{day.unknown} unpriced{ledger.unpriced_words(day)}" if day.unknown else "",
+    )
+    return screen.Screen(
+        MEASURE_TITLE,
+        items=(screen.Item("Does", does), screen.Item("Model", named), screen.Item("Sent", MEASURE_SENT), screen.Item("Cost", cost)),
+        body=(*notes, *details),
+    )
+
+
+PROGRESS_LAYER = max(len(words) for words in measure_module.LAYER_WORDS.values()) - len("the ")
+"""The layer column of a progress line: `observations`, the widest."""
+
+
+def progress_line(layer: str, run: str, number: int, total: int, name: str, spent: float, *, reused: bool) -> str:
+    """One line a sample project, under `Running`: the layer, the run, which
+    project of how many, and today's spend before its calls -- the one fact
+    of the agent layer's rule 5 that moves while the screen stands (the
+    model and where it goes are the `Model:` item's) -- or that a transcript
+    recorded here answers in its place."""
+    label = measure_module.LAYER_WORDS[layer].removeprefix("the ")
+    count = f"{number} of {total}".rjust(len(f"{total} of {total}"))
+    line = f"{screen.INDENT}{label:<{PROGRESS_LAYER}}  {measure_module.run_words(run)}  {count}  {name:<15}  today {screen.money(spent)}"
+    return line + ("  (reused)" if reused else "")
+
+
+def _running(text: str) -> None:
+    """A line under `Running` that is not a project's own: a reply that
+    failed, a difference, a retry -- indented under the project above it."""
+    for line in screen.wrap(text, indent=screen.INDENT * 3, first=screen.INDENT * 2):
+        print(line, file=sys.stderr, flush=True)
+
+
+def _rounds(line: str) -> None:
+    """Under `--details`: an agent's round or its one line, as `samt agents`
+    says them, indented under the project (`agents:` is the section's)."""
+    _running(line.removeprefix("agents: "))
+
+
+def measure_result(said: Sequence[measure_module.Said], *, calls: int, costs: Sequence[float | None], reused: int, details: bool) -> screen.Section:
+    """`samt measure`'s `Result`, on stdout where the summary always was:
+    one row per measure -- the checks, the observations, the agents -- in
+    the user's words, the most important first; beneath, each difference
+    and each reply that failed; then what this run made and spent and
+    where it is recorded; under `--details`, each run against the bar and
+    where the transcripts are (rules 2 and 4 of docs/boundaries/screens.md;
+    step 8 of the plan)."""
+    body: list[str | screen.Row] = [screen.Row(label, words) for each in said for label, words in each.rows]
+    body.extend(problem for each in said for problem in each.problems)
+    spent = sum(cost for cost in costs if cost is not None)
+    if not calls:
+        made = "no model call"
+    elif costs and all(cost is not None for cost in costs):
+        made = f"{screen.plural(calls, 'model call')}, {screen.money(spent)}"
+    else:
+        made = f"{screen.plural(calls, 'model call')}, not all priced (`samt history --spend` has each figure)"
+    if reused:
+        made += f"; {screen.plural(reused, 'transcript')} recorded here reused"
+    body.append(f"{made}; recorded in {measure_module.path()}")
+    if details:
+        body.extend(line for each in said for line in each.details)
+    else:
+        body.append("--details shows each run against the bar and where the transcripts are.")
+    return screen.Section("Result", tuple(body))
 
 
 @measure_app.command()
@@ -3894,10 +3990,10 @@ def measure_command(
                 "Which measure to run, repeatable: plain (one call per sample project; the Done "
                 "lines accused are the ones expected, every planted lie among them), observe "
                 "(--deep --observe on each; precision and recall of the observations against "
-                "the bar, which decides the --deep default for this destination) or agents "
+                "the bar, which decides the --deep default for this model) or agents "
                 "(samt agents on the thirteen sample projects built for it, each from its before "
-                "tree; precision and recall of the approved findings against the bar, the "
-                "standing of the specialists and their judge as a pair). Default: plain and observe."
+                "tree; precision and recall of the approved findings against the bar: how these "
+                "agents and their judge did). Default: plain and observe."
             ),
         ),
     ] = None,
@@ -3914,8 +4010,8 @@ def measure_command(
         str | None,
         typer.Option(
             "--judge-provider",
-            metavar="ROW",
-            help="For --layer agents: the judge's row of the providers table when it is not the specialists'; needs --judge-model.",
+            metavar="PROVIDER",
+            help="For --layer agents: the judge's provider when it is not the specialists'; needs --judge-model.",
         ),
     ] = None,
     details: DetailsOption = False,
@@ -3924,21 +4020,22 @@ def measure_command(
 
     Copies the sample projects shipped with Samt to a temporary directory and
     runs the model, provider and endpoint your environment names now (ROOT's
-    .env applied; the same destination `samt .` would use) against each one
-    that leaves something for a model: the plain run on every project, and
-    the investigation with observations. Every verdict is still the
-    verifier's; the measure only compares reports with what is expected and
-    counts observations against the planted concerns. Nothing is written
-    into ROOT.
+    .env applied; the ones `samt .` would call) against each one that
+    leaves something for a model: the plain run on every project, and the
+    investigation with observations. Every verdict is still the verifier's;
+    the measure only compares reports with what is expected and counts
+    observations against the planted concerns. Nothing is written into ROOT.
 
     Before the first call it says how many projects, the most calls it can
-    make, where the calls go and how they are priced -- or that they are
+    make, where the calls go and what they may cost -- or that they are
     unpriced -- then asks. Every call lands in ROOT's ledger (kind
     `measure`); the daily limit and a `samt pause` are honoured between
     calls. Needs a terminal. The result is sealed beside trust.json, bound
     to the digest of the sample projects it ran on, and read by `samt .
     --deep` to decide whether observations are on by default for this
-    destination; the transcripts are kept beside it for you to read.
+    model; the transcripts are kept beside it for you to read. --details
+    shows the projects, how the cost was counted and each run against the
+    bar.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -3961,6 +4058,9 @@ def measure_command(
         timeout = COMMAND_TIMEOUT
     if not setup_module.interactive():
         print(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if consent.paused:
+        print(f"samt: {MEASURE_PAUSED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     selection = selected(root)
     if selection.problem:
@@ -4074,32 +4174,46 @@ def measure_command(
                         kept[(each, run_name, name)] = transcript
                     elif why:
                         unreused[(each, why)] = unreused.get((each, why), 0) + 1
+        # The screen before the question (docs/boundaries/screens.md, rules 1
+        # and 3; step 8 of the plan): the four items, the notes
+        # beneath them, and under --details what each layer takes, the names
+        # of the projects and how the cost was counted.
         most = 0
+        reused_total = 0
+        counted: list[str] = []
         if set(layers) & {"plain", "observe"}:
-            _tell(f"measure: {len(names)} sample projects with a criterion left for a model: {', '.join(names)}")
+            counted.append(f"the sample projects for the checks and the observations: {', '.join(names)}")
         if judging is not None:
-            _tell(f"measure: agents: {len(agents_names)} sample projects with a before tree: {', '.join(agents_names)}")
-            judge_words = "the same" if judging.destination == where else f"{judging.model} on {judging.selection.provider.name} ({judging.selection.base_url or '(no base URL)'})"
-            _tell(f"measure: agents: specialists {destination_words(found, selection)}; the judge {judge_words}")
+            counted.append(f"the sample projects for the agents, each from its before tree: {', '.join(agents_names)}")
         for each in layers:
             how = ""
             if each == measure_module.AGENTS_LAYER:
                 calls = f"up to {AGENTS_CALLS} model calls"
-                how = f" (the checks' 1 where a model is asked, then four budgets of {deep_module.DEFAULT.calls})"
+                how = f" (1 for the checks where a model is asked, then four budgets of {deep_module.DEFAULT.calls})"
             else:
                 calls = "1 model call" if each == "plain" else f"up to {deep_module.DEFAULT.calls} model calls"
             reused = sum(1 for layer_, _, _ in kept if layer_ == each)
+            reused_total += reused
             ceiling = sum(calls_of(each, name) for name in names_of[each]) * runs
             new = sum(calls_of(each, name) for run_name in run_names for name in names_of[each] if (each, run_name, name) not in kept)
             most += new
-            line = f"measure: {each}: {runs} run{'s' if runs != 1 else ''}, {calls} per project{how} -- at most {ceiling} calls"
+            line = f"{measure_module.LAYER_WORDS[each]}: {runs} run{'s' if runs != 1 else ''}, {calls} per project{how}, at most {ceiling} calls"
             if reused:
-                line += f"; {reused} transcripts recorded here are reused, so at most {new} new calls"
-            _tell(line)
+                line += f"; {reused} transcript{'s' if reused != 1 else ''} recorded here reused, so at most {new} new calls"
+            counted.append(line)
             for (layer_, why), count in unreused.items():
                 if layer_ == each:
-                    _warn(measure_module.unreused_words(each, count, why, per_call[each]))
+                    _warn(measure_module.unreused_words(measure_module.LAYER_WORDS[each], count, why, per_call[each]))
+        typical_usd: float | None = None
+        most_usd: float | None = None
+        priced_known = True
         if most:
+            price = typed_price(consent, model, root)
+            source = "the price you typed"
+            if price is None:
+                price = listed_price(model, selection.provider)
+                source = f"the price {selection.provider.name} lists now"
+            priced_known = price is not None
             # The ceiling in dollars: the prompts counted, every call's output
             # at its cap, at the price the user typed for this row and model
             # or the one the provider lists now -- never a figure of Samt's.
@@ -4136,59 +4250,79 @@ def measure_command(
                         else:
                             tokens_in += per_call[each] * (prompt + measure_module.tokens_of(deep_module.DEFAULT.bytes))
                             tokens_out += per_call[each] * cap
-            price = typed_price(consent, model, root)
-            source = "the price you typed"
-            if price is None:
-                price = listed_price(model, selection.provider)
-                source = f"the price {selection.provider.name} lists now"
             # The typical figure first: what recorded runs of each layer
             # spent per call on these same projects -- the user's own
             # transcripts reused in this run where there are any, else the
             # ones shipped with Samt -- saying which. The agents layer has
-            # no shipped figure until a run is recorded, and says so.
+            # no shipped figure until a run is recorded, and says so; a
+            # typical figure that leaves a layer out is no figure for the run.
             typical: list[tuple[str, int, measure_module.Typical, str]] = []
+            untypical = False
             for each in layers:
                 reused_here = [completions for (layer_, _, _), completions in kept.items() if layer_ == each]
                 new_projects = len(names_of[each]) * runs - len(reused_here)
                 if not new_projects:
                     continue
                 own = measure_module.typical_of(reused_here)
+                label = measure_module.LAYER_WORDS[each]
                 if own is not None:
-                    typical.append((each, new_projects, own, f"your {len(reused_here)} transcripts recorded here for this destination"))
+                    typical.append((label, new_projects, own, f"your {len(reused_here)} transcripts recorded here for this model"))
                 elif each in measure_module.TYPICAL:
-                    typical.append((each, new_projects, measure_module.TYPICAL[each], measure_module.TYPICAL_FROM))
+                    typical.append((label, new_projects, measure_module.TYPICAL[each], measure_module.TYPICAL_FROM))
                 else:
-                    _tell(f"measure: {measure_module.NO_TYPICAL_AGENTS}")
+                    untypical = True
+                    counted.append(measure_module.NO_TYPICAL_AGENTS)
             said = measure_module.typical_words(layers=typical, price=price, source=source) if typical else ""
             if said:
-                _tell(f"measure: {said}")
-            _tell(
-                "measure: "
-                + measure_module.ceiling_words(
+                counted.append(said)
+            if typical and not untypical:
+                typical_usd = measure_module.typical_dollars(typical, price)
+            counted.append(
+                measure_module.ceiling_words(
                     calls=most, tokens_in=tokens_in, tokens_out=tokens_out, price=price, source=source, caps=capped
                 )
             )
-            if judging is not None and judging.own and judging.wire.priced is False and ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url) is None:
-                _tell(f"measure: the judge's calls are unpriced: {judging.selection.provider.name} sends no price and none is typed for {judging.model}; a typed run goes")
+            most_usd = measure_module.ceiling_dollars(tokens_in, tokens_out, price)
         transcripts_at = measure_module.transcripts(where)
         if judging is not None and not measure_module.same_judge(where, judging.destination):
-            transcripts_at_words = f"{transcripts_at} and, the pair's, {measure_module.pair_transcripts(where, judging.destination)}"
+            transcripts_at_words = f"{transcripts_at} and, for the agents and their judge, {measure_module.pair_transcripts(where, judging.destination)}"
         else:
             transcripts_at_words = str(transcripts_at)
-        _tell(f"measure: the result goes to {measure_module.path()}, the transcripts to {transcripts_at_words}")
+        counted.append(f"the result goes to {measure_module.path()}; the transcripts to {transcripts_at_words}")
         permit_call(root, consent)
-        announce_price(root, consent, model, calls=most, up_to=True)
+        does_screen = measure_screen(
+            root,
+            consent,
+            model,
+            layers=layers,
+            projects=len(names),
+            agents_projects=len(agents_names),
+            runs=runs,
+            most=most,
+            reused=reused_total,
+            judging=judging,
+            where=where,
+            typical=typical_usd,
+            most_usd=most_usd,
+            priced_known=priced_known,
+            details=tuple(counted) if details else (),
+        )
+        print(does_screen.render(), file=sys.stderr, flush=True)
         try:
-            answer = read_line(f"Run it? At most {most} model calls [y/N] ").strip().lower()
+            answer = read_line(MEASURE_QUESTION).strip().lower()
         except EOFError:
             answer = ""
         if answer not in ("y", "yes"):
             _tell(MEASURE_NOT_RUN)
             raise typer.Exit(code=EXIT_OK)
+        print("Running", file=sys.stderr, flush=True)
+        made_calls = 0
+        made_costs: list[float | None] = []
+        made_reused = 0
 
         def paid(usage: dict[str, int] | None, cost: float | None, seconds: float | None = None, retries: int = 0) -> None:
             if retries:
-                _tell(retried_line(model, retries))
+                _running(retried_line(model, retries))
             written = ledger.append(
                 root,
                 ledger.call(
@@ -4225,7 +4359,7 @@ def measure_command(
 
             def paid_(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
                 if retries:
-                    _tell(retried_line(name_, retries))
+                    _running(retried_line(name_, retries))
                 seconds = client_.seconds[-1] if getattr(client_, "seconds", None) else None
                 written = ledger.append(
                     root,
@@ -4275,12 +4409,14 @@ def measure_command(
                         paid(usage, cost, client.seconds[-1] if client.seconds else None, retries)
 
                     run_tests = name in measure_module.RUN_TESTS
-                    said = f"measure: {each} {run_name} {name} ({number} of {len(names_of[each])})"
-                    if live:
-                        _tell(said)
-                        announce_price(root, consent, model, calls=calls_of(each, name), up_to=each != "plain")
-                    else:
-                        _tell(f"{said}: recorded here, reused")
+                    # One line a project, today's spend on it before the call:
+                    # the model and where it goes are the screen's `Model:`.
+                    print(
+                        progress_line(each, run_name, number, len(names_of[each]), name, ledger.today(root).spent, reused=not live),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    if not live:
                         reused += 1
                     if each == measure_module.AGENTS_LAYER:
                         assert judging is not None
@@ -4303,7 +4439,7 @@ def measure_command(
                                 paid_for=(lambda role, wire_: paid_role(role, wire_, judge_client if wire_ is not None else client)) if live else (lambda role, wire_: ignore_paid),
                                 paid_checks=(lambda completion: paid_here(usage_of(completion), cost_of(completion), retries_of(completion))) if live else (lambda completion: None),
                                 looked=looked if live else ignore_looked,
-                                tell=_tell,
+                                tell=_rounds if details else (lambda line: None),
                                 timed_out=lambda exc, judge_model_: unanswered(root, consent, "measure", exc, model=judge_model_ or model),
                             )
                         finally:
@@ -4322,7 +4458,7 @@ def measure_command(
                             costs.append(measured.cost)
                         if measured.failed:
                             failures[name] = measured.failed
-                            _tell(f"measure: {name}: {measured.failed}")
+                            _running(f"{name}: {measured.failed}")
                         approved[name] = measured.approved
                         gated_by[name] = measured.outcome.gated
                         if measured.outcome.judgement.failed is None:
@@ -4371,7 +4507,7 @@ def measure_command(
                                 costs.append(cost_of(client.seen[-1]))
                                 paid_here(usage_of(client.seen[-1]), costs[-1], retries_of(client.seen[-1]))
                             differences[name] = f"{measure_module.NO_REPORT}{exc}"
-                            _tell(f"measure: {name}: {differences[name]}")
+                            _running(f"{name}: {differences[name]}")
                         else:
                             if completed.proposed.model is not None and live:
                                 calls_made += 1
@@ -4404,14 +4540,14 @@ def measure_command(
                             unanswered(root, consent, "measure", exc, model=model)
                             failures[name] = str(exc)
                             observed[name] = []
-                            _tell(f"measure: {name}: {exc}")
+                            _running(f"{name}: {exc}")
                         else:
                             if live:
                                 calls_made += found.calls
                                 costs.append(found.proposed.cost)
                             if found.failed:
                                 failures[name] = found.failed
-                                _tell(f"measure: {name}: {found.failed}")
+                                _running(f"{name}: {found.failed}")
                             observed[name] = found.proposed.observations
                     if live and client.kept:
                         refused = measure_module.write_transcript(
@@ -4420,6 +4556,9 @@ def measure_command(
                         if refused:
                             _warn(refused)
                 cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
+                made_calls += calls_made
+                made_costs.extend(costs)
+                made_reused += reused
                 if each == measure_module.AGENTS_LAYER:
                     assert pair is not None
                     found_metrics = measure_module.agents_metrics(approved)
@@ -4467,10 +4606,11 @@ def measure_command(
                     others_runs = tuple(r for r in entry.observe if r.run != run_name)
                     entry = entry.model_copy(update={"observe": tuple(sorted((*others_runs, run), key=lambda r: (len(r.run), r.run)))})
                 measure_module.save(entry)
-        if set(layers) & {"plain", "observe"}:
-            print(measure_module.summary(entry, where, names), end="")
-        if pair is not None:
-            print(measure_module.pair_summary(pair, agents_names), end="")
+        said = [
+            *([measure_module.summary(entry, where)] if set(layers) & {"plain", "observe"} else []),
+            *([measure_module.pair_summary(pair)] if pair is not None else []),
+        ]
+        print(measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=details).render())
         raise typer.Exit(code=EXIT_OK)
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
@@ -4909,20 +5049,13 @@ def doctor_command(
     # which names it set is the provenance the key line reports.
     applied, env_problem = apply_env_file(root)
     checks: list[doctor.Check] = []
-    heading: list[str] = []
 
     def say(check: doctor.Check) -> None:
-        # One check at a time in text mode, its heading first when the group
-        # changes, so the calling line lands between `model` and `provider`
-        # and is on screen before the SDK is touched.
+        # Kept, and printed once every check is in, the summary first (step 8
+        # of the plan; decided 2026-10-25): the one line said
+        # before anything is sent is the calling line, on stderr, before the
+        # SDK is touched.
         checks.append(check)
-        if json_output:
-            return
-        if heading[-1:] != [check.group]:
-            heading.append(check.group)
-            print(check.group, flush=True)
-        for line in doctor.render_check(check, verbose):
-            print(line, flush=True)
 
     try:
         for check in doctor.connection(root, env_applied=applied, env_problem=env_problem):
@@ -4963,11 +5096,7 @@ def doctor_command(
         elif on_list.status is doctor.Status.FAIL:
             say(doctor.skipped("listed failed"))
         else:
-            if json_output:
-                print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
-            else:
-                for line in doctor.render_hint(doctor.CALLING):
-                    print(line, flush=True)
+            print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
             probed = doctor.live(model)
             say(probed)
             if probed.retries:
@@ -5005,7 +5134,7 @@ def doctor_command(
     if json_output:
         print(doctor.render_json(checks, version=history.version(), offline=offline))
     else:
-        print(doctor.summary_line(checks))
+        print(doctor.render_text(checks, verbose))
     raise typer.Exit(code=doctor.exit_code(checks))
 
 
@@ -5904,7 +6033,7 @@ def run_agents(
         elif outcome.failed:
             tell(agents_module.failed_line(role, outcome.failed))
         else:
-            tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} past the gate, {len(outcome.dropped)} dropped")
+            tell(f"agents: {role}: {len(outcome.findings)} finding{'s' if len(outcome.findings) != 1 else ''} kept by code, {len(outcome.dropped)} dropped")
 
     # The judge, then code's drops.
     gated = [finding for outcome in outcomes for finding in outcome.findings]

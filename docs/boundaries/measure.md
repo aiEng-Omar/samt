@@ -139,8 +139,28 @@ destination, scored by code. Seven rules:
   listing carries a price, fetched when asked and never kept -- the
   provider's table, not Samt's), else said unknown; rounded up to the
   cent, and only when there is a new call to make -- then asks `[y/N]`.
-  Each project's call is priced before it
-  (`announce_price`), every model call is a `measure` line in ROOT's ledger
+  Since step 8 of the plan (2026-10-25) these facts are the
+  four items of the screen before the question (`cli.measure_screen`,
+  docs/boundaries/screens.md rule 3): `Does:` the projects, the layers in
+  the user's words (`measure.LAYER_WORDS`: the checks, the observations,
+  the agents), the runs and the most model calls, with the transcripts
+  recorded here that answer in place of a call; `Model:` the model on its
+  provider and base URL, and the judge's for the agents layer; `Sent:` the
+  sample projects only; `Cost:` the typical figure and the ceiling in
+  dollars (`measure.typical_dollars`, `ceiling_dollars`; the typical one
+  only when every layer with new calls has one), which source prices the
+  calls and today's spend. How the figures were counted
+  (`typical_words`, `ceiling_words`), the projects' names, what each
+  layer takes and where the result goes are `--details`' lines beneath
+  the items. The question no longer repeats the count. While it runs, one
+  line a project under `Running` (`cli.progress_line`: the layer, the run,
+  which project of how many, today's spend before its calls, `(reused)`
+  for a transcript replayed) in place of the price line before each
+  project -- the model and where it goes are the `Model:` item, the one
+  rule-5 fact that moves while the screen stands is today's spend; a
+  failed reply, a difference that ended a project and a retry are said
+  beneath it, and under `--details` each agent's rounds and its line.
+  Every model call is a `measure` line in ROOT's ledger
   and every read a `read` line, and `hold_reason` is read between projects
   and before every later call of an investigation, so a `samt pause` typed
   elsewhere stops it; an incomplete run is said, not counted, and its
@@ -188,14 +208,15 @@ destination, scored by code. Seven rules:
   The layer is typed, never run by bare `samt measure` (`cli.DEFAULT_LAYERS`):
   up to 21 calls a golden (`cli.AGENTS_CALLS`: the checks' one where a model
   is asked, then four budgets of five), 266 over the set as shipped, and the
-  screen says so, with the pair, the judge's row and base URL when it is
-  another, and the ceiling from `agents_tokens` -- every role's calls at the
-  byte budget of project text plus the words code puts in the opening, every
-  output at `proposer.MAX_TOKENS`; no typical figure until a run is recorded
-  (`NO_TYPICAL_AGENTS`), then the pair's own transcripts. The summary
-  (`pair_summary`) leads with the pair and its standing in words
-  (`agents_line`: what the word means for `samt agents`), then each run
-  against the bar, then the diagnostics that say whether the judge earns its
+  screen says so, with the judge on the `Model:` item (its provider and base
+  URL when it is another), and the ceiling from `agents_tokens` -- every
+  role's calls at the byte budget of project text plus the words code puts
+  in the opening, every output at `proposer.MAX_TOKENS`; no typical figure
+  until a run is recorded (`NO_TYPICAL_AGENTS`), then the pair's own
+  transcripts. The result's row (`pair_summary`, `agents_line`: how these
+  agents and their judge did, and what that means for `samt agents`) comes
+  first, each failed reply beneath it, then under `--details` each run
+  against the bar and the diagnostics that say whether the judge earns its
   call and which role is noisy -- per role before the judge (`role_counts`),
   the judge's four counts (`judged`: planted and clean, kept and dropped,
   over the goldens it ruled on), code's drops -- never a gate. The recordings
@@ -284,10 +305,11 @@ destination, scored by code. Seven rules:
   the header carried one, while the sealed entry for the destination is
   bound to them -- and holding a completion; anything else is a live call,
   never an error) through `proposer.Replaying`, which sends nothing: no
-  ledger line, no price line, `Plain.reused` and `Run.reused` counted apart
-  from the calls. Before the question it says how many transcripts are
-  reused and the ceiling is the new calls only; the per-project line says
-  `recorded here, reused`. A run already in the entry is replaced by its
+  ledger line, `Plain.reused` and `Run.reused` counted apart from the
+  calls. Before the question the `Does:` item says how many transcripts
+  recorded here are reused and the ceiling is the new calls only (`no
+  model call: N transcripts recorded here answer every run` when there is
+  none to make); the per-project line ends `(reused)`. A run already in the entry is replaced by its
   replay, which comes to the same counts; a run beyond `--runs` stays as it
   was. A replayed transcript that recorded a failed reply replays the
   failure: what was recorded is what is reused. *Each transcript is sealed
@@ -326,18 +348,26 @@ Where it is said. `samt . --deep`'s observations line, beneath the four
 items before its first call, says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded
 runs (2026-10-09)`, or `... cleared the bar on every recorded run` for a
-shipped one; off: `measured below the bar on its/your recorded runs`,
-`measured below the bar on your recorded runs; the standing shipped with
-samt has it clearing the bar, but the stricter decides: your runs are newer
-and on your machine, and a provider can change a model under the same name`
+shipped one; off: `did not clear the bar on the sample projects (the runs
+shipped with samt)` or `(your 2 runs)` (the user's words since step 8 of
+the plan, 2026-10-25; `measured below the bar on its recorded
+runs` before), `did not clear the bar on the sample projects (your 2 runs);
+the standing shipped with samt has it clearing the bar, but the stricter
+decides: your runs are newer and on your machine, and a provider can change
+a model under the same name`
 (and the other way round, `... a run below the bar is below it wherever it
 was recorded`), `is not measured enough: ...`, `is not measured; samt measure says how it does
 on the sample projects`, or `is not measured: <why the entry on disk does
 not count>`, each followed by `--observe turns them on`. The measure's own
-summary leads with the plain layer (`measure.checks_line`: `checks (samt
-.): fine -- ...` or `not fine -- ...`, with the counts), then the
-observations' standing in the price line's words (`observations_line`,
-said to be apart from the checks), then the runs: decided 2026-10-10,
+result (`Result`, on stdout where the summary always was; `measure.summary`
+returns its rows, the problems beneath them and the `--details` lines,
+`cli.measure_result` arranges them) leads with the plain layer's row
+(`the checks (samt .)`, `measure.checks_line`: `fine: ...` or `not fine:
+...`, with the counts), then the observations' (`observations (samt .
+--deep)`, `observations_line`, said to be apart from the checks), then each
+difference and failed reply by project and run, then what this run made and
+spent and where it is recorded; each run against the bar is `--details`':
+decided 2026-10-10,
 after the first live summary said `below the bar` and nothing a user reads
 first about a model that accused exactly the expected lines on 18 of 18
 projects -- a model good at the checks and noisy at observations must not

@@ -80,7 +80,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import languages
+from samt import languages, screen
 from samt.models import (
     CriterionReport,
     Report,
@@ -1311,18 +1311,20 @@ def _met(entry: Entry) -> str:
 
 
 def _tokens(entry: Entry) -> str:
-    """`in/out` as the provider counted them, or `-`."""
+    """`in/out` as the provider counted them, a separator at every thousand
+    (`21,837/612`), or `-`."""
     if not entry.tokens:
         return "-"
-    return f"{entry.tokens.get('in', 0)}/{entry.tokens.get('out', 0)}"
+    return f"{screen.count(entry.tokens.get('in', 0))}/{screen.count(entry.tokens.get('out', 0))}"
 
 
 def _cost(entry: Entry) -> str:
-    """`$0.0009` as the provider priced it, or `-`."""
+    """What the provider said the run cost, in prose money (`$0.04`, `under a
+    cent`: `screen.money`, decided 2026-10-25 so a priced run never reads as
+    free), or `-`. The exact figure stays in the entry and the ledger."""
     if entry.cost is None:
         return "-"
-    text = f"{entry.cost:.6f}".rstrip("0")
-    return "$" + (text + "00" if text.endswith(".") else text)
+    return screen.money(entry.cost)
 
 
 def _looked(entry: Entry) -> str:

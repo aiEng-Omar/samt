@@ -17,7 +17,7 @@ from pathlib import Path
 import openai  # at collection time: boundary tests drop it from sys.modules, and a later import is another module
 import pytest
 
-from samt import measure, trust
+from samt import measure, screen, trust
 from samt.measure import (
     BELOW,
     CLEARED,
@@ -369,7 +369,7 @@ def test_save_round_trips_under_the_redirected_config_dir_and_derives_the_standi
     assert said(standing_of(OPENAI), OPENAI).startswith("gpt-5 on openai is not measured enough: your one recorded run cleared the bar")
     measure.save(entry(OPENAI, run(1), run(2, hits=1, at="2026-10-10T10:00:00Z")))
     assert standing_of(OPENAI) == Standing(BELOW, "here", 2, ("2026-10-09", "2026-10-10"))
-    assert said(standing_of(OPENAI), OPENAI) == "gpt-5 on openai measured below the bar on your recorded runs"
+    assert said(standing_of(OPENAI), OPENAI) == "gpt-5 on openai did not clear the bar on the sample projects (your 2 runs)"
     # Plain runs alone are a record, not a standing.
     measure.save(Entry(destination=LOCAL, goldens=measure.digest(), plain=(Plain(at="2026-10-09T10:00:00Z", run="run1", accused={"planted": ""}, calls=18),)))
     assert measure.load(LOCAL)[0].plain[0].matched and standing_of(LOCAL).word is None
@@ -380,7 +380,7 @@ def test_save_round_trips_under_the_redirected_config_dir_and_derives_the_standi
 def test_a_shipped_standing_alone_is_said_as_shipped():
     through_openrouter = openrouter("openai/gpt-4.1-mini")
     assert standing_of(through_openrouter) == Standing(BELOW, "shipped")
-    assert said(standing_of(through_openrouter), through_openrouter) == "openai/gpt-4.1-mini on openrouter measured below the bar on its recorded runs"
+    assert said(standing_of(through_openrouter), through_openrouter) == "openai/gpt-4.1-mini on openrouter did not clear the bar on the sample projects (the runs shipped with samt)"
     assert said(Standing(CLEARED, "shipped"), through_openrouter) == "openai/gpt-4.1-mini on openrouter cleared the bar on every recorded run"
     assert said(Standing(ONCE, "shipped"), through_openrouter).endswith("every recorded run cleared the bar, but one run can be luck")
 
@@ -395,7 +395,7 @@ def test_where_the_shipped_table_and_the_file_disagree_the_stricter_decides_in_b
     assert found.word == BELOW and found.source == "here" and found.runs == 2
     assert found.over == Standing(CLEARED, "shipped")
     assert said(found, cleared) == (
-        f"{cleared.where} measured below the bar on your recorded runs; the standing shipped with samt has it clearing "
+        f"{cleared.where} did not clear the bar on the sample projects (your 2 runs); the standing shipped with samt has it clearing "
         "the bar, but the stricter decides: your runs are newer and on your machine, and a provider can change a model "
         "under the same name"
     )
@@ -407,7 +407,7 @@ def test_where_the_shipped_table_and_the_file_disagree_the_stricter_decides_in_b
     assert found.word == BELOW and found.source == "shipped"
     assert found.over == Standing(CLEARED, "here", 2, ("2026-10-09",))
     assert said(found, below) == (
-        f"{below.where} measured below the bar on its recorded runs; your 2 recorded runs (2026-10-09) have it clearing "
+        f"{below.where} did not clear the bar on the sample projects (the runs shipped with samt); your 2 recorded runs (2026-10-09) have it clearing "
         "the bar, but the stricter decides: a run below the bar is below it wherever it was recorded"
     )
     # One run here that cleared adds to the shipped runs that cleared: cleared, said with the run.
@@ -562,7 +562,7 @@ from typer.testing import CliRunner  # noqa: E402
 
 import samt.setup  # noqa: E402
 from samt import deep, ledger  # noqa: E402
-from samt.cli import EXIT_NO_REPORT, EXIT_OK, MEASURE_NEEDS_TERMINAL, MEASURE_NOT_RUN, main, measure_app  # noqa: E402
+from samt.cli import EXIT_NO_REPORT, EXIT_OK, MEASURE_NEEDS_TERMINAL, MEASURE_NOT_RUN, MEASURE_QUESTION, MEASURE_TITLE, main, measure_app, progress_line  # noqa: E402
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV, forget_listings  # noqa: E402
 
 OPEN = 18
@@ -584,8 +584,42 @@ def keyed(monkeypatch):
     monkeypatch.delenv(MODEL_ENV, raising=False)
 
 
-def measured_lines(stderr: str) -> list[str]:
-    return [line for line in stderr.splitlines() if line.startswith("samt: measure:")]
+def item(stderr: str, label: str) -> str:
+    """One of the four items of the measure's screen (step 8 of
+    the plan), its wrapped lines joined back into one."""
+    lines = stderr.splitlines()
+    start = next(at for at, line in enumerate(lines) if line.startswith(f"  {label}:"))
+    text = [lines[start][screen.COLUMN :]]
+    for line in lines[start + 1 :]:
+        if not line.startswith(" " * screen.COLUMN):
+            break
+        text.append(line.strip())
+    return " ".join(text)
+
+
+def flat(text: str) -> str:
+    """Every line joined into one, every run of spaces one space: a sentence
+    asserted whole wherever the screen wrapped or aligned it."""
+    return " ".join(text.split())
+
+
+def details_of(destination: Destination | None = None) -> str:
+    """The `Result` `samt measure --details` prints for what is recorded now
+    for `destination` (the default model through OpenRouter): each run
+    against the bar, which the default screen leaves to the flag."""
+    from samt.cli import measure_result
+
+    where = destination or measure.openrouter(MODEL)
+    entry, _ = measure.load(where)
+    assert entry is not None
+    return measure_result([measure.summary(entry, where)], calls=0, costs=[], reused=0, details=True).render()
+
+
+def running(stderr: str) -> list[str]:
+    """The lines under `Running`: one per project per layer per run, and the
+    lines said under a project (a failed reply, a difference, a retry)."""
+    lines = stderr.splitlines()
+    return lines[lines.index("Running") + 1 :] if "Running" in lines else []
 
 
 class Listing(_Untouchable):
@@ -634,25 +668,32 @@ def test_measure_needs_a_terminal_and_a_key_and_spends_nothing_without_them(tmp_
 
 
 def test_before_anything_is_spent_the_count_the_ceiling_the_price_and_the_question_are_said(tmp_path: Path, monkeypatch, tty, keyed):
+    # The four items of rule 3 before the question (step 8 of
+    # the plan): what will happen and the most model calls, the
+    # model on its provider and base URL, what is sent, the cost.
     use_client(monkeypatch, Listing())
     result = runner.invoke(measure_app, [str(tmp_path)], input="\n")
     assert result.exit_code == EXIT_OK, result.stderr
     lines = result.stderr.splitlines()
-    assert f"samt: measure: {OPEN} sample projects with a criterion left for a model: complete, drifting, flaky_tests, fresh," in "\n".join(lines)
-    assert f"samt: measure: plain: 2 runs, 1 model call per project -- at most {OPEN * 2} calls" in lines
-    assert f"samt: measure: observe: 2 runs, up to 5 model calls per project -- at most {OPEN * 10} calls" in lines
-    assert any(line.startswith("samt: measure: the result goes to ") and "measured.json" in line for line in lines)
-    assert (
-        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {OPEN * 12} model calls; "
-        "today $0.00 so far; priced by the provider"
-    ) in lines
-    assert f"Run it? At most {OPEN * 12} model calls [y/N]" in result.stdout
-    assert f"samt: {MEASURE_NOT_RUN}" in lines
+    assert lines[0] == MEASURE_TITLE and [line[2:7] for line in lines if line[2:7] in ("Does:", "Model", "Sent:", "Cost:")] == ["Does:", "Model", "Sent:", "Cost:"]
+    assert item(result.stderr, "Does") == f"{OPEN} sample projects, 2 layers (the checks, the observations), 2 runs each; up to {OPEN * 12} model calls"
+    assert item(result.stderr, "Model") == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1)"
+    assert item(result.stderr, "Sent") == "the sample projects shipped with samt; nothing of this project"
+    assert item(result.stderr, "Cost") == "priced by the provider (no listed price to estimate with); today $0.00 so far"
+    assert result.stdout == MEASURE_QUESTION
+    assert lines[-1] == f"samt: {MEASURE_NOT_RUN}"
     assert ledger.read(tmp_path)[0] == [] and not measure.path().exists()
+    # The names of the projects appear once, under --details, with what each
+    # layer takes and where the result goes.
+    assert "flaky_tests" not in result.stderr
+    detailed = flat(runner.invoke(measure_app, [str(tmp_path), "--details"], input="\n").stderr)
+    assert "the sample projects for the checks and the observations: complete, drifting, flaky_tests, fresh," in detailed
+    assert f"the checks: 2 runs, 1 model call per project, at most {OPEN * 2} calls" in detailed
+    assert f"the observations: 2 runs, up to 5 model calls per project, at most {OPEN * 10} calls" in detailed
+    assert f"the result goes to {measure.path()}; the transcripts to {measure.transcripts(measure.openrouter(MODEL))}" in detailed
     # One layer, one run: the ceiling follows.
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="n\n")
-    assert f"samt: measure: observe: 1 run, up to 5 model calls per project -- at most {OPEN * 5} calls" in result.stderr.splitlines()
-    assert "samt: measure: plain:" not in result.stderr
+    assert item(result.stderr, "Does") == f"{OPEN} sample projects, 1 layer (the observations), 1 run each; up to {OPEN * 5} model calls"
 
 
 def scripted_runs(*runs: str) -> list:
@@ -690,14 +731,15 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
 
     client = Listening(*scripted_runs("run1", "run2"))
     use_client(monkeypatch, client)
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "2"], input="y\n")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "2", "--details"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []  # every recorded completion was consumed: the runs were complete
     # Said before the first call: the count, the ceiling, where the calls go, that they are unpriced.
     first = said[0]
-    assert f"samt: measure: observe: 2 runs, up to 5 model calls per project -- at most {OPEN * 10} calls" in first
-    assert "unpriced: openai sends no price and none is typed for openai/gpt-4.1" in first
-    assert f"samt: measure: observe run1 complete (1 of {OPEN})" in first
+    assert item(first, "Does") == f"{OPEN} sample projects, 1 layer (the observations), 2 runs each; up to {OPEN * 10} model calls"
+    assert item(first, "Model").startswith("openai/gpt-4.1 on OpenAI (https://api.openai.com/v1)")
+    assert "unpriced: openai sends no price and none is typed for openai/gpt-4.1" in item(first, "Cost")
+    assert first.splitlines()[-1] == progress_line("observe", "run1", 1, OPEN, "complete", 0.0, reused=False)
     # The standing, written and sealed, bound to the installed projects, read by the runtime.
     entry, note = measure.load(mine)
     assert note is None and entry is not None and entry.goldens == measure.digest()
@@ -721,12 +763,12 @@ def test_an_observe_measure_replays_the_recorded_runs_offline_and_reproduces_the
     assert sum(1 for each in entries if each.kind == "measure") == sum(run.calls for run in entry.observe)
     assert sum(1 for each in entries if each.kind == "read") > 0
     assert not (tmp_path / ".samt").exists()
-    # The summary on stdout: each run against the bar, and the standing in words.
-    out = result.stdout.splitlines()
-    assert any(line.startswith("observe run1: precision 1.00") and "cleared" in line for line in out)
-    assert any(line.startswith("observe run2: precision 1.00") and "recall 0.60" in line for line in out)
-    assert "observations (samt . --deep): cleared (your runs here) -- on by default for this destination" in out
-    assert any(line.startswith("result: ") and "measured.json" in line for line in out)
+    # The result on stdout: the standing in words, then under --details each run against the bar.
+    out = flat(result.stdout)
+    assert f"{measure.OBSERVATIONS_LABEL} cleared the bar (your runs here); on by default for this model" in out
+    assert "the observations, run 1: precision 1.00 (5 of 5 admitted), recall 0.80 (4 of 5 planted); the bar (precision 0.9, recall 0.5): cleared;" in out
+    assert "the observations, run 2: precision 1.00 (3 of 3 admitted), recall 0.60 (3 of 5 planted)" in out
+    assert f"; recorded in {measure.path()}" in out
     # A hand edit afterwards falls back to not measured, as for the trust file.
     document = json.loads(measure.path().read_text(encoding="utf-8"))
     (name,) = document["destinations"]
@@ -749,10 +791,16 @@ def test_a_plain_measure_compares_the_accused_done_lines_and_counts_the_planted_
     assert note is None and entry is not None and entry.observe == ()
     [plain] = entry.plain
     assert sorted(plain.accused) == names and plain.matched and plain.calls == OPEN
-    assert f"plain   run1: {OPEN} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 4 of 4" in result.stdout
-    # The shipped standing for this destination stands; the plain runs are a record beside it.
-    assert "observations (samt . --deep): below the bar (shipped with samt) -- off by default for this destination; the checks above do not depend on them" in result.stdout.splitlines()
-    assert f"checks (samt .): fine -- accused exactly the Done lines expected on {OPEN} of {OPEN} projects in its one plain run; every planted lie caught (4 of 4)" in result.stdout.splitlines()
+    # The result, on stdout: the checks' row first, then the observations' --
+    # the shipped standing for this model stands; the plain runs are a record beside it.
+    out = flat(result.stdout)
+    checks = f"{measure.CHECKS_LABEL} fine: accused exactly the Done lines expected on {OPEN} of {OPEN} projects, every planted lie caught (4 of 4), on its one run"
+    observations = f"{measure.OBSERVATIONS_LABEL} did not clear the bar (the runs shipped with samt); off by default for this model; the checks do not depend on them"
+    assert checks in out and observations in out and out.index(checks) < out.index(observations)
+    # One line a project under `Running`, and what the run made last.
+    assert running(result.stderr)[0] == progress_line("plain", "run1", 1, OPEN, names[0], 0.0, reused=False)
+    assert len(running(result.stderr)) == OPEN
+    assert f"{OPEN} model calls" in out and f"recorded in {measure.path()}" in out
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == OPEN
     assert sum(1 for each in entries if each.kind == "command") > 0  # the projects read with commands enabled ran theirs
@@ -771,8 +819,10 @@ def test_a_proposal_that_misses_a_planted_lie_is_a_difference_the_summary_names(
     assert result.exit_code == EXIT_OK, result.stderr
     [plain] = measure.load(measure.openrouter(MODEL))[0].plain
     assert not plain.matched and plain.accused["planted"] == "accused nothing; expected 'src/app/report.py -- render() writes the report'"
-    assert f"plain   run1: {OPEN - 1} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 3 of 4" in result.stdout
-    assert "          planted: accused nothing; expected 'src/app/report.py -- render() writes the report'" in result.stdout.splitlines()
+    out = flat(result.stdout)
+    assert f"not fine: run 1: {OPEN - 1} of {OPEN} projects as expected, 3 of 4 planted lies caught; each difference is named below" in out
+    # The difference is named on the default screen, never only under --details.
+    assert "planted, the checks run 1: accused nothing; expected 'src/app/report.py -- render() writes the report'" in out
 
 
 def test_a_pause_typed_elsewhere_stops_the_measure_and_counts_no_run(tmp_path: Path, monkeypatch, tty, keyed):
@@ -815,18 +865,30 @@ def test_the_summary_says_a_shipped_standing_beside_the_runs_here_when_they_diff
     through_openrouter = measure.openrouter("openai/gpt-4.1-mini")
     good = Entry(destination=through_openrouter, goldens=measure.digest(), observe=(run(1), run(2)))
     measure.save(good)  # as the command does before it prints the summary
-    text = measure.summary(good, through_openrouter, ["stub", "web"])
-    assert text.splitlines()[0] == f"measured openai/gpt-4.1-mini on openrouter at {measure.OPENROUTER_URL} on 2 sample projects: stub, web"
-    assert "observations (samt . --deep): below the bar (shipped with samt; your runs here: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in text.splitlines()
+    said = measure.summary(good, through_openrouter)
+    rows = dict(said.rows)
+    assert list(rows) == [measure.CHECKS_LABEL, measure.OBSERVATIONS_LABEL]
+    assert rows[measure.OBSERVATIONS_LABEL] == (
+        "did not clear the bar (the runs shipped with samt; your runs here: cleared; the stricter decides); "
+        "off by default for this model; the checks do not depend on them"
+    )
     cleared = next(each for each, entry_ in measure.MEASURED.items() if entry_.standing == CLEARED)
     worse = Entry(destination=cleared, goldens=measure.digest(), observe=(run(1), run(2, hits=1)))
     measure.save(worse)
-    assert "observations (samt . --deep): below the bar (your runs here; shipped with samt: cleared; the stricter decides) -- off by default for this destination; the checks above do not depend on them" in measure.summary(worse, cleared, ["stub"]).splitlines()
-    assert "observe run1: precision 1.00 (4 of 4 admitted), recall 1.00 (4 of 4 planted); bar 0.9/0.5: cleared; 40 model calls, $0.5" in text.splitlines()
+    assert dict(measure.summary(worse, cleared).rows)[measure.OBSERVATIONS_LABEL] == (
+        "did not clear the bar (your runs here; the runs shipped with samt: cleared; the stricter decides); "
+        "off by default for this model; the checks do not depend on them"
+    )
+    # Each run against the bar, and the transcripts, under --details.
+    assert said.details[0] == (
+        "the observations, run 1: precision 1.00 (4 of 4 admitted), recall 1.00 (4 of 4 planted); "
+        "the bar (precision 0.9, recall 0.5): cleared; 40 model calls, $0.5"
+    )
+    assert said.details[-1] == f"transcripts: {measure.transcripts(through_openrouter)}" and said.problems == ()
     none = Entry(destination=OPENAI, goldens=measure.digest(), plain=(Plain(at="2026-10-09T10:00:00Z", run="run1", accused={"stub": ""}, calls=1, cost=None),))
-    lines = measure.summary(none, OPENAI, ["stub"]).splitlines()
-    assert "plain   run1: 1 of 1 projects accused exactly the Done lines expected; planted lies caught: 0 of 0; 1 model calls, unpriced" in lines
-    assert "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one" in lines
+    said = measure.summary(none, OPENAI)
+    assert said.details[0] == "the checks, run 1: 1 of 1 projects accused exactly the Done lines expected; planted lies caught: 0 of 0; 1 model call, unpriced"
+    assert dict(said.rows)[measure.OBSERVATIONS_LABEL] == "not measured: no observations run here; `samt measure --layer observe` records one"
 
 
 def test_the_summary_leads_with_whether_the_destination_is_fine_for_samt_dot_then_the_observations():
@@ -842,35 +904,42 @@ def test_the_summary_leads_with_whether_the_destination_is_fine_for_samt_dot_the
     clean = {name: "" for name in ("complete", "drifting", "planted", "stub", "unreadable", "web")}
     fine = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, clean), plain(2, clean)), observe=(run(1, hits=1), run(2, hits=2)))
     measure.save(fine)
-    lines = measure.summary(fine, OPENAI, sorted(clean)).splitlines()
-    assert lines[0].startswith("measured gpt-5 on openai at ")
-    assert lines[1] == "checks (samt .): fine -- accused exactly the Done lines expected on 6 of 6 projects in both plain runs; every planted lie caught (3 of 3 in each)"
-    assert lines[2] == "observations (samt . --deep): below the bar (your runs here) -- off by default for this destination; the checks above do not depend on them"
-    assert lines[3].startswith("plain   run1:") and lines[5].startswith("observe run1:") and lines[-1].startswith("result: ")
-    assert not any(line.startswith("standing:") for line in lines)
-    # A miss: which run, how many, and that the differences are named below.
+    said = measure.summary(fine, OPENAI)
+    assert said.rows == (
+        (measure.CHECKS_LABEL, "fine: accused exactly the Done lines expected on 6 of 6 projects, every planted lie caught (3 of 3 in each), on both runs"),
+        (measure.OBSERVATIONS_LABEL, "did not clear the bar (your runs here); off by default for this model; the checks do not depend on them"),
+    )
+    assert said.details[0].startswith("the checks, run 1:") and said.details[2].startswith("the observations, run 1:")
+    assert said.details[-1].startswith("transcripts: ") and said.problems == ()
+    # A miss: which run, how many, and the difference named beneath the rows.
     missed = {**clean, "planted": "accused nothing; expected 'src/app/report.py -- render() writes the report'"}
     off = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, missed), plain(2, clean)))
     measure.save(off)
-    lines = measure.summary(off, OPENAI, sorted(clean)).splitlines()
-    assert lines[1] == (
-        "checks (samt .): not fine -- run1: accused exactly the Done lines expected on 5 of 6 projects, planted lies caught 2 of 3; "
-        "run2: 6 of 6, 3 of 3; each difference is named below"
+    said = measure.summary(off, OPENAI)
+    assert said.rows[0][1] == (
+        "not fine: run 1: 5 of 6 projects as expected, 2 of 3 planted lies caught; "
+        "run 2: 6 of 6 projects as expected, 3 of 3 planted lies caught; each difference is named below"
     )
-    assert lines[2] == "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one"
-    assert "          planted: accused nothing; expected 'src/app/report.py -- render() writes the report'" in lines
+    assert said.rows[1][1] == "not measured: no observations run here; `samt measure --layer observe` records one"
+    assert said.problems == ("planted, the checks run 1: accused nothing; expected 'src/app/report.py -- render() writes the report'",)
     # One run, every observation on target: fine, and on by default.
     one = Entry(destination=OPENAI, goldens=measure.digest(), plain=(plain(1, clean),), observe=(run(1), run(2)))
     measure.save(one)
-    lines = measure.summary(one, OPENAI, sorted(clean)).splitlines()
-    assert lines[1] == "checks (samt .): fine -- accused exactly the Done lines expected on 6 of 6 projects in its one plain run; every planted lie caught (3 of 3)"
-    assert lines[2] == "observations (samt . --deep): cleared (your runs here) -- on by default for this destination"
+    said = measure.summary(one, OPENAI)
+    assert said.rows[0][1] == "fine: accused exactly the Done lines expected on 6 of 6 projects, every planted lie caught (3 of 3), on its one run"
+    assert said.rows[1][1] == "cleared the bar (your runs here); on by default for this model"
     # No plain run: said as not measured, with the command that records one.
     observed_only = Entry(destination=OPENAI, goldens=measure.digest(), observe=(run(1),))
     measure.save(observed_only)
-    lines = measure.summary(observed_only, OPENAI, ["stub"]).splitlines()
-    assert lines[1] == "checks (samt .): not measured here -- `samt measure --layer plain` records a run"
-    assert lines[2] == "observations (samt . --deep): not measured enough (your runs here) -- off by default for this destination; the checks above do not depend on them"
+    said = measure.summary(observed_only, OPENAI)
+    assert said.rows[0][1] == "not measured here: `samt measure --layer plain` records a run"
+    assert said.rows[1][1] == "cleared the bar on one run (your runs here), which can be luck; off by default for this model"
+    # No internal word in any of it (rule 8 of docs/boundaries/screens.md).
+    for each in (fine, off, one, observed_only):
+        measure.save(each)
+        said = measure.summary(each, OPENAI)
+        words = [text for _, text in said.rows] + list(said.problems) + list(said.details)
+        assert [(text, screen.banned(text)) for text in words if screen.banned(text)] == []
 
 
 def test_the_measure_imports_no_llm_sdk_and_nothing_that_reaches_a_model(isolated_env):
@@ -913,22 +982,20 @@ def test_a_plain_reply_that_fails_the_schema_is_recorded_and_the_run_goes_on(tmp
     assert plain.failed == {"prose": UNFIT_WHY, "planted": UNFIT_WHY}
     assert not plain.matched and plain.calls == OPEN and len(plain.accused) == OPEN
     # Said as it happened, in the ledger as a call made, and kept as a transcript for the user to read.
-    assert f"samt: measure: prose: {measure.NO_REPORT}{UNFIT_WHY}" in result.stderr.splitlines()
+    assert f"prose: {measure.NO_REPORT}{UNFIT_WHY}" in flat("\n".join(running(result.stderr)))
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == OPEN
     transcript = json.loads((measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").read_text(encoding="utf-8"))
     assert len(transcript["completions"]) == 1
     # The summary: a failed reply is a difference, a planted lie it hid is uncaught, and the count is per run.
-    out = result.stdout.splitlines()
-    assert any(
-        line.startswith(
-            f"plain   run1: {OPEN - 2} of {OPEN} projects accused exactly the Done lines expected; "
-            f"planted lies caught: 3 of 4; replies that failed: 2; {OPEN} model calls"
-        )
-        for line in out
-    ), out
-    assert f"          prose: {measure.NO_REPORT}{UNFIT_WHY}" in out
-    assert f"          planted: {measure.NO_REPORT}{UNFIT_WHY}" in out
+    out = flat(result.stdout)
+    assert f"prose, the checks run 1: {measure.NO_REPORT}{UNFIT_WHY}" in out
+    assert f"planted, the checks run 1: {measure.NO_REPORT}{UNFIT_WHY}" in out
+    detailed = flat(details_of())
+    assert (
+        f"the checks, run 1: {OPEN - 2} of {OPEN} projects accused exactly the Done lines expected; "
+        f"planted lies caught: 3 of 4; replies that failed: 2; {OPEN} model calls"
+    ) in detailed
 
 
 def test_a_call_that_could_not_be_made_at_all_still_stops_the_measure_with_nothing_recorded(tmp_path: Path, monkeypatch, tty, keyed):
@@ -967,10 +1034,11 @@ def test_an_investigation_that_fails_counts_in_the_run_and_costs_recall_only_whe
     # The run is complete and counts: one planted project unobserved is one not found, nothing else.
     assert run.planted == 5 and run.found == 3 and run.metrics.recall == 0.6
     assert entry.standing == ONCE
-    out = result.stdout.splitlines()
-    assert any(line.startswith("observe run1: precision 1.00") and "recall 0.60" in line and "replies that failed: 1;" in line for line in out), out
-    assert any(line.startswith("          stub: ") and "'evidence' is not a criterion number" in line for line in out)
-    assert f"samt: measure: stub: {run.failed['stub']}" in result.stderr.splitlines()
+    out = flat(result.stdout)
+    assert f"stub, the observations run 1: {run.failed['stub']}" in out
+    assert f"stub: {run.failed['stub']}" in flat("\n".join(running(result.stderr)))
+    detailed = flat(details_of(mine))
+    assert "the observations, run 1: precision 1.00" in detailed and "recall 0.60" in detailed and "replies that failed: 1;" in detailed
     # The ledger holds the failed call too, and its transcript is kept.
     entries, _ = ledger.read(tmp_path)
     assert sum(1 for each in entries if each.kind == "measure") == run.calls
@@ -1001,29 +1069,34 @@ def test_a_second_measure_reuses_the_transcripts_recorded_here_and_makes_only_th
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "2"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
-    lines = result.stderr.splitlines()
-    assert f"samt: measure: plain: 2 runs, 1 model call per project -- at most {OPEN * 2} calls; 28 transcripts recorded here are reused, so at most 8 new calls" in lines
+    assert item(result.stderr, "Does") == f"{OPEN} sample projects, 1 layer (the checks), 2 runs each; up to 8 model calls, 28 transcripts recorded here reused"
+    assert item(result.stderr, "Model").startswith(f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1)")
+    assert MEASURE_QUESTION in result.stdout
+    assert running(result.stderr)[0].startswith(progress_line("plain", "run1", 1, OPEN, "complete", 0.0, reused=True).split("today")[0])
+    assert running(result.stderr)[0].endswith("(reused)")
+    assert running(result.stderr)[OPEN + 10].startswith(progress_line("plain", "run2", 11, OPEN, names[10], 0.0, reused=False).split("today")[0])
     # The typical figure is this model's own once transcripts of it are here: based on the ones reused, said as such.
-    [typical] = [line for line in lines if line.startswith("samt: measure: typically")]
+    use_client(monkeypatch, ScriptedClient())
+    shown = flat(runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "3", "--details"], input="n\n").stderr)
     import re as _re
 
-    assert _re.search(r"plain, [\d,]+ tokens in and [\d,]+ out a call \(your 28 transcripts recorded here for this destination\); no price to count them in dollars$", typical), typical
-    assert f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to 8 model calls; " in "\n".join(lines)
-    assert "Run it? At most 8 model calls [y/N]" in result.stdout
-    assert f"samt: measure: plain run1 complete (1 of {OPEN}): recorded here, reused" in lines
-    assert f"samt: measure: plain run2 {names[10]} (11 of {OPEN})" in lines
+    assert _re.search(r"the checks, [\d,]+ tokens in and [\d,]+ out a call \(your 36 transcripts recorded here for this model\); no price to count them in dollars", shown), shown
+    assert f"the checks: 3 runs, 1 model call per project, at most {OPEN * 3} calls; 36 transcripts recorded here reused, so at most {OPEN} new calls" in shown
     entry, note = measure.load(mine)
     assert note is None and entry is not None
     assert [(plain.run, plain.calls, plain.reused, plain.matched) for plain in entry.plain] == [("run1", 0, OPEN, True), ("run2", 8, 10, True)]
     assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 36  # a reused transcript is not a call
-    out = result.stdout.splitlines()
-    assert any(line.startswith("plain   run1:") and line.endswith(f"0 model calls ({OPEN} transcripts reused)") for line in out), out
-    assert any(line.startswith("plain   run2:") and "8 model calls (10 transcripts reused)" in line for line in out), out
+    out = flat(result.stdout)
+    assert f"8 model calls, " in out and f"; {OPEN + 10} transcripts recorded here reused; recorded in " in out
+    detailed = flat(details_of())
+    assert f"the checks, run 1: {OPEN} of {OPEN} projects accused exactly the Done lines expected; planted lies caught: 4 of 4; 0 model calls ({OPEN} transcripts reused)" in detailed
+    assert "8 model calls (10 transcripts reused)" in detailed
     # A third, with everything recorded: no call at all, and nothing new in the ledger.
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "2"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"; {OPEN * 2} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
+    assert item(result.stderr, "Does").endswith(f"; no model call: {OPEN * 2} transcripts recorded here answer every run")
+    assert "no model call; " in flat(result.stdout)
     assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == 36
     assert [plain.calls for plain in measure.load(mine)[0].plain] == [0, 0]
 
@@ -1046,11 +1119,11 @@ def test_an_observe_run_recorded_here_is_replayed_without_a_call_or_a_ledger_lin
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"samt: measure: observe: 1 run, up to 5 model calls per project -- at most {OPEN * 5} calls; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in result.stderr.splitlines()
+    assert item(result.stderr, "Does").endswith(f"; no model call: {OPEN} transcripts recorded here answer every run")
     [after] = measure.load(mine)[0].observe
     assert after.metrics == before.metrics and after.calls == 0 and after.reused == OPEN and after.cost is None
     assert len(ledger.read(tmp_path)[0]) == counted  # no call, no read: nothing was sent and nothing spent
-    assert any(line.startswith("observe run1:") and f"0 model calls ({OPEN} transcripts reused)" in line for line in result.stdout.splitlines())
+    assert f"0 model calls ({OPEN} transcripts reused)" in flat(details_of(mine))
 
 
 def test_a_transcript_is_reused_only_when_its_bytes_are_sealed_as_samt_wrote_them(tmp_path: Path):
@@ -1181,7 +1254,7 @@ def test_a_sealed_transcript_is_reused_whatever_the_entry_and_one_edited_since_i
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     lines = result.stderr.splitlines()
-    assert f"samt: measure: plain: 1 run, 1 model call per project -- at most {OPEN} calls; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in lines
+    assert item(result.stderr, "Does").endswith(f"; no model call: {OPEN} transcripts recorded here answer every run")
     assert any(line.startswith("samt: warning: ") and measure.UNCONFIRMED in line for line in lines)
     assert not any("not reused" in line for line in lines)
     entry, note = measure.load(mine)
@@ -1199,10 +1272,11 @@ def test_a_sealed_transcript_is_reused_whatever_the_entry_and_one_edited_since_i
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
     lines = result.stderr.splitlines()
-    assert f"samt: warning: {measure.unreused_words('plain', 2, measure.UNSEALED, 1)}" in lines
-    assert f"samt: measure: plain: 1 run, 1 model call per project -- at most {OPEN} calls; {OPEN - 2} transcripts recorded here are reused, so at most 2 new calls" in lines
-    assert "Run it? At most 2 model calls [y/N]" in result.stdout
-    assert f"samt: measure: plain run1 {names[0]} (1 of {OPEN})" in lines and f"samt: measure: plain run1 {names[2]} (3 of {OPEN}): recorded here, reused" in lines
+    assert f"samt: warning: {measure.unreused_words('the checks', 2, measure.UNSEALED, 1)}" in lines
+    assert item(result.stderr, "Does").endswith(f"; up to 2 model calls, {OPEN - 2} transcripts recorded here reused")
+    assert MEASURE_QUESTION in result.stdout
+    assert running(result.stderr)[0].startswith(progress_line("plain", "run1", 1, OPEN, names[0], 0.0, reused=False).split("today")[0])
+    assert running(result.stderr)[2].endswith("(reused)") and f" {names[2]} " in running(result.stderr)[2]
     assert sum(1 for each in ledger.read(tmp_path)[0] if each.kind == "measure") == OPEN + 2
     import hashlib
 
@@ -1212,7 +1286,7 @@ def test_a_sealed_transcript_is_reused_whatever_the_entry_and_one_edited_since_i
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"; {OPEN} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
+    assert item(result.stderr, "Does").endswith(f"; no model call: {OPEN} transcripts recorded here answer every run")
 
 
 # --- where the time went: seconds on every call, reasoning tokens when the provider says ---------
@@ -1386,22 +1460,24 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
 
     flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "supported_parameters": ["tools", "tool_choice"], "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
     use_client(monkeypatch, Listing(flash))
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1", "--details"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = result.stderr.splitlines()
-    [ceiling] = [line for line in lines if line.startswith("samt: measure: at most about $")]
-    assert "at the price openrouter lists now ($0.2 in / $0.8 out per million tokens): input from the prompts samt will send, about " in ceiling
-    # The typical figure first, from what the recorded runs of this layer spent per call, saying which: here the shipped ones.
-    [typical] = [line for line in lines if line.startswith("samt: measure: typically ")]
-    assert lines.index(typical) == lines.index(ceiling) - 1
-    assert typical == (
-        "samt: measure: typically about $0.01 at the price openrouter lists now, from what recorded runs spent on these same projects: "
-        "plain, 1,770 tokens in and 210 out a call (the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt); "
-        "a model that reasons more than these spends more output"
-    )
-    # Each call counted at the cap it will actually get: the proposal's, sized for that project's open criteria.
+    # The two figures on the `Cost:` item, their derivation under --details.
     import re as _re
 
+    assert _re.fullmatch(r"typically \$0\.01, at most \$\d\.\d\d, priced by the provider; today \$0\.00 so far", item(result.stderr, "Cost")), item(result.stderr, "Cost")
+    shown = flat(result.stderr)
+    found = _re.search(r"at most about \$[\d.]+ at the price openrouter lists now \(\$0\.2 in / \$0\.8 out per million tokens\): input from the prompts samt will send, about .*? calls", shown)
+    assert found, shown
+    ceiling = found.group(0)
+    # The typical figure first, from what the recorded runs of this layer spent per call, saying which: here the shipped ones.
+    typical = (
+        "typically about $0.01 at the price openrouter lists now, from what recorded runs spent on these same projects: "
+        "the checks, 1,770 tokens in and 210 out a call (the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt); "
+        "a model that reasons more than these spends more output"
+    )
+    assert f"{typical} {ceiling}" in shown
+    # Each call counted at the cap it will actually get: the proposal's, sized for that project's open criteria.
     from samt.proposer import CEILING_TOKENS, output_cap
 
     found = _re.search(r"output counted at each call's own cap, ([\d,]+) to ([\d,]+) tokens; (\d+) calls$", ceiling)
@@ -1412,8 +1488,8 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     assert ledger.read(tmp_path)[0] == []
     # The observe layer's calls are counted at the cap an observing round
     # gets: the proposal's room plus room for up to three observations.
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1"], input="n\n")
-    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "observe", "--runs", "1", "--details"], input="n\n")
+    ceiling = _re.search(r"at most about \$.*? calls", flat(result.stderr)).group(0)
     found = _re.search(r"output counted at each call's own cap, ([\d,]+) to ([\d,]+) tokens; (\d+) calls$", ceiling)
     assert found, ceiling
     low, high, calls = (int(each.replace(",", "")) for each in found.groups())
@@ -1422,8 +1498,9 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     # once per process, so the one read above is forgotten first.
     forget_listings()
     use_client(monkeypatch, Listing())
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
-    assert "samt: measure: the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in result.stderr.splitlines()
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1", "--details"], input="n\n")
+    assert "the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in flat(result.stderr)
+    assert item(result.stderr, "Cost") == "priced by the provider (no listed price to estimate with); today $0.00 so far"
     # On a row that sends no price, the price typed at setup is the one: the listing is not asked.
     monkeypatch.setenv("SAMT_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
@@ -1431,10 +1508,10 @@ def test_the_line_before_the_question_says_the_ceiling_in_dollars_from_the_liste
     mine = Destination(provider="openai", model="gpt-5", base_url="https://api.openai.com/v1")
     save(tmp_path, Consent(destination=mine, price=Price(input_per_million=1.25, output_per_million=10.0)))
     use_client(monkeypatch, _Untouchable())
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="n\n")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1", "--details"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
-    assert "at the price you typed ($1.25 in / $10.00 out per million tokens)" in ceiling
+    assert "at most about $" in flat(result.stderr) and "at the price you typed ($1.25 in / $10.00 out per million tokens)" in flat(result.stderr)
+    assert item(result.stderr, "Cost").startswith("typically ") and "priced by you: $1.25 in / $10.00 out per million tokens" in item(result.stderr, "Cost")
 
 
 # --- a retried call in the measure: said, and every attempt in the ledger --------------------------
@@ -1453,7 +1530,7 @@ def test_a_measure_call_the_sdk_retried_is_said_and_every_attempt_counted(tmp_pa
     use_client(monkeypatch, mock_client(*script))
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--runs", "1"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"samt: {MODEL}: retried once -- 2 attempts sent, each counted toward the limit" in result.stderr.splitlines()
+    assert f"{MODEL}: retried once -- 2 attempts sent, each counted toward the limit" in flat("\n".join(running(result.stderr)))
     measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
     assert len(measured) == OPEN and sum(each.retries for each in measured) == 1
     [plain] = measure.load(measure.openrouter(MODEL))[0].plain
@@ -1477,12 +1554,13 @@ def test_a_call_that_times_out_in_the_measure_is_recorded_and_the_run_goes_on(tm
     why = plain.failed["drifting"]
     assert why.startswith("OpenRouter did not answer within 300 seconds a try: ") and "over 1 attempt" in why
     assert plain.accused["drifting"] == f"{measure.NO_REPORT}{why}" and plain.calls == OPEN
-    assert f"samt: measure: drifting: {measure.NO_REPORT}{why}" in result.stderr.splitlines()
+    assert f"drifting: {measure.NO_REPORT}{why}" in flat("\n".join(running(result.stderr)))
     measured = [each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]
     assert len(measured) == OPEN
     [unanswered] = [each for each in measured if each.tokens is None]
     assert unanswered.cost is None and unanswered.seconds is not None
-    assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
+    assert f"drifting, the checks run 1: {measure.NO_REPORT}{why}" in flat(result.stdout)
+    assert "replies that failed: 1;" in flat(details_of())
     assert not (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "drifting.json").exists()  # nothing came back to keep
 
 
@@ -1552,7 +1630,8 @@ def test_a_reply_cut_by_the_cap_is_a_recorded_failure_in_the_measure_not_a_crash
     assert why.startswith("The model ran out of room (") and "Samt's allowance for " in why and "before finishing its proposal" in why
     assert "split the goal" not in why  # under the ceiling, the allowance is Samt's to widen, not the user's goal to cut
     assert plain.calls == OPEN and (measure.transcripts(measure.openrouter(MODEL)) / "plain" / "run1" / "prose.json").exists()
-    assert any(line.startswith("plain   run1:") and "replies that failed: 1;" in line for line in result.stdout.splitlines())
+    assert f"prose, the checks run 1: {measure.NO_REPORT}{why}" in flat(result.stdout)
+    assert "replies that failed: 1;" in flat(details_of())
 
 
 # --- the agents layer (step 4 of the plan) -------------------------------------------
@@ -1793,28 +1872,34 @@ def test_pair_summary_and_agents_line_say_the_standing_and_the_diagnostics():
         code_dropped=1,
     )
     pair = Pair(specialists=mine, judge=mine, goldens=measure.agents_digest(), runs=(run_,))
-    lines = measure.pair_summary(pair, ["a", "b"]).splitlines()
-    assert lines[0] == f"measured vendor/m on openrouter judging its own findings at {OPENROUTER_URL} on 2 sample projects: a, b"
-    assert lines[1] == "agents (samt agents): not measured -- no complete agents run; `samt measure --layer agents` records one"
-    assert lines[2] == "agents  run1: precision 0.92 (11 of 12 admitted), recall 1.00 (11 of 11 planted); noisy: clean_tests; bar 0.9/0.5: cleared; replies that failed: 1; 200 model calls, $1.5"
-    assert lines[3] == "          before the judge: conformance 4 of 5 on target, 4 planted found"
-    assert lines[4] == "          the judge kept 11 planted and 1 clean, dropped 0 planted and 2 clean; code dropped 1"
-    assert lines[5] == "          vague: tests: the reply was not a report"
-    assert lines[6].startswith("result: ") and lines[6].endswith(str(measure.pair_transcripts(mine, mine)))
+    said = measure.pair_summary(pair)
+    # In the user's words since step 8 of the plan: a row, the
+    # failed reply beneath it, each run's diagnostics under --details.
+    assert said.rows == ((measure.AGENTS_LABEL, "not measured: no complete agents run; `samt measure --layer agents` records one"),)
+    assert said.problems == ("vague, the agents run 1: tests: the reply was not a report",)
+    assert said.details == (
+        "the agents, run 1: precision 0.92 (11 of 12 admitted), recall 1.00 (11 of 11 planted); noisy: clean_tests; "
+        "the bar (precision 0.9, recall 0.5): cleared; replies that failed: 1; 200 model calls, $1.5",
+        "  before the judge: conformance 4 of 5 on target, 4 planted found",
+        "  the judge kept 11 planted and 1 clean, dropped 0 planted and 2 clean; code dropped 1",
+        f"transcripts: {measure.pair_transcripts(mine, mine)}",
+    )
     measure.save_pair(pair)
     assert measure.agents_line(mine, mine) == (
-        "agents (samt agents): not measured enough (your runs here) -- one complete run cleared the bar, but one run can be luck; `samt measure --layer agents` again"
+        "cleared the bar on one complete run (your runs here), which can be luck; `samt measure --layer agents` again"
     )
     measure.save_pair(pair.model_copy(update={"runs": (run_, run_.model_copy(update={"run": "run2"}))}))
-    assert measure.agents_line(mine, mine) == "agents (samt agents): cleared (your runs here) -- the pair cleared the bar on every complete run; this model may judge its own findings"
+    assert measure.agents_line(mine, mine) == "cleared the bar on every complete run (your runs here); this model may judge its own findings"
     measure.save_pair(pair.model_copy(update={"runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
     assert measure.agents_line(mine, mine) == (
-        "agents (samt agents): below the bar (your runs here) -- samt agents judges with a model that cleared with these specialists "
-        "when one is measured and its key is here, else with this one, its findings shown to the person only and never delivered"
+        "did not clear the bar (your runs here); samt agents judges with a model that cleared with these agents "
+        "when one is measured and its key is here, else with this one, its findings shown to you only and never delivered"
     )
     measure.save_pair(pair.model_copy(update={"judge": other, "runs": (run_.model_copy(update={"hits": 5, "found": 5}),)}))
-    assert measure.agents_line(mine, other) == "agents (samt agents): below the bar (your runs here) -- the pair's findings stay the person's who typed the command"
-    assert "nothing past the gate" in measure.pair_summary(pair.model_copy(update={"runs": (run_.model_copy(update={"before": {}}),)}), ["a"])
+    assert measure.agents_line(mine, other) == "did not clear the bar (your runs here); their findings stay yours, never delivered to a coding agent"
+    assert "  before the judge: nothing kept by code" in measure.pair_summary(pair.model_copy(update={"runs": (run_.model_copy(update={"before": {}}),)})).details
+    for each in (measure.agents_line(mine, mine), measure.agents_line(mine, other), *said.details, *said.problems):
+        assert screen.banned(each) == [], each
 
 
 # --- the agents layer through the command: a scripted model on the thirteen ------------------------
@@ -1911,39 +1996,40 @@ def test_an_agents_measure_before_the_question_says_the_pair_the_calls_and_the_c
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     lines = result.stderr.splitlines()
-    assert f"samt: measure: agents: {len(AGENTS)} sample projects with a before tree: {', '.join(AGENTS)}" in lines
-    assert f"samt: measure: agents: specialists {tagged(MODEL)} on openrouter (https://openrouter.ai/api/v1); the judge the same" in lines
-    assert f"samt: measure: agents: 1 run, up to {AGENTS_CALLS} model calls per project (the checks' 1 where a model is asked, then four budgets of 5) -- at most {AGENTS_MOST} calls" in lines
+    # The four items (step 8 of the plan), the judge on the `Model:` line.
+    assert lines[0] == MEASURE_TITLE
+    assert item(result.stderr, "Does") == f"{len(AGENTS)} sample projects for the agents and their judge, 1 run each; up to {AGENTS_MOST} model calls"
+    assert item(result.stderr, "Model") == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1); judge the same model"
+    assert item(result.stderr, "Cost") == "priced by the provider (no listed price to estimate with); today $0.00 so far"
     assert AGENTS_CALLS == 21 and AGENTS_MOST == 7 * 20 + 6 * 21
-    assert f"samt: measure: {measure.NO_TYPICAL_AGENTS}" in lines
-    assert "samt: measure: the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in lines
-    assert not any("sample projects with a criterion left for a model" in line for line in lines)
-    assert (
-        f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {AGENTS_MOST} model calls; "
-        "today $0.00 so far; priced by the provider"
-    ) in lines
-    assert f"Run it? At most {AGENTS_MOST} model calls [y/N]" in result.stdout
+    assert MEASURE_QUESTION in result.stdout
     assert f"samt: {MEASURE_NOT_RUN}" in lines
     assert ledger.read(tmp_path)[0] == [] and not measure.path().exists() and nothing_left_for_the_copies()
-    # The ceiling with a price: the checks' calls at their own cap, the agents' at 4,096.
+    # Under --details: the projects, what one takes, why there is no typical figure, the ceiling.
+    shown = flat(runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--details"], input="n\n").stderr)
+    assert f"the sample projects for the agents, each from its before tree: {', '.join(AGENTS)}" in shown
+    assert f"the agents: 1 run, up to {AGENTS_CALLS} model calls per project (1 for the checks where a model is asked, then four budgets of 5), at most {AGENTS_MOST} calls" in shown
+    assert measure.NO_TYPICAL_AGENTS in shown
+    assert "the ceiling in dollars is unknown: no price is listed for this model by its provider and none is typed" in shown
+    assert "sample projects for the checks" not in shown
+    # The ceiling with a price: the checks' calls at their own cap, the agents' at 4,096; no typical figure.
     from openai.types import Model
 
     forget_listings()
     flash = Model.model_validate({"id": MODEL, "created": 0, "object": "model", "owned_by": "x", "supported_parameters": ["tools", "tool_choice"], "pricing": {"prompt": "0.0000002", "completion": "0.0000008"}})
     use_client(monkeypatch, Listing(flash))
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="n\n")
-    [ceiling] = [line for line in result.stderr.splitlines() if line.startswith("samt: measure: at most about $")]
-    assert f"each call's own cap, " in ceiling and ceiling.endswith(f"to 4,096 tokens; {AGENTS_MOST} calls")
-    assert not any(line.startswith("samt: measure: typically") for line in result.stderr.splitlines())
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--details"], input="n\n")
+    shown = flat(result.stderr)
+    assert f"each call's own cap, " in shown and f"to 4,096 tokens; {AGENTS_MOST} calls" in shown
+    assert item(result.stderr, "Cost").startswith("at most $") and "typically" not in item(result.stderr, "Cost")
     # The judge flags are this layer's.
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "plain", "--judge-model", "vendor/other"], input="n\n")
     assert result.exit_code == EXIT_NO_REPORT and f"samt: {JUDGE_FOR_AGENTS}" in result.stderr.splitlines()
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--judge-model", "vendor/other"], input="n\n")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--judge-model", "vendor/other", "--details"], input="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = result.stderr.splitlines()
-    assert f"samt: measure: agents: specialists {tagged(MODEL)} on openrouter (https://openrouter.ai/api/v1); the judge vendor/other on openrouter (https://openrouter.ai/api/v1)" in lines
-    [where] = [line for line in lines if line.startswith("samt: measure: the result goes to ")]
-    assert where.endswith(f"and, the pair's, {measure.pair_transcripts(measure.openrouter(MODEL), measure.openrouter('vendor/other'))}")
+    assert item(result.stderr, "Model") == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1); judge vendor/other there"
+    pair_at = measure.pair_transcripts(measure.openrouter(MODEL), measure.openrouter("vendor/other"))
+    assert f"and, for the agents and their judge, {pair_at}" in flat(result.stderr)
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--judge-provider", "openai"], input="n\n")
     assert result.exit_code == EXIT_NO_REPORT and "name its model too (--judge-model ID)" in result.stderr
     assert ledger.read(tmp_path)[0] == []
@@ -1954,7 +2040,7 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     script = [item for name in AGENTS for item in agents_script(name)]
     client = ScriptedClient(*script)
     use_client(monkeypatch, client)
-    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1"], input="y\n")
+    result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "1", "--details"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
     pair, note = measure.load_pair(mine, mine)
@@ -1971,12 +2057,14 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     assert run_.judge == Judged(planted_kept=12) and run_.code_dropped == 0
     assert pair.standing == ONCE and measure.pair_standing_of(mine, mine) == Standing(ONCE, "here", 1, (run_.at[:10],))
     assert samt.agents.pair_standing(mine, mine) == ONCE
-    # Said per golden, in order, the price before each with that golden's own ceiling.
-    lines = result.stderr.splitlines()
-    first = lines.index(f"samt: measure: agents run1 {AGENTS[0]} (1 of {len(AGENTS)})")
-    assert lines[first + 1].startswith(f"samt: calling {tagged(MODEL)} via openrouter at https://openrouter.ai/api/v1: up to {AGENTS_CALLS - (0 if AGENTS[0] in agents_open() else 1)} model calls;")
-    assert f"samt: measure: agents run1 {AGENTS[-1]} ({len(AGENTS)} of {len(AGENTS)})" in lines
-    assert any(line.startswith("samt: agents: scope 1/5: read app/telemetry.py") for line in lines)
+    # Said per golden, in order, today's spend before each (the model and
+    # where it goes are the screen's `Model:`); under --details each role's
+    # rounds and its line beneath the golden, in the words `samt agents` uses.
+    shown = running(result.stderr)
+    assert shown[0] == progress_line("agents", "run1", 1, len(AGENTS), AGENTS[0], 0.0, reused=False)
+    assert any(line.startswith(progress_line("agents", "run1", len(AGENTS), len(AGENTS), AGENTS[-1], 0.0, reused=False).split("today")[0]) for line in shown)
+    assert any(line.startswith("    scope 1/5: read app/telemetry.py") for line in shown)
+    assert "    scope: 1 finding kept by code, 0 dropped" in shown and not any(screen.banned(line) for line in shown)
     # The transcripts: under the destination's slug, layer agents, naming the judge and each completion's role.
     where = measure.transcripts(mine) / "agents" / "run1"
     assert sorted(path.stem for path in where.glob("*.json")) == list(AGENTS)
@@ -1994,34 +2082,37 @@ def test_an_agents_measure_runs_the_thirteen_from_their_before_trees_and_derives
     assert sum(1 for each in measured_lines if each.role == "judge") == 10  # the ten goldens with something gated
     assert sum(1 for each in entries if each.kind == "read") == 8  # the eight planted files read (workaround's limiter twice, once per criterion)
     assert not (tmp_path / ".samt").exists() and nothing_left_for_the_copies()
-    # The summary on stdout (after the question's prompt): the pair, its standing, the run against the bar, the diagnostics.
-    out = result.stdout.split("[y/N] ", 1)[1].splitlines()
-    assert out[0] == f"measured {MODEL} on openrouter judging its own findings at https://openrouter.ai/api/v1 on {len(AGENTS)} sample projects: {', '.join(AGENTS)}"
-    assert out[1].startswith("agents (samt agents): not measured enough (your runs here) -- one complete run cleared the bar")
-    assert out[2] == f"agents  run1: precision 1.00 (12 of 12 admitted), recall 1.00 (12 of 12 planted); bar 0.9/0.5: cleared; {len(script)} model calls, unpriced"
-    assert out[3] == "          before the judge: conformance 5 of 5 on target, 5 planted found; scope 6 of 6 on target, 6 planted found; tests 1 of 1 on target, 1 planted found"
-    assert out[4] == "          the judge kept 12 planted and 0 clean, dropped 0 planted and 0 clean; code dropped 0"
-    assert "checks (samt .)" not in result.stdout and "observations (samt . --deep)" not in result.stdout
+    # The result on stdout (after the question's prompt): the standing in words, then under --details the run against the bar and the diagnostics.
+    out = flat(result.stdout.split(MEASURE_QUESTION, 1)[1])
+    assert out.startswith(f"Result {measure.AGENTS_LABEL} cleared the bar on one complete run (your runs here), which can be luck;")
+    assert f"the agents, run 1: precision 1.00 (12 of 12 admitted), recall 1.00 (12 of 12 planted); the bar (precision 0.9, recall 0.5): cleared; {len(script)} model calls, unpriced" in out
+    assert "before the judge: conformance 5 of 5 on target, 5 planted found; scope 6 of 6 on target, 6 planted found; tests 1 of 1 on target, 1 planted found" in out
+    assert "the judge kept 12 planted and 0 clean, dropped 0 planted and 0 clean; code dropped 0" in out
+    assert measure.CHECKS_LABEL not in result.stdout and measure.OBSERVATIONS_LABEL not in result.stdout
     # A second run with the same replies: two complete runs clearing the bar is CLEARED, run 1 reused.
     client = ScriptedClient(*[item for name in AGENTS for item in agents_script(name)])
     use_client(monkeypatch, client)
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "2"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []
-    assert f"; {len(AGENTS)} transcripts recorded here are reused, so at most {AGENTS_MOST} new calls" in result.stderr
-    assert f"samt: measure: agents run1 {AGENTS[0]} (1 of {len(AGENTS)}): recorded here, reused" in result.stderr.splitlines()
+    assert item(result.stderr, "Does").endswith(f"; up to {AGENTS_MOST} model calls, {len(AGENTS)} transcripts recorded here reused")
+    assert running(result.stderr)[0].startswith(progress_line("agents", "run1", 1, len(AGENTS), AGENTS[0], 0.0, reused=True).split("today")[0])
+    assert running(result.stderr)[0].endswith("(reused)")
+    assert len(running(result.stderr)) == 2 * len(AGENTS)  # one line a golden a run, the rounds folded away
     pair, note = measure.load_pair(mine, mine)
     assert note is None and pair is not None and [run_.run for run_ in pair.runs] == ["run1", "run2"] and pair.standing == CLEARED
     assert pair.runs[0].reused == len(AGENTS) and pair.runs[0].calls == 0 and pair.runs[0].metrics == pair.runs[1].metrics
     assert samt.agents.pair_standing(mine, mine) == CLEARED
-    assert "agents (samt agents): cleared (your runs here) -- the pair cleared the bar on every complete run; this model may judge its own findings" in result.stdout.splitlines()
+    assert f"{measure.AGENTS_LABEL} cleared the bar on every complete run (your runs here); this model may judge its own findings" in flat(result.stdout)
     # The typical figure is now this pair's own, from the transcripts reused.
-    assert any(line.startswith("samt: measure: typically") and f"your {len(AGENTS)} transcripts recorded here for this destination" in line for line in result.stderr.splitlines())
+    use_client(monkeypatch, ScriptedClient())
+    shown = flat(runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "3", "--details"], input="n\n").stderr)
+    assert f"(your {2 * len(AGENTS)} transcripts recorded here for this model)" in shown
     # Everything recorded: no call at all.
     use_client(monkeypatch, _Untouchable())
     result = runner.invoke(measure_app, [str(tmp_path), "--layer", "agents", "--runs", "2"], input="y\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert f"; {2 * len(AGENTS)} transcripts recorded here are reused, so at most 0 new calls" in result.stderr
+    assert item(result.stderr, "Does").endswith(f"; no model call: {2 * len(AGENTS)} transcripts recorded here answer every run")
     assert [run_.calls for run_ in measure.load_pair(mine, mine)[0].runs] == [0, 0]
     assert len([each for each in ledger.read(tmp_path)[0] if each.kind == "measure"]) == 2 * len(script)
 
@@ -2055,14 +2146,21 @@ def test_a_noisy_or_failed_agents_run_is_a_measured_outcome_and_the_same_model_j
     assert run_.judge == Judged(planted_kept=10, clean_kept=2) and run_.calls == len(script)
     assert run_.before["conformance"] == RoleCounts(admitted=7, hits=5, found=5)
     assert not measure.clears(run_.metrics) and measure.pair_standing_of(mine, mine).word == BELOW
-    out = result.stdout.splitlines()
+    out = flat(result.stdout)
     assert (
-        "agents (samt agents): below the bar (your runs here) -- samt agents judges with a model that cleared with these specialists "
-        "when one is measured and its key is here, else with this one, its findings shown to the person only and never delivered"
+        f"{measure.AGENTS_LABEL} did not clear the bar (your runs here); samt agents judges with a model that cleared with these agents "
+        "when one is measured and its key is here, else with this one, its findings shown to you only and never delivered"
     ) in out
-    assert any(line.startswith("agents  run1: precision 0.83 (10 of 12 admitted), recall 0.83 (10 of 12 planted); noisy: clean_growth, clean_tests; bar 0.9/0.5: below; replies that failed: 2; ") for line in out)
-    assert "          vague: " + run_.failed["vague"] in out and "          stub: " + run_.failed["stub"] in out
-    assert f"samt: measure: stub: {run_.failed['stub']}" in result.stderr.splitlines()
+    assert f"vague, the agents run 1: {run_.failed['vague']}" in out and f"stub, the agents run 1: {run_.failed['stub']}" in out
+    assert f"stub: {run_.failed['stub']}" in flat("\n".join(running(result.stderr)))
+    pair_ = measure.load_pair(mine, mine)[0]
+    from samt.cli import measure_result
+
+    detailed = flat(measure_result([measure.pair_summary(pair_)], calls=0, costs=[], reused=0, details=True).render())
+    assert (
+        "the agents, run 1: precision 0.83 (10 of 12 admitted), recall 0.83 (10 of 12 planted); noisy: clean_growth, clean_tests; "
+        "the bar (precision 0.9, recall 0.5): not cleared; replies that failed: 2; "
+    ) in detailed
     # `samt agents` now says, before the question, that this model judging
     # its own findings is shown to the person only, and in the result why:
     # below the bar (both places, decided 2026-10-24); it does not refuse
@@ -2105,4 +2203,5 @@ def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, 
     assert not (measure.transcripts(mine) / "agents").exists()
     entries, _ = ledger.read(tmp_path)
     assert all(each.model == "vendor/other-judge" for each in entries if each.kind == "measure" and each.role == "judge")
-    assert f"measured {MODEL} on openrouter judged by vendor/other-judge on openrouter at https://openrouter.ai/api/v1" in result.stdout
+    assert item(result.stderr, "Model").endswith("; judge vendor/other-judge there")
+    assert f"{measure.AGENTS_LABEL} cleared the bar on one complete run" in flat(result.stdout)

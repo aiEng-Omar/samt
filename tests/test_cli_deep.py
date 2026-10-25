@@ -618,7 +618,7 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
     assert line not in shown
     assert deep.observing(OPENROUTER, None).line in shown
     assert (
-        f"observations off -- {MODEL} on openrouter measured below the bar on its recorded runs; "
+        f"observations off -- {MODEL} on openrouter did not clear the bar on the sample projects (the runs shipped with samt); "
         "--observe turns them on"
     ) in shown
 
@@ -678,7 +678,7 @@ def test_a_run_below_the_bar_here_turns_a_shipped_cleared_off_and_the_line_befor
     result = runner.invoke(app, [str(planted), "--deep"])
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     line = (
-        f"observations off -- {cleared.model} on openrouter measured below the bar on your recorded runs; "
+        f"observations off -- {cleared.model} on openrouter did not clear the bar on the sample projects (your 2 runs); "
         "the standing shipped with samt has it clearing the bar, but the stricter decides: your runs are newer and on "
         "your machine, and a provider can change a model under the same name; --observe turns them on"
     )

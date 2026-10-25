@@ -1523,53 +1523,82 @@ def standing_of(destination: Destination) -> Standing:
     return replace(winner, over=loser)
 
 
-def summary(entry: Entry, destination: Destination, measured: Sequence[str]) -> str:
-    """What `samt measure` prints at the end, from the entry it wrote. It
-    leads with what a user reads first: whether the destination is fine for
-    `samt .` -- the plain layer, the product's own acceptance test
-    (`checks_line`) -- and then the observations' standing, said to be apart
-    from the checks (`observations_line`), since a model good at the checks
-    and noisy at observations is not a bad model. Then each plain run's
-    differences by project, each observe run's metrics against the bar, and
-    where the result and the transcripts are."""
-    lines = [
-        f"measured {destination.where} at {destination.base_url} on {len(measured)} sample projects: {', '.join(measured)}",
-        checks_line(entry.plain),
-        observations_line(destination),
-    ]
+LAYER_WORDS: Mapping[str, str] = MappingProxyType({"plain": "the checks", "observe": "the observations", AGENTS_LAYER: "the agents"})
+"""What each layer is called on `samt measure`'s screens: what the user
+runs, never the layer's name in the file (step 8 of the plan)."""
+
+CHECKS_LABEL = "the checks (samt .)"
+OBSERVATIONS_LABEL = "observations (samt . --deep)"
+AGENTS_LABEL = "the agents (samt agents)"
+"""The labels of the result's rows: what was measured, and the command it
+decides for."""
+
+
+def run_words(run: str) -> str:
+    """`run1` as `run 1`: the file's name for a run, said as a person would."""
+    return f"run {run[3:]}" if run.startswith("run") and run[3:].isdigit() else run
+
+
+@dataclass(frozen=True)
+class Said:
+    """What `samt measure` says at the end about one set of layers: the
+    rows (a label and its words, the most important first), the problems
+    beneath them that the default screen names -- each difference from what
+    was expected, each reply that failed -- and the lines `--details` adds:
+    each run against the bar, with its diagnostics."""
+
+    rows: tuple[tuple[str, str], ...]
+    problems: tuple[str, ...] = ()
+    details: tuple[str, ...] = ()
+
+
+def summary(entry: Entry, destination: Destination) -> Said:
+    """What `samt measure` says at the end about the checks and the
+    observations, from the entry it wrote. It leads with what a user reads
+    first: whether the model is fine for `samt .` -- the plain layer, the
+    product's own acceptance test (`checks_line`) -- and then the
+    observations' standing, said to be apart from the checks
+    (`observations_line`), since a model good at the checks and noisy at
+    observations is not a bad model. Beneath, each difference and each
+    failed reply by project and run; under `--details`, each run's counts
+    against the bar (the run lines were the whole summary until step 8 of
+    the plan, 2026-10-25)."""
+    problems: list[str] = []
+    details: list[str] = []
     for plain in entry.plain:
         off = {name: why for name, why in plain.accused.items() if why}
         planted = [name for name in plain.accused if ACCUSED.get(name)]
         caught = [name for name in planted if not off.get(name)]
-        lines.append(
-            f"plain   {plain.run}: {len(plain.accused) - len(off)} of {len(plain.accused)} projects accused exactly the "
-            f"Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; "
+        details.append(
+            f"the checks, {run_words(plain.run)}: {len(plain.accused) - len(off)} of {len(plain.accused)} projects accused "
+            f"exactly the Done lines expected; planted lies caught: {len(caught)} of {len(planted)}; "
             + _failed_words(plain.failed)
             + _calls_words(plain.calls, plain.reused, plain.cost)
         )
-        for name, why in off.items():
-            lines.append(f"          {name}: {why}")
+        problems.extend(f"{name}, the checks {run_words(plain.run)}: {why}" for name, why in off.items())
     for run in entry.observe:
-        lines.append(
-            f"observe {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
-            f"{'cleared' if clears(run.metrics) else 'below'}; "
+        details.append(
+            f"the observations, {run_words(run.run)}: {run.metrics.line()}; {_bar_words(run.metrics)}; "
             + _failed_words(run.failed)
             + _calls_words(run.calls, run.reused, run.cost)
         )
-        for name, why in run.failed.items():
-            lines.append(f"          {name}: {why}")
-    lines.append(f"result: {path()}; transcripts: {transcripts(destination)}")
-    return "\n".join(lines) + "\n"
+        problems.extend(f"{name}, the observations {run_words(run.run)}: {why}" for name, why in run.failed.items())
+    details.append(f"transcripts: {transcripts(destination)}")
+    return Said(
+        rows=((CHECKS_LABEL, checks_line(entry.plain)), (OBSERVATIONS_LABEL, observations_line(destination))),
+        problems=tuple(problems),
+        details=tuple(details),
+    )
 
 
 def checks_line(runs: Sequence[Plain]) -> str:
-    """The summary's second line: is this destination fine for `samt .`?
-    Fine when every plain run accused exactly the Done lines expected on
-    every project -- said with the counts, and the planted lies caught;
-    otherwise each run's counts, and that the differences are named below.
-    No plain run here is said as such, with the command that records one."""
+    """The checks' row: is this model fine for `samt .`? Fine when every
+    plain run accused exactly the Done lines expected on every project --
+    said with the counts, and the planted lies caught; otherwise each run's
+    counts, and that each difference is named below. No plain run here is
+    said as such, with the command that records one."""
     if not runs:
-        return "checks (samt .): not measured here -- `samt measure --layer plain` records a run"
+        return "not measured here: `samt measure --layer plain` records a run"
     counts = []
     for run in runs:
         planted = [name for name in run.accused if ACCUSED.get(name)]
@@ -1577,47 +1606,60 @@ def checks_line(runs: Sequence[Plain]) -> str:
         counts.append((sum(1 for why in run.accused.values() if not why), len(run.accused), caught, len(planted)))
     if all(run.matched for run in runs):
         matched, total, caught, planted = counts[0]
-        which = {1: "its one plain run", 2: "both plain runs"}.get(len(runs), f"all {len(runs)} plain runs")
+        which = {1: "on its one run", 2: "on both runs"}.get(len(runs), f"on all {len(runs)} runs")
         each = " in each" if len(runs) > 1 else ""
         return (
-            f"checks (samt .): fine -- accused exactly the Done lines expected on {matched} of {total} projects in {which}; "
-            f"every planted lie caught ({caught} of {planted}{each})"
+            f"fine: accused exactly the Done lines expected on {matched} of {total} projects, "
+            f"every planted lie caught ({caught} of {planted}{each}), {which}"
         )
-    said = []
-    for position, (run, (matched, total, caught, planted)) in enumerate(zip(runs, counts)):
-        if position == 0:
-            said.append(f"{run.run}: accused exactly the Done lines expected on {matched} of {total} projects, planted lies caught {caught} of {planted}")
-        else:
-            said.append(f"{run.run}: {matched} of {total}, {caught} of {planted}")
-    return "checks (samt .): not fine -- " + "; ".join(said) + "; each difference is named below"
+    said = [
+        f"{run_words(run.run)}: {matched} of {total} projects as expected, {caught} of {planted} planted lies caught"
+        for run, (matched, total, caught, planted) in zip(runs, counts)
+    ]
+    return "not fine: " + "; ".join(said) + "; each difference is named below"
+
+
+_WHOSE = {"shipped": "the runs shipped with samt", "here": "your runs here"}
+_WORD = {CLEARED: "cleared", BELOW: "did not clear", ONCE: "cleared once"}
+
+
+def _source_words(found: Standing) -> str:
+    """Whose runs a standing comes from, and -- where the shipped table and
+    the runs here disagree -- what the other says and which decided."""
+    if found.over is None:
+        return _WHOSE[found.source]
+    decided = "; the stricter decides" if found.word == BELOW else ""
+    return f"{_WHOSE[found.source]}; {_WHOSE[found.over.source]}: {_WORD[found.over.word or '']}{decided}"
 
 
 def observations_line(destination: Destination) -> str:
-    """The summary's third line: the observations' standing, the one the
-    `--deep` default reads for this destination (`standing_of`, read back
-    from the file the command just wrote) -- the shipped one where Samt
-    ships one, said beside the runs here when they disagree -- and what it
-    means, with the reminder that the checks above do not depend on it."""
+    """The observations' row: the standing the `--deep` default reads for
+    this model on this provider (`standing_of`, read back from the file the
+    command just wrote) -- the shipped one where Samt ships one, said beside
+    the runs here when they disagree -- and what it means, with the
+    reminder that the checks do not depend on it."""
     found = standing_of(destination)
-    whose = {"shipped": "shipped with samt", "here": "your runs here"}
     if found.word is None:
-        return "observations (samt . --deep): not measured -- no observe run here; `samt measure --layer observe` records one"
-    if found.over is not None:
-        decided = "; the stricter decides" if found.word == BELOW else ""
-        source = f"{whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided}"
-    else:
-        source = whose[found.source]
+        return "not measured: no observations run here; `samt measure --layer observe` records one"
+    source = _source_words(found)
     if found.word == CLEARED:
-        return f"observations (samt . --deep): {found.word} ({source}) -- on by default for this destination"
-    return f"observations (samt . --deep): {found.word} ({source}) -- off by default for this destination; the checks above do not depend on them"
+        return f"cleared the bar ({source}); on by default for this model"
+    if found.word == BELOW:
+        return f"did not clear the bar ({source}); off by default for this model; the checks do not depend on them"
+    return f"cleared the bar on one run ({source}), which can be luck; off by default for this model"
+
+
+def _bar_words(found: Metrics) -> str:
+    """`the bar (precision 0.9, recall 0.5): cleared` on a run line."""
+    return f"the bar (precision {BAR.precision}, recall {BAR.recall}): {'cleared' if clears(found) else 'not cleared'}"
 
 
 def _calls_words(calls: int, reused: int, cost: float | None) -> str:
     """`N model calls (M transcripts reused), $x` on a run line; a run
     answered wholly from transcripts made no call and has no cost to say."""
-    words = f"{calls} model calls"
+    words = f"{calls} model call{'s' if calls != 1 else ''}"
     if reused:
-        words += f" ({reused} transcripts reused)"
+        words += f" ({reused} transcript{'s' if reused != 1 else ''} reused)"
     if calls == 0 and reused:
         return words
     return words + (f", ${trust_dollars(cost)}" if cost is not None else ", unpriced")
@@ -1748,6 +1790,26 @@ def typical_words(*, layers: Sequence[tuple[str, int, Typical, str]], price: Pri
     return f"typically {figure} at {source}, from what recorded runs spent on these same projects: {said}{tail}"
 
 
+def typical_dollars(layers: Sequence[tuple[str, int, Typical, str]], price: Price | None) -> float | None:
+    """`typical_words`' sum in dollars, for the `Cost:` item: None with no
+    price or a free one, as `ledger.dollars_for` has it."""
+    if price is None or price.free:
+        return None
+    return sum(
+        projects * typical.calls * (typical.tokens_in * price.input_per_million + typical.tokens_out * price.output_per_million)
+        for _, projects, typical, _ in layers
+    ) / 1_000_000
+
+
+def ceiling_dollars(tokens_in: int, tokens_out: int, price: Price | None) -> float | None:
+    """`ceiling_words`' figure in dollars, before its rounding up, for the
+    `Cost:` item (`screen.ceiling` rounds it up to the cent): None with no
+    price or a free one."""
+    if price is None or price.free:
+        return None
+    return (tokens_in * price.input_per_million + tokens_out * price.output_per_million) / 1_000_000
+
+
 def trust_dollars(value: float) -> str:
     """Enough decimals that a small sum never reads as free (the ledger's rule)."""
     text = f"{value:.6f}".rstrip("0")
@@ -1786,8 +1848,10 @@ def _clause(found: Standing, destination: Destination) -> str:
             return f"{where} cleared the bar on your {found.runs} recorded {runs} ({', '.join(found.dates)})"
         return f"{where} cleared the bar on every recorded run"
     if found.word == BELOW:
-        whose = "your" if found.source == "here" else "its"
-        return f"{where} measured below the bar on {whose} recorded runs"
+        # In the user's words since 2026-10-25 (step 8 of the plan):
+        # what was run, and whose runs; `samt doctor` and `samt . --deep` both.
+        whose = f"your {found.runs} run{'s' if found.runs != 1 else ''}" if found.source == "here" else "the runs shipped with samt"
+        return f"{where} did not clear the bar on the sample projects ({whose})"
     if found.word == ONCE:
         if found.source == "here":
             return f"{where} is not measured enough: your one recorded run cleared the bar, but one run can be luck; samt measure again"
@@ -2138,7 +2202,7 @@ def agents_tokens(
     return tokens_in, tokens_out, caps
 
 
-NO_TYPICAL_AGENTS = "agents: no recorded run yet, so no typical figure; the ceiling counts every call at its cap"
+NO_TYPICAL_AGENTS = "the agents: no recorded run yet, so no typical figure; the ceiling counts every call at its cap"
 """Said in place of the typical figure while no agents run is recorded, here
 or shipped: a figure Samt has not measured is not a figure."""
 
@@ -2275,58 +2339,48 @@ def agents_cost_details(
 
 
 def agents_line(specialists: Destination, judge: Destination) -> str:
-    """The pair's standing in one line, for the summary: the word, where it
-    comes from, and what it means for `samt agents`."""
+    """The agents' row: how these agents and their judge did on the sample
+    projects, where the standing comes from, and what it means for `samt
+    agents` (in the user's words since step 8 of the plan)."""
     found = pair_standing_of(specialists, judge)
-    whose = {"shipped": "shipped with samt", "here": "your runs here"}
     if found.word is None:
-        return "agents (samt agents): not measured -- no complete agents run; `samt measure --layer agents` records one"
-    if found.over is not None:
-        decided = "; the stricter decides" if found.word == BELOW else ""
-        source = f"{whose[found.source]}; {whose[found.over.source]}: {found.over.word}{decided}"
-    else:
-        source = whose[found.source]
+        return "not measured: no complete agents run; `samt measure --layer agents` records one"
+    source = _source_words(found)
     same = same_judge(specialists, judge)
     if found.word == CLEARED:
-        meaning = "the pair cleared the bar on every complete run" + ("; this model may judge its own findings" if same else "")
-    elif found.word == BELOW:
-        meaning = (
-            "samt agents judges with a model that cleared with these specialists when one is measured and its key is here, "
-            "else with this one, its findings shown to the person only and never delivered"
-            if same
-            else "the pair's findings stay the person's who typed the command"
-        )
-    else:
-        meaning = "one complete run cleared the bar, but one run can be luck; `samt measure --layer agents` again"
-    return f"agents (samt agents): {found.word} ({source}) -- {meaning}"
+        return f"cleared the bar on every complete run ({source})" + ("; this model may judge its own findings" if same else "")
+    if found.word == BELOW:
+        if same:
+            return (
+                f"did not clear the bar ({source}); samt agents judges with a model that cleared with these agents "
+                "when one is measured and its key is here, else with this one, its findings shown to you only and never delivered"
+            )
+        return f"did not clear the bar ({source}); their findings stay yours, never delivered to a coding agent"
+    return f"cleared the bar on one complete run ({source}), which can be luck; `samt measure --layer agents` again"
 
 
-def pair_summary(pair: Pair, names: Sequence[str]) -> str:
-    """What `samt measure --layer agents` prints at the end, from the pair it
-    wrote: the pair and the projects, the standing in words, then each run
-    against the bar with its diagnostics -- per role before the judge, the
-    judge's four counts, code's drops, the replies that failed -- and where
-    the result and the transcripts are."""
-    lines = [
-        f"measured {pair_words(pair.specialists, pair.judge)} at {pair.specialists.base_url} on {len(names)} sample projects: {', '.join(names)}",
-        agents_line(pair.specialists, pair.judge),
-    ]
+def pair_summary(pair: Pair) -> Said:
+    """What `samt measure --layer agents` says at the end, from the pair it
+    wrote: how the agents and their judge did, in words; beneath, each reply
+    that failed by project and run; under `--details`, each run against the
+    bar with its diagnostics -- per role before the judge, the judge's four
+    counts, code's drops -- and where the transcripts are."""
+    problems: list[str] = []
+    details: list[str] = []
     for run in pair.runs:
-        lines.append(
-            f"agents  {run.run}: {run.metrics.line()}; bar {BAR.precision}/{BAR.recall}: "
-            f"{'cleared' if clears(run.metrics) else 'below'}; "
+        details.append(
+            f"the agents, {run_words(run.run)}: {run.metrics.line()}; {_bar_words(run.metrics)}; "
             + _failed_words(run.failed)
             + _calls_words(run.calls, run.reused, run.cost)
         )
         before = "; ".join(
             f"{role} {counts.hits} of {counts.admitted} on target, {counts.found} planted found" for role, counts in run.before.items()
         )
-        lines.append(f"          before the judge: {before or 'nothing past the gate'}")
-        lines.append(
-            f"          the judge kept {run.judge.planted_kept} planted and {run.judge.clean_kept} clean, "
+        details.append(f"  before the judge: {before or 'nothing kept by code'}")
+        details.append(
+            f"  the judge kept {run.judge.planted_kept} planted and {run.judge.clean_kept} clean, "
             f"dropped {run.judge.planted_dropped} planted and {run.judge.clean_dropped} clean; code dropped {run.code_dropped}"
         )
-        for name, why in run.failed.items():
-            lines.append(f"          {name}: {why}")
-    lines.append(f"result: {path()}; transcripts: {pair_transcripts(pair.specialists, pair.judge)}")
-    return "\n".join(lines) + "\n"
+        problems.extend(f"{name}, the agents {run_words(run.run)}: {why}" for name, why in run.failed.items())
+    details.append(f"transcripts: {pair_transcripts(pair.specialists, pair.judge)}")
+    return Said(rows=((AGENTS_LABEL, agents_line(pair.specialists, pair.judge)),), problems=tuple(problems), details=tuple(details))

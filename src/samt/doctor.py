@@ -376,9 +376,13 @@ def measured(selection: Selection, model: str | None = None) -> Check:
     (found 2026-10-10: "below the bar" for an investigator that failed all
     36 of its turns). Replies that failed are counted in the hint, in the
     measure's words (`measure.failed_words`), so this module names no flag
-    of the investigation. No metric on the line. Said after the provider
-    line, so the calling line stays under `model`."""
-    destination = Destination(provider=selection.provider.name, model=model or resolve_model(), base_url=selection.base_url or "")
+    of the investigation. No metric on the line. `skip` when no model
+    resolves: the `model` line already says the folder is not set up, and
+    no standing is anyone's (until 2026-10-25 it named `(no model: set
+    SAMT_MODEL)` as if it were a model)."""
+    if model == UNNAMED:
+        return _check("measured", Status.SKIP, "not checked: no model")
+    destination =Destination(provider=selection.provider.name, model=model or resolve_model(), base_url=selection.base_url or "")
     found = measure.standing_of(destination)
     detail = measure.said(found, destination)
     failed = measure.failed_on(destination)
@@ -406,17 +410,13 @@ def skipped(reason: str) -> Check:
     return _check("provider", Status.SKIP, reason)
 
 
-CALLING = "calling it once: a fixed probe, no project content is sent"
-"""The pre-call notice in text mode: a continuation under the `listed` line,
-two under `model`, which already names what is called, and short enough
-never to wrap."""
-
-
 def calling_line(model: str, wire: str) -> str:
-    """The pre-call notice with the model and where it goes named — the
-    stderr line under `--json`, where no `model` or `endpoint` line stands
-    above it. Printed and flushed before the probe either way, so the price
-    and the endpoint are on screen first."""
+    """The pre-call notice with the model and where it goes named, on
+    stderr, printed and flushed before the probe in text mode and under
+    `--json` alike, so the price and the endpoint are on screen first. In
+    text mode it is the one line before the checks: they are printed once
+    every check is in, the summary first (step 8 of the plan,
+    2026-10-25; until then a continuation under the `listed` line)."""
     return f"calling {model} via {wire} once: a fixed probe, no project content is sent"
 
 
@@ -833,7 +833,7 @@ def render_check(check: Check, verbose: bool = False) -> list[str]:
 
 
 def summary_line(checks: Sequence[Check]) -> str:
-    """The last line: Samt's readiness, and only that. The same fold as
+    """The first line: Samt's readiness, and only that. The same fold as
     `exit_code`, with the failed and warned labels named."""
     failed = [check.label for check in checks if check.status is Status.FAIL]
     warned = [check.label for check in checks if check.status is Status.WARN]
@@ -857,16 +857,17 @@ def summary_line(checks: Sequence[Check]) -> str:
 
 
 def render_text(checks: Sequence[Check], verbose: bool = False) -> str:
-    """Every line the command prints in text mode, in order: a heading per
-    group, its checks, and the summary line."""
-    lines: list[str] = []
+    """Every line the command prints in text mode, in order: the summary
+    line, since it is the verdict on whether samt can run here, then a
+    heading per group and its checks (the summary was last until step 8 of
+    the plan, 2026-10-25)."""
+    lines: list[str] = [summary_line(checks)]
     current = None
     for check in checks:
         if check.group != current:
             current = check.group
             lines.append(current)
         lines.extend(render_check(check, verbose))
-    lines.append(summary_line(checks))
     return "\n".join(lines)
 
 

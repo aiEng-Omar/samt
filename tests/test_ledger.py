@@ -446,13 +446,15 @@ def test_render_days_shows_the_typed_estimates_in_their_own_column(tmp_path):
     append(root, priced(root, 0.5, minutes=60 * 24 * 3))
     text = render_days(root, by_day(read(root)[0]))
     rows = text.splitlines()
-    assert rows[0].split() == ["day", "calls", "commands", "tokens", "in/out", "cost", "typed", "unpriced"]
-    assert "$0.401" in rows[1] and rows[1].split()[-1] == "$0.4"  # the day's whole, and the estimate's share
-    assert "$0.5" in rows[2] and "$0.4" not in rows[2]
-    assert rows[3].startswith("total") and "$0.901" in rows[3] and rows[3].split()[-1] == "$0.4"
-    assert "(typed: counted at the price you typed" in text and "not the provider's figure" in text
+    # The spend view as a screen since step 8 of the plan: a title,
+    # the table indented, four decimals in the money columns.
+    assert rows[1].split() == ["day", "model", "calls", "test", "commands", "tokens", "in", "/", "out", "cost", "typed", "unpriced"]
+    assert "$0.4010" in rows[2] and rows[2].split()[-1] == "$0.4000"  # the day's whole, and the estimate's share
+    assert "$0.5000" in rows[3] and "$0.4" not in rows[3]
+    assert rows[4].strip().startswith("total") and "$0.9010" in rows[4] and rows[4].split()[-1] == "$0.4000"
+    assert '"typed" the part of it counted at a price you typed: an estimate.' in " ".join(line.strip() for line in rows)
     plain = render_days(root, by_day([priced(root, 0.001)]))
-    assert "typed:" not in plain  # the legend only when there is something to explain
+    assert "typed" not in plain.splitlines()[1]  # the column only when there is something in it
 
 
 def test_pause_wins_and_other_modes_never_run_paid_work_on_their_own():
@@ -514,14 +516,27 @@ def test_the_price_line_names_the_model_the_count_and_today_against_the_limit():
 
 def test_render_days_is_one_row_per_day_with_a_total_and_says_where_the_ledger_is(tmp_path):
     root = tmp_path
-    assert render_days(root, []).startswith("no model calls or commands recorded")
+    empty = render_days(root, []).splitlines()
+    assert empty[0] == f"What samt spent on {root.resolve()}, by day (the last {ledger.KEEP_DAYS} days)"
+    assert empty[1:] == ["  nothing recorded yet: no model call and no test command", f"  Ledger: {ledger.file(root)}"]
     append(root, priced(root, 0.001))
     append(root, priced(root, 0.5, minutes=60 * 24 * 3))
     text = render_days(root, by_day(read(root)[0]), skipped=1)
     rows = text.splitlines()
-    assert rows[0].split()[:2] == ["day", "calls"]
-    assert "$0.001" in rows[1] and "$0.5" in rows[2] and rows[3].startswith("total") and "$0.501" in rows[3]
-    assert "1 unreadable line skipped" in text and str(ledger.file(root)) in text
+    assert rows[0].startswith("What samt spent on ") and rows[1].split()[:3] == ["day", "model", "calls"]
+    assert "$0.0010" in rows[2] and "$0.5000" in rows[3] and rows[4].strip().startswith("total") and "$0.5010" in rows[4]
+    assert "  1 unreadable line skipped." in rows and rows[-1] == f"  Ledger: {ledger.file(root)}"
+    assert all(line.startswith("  ") for line in rows[1:])
+
+
+def test_render_days_counts_with_separators_and_never_reads_a_small_sum_as_free(tmp_path):
+    # Rule 9 of docs/boundaries/screens.md: a separator at every thousand, the
+    # money at four decimals, and a sum below that said as under its step.
+    root = tmp_path
+    append(root, call(root, "propose", source="cli", model="a/b", tokens={"in": 821_130, "out": 136_540}, cost=0.00004, now=NOW))
+    rows = render_days(root, by_day(read(root)[0])).splitlines()
+    assert "821,130 / 136,540" in rows[2] and "under $0.0001" in rows[2]
+    assert ledger.spend(0.0) == "$0.0000" and ledger.spend(0.15709) == "$0.1571"
 
 
 # --- an investigation's lines: a call as it returns, a read per tool call -----------------------
@@ -630,14 +645,15 @@ def test_render_days_says_reads_apart_and_only_when_there_are_some(tmp_path):
     root = tmp_path
     append(root, priced(root, 0.001, kind="investigate"))
     without = render_days(root, by_day(read(root)[0]))
-    assert "file reads" not in without
+    assert "read files" not in without
     append(root, looked(root, tool="read_file", target="a.py", size=10))
     append(root, looked(root, tool="search", target="x", size=10))
     text = render_days(root, by_day(read(root)[0]))
     rows = text.splitlines()
     # The table is unchanged: one call, no command.
-    assert rows[1].split()[1:3] == ["1", "0"] and rows[2].split()[1:3] == ["1", "0"]
-    assert "(file reads by an investigation, not model calls: " in text and text.count(" 2)") == 1
+    assert rows[2].split()[1:3] == ["1", "0"] and rows[3].split()[1:3] == ["1", "0"]
+    [day_] = by_day(read(root)[0])
+    assert f"  An investigation also read files 2 times (2 on {day_.day}); reads are free." in rows
 
 
 # --- the guardrail ------------------------------------------------------------------------------
@@ -649,7 +665,7 @@ def test_importing_ledger_pulls_in_no_llm_sdk_and_nothing_of_the_pipeline(isolat
     script = (
         "import sys; import samt.ledger; "
         "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
-        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.ledger', 'samt.trust')]; "
+        "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.ledger', 'samt.trust', 'samt.screen')]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)
@@ -665,7 +681,7 @@ def test_the_spend_view_says_the_reasoning_tokens_apart_and_only_when_there_are_
     days = by_day(read(root)[0])
     assert days[0].tokens_out == 1023 and days[0].reasoning == 228
     text = render_days(root, days)
-    assert "(reasoning: 228 of the out tokens were the model's reasoning, billed as output)" in text
+    assert "  228 of the out tokens were the model's reasoning, billed as output." in text.splitlines()
     plain = render_days(root, by_day([call(root, "measure", source="cli", model="a/b", tokens={"in": 1, "out": 1}, cost=0.1, now=NOW)]))
     assert "reasoning" not in plain
 
@@ -702,8 +718,12 @@ def test_a_retried_call_counts_every_attempt_toward_the_limit_and_the_view_says_
     assert today_.calls == 2 and today_.retries == 2
     assert today_.spent == pytest.approx(0.002 * 3 + 0.001)  # each retried attempt at its call's cost
     text = render_days(root, [today_])
-    assert "(retries: 2 attempts the SDK sent again after a timeout or a provider error, each counted at its call's cost)" in text
-    assert "retries" not in render_days(root, by_day([priced(root, 0.001)]))
+    said = " ".join(line.strip() for line in text.splitlines())
+    assert "the SDK sent 2 attempts again after a timeout or a provider error, each counted at its call's cost." in said
+    # Defect C of the plan: one attempt is `1 attempt`, never `1 attempts`.
+    once = call(root, "propose", source="cli", model="a/b", tokens={"in": 1, "out": 1}, cost=0.002, retries=1, now=NOW)
+    assert "the SDK sent 1 attempt again" in " ".join(line.strip() for line in render_days(root, by_day([once])).splitlines())
+    assert "the SDK sent" not in render_days(root, by_day([priced(root, 0.001)]))
     assert Call.model_validate_json(json.dumps({**json.loads(retried.model_dump_json()), "retries": None} | {"retries": 0})).retries == 0
     # Lines written before the field read as one attempt.
     old = json.loads(retried.model_dump_json())
