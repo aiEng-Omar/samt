@@ -1159,7 +1159,7 @@ def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_
     assert row_words(RowFacts(PROVIDERS["local"])) == "a server you run (Ollama, LM Studio, vLLM)"
     # The notes: only the facts true of the rows given. The key and the
     # price are the opening line's (`ask_provider`) and their own questions'.
-    assert row_notes(facts()) == ["  the local server may answer in prose samt cannot read."]
+    assert row_notes(facts()) == ["  A server you run (9) may reply in plain text, which samt cannot read."]
     unpriced = [RowFacts(replace(PROVIDERS["openrouter"], priced=False)), RowFacts(PROVIDERS["openai"])]
     assert row_notes(unpriced) == []
     # Why the default is the default, from the selection's source, in the user's words.
@@ -1186,7 +1186,7 @@ def test_the_provider_question_keeps_on_enter_and_picks_by_number_or_name():
     ]
     assert said.said[2] == "     1  openrouter  OpenRouter     recommended; a key is stored for it"
     assert said.said[1 + len(PROVIDERS)] == "     9  local                      a server you run (Ollama, LM Studio, vLLM)"
-    assert said.said[-1] == "  the local server may answer in prose samt cannot read."
+    assert said.said[-1] == "  A server you run (9) may reply in plain text, which samt cannot read."
     assert not any("names one instead" in line for line in said.said)
     assert all(len(line) <= 80 for line in "\n".join(said.said).splitlines())
     assert said.prompts == ["Provider? Enter keeps openrouter; or a number or a name: "]

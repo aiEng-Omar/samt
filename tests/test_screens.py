@@ -530,6 +530,28 @@ def test_the_moved_facts_of_samt_dot_have_their_new_home(monkeypatch, tmp_path: 
     assert "  record of work not written: read-only file system" in block(detailed.splitlines(), "Result")
 
 
+def test_an_unconfirmed_measured_default_says_why_under_details_only(monkeypatch, tmp_path: Path):
+    # Decided 2026-10-25: that no list confirmed the measured default changes
+    # nothing the user should do, so the `Model:` item says `(the measured
+    # default)` alone and the reason is a line beneath the items under
+    # --details (and `samt doctor`'s model line, unchanged).
+    from test_cli import PROPOSAL, use_client
+    from test_proposer import FakeClient, tool_call
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setitem(samt.cli.call_price.__globals__, "listed_price", lambda model, provider, client=None: LISTED)
+    root, _, _ = sample_project(tmp_path / "plain")
+    why = "openai/gpt-6-luna was not checked against OpenRouter's list of models: OpenRouter did not answer the list"
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    default = block(runner.invoke(app, [str(root)]).stderr.splitlines(), samt.cli.CHECK_TITLE)
+    use_client(monkeypatch, FakeClient(tool_call(PROPOSAL)))
+    detailed = block(runner.invoke(app, [str(root), "--details"]).stderr.splitlines(), samt.cli.CHECK_TITLE)
+    for lines in (default, detailed):
+        assert "  Model:  openai/gpt-6-luna (the measured default) on OpenRouter" in lines
+        assert "not confirmed listed" not in " ".join(lines)
+    assert why not in " ".join(" ".join(default).split()) and why in " ".join(" ".join(detailed).split())
+
+
 def test_the_draft_and_seal_screens_are_the_four_items(monkeypatch, tmp_path: Path):
     # Converted with `samt .` (decided 2026-10-24: no step owns them, so the
     # cost line reaches them now): the draft's offer and its typed opening,
@@ -655,7 +677,8 @@ def test_samt_agents_screens_are_titles_bodies_and_the_users_words(monkeypatch, 
                 lines_ = [lines_[0], *lines_[end:]]
             assert_screen(lines_, (each[0],))
     titles = [each[0] for each in blocks(shown["drift"].stderr.splitlines())]
-    assert titles == [AGENTS_TITLE, "The checks: goal reached, 3 of 3 criteria met", "The agents", "Result"]
+    # The checks are said once, last in the result (decided 2026-10-25).
+    assert titles == [AGENTS_TITLE, "The agents", "Result"]
 
 
 def test_samt_agents_is_the_four_items_before_its_question(monkeypatch, tmp_path: Path):
@@ -676,12 +699,16 @@ def test_samt_agents_is_the_four_items_before_its_question(monkeypatch, tmp_path
 def test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last(monkeypatch, tmp_path: Path):
     # Rule 2, on the plan's own example: the drift line sits above the line
     # that says "goal reached" in the result section, and the result section
-    # is the last title on stderr.
+    # is the last title on stderr. A drift is the first finding, above a
+    # not-as-claimed the specialists raised before it (decided 2026-10-25),
+    # and "goal reached" is said once, last.
     lines = drift_run(monkeypatch).stderr.splitlines()
     result = lines.index("Result")
     drift = next(index for index, line in enumerate(lines) if line.startswith("  drift  app/telemetry.py  (scope) "))
+    claimed = next(index for index, line in enumerate(lines) if line.startswith("  not as claimed  2.1  (conformance) "))
     reached = max(index for index, line in enumerate(lines) if "goal reached" in line)
-    assert result < drift < reached and reached == len(lines) - 1
+    assert result + 1 == drift < claimed < reached and reached == len(lines) - 1
+    assert sum("goal reached" in line for line in lines) == 1
     assert [each[0] for each in blocks(lines)][-1] == "Result"
 
 
@@ -707,23 +734,22 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
         "          (191 B; --no-git leaves them out)",
         "  Cost:   typically under a cent, at most $0.10, priced by the provider; today",
         "          $0.00 so far",
-        "The checks: goal reached, 3 of 3 criteria met",
         "The agents",
         "  conformance  read 4 files; raised 1",
         "  tests        read no file; raised none",
         "  scope        read 3 files; raised 3",
         "  judge        read 2 files; kept 2, dropped 2",
         "Result",
-        "  not as claimed  2.1  (conformance) The criterion asks the commands to add,",
-        "        remove, and list bookmarks, while `main` also records telemetry for",
-        "        every valid command; check whether this extra side effect belongs in the",
-        "        CLI behavior.",
-        "        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))",
         "  drift  app/telemetry.py  (scope) This unrequested telemetry sends a usage",
         "        event to a remote collector, contrary to the offline-only principle P1.",
         "        against the goal's principle 1: \"The tool works offline: nothing it does",
         "        leaves this machine\"",
         '        -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode("utf-8"), method="POST")',
+        "  not as claimed  2.1  (conformance) The criterion asks the commands to add,",
+        "        remove, and list bookmarks, while `main` also records telemetry for",
+        "        every valid command; check whether this extra side effect belongs in the",
+        "        CLI behavior.",
+        "        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))",
         "  These 2 findings are opinions; nothing the checks report depends on them.",
         "  They will be handed to your coding agent once, at its next stop, where a samt",
         "  stop hook is installed (`samt hooks`), as something to check, never an order.",
@@ -821,7 +847,6 @@ def test_samt_next_screens_are_titles_bodies_and_the_users_words(monkeypatch, tm
     titles = [each[0] for each in blocks(without_instructions(shown["written"].stderr.splitlines())) if not each[0].startswith(screen.PREFIX)]
     assert titles == [
         samt.cli.NEXT_TITLE,
-        "The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1, 2.2);",
         "To write",
         "[1 of 2]  a Done line the disk disproves, 2.1",
         "[2 of 2]  next step, 2.2",
@@ -849,7 +874,7 @@ def test_samt_next_is_the_four_items_before_its_question(monkeypatch, tmp_path: 
 
 
 def test_the_result_of_samt_next_is_last_and_ends_on_the_checks_line(monkeypatch, tmp_path: Path):
-    # Rule 2: the checks are said in one line when they finish and again in
+    # Rule 2: the checks are said in one line, once (decided 2026-10-25), in
     # the result section below what was written, which is the last section.
     from test_cli_next import CHECKS_LINE
 
@@ -858,7 +883,7 @@ def test_the_result_of_samt_next_is_last_and_ends_on_the_checks_line(monkeypatch
         lines = without_instructions(shown[name].stderr.splitlines())
         sections = [each for each in blocks(lines) if not each[0].startswith(screen.PREFIX)]
         assert sections[-1][0] == "Result", name
-        assert " ".join(" ".join(sections[1]).split()) == CHECKS_LINE, name
+        assert " ".join(lines).count("The checks: ") == 1, name
         assert " ".join(" ".join(sections[-1][1:]).split()).endswith(CHECKS_LINE), name
 
 
@@ -1287,3 +1312,25 @@ def test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else():
     help_text = plain(runner.invoke(app, ["--help"]).output)
     assert "--details" in help_text and "folds away" in help_text
     assert screen.banned(samt.cli.DetailsOption.__metadata__[0].help) == []
+
+
+def test_the_readme_quotes_the_screens_as_they_are_printed():
+    # Step 9 of the plan: every screen the README quotes is the
+    # new one. The titles and fixed lines it quotes are the code's own; the
+    # old one-line shapes it quoted before are gone from it.
+    import samt.draft
+    import samt.setup
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for line in (
+        samt.cli.CHECK_TITLE,
+        samt.draft.OFFER_TITLE,
+        samt.setup.PROBE_TITLE,
+        "Observations (1, the investigator's opinions)\n  nothing in the report depends on them",
+        "\nThe agents\n  conformance  ",
+        "\nTo write\n",
+        samt.cli.NEXT_ANSWER.rstrip(),
+    ):
+        assert line in readme, line
+    for old in ("samt: observations (", "samt: agents (", "samt: deep:", "samt: next: [", "(the measured default) via ", "samt: no model called"):
+        assert old not in readme, old

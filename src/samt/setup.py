@@ -1052,12 +1052,21 @@ def row_words(facts: RowFacts) -> str:
 
 def row_notes(rows: Sequence[RowFacts]) -> list[str]:
     """What is said once under the provider rows, from the facts of every
-    row: which rows may answer in prose samt cannot read. A fact true of no
-    row is not said. That each row needs its own key is the opening line's
-    and the key question's; which rows send a price, the opening line's
-    and the price question's."""
-    prose = [facts.provider.label for facts in rows if facts.provider.forcing != "documented"]
-    return [wrap(f"{_and(prose)} may answer in prose samt cannot read.")] if prose else []
+    row: which rows may answer in plain text samt cannot read, each by its
+    number and the words its row shows, as one sentence (until 2026-10-25
+    `the local server may answer in prose ...`, a fragment in the label's
+    lower case). A fact true of no row is not said. That each row needs its
+    own key is the opening line's and the key question's; which rows send a
+    price, the opening line's and the price question's."""
+    prose = [
+        f"{'A server you run' if facts.provider.key_env is None else facts.provider.label} ({number})"
+        for number, facts in enumerate(rows, 1)
+        if facts.provider.forcing != "documented"
+    ]
+    if not prose:
+        return []
+    verb = "may" if len(prose) == 1 else "each may"
+    return [wrap(f"{_and(prose)} {verb} reply in plain text, which samt cannot read.")]
 
 
 def default_reason(source: str) -> str | None:

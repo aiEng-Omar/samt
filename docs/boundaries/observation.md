@@ -126,8 +126,9 @@ extra model call, no new ledger kind. Nine rules:
   rule 3) carries the decision as one line beneath the items, every run
   under `--deep` (`deep.Observing.line`; until 2026-10-24 the third of
   `deep.price_lines`, prefixed `deep:`) — on: `observations
-  on -- up to 3, the investigator's opinions, printed on stderr apart from
-  the report and never in it`, with `; on by default: <destination> cleared
+  on -- up to 3, the investigator's opinions, shown after the result,
+  apart from the report and never in it` (until 2026-10-25 `printed on
+  stderr apart from ...`, a programmer's word), with `; on by default: <destination> cleared
   the bar on every recorded run` (or `on your 2 recorded runs (<dates>)` for
   a standing measured here) when no flag was typed; off: `observations
   off -- ` then `--no-observe`, or `<destination> measured

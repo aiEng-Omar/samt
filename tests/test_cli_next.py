@@ -247,7 +247,7 @@ def test_the_checks_are_one_line_the_report_is_on_stdout_under_details_and_the_e
     quiet = next_run(monkeypatch, quiet_root)
     assert quiet.exit_code == EXIT_OK, quiet.stderr
     assert "Current phase" not in quiet.stdout and len(history.read(quiet_root)[0]) == 1
-    assert CHECKS_LINE in flat(quiet)
+    assert flat(quiet).count(CHECKS_LINE) == 1  # once, last in the result (decided 2026-10-25)
     lines = quiet.stderr.splitlines()
     to_write = lines.index("To write")
     assert lines[to_write + 1 : to_write + 3] == [
@@ -294,8 +294,6 @@ samt next: writes instructions for your coding agent from what samt found
   No samt stop hook is installed here (`samt hooks --install`): an approved
   instruction waits in samt's store and is printed to copy by hand.
 <warnings>
-The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1, 2.2);
-  phase 2 of 2
 To write
   1  a Done line the disk disproves  2.1  from the report
   2  next step                       2.2
@@ -494,7 +492,7 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     result = next_run(monkeypatch, planted, client=client, answers="y\na\n")
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(result)
-    assert "The checks could not run: openrouter rate limit reached" in text and "no instruction comes from the report this run, and the writer is told" in text
+    assert "The checks could not run: openrouter rate limit reached" in text and "no instruction came from the report this run, and the writer was told" in text
     assert "  1  code not as claimed (an agent's finding)  1.1" in result.stderr.splitlines()
     assert "from samt agents, 2026-10-18 09:41Z" in text
     assert (
@@ -508,8 +506,8 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     assert "the pair measured below" not in kept[0].text
     # The picture said the checks could not run.
     assert "# the report: the checks could not run (openrouter rate limit reached" in client.calls[1]["messages"][1]["content"]
-    # The result ends on the checks' line, as it began.
-    assert text.endswith("and the writer is told")
+    # The result ends on the checks' line, the one place it is said (decided 2026-10-25).
+    assert text.endswith("and the writer was told") and text.count("The checks could not run") == 1
 
 
 def test_a_finding_from_agents_below_the_bar_is_a_candidate_said_true_above_it_and_inside_it(monkeypatch, planted: Path):

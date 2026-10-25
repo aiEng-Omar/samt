@@ -53,16 +53,17 @@ old screen stands; the ratchets below make sure it gets no worse.
    ledger or the history had to say, and last where the run was recorded;
    only a deep run's observations come after it, under their own title,
    apart. `samt agents`' result section (step 6, `cli.agents_result`) puts
-   the kept findings first, then that they are opinions, whether they reach
-   the coding agent, the drops and the unread files counted, the notices and
-   where the checks were recorded, and the same summary line last; the
-   summary is said once more when the checks finish, before the agents run,
-   and the report itself is printed under `--details` (decided 2026-10-21,
-   question 1). `samt next`'s (step 7, `cli.next_result`) opens with what
+   the kept findings first, a drift before the rest (`agents.shown_order`),
+   then that they are opinions, whether they reach the coding agent, the
+   drops and the unread files counted, the notices and where the checks were
+   recorded, and the same summary line last -- the one place it is said
+   (decided 2026-10-25: until then it was said once more when the checks
+   finished, before the agents ran) -- and the report itself is printed
+   under `--details` (decided 2026-10-21, question 1). `samt next`'s (step 7, `cli.next_result`) opens with what
    was written -- by the model, as samt's fixed text and why, approved,
    deleted, not reached -- then the notices, the ledger's lines and where
-   the checks were recorded, and the same summary line last; the summary is
-   said once more when the checks finish, before `To write`. `samt measure`'s (step 8,
+   the checks were recorded, and the same summary line last, the one place
+   it is said (decided 2026-10-25). `samt measure`'s (step 8,
    `cli.measure_result`, on stdout where its summary always was) opens with
    one row per measure -- `the checks (samt .)`, `observations (samt .
    --deep)`, `the agents (samt agents)`, each in the user's words -- then

@@ -84,8 +84,11 @@ destination, scored by code. Seven rules:
   switches, so a chosen model is never moved and one note beside the price
   says when the measured default outranks it; the `Model:` item of the
   screen before a call (the price line until 2026-10-24) says `(the
-  measured default)` beside a derived model, with `not confirmed listed:
-  <why>` when no list could be read; `samt doctor`'s model and `listed`
+  measured default)` beside a derived model, and when no list could be read
+  a line under `--details` says why (`<model> was not checked against
+  <provider>'s list of models: <why>`; in the item itself until 2026-10-25,
+  when it was moved: it changes nothing the user should do); `samt
+  doctor`'s model and `listed`
   lines; and `samt setup`'s model question. The shipped rank
   today holds one candidate, `openai/gpt-6-luna` on OpenRouter: fine for
   `samt .` on two plain runs, below the bar on two observe runs, no failed

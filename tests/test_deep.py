@@ -991,7 +991,7 @@ def test_nothing_in_a_file_changes_what_observing_offers_or_keeps(project: Path)
 
 
 ON_LINE = (
-    "observations on -- up to 3, the investigator's opinions, printed on stderr apart from the report and never in it"
+    "observations on -- up to 3, the investigator's opinions, shown after the result, apart from the report and never in it"
 )
 
 

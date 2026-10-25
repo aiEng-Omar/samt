@@ -127,11 +127,15 @@ def _offline(monkeypatch):
 
 
 def tagged(model: str) -> str:
-    """The model as the price line names it now: with the resolution's tag
-    beside it when it is the measured default (`proposer.Resolution.tag`),
-    bare when the environment or a choice at setup named it."""
+    """The model as the `Model:` item names it now: `(the measured default)`
+    beside it when it is the derived one, whether or not a list confirmed it
+    (why not is a `--details` line since 2026-10-25), the resolution's tag
+    beside any other kind that has one (`proposer.Resolution.tag`), bare
+    when the environment or a choice at setup named it."""
     found = resolution()  # the module bound at collection, as the commands under test are
-    return f"{model} ({found.tag})" if found.model == model and found.tag else model
+    if found.model != model or not found.tag:
+        return model
+    return f"{model} ({samt.cli.DERIVED_TAG if found.kind == 'derived' else found.tag})"
 
 
 def items_of(stderr: str) -> dict[str, str]:

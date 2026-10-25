@@ -16,7 +16,7 @@ are and where you are heading.
 ## Install and run
 
 ```sh
-uvx samt init --write # the two files below; samt setup (the provider, its key, the model, four questions); an offer to draft the goal; a note for your coding agent
+uvx samt init --write # the two files below; samt setup (five questions: the provider and its key, the model, ...); an offer to draft the goal; a note for your coding agent
 uvx samt watch        # the report on a full screen, kept current as you work
 ```
 
@@ -41,7 +41,7 @@ uvx samt setup --show # the answers as they stand
 Samt reads two files from the project root. `samt init --write` creates whichever
 is missing: a goal file with one phase marked `TODO` for you to replace (plus the
 project's test command as a criterion when a manifest names one), and a state
-file with its five sections empty and the derived block beneath them. No model is
+file with its five sections empty and the part samt keeps beneath them. No model is
 called. Done stays yours — Samt never writes a Done line, because a Done line is
 the claim it checks.
 
@@ -180,9 +180,11 @@ replies, then cost), among the models the provider's free list still shows,
 so a retired model drops out and the next in rank takes over; and, where a
 row has nothing measured and nothing chosen, a refusal: `samt setup` at a
 terminal shows the provider's list through Samt's filters, cheapest first,
-every entry labelled not measured, and you pick. Never a guess. The price
-line names the model before every call and says `(the measured default)`
-beside it when that is where it came from, so a default that moved is seen;
+every entry labelled not measured, and you pick. Never a guess. The screen
+before every call names the model on its `Model:` line and says `(the
+measured default)` beside it when that is where it came from, so a default
+that moved is seen (when the provider's list could not be read to confirm
+it, `--details` says so, and `samt doctor`);
 choosing a model at `samt setup` pins it, and when the measured default
 outranks your choice one note line says so and nothing moves. Today the
 shipped rank holds one entry, `openai/gpt-6-luna` on OpenRouter (see
@@ -232,9 +234,9 @@ cp .env.example .env    # then uncomment your provider's key line and paste the 
 - Samt reads **only the names above** from `.env` — the eight keys, `SAMT_MODEL`,
   `SAMT_PROVIDER` and `SAMT_BASE_URL`. Every other line is ignored, so a
   project's own `.env` can be left exactly as it is. Note what that list lets a
-  cloned repository's `.env` do: point Samt at another server. The price line
-  before every call and `samt doctor`'s `endpoint` line print the provider and
-  its base URL beside the model, so a redirected call is on screen before it
+  cloned repository's `.env` do: point Samt at another server. The `Model:`
+  line of the screen before every call and `samt doctor`'s `endpoint` line
+  print the provider and its base URL beside the model, so a redirected call is on screen before it
   is made. And automatic work -- a hook, the MCP `report` tool, the window's
   own proposals -- goes only to the destination you confirmed at a
   terminal, provider, model and endpoint, so a `.env` cannot send that
@@ -402,10 +404,10 @@ every declaration a criterion quotes in backticks. When every criterion in the
 goal is made of those -- `` `pytest tests/test_auth.py` passes and
 `src/auth.py` defines `def login` `` -- nothing is left for a model to
 propose, so none is called: no key, no price, and the same tree reads the same
-every time. stderr says so:
+every time. The screen before the run is one line that says so:
 
 ```
-samt: no model called: code checks every criterion in FINAL_RESULT.md from the commands and symbols it quotes (43)
+samt .: checks 43 criteria of FINAL_RESULT.md by code; no model call
 ```
 
 One line with something only a model would claim -- prose with nothing quoted,
@@ -416,7 +418,7 @@ quoted, so a run here costs nothing but the time its test commands take.
 **Or up to five, when you type `--deep`.** For the lines only a model would
 claim, `samt . --deep` replaces the one call with an investigation: up to 5
 model calls, each larger than the one before it, because what the agent read
-goes back with every call. The line before the first call says the ceiling,
+goes back with every call. The screen before the first call says the ceiling,
 not an estimate, and the ledger gets one line per call as it returns
 (`samt history --spend`). A goal code checks end to end is still free: with
 nothing left for a model, the flag does nothing. See "Looking before
@@ -523,9 +525,10 @@ warning on stderr says why.
 Your project is never modified: every change is made in the copy, which is
 removed afterwards. The pair is the switch — a command line that names no
 symbol is never probed, and nothing is inferred from a neighbouring line. The
-cost is stated before it starts (`samt: probing 2 symbols on a copy of the
-project: up to 5 more runs of your tests, each up to 120s, 360s in all`),
-every run lands
+screen before the run counts the symbols (`then probes up to 2 symbols on a
+copy`), and `--details` adds the cost once the checks have passed (`samt:
+probing 2 symbols on a copy of the project: up to 5 more runs of your tests,
+each up to 120s, 360s in all`); every run lands
 in the ledger, and it happens only on a full run with `--run-tests`; a
 re-check in `samt watch` carries the last result. `samt init --draft` writes
 paired lines for you.
@@ -533,8 +536,9 @@ paired lines for you.
 What "load-bearing" means here is *the test executes the symbol*, not *the
 test asserts the right thing about it*: a test that calls `login` and checks
 nothing still counts. Python only for now; a symbol in another language reads
-`not probed: no neutralizer for .go yet`, the cost line before the first run
-counts only the symbols that will be probed and says the others apart by
+`not probed: no neutralizer for .go yet`, the screen before the run and the
+probe line under `--details` count only the symbols that will be probed, the
+probe line saying the others apart by
 kind, `samt doctor`'s `probes` line names each such paired line by number
 before any run, and `samt init --draft` writes no pair in such a language.
 
@@ -595,8 +599,9 @@ longer run, and Samt says so. Without `--run-tests` a sealed criterion reads
 
 Each sealed test also carries a random marker, a comment on its first line.
 Every full run looks for those markers in your project's files, and one that
-turns up is said on stderr: `samt: notice: the sealed test for 3.1 was read
-and copied from: its marker is in src/pricing.py`. It changes no verdict and
+turns up is a notice in the run's result section: `notice: the sealed test
+for 3.1 was read and copied from: its marker is in src/pricing.py -- seal the
+criterion again (samt seal)`. It changes no verdict and
 no exit code; it tells you the test is no longer one the agent has not seen,
 and sealing the criterion again replaces it. It finds copied text only. A
 test sealed before markers existed has none (`samt seal --list` says which).
@@ -645,16 +650,27 @@ own words, and it is asked about those alone. The quoted lines of your goal
 are checked by code exactly as before. If nothing is left for a model, no
 model is called and the flag changes nothing.
 
-**What you see.** Before the first call, on stderr:
+**What you see.** Before the first call:
 
 ```
-samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: up to 5 model calls; today $0.00 so far; priced by the provider
-samt: deep: up to 20 reads of this project within 120s -- at most 120.0 kB of file text is sent to openai/gpt-6-luna's provider
-samt: deep: that text can include secrets written into source code: only .env and key-shaped files are withheld, by name
+samt .: checks FINAL_RESULT.md against the disk
+  Does:   reads the project, then proposes evidence for 1 criterion: up to 5
+          model calls and 20 reads within 120s; code judges it
+  Model:  openai/gpt-6-luna (the measured default) on OpenRouter
+          (https://openrouter.ai/api/v1)
+  Sent:   the file tree, symbol names and up to 120.0 kB of file text, secrets
+          written into source code included; .env and key-shaped files are never
+          sent
+  Cost:   typically under a cent, at most $0.03, priced by the provider; today
+          $0.00 so far
+  observations off -- openai/gpt-6-luna on openrouter did not clear the bar on
+  the sample projects (the runs shipped with samt); --observe turns them on
 ```
 
-Then one line per round naming each file read and each request refused, one
-line of totals, and the report in its usual shape on stdout.
+Then the report in its usual shape on stdout, and a result section with one
+line of totals (`The investigator: 2 model calls of 5, 2 of 20 requests, 174
+B of text from 1 file sent`). `--details` adds one line per round naming each
+file read and each request refused.
 
 **What leaves your machine.** Without the flag, file names and definition
 heads. With it, the text of the files the agent chooses to read, up to
@@ -705,13 +721,15 @@ on the file's existence, because no check can be written for "easy". An
 *observation* is the one place Samt lets a model say so: with `--observe` on
 top of `--deep`, the investigator -- which has already read the files -- may
 hand you up to three opinions on where what it read seems to pull away from
-what a criterion says. They are printed on stderr after the report, under a
-header that says what they are:
+what a criterion says. They come last, after the report and the result
+section, under a title that says what they are:
 
 ```
-samt: observations (1, the investigator's opinions; nothing above depends on them):
-samt: observation: 1.1 the criterion says one value in the environment; this module reads fourteen
-samt:     -- app/config.py: |SECRET_KEY = os.environ["NOTES_SECRET_KEY"]
+Observations (1, the investigator's opinions)
+  nothing in the report depends on them
+  1.1  the criterion says one value in the environment; this module reads
+       fourteen
+       -- app/config.py: |SECRET_KEY = os.environ["NOTES_SECRET_KEY"]
 ```
 
 **What one is, and what it is not.** An observation is an opinion. It is not
@@ -748,8 +766,8 @@ because of its observations. A fact about those runs on those projects, not a
 promise about yours -- and a standing is a destination's, provider, model
 and endpoint together, never a model name's: the same id through another
 provider starts unmeasured. `samt measure` records your own (see
-"Measure"). Every other model is off, and under `--deep` one line before the
-first call says which case this run is -- on by default, measured below the
+"Measure"). Every other model is off, and under `--deep` one line beneath
+the screen before the first call says which case this run is -- on by default, measured below the
 bar, not measured enough, or not measured -- and that `--observe` turns
 them on; `--no-observe` turns them off whatever the model. Both flags need
 `--deep`. No setup answer, no hook and no file in the project turns them
@@ -802,7 +820,7 @@ them. What Samt does there is notice, not prevent:
 | the spend ledger, `<config>/samt/spend/` | delete lines so the day's limit starts over | nothing. Your provider's own usage page is the record |
 | run history, `.samt/history/` | delete or rewrite past runs | no verdict ever reads it, so nothing false can be planted; the notices that compare against it simply go quiet |
 | the key `samt setup` stored, in the OS credential store or `<config>/samt/keys/` | read it, with the same OS call Samt makes or by opening the file | nothing: the store and the file keep the key out of the project and out of git, not away from a program running as you -- as your shell's environment is not |
-| the key automatic work sends with | write its own key into the project's `.env`, so your project's text goes through its account | a keyed digest of the key in use at setup (never the key) is sealed with the destination; another key off a terminal is refused, and a typed run's price line says where its key came from. An agent that rewrites the trust file, its fingerprints and the binding key together is not noticed |
+| the key automatic work sends with | write its own key into the project's `.env`, so your project's text goes through its account | a keyed digest of the key in use at setup (never the key) is sealed with the destination; another key off a terminal is refused, and the screen before a typed run says where its key came from. An agent that rewrites the trust file, its fingerprints and the binding key together is not noticed |
 
 The hooks' `permissions.deny` rule and the terminal checks are in the same
 family: they stop an agent that behaves, and say so.
@@ -982,16 +1000,14 @@ from what you say you are building; `samt init --write --draft` asks for it
 outright:
 
 ```
-Draft the goal file from your own words
-  A model writes FINAL_RESULT.md from a description you type. It may ask
-  up to 3 questions first. You see the draft and say yes, no or what
-  to change; nothing is written without your yes.
-  Model: openai/gpt-6-luna via openrouter at https://openrouter.ai/api/v1
-    (the measured default)
-  Sent: your description and the project's file names and symbol names,
-    never file contents.
-  Cost: each call is priced before it is made (priced by the provider); today
-    $0.00 so far.
+samt init --draft: a model writes FINAL_RESULT.md from your description
+  Does:   asks for a description and up to 3 questions, then shows a draft;
+          nothing is written without your yes; up to 8 model calls
+  Model:  openai/gpt-6-luna on OpenRouter (https://openrouter.ai/api/v1); chosen
+          at samt setup on 2026-10-25
+  Sent:   your description and the project's file names and symbol names, never
+          file contents
+  Cost:   at most $0.01 a call, priced by the provider; today $0.00 so far
 Draft FINAL_RESULT.md now? Enter is no [y/N] y
 What are you building, and what must be true when it is finished?
   A sentence or two in your own words, for example:
@@ -999,13 +1015,12 @@ What are you building, and what must be true when it is finished?
   Type it after the >, then press Enter twice.
 > a chatbot template a client can set up in an afternoon
 >
-samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.00 so far; priced by the provider
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
   Answer in your own words, for example: "No, it is a CLI only."
   Press Enter twice when done; Enter alone means: draft now.
 > no, and a client should need three values in .env, not fourteen
 >
-samt: calling openai/gpt-6-luna (the measured default) via openrouter at https://openrouter.ai/api/v1: 1 model call; today $0.0031 so far; priced by the provider
+samt: calling openai/gpt-6-luna: call 2 of at most 8; at most $0.01, priced by the provider; today under a cent so far
 
 # FINAL_RESULT — chatbot
 ...
@@ -1019,8 +1034,20 @@ samt: calling openai/gpt-6-luna (the measured default) via openrouter at https:/
 remove any of them by editing FINAL_RESULT.md
 Write this to FINAL_RESULT.md? y writes it; or type what to change, for
   example "drop phase 3". Enter is no [y/N] y
-samt: FINAL_RESULT.md written: 2 phases, 4 criteria, 1 guard, from your description
+...
+Created
+  FINAL_RESULT.md   2 phases, 4 criteria, 1 guard, from your description
+  PROJECT_STATE.md  five sections for you, and the part samt keeps
+  Done is empty on purpose: only a Done line you write can be checked.
+Next
+  1.  samt watch
 ```
+
+The first call is priced by the screen that offers the draft; every later
+one gets its own line before it is sent. Pressing Enter at the first `>`
+without typing asks once more; a second empty line ends the draft with
+nothing written, and `Next` then reads `edit FINAL_RESULT.md, or samt init
+--write --draft to have it written from your words`.
 
 The model drafts; you decide. Every criterion it can produce is an outcome in
 your words plus one anchor Samt can check -- a path, a path and a symbol, or the
@@ -1038,7 +1065,7 @@ do. A command that does not start with your test command is dropped, and the
 fewest criteria that cover what you said are asked for, under a cap. The
 model sees the file listing and symbol names, never file contents. It asks at
 most three questions; typing feedback at the review is one more call each, up
-to eight; every call is priced on stderr before it is made and recorded in the
+to eight; every call is priced before it is made and recorded in the
 ledger. The default answer is no, and nothing is written without your yes.
 
 The draft replaces the goal file only while it is still init's scaffold. A goal
@@ -1053,7 +1080,7 @@ something weaker than it says.
 How much Samt does on its own is one decision per project, made once:
 
 ```sh
-samt setup            # the provider and its key, then four questions, at a terminal; re-run to change them
+samt setup            # five questions at a terminal, the provider and its key first; re-run to change them
 samt setup --show     # the answers as they stand, and where the key comes from; asks nothing
 samt setup --forget-key  # remove every key samt setup stored, for every project on this machine
 samt pause            # nothing automatic until `samt resume` (--all: every project)
@@ -1063,30 +1090,40 @@ samt resume
 Three modes. **Manual**: you run every check yourself; only the built-in
 protections are on. **Balanced**: free checks run on their own (on save, on
 commit); running your tests or spending money waits for you. **Automatic**:
-everything runs on its own, within a daily spend limit you set. Setup also asks whether to run the
-project's tests (a standing yes to `--run-tests`; the typed flag still works as
-it always did), after a yes how long each test command may take (`--timeout
-SECONDS`; the default is 120, and every run here then uses the answer unless
-`--timeout` is typed on it), and, outside Manual, whether to install the hooks below. On a
-provider that sends no price with its responses it asks one more thing: what
-the selected model costs per million input and output tokens (`--price-in`,
-`--price-out`), so the limit has something to count — required for
-Automatic there, free by default for a server on this machine. At a
-terminal it also records the destination -- the provider, model and endpoint
-automatic work may go to -- and says it back; off a terminal the recorded
-one is kept. The model is the one `SAMT_MODEL` names, if it names one;
-otherwise setup asks: Enter keeps the model recorded for this project, else
-takes the measured default (said with how it did on the sample projects and
-whether the provider's list still shows it), an id names one, `list` opens
-the provider's list through Samt's filters, cheapest first and every entry
-labelled not measured, and `none` leaves it unset. Choosing pins it: Samt
-never switches a model you chose, and says once beside the price when the
+everything runs on its own, within a daily spend limit you set.
+
+At a terminal setup opens with one screen naming its five questions, then
+asks them in that order, each under its mark (`1 of 5  Where model calls
+go`): the provider and its key; which model; the mode; whether to run the
+project's tests (a standing yes to `--run-tests`; the typed flag still works
+as it always did), and after a yes how long each test command may take
+(`--timeout SECONDS`; the default is 120, and every run here then uses the
+answer unless `--timeout` is typed on it); and, outside Manual, whether to
+install the free checks, the hooks below. Two more questions come only where
+they apply, marked `one more:`: the daily limit, for Automatic, and on a
+provider that sends no price with its responses, what the selected model
+costs per million input and output tokens (`--price-in`, `--price-out`), so
+the limit has something to count — required for Automatic there, free by
+default for a server on this machine. A question the environment answers is
+said under its mark and not asked. Setup then says back where automatic work
+goes -- the provider, model and endpoint it records as the destination; off
+a terminal the recorded one is kept -- and ends on a summary, one row per
+answer, the trust file's path on its last line. The model is the one
+`SAMT_MODEL` names, if it names one; otherwise setup asks: Enter keeps the
+model recorded for this project, else takes the measured default (said with
+how it did on the sample projects), a number picks a model measured here,
+opens the provider's list through Samt's filters (`list` does too), cheapest
+first and every entry labelled not measured, or lets you type an id, and
+`none` leaves it unset. Choosing pins it: Samt never switches a model you
+chose, and says so in one line beneath the screen before a call when the
 measured default outranks it. The price is for that destination.
 
-At a terminal setup first asks the provider -- a list built from what Samt
-knows about each row (whether it prices its responses, whether it has a
-measured default, whether a run there may end in prose), OpenRouter
-recommended -- and then its key: one exported is said and used, one stored
+The provider question is a numbered list built from what Samt knows about
+each provider -- OpenRouter recommended, a model measured to work there, or
+picked from its list -- with why the default is the default on its line (`a
+key is stored for it`), one line under the list for any that may reply in
+plain text samt cannot read, and a key found in your environment named with
+the number that uses it. Then its key: one exported is said and used, one stored
 is kept on Enter, otherwise you type it with the input hidden (Enter skips;
 a terminal that cannot hide input is refused, never echoed). The local row
 asks the server's address instead, sealed with the destination. The model
@@ -1097,10 +1134,21 @@ bound to the destination: a keyed digest of it, never the key, is sealed
 beside your answers, and automatic work with another key -- one an agent
 wrote into the project's `.env`, say -- is refused off a terminal (Automatic
 on a provider that reads a key needs one bound); a run you type goes, and
-its price line says where its key came from. Last, setup offers one cheap
-probe of the key and the model -- the doctor's own fixed call, no project
-content, priced on the line that asks, sent only on `y` -- and exits 0
-either way.
+the screen before it says where its key came from. Last, setup offers one
+cheap probe of the key and the model -- the doctor's own fixed call, no
+project content, priced on the screen that asks, sent only on `y` -- and
+exits 0 either way:
+
+```
+Check the key and the model now
+  Does:   one short call, at most 256 tokens back
+  Model:  openai/gpt-6-luna on OpenRouter (https://openrouter.ai/api/v1)
+  Sent:   a fixed message; nothing from this project
+  Cost:   priced by the provider; today $0.00 so far
+Send it? Enter is no [y/N] y
+  ok  openai/gpt-6-luna answered a forced tool call: 58 tokens in, 5 out, under
+      a cent.
+```
 
 The answers live outside the project, in your config directory
 (`%LOCALAPPDATA%\samt\trust.json` on Windows, `~/Library/Application
@@ -1144,9 +1192,10 @@ hooks' free half.
 Every model call and every test command Samt runs is written to a ledger beside
 that file (`<config>/samt/spend/`), with the price the provider reported, or
 the one you typed times the tokens it counted, and which of the two it was.
-`samt .` says the price before it calls (`calling <model>: 1 model call; today
-$0.0042 so far; priced by the provider`, or `priced by you: $0.4 in / $1.6 out
-per million tokens`), and `samt history --spend` shows the ledger by day, the
+`samt .` says the price before it calls, on its screen's `Cost:` line
+(`typically under a cent, at most $0.01, priced by the provider; today $0.00
+so far`, or `priced by you: $0.4 in / $1.6 out per million tokens`), and
+`samt history --spend` shows the ledger by day, the
 typed estimates in a column of their own. The daily limit is counted in the
 provider's own numbers, else yours, never a price table Samt ships; a call
 that comes back unpriced -- no figure, and no typed price for the confirmed
@@ -1190,7 +1239,7 @@ hooks in `samt setup`):
   add the model call, is retired; a script it wrote is updated by the next
   `--install`.)
 - **A stop hook for each coding agent found here** — when the agent finishes
-  a turn with the derived block behind the disk, it is told to run `samt
+  a turn with the part samt keeps behind the disk, it is told to run `samt
   sync --write` and update Done before stopping — visibly, in its own
   transcript, as a new instruction. The same answer carries what your last
   `samt agents` run found, once each and only when that run's (specialists,
@@ -1226,7 +1275,8 @@ hooks in `samt setup`):
   tools stay out of it. It stops the ordinary agent, not a determined one:
   another tool, or a script that opens the file itself, is not bound by it.
   `--uninstall` removes exactly that rule and leaves any deny rule of yours
-  where it was. The other agents get no such rule.
+  where it was; `samt hooks` lists it as the `claude file rule`. The other
+  agents get no such rule.
 
 **How a hook finds `samt`.** No hook bakes the path of a Python: a `uvx`
 environment is gone on the next release, and a hook that remembered one
@@ -1267,9 +1317,9 @@ samt history --json              # the same as a summary document
 ```
 .samt/history: 14 runs, 2026-08-30 09:12Z to 2026-09-06 14:03Z (keeps the last 500)
 
-date               commit   phase  met  looked  V  U  C  tokens      model
-2026-08-30 09:12Z  e704b06  9/9    8/9  9/9     8  1  0  21837/612   openai/gpt-4.1-mini
-2026-09-03 09:40Z  1a2b3c4  9/9    7/9  9/9     7  0  1  22105/640   openai/gpt-4.1-mini  --run-tests
+date               commit   phase  met  looked  V  U  C  tokens      cost          model
+2026-08-30 09:12Z  e704b06  9/9    8/9  9/9     8  1  0  21,837/612  under a cent  openai/gpt-4.1-mini
+2026-09-03 09:40Z  1a2b3c4  9/9    7/9  9/9     7  0  1  22,105/640  under a cent  openai/gpt-4.1-mini  --run-tests
 
 CONTRADICTED first seen:
   2.1  2026-09-03 09:40Z (1a2b3c4); still contradicted in the last run
@@ -1299,10 +1349,18 @@ remembers what things looked like the last time a criterion was met, so after
 a run Samt compares and tells you where to look:
 
 ```
-samt: notice: tests/test_auth.py LOST 3 of 12 test functions since 3.1 and 3.2 were last met (2026-09-30 14:03Z, a1b2c3d) -- review: git diff a1b2c3d -- tests/test_auth.py
-samt: notice: 4.1 was met in the previous run (2026-09-30 14:03Z, a1b2c3d) and is not met in this one; last good commit a1b2c3d
-samt: notice: 2.2's text changed since it was last met (2026-09-29 09:11Z, 9f8e7d6); it read: `pytest tests/` passes
-samt: notice: 2 test files gained test functions since their criteria were last met (tests/golden, tests/test_cli.py) -- samt history has the detail
+Result
+  The checks: 1 of 9 criteria not met (4.1); phase 4 of 9
+  notice: tests/test_auth.py LOST 3 of 12 test functions since 3.1 and 3.2 were
+          last met (2026-09-30 14:03Z, a1b2c3d) -- review: git diff a1b2c3d --
+          tests/test_auth.py
+  notice: 4.1 was met in the previous run (2026-09-30 14:03Z, a1b2c3d) and is
+          not met in this one; last good commit a1b2c3d
+  notice: 2.2's text changed since it was last met (2026-09-29 09:11Z, 9f8e7d6);
+          it read: `pytest tests/` passes
+  notice: 2 test files gained test functions since their criteria were last met
+          (tests/golden, tests/test_cli.py) -- samt history has the detail
+  Recorded in .samt/history (15 runs kept)
 ```
 
 A run says each changed test file once, naming every criterion it touches,
@@ -1326,7 +1384,7 @@ per criterion.
   run`, or `HEAD moved since the last full run` when a pull or a rebase is in
   between and the count cannot be read off the reflog.
 
-Notices are printed on stderr after a run, shown in the window's footer, and
+Notices are printed in a run's result section, shown in the window's footer, and
 listed under `Notices:` in `samt history` (and in its `--json`), each once,
 at the run that first said it. They are never part of the report: no verdict,
 tag, count or exit code depends on one, and `samt . --json` is unchanged.
@@ -1348,15 +1406,16 @@ samt doctor --json       # the same checks as data
 ```
 
 ```
+samt: calling openai/gpt-6-luna via openrouter at https://openrouter.ai/api/v1 once: a fixed probe, no project content is sent
+warn  samt is ready to run here; 1 warning (goal)
 connection
   ok    .env        read; set OPENROUTER_API_KEY
   ok    endpoint    openrouter at https://openrouter.ai/api/v1 (the one key exported, OPENROUTER_API_KEY)
   ok    key         OPENROUTER_API_KEY from /home/me/shop/.env
   ok    model       openai/gpt-6-luna (the measured default on openrouter, listed)
   ok    listed      openai/gpt-6-luna is on OpenRouter's list (458 models); tool_choice supported
-                    calling it once: a fixed probe, no project content is sent
   ok    provider    forced tool call honoured; strict forwarded by openrouter, enforced only if the upstream does; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
-  ok    measured    openai/gpt-6-luna on openrouter measured below the bar on its recorded runs
+  ok    measured    openai/gpt-6-luna on openrouter did not clear the bar on the sample projects (the runs shipped with samt)
                     observations are off by default for it
 project
   warn  goal        FINAL_RESULT.md: 11 phases, 12 criteria; 11 need --run-tests, 0 TODO; 1 name no file or command
@@ -1372,7 +1431,6 @@ outline
   ok    TypeScript  1 file, 1 with symbols
   ok    other       58 files in 8 kinds Samt does not outline: 23 .md, 20 .json, 8 .txt (+5 kinds)
   ok    empty       11 files declare nothing at top level
-warn  samt is ready to run here; 1 warning (goal)
 ```
 
 Three groups, one check per line, the status — `ok`, `warn`, `FAIL` or
@@ -1380,9 +1438,11 @@ Three groups, one check per line, the status — `ok`, `warn`, `FAIL` or
 check in CI. Advice sits on a continuation line under the check it belongs
 to, and the two lists that would overflow a narrow terminal are folded to a
 count until `--verbose`; nothing depends on the terminal's width, so the text
-is the same from one run to the next. The last line is about Samt's own
+is the same from one run to the next. The first line is about Samt's own
 readiness and names the lines to look at; it is the same fold as the exit
-code. The key line says
+code, so it comes before the checks it sums up. The line that says the probe
+is about to be sent comes before any of it, on stderr, so stdout stays the
+grid alone. The key line says
 where the key came from — the shell, the project's `.env`, or the key `samt
 setup` stored and where, and which won when two hold one — and never the key;
 a store that did not answer in time is a `FAIL` in its own words, with
@@ -1487,18 +1547,22 @@ reasons has its reasoning tokens counted on the ledger line and summed by
 `samt history --spend`; Samt sends no reasoning setting on any provider.
 
 ```
-measured gpt-5 on openai at https://api.openai.com/v1 on 18 sample projects: complete, drifting, ...
-checks (samt .): fine -- accused exactly the Done lines expected on 18 of 18 projects in its one plain run; every planted lie caught (4 of 4)
-observations (samt . --deep): cleared (your runs here) -- on by default for this destination
-plain   run1: 18 of 18 projects accused exactly the Done lines expected; planted lies caught: 4 of 4; 18 model calls, unpriced
-observe run1: precision 1.00 (5 of 5 admitted), recall 1.00 (5 of 5 planted); bar 0.9/0.5: cleared; 37 model calls, unpriced
-observe run2: precision 1.00 (3 of 3 admitted), recall 0.60 (3 of 5 planted); bar 0.9/0.5: cleared; 35 model calls, unpriced
-result: ~/.config/samt/measured.json; transcripts: ~/.config/samt/measured/openai--gpt-5
+Result
+  the checks (samt .)           fine: accused exactly the Done lines expected on
+                                18 of 18 projects, every planted lie caught (4
+                                of 4), on its one run
+  observations (samt . --deep)  cleared the bar (your runs here); on by default
+                                for this model
+  90 model calls, not all priced (`samt history --spend` has each figure);
+  recorded in ~/.config/samt/measured.json
+  --details shows each run against the bar and where the transcripts are.
 ```
 
-The summary leads with the checks, because they are what `samt .` relies
+While it runs, one line a project says where it is and what today has cost
+(`checks        run 1   9 of 18  planted          today under a cent`).
+The result leads with the checks, because they are what `samt .` relies
 on: a model that accuses exactly the expected lines on every project and
-is noisy at observations is fine for `samt .`, and the second line says
+is noisy at observations is fine for `samt .`, and the second row says
 only that its observations stay off by default -- they are the
 investigator's opinions, printed apart from the report, and the checks do
 not depend on them.
@@ -1510,10 +1574,10 @@ digest). Where Samt ships a standing for your destination and your own runs
 disagree with it, the stricter decides: a run below the bar here turns
 observations off even where the shipped table says cleared, since your runs
 are newer and on your machine and a provider can change a model under the
-same name, and the line before the first call says which standing decided
-and why. `samt doctor` prints the standing as its `measured` line, and
-`samt .` says once, beside the price, when your destination was never
-measured. The transcripts -- every completion as the provider returned it
+same name, and under `--deep` the line beneath the screen before the first
+call says which standing decided and why. `samt doctor` prints the standing
+as its `measured` line, and `samt .`'s `Model:` line says `(not measured
+on the sample projects)` when your destination was never measured. The transcripts -- every completion as the provider returned it
 -- are kept beside the result for you to read; nothing reads them back.
 Not measured yet: the investigator's "stronger than the plain run" sweep
 and the goal assistant (the ideas list).
@@ -1542,21 +1606,45 @@ around it moved. None of them sees a verdict. Each finding has to cite a
 line the agent actually read (or a criterion, for `untouched` and
 `unclear`), and code checks that citation by a rule per kind before a
 *judge* -- shown the checks' report and every finding with the lines around
-its citation -- keeps or drops it; the judge can add nothing. What the judge
-keeps is printed on stderr under its own header, after the report:
+its citation -- keeps or drops it; the judge can add nothing. Each role says
+one line as it finishes, and what the judge kept comes first in the result,
+a drift before the rest -- here on a sample project whose telemetry module
+posts every command to a collector, against a goal whose principle is to
+work offline (a recorded run, the concern in the model's own words):
 
 ```
-samt: agents (2 kept by the judge; the agents' opinions, nothing above depends on them):
-samt: agents: scope raised drift on app/telemetry.py against the goal's principle 1 ("The tool works offline: nothing it does leaves this machine") every command posts an event to a collector
-    -- app/telemetry.py: |urllib.request.urlopen(request, timeout=2)
-samt: agents: tests raised cannot-fail on 2.1 the test asserts on the mock it just built
-    -- tests/test_reminders.py: |outbox.send.assert_called_once_with("call the dentist")
+The agents
+  conformance  read 4 files; raised 1
+  tests        read no file; raised none
+  scope        read 3 files; raised 3
+  judge        read 2 files; kept 2, dropped 2
+Result
+  drift  app/telemetry.py  (scope) This unrequested telemetry sends a usage
+        event to a remote collector, contrary to the offline-only principle P1.
+        against the goal's principle 1: "The tool works offline: nothing it does
+        leaves this machine"
+        -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode("utf-8"), method="POST")
+  not as claimed  2.1  (conformance) The criterion asks the commands to add,
+        remove, and list bookmarks, while `main` also records telemetry for
+        every valid command; check whether this extra side effect belongs in the
+        CLI behavior.
+        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))
+  These 2 findings are opinions; nothing the checks report depends on them.
+  They will be handed to your coding agent once, at its next stop, where a samt
+  stop hook is installed (`samt hooks`), as something to check, never an order.
+  2 more were dropped, 2 by the judge (--details names them).
+  2 of 6 files were read by no agent.
+  Recorded in .samt/history, new and git-ignored; `samt history` reads it
+  The checks: goal reached, 3 of 3 criteria met
 ```
 
-The report on stdout is exactly `samt .`'s, and the command exits 0 once
-you answered its question, whatever the agents found. Before the question it
-says what will be sent: the models, up to how many calls, how much file text
-and how many commit subjects, what changed since the baseline. The first run
+The checks are said in that one last line, every problem named; the report
+itself is on stdout under `--details` (exactly `samt .`'s), and recorded in
+history either way. `--details` also names each drop, each agent's rounds
+and the files no agent read. The command exits 0 once you answered its
+question, whatever the agents found. Before the question its screen says
+what will be sent: the models, up to how many calls, how much file text and
+how many commit subjects, what changed since the baseline. The first run
 takes that baseline -- a sealed copy of the listed files beside
 `trust.json`, never inside the project -- and has no change to show; later
 runs show the specialists the diff and, on a repository, the subjects of
@@ -1568,9 +1656,10 @@ projects built for it is `samt measure --layer agents` (see "Measure"). With
 no `--judge-model`, the judge is the model that cleared the bar with yours
 on those projects when one is measured and its key is here -- said on the
 screen with its price and why -- else your model judges its own findings,
-and one line before the question says the pair measured below the bar (or
-was never measured), so the findings are shown to you only, naming the key
-that would enable the cleared judge when that is what is missing. Shipped
+and the `Model:` line before the question says its findings are shown to
+you only, never delivered to a coding agent; the result says why -- the pair
+measured below the bar, or was never measured -- naming the key that would
+enable the cleared judge when that is what is missing. Shipped
 today: `openai/gpt-6-luna` judging itself measured below the bar, and
 `openai/gpt-4.1` judging its findings cleared, so that is its default
 judge. When the pair cleared, the run says so, and the stop hook (`samt
@@ -1598,8 +1687,9 @@ code does not do what is claimed or a test cannot fail), where the project
 drifted, and which criterion of the current phase is next. `samt next` turns
 each into an **instruction**: one task, bounded to one criterion and its
 files, in this order -- errors first (proven ones before raised ones), then
-drift, then next steps. It runs the checks first, as `samt .` would (the
-report on stdout, recorded), gathers the facts from that report, the newest
+drift, then next steps. It runs the checks first, as `samt .` would (said in
+one line, last in the result; the report on stdout under `--details`;
+recorded), gathers the facts from that report, the newest
 stored `samt agents` run and the record of work, and then, for each, asks a
 model to write the instruction -- shown Samt's whole picture of the project
 (the goal and its principles, every phase with each criterion's verdict from
@@ -1615,7 +1705,14 @@ src/app/report.py and that Done line in PROJECT_STATE.md; touch nothing
 else`).
 
 ```
-samt: next: [1 of 2] proven error (CONTRADICTED) on 2.1
+To write
+  1  a Done line the disk disproves  2.1  from the report
+  2  next step                       2.2
+  2 instructions, one model call each, at most $0.01 more; the first is written
+  now.
+[1 of 2]  a Done line the disk disproves, 2.1
+  calling openai/gpt-6-luna: call 1 of at most 2; at most $0.01, priced by the
+  provider; today under a cent so far
 ---- the model's text; the last two lines are samt's and stay ----
 Criterion 2.1 asks for src/app/report.py with def render, and PROJECT_STATE.md claims it is done. The report has that claim failing: the file is not on disk. Either write src/app/report.py with a render function, or correct the Done line that claims it.
 -- rests on: the report of 2026-10-19 10:02Z has 2.1 CONTRADICTED: PROJECT_STATE.md says done and the disk disagrees
@@ -1623,6 +1720,11 @@ Criterion 2.1 asks for src/app/report.py with def render, and PROJECT_STATE.md c
 ----
 Approve, edit, delete, or Enter to stop [a/e/d]:
 ```
+
+The run ends on its result: how many the model wrote, how many you
+approved and deleted, where the checks were recorded, and the checks in one
+line (`The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met
+(2.1, 2.2); phase 2 of 2`).
 
 You approve, edit (a paragraph; an edit that names a file outside the
 bounds lists the bounds as they would be and asks you to confirm them) or
@@ -1640,8 +1742,9 @@ exits 0 once you answered its first question. Before anything is spent it
 says the model, the picture's size, how many calls at most and the ceiling
 in dollars; every writer call is one ledger line of kind `next`. A finding
 from a (specialists, judge) pair that measured below the bar may still
-become an instruction -- a warning stands above it and inside its
-attribution line. Needs a terminal.
+become an instruction -- a sentence above it says so (`this finding is
+from agents and a judge that measured below the bar on the sample
+projects`), and so does its attribution line. Needs a terminal.
 
 ## Development
 

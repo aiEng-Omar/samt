@@ -22,7 +22,7 @@ Its rules:
   there is no field for an instruction anywhere, pinned. The checks `samt
   next` runs first are `full_run`, unchanged; their report is recorded as
   `samt .` would, said on stderr in one line naming every problem it holds
-  (`report.summary_line`) when they finish and again last in the result, and
+  (`report.summary_line`) last in the result, once (decided 2026-10-25), and
   printed on stdout under `--details` -- the same bytes as `samt .`, pinned
   (decided 2026-10-21, question 1 of the plan; this sentence
   amended with its step 7, 2026-10-24) -- and the command's own exit code is
@@ -174,8 +174,8 @@ Its rules:
   (`NEXT_STOPPED`). Last, `Result` (rule 2): how many the model wrote and
   how many were samt's fixed text with each reason, said only when there
   were some; how many were approved, deleted and not reached; the notices
-  and the ledger's lines; where the checks were recorded; the checks' line
-  again. The store's path is said under `--details` and in `samt history`.
+  and the ledger's lines; where the checks were recorded; the checks' line,
+  the one place it is said. The store's path is said under `--details` and in `samt history`.
   Needs a terminal (`setup.interactive`); refused off one, under `samt
   pause`, on a loader error, and without a key where the checks or the
   writer would call a model (`--template` makes the writer free; the checks

@@ -341,9 +341,10 @@ def test_the_checks_are_one_line_the_report_is_under_details_and_the_exit_is_zer
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == []  # every scripted reply was consumed: the checks, three specialists, the judge
-    # The checks in one line, every problem named; no report on stdout (decided 2026-10-21, question 1).
+    # The checks in one line, every problem named; no report on stdout (decided
+    # 2026-10-21, question 1); said once, last in the result (decided 2026-10-25).
     summary = "The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1); phase 2 of 2"
-    assert flat(block(result, "The checks: ")) == summary
+    assert flat(result.stderr.splitlines()).count("The checks: ") == 1
     assert result.stdout.partition("[y/N] ")[2] == ""
     # Under --details, stdout after the prompt is the checks' report, byte for byte what `samt .` prints.
     use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
@@ -504,8 +505,9 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_agents_still_ru
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE, checks=ProposerError("the provider is down")))
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    failed = "The checks could not run: the provider is down; the agents run without them, and the judge is told"
-    assert flat(block(result, "The checks could not run")) == failed and flat(block(result, "Result")).endswith(failed)
+    # Said once, last in the result (decided 2026-10-25), in the past tense.
+    failed = "The checks could not run: the provider is down; the agents ran without them, and the judge was told"
+    assert flat(block(result, "Result")).endswith(failed) and flat(result.stderr.splitlines()).count("The checks could not run") == 1
     assert result.stdout.partition("[y/N] ")[2] == ""  # no report
     assert client.calls[-1]["messages"][1]["content"].startswith("# the checks' report (issued by code, not by you)\n(the checks could not run: the provider is down)")
     assert "These 2 findings are opinions" in flat(block(result, "Result"))

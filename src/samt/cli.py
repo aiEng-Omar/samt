@@ -339,8 +339,8 @@ ObserveOption = Annotated[
         help=(
             "With --deep: let the investigator also hand you up to 3 observations "
             "-- its opinions on where the project looks like it is drifting from "
-            "what the goal says, each citing a line it read. Printed on stderr "
-            "apart from the report and never in it: no verdict, tag, count or "
+            "what the goal says, each citing a line it read. Shown after the "
+            "result, apart from the report and never in it: no verdict, tag, count or "
             "exit code depends on one, and --json is unchanged. Without either "
             "flag, on by default only for a model whose recorded runs clear the "
             "measured bar; the price lines before the first call say which case "
@@ -432,7 +432,7 @@ def run(
         # measured on the sample projects among them -- a fact about the
         # model, and nothing a verdict rests on.
         permit_call(root, consent)
-        print(check_screen(root, consent, before).render(), file=sys.stderr, flush=True)
+        print(check_screen(root, consent, before, details=details).render(), file=sys.stderr, flush=True)
 
     def free(inputs: Inputs, checks_commands: bool) -> None:
         print(free_screen(inputs, checks_commands).render(), file=sys.stderr, flush=True)
@@ -728,7 +728,9 @@ def session_call(root: Path, consent: Consent, model: str, request: Mapping[str,
     return f"calling {model}: call {number} of at most {most}; {cost}"
 
 
-def model_item(root: Path, consent: Consent, model: str, *, measured: bool = True, why: bool = False) -> tuple[str, tuple[str, ...]]:
+def model_item(
+    root: Path, consent: Consent, model: str, *, measured: bool = True, why: bool = False, details: bool = False
+) -> tuple[str, tuple[str, ...]]:
     """The `Model:` item of a screen before a paid call -- the model, with
     the resolution's tag beside a derived one and, with `measured`, that
     its destination was never measured on the sample projects; the provider
@@ -737,10 +739,14 @@ def model_item(root: Path, consent: Consent, model: str, *, measured: bool = Tru
     selection passed over, the measured default outranking the model
     chosen, a key that is not the one confirmed at setup, and an automatic
     limit reached (a typed run still goes). What the price line and its
-    `note:` lines said before 2026-10-24."""
+    `note:` lines said before 2026-10-24. A derived model is tagged `the
+    measured default` alone; that no list confirmed it, and why, is a line
+    beneath the items under `details` only (decided 2026-10-25: it changes
+    nothing the user should do, and `samt doctor`'s model line says it)."""
     found = resolution(None, root)
     selection = selected(root)
-    tags = [found.tag] if found.model == model and found.tag else []
+    ours = found.model == model
+    tags = [DERIVED_TAG if found.kind == "derived" else found.tag] if ours and found.tag else []
     if measured and measure_module.standing_of(destination(root)).word is None:
         tags.append(NOT_MEASURED)
     named = f"{model} ({'; '.join(tags)})" if tags else model
@@ -748,12 +754,18 @@ def model_item(root: Path, consent: Consent, model: str, *, measured: bool = Tru
     if why:
         text += f"; {selection.source}"
     now = wire(root)
-    notes = [note for note in (selection.note, found.note if found.model == model else None, ledger.key_words(now, consent)) if note]
+    notes = [note for note in (selection.note, found.note if ours else None, ledger.key_words(now, consent)) if note]
+    if details and ours and found.kind == "derived" and not found.confirmed:
+        notes.append(f"{model} was not checked against {selection.provider.label}'s list of models: {found.why}")
     if consent.mode == "automatic":
         ok, limit = ledger.allowed(consent, ledger.today(root), wire=wire(root))
         if not ok:
             notes.append(f"{limit} (a typed run still goes)")
     return text, tuple(notes)
+
+
+DERIVED_TAG = "the measured default"
+"""Beside a derived model on the `Model:` item, whether or not a list confirmed it."""
 
 
 def probes_ahead(inputs: Inputs, run_tests: bool) -> int:
@@ -777,7 +789,7 @@ def _probes_words(count: int) -> str:
     return f", then probes up to {count} symbol{'s' if count != 1 else ''} on a copy" if count else ""
 
 
-def check_screen(root: Path, consent: Consent, before: "Before") -> screen.Screen:
+def check_screen(root: Path, consent: Consent, before: "Before", *, details: bool = False) -> screen.Screen:
     """`samt .`'s screen before its one model call: the four items of rule 3
     (docs/boundaries/screens.md) and, beneath them, what the price line's
     notes said. The figures come from the request about to be sent: its
@@ -787,7 +799,7 @@ def check_screen(root: Path, consent: Consent, before: "Before") -> screen.Scree
     prompt = request_tokens(before.request)
     cap = int(before.request["max_tokens"])
     back = min(measure_module.TYPICAL["plain"].tokens_out, cap)
-    model, notes = model_item(root, consent, before.model)
+    model, notes = model_item(root, consent, before.model, details=details)
     cost = cost_words(
         wire(root),
         consent,
@@ -874,7 +886,7 @@ def investigator(
         model = resolve_model(root=root)
         observing = deep_module.observing(destination(root), observe)
         permit_call(root, consent)
-        shown = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests)
+        shown = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
         print(shown.render(), file=sys.stderr, flush=True)
 
         def written(problem: str | None) -> None:
@@ -948,6 +960,7 @@ def deep_screen(
     *,
     observing: deep_module.Observing,
     run_tests: bool,
+    details: bool = False,
 ) -> screen.Screen:
     """`samt . --deep`'s screen before its first call: the four items of
     rule 3 and, beneath them, the price line's notes and the observations'
@@ -960,7 +973,7 @@ def deep_screen(
     prompt = request_tokens(build_request(render(snapshot), inputs, model, run_tests=run_tests))
     cap = output_cap(len(opened), deep_module.MAX_OBSERVATIONS if observing.on else 0)
     typical = measure_module.TYPICAL["observe"]
-    named, notes = model_item(root, consent, model)
+    named, notes = model_item(root, consent, model, details=details)
     cost = cost_words(
         wire(root),
         consent,
@@ -2746,6 +2759,7 @@ def init(
         keyed=has_key(),
         scaffold=scaffold,
         expected=planned.goal if FINAL_RESULT in created else existing,
+        details=details,
     )
     if drafted.row is not None:
         # One row for the goal file, whatever happened to it: created and
@@ -2824,7 +2838,7 @@ class Drafted:
     note: str | None = None
 
 
-def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None) -> Drafted:
+def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None, details: bool = False) -> Drafted:
     """The goal assistant at the end of `samt init --write`: offered at a
     terminal with a key (default no -- it is paid), run outright with --draft.
     Returns what the closing screen says about it (`Drafted`).
@@ -2857,7 +2871,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         print(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
-        named, notes = model_item(root, consent, model, measured=False, why=True)
+        named, notes = model_item(root, consent, model, measured=False, why=True, details=details)
         first = draft_module.first_request(root, model)
     except (ProposerError, SnapshotError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
@@ -3891,7 +3905,7 @@ def measure_screen(
         does += f"; up to {most} model calls" + (f", {recorded} reused" if reused else "")
     else:
         does += f"; no model call: {recorded} answer every run"
-    named, notes = model_item(root, consent, model, measured=False)
+    named, notes = model_item(root, consent, model, measured=False, details=bool(details))
     if judging is not None:
         if judging.destination == where:
             named += "; judge the same model"
@@ -5174,7 +5188,7 @@ JUDGE_STANDING: Mapping[str | None, str] = {
 agents` never refuses a below-the-bar pair. A judge that cleared with the
 specialists' destination and has its key is the computed default; else the
 same-model judge runs and one line says what that means."""
-CHECKS_FAILED = "The checks could not run: {why}; the agents run without them, and the judge is told"
+CHECKS_FAILED = "The checks could not run: {why}; the agents ran without them, and the judge was told"
 
 
 @dataclass(frozen=True)
@@ -5541,7 +5555,7 @@ def agents_command(
     )
     checks_words += _probes_words(probes_ahead(inputs, run_tests))
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
-    named, notes = model_item(root, consent, model, measured=False)
+    named, notes = model_item(root, consent, model, measured=False, details=details)
     if judging.destination == where:
         named += "; judge the same model" + (f"; {JUDGE_OWN_AHEAD}" if own_line else "")
     else:
@@ -5608,7 +5622,7 @@ def agents_command(
         print(f"samt: {AGENTS_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
 
-    # The checks, as samt . would run them: one line on stderr, every problem
+    # The checks, as samt . would run them: one line in the result, every problem
     # named, and the report on stdout under --details (decided 2026-10-21,
     # question 1); recorded in history either way.
     report: Report | None = None
@@ -5633,7 +5647,6 @@ def agents_command(
         checks_line = report_module.summary_line(report)
         if details:
             print(render_text(report), end="", flush=True)
-    print("\n".join(screen.wrap(checks_line, first="")), file=sys.stderr, flush=True)
 
     def written(problem: str | None) -> None:
         if problem:
@@ -5870,16 +5883,18 @@ def agents_result(
     checks_line: str,
 ) -> tuple[str, ...]:
     """`samt agents`' result section, the last thing on stderr (rule 2 of
-    docs/boundaries/screens.md): the findings first, each with its cited
-    line; that they are opinions; whether they reach the coding agent; how
+    docs/boundaries/screens.md): the findings first, a drift before the
+    rest (`agents.shown_order`), each with its cited line; that they are
+    opinions; whether they reach the coding agent; how
     many were dropped and how many files no agent read (`more`, under
     `--details`, names them); the notices and the ledger's lines; where the
     checks were recorded; and last the checks in one line, every problem
-    named. Until 2026-10-24 the findings came under a header that said
+    named -- the one place it is said (decided 2026-10-25: once is
+    enough). Until 2026-10-24 the findings came under a header that said
     "nothing above depends on them", after the report and before the
     unread block and the drops, each drop a warning."""
     lines = ["Result"]
-    for finding in kept:
+    for finding in agents_module.shown_order(kept):
         lines.extend(agents_module.result_lines(finding))
     sentences: list[str] = []
     if failed:
@@ -6272,7 +6287,7 @@ NEXT_PAUSED = screen.said("paused")
 """The three refusals `samt next` shares with every paid command (rule 7 of
 docs/boundaries/screens.md), taken from `screen.SAID` when its screen was
 converted (step 7 of the plan, 2026-10-24)."""
-NEXT_CHECKS_FAILED = "The checks could not run: {why}; no instruction comes from the report this run, and the writer is told"
+NEXT_CHECKS_FAILED = "The checks could not run: {why}; no instruction came from the report this run, and the writer was told"
 NEXT_DELIVERY = (
     "An approved instruction is handed to your coding agent once, at its next stop (a samt stop hook is "
     "installed), and printed to copy by hand."
@@ -6569,7 +6584,7 @@ def next_command(
     if model is None:
         named = "none: the checks call no model, and --template writes every instruction from samt's fixed text"
     else:
-        named, notes = model_item(root, consent, model, measured=False)
+        named, notes = model_item(root, consent, model, measured=False, details=details)
         if template:
             named += "; for the checks only (--template)"
     size = baseline.size_words(len(guess.encode("utf-8")))
@@ -6633,7 +6648,7 @@ def next_command(
         print(f"samt: {NEXT_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
 
-    # The checks, as samt . would run them: one line on stderr, every problem
+    # The checks, as samt . would run them: one line in the result, every problem
     # named, and the report on stdout under --details (decided 2026-10-21,
     # question 1); recorded in history either way.
     report: Report | None = None
@@ -6659,7 +6674,6 @@ def next_command(
         checks_line = report_module.summary_line(report)
         if details:
             print(render_text(report), end="", flush=True)
-    _say(screen.wrap(checks_line, first=""))
 
     # The facts, no model: the candidates by kind, the bounds of each.
     untouched: list[tuple[int, int]] = []
@@ -6909,7 +6923,8 @@ def next_result(
     how many were samt's fixed text, and why, said only when there were
     some; how many were approved, deleted and not reached; the notices and
     the ledger's lines; where the checks were recorded; and last the checks
-    in one line, every problem named."""
+    in one line, every problem named -- the one place it is said (decided
+    2026-10-25: once is enough)."""
     sentences: list[str] = []
     if kept:
         written = []

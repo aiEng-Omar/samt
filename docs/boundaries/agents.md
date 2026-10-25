@@ -164,8 +164,8 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   reason. A judge that fails keeps nothing: the person sees *that* it failed,
   why, and how many findings went unchecked -- never their content, since an
   unreviewed finding shown is an unreviewed finding acted on. The checks
-  failing after the question is one line, the agents run without them, and
-  the judge is told the checks could not run.
+  failing after the question is the result's last line, the agents run
+  without them, and the judge is told the checks could not run.
 - **The goal precheck, no model** (`agents.scope_excluded`). A TODO
   placeholder in FINAL_RESULT.md, or a phase of nothing but guards, takes
   Scope out of the run with one line saying why and naming `samt init
@@ -204,13 +204,14 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   `on an older goal: ...` and is never delivered. Nothing is re-judged after
   the fact.
 - **Shown apart, everywhere.** The command's stdout is the checks' report
-  under `--details`, and nothing else. Stderr after the question is the
-  checks in one line, then `The agents`, one line per role as it finishes
+  under `--details`, and nothing else. Stderr after the question is
+  `The agents`, one line per role as it finishes
   (`agents.role_line`: what it read, what it raised and what the gate
   dropped, or why it failed; the judge what it kept and dropped; the rounds
   beneath their role under `--details`), then `Result`, the last thing on
   the screen (rule 2 of docs/boundaries/screens.md; `cli.agents_result`):
-  each kept finding first (`agents.result_lines`: its kind and what it is
+  each kept finding first, a drift before the rest (`agents.shown_order`,
+  decided 2026-10-25; `agents.result_lines`: its kind and what it is
   on, the agent and its concern, a drift naming a principle `against the
   goal's principle 1: "..."`, attributed to the goal, and the cited line
   behind a gutter); that they are opinions, nothing the checks report
@@ -222,7 +223,8 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   credentials -- the goal and the state file, withheld for another reason,
   are not counted, finding B of the plan -- and the files refused, counted;
   never a file's text); the notices and the ledger's lines; where the
-  checks were recorded; and the checks in one line, last. `samt watch` shows the newest
+  checks were recorded; and the checks in one line, last -- the one place
+  it is said (decided 2026-10-25). `samt watch` shows the newest
   stored result in a section of its own under the body, read through
   `cli.agents_lines` as `staleness` is, so `watch.py` imports neither the
   store nor the agents, and gains no key that runs them. `samt history` has

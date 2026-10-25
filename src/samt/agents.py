@@ -1299,6 +1299,18 @@ KIND_WORDS: Mapping[str, str] = {
 the writer of `samt next` is shown keep their own (`findings.py`,
 `instructions._kind_words`)."""
 
+SHOWN_ORDER: tuple[str, ...] = ("drift", "not-as-claimed", "cannot-fail", "untouched", "unclear")
+"""The order the result section shows kept findings in, by kind: a drift
+first, what matters most standing out most (rule 2 of
+docs/boundaries/screens.md, decided 2026-10-25). Within a kind, the
+specialists' order. The order findings are stored, delivered and judged in
+does not change."""
+
+
+def shown_order(kept: Sequence[Finding]) -> list[Finding]:
+    """`kept` as the result section shows it: by `SHOWN_ORDER`, stable."""
+    return sorted(kept, key=lambda finding: SHOWN_ORDER.index(finding.kind) if finding.kind in SHOWN_ORDER else len(SHOWN_ORDER))
+
 
 def title(roles: Sequence[str]) -> str:
     """The screen's title: how many agents look, and that it is opinion."""

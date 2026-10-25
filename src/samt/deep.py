@@ -124,7 +124,7 @@ CONCERN_CHARS = 240
 
 ON = (
     f"observations on -- up to {MAX_OBSERVATIONS}, the investigator's opinions, "
-    "printed on stderr apart from the report and never in it"
+    "shown after the result, apart from the report and never in it"
 )
 """The line beneath the four items of `samt . --deep` when observing,
 whichever way it was decided."""

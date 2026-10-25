@@ -605,7 +605,7 @@ def test_the_price_line_names_observations_before_the_first_call(monkeypatch, pl
     result = runner.invoke(app, [str(planted), "--deep", "--observe"])
     line = (
         "observations on -- up to 3, the investigator's opinions, "
-        "printed on stderr apart from the report and never in it"
+        "shown after the result, apart from the report and never in it"
     )
     assert line in plain(result.stderr) and line in " ".join(said[0].split())
     # Without the flag the default destination decides: the default model
@@ -707,7 +707,7 @@ def test_an_unmeasured_model_is_off_by_default_and_says_so(monkeypatch, planted:
 def test_the_observe_flags_are_on_the_one_command_and_nowhere_else():
     assert declared_options(app).get("--observe") is True and declared_options(app).get("--no-observe") is True
     helped = plain(runner.invoke(app, ["--help"]).output)
-    assert "--observe" in helped and "opinion" in helped and "stderr" in helped and "on by default only for a model" in helped
+    assert "--observe" in helped and "opinion" in helped and "Shown after the result" in helped and "on by default only for a model" in helped
     assert "--observe" not in declared_options(mcp_app) and "--no-observe" not in declared_options(mcp_app)
     src = Path(samt.cli.__file__).resolve().parent
     for name in (
