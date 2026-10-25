@@ -58,11 +58,16 @@ old screen stands; the ratchets below make sure it gets no worse.
    where the checks were recorded, and the same summary line last; the
    summary is said once more when the checks finish, before the agents run,
    and the report itself is printed under `--details` (decided 2026-10-21,
-   question 1).
+   question 1). `samt next`'s (step 7, `cli.next_result`) opens with what
+   was written -- by the model, as samt's fixed text and why, approved,
+   deleted, not reached -- then the notices, the ledger's lines and where
+   the checks were recorded, and the same summary line last; the summary is
+   said once more when the checks finish, before `To write`.
    *Test:* `test_the_summary_line_names_every_problem_the_report_holds`
    over every golden; `test_the_result_section_comes_after_the_report_and_names_the_problem_first`;
    `test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last`
-   (the `drift_module` golden's recorded run).
+   (the `drift_module` golden's recorded run);
+   `test_the_result_of_samt_next_is_last_and_ends_on_the_checks_line`.
 3. **Four items before a question.** Between a before-the-run title and
    its question there are exactly four items with fixed labels, `Does:`,
    `Model:`, `Sent:`, `Cost:` (`screen.LABELS`, `screen.Item`): what will
@@ -92,12 +97,19 @@ old screen stands; the ratchets below make sure it gets no worse.
    `agents.sent_words`, `cli.agents_cost_item`), its `Cost:` figures each
    side at its own price, the judge's beside the specialists'
    (`measure.agents_cost`), and how they were counted under `--details`
-   (`measure.agents_cost_details`).
+   (`measure.agents_cost_details`). Step 7 made `samt next`'s opening these
+   items, its `Cost:` the most the checks' call and the instructions samt
+   can already name can cost (no typical figure: no recorded `samt next`
+   run measures one), and each writer call's line `cli.session_call`'s, as
+   the draft's and `samt seal`'s later calls are said (decided 2026-10-24,
+   in place of the plan's shorter mockup line, rule 7); its second question,
+   `Write the first?`, is gone (decided 2026-10-21, question 4).
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
    per command as converted (`test_setups_probe_is_the_four_items_before_its_question`,
    `test_samt_dot_is_the_four_items_before_its_call`,
    `test_the_draft_and_seal_screens_are_the_four_items`,
-   `test_samt_agents_is_the_four_items_before_its_question`).
+   `test_samt_agents_is_the_four_items_before_its_question`,
+   `test_samt_next_is_the_four_items_before_its_question`).
 4. **One line per role; the rounds behind `--details`.** The flag is
    `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
@@ -114,7 +126,10 @@ old screen stands; the ratchets below make sure it gets no worse.
    the items, each role's rounds beneath its line in `The agents`
    (`conformance  read 4 files; raised 1` is the line without it), each
    drop and the unread block in the result, and the record of work's
-   lines; the counts of the drops and the unread files stay without it.
+   lines; the counts of the drops and the unread files stay without it. On
+   `samt next` (step 7) it shows the report on stdout, the picture in tokens
+   and how each most-it-can-cost was counted, where an approved instruction
+   is stored, and the record of work's lines.
    *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
@@ -132,7 +147,12 @@ old screen stands; the ratchets below make sure it gets no worse.
    (step 6) prints no drop as a warning any more: the result counts them,
    `--details` names each as `dropped by code: ...` or `dropped by the
    judge: ...` (`agents.dropped_line`); its own warnings are a ledger, a
-   store, a baseline or a record that cannot be read or written.
+   store, a baseline or a record that cannot be read or written. `samt
+   next` (step 7) prints no `next: warning:` above a finding's instruction
+   any more: one body line under its title says how the agents and their
+   judge did on the sample projects, in words true for each standing
+   (`cli.NEXT_STANDING`, decided 2026-10-24); an instruction that cannot be
+   stored or remembered is its warning.
    *Test:* the `warning:` ratchet in `test_no_new_line_brings_an_internal_word_back_into_the_source`.
 7. **One situation, one message.** `screen.SAID` holds the messages every
    command shares, and every command prints them through `screen.said`:
@@ -170,7 +190,8 @@ old screen stands; the ratchets below make sure it gets no worse.
    `samt agents spends money and asks first, so it needs a person at a
    terminal`, `paused: nothing automatic runs until \`samt resume\``, and
    `not run; nothing spent` after an N (`cli.AGENTS_NEEDS_TERMINAL`,
-   `AGENTS_PAUSED`, `AGENTS_NOT_RUN`).
+   `AGENTS_PAUSED`, `AGENTS_NOT_RUN`); `samt next` in step 7
+   (`cli.NEXT_NEEDS_TERMINAL`, `NEXT_PAUSED`, `NEXT_NOT_RUN`).
    *Test:* the two `..._is_the_same_two_lines_on_every_paid_door` tests.
 8. **The user's words.** `screen.NEVER_ON_SCREEN` is the table of words
    that may not reach a screen or a `--help` text, and what is said

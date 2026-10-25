@@ -754,6 +754,114 @@ def test_the_moved_facts_of_samt_agents_have_their_new_home(monkeypatch, tmp_pat
     assert "samt: warning:" not in default.stderr
 
 
+# --- the screens converted in step 7: `samt next` ---------------------------------------------
+
+
+def next_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
+    """`samt next` as a new user sees it, on the planted project with a
+    model chosen and a listed price: answered no; the model's two texts, the
+    first approved and the second deleted; and `--template` with a stored
+    finding from agents never measured, deleted, approved, then stopped."""
+    import samt.measure
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_cli_next import CONTRADICTED_2_1, NEXT_2_2, planted_like, written
+    from test_hooks import LUNA, claimed, stored_run
+    from test_proposer import recorded
+
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-6-luna")
+    monkeypatch.setattr(samt.measure, "AGENTS_MEASURED", {})
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    shown: dict[str, Any] = {}
+    root = planted_like(tmp_path / "no")
+    use_client(monkeypatch, ScriptedClient())
+    shown["no"] = runner.invoke(next_app, [str(root)], input="n\n")
+    root = planted_like(tmp_path / "written")
+    use_client(monkeypatch, ScriptedClient(recorded(), written(CONTRADICTED_2_1), written(NEXT_2_2)))
+    shown["written"] = runner.invoke(next_app, [str(root)], input="y\na\nd\n")
+    root = planted_like(tmp_path / "template")
+    stored_run(root, claimed(), judge=LUNA)
+    use_client(monkeypatch, ScriptedClient(recorded()))
+    shown["template"] = runner.invoke(next_app, [str(root), "--template"], input="y\nd\na\n\n")
+    return shown
+
+
+def without_instructions(lines: list[str]) -> list[str]:
+    """stderr without the instruction and copy blocks: their marker lines
+    and the text between them are the second model of rule 5 (`samt next`'s
+    blocks, frozen), the text at column 0 as it is delivered, never wrapped."""
+    out: list[str] = []
+    inside = False
+    for line in lines:
+        if inside and line in (samt.cli.NEXT_TEXT_END, samt.cli.NEXT_COPY_END):
+            inside = False
+        elif line.startswith("---- "):
+            inside = True
+        elif not inside:
+            out.append(line)
+    return out
+
+
+def test_samt_next_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp_path: Path):
+    shown = next_screens(monkeypatch, tmp_path)
+    for name, result in shown.items():
+        assert result.exit_code == 0, (name, result.stderr)
+        lines = without_instructions(result.stderr.splitlines())
+        assert lines[0] == samt.cli.NEXT_TITLE, name
+        for each in blocks(lines):
+            if each[0].startswith(screen.PREFIX):
+                # A line that stands alone: the refusal, and the checks'
+                # warnings as `full_run` says them for `samt .` (step 5).
+                assert screen.prefixed(each) == [each[0]] and len(each) == 1, each
+                continue
+            assert_screen(each, (each[0],))
+    titles = [each[0] for each in blocks(without_instructions(shown["written"].stderr.splitlines())) if not each[0].startswith(screen.PREFIX)]
+    assert titles == [
+        samt.cli.NEXT_TITLE,
+        "The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1, 2.2);",
+        "To write",
+        "[1 of 2]  a Done line the disk disproves, 2.1",
+        "[2 of 2]  next step, 2.2",
+        "Result",
+    ]
+    # The instruction blocks themselves are unchanged (rule 5): the markers, verbatim.
+    stderr = shown["written"].stderr
+    assert "---- the model's text; the last two lines are samt's and stay ----" in stderr
+    assert stderr.count(samt.cli.NEXT_COPY_BEGIN) == 1 and stderr.count(samt.cli.NEXT_COPY_END) == 1
+
+
+def test_samt_next_is_the_four_items_before_its_question(monkeypatch, tmp_path: Path):
+    # Rule 3: the four labels in order, the base URL on the Model line, the
+    # figure and today's spend on the Cost line, then the one question; the
+    # second (`Write the first?`) is gone (decided 2026-10-21, question 4).
+    shown = next_screens(monkeypatch, tmp_path)
+    for name, result in shown.items():
+        before = block(result.stderr.splitlines(), samt.cli.NEXT_TITLE)
+        items = [line for line in before[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+        assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS), name
+        text = " ".join(" ".join(before).split())
+        assert "(https://openrouter.ai/api/v1)" in text and re.search(r"Cost: at most \$0\.\d\d, priced by the provider; today \$0\.00 so far", text), text
+        assert result.stdout.count("Run the checks and write? [y/N] ") == 1 and "Write the first?" not in result.stdout
+    assert shown["no"].stderr.splitlines()[-1] == f"samt: {screen.said('not_run')}"
+
+
+def test_the_result_of_samt_next_is_last_and_ends_on_the_checks_line(monkeypatch, tmp_path: Path):
+    # Rule 2: the checks are said in one line when they finish and again in
+    # the result section below what was written, which is the last section.
+    from test_cli_next import CHECKS_LINE
+
+    shown = next_screens(monkeypatch, tmp_path)
+    for name in ("written", "template"):
+        lines = without_instructions(shown[name].stderr.splitlines())
+        sections = [each for each in blocks(lines) if not each[0].startswith(screen.PREFIX)]
+        assert sections[-1][0] == "Result", name
+        assert " ".join(" ".join(sections[1]).split()) == CHECKS_LINE, name
+        assert " ".join(" ".join(sections[-1][1:]).split()).endswith(CHECKS_LINE), name
+
+
 EXPECTED = Path(__file__).parent / "golden" / "expected"
 
 
@@ -941,7 +1049,7 @@ def literals(tree: ast.AST) -> list[str]:
     ]
 
 
-SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 3, "off a terminal": 0}
+SOURCE_WORDS_TODAY = {"derived block": 1, "sealed read rule": 1, "the checks'": 2, "off a terminal": 0}
 """The internal words that appear in no prompt a model reads, counted in
 the source's string literals on 2026-10-21 (step 2). Each conversion
 lowers its number; none may rise. Step 3 took `derived block` from 5 to
@@ -949,12 +1057,16 @@ lowers its number; none may rise. Step 3 took `derived block` from 5 to
 (`hooks.py`), read by a developer who opens the hook file, not a screen.
 Step 4 took `off a terminal` from 1 to 0 (setup's help); step 6 took
 `the checks'` from 4 to 3 (the agents' data screen; the one left in
-`agents.py` is the judge's prompt, which stays)."""
+`agents.py` is the judge's prompt, which stays); step 7 took it from 3 to 2
+(`samt next`'s calls line; the one left in `cli.py` is `samt measure`'s,
+step 8's)."""
 
-WARNING_STRINGS_TODAY = 22
+WARNING_STRINGS_TODAY = 21
 """`warning:` strings outside `screen.py` on 2026-10-21: every one a
 print site that becomes `screen.warning` as its command is converted.
-Step 4 converted setup's three (25 to 22)."""
+Step 4 converted setup's three (25 to 22); step 7 took `samt next`'s
+`next: warning:` above a finding's instruction (22 to 21), now a body line
+saying how the agents and their judge did on the sample projects."""
 
 
 def test_no_new_line_brings_an_internal_word_back_into_the_source():
@@ -975,7 +1087,7 @@ def test_no_new_line_brings_an_internal_word_back_into_the_source():
 HELP_WORDS_TODAY: dict[str, tuple[str, ...]] = {
     "samt": (),
     "samt agents": (),
-    "samt next": ("the checks'",),
+    "samt next": (),
     "samt measure": ("pair", "standing", "row", "destination"),
     "samt init": (),
     "samt sync": (),

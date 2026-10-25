@@ -244,7 +244,7 @@ def goal_version(inputs: Inputs, phase: int | None, criterion: int | None) -> st
     return findings.goal_version(inputs.phases[phase - 1].criteria[criterion - 1])
 
 
-NO_BOUNDS = "{key} names no file: samt cannot bound an instruction for it"
+NO_BOUNDS = "{key} names no file, so no instruction can be bounded to it"
 UNCLEAR_ASIDE = "{key} is unclear to the {role} agent ({concern}): a criterion with two readings is yours to reword in FINAL_RESULT.md, not the agent's to pick"
 UNTOUCHED_ASIDE = "the {role} agent raised untouched on {key}: goal no work went to is a next step already"
 
@@ -322,7 +322,7 @@ def candidates(
         for stored in result.findings:
             where, note = findings.current(stored, inputs)
             if note is not None or where is None:
-                aside.append(f"a {stored.kind} finding on {stored.where} is {note}")
+                aside.append(f"{'an' if stored.kind[0] in 'aeiou' else 'a'} {stored.kind} finding on {stored.where} is {note}")
                 continue
             if stored.kind == "unclear":
                 aside.append(UNCLEAR_ASIDE.format(key=where, role=stored.role, concern=stored.concern))
@@ -414,35 +414,82 @@ def _kind_words(kind: str) -> str:
 
 def kind_words(kind: str) -> str:
     """`proven error (CONTRADICTED)`, `raised error (cannot-fail)`, `drift`,
-    `next step`: the kind as the screen names it."""
+    `next step`: the kind as the writer's facts name it (`facts_text`). The
+    screen's words are `screen_kind`'s (step 7 of the plan):
+    these are on the wire, and a recording measures the prompt it was
+    recorded on."""
     return _kind_words(kind)
 
 
-def counted_words(found: Sequence[Candidate], *, result: Result | None, pair: str | None, standing: str | None) -> str:
-    """`1 proven error from the report; 2 raised errors and 1 drift from samt
-    agents 2026-10-18 14:03Z (...); 2 next steps`, or `nothing to write`."""
-    proven = sum(1 for c in found if c.fact.kind in PROVEN)
-    raised = sum(1 for c in found if c.fact.kind in RAISED)
-    drift = sum(1 for c in found if c.fact.kind == "drift")
-    steps = sum(1 for c in found if c.fact.kind == "next-step")
+SCREEN_KINDS: dict[str, str] = {
+    "contradicted": "a Done line the disk disproves",
+    "guard-broken": "a guard that broke",
+    "behind": "an earlier phase's criterion not met",
+    "not-as-claimed": "code not as claimed (an agent's finding)",
+    "cannot-fail": "a test that cannot fail (an agent's finding)",
+    "drift": "drift from the goal (an agent's finding)",
+    "next-step": "next step",
+}
+"""The kinds in the user's words, on `samt next`'s screen and nowhere a
+model reads (the plan, the `samt next` table; decided
+2026-10-21). Pinned to cover `KINDS`."""
+
+NOTHING_TO_WRITE = "nothing to write: no error, no drift and no next step the facts can bound"
+
+
+def screen_kind(kind: str) -> str:
+    """`a Done line the disk disproves`, `next step`: the kind as the screen
+    names it."""
+    return SCREEN_KINDS[kind]
+
+
+def source_words(fact: Fact) -> str:
+    """Where a candidate's fact comes from, for its row in `To write`: this
+    run's report for an error the report proves, the stored `samt agents`
+    run and its instant for a finding; nothing for a next step, which is
+    the report's too and needs no saying twice."""
+    if fact.kind in PROVEN:
+        return "from the report"
+    if fact.kind in RAISED or fact.kind == "drift":
+        return f"from samt agents, {when(fact.at)}"
+    return ""
+
+
+def to_write_rows(found: Sequence[Candidate], indent: str = "  ", width: int = 80) -> list[str]:
+    """The candidates as `To write` lists them, one per line in the plan's
+    order: the number, the kind in the user's words, the criterion (a
+    drift's cited path), and the source, each in its column; a source that
+    would pass the width goes on the next line under its column."""
     if not found:
-        return "nothing to write: no error, no drift and no next step the facts can bound"
-    parts: list[str] = []
-    if proven:
-        parts.append(f"{proven} proven error{'s' if proven != 1 else ''} from the report")
-    if raised or drift:
-        kinds = []
-        if raised:
-            kinds.append(f"{raised} raised error{'s' if raised != 1 else ''}")
-        if drift:
-            kinds.append(f"{drift} drift")
-        source = f"samt agents {when(result.at)}" if result is not None else "samt agents"
-        if pair is not None:
-            source += f" ({pair}; {standing or 'the pair cleared the bar'})"
-        parts.append(f"{' and '.join(kinds)} from {source}")
-    if steps:
-        parts.append(f"{steps} next step{'s' if steps != 1 else ''}")
-    return "; ".join(parts)
+        return []
+    number = len(str(len(found))) + 2
+    kind = max(len(screen_kind(c.fact.kind)) for c in found) + 2
+    where = max(len(c.fact.where) for c in found) + 2
+    column = len(indent) + number + kind + where
+    lines: list[str] = []
+    for index, candidate in enumerate(found, start=1):
+        head = f"{indent}{str(index).ljust(number)}{screen_kind(candidate.fact.kind).ljust(kind)}{candidate.fact.where.ljust(where)}"
+        source = source_words(candidate.fact)
+        if not source:
+            lines.append(head.rstrip())
+        elif len(head) + len(source) <= width:
+            lines.append(head + source)
+        else:
+            lines.extend([head.rstrip(), " " * column + source])
+    return lines
+
+
+def also_words(found: Sequence[Candidate], index: int) -> str | None:
+    """`about the same criterion as 1`: a candidate's `also` in the screen's
+    terms, the number of the earlier candidate it shares a criterion with
+    (the stored `also` names that one's kind for the writer)."""
+    candidate = found[index]
+    if candidate.also is None:
+        return None
+    for earlier, other in enumerate(found[:index], start=1):
+        if other.key == candidate.key:
+            return f"about the same criterion as {earlier}"
+    return "about a criterion an earlier instruction also names"
 
 
 def when(at: str) -> str:
@@ -1138,9 +1185,9 @@ def state_lines(entries: Iterable[tuple[Path, Instruction]]) -> list[str]:
     lines: list[str] = []
     for _, each in entries:
         if each.state == "delivered" and not each.reported:
-            lines.append(f"delivered: the {kind_words(each.kind)} on {each.where}, approved {when(each.at)}, was handed to your coding agent at {when(each.changed_at or each.at)}")
+            lines.append(f"delivered: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)}, was handed to your coding agent at {when(each.changed_at or each.at)}")
         elif each.state == "cancelled" and not each.reported:
-            lines.append(f"cancelled and returned to you: the {kind_words(each.kind)} on {each.where}, approved {when(each.at)} -- {each.reason}; it is a candidate again from the facts as they are now")
+            lines.append(f"cancelled and returned to you: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)} -- {each.reason}; it is a candidate again from the facts as they are now")
         elif each.state == "pending":
-            lines.append(f"pending: the {kind_words(each.kind)} on {each.where}, approved {when(each.at)}, waits for your coding agent's next stop; not proposed again")
+            lines.append(f"pending: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)}, waits for your coding agent's next stop; not proposed again")
     return lines

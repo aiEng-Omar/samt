@@ -67,14 +67,14 @@ def test_the_planted_contradiction_is_one_proven_error_bounded_to_the_criterions
     assert fact.details == ("src/app/report.py does not exist",) and fact.statement == "src/app/report.py exists"
     assert cands[0].bounds == ("src/app/report.py",)
     assert cands[0].version == findings.goal_version(inputs.phases[1].criteria[0])
-    assert instructions.counted_words(cands, result=None, pair=None, standing=None) == "1 proven error from the report"
+    assert instructions.to_write_rows(cands) == ["  1  a Done line the disk disproves  2.1  from the report"]
 
 
 def test_a_broken_guard_is_a_proven_error_and_the_current_phases_unmet_criterion_a_next_step():
     _, _, _, cands, _ = candidates_of("guarded")
     assert [(c.fact.kind, c.fact.key) for c in cands] == [("guard-broken", "1.2"), ("next-step", "2.1")]
     assert cands[1].fact.current_phase == 2 and cands[1].fact.phase_title == "CLI"
-    assert instructions.counted_words(cands, result=None, pair=None, standing=None) == "1 proven error from the report; 1 next step"
+    assert instructions.to_write_rows(cands) == ["  1  a guard that broke  1.2  from the report", "  2  next step           2.1"]
 
 
 def test_an_earlier_phases_unmet_criterion_is_behind_and_the_order_is_the_plans():
@@ -100,9 +100,12 @@ def test_a_finding_is_a_raised_error_bounded_to_the_criterions_files_with_the_ci
     raised = cands[1]
     assert raised.bounds == ("src/app/models.py",) and raised.fact.role == "conformance" and raised.fact.at == RUN_AT
     assert raised.fact.warning and "below the bar" in raised.fact.warning and raised.also is None
-    assert instructions.counted_words(cands, result=result_with(inputs, found), pair="p judged by q", standing="the pair measured below the bar").endswith(
-        "; 1 raised error from samt agents 2026-10-18 14:03Z (p judged by q; the pair measured below the bar)"
-    )
+    # A source past the width goes on the next line, under its column.
+    assert instructions.to_write_rows(cands) == [
+        "  1  a Done line the disk disproves            2.1  from the report",
+        "  2  code not as claimed (an agent's finding)  1.1",
+        "                                                    from samt agents, 2026-10-18 14:03Z",
+    ]
 
 
 def test_a_finding_on_the_criterion_the_report_fails_says_it_is_about_the_same_line():
@@ -110,6 +113,8 @@ def test_a_finding_on_the_criterion_the_report_fails_says_it_is_about_the_same_l
     _, _, _, cands, _ = candidates_of("planted", found)
     assert [c.fact.kind for c in cands] == ["contradicted", "cannot-fail"]
     assert cands[1].bounds == ("src/app/report.py", "src/app/cli.py") and cands[1].also == "about the same criterion as the proven error (CONTRADICTED) above"
+    # The screen says it by number; the stored words are the writer's (`facts_text`).
+    assert instructions.also_words(cands, 1) == "about the same criterion as 1" and instructions.also_words(cands, 0) is None
 
 
 def test_a_drift_is_bounded_to_its_cited_path_alone_and_unclear_untouched_and_older_findings_are_set_aside():
@@ -127,7 +132,7 @@ def test_a_drift_is_bounded_to_its_cited_path_alone_and_unclear_untouched_and_ol
     # Reworded since: on an older goal, set aside with the store's note.
     older = inputs.model_copy(update={"phases": [inputs.phases[0], inputs.phases[1].model_copy(update={"criteria": ["src/app/report.py exists and defines def render", "src/app/cli.py defines def main now"]})]})
     _, aside = instructions.candidates(older, report, report_at=AT, result=result_with(inputs, unclear), warning=None, pair=None)
-    assert aside == ["a unclear finding on 2.2 is on an older goal: 2.2 was reworded since this was raised"]
+    assert aside == ["an unclear finding on 2.2 is on an older goal: 2.2 was reworded since this was raised"]
 
 
 def test_a_criterion_naming_no_file_has_no_bounds_and_is_set_aside_and_the_checks_failing_leaves_the_findings():
@@ -418,13 +423,27 @@ def test_mark_rewrites_sealed_and_state_lines_say_delivered_cancelled_and_pendin
     entries, notes = instructions.read(project)
     assert notes == [] and entries[0][1] == delivered and instructions.pending(project) == []
     lines = instructions.state_lines(entries)
-    assert lines == ["delivered: the proven error (CONTRADICTED) on 2.1, approved 2026-10-19 10:02Z, was handed to your coding agent at 2026-10-19 10:41Z"]
+    assert lines == ["delivered: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z, was handed to your coding agent at 2026-10-19 10:41Z"]
     cancelled = instructions.mark(project, path, pending, state="cancelled", at="2026-10-19T10:41:00Z", reason="src/app/report.py changed")
     assert instructions.state_lines([(path, cancelled)]) == [
-        "cancelled and returned to you: the proven error (CONTRADICTED) on 2.1, approved 2026-10-19 10:02Z -- src/app/report.py changed; it is a candidate again from the facts as they are now"
+        "cancelled and returned to you: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z -- src/app/report.py changed; it is a candidate again from the facts as they are now"
     ]
-    assert instructions.state_lines([(path, pending)]) == ["pending: the proven error (CONTRADICTED) on 2.1, approved 2026-10-19 10:02Z, waits for your coding agent's next stop; not proposed again"]
+    assert instructions.state_lines([(path, pending)]) == ["pending: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z, waits for your coding agent's next stop; not proposed again"]
     assert instructions.state_lines([(path, delivered.model_copy(update={"reported": True}))]) == []
+
+
+
+def test_the_screen_names_every_kind_in_the_users_words_and_the_writer_keeps_its_own():
+    # Step 7 of the plan: `screen_kind` on the screen, `kind_words`
+    # in the writer's facts (on the wire, unchanged), both over the closed table.
+    from samt import screen
+
+    assert set(instructions.SCREEN_KINDS) == set(instructions.KINDS)
+    for kind in instructions.KINDS:
+        assert screen.banned(instructions.screen_kind(kind)) == [], kind
+    assert instructions.kind_words("contradicted") == "proven error (CONTRADICTED)"
+    assert instructions.screen_kind("contradicted") == "a Done line the disk disproves"
+    assert screen.banned(instructions.NOTHING_TO_WRITE) == [] and screen.banned(instructions.NO_BOUNDS) == []
 
 
 # --- the delivery ------------------------------------------------------------------------------------

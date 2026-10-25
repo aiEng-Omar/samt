@@ -20,11 +20,14 @@ Its rules:
   confidence or verdict has a field to go in, pinned. Nothing here reaches
   `admit_claim`, the `Report`, `--json`, `history.Entry` or an MCP result:
   there is no field for an instruction anywhere, pinned. The checks `samt
-  next` runs first are `full_run`, unchanged; their report is printed on
-  stdout and recorded as `samt .` would -- the same bytes, pinned -- and the
-  command's own exit code is 0 once the first question was answered yes,
-  whatever the checks or the calls did. A hook that wants the checks' exit
-  code runs `samt .`.
+  next` runs first are `full_run`, unchanged; their report is recorded as
+  `samt .` would, said on stderr in one line naming every problem it holds
+  (`report.summary_line`) when they finish and again last in the result, and
+  printed on stdout under `--details` -- the same bytes as `samt .`, pinned
+  (decided 2026-10-21, question 1 of the plan; this sentence
+  amended with its step 7, 2026-10-24) -- and the command's own exit code is
+  0 once the question was answered, whatever the checks or the calls did. A
+  hook that wants the checks' exit code runs `samt .`.
 - **Three kinds, in this order: errors, drift, next steps** (decision 6),
   and within errors the proven before the raised (decided 2026-10-19). The
   table is closed (`instructions.KINDS`): `contradicted` (a CONTRADICTED
@@ -61,10 +64,16 @@ Its rules:
   shown and confirmed (below).
 - **A pair's standing does not exclude a finding** (decided 2026-10-19,
   question 3). A finding from a pair below the bar, cleared once or never
-  measured is a candidate; one plain warning stands above its instruction on
-  the screen and inside the delivered text's attribution line
-  (`cli.JUDGE_STANDING`'s words: `this finding comes from a pair that
-  measured below the bar on the sample projects`). The round count is not
+  measured is a candidate; one plain sentence stands under its instruction's
+  title on the screen (`cli.NEXT_FROM_BELOW` with `NEXT_STANDING`'s words,
+  one per standing and true for each: `this finding is from agents and a
+  judge that are not measured on the sample projects`; a body line, never a
+  `warning:`, saying nothing of delivery, since an instruction the user
+  approves is delivered whatever the standing -- decided 2026-10-24, step 7
+  of the plan) and inside the delivered text's attribution line
+  (`cli.JUDGE_STANDING`'s words, on the wire and unchanged: `this finding
+  comes from a pair that measured below the bar on the sample projects`).
+  The round count is not
   read either: a finding already handed over as "check this" may still
   become an instruction, since the two say different things.
 - **The writer proposes a text; code checks it; a person reads it.** One
@@ -125,32 +134,56 @@ Its rules:
   The template does not tell the agent to write a Done line for a next step:
   that is the note's job (`notes.py`).
 - **The price before every call; a person at a terminal.** The screen
-  (stderr, flushed, before the first question) says what the checks will do,
-  the model with its provider and base URL, the picture's size in bytes and
-  tokens (the newest recorded report's, said as such, or the goal's alone
-  when none is recorded), up to how many calls (the checks' one, then one
-  per instruction samt can already name from the store and the last
-  recorded run), the ceiling in dollars as `measure.ceiling_words` counts a
-  prompt (the picture plus the facts at `CHARS_PER_TOKEN`, every output at
-  512, the checks' call in the same line), and where approved instructions
-  go (`cli.NEXT_DELIVERY` where a stop hook is installed, `NEXT_NO_HOOK`
-  where none is; `hooks.stop_hook_installed`). Then the price line
-  (`announce_price`, up to), the question `Run the checks and write?
-  [y/N]`; after the checks the candidates by kind with their sources, what
-  was set aside and why, the ceiling again with the count known, `Write the
-  first? [y/N]`; then, per instruction, `hold_reason` with the trust file
-  read afresh, the price line for one call, the call, the checks, the text
-  whole between marker lines with its kind, its fact and the warning, and
-  one question with four answers -- `a` approve, `e` edit (a paragraph,
-  Enter on an empty line ends it, as `draft.describe` reads one, pinned),
-  `d` delete, Enter stops (`NEXT_STOPPED`). Needs a terminal
-  (`setup.interactive`); refused off one, under `samt pause`, on a loader
-  error, and without a key where the checks or the writer would call a
-  model (`--template` makes the writer free; the checks still call one
-  where the goal is not anchored end to end), each before anything is
-  spent, exit 2. Every writer call is one ledger line of the new kind `next`
-  (`ledger.KIND_WORDS`: `next instruction call`); the checks' is `propose`.
-  Automatic mode changes nothing: there is no automatic `samt next`.
+  (stderr, flushed, before the one question) is the shape of
+  docs/boundaries/screens.md since step 7 of the plan
+  (2026-10-24): the title `samt next: writes instructions for your coding
+  agent from what samt found` (`cli.NEXT_TITLE`) and the four items --
+  `Does:` what the checks will do (their model call, the test commands, the
+  probes) and then one call per instruction, each priced before it, with
+  how many samt can already name from the store and the last recorded run;
+  `Model:` the model with its provider and base URL (`cli.model_item`);
+  `Sent:` the checks' outline and, per instruction, the report and the goal
+  with the picture's size (the newest recorded report's, said as such, or
+  the goal's alone when none is recorded) and its facts, no file text beyond
+  the lines the report and the store already hold; `Cost:` the most the
+  calls can cost (`cli.cost_words`: the picture plus the facts at
+  `CHARS_PER_TOKEN`, every output at 512, the checks' call with them, at the
+  price the provider lists now or the one typed) and today's spend. Beneath
+  them, where approved instructions go (`cli.NEXT_DELIVERY` where a stop
+  hook is installed, `NEXT_NO_HOOK` where none is;
+  `hooks.stop_hook_installed`); under `--details` the picture in tokens and
+  how the most was counted (`measure.ceiling_words`). Then the question
+  `Run the checks and write? [y/N]`. After the checks, their one line; then
+  `To write`: the candidates in the plan's order, each its kind in the
+  user's words (`instructions.screen_kind`; `kind_words` keeps serving the
+  writer's facts, on the wire), its criterion and its source
+  (`instructions.to_write_rows`), the agents and their judge behind any
+  finding and how they did on the sample projects, what the store says
+  since the last run, what was set aside and why, and the most the calls
+  can cost now that the count is known -- and the writing starts: there is
+  no second question (decided 2026-10-21, question 4; the first question's
+  words and each call's line are the consent). Per instruction, its title
+  (`[1 of 2]  a Done line the disk disproves, 2.1`), the sentence on agents
+  that did not clear the bar, `hold_reason` with the trust file read
+  afresh, the call's line (`cli.session_call`, as the draft and `samt seal`
+  say each call of a session: `calling <model>: call 1 of at most 2; at
+  most $0.01, ...; today $0.00 so far`), the call, the checks, the text
+  whole between marker lines, and one question with four answers -- `a`
+  approve, `e` edit (a paragraph, Enter on an empty line ends it, as
+  `draft.describe` reads one, pinned), `d` delete, Enter stops
+  (`NEXT_STOPPED`). Last, `Result` (rule 2): how many the model wrote and
+  how many were samt's fixed text with each reason, said only when there
+  were some; how many were approved, deleted and not reached; the notices
+  and the ledger's lines; where the checks were recorded; the checks' line
+  again. The store's path is said under `--details` and in `samt history`.
+  Needs a terminal (`setup.interactive`); refused off one, under `samt
+  pause`, on a loader error, and without a key where the checks or the
+  writer would call a model (`--template` makes the writer free; the checks
+  still call one where the goal is not anchored end to end), each before
+  anything is spent, exit 2, the refusals in `screen.SAID`'s words. Every
+  writer call is one ledger line of the new kind `next` (`ledger.KIND_WORDS`:
+  `next instruction call`); the checks' is `propose`. Automatic mode changes
+  nothing: there is no automatic `samt next`.
 - **The store is code's, sealed, outside the repo** (`instructions.write`,
   `read`, `pending`, `mark`): one file per approved or deleted instruction
   under `<config>/samt/next/<project key>/`, sealed as the findings store is
@@ -210,9 +243,9 @@ Its rules:
   `tests/golden/test_next_recorded.py`, step 4 of the plan, recorded
   2026-10-20 on `openai/gpt-6-luna`: six kinds, all six the model's text;
   `behind` has no golden and cannot, since the current phase is the first
-  incomplete one, pinned), the fallback counted and said on the run's last
-  line (`3
-  instructions written by the model, 1 shown as the template (...)`), and
+  incomplete one, pinned), the fallback counted and said on the result's
+  first line (`2 instructions written by the model, 1 shown as samt's fixed
+  text (...)`), and
   the facts gated where they come from (the verifier, the report, the
   pair's standing said inside a finding's instruction).
 

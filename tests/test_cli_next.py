@@ -1,16 +1,23 @@
-"""`samt next` from the command line: the refusals, the screen, the two
-questions, the checks, the writer with a scripted client, code's checks and
+"""`samt next` from the command line: the refusals, the screen, the
+question, the checks, the writer with a scripted client, code's checks and
 the template, the four answers, the store, the copy block, the ledger kind,
 the exit code. Offline: the recorded proposer reply answers the checks' call,
 then one scripted reply per writer call, in order.
 
 The project is the one `tests/test_proposer.py` records against: three
 criteria written as prose and a Done line naming a file that is not there, so
-the checks' report says CONTRADICTED -- one proven error, and one next step
-(2.2) -- and this command still exits 0.
+the checks' report says CONTRADICTED -- one Done line the disk disproves, and
+one next step (2.2) -- and this command still exits 0.
+
+The screen is the shape of docs/boundaries/screens.md since step 7 of
+the plan (2026-10-24): the four items before the one question,
+the checks in one line, `To write`, each instruction under its title, and
+`Result` last. Most assertions read the screen flattened (`flat`), so a
+sentence is pinned whatever the width wrapped it at.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,20 +30,24 @@ from test_hooks import stdin_for
 from test_proposer import KEY_ENV, PLANTED, recorded, sample_project, write
 from typer.testing import CliRunner
 
+import samt.cli
 import samt.measure
 import samt.setup
-from samt import findings, history, instructions, ledger, trust
+from samt import findings, history, instructions, ledger, screen, trust
 from samt.cli import (
     EXIT_NO_REPORT,
     EXIT_OK,
+    NEXT_APPROVED_NO_HOOK,
     NEXT_COPY_BEGIN,
     NEXT_COPY_END,
+    NEXT_DELETED,
     NEXT_DELIVERY,
     NEXT_NEEDS_TERMINAL,
     NEXT_NO_HOOK,
     NEXT_NOT_RUN,
     NEXT_PAUSED,
     NEXT_STOPPED,
+    NEXT_TITLE,
     app,
     history_app,
     main,
@@ -45,6 +56,7 @@ from samt.cli import (
 from samt.hooks import stop_hook_check
 from samt.proposer import MODEL_ENV, ProposerError  # at import, before any boundary test evicts and re-imports the proposer
 from samt.report import render_text
+from samt.trust import Price
 
 runner = CliRunner()
 
@@ -54,6 +66,10 @@ CONTRADICTED_2_1 = (
     "function, or correct the Done line that claims it."
 )
 NEXT_2_2 = "Criterion 2.2 is the next step of phase 2: make README.md document the report command, in README.md."
+CHECKS_LINE = "The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1, 2.2); phase 2 of 2"
+LISTED = Price(input_per_million=0.1, output_per_million=0.4)
+"""A price OpenRouter lists for the model, so the figures show: the list is
+read once per process in a real run and never in a test."""
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +88,8 @@ def planted(tmp_path: Path) -> Path:
 def planted_like(where: Path) -> Path:
     """The recorded project without README.md: 2.2's claim (`README.md
     exists`, after the gate) is then UNVERIFIED and 2.2 is the current
-    phase's next step -- two candidates, one proven error and one next step."""
+    phase's next step -- two candidates, one Done line the disk disproves
+    and one next step."""
     root, _, _ = sample_project(where)
     (root / "README.md").unlink()
     return root
@@ -83,14 +100,19 @@ def written(text: str) -> Any:
     return reply({"text": text}, tool=instructions.TOOL_NAME)
 
 
-def next_run(monkeypatch, root: Path, *args: str, client: ScriptedClient | None = None, answers: str = "y\ny\na\na\n") -> Any:
+def next_run(monkeypatch, root: Path, *args: str, client: ScriptedClient | None = None, answers: str = "y\na\na\n") -> Any:
     client = client or ScriptedClient(recorded(), written(CONTRADICTED_2_1), written(NEXT_2_2))
     use_client(monkeypatch, client)
     return runner.invoke(next_app, [str(root), *args], input=answers)
 
 
-def said(result: Any, prefix: str = "samt: next") -> list[str]:
-    return [line for line in result.stderr.splitlines() if line.startswith(prefix)]
+def flat(result: Any) -> str:
+    """stderr as one line of words: a sentence the width wrapped is whole."""
+    return " ".join(result.stderr.split())
+
+
+def words(text: str) -> str:
+    return " ".join(text.split())
 
 
 def stored(root: Path) -> list[instructions.Instruction]:
@@ -107,7 +129,9 @@ def kinds(root: Path) -> list[str]:
 def test_off_a_terminal_it_is_refused_with_nothing_spent(monkeypatch, planted: Path):
     monkeypatch.setattr(samt.setup, "interactive", lambda: False)
     result = next_run(monkeypatch, planted, client=ScriptedClient())
-    assert result.exit_code == EXIT_NO_REPORT and f"samt: {NEXT_NEEDS_TERMINAL}" in result.stderr
+    assert result.exit_code == EXIT_NO_REPORT and result.stderr.splitlines() == [f"samt: {NEXT_NEEDS_TERMINAL}"]
+    # The one message every paid command prints there (rule 7 of docs/boundaries/screens.md).
+    assert NEXT_NEEDS_TERMINAL == screen.said("needs_terminal", command="next")
     assert ledger.read(planted)[0] == [] and stored(planted) == [] and history.read(planted)[0] == []
 
 
@@ -128,7 +152,8 @@ def test_a_folder_no_model_resolves_for_prints_the_one_message_first(monkeypatch
 def test_a_pause_a_broken_goal_file_and_a_missing_key_are_refused_before_anything_is_spent(monkeypatch, planted: Path):
     trust.pause(planted)
     result = next_run(monkeypatch, planted, client=ScriptedClient())
-    assert result.exit_code == EXIT_NO_REPORT and f"samt: {NEXT_PAUSED}" in result.stderr
+    assert result.exit_code == EXIT_NO_REPORT and result.stderr.splitlines() == [f"samt: {NEXT_PAUSED}"]
+    assert NEXT_PAUSED == screen.said("paused")
     trust.resume(planted)
     write(planted, "FINAL_RESULT.md", "# g\n\nno phases here\n")
     result = next_run(monkeypatch, planted, client=ScriptedClient())
@@ -148,59 +173,90 @@ def test_template_still_needs_a_key_where_the_checks_call_a_model(monkeypatch, p
     assert result.exit_code == EXIT_NO_REPORT and KEY_ENV in result.stderr
 
 
-# --- the screen and the first question ------------------------------------------------------
+# --- the screen and the question ------------------------------------------------------------
 
 
-def test_the_screen_is_said_before_the_question_and_n_spends_nothing(monkeypatch, planted: Path):
+def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(monkeypatch, planted: Path):
     result = next_run(monkeypatch, planted, client=ScriptedClient(), answers="n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert lines[0].startswith("samt: next: instructions for your coding agent") and "nothing goes without your approval" in lines[0]
-    assert lines[1] == "samt: next: the checks run first, as samt . does: 1 model call, no test command (pass --run-tests)"
-    assert lines[2].startswith("samt: next: model ") and "shown the whole report and the goal" in lines[2] and "no run is recorded yet" in lines[2]
-    assert "no file text is sent beyond the lines the report and the store already hold" in lines[2]
-    assert lines[3] == "samt: next: up to 1 model call: the checks' 1, then 1 per instruction samt can already name (0: the stored findings, and the criteria the last recorded run has as not met), each priced before it"
-    assert lines[4].startswith("samt: next: cost: ")
-    assert lines[5] == f"samt: {NEXT_NO_HOOK}"
-    assert "samt: calling " in result.stderr and "up to 1 model call" in result.stderr
-    assert f"samt: {NEXT_NOT_RUN}" in result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[0] == NEXT_TITLE
+    items = [line for line in lines[1:] if re.match(r"^  [A-Z][a-z]+:", line)]
+    assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS)
+    text = flat(result)
+    assert (
+        "Does: the checks first (1 model call, no test command: pass --run-tests), then one call per "
+        "instruction the checks find, each priced before it; you approve, edit or delete every text, and "
+        "Enter stops at any point"
+    ) in text
+    assert "on OpenRouter (https://openrouter.ai/api/v1)" in text
+    assert re.search(
+        r"Sent: for the checks, the file tree and symbol names, never file contents; for each instruction, the report "
+        r"and the goal \(about \d+ bytes: the goal alone, since no run is recorded yet\) with its facts; no file text "
+        r"beyond the lines the report and the store already hold",
+        text,
+    ), text
+    assert "Cost: " in text and "today $0.00 so far" in text
+    assert words(NEXT_NO_HOOK) in text
+    # The price line's facts are the items: no `calling` line before the question.
+    assert "samt: calling " not in result.stderr
+    assert lines[-1] == f"samt: {NEXT_NOT_RUN}" and NEXT_NOT_RUN == screen.said("not_run")
+    assert "Run the checks and write? [y/N]" in result.stdout
     assert "Current phase" not in result.stdout and ledger.read(planted)[0] == [] and history.read(planted)[0] == []
 
 
 def test_with_a_recorded_run_and_a_stop_hook_the_screen_counts_what_it_can_name(monkeypatch, planted: Path):
-    first = next_run(monkeypatch, planted, answers="y\nn\n")
+    first = next_run(monkeypatch, planted, answers="y\n\n")
     assert first.exit_code == EXIT_OK, first.stderr
     from samt.cli import hooks_app
 
     assert runner.invoke(hooks_app, [str(planted), "--install", "--agent", "claude"]).exit_code == EXIT_OK
     result = next_run(monkeypatch, planted, client=ScriptedClient(), answers="n\n")
-    lines = said(result)
-    assert "the newest recorded report's size" in lines[2]
-    # 2.1 is CONTRADICTED and not met, 2.2 not met: two instructions it can already name, plus the checks.
-    assert lines[3].startswith("samt: next: up to 3 model calls: the checks' 1, then 1 per instruction samt can already name (2:")
-    assert lines[5] == f"samt: {NEXT_DELIVERY}"
+    text = flat(result)
+    assert re.search(r"the report and the goal \(about [\d.]+ kB, from the last recorded run\)", text), text
+    # 2.1 is CONTRADICTED and not met, 2.2 not met: two instructions it can already name.
+    assert "then one call per instruction -- 2 samt can name now -- each priced before it" in text
+    assert words(NEXT_DELIVERY) in text and words(NEXT_NO_HOOK) not in text
+
+
+def test_details_says_how_the_most_was_counted_and_the_picture_in_tokens(monkeypatch, planted: Path):
+    # Rule 11: the token figure and the ceiling's derivation moved to --details.
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    default = next_run(monkeypatch, planted, client=ScriptedClient(), answers="n\n")
+    detailed = next_run(monkeypatch, planted, "--details", client=ScriptedClient(), answers="n\n")
+    for each in ("the picture the writer is shown: about", "0 instructions samt can name now", "cost, at most about"):
+        assert each not in flat(default) and each in flat(detailed), each
 
 
 # --- the run: the checks, the candidates, the writer, the four answers --------------------------
 
 
-def test_the_checks_report_is_on_stdout_the_instructions_on_stderr_and_the_exit_is_zero(monkeypatch, planted: Path, tmp_path: Path):
-    result = next_run(monkeypatch, planted)
+def test_the_checks_are_one_line_the_report_is_on_stdout_under_details_and_the_exit_is_zero(monkeypatch, planted: Path, tmp_path: Path):
+    result = next_run(monkeypatch, planted, "--details")
     assert result.exit_code == EXIT_OK, result.stderr
-    # The same bytes as `samt .` prints, pinned: the report is the checks' own.
+    # The same bytes as `samt .` prints, under --details (decided 2026-10-21,
+    # question 1): stdout after the first prompt and before the first answer's.
     root = planted_like(tmp_path / "same")
     use_client(monkeypatch, ScriptedClient(recorded()))
     plain = runner.invoke(app, [str(root)])
-    # Stdout after the first prompt and before the second is the checks' report.
     _, _, rest = result.stdout.partition("[y/N] ")
-    rest, _, _ = rest.partition("Write the first?")
+    rest, _, _ = rest.partition("Approve, edit")
     assert plain.exit_code == 1 and rest == plain.stdout and "CONTRADICTED" in rest
-    lines = said(result)
-    assert "samt: next: 1 proven error from the report; 1 next step" in lines
-    assert "samt: next: [1 of 2] proven error (CONTRADICTED) on 2.1" in lines
-    assert "samt: next: [2 of 2] next step on 2.2" in lines
+    # Without the flag: the one line, the report recorded, nothing on stdout but the questions.
+    quiet_root = planted_like(tmp_path / "quiet")
+    quiet = next_run(monkeypatch, quiet_root)
+    assert quiet.exit_code == EXIT_OK, quiet.stderr
+    assert "Current phase" not in quiet.stdout and len(history.read(quiet_root)[0]) == 1
+    assert CHECKS_LINE in flat(quiet)
+    lines = quiet.stderr.splitlines()
+    to_write = lines.index("To write")
+    assert lines[to_write + 1 : to_write + 3] == [
+        "  1  a Done line the disk disproves  2.1  from the report",
+        "  2  next step                       2.2",
+    ]
+    assert "[1 of 2]  a Done line the disk disproves, 2.1" in lines and "[2 of 2]  next step, 2.2" in lines
     # Each approved text is stored whole: the body, the attribution, the bound.
-    kept = stored(planted)
+    kept = stored(quiet_root)
     assert [each.state for each in kept] == ["pending", "pending"]
     first, second = kept
     assert first.kind == "contradicted" and first.key == "2.1" and first.bounds == (PLANTED,) and not first.template
@@ -216,37 +272,83 @@ def test_the_checks_report_is_on_stdout_the_instructions_on_stderr_and_the_exit_
     ]
     assert first.stamps[PLANTED] == "absent" and second.stamps["README.md"] == "absent"
     assert first.destination is not None and first.destination.provider == "openrouter"
-    # The copy block, twice, and the last line's count.
-    assert result.stderr.count(NEXT_COPY_BEGIN) == 2 and result.stderr.count(NEXT_COPY_END) == 2
-    assert "samt: next: 2 instructions written by the model, 0 shown as the template; 2 approved, 0 deleted, 0 not reached" in lines
-    assert kinds(planted) == ["propose", "next", "next"]
-    assert len(history.read(planted)[0]) == 1
+    # The copy block, twice, and the result's count, then the checks' line last.
+    assert quiet.stderr.count(NEXT_COPY_BEGIN) == 2 and quiet.stderr.count(NEXT_COPY_END) == 2
+    result_ = lines.index("Result")
+    assert words(" ".join(lines[result_ + 1 :])).startswith("2 instructions written by the model; 2 approved, 0 deleted ")
+    assert words(" ".join(lines[result_ + 1 :])).endswith(CHECKS_LINE)
+    assert kinds(quiet_root) == ["propose", "next", "next"]
+
+
+WHOLE_SCREEN = """\
+samt next: writes instructions for your coding agent from what samt found
+  Does:   the checks first (1 model call, no test command: pass --run-tests),
+          then one call per instruction the checks find, each priced before it;
+          you approve, edit or delete every text, and Enter stops at any point
+  Model:  openai/gpt-6-luna on OpenRouter (https://openrouter.ai/api/v1)
+  Sent:   for the checks, the file tree and symbol names, never file contents;
+          for each instruction, the report and the goal (about 469 bytes: the
+          goal alone, since no run is recorded yet) with its facts; no file text
+          beyond the lines the report and the store already hold
+  Cost:   at most $0.01, priced by the provider; today $0.00 so far
+  No samt stop hook is installed here (`samt hooks --install`): an approved
+  instruction waits in samt's store and is printed to copy by hand.
+<warnings>
+The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1, 2.2);
+  phase 2 of 2
+To write
+  1  a Done line the disk disproves  2.1  from the report
+  2  next step                       2.2
+  2 instructions, one model call each, at most $0.01 more; the first is written
+  now.
+[1 of 2]  a Done line the disk disproves, 2.1
+  calling openai/gpt-6-luna: call 1 of at most 2; at most $0.01, priced by the
+  provider; today under a cent so far
+---- the model's text; the last two lines are samt's and stay ----
+<2.1>
+----
+  approved; it waits in samt's store until a samt stop hook is installed
+---- the instruction, to copy by hand: from here ----
+<2.1>
+---- to here ----
+[2 of 2]  next step, 2.2
+  calling openai/gpt-6-luna: call 2 of at most 2; at most $0.01, priced by the
+  provider; today under a cent so far
+---- the model's text; the last two lines are samt's and stay ----
+<2.2>
+----
+  deleted; not proposed again while its fact stands
+Result
+  2 instructions written by the model; 1 approved, 1 deleted
+  Recorded in .samt/history, new and git-ignored; `samt history` reads it
+  The checks: 1 Done line contradicted (2.1), 2 of 3 criteria not met (2.1,
+  2.2); phase 2 of 2
+"""
 
 
 def test_the_whole_screen_as_the_user_sees_it(monkeypatch, planted: Path):
-    # The transcript, for the plan's reader: every stderr line of a run that
-    # approves the first and deletes the second. Pinned on its shape, not its
-    # instants.
-    result = next_run(monkeypatch, planted, answers="y\ny\na\nd\n")
+    # The reader's transcript (the plan, Part 5): every stderr
+    # line of a run that approves the first and deletes the second, with a
+    # model chosen and a listed price so the figures show. The checks'
+    # own warnings (the gate's, as `samt .` prints them) and each instruction's
+    # three lines are folded into one placeholder each; the instants into one.
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-6-luna")
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    result = next_run(monkeypatch, planted, answers="y\na\nd\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    text = result.stderr + result.stdout  # the questions are prompts, on stdout
-    for needle in (
-        "samt: next: instructions for your coding agent",
-        "Run the checks and write? [y/N]",
-        "samt: next: 1 proven error from the report; 1 next step",
-        "Write the first? [y/N]",
-        "samt: next: [1 of 2] proven error (CONTRADICTED) on 2.1",
-        "---- the model's text; the last two lines are samt's and stay ----",
-        CONTRADICTED_2_1,
-        "Approve, edit, delete, or Enter to stop [a/e/d]:",
-        "samt: next: approved and stored (pending) in",
-        NEXT_COPY_BEGIN,
-        NEXT_COPY_END,
-        "samt: next: [2 of 2] next step on 2.2",
-        "samt: next: deleted; not proposed again while its fact stands",
-        "samt: next: 2 instructions written by the model, 0 shown as the template; 1 approved, 1 deleted, 0 not reached",
-    ):
-        assert needle in text, needle
+    first, second = stored(planted)
+    shown = result.stderr
+    for text, name in ((first.text, "<2.1>"), (second.text, "<2.2>")):
+        shown = shown.replace(text + "\n", name + "\n")
+    lines = shown.splitlines()
+    warned = [index for index, line in enumerate(lines) if line.startswith("samt: warning: ")]
+    assert warned == list(range(warned[0], warned[-1] + 1)) and len(warned) == 4
+    lines[warned[0] : warned[-1] + 1] = ["<warnings>"]
+    assert lines == WHOLE_SCREEN.splitlines()
+    # The questions are prompts, on stdout, one before the checks and one per instruction.
+    assert result.stdout.count("Run the checks and write? [y/N] ") == 1
+    assert result.stdout.count("Approve, edit, delete, or Enter to stop [a/e/d]: ") == 2
+    assert "Write the first?" not in result.stdout + result.stderr
     assert [each.state for each in stored(planted)] == ["pending", "deleted"]
 
 
@@ -262,10 +364,10 @@ def test_the_price_line_is_on_the_stream_before_every_call(monkeypatch, planted:
     client = Listening(recorded(), written(CONTRADICTED_2_1), written(NEXT_2_2))
     result = next_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "up to 1 model call" in seen[0] and "samt: next: cost: " in seen[0]
-    # The writer's call: its own price line, and the second ceiling with the count known.
-    assert seen[1].count("samt: calling ") == 2 and "2 instructions to write, one call each" in seen[1]
-    assert seen[2].count("samt: calling ") == 3
+    assert words(seen[0]).startswith(NEXT_TITLE) and "Cost: " in seen[0] and "today $0.00 so far" in words(seen[0])
+    # Each writer call: its own line, `session_call`'s, with this call's number.
+    assert "calling openai/gpt-6-luna" in words(seen[1]) and "call 1 of at most 2;" in words(seen[1]) and "To write" in seen[1]
+    assert "call 2 of at most 2;" in words(seen[2])
     # The writer sees the picture then the facts, one forced strict tool with one field.
     body = client.calls[1]
     tool = body["tools"][0]["function"]
@@ -275,6 +377,8 @@ def test_the_price_line_is_on_the_stream_before_every_call(monkeypatch, planted:
     assert user.index("# goal") < user.index("# the report of") < user.index("# samt agents") < user.index("# the instruction's facts")
     assert render_text(history.read(planted)[0][0].report) in user
     assert "the Done line the report accuses: |" in user and f"the bounds (name each, and no other file): {PLANTED}" in user
+    # The writer's facts keep the kind words they were recorded on (the wire is frozen).
+    assert "# the instruction's facts: a proven error (CONTRADICTED)" in user
 
 
 def test_a_text_that_fails_a_check_shows_the_template_with_the_reason(monkeypatch, planted: Path):
@@ -283,26 +387,29 @@ def test_a_text_that_fails_a_check_shows_the_template_with_the_reason(monkeypatc
     other = "Criterion 2.1 and 1.1: write src/app/report.py."
     unnamed = "Criterion 2.1: write the report module."
     client = ScriptedClient(recorded(), written(outside), written(verdict))
-    result = next_run(monkeypatch, planted, client=client, answers="y\ny\n\n")
-    lines = said(result)
-    assert "samt: next: the model's text failed: names src/app/models.py, outside the instruction's bounds; the template is shown" in lines
+    result = next_run(monkeypatch, planted, client=client, answers="y\n\n")
+    text = flat(result)
+    assert "the model's text failed: names src/app/models.py, outside the instruction's bounds; the template is shown" in text
     assert "---- the template; the last two lines are samt's and stay ----" in result.stderr
     assert "Either make src/app/report.py do what 2.1 says, or correct that Done line." in result.stderr
-    assert f"samt: {NEXT_STOPPED}" in result.stderr
-    assert "samt: next: 0 instructions written by the model, 1 shown as the template (the model's text failed: names src/app/models.py, outside the instruction's bounds; the template is shown); 0 approved, 0 deleted, 2 not reached" in lines
-    for text, why in ((verdict, "carries a verdict word (CONTRADICTED)"), (other, "names another criterion of the goal, 1.1"), (unnamed, f"does not name {PLANTED}")):
+    assert words(NEXT_STOPPED) in text
+    assert (
+        "Result 1 shown as samt's fixed text (the model's text failed: names src/app/models.py, outside the "
+        "instruction's bounds); 0 approved, 0 deleted, 2 not reached"
+    ) in text
+    for text_, why in ((verdict, "carries a verdict word (CONTRADICTED)"), (other, "names another criterion of the goal, 1.1"), (unnamed, f"does not name {PLANTED}")):
         root = planted_like(planted.parent / why[:5].strip().replace(" ", "_"))
-        result = next_run(monkeypatch, root, client=ScriptedClient(recorded(), written(text)), answers="y\ny\n\n")
-        assert f"samt: next: the model's text failed: {why}" in result.stderr, why
+        result = next_run(monkeypatch, root, client=ScriptedClient(recorded(), written(text_)), answers="y\n\n")
+        assert f"the model's text failed: {why}" in flat(result), why
 
 
 def test_a_failed_call_a_reply_that_is_not_the_tool_and_a_hold_each_show_the_template(monkeypatch, planted: Path):
     client = ScriptedClient(recorded(), ProposerError("openrouter reported an error: boom"), prose("I would rather talk."))
-    result = next_run(monkeypatch, planted, client=client, answers="y\ny\na\na\n")
+    result = next_run(monkeypatch, planted, client=client, answers="y\na\na\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert "samt: next: the model's call failed: openrouter reported an error: boom; the template is shown" in lines
-    assert any(line.startswith("samt: next: the model's reply failed: ") for line in lines)
+    text = flat(result)
+    assert "the model's call failed: openrouter reported an error: boom; the template is shown" in text
+    assert "the model's reply failed: " in text
     assert all(each.template for each in stored(planted)) and kinds(planted) == ["propose", "next"]
     # A pause typed elsewhere stops the next call: the template, and no call.
     root = planted_like(planted.parent / "paused")
@@ -315,21 +422,24 @@ def test_a_failed_call_a_reply_that_is_not_the_tool_and_a_hold_each_show_the_tem
             trust.pause(root)
             return completion
 
-    result = next_run(monkeypatch, root, client=Pausing(recorded(), written(CONTRADICTED_2_1)), answers="y\ny\na\na\n")
+    result = next_run(monkeypatch, root, client=Pausing(recorded(), written(CONTRADICTED_2_1)), answers="y\na\na\n")
     assert result.exit_code == EXIT_OK and len(calls) == 1
-    assert any("no model call: paused" in line and "the template is shown" in line for line in said(result))
+    assert re.search(r"no model call: paused[^;]*; the template is shown", flat(result)), flat(result)
 
 
 def test_template_makes_no_writer_call_and_every_text_is_the_template(monkeypatch, planted: Path):
     client = ScriptedClient(recorded())
     result = next_run(monkeypatch, planted, "--template", client=client)
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt: next: --template: no writer call" in result.stderr
+    text = flat(result)
+    assert "then every instruction as samt's fixed text (--template: no model call for them)" in text
+    assert "; for the checks only (--template)" in text and "2 instructions, each samt's fixed text (--template); the first is shown now." in text
+    assert "samt: calling" not in result.stderr and "calling " not in text
     assert len(client.calls) == 1 and kinds(planted) == ["propose"]
     kept = stored(planted)
     assert len(kept) == 2 and all(each.template and each.destination is None for each in kept)
     assert kept[0].text.startswith("Criterion 2.1 says: ")
-    assert "samt: next: 0 instructions written by the model, 2 shown as the template; 2 approved" in result.stderr
+    assert "2 shown as samt's fixed text (--template); 2 approved, 0 deleted" in text
 
 
 def test_an_edit_may_widen_the_bounds_when_confirmed_and_the_other_checks_still_apply(monkeypatch, planted: Path):
@@ -337,13 +447,15 @@ def test_an_edit_may_widen_the_bounds_when_confirmed_and_the_other_checks_still_
     # The edit names a listed path outside the bounds: the bounds are listed
     # as they would be and confirmed; then a second edit carries a verdict
     # word and is asked again; Enter on an empty edit keeps the shown text.
-    answers = "y\ny\ne\n" + edit + "\n\ny\ne\nCriterion 2.1 is VERIFIED in src/app/report.py and src/app/models.py.\n\ne\n\na\nd\n"
+    answers = "y\ne\n" + edit + "\n\ny\ne\nCriterion 2.1 is VERIFIED in src/app/report.py and src/app/models.py.\n\ne\n\na\nd\n"
     result = next_run(monkeypatch, planted, answers=answers)
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert "samt: next: bounds: src/app/report.py, and now src/app/models.py" in lines
-    assert "samt: next: the edit failed: carries a verdict word (VERIFIED): an instruction relays a verdict as the report's, in the line code appends, never as its own; type it again" in lines
+    text = flat(result)
+    assert "bounds: src/app/report.py, and now src/app/models.py" in text
+    assert "the edit failed: carries a verdict word (VERIFIED): an instruction relays a verdict as the report's, in the line code appends, never as its own; type it again" in text
     assert "---- your text; the last two lines are samt's and stay ----" in result.stderr
+    # The title is said again above each text shown again.
+    assert result.stderr.splitlines().count("[1 of 2]  a Done line the disk disproves, 2.1") == 4
     first = stored(planted)[0]
     assert first.bounds == (PLANTED, "src/app/models.py") and not first.template and first.destination is None
     assert first.text.splitlines()[0] == edit
@@ -352,21 +464,24 @@ def test_an_edit_may_widen_the_bounds_when_confirmed_and_the_other_checks_still_
 
 
 def test_a_deleted_candidate_is_not_proposed_again_while_its_fact_stands_and_a_pending_one_waits(monkeypatch, planted: Path):
-    first = next_run(monkeypatch, planted, answers="y\ny\na\nd\n")
+    first = next_run(monkeypatch, planted, answers="y\na\nd\n")
     assert first.exit_code == EXIT_OK, first.stderr
+    assert words(NEXT_APPROVED_NO_HOOK) in flat(first) and words(NEXT_DELETED) in flat(first)
     second = next_run(monkeypatch, planted, client=ScriptedClient(recorded()), answers="y\n")
     assert second.exit_code == EXIT_OK, second.stderr
-    lines = said(second)
-    assert any(line.startswith("samt: next: pending: the proven error (CONTRADICTED) on 2.1") and "not proposed again" in line for line in lines)
-    assert "samt: next: 1 candidate you deleted earlier stands unchanged and is not proposed again" in lines
-    assert "samt: next: nothing to write: no error, no drift and no next step the facts can bound" in lines
-    assert "Write the first?" not in second.stderr and kinds(planted).count("next") == 2
+    text = flat(second)
+    assert re.search(r"pending: a Done line the disk disproves on 2\.1, approved [^,]+, waits for your coding agent's next stop; not proposed again", text), text
+    assert "1 candidate you deleted earlier stands unchanged and is not proposed again" in text
+    assert f"To write {instructions.NOTHING_TO_WRITE}" in text
+    assert "Approve, edit" not in second.stdout and kinds(planted).count("next") == 2
+    # Nothing written: the result is the record and the checks' line.
+    assert text.endswith(f"Result Recorded in .samt/history (2 runs kept) {CHECKS_LINE}")
     # The fact changes -- 2.2 is reworded, so its goal version differs -- and
     # the deleted candidate returns.
     goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
     write(planted, "FINAL_RESULT.md", goal.replace("README.md documents the report command", "README.md documents the report command and its flags"))
-    third = next_run(monkeypatch, planted, client=ScriptedClient(recorded(), written(NEXT_2_2)), answers="y\ny\n\n")
-    assert "samt: next: 1 next step" in said(third), third.stderr
+    third = next_run(monkeypatch, planted, client=ScriptedClient(recorded(), written(NEXT_2_2)), answers="y\n\n")
+    assert "  1  next step  2.2" in third.stderr.splitlines(), third.stderr
     assert "you deleted earlier" not in third.stderr
 
 
@@ -376,11 +491,16 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     cleared()
     stored_run(planted, claimed())
     client = ScriptedClient(ProposerError("openrouter rate limit reached. Wait, then retry."), written("Criterion 1.1 says the check method is real; Samt's conformance agent raised that it returns True whatever holds. Check src/app/models.py and make the check mean something."))
-    result = next_run(monkeypatch, planted, client=client, answers="y\ny\na\n")
+    result = next_run(monkeypatch, planted, client=client, answers="y\na\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert any(line.startswith("samt: next: the checks could not run: openrouter rate limit reached") for line in lines)
-    assert any(line.startswith("samt: next: 1 raised error from samt agents 2026-10-18 09:41Z (openai/gpt-6-luna on openrouter judged by vendor/cleared-judge on openrouter; the pair cleared the bar)") for line in lines)
+    text = flat(result)
+    assert "The checks could not run: openrouter rate limit reached" in text and "no instruction comes from the report this run, and the writer is told" in text
+    assert "  1  code not as claimed (an agent's finding)  1.1" in result.stderr.splitlines()
+    assert "from samt agents, 2026-10-18 09:41Z" in text
+    assert (
+        "The agents' findings: openai/gpt-6-luna on openrouter, judged by vendor/cleared-judge on openrouter; "
+        "the agents and their judge cleared the bar on the sample projects."
+    ) in text
     assert "Current phase" not in result.stdout and history.read(planted)[0] == []
     kept = stored(planted)
     assert len(kept) == 1 and kept[0].kind == "not-as-claimed" and kept[0].bounds == ("src/app/models.py",)
@@ -388,26 +508,47 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     assert "the pair measured below" not in kept[0].text
     # The picture said the checks could not run.
     assert "# the report: the checks could not run (openrouter rate limit reached" in client.calls[1]["messages"][1]["content"]
+    # The result ends on the checks' line, as it began.
+    assert text.endswith("and the writer is told")
 
 
-def test_a_finding_from_a_pair_below_the_bar_is_a_candidate_with_a_warning_above_and_inside_it(monkeypatch, planted: Path):
+def test_a_finding_from_agents_below_the_bar_is_a_candidate_said_true_above_it_and_inside_it(monkeypatch, planted: Path):
     from test_hooks import LUNA, claimed, stored_run
 
     stored_run(planted, claimed(), judge=LUNA)
-    result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\ny\nd\na\n\n")
+    result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\nd\na\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    lines = said(result)
-    assert "samt: next: warning: this finding comes from a pair that is not measured on the sample projects" in lines
-    assert any(
-        line.startswith(
-            "samt: next: 1 proven error from the report; 1 raised error from samt agents 2026-10-18 09:41Z "
-            "(openai/gpt-6-luna on openrouter judged by itself; the pair is not measured on the sample projects); 1 next step"
-        )
-        for line in lines
-    )
+    text = flat(result)
+    # Decided 2026-10-24 (step 7): one sentence per standing, true for each,
+    # a body line under the instruction's title and never a `warning:`.
+    lines = result.stderr.splitlines()
+    title = lines.index("[2 of 3]  code not as claimed (an agent's finding), 1.1")
+    assert words(" ".join(lines[title + 1 : title + 3])) == "this finding is from agents and a judge that are not measured on the sample projects"
+    assert "warning: this finding" not in result.stderr and "delivered" not in words(" ".join(lines[title + 1 : title + 3]))
+    assert (
+        "The agents' findings: openai/gpt-6-luna on openrouter, judged by the same model; the agents and their "
+        "judge are not measured on the sample projects."
+    ) in text
     kept = stored(planted)
     raised = [each for each in kept if each.kind == "not-as-claimed"]
+    # The delivered text keeps the wire's words.
     assert len(raised) == 1 and raised[0].text.splitlines()[-2].endswith("; this finding comes from a pair that is not measured on the sample projects")
+
+
+@pytest.mark.parametrize(
+    ("standing", "said_"),
+    [
+        (samt.measure.ONCE, "this finding is from agents and a judge that cleared the bar once on the sample projects, and one run can be luck"),
+        (samt.measure.BELOW, "this finding is from agents and a judge that measured below the bar on the sample projects"),
+    ],
+)
+def test_each_standing_below_cleared_is_said_in_its_own_true_words(monkeypatch, planted: Path, standing: str, said_: str):
+    from test_hooks import LUNA, claimed, stored_run
+
+    stored_run(planted, claimed(), judge=LUNA)
+    monkeypatch.setattr(samt.cli.agents_module, "pair_standing", lambda specialists, judge: standing)
+    result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\nd\n\n")
+    assert said_ in flat(result), flat(result)
 
 
 def test_unclear_and_untouched_findings_and_older_goal_findings_are_set_aside(monkeypatch, planted: Path):
@@ -418,10 +559,10 @@ def test_unclear_and_untouched_findings_and_older_goal_findings_are_set_aside(mo
     untouched = Finding(kind="untouched", role="scope", phase=2, criterion=2, concern="no work went to it")
     stored_run(planted, unclear(), untouched)
     write(planted, "FINAL_RESULT.md", (planted / "FINAL_RESULT.md").read_text(encoding="utf-8").replace("README.md documents the report command", "README.md documents the report command in full"))
-    result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\nn\n")
-    lines = said(result)
-    assert any(line.startswith("samt: next: set aside: a unclear finding on 2.2 is on an older goal") for line in lines)
-    assert any(line.startswith("samt: next: set aside: a untouched finding on 2.2 is on an older goal") for line in lines)
+    result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\n\n")
+    text = flat(result)
+    assert "set aside: an unclear finding on 2.2 is on an older goal" in text
+    assert "set aside: an untouched finding on 2.2 is on an older goal" in text
 
 
 def test_the_store_is_outside_the_repo_sealed_and_history_says_where(monkeypatch, planted: Path):
@@ -431,6 +572,10 @@ def test_the_store_is_outside_the_repo_sealed_and_history_says_where(monkeypatch
     assert where.is_relative_to(trust.config_dir()) and not where.is_relative_to(planted)
     files = sorted(path.name for path in where.iterdir())
     assert len(files) == 4 and sum(name.endswith(".seal") for name in files) == 2
+    # The store's path is --details' on this screen, and `samt history`'s kept line.
+    assert str(where) not in result.stderr
+    detailed = next_run(monkeypatch, planted_like(planted.parent / "detailed"), "--template", "--details", client=ScriptedClient(recorded()))
+    assert f"stored in {instructions.directory(planted.parent / 'detailed')}" in flat(detailed)
     shown = runner.invoke(history_app, [str(planted)])
     assert f"samt: samt next keeps its instructions in {where}, outside the project; samt history does not read them" in shown.stderr
     assert "instruction" not in shown.stdout.lower()
@@ -439,7 +584,7 @@ def test_the_store_is_outside_the_repo_sealed_and_history_says_where(monkeypatch
 
 
 def test_the_approved_instruction_reaches_the_coding_agent_once_through_the_stop_hook(monkeypatch, planted: Path):
-    result = next_run(monkeypatch, planted, answers="y\ny\na\nd\n")
+    result = next_run(monkeypatch, planted, answers="y\na\nd\n")
     assert result.exit_code == EXIT_OK, result.stderr
     code, answer = stop_hook_check(planted, stdin_for("claude", planted))
     assert code == 0 and answer is not None
@@ -452,7 +597,7 @@ def test_the_approved_instruction_reaches_the_coding_agent_once_through_the_stop
     assert stored(planted)[0].state == "delivered"
     assert stop_hook_check(planted, stdin_for("claude", planted)) == (0, None)
     later = next_run(monkeypatch, planted, client=ScriptedClient(recorded()), answers="y\n")
-    assert any(line.startswith("samt: next: delivered: the proven error (CONTRADICTED) on 2.1") for line in said(later))
+    assert re.search(r"delivered: a Done line the disk disproves on 2\.1, approved ", flat(later)), flat(later)
 
 
 def test_the_command_is_dispatched_by_name_and_its_help_says_what_it_is(monkeypatch):
