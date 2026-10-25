@@ -892,6 +892,17 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
     assert approved is not None and terminal.said.count(draft.AGAIN[0]) == 0
 
 
+def test_the_prompts_say_an_empty_line_ends_the_answer():
+    # The review of 2026-10-25: "press Enter twice" is not how a prompt says
+    # it; mail and editors say the empty line. The mechanism is unchanged.
+    lines = (*draft.DESCRIBE, *draft.AGAIN, *draft.ANSWER)
+    assert not any("Enter twice" in line or "Enter alone" in line for line in lines)
+    assert draft.DESCRIBE[-1] == "  Type it after the >; an empty line ends it."
+    assert draft.AGAIN[-1] == "  An empty line ends your answer; an empty first line now ends the draft."
+    assert draft.ANSWER[-1] == "  An empty line ends your answer; an empty first line drafts now."
+    assert all(len(line) <= 80 for line in lines)
+
+
 def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(*([drafted()] * MAX_CALLS))

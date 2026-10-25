@@ -1012,12 +1012,12 @@ Draft FINAL_RESULT.md now? Enter is no [y/N] y
 What are you building, and what must be true when it is finished?
   A sentence or two in your own words, for example:
     A Python CLI that converts temperatures, with tests that pass and a README.
-  Type it after the >, then press Enter twice.
+  Type it after the >; an empty line ends it.
 > a chatbot template a client can set up in an afternoon
 >
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
   Answer in your own words, for example: "No, it is a CLI only."
-  Press Enter twice when done; Enter alone means: draft now.
+  An empty line ends your answer; an empty first line drafts now.
 > no, and a client should need three values in .env, not fourteen
 >
 samt: calling openai/gpt-6-luna: call 2 of at most 8; at most $0.01, priced by the provider; today under a cent so far

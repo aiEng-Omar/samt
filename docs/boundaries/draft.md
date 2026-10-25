@@ -148,7 +148,9 @@ or discards. It draws the agent layer's rules into code:
   ends the draft -- and the prompt says what to type, with one example
   (`draft.EXAMPLE`), as every free-text prompt of the first minute does
   (the init boundary's rule on how a screen reads). A question's answer is
-  not asked again: there an empty line means draft now. `tests/test_console.py` types the keys at a real
+  not asked again: there an empty line means draft now. The prompts say
+  it as mail and editors do (2026-10-25): `an empty line ends it`, never
+  "press Enter twice". `tests/test_console.py` types the keys at a real
   console -- a pseudo-terminal on POSIX, a ConPTY on Windows through
   pywinpty, a dev dependency there alone -- and pins that each prompt gets
   its own line, typed after the prompt or ahead of it.

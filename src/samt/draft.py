@@ -700,19 +700,19 @@ DESCRIBE = (
     "What are you building, and what must be true when it is finished?",
     "  A sentence or two in your own words, for example:",
     f"    {EXAMPLE}",
-    "  Type it after the >, then press Enter twice.",
+    "  Type it after the >; an empty line ends it.",
 )
 AGAIN = (
     "Nothing typed. Type a sentence or two after the >, for example:",
     f"    {EXAMPLE}",
-    "  Press Enter twice when done; Enter alone now ends the draft.",
+    "  An empty line ends your answer; an empty first line now ends the draft.",
 )
 """Said when the description's first line is empty, before the one more
 try: Enter pressed at `>` without typing, because the prompt did not say
 what to write there, ended three trials of 2026-10-12 in silence."""
 ANSWER = (
     '  Answer in your own words, for example: "No, it is a CLI only."',
-    "  Press Enter twice when done; Enter alone means: draft now.",
+    "  An empty line ends your answer; an empty first line drafts now.",
 )
 CHANGE_EXAMPLE = '"drop phase 3"'
 REVIEW = (
