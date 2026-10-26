@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > App/Auth.cs -- Auth and IStore
         disk says:
         - App/Auth.cs does not contain 'public interface IStore'
-        claim: App/Auth.cs contains public interface IStore
 
 Phase 1 -- Auth  [current]
   1.1 [met] `App/Auth.cs` defines `public class Auth`: a user logs in with a password

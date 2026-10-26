@@ -30,6 +30,7 @@ from samt.report import (
     command_shaped,
     criteria_counts,
     header_lines,
+    prompt_text,
     render_json,
     render_text,
     tag,
@@ -286,7 +287,72 @@ def test_the_contradiction_lists_what_the_disk_said():
     banner = text.split("\nPhase 1")[0]
     assert "- src/app/report.py does not exist" in banner
     assert "- src/app/report.py could not be read as text" in banner
-    assert "claim: src/app/report.py exists and defines a function render" in banner
+    # The model's sentence is not on the default screen (decided 2026-10-25).
+    assert "claim:" not in banner
+
+
+def test_the_claim_line_of_a_contradiction_is_shown_under_details_and_kept_in_the_prompt():
+    claim = "claim: src/app/report.py exists and defines a function render"
+    assert claim in render_text(build(STORY, INPUTS), details=True).split("\nPhase 1")[0]
+    assert claim in prompt_text(build(STORY, INPUTS)).split("\nPhase 1")[0]
+
+
+def test_every_verdict_line_says_what_code_checked_and_never_the_models_sentence():
+    """Found 2026-10-25 on the `stub` golden: a model's sentence beside
+    VERIFIED ("The invoice total is computed from each line's price ...")
+    over a function that returns a constant. The line says what was checked,
+    for every verdict; the sentence is under --details."""
+    text = render_text(build(STORY, INPUTS))
+    assert "        VERIFIED      src/app/models.py exists\n" in text
+    assert "        CONTRADICTED  src/app/report.py exists; src/app/report.py contains def render\n" in text
+    assert "        UNVERIFIED    src/app/cli.py exists\n" in text
+    assert "is there" not in text and "defines a function render" not in text
+    shown = render_text(build(STORY, INPUTS), details=True)
+    assert "                      the model wrote: src/app/models.py is there\n" in shown
+    assert "                      the model wrote: src/app/cli.py is there\n" in shown
+
+
+def test_the_model_wrote_line_is_left_out_when_the_sentence_is_codes_words():
+    code = verified(1, 1).model_copy(
+        update={"claim": Claim(statement="src/app/models.py exists", evidence=[{"type": "file_exists", "path": "src/app/models.py"}], phase=1, criterion=1)}
+    )
+    assert "the model wrote" not in render_text(build([code], INPUTS), details=True)
+
+
+def test_the_prompt_text_keeps_the_lines_the_prompts_were_recorded_on():
+    """The judge's view and the next writer's picture paste `prompt_text`:
+    each verdict line the claim's own sentence, no `the model wrote:` line,
+    whatever the screen does (the plan)."""
+    text = prompt_text(build(STORY, INPUTS))
+    assert "        VERIFIED      src/app/models.py is there\n" in text
+    assert "        CONTRADICTED  src/app/report.py exists and defines a function render\n" in text
+    assert "the model wrote" not in text
+
+
+def test_the_found_line_names_criteria_met_on_files_and_symbols_alone():
+    from samt.report import found_line
+
+    assert found_line(build(EVERYTHING, INPUTS)) == (
+        "1.1, 2.1, 2.2, 3.1 met on files and symbols found; "
+        "whether they work as the goal says is what `samt agents` reads"
+    )
+    assert found_line(build([verified(1, 1)], INPUTS)) == (
+        "1.1 met on files and symbols found; whether it works as the goal says is what `samt agents` reads"
+    )
+    assert found_line(build([unverified(2, 2)], INPUTS)) is None
+    ran = verified(1, 1).model_copy(
+        update={"claim": Claim(statement="it runs", evidence=[{"type": "test_passes", "argv": ["pytest"]}], phase=1, criterion=1)}
+    )
+    assert found_line(build([ran, verified(2, 1)], INPUTS, run_enabled=True)).startswith("2.1 met on files")
+
+
+def test_a_sealed_claims_verdict_line_is_the_sealed_sentence():
+    from samt.models import SEALED_STATEMENT, checked_words
+
+    claim = Claim(
+        statement="anything", evidence=[{"type": "sealed_test", "id": "a" * 16, "subjects": ["src/app/models.py"]}], phase=3, criterion=1
+    )
+    assert checked_words(claim) == SEALED_STATEMENT.format(phase=3, criterion=1)
 
 
 def test_the_word_contradicted_is_absent_when_there_was_none():
@@ -354,7 +420,7 @@ def test_each_claim_is_listed_under_its_criterion_with_its_verdict():
     lines = text.splitlines()
     criterion = lines.index(next(line for line in lines if line.startswith("  2.2 ")))
     assert lines[criterion + 1].strip().startswith("UNVERIFIED")
-    assert "src/app/cli.py is there" in lines[criterion + 1]
+    assert lines[criterion + 1].endswith("  src/app/cli.py exists")
     assert lines[criterion + 2].strip() == "- src/app/cli.py does not exist"
 
 
@@ -366,7 +432,9 @@ def test_only_failing_checks_are_printed_under_a_failed_claim():
 
 def test_a_verified_claim_prints_no_check_details():
     text = render_text(build([verified(1, 1)], INPUTS))
-    assert "src/app/models.py exists" not in text
+    # The verdict line says what was checked; no check detail follows it.
+    assert "        VERIFIED      src/app/models.py exists\n" in text
+    assert "- src/app/models.py" not in text
 
 
 def test_a_title_that_repeats_its_own_number_is_not_printed_twice():
@@ -607,7 +675,7 @@ def test_not_run_criteria_are_labelled_and_listed_in_the_header():
     assert "1.1 [not run: pass --run-tests] `pytest tests/` passes offline" in text
     assert "[met]" not in text
     assert "Not run (pass --run-tests): 1.1" in text
-    assert "VERIFIED      src/app/models.py is there" in text
+    assert "VERIFIED      src/app/models.py exists" in text
 
 
 def test_the_not_run_line_is_absent_when_everything_is_checkable():

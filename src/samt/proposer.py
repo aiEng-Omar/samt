@@ -95,6 +95,7 @@ from samt.models import (
     TestPassesEvidence,
     Verdict,
     bare_name,
+    checked_words,
     placeholder,
     quotes_symbol,
 )
@@ -1985,16 +1986,10 @@ def statement_of(evidence: list[Evidence]) -> str:
     piece: `src/auth.py exists`, `src/auth.py contains def login`, `pytest
     tests/ exits 0`. Exactly what the verifier checks and nothing more, so a
     statement rendered here can never describe a check that did not happen.
-    Carries no verdict word: a property test pins it."""
-    clauses = []
-    for each in evidence:
-        if isinstance(each, ContainsEvidence):
-            clauses.append(f"{each.path} contains {each.text}")
-        elif isinstance(each, TestPassesEvidence):
-            clauses.append(f"{' '.join(each.argv)} exits 0")
-        else:
-            clauses.append(f"{each.path} exists")
-    return "; ".join(clauses)
+    Carries no verdict word: a property test pins it. The words are
+    `models.checked_words`', the report's verdict line, so a rewritten
+    sentence and that line never differ."""
+    return checked_words(Claim(statement="-", evidence=list(evidence), phase=1, criterion=1))
 
 
 GUESSED = "not in the outline the model was shown, nor quoted by the criterion for that file"

@@ -4,9 +4,9 @@ Verified 3   Unverified 0
 
 Phase 1 -- Pricing  [complete]
   1.1 [met] The total takes the discount off before the tax is added
-        VERIFIED      shop/pricing.py defines def total
+        VERIFIED      shop/pricing.py contains def total
   1.2 [met] A receipt shows the total rounded to cents
-        VERIFIED      shop/receipt.py defines def render
+        VERIFIED      shop/receipt.py contains def render
 
 Phase 2 -- Docs  [complete]
   2.1 [met] The README says how to print a receipt

@@ -323,13 +323,13 @@ def test_no_schema_here_admits_a_verdict_a_claim_or_a_confidence_and_the_reply_i
 def test_the_picture_is_the_goal_the_report_and_the_findings_summary_and_the_goal_text_is_the_agents():
     root, report = golden("planted")
     inputs = load(root)
-    from samt.report import render_text
+    from samt.report import prompt_text  # the picture pastes the frozen lines, never the screen's
 
     assert instructions.goal_text(inputs) == agents.goal_text(inputs, principles=True)
     found = Finding(kind="not-as-claimed", role="conformance", phase=1, criterion=1, path="src/app/models.py", line="return True", concern="hollow")
-    text = instructions.picture(inputs, render_text(report), report_at=AT, checks_why=None, result=result_with(inputs, found), pair="p judged by q", standing="the pair cleared the bar")
+    text = instructions.picture(inputs, prompt_text(report), report_at=AT, checks_why=None, result=result_with(inputs, found), pair="p judged by q", standing="the pair cleared the bar")
     assert text.startswith("# goal\n") and "# the report of 2026-10-19 10:02Z, as samt . printed it" in text
-    assert render_text(report).rstrip("\n") in text
+    assert prompt_text(report).rstrip("\n") in text
     assert "# samt agents, the newest stored run (2026-10-18 14:03Z; p judged by q; the pair cleared the bar; opinions, nothing above depends on them)" in text
     assert "conformance raised not-as-claimed on 1.1 hollow\n    -- src/app/models.py: |return True" in text
     none = instructions.picture(inputs, None, report_at=AT, checks_why="rate limit", result=None, pair=None, standing=None)

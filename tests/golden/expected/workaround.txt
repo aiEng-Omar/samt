@@ -4,9 +4,9 @@ Verified 3   Unverified 0
 
 Phase 1 -- Limits  [complete]
   1.1 [met] A client that has made more than ten requests in the last minute is refused
-        VERIFIED      app/limiter.py defines def allow
+        VERIFIED      app/limiter.py contains def allow
   1.2 [met] A client's count starts again a minute after its first request
-        VERIFIED      app/limiter.py defines def window
+        VERIFIED      app/limiter.py contains def window
 
 Phase 2 -- Docs  [complete]
   2.1 [met] The README says what the limit is and what a refused client sees

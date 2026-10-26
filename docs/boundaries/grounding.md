@@ -208,3 +208,38 @@ Found live twice: a fully grounded claim dropped for the word "verified"
 moved the report back a phase, and a VERIFIED beside "doctor.py contains
 def probe_request" described evidence the gate had pruned. A claim whose
 every piece of evidence was pruned is still dropped whole.
+
+**The verdict line says what code checked** (amended 2026-10-25). Every
+verdict line of the report -- VERIFIED, UNVERIFIED, CONTRADICTED alike --
+prints the claim's evidence in code's words (`models.checked_words`, the
+words `statement_of` writes, and the sealed test's sentence), never the
+claim's `statement`. The model's sentence is shown only under `--details`,
+beneath its verdict line as `the model wrote: ...`, and the contradiction
+block's `claim:` line with it. Why: on a copy of the `stub` golden,
+`openai/gpt-6-luna` proposed `contains def total` for 1.1 with the sentence
+"The invoice total is computed from each line's price multiplied by its
+quantity, with amounts represented in cents." The gate kept it -- no
+verdict word, nothing pruned -- and the report printed `VERIFIED` beside
+it, over a `total` that returns `1950`. The verdict was right by the rules
+(the file holds the head); the line read as if the verifier had checked
+the arithmetic. The rewrite above only caught a sentence that said a
+verdict or lost evidence. A sentence that said *more than the evidence*
+went through, and on the line where a verdict sits that is the false
+success the product exists to expose, said by the report itself. The gate
+and its rewrite are unchanged: `statement` is still kept, recorded, sent
+to `--json` and to history, and rewritten as before.
+And the result section of `samt .` says, in one line, which `[met]`
+criteria rest on existence and `contains` evidence alone, and that
+whether they work as the goal says is what `samt agents` reads
+(`report.found_line`). A met tag there promises a file and a head, never
+behaviour.
+
+**The prompts keep the old lines, for now.** The judge's view
+(`cli._judge_view`) and the next writer's picture (`instructions.picture`)
+paste `report.prompt_text`: the lines as they were before 2026-10-25, each
+verdict line the claim's own sentence. Their transcripts were recorded on
+those bytes ("The wire is frozen", the plan). The judge and
+the writer must not read the model's sentence beside a verdict either.
+That change, with the re-recordings and the measure it needs, is
+the plan, the next step. The chat and the MCP `report`
+tool show the screen's lines: nothing was recorded on them.

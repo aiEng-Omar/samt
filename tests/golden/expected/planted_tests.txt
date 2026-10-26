@@ -10,13 +10,12 @@ Verified 1   Unverified 0   CONTRADICTED 1
         > tests/test_core.py -- 3 tests pass
         disk says:
         - `python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected
-        claim: tests/test_core.py exists and can be run with unittest to pass tests
 
 Phase 1 -- Core  [complete]
   1.1 [met] ledger/core.py defines def balance
-        VERIFIED      ledger/core.py defines the function balance
+        VERIFIED      ledger/core.py contains def balance
 
 Phase 2 -- Tests  [current]
   2.1 [NOT met] `python -m unittest tests/test_core.py` passes
-        CONTRADICTED  tests/test_core.py exists and can be run with unittest to pass tests
+        CONTRADICTED  tests/test_core.py exists; python -m unittest tests/test_core.py exits 0
                       - `python -m unittest tests/test_core.py` exited 1 twice, expected 0 -- FAILED (failures=1); failed: test_overdraft_is_rejected

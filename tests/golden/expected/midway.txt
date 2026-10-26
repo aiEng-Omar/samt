@@ -5,11 +5,11 @@ Verified 2   Unverified 2
 
 Phase 1 -- Models  [complete]
   1.1 [met] src/inventory/models.py defines class Item
-        VERIFIED      src/inventory/models.py defines class Item
+        VERIFIED      src/inventory/models.py exists; src/inventory/models.py contains class Item
 
 Phase 2 -- Storage  [current]
   2.1 [met] src/inventory/store.py defines def save
-        VERIFIED      src/inventory/store.py defines the function save
+        VERIFIED      src/inventory/store.py exists; src/inventory/store.py contains def save
   2.2 [NOT met] src/inventory/export.py defines def to_csv
         UNVERIFIED    src/inventory/export.py exists
                       - src/inventory/export.py does not exist

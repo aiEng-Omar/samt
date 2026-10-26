@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > lib/shop/receipt.rb -- Receipt
         disk says:
         - lib/shop/receipt.rb does not exist
-        claim: lib/shop/receipt.rb contains class Receipt
 
 Phase 1 -- Cart  [complete]
   1.1 [met] `lib/shop/cart.rb` defines `class Cart`: items are added to a cart

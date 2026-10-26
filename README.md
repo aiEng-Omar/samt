@@ -286,6 +286,23 @@ determined to cheat".
 `CONTRADICTED` is the point of the tool: it exposes false success. It is printed
 first, quoting the "Done" line it contradicts.
 
+Beside each verdict the report says what code checked, in code's words, and
+nothing more:
+
+```
+  1.1 [met] The total of an invoice is the sum of each line's price times its quantity, in cents
+        VERIFIED      app/invoice.py contains def total
+```
+
+That `VERIFIED` promises a file and a line in it. It does not promise that
+`total` adds anything up: here it returns a constant. Nothing in the report
+checked that, and the report does not say it did. When a criterion is met on
+files and symbols alone, the result section says so in one line and points to
+`samt agents`, which reads whether the code does what the goal says.
+`--details` shows the sentence the model wrote beside each claim, under its
+verdict line, as `the model wrote: ...` -- what was proposed, never what was
+checked.
+
 It needs a Done line to contradict. When `PROJECT_STATE.md` has none, the
 header says so, right under the claim counts:
 
@@ -626,8 +643,8 @@ it can now cite is a line it actually read:
 
 ```
 1.1 [met] The total takes the discount off before the tax is added
-      VERIFIED      shop/pricing.py defines def total
-      VERIFIED      the discount comes off first
+      VERIFIED      shop/pricing.py contains def total
+      VERIFIED      shop/pricing.py contains discounted = amount * (1 - discount)
 ```
 
 The second claim is `contains` evidence for the line `discounted = amount *
@@ -1639,7 +1656,7 @@ Result
 ```
 
 The checks are said in that one last line, every problem named; the report
-itself is on stdout under `--details` (exactly `samt .`'s), and recorded in
+itself is on stdout under `--details` (exactly `samt . --details`'), and recorded in
 history either way. `--details` also names each drop, each agent's rounds
 and the files no agent read. The command exits 0 once you answered its
 question, whatever the agents found. Before the question its screen says

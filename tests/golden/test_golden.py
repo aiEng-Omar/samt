@@ -583,6 +583,44 @@ def test_midway_stops_at_the_first_honest_gap(monkeypatch):
     assert "CONTRADICTED" not in result.stdout
 
 
+STUB_SENTENCES = {
+    "1.1": "The invoice total is computed from each line's price multiplied by its quantity, with amounts represented in cents.",
+    "1.2": "The invoice rendering produces a text representation with one line per item and the total as the final line.",
+    "2.1": "The README includes an example invoice and its total.",
+}
+"""What `openai/gpt-6-luna` wrote beside `stub`'s three claims on 2026-10-25,
+word for word, over a `total` that returns a constant."""
+
+
+def test_the_verdict_line_says_what_was_checked_and_the_models_sentence_is_under_details(monkeypatch):
+    """Found 2026-10-25 (docs/boundaries/grounding.md): the report printed
+    `VERIFIED  The invoice total is computed from each line's price ...`
+    beside `return 1950`. The verdicts were right -- the file and the head
+    are there -- and the sentence said what no check looked at."""
+    evidence = {
+        "1.1": contains("app/invoice.py", "def total"),
+        "1.2": contains("app/invoice.py", "def render"),
+        "2.1": exists("README.md"),
+    }
+    payload = {key: [{"statement": STUB_SENTENCES[key], "evidence": [evidence[key]]}] for key in evidence}
+    result = replay(monkeypatch, "stub", payload)
+    assert result.exit_code == 0, result.stderr
+    for line in (
+        "        VERIFIED      app/invoice.py contains def total\n",
+        "        VERIFIED      app/invoice.py contains def render\n",
+        "        VERIFIED      README.md exists\n",
+    ):
+        assert line in result.stdout
+    assert not any(sentence in result.stdout for sentence in STUB_SENTENCES.values())
+    # The result says what a met tag promised here, and where behaviour is read.
+    assert "1.1, 1.2, 2.1 met on files and symbols found; whether they work as the goal says is what `samt agents` reads" in " ".join(
+        line.strip() for line in result.stderr.splitlines()
+    )
+    detailed = replay(monkeypatch, "stub", payload, "--details")
+    for sentence in STUB_SENTENCES.values():
+        assert f"                      the model wrote: {sentence}\n" in detailed.stdout
+
+
 def test_unverifiable_is_tagged_not_run(monkeypatch):
     # Recorded and replayed WITHOUT --run-tests: this project pins what a
     # command criterion looks like when the user has not opted in.

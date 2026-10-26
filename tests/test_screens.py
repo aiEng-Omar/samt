@@ -497,6 +497,12 @@ def test_the_result_section_comes_after_the_report_and_names_the_problem_first(m
     lines = shown["deep"].stderr.splitlines()
     result = block(lines, "Result")
     assert result[1:3] == ["  The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1);", "  phase 2 of 2"]
+    # Then what a met tag promised here (decided 2026-10-25): files and
+    # symbols, and where whether they work is read.
+    assert result[3:5] == [
+        "  1.1, 2.2 met on files and symbols found; whether they work as the goal says is",
+        "  what `samt agents` reads",
+    ]
     assert result[-1] == "  Recorded in .samt/history, new and git-ignored; `samt history` reads it"
     assert lines.index("Result") < lines.index("Observations (1, the investigator's opinions)")
     assert lines[lines.index("Observations (1, the investigator's opinions)") + 1] == "  nothing in the report depends on them"
@@ -515,7 +521,9 @@ def test_the_moved_facts_of_samt_dot_have_their_new_home(monkeypatch, tmp_path: 
     assert "created" not in plain and plain.splitlines()[-1].startswith("  Recorded in .samt/history, new")
     # The investigator's rounds: --details; its one line: the result section.
     deep = shown["deep"].stderr
-    assert "samt: deep 1/5" not in deep and "  The investigator: 2 model calls of 5" in block(deep.splitlines(), "Result")[3]
+    assert "samt: deep 1/5" not in deep and any(
+        line.startswith("  The investigator: 2 model calls of 5") for line in block(deep.splitlines(), "Result")
+    )
     # The probe line: --details, the count kept on the screen before the run.
     root = anchored_project(tmp_path / "probed")
     default = runner.invoke(app, [str(root), "--run-tests"]).stderr

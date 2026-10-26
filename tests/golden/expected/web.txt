@@ -10,16 +10,15 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > src/api/client.ts -- request() wraps fetch
         disk says:
         - src/api/client.ts does not exist
-        claim: src/api/client.ts exists
 
 Phase 1 -- Auth  [current]
   1.1 [met] src/auth.ts defines export function login and class Session
-        VERIFIED      src/auth.ts defines export function login
-        VERIFIED      src/auth.ts defines class Session
+        VERIFIED      src/auth.ts contains export function login
+        VERIFIED      src/auth.ts contains export class Session
   1.2 [NOT met] src/api/client.ts exists and defines export function request
         CONTRADICTED  src/api/client.ts exists
                       - src/api/client.ts does not exist
 
 Phase 2 -- UI  [complete]
   2.1 [met] src/components/App.tsx defines export default function App
-        VERIFIED      src/components/App.tsx defines export default function App
+        VERIFIED      src/components/App.tsx contains export default function App

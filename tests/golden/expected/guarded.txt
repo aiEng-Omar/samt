@@ -6,15 +6,15 @@ Guards: 1 hold   1 BROKEN
 
 Phase 1 -- Core  [complete]
   1.1 [guard holds] guard: `notes/core.py` defines `class Note`: a note has a title and a body
-        VERIFIED      notes/core.py defines class Note
+        VERIFIED      notes/core.py exists; notes/core.py contains class Note
   1.2 [guard BROKEN] guard: `notes/export.py` exists: notes export to a CSV file
         UNVERIFIED    notes/export.py exists
                       - notes/export.py does not exist
   1.3 [met] `notes/store.py` defines `def save`: notes are saved to disk
-        VERIFIED      notes/store.py defines def save
+        VERIFIED      notes/store.py exists; notes/store.py contains def save
 
 Phase 2 -- CLI  [current]
   2.1 [NOT met] `notes/cli.py` defines `def main`: a note is added from the command line
-        UNVERIFIED    notes/cli.py defines def main
+        UNVERIFIED    notes/cli.py exists; notes/cli.py contains def main
                       - notes/cli.py does not exist
                       - notes/cli.py does not exist

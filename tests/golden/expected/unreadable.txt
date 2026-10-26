@@ -11,23 +11,22 @@ Verified 2   Unverified 2   CONTRADICTED 1
         disk says:
         - src/app/export.py is not UTF-8 text; could not look for 'def export'
         - src/app/templates/report.html does not exist
-        claim: src/app/export.py defines def export and src/app/templates/report.html exists
 
 Phase 1 -- Data model  [complete]
   1.1 [met] src/app/models.py defines class Claim with a check method
-        VERIFIED      src/app/models.py defines class Claim with a check method
+        VERIFIED      src/app/models.py exists; src/app/models.py contains class Claim; src/app/models.py contains def check
 
 Phase 2 -- Report  [current]
   2.1 [NOT met] `src/app/report.py` exists and defines `def render`
-        UNVERIFIED    src/app/report.py exists and defines def render
+        UNVERIFIED    src/app/report.py exists; src/app/report.py contains def render
                       - src/app/report.py is not UTF-8 text; could not look for 'def render'
   2.2 [NOT met] `src/app/export.py` defines `def export`, and `src/app/templates/report.html` exists
-        CONTRADICTED  src/app/export.py defines def export and src/app/templates/report.html exists
+        CONTRADICTED  src/app/export.py contains def export; src/app/templates/report.html exists
                       - src/app/export.py is not UTF-8 text; could not look for 'def export'
                       - src/app/templates/report.html does not exist
   2.3 [NOT met] `src/app/report.py` defines `def render`, and `src/app/template.html` exists
-        UNVERIFIED    src/app/report.py defines def render and src/app/template.html exists
+        UNVERIFIED    src/app/report.py contains def render; src/app/template.html exists
                       - src/app/report.py is not UTF-8 text; could not look for 'def render'
                       - src/app/template.html does not exist
   2.4 [met] src/app/cli.py defines def main
-        VERIFIED      src/app/cli.py defines def main
+        VERIFIED      src/app/cli.py exists; src/app/cli.py contains def main

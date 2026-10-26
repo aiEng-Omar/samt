@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > src/helpers.php -- format_price()
         disk says:
         - src/helpers.php does not contain 'function format_price'
-        claim: src/helpers.php contains function format_price
 
 Phase 1 -- Cart  [complete]
   1.1 [met] `src/Cart.php` defines `final class Cart`: items are added to a cart

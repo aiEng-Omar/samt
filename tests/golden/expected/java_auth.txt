@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > src/main/java/app/Store.java -- Store interface
         disk says:
         - src/main/java/app/Store.java does not exist
-        claim: src/main/java/app/Store.java contains public interface Store
 
 Phase 1 -- Auth  [complete]
   1.1 [met] `src/main/java/app/Auth.java` defines `public class Auth`: a user logs in with a password

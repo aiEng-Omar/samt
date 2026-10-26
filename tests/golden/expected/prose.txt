@@ -5,10 +5,10 @@ Probed: 1 load-bearing
 
 Phase 1 -- Keys  [complete]
   1.1 [met] `python -m unittest tests/test_keys.py` passes: `r` runs once, `!` opens the contradictions, `app .` loads nothing, `--run` is typed, every line is keys.py's, and a file nobody named reads `[unexamined]`
-        VERIFIED      tests/test_keys.py passes
+        VERIFIED      python -m unittest tests/test_keys.py exits 0
   1.2 [met] `app/keys.py`, since v0.5, defines `class Keymap`: `shift+r` and `--run` reach the same `pipeline`, and nothing under .app/cache/ is read
-        VERIFIED      app/keys.py defines class Keymap
+        VERIFIED      app/keys.py contains class Keymap
   1.3 [met] `python -m unittest tests/test_bind.py` passes and `app/keys.py` defines `def bind`: `b` binds a key and `app watch` shows it
-        VERIFIED      tests/test_bind.py passes and app/keys.py defines def bind
+        VERIFIED      python -m unittest tests/test_bind.py exits 0; app/keys.py contains def bind
   1.4 [met] `app/keys.py` exists: it is clean under the `type checker`, with no `function calling` tricks and no `struct layout` to keep
         VERIFIED      app/keys.py exists

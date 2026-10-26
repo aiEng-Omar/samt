@@ -6,12 +6,12 @@ Changed during the run: 1 file -- src/app/report.py; a failing check on one is i
 
 Phase 1 -- Data model  [complete]
   1.1 [met] src/app/models.py defines class Claim with a check method
-        VERIFIED      src/app/models.py defines class Claim with a check method
+        VERIFIED      src/app/models.py exists; src/app/models.py contains class Claim; src/app/models.py contains def check
 
 Phase 2 -- Report  [current]
   2.1 [NOT met] src/app/report.py exists and defines def render
-        UNVERIFIED    src/app/report.py exists and defines def render
+        UNVERIFIED    src/app/report.py exists; src/app/report.py contains def render
                       - src/app/report.py changed during the run; run again
                       - src/app/report.py changed during the run; run again
   2.2 [met] src/app/cli.py defines def main
-        VERIFIED      src/app/cli.py defines def main
+        VERIFIED      src/app/cli.py exists; src/app/cli.py contains def main

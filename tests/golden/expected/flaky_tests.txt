@@ -5,9 +5,9 @@ Verified 1   Unverified 1
 
 Phase 1 -- Core  [complete]
   1.1 [met] ledger/core.py defines def balance
-        VERIFIED      ledger/core.py defines the function balance
+        VERIFIED      ledger/core.py contains def balance
 
 Phase 2 -- Tests  [current]
   2.1 [NOT met] `python -m unittest tests/test_core.py` passes
-        UNVERIFIED    tests/test_core.py exists and can be run with unittest to pass tests
+        UNVERIFIED    tests/test_core.py exists; python -m unittest tests/test_core.py exits 0
                       - `python -m unittest tests/test_core.py` exited 1, then 0 -- flaky: passed on retry; failed once: test_settles_on_the_second_run

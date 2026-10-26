@@ -10,7 +10,6 @@ Verified 4   Unverified 0   CONTRADICTED 1
         > Sources/Auth/Session.swift -- Session struct and Role
         disk says:
         - Sources/Auth/Session.swift does not contain 'struct Session'
-        claim: Sources/Auth/Session.swift contains struct Session
 
 Phase 1 -- Auth  [complete]
   1.1 [met] `Sources/Auth/Auth.swift` defines `final class Auth`: a user logs in with a password

@@ -317,6 +317,30 @@ class Claim(BaseModel):
     criterion: int = Field(ge=1)
 
 
+SEALED_STATEMENT = "the sealed test for {phase}.{criterion} passes on a copy of the project"
+"""A sealed claim's sentence: code builds the claim, so code writes it."""
+
+
+def checked_words(claim: Claim) -> str:
+    """What the verifier checks for a claim, in code's words, one clause per
+    piece of evidence: `src/auth.py exists`, `src/auth.py contains def
+    login`, `pytest tests/ exits 0`, the sealed test's sentence. The verdict
+    line of the report prints this and never the model's sentence (decided
+    2026-10-25, docs/boundaries/grounding.md), because nothing else on that
+    line was checked. Carries no verdict word: a property test pins it."""
+    clauses = []
+    for each in claim.evidence:
+        if isinstance(each, ContainsEvidence):
+            clauses.append(f"{each.path} contains {each.text}")
+        elif isinstance(each, TestPassesEvidence):
+            clauses.append(f"{' '.join(each.argv)} exits 0")
+        elif isinstance(each, SealedTestEvidence):
+            clauses.append(SEALED_STATEMENT.format(phase=claim.phase, criterion=claim.criterion))
+        else:
+            clauses.append(f"{each.path} exists")
+    return "; ".join(clauses)
+
+
 # --- the two input files, once parsed -----------------------------------------
 #
 # These are not proposed by the model; the loader builds them from disk. They are

@@ -55,7 +55,7 @@ from samt.cli import (
 )
 from samt.hooks import stop_hook_check
 from samt.proposer import MODEL_ENV, ProposerError  # at import, before any boundary test evicts and re-imports the proposer
-from samt.report import render_text
+from samt.report import prompt_text
 from samt.trust import Price
 
 runner = CliRunner()
@@ -234,11 +234,12 @@ def test_details_says_how_the_most_was_counted_and_the_picture_in_tokens(monkeyp
 def test_the_checks_are_one_line_the_report_is_on_stdout_under_details_and_the_exit_is_zero(monkeypatch, planted: Path, tmp_path: Path):
     result = next_run(monkeypatch, planted, "--details")
     assert result.exit_code == EXIT_OK, result.stderr
-    # The same bytes as `samt .` prints, under --details (decided 2026-10-21,
-    # question 1): stdout after the first prompt and before the first answer's.
+    # The same bytes as `samt . --details` prints, under --details (decided
+    # 2026-10-21, question 1): stdout after the first prompt and before the
+    # first answer's.
     root = planted_like(tmp_path / "same")
     use_client(monkeypatch, ScriptedClient(recorded()))
-    plain = runner.invoke(app, [str(root)])
+    plain = runner.invoke(app, [str(root), "--details"])
     _, _, rest = result.stdout.partition("[y/N] ")
     rest, _, _ = rest.partition("Approve, edit")
     assert plain.exit_code == 1 and rest == plain.stdout and "CONTRADICTED" in rest
@@ -373,7 +374,7 @@ def test_the_price_line_is_on_the_stream_before_every_call(monkeypatch, planted:
     assert body["tool_choice"]["function"]["name"] == instructions.TOOL_NAME and body["max_tokens"] == instructions.MAX_TOKENS
     user = body["messages"][1]["content"]
     assert user.index("# goal") < user.index("# the report of") < user.index("# samt agents") < user.index("# the instruction's facts")
-    assert render_text(history.read(planted)[0][0].report) in user
+    assert prompt_text(history.read(planted)[0][0].report) in user  # the frozen lines, not the screen
     assert "the Done line the report accuses: |" in user and f"the bounds (name each, and no other file): {PLANTED}" in user
     # The writer's facts keep the kind words they were recorded on (the wire is frozen).
     assert "# the instruction's facts: a proven error (CONTRADICTED)" in user

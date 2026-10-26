@@ -48,7 +48,10 @@ old screen stands; the ratchets below make sure it gets no worse.
    on question 1). The report keeps its own order. `samt .`'s result
    section (step 5, `cli.result_section`) opens with that line -- the same
    words `samt agents` and `samt next` will print (decided 2026-10-24, in
-   place of the plan's mockup sentences, rule 7) -- then the notices, each
+   place of the plan's mockup sentences, rule 7) -- then, since
+   2026-10-25, one line naming the `[met]` criteria that rest on files and
+   symbols alone and saying that whether they work is what `samt agents`
+   reads (`report.found_line`, docs/boundaries/grounding.md) -- then the notices, each
    its own block under its word, what the investigator used, what the
    ledger or the history had to say, and last where the run was recorded;
    only a deep run's observations come after it, under their own title,
@@ -140,7 +143,11 @@ old screen stands; the ratchets below make sure it gets no worse.
    folded into the summary's `hooks` row are `samt hooks`' to show. On
    `samt .` (step 5) it shows the probe line (its count stays in `Does:`),
    the investigator's rounds (its one line is the result section's) and
-   the record of work's lines. On `samt agents` (step 6) it shows the
+   the record of work's lines; since 2026-10-25, in the report, each
+   claim's own sentence beneath its verdict line (`the model wrote: ...`)
+   and the contradiction block's `claim:` line. The verdict line itself
+   says what code checked (docs/boundaries/grounding.md). The report
+   `samt agents` and `samt next` print under `--details` is that one. On `samt agents` (step 6) it shows the
    report on stdout, the files listed and how the cost was counted beneath
    the items, each role's rounds beneath its line in `The agents`
    (`conformance  read 4 files; raised 1` is the line without it), each
@@ -267,7 +274,9 @@ old screen stands; the ratchets below make sure it gets no worse.
 
 ## What this boundary does not touch
 
-The report, the instruction and copy blocks, and every prompt: the
+The report (its verdict lines changed on 2026-10-25 under
+docs/boundaries/grounding.md, not under this boundary), the instruction
+and copy blocks, and every prompt: the
 proposer's, the specialists' openings, the judge's view, the writer's
 picture. Where a function serves both a screen and a prompt, the screen
 gets a function of its own and the prompt keeps the old one, because a

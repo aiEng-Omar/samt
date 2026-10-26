@@ -11,7 +11,6 @@ Guards: 1 hold
         > متجر/فاتورة.py -- اطبع_الفاتورة() تطبع الفاتورة
         disk says:
         - متجر/فاتورة.py does not contain 'def اطبع_الفاتورة'
-        claim: متجر/فاتورة.py contains def اطبع_الفاتورة
 
 Phase 1 -- السلة  [complete]
   1.1 [guard holds] guard: `متجر/ثمن.py` يعرّف `def سعر`: لكل منتج سعر

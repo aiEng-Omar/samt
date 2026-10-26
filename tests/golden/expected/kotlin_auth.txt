@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > src/main/kotlin/app/Auth.kt -- Auth with login() and logout(), Session, Clock
         disk says:
         - src/main/kotlin/app/Auth.kt does not contain 'fun logout'
-        claim: src/main/kotlin/app/Auth.kt contains fun logout
 
 Phase 1 -- Auth  [current]
   1.1 [met] `src/main/kotlin/app/Auth.kt` defines `class Auth`: a user logs in with a password

@@ -82,6 +82,7 @@ from samt.models import (
     Report,
     Verdict,
     anchors_of,
+    checked_words,
     command_shaped,  # noqa: F401  re-exported: this is where its readers found it
     guard,
     placeholder,
@@ -352,20 +353,40 @@ DETAIL_INDENT = CLAIM_INDENT + _VERDICT_WIDTH + 2
 _DETAIL_INDENT = " " * DETAIL_INDENT
 
 
-def render_text(report: Report) -> str:
+def render_text(report: Report, details: bool = False) -> str:
     """The report for a person at a terminal.
 
     Three line lists, joined. They are public so that `samt watch` can put the
     same lines in its own regions (a pinned banner, a scrolling body) — the
     display composes them and never writes a line of report content itself.
+    Each verdict line says what code checked (`checked_words`); the model's
+    sentence is shown only under `details`.
     """
     lines = header_lines(report)
     if report.contradictions:
         lines.append("")
-        lines.extend(contradiction_lines(report.contradictions))
+        lines.extend(contradiction_lines(report.contradictions, details=details))
     for phase in report.phases:
         lines.append("")
-        lines.extend(phase_lines(phase, current=phase.number == report.current_phase))
+        lines.extend(phase_lines(phase, current=phase.number == report.current_phase, details=details))
+    return "\n".join(lines) + "\n"
+
+
+def prompt_text(report: Report) -> str:
+    """The report as the prompts paste it -- the judge's view (`cli._judge_view`)
+    and the next writer's picture (`instructions.picture`): the lines as they
+    were before 2026-10-25, each verdict line the claim's own sentence and the
+    contradiction block's `claim:` line kept. A recorded transcript measures
+    the prompt it was recorded on, so the screen's change does not reach a
+    prompt until those recordings are made again (the plan;
+    "The wire is frozen", the plan)."""
+    lines = header_lines(report)
+    if report.contradictions:
+        lines.append("")
+        lines.extend(contradiction_lines(report.contradictions, prompt=True))
+    for phase in report.phases:
+        lines.append("")
+        lines.extend(phase_lines(phase, current=phase.number == report.current_phase, prompt=True))
     return "\n".join(lines) + "\n"
 
 
@@ -558,8 +579,10 @@ def _numbers(pairs: list[tuple[int, int]]) -> str:
     return ", ".join(f"{p}.{c}" for p, c in pairs)
 
 
-def contradiction_lines(results: list[ClaimResult]) -> list[str]:
-    """Every CONTRADICTED result, before anything else, naming its accuser."""
+def contradiction_lines(results: list[ClaimResult], *, details: bool = False, prompt: bool = False) -> list[str]:
+    """Every CONTRADICTED result, before anything else, naming its accuser.
+    The `claim:` line is the model's sentence: on a screen only under
+    `details` (decided 2026-10-25), in a prompt always (`prompt_text`)."""
     lines = [BANNER, HEADLINE, BANNER]
     for index, result in enumerate(results):
         if index:
@@ -570,19 +593,31 @@ def contradiction_lines(results: list[ClaimResult]) -> list[str]:
         lines.append(f"        > {result.contradicted_item}")
         lines.append("        disk says:")
         lines.extend(f"        - {check.detail}" for check in result.checks if not check.ok)
-        lines.append(f"        claim: {result.claim.statement}")
+        if details or prompt:
+            lines.append(f"        claim: {result.claim.statement}")
     return lines
 
 
-def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
-    """One phase: its label, every criterion with its tag, every claim under it."""
+MODEL_WROTE = "the model wrote: "
+"""Under `--details`, beneath a verdict line, the claim's own sentence when
+it is not code's words: what was proposed, never what was checked."""
+
+
+def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False, prompt: bool = False) -> list[str]:
+    """One phase: its label, every criterion with its tag, every claim under it.
+
+    A verdict line says what code checked, in code's words
+    (`checked_words`), whatever the verdict: a model's sentence beside
+    VERIFIED read as if the verifier had checked it (found 2026-10-25 on
+    the `stub` golden, docs/boundaries/grounding.md). Under `details` the
+    model's sentence follows, last under its claim. `prompt` keeps the lines
+    the prompts were recorded on (`prompt_text`)."""
     lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{phase_label(phase, current)}]"]
     for criterion in phase.criteria:
         lines.append(f"  {phase.number}.{criterion.number} {tag(criterion)} {criterion.text}")
         for result in criterion.results:
-            lines.append(
-                f"        {result.verdict.value:<{_VERDICT_WIDTH}}  {result.claim.statement}"
-            )
+            words = result.claim.statement if prompt else checked_words(result.claim)
+            lines.append(f"        {result.verdict.value:<{_VERDICT_WIDTH}}  {words}")
             if result.verdict is not Verdict.VERIFIED:
                 # Only the failures: they are the point, and a passing check
                 # under a failed claim is noise.
@@ -591,6 +626,8 @@ def phase_lines(phase: PhaseReport, current: bool) -> list[str]:
                     for check in result.checks
                     if not check.ok
                 )
+            if details and not prompt and result.claim.statement != words:
+                lines.append(f"{_DETAIL_INDENT}{MODEL_WROTE}{result.claim.statement}")
     return lines
 
 
@@ -703,6 +740,40 @@ def summary_line(report: Report) -> str:
     if problems:
         return f"The checks: {', '.join(problems)}; {where}"
     return f"The checks: {where}, {met} of {total} criteri{'a' if total != 1 else 'on'} met"
+
+
+FOUND_SHOWN = 5
+"""How many criteria `found_line` names before folding to a count."""
+
+
+def found_line(report: Report) -> str | None:
+    """`1.1, 2.1 met on files and symbols found; whether they work as the
+    goal says is what `samt agents` reads`: the criteria tagged `[met]` whose
+    every VERIFIED claim is existence or `contains` evidence -- no command
+    ran for them, no sealed test -- named for the result section, or None
+    when there is none. A met tag there promises a file and a symbol, never
+    behaviour (decided 2026-10-25, docs/boundaries/grounding.md); the line
+    says so and where behaviour is read. Display only, like `summary_line`."""
+    names: list[str] = []
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            if tag(criterion) != MET:
+                continue
+            kinds = {
+                each.type
+                for result in criterion.results
+                if result.verdict is Verdict.VERIFIED
+                for each in result.claim.evidence
+            }
+            if kinds <= {"file_exists", "contains"}:
+                names.append(f"{phase.number}.{criterion.number}")
+    if not names:
+        return None
+    shown = ", ".join(names[:FOUND_SHOWN])
+    if len(names) > FOUND_SHOWN:
+        shown += f" and {len(names) - FOUND_SHOWN} more"
+    subject = "it works" if len(names) == 1 else "they work"
+    return f"{shown} met on files and symbols found; whether {subject} as the goal says is what `samt agents` reads"
 
 
 def guard_counts(report: Report) -> tuple[int, int, int]:

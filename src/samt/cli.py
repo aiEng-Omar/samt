@@ -184,6 +184,7 @@ from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, loa
 from pydantic import ValidationError
 
 from samt.models import (
+    SEALED_STATEMENT,
     TIMEOUT_HINT,
     Claim,
     ClaimResult,
@@ -246,7 +247,7 @@ from samt.proposer import (
     statement_of,
     usage_of,
 )
-from samt.report import build, render_json, render_text
+from samt.report import build, prompt_text, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
 from samt import sync as sync_module
 from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
@@ -471,7 +472,7 @@ def run(
 
     report = completed.report
     kept = recorded(root, completed, source="cli", run_tests=run_tests)
-    print(render_json(report) if json_output else render_text(report), end="")
+    print(render_json(report) if json_output else render_text(report, details), end="")
     # The report first, then what follows it on stderr, in that order on a
     # terminal that shows both: the result section last but for the
     # observations, which say they are apart from it (rule 2).
@@ -1035,14 +1036,16 @@ NOTICE = "notice: "
 def result_section(report: Report, kept: "Recorded", used: Sequence[str] = (), *, details: bool = False) -> tuple[str, ...]:
     """`samt .`'s result section, on stderr after the report (rule 2 of
     docs/boundaries/screens.md): the report in one line, every problem
-    named (`report.summary_line`); the notices, each its own block -- its
+    named (`report.summary_line`); the criteria met on files and symbols
+    alone (`report.found_line`); the notices, each its own block -- its
     word first, a long one wrapped under its text, so a reader or a script
     finds where each starts; what the investigator used (`used`); what the
     ledger or the history had to say; with `details`, the record of work's
     lines; and last where the run was recorded. What `record`'s `samt:`
     lines said before 2026-10-24, the first-run `history: ... created` line
     folded into the last one."""
-    body: list[str] = [report_module.summary_line(report), *kept.notices, *used, *kept.spent]
+    found = report_module.found_line(report)
+    body: list[str] = [report_module.summary_line(report), *([found] if found else []), *kept.notices, *used, *kept.spent]
     if details:
         body.extend(kept.work)
     body.extend(kept.recorded_lines())
@@ -1655,9 +1658,6 @@ def _bind(root: Path, path: Path, listed: Sequence[str], truncated: bool) -> tup
     if truncated:
         return None, f"{written} was not found, and the walk of the project was cut short; write the path in full"
     return written, ""
-
-
-SEALED_STATEMENT ="the sealed test for {phase}.{criterion} passes on a copy of the project"
 
 
 @dataclass(frozen=True)
@@ -5393,7 +5393,7 @@ def _judge_view(report: Report | None, record_lines: Sequence[str], why: str | N
     it, each probe's outcome, the notices; or why they could not run."""
     if report is None:
         return f"(the checks could not run: {why})"
-    lines = [render_text(report).rstrip("\n")]
+    lines = [prompt_text(report).rstrip("\n")]
     if report.probes:
         lines.append("# the load-bearing probes")
         lines.extend(
@@ -5646,7 +5646,7 @@ def agents_command(
         record_lines = kept_record.lines()  # the judge's view reads the notices from these, as before
         checks_line = report_module.summary_line(report)
         if details:
-            print(render_text(report), end="", flush=True)
+            print(render_text(report, details=True), end="", flush=True)
 
     def written(problem: str | None) -> None:
         if problem:
@@ -6557,7 +6557,7 @@ def next_command(
     last_report = last_runs[-1].report if last_runs else None
     guess = instructions_module.picture(
         inputs,
-        render_text(last_report) if last_report is not None else None,
+        prompt_text(last_report) if last_report is not None else None,
         report_at=instructions_module.now_at(),
         checks_why="not run yet",
         result=result,
@@ -6673,7 +6673,7 @@ def next_command(
         kept_record = recorded(root, completed, source="cli", run_tests=run_tests)
         checks_line = report_module.summary_line(report)
         if details:
-            print(render_text(report), end="", flush=True)
+            print(render_text(report, details=True), end="", flush=True)
 
     # The facts, no model: the candidates by kind, the bounds of each.
     untouched: list[tuple[int, int]] = []
@@ -6715,7 +6715,7 @@ def next_command(
     skipped_deleted = sum(1 for candidate in cands if candidate.id in deleted_ids)
     picture_text = instructions_module.picture(
         inputs,
-        render_text(report) if report is not None else None,
+        prompt_text(report) if report is not None else None,
         report_at=report_at,
         checks_why=checks_why,
         result=result,

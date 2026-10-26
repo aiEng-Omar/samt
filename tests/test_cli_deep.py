@@ -73,7 +73,7 @@ def test_a_deep_run_prints_the_same_report_and_catches_the_planted_lie(monkeypat
     assert result.exit_code == EXIT_CONTRADICTED, result.stderr
     assert "CONTRADICTED" in result.stdout and PLANTED in result.stdout
     assert "1.1 [met]" in result.stdout and "2.1 [NOT met]" in result.stdout and "2.2 [met]" in result.stdout
-    assert "VERIFIED      it has a check" in result.stdout
+    assert f"VERIFIED      src/app/models.py contains {QUOTE}" in result.stdout
     assert "Not proposed" not in result.stdout
 
 
@@ -139,8 +139,13 @@ def test_the_rounds_are_behind_details_and_the_summary_is_the_investigators_line
     assert len(rounds) == 1
     assert rounds[0].startswith("samt: deep 1/5: read src/app/models.py (") and "; list src/app (" in rounds[0]
     assert rounds[0] in detailed.stderr.split("Result")[0]  # said as it happens, before the result
-    # Stdout is the report and nothing else.
-    assert "deep" not in result.stdout and detailed.stdout == result.stdout
+    # Stdout is the report and nothing else; --details adds the model's
+    # sentences beneath the verdict lines and nothing more.
+    from samt.report import MODEL_WROTE
+
+    shown = [line for line in detailed.stdout.splitlines() if not line.lstrip().startswith((MODEL_WROTE, "claim: "))]
+    assert "deep" not in result.stdout and shown == result.stdout.splitlines()
+    assert MODEL_WROTE + "it has a check" in detailed.stdout
 
 
 def test_every_call_and_every_read_is_a_ledger_line_and_the_proposal_is_not_counted_twice(monkeypatch, planted: Path):
@@ -229,7 +234,7 @@ def test_it_is_asked_about_the_open_criteria_alone(monkeypatch, planted: Path):
     claims = tool["function"]["parameters"]["$defs"]["Propose"]["properties"]["claims"]
     assert list(claims["properties"]) == ["1.2"]
     # 1.1 was checked by code from its own words, and by nothing else.
-    assert "VERIFIED      it has a check" in result.stdout
+    assert f"VERIFIED      src/app/models.py contains {QUOTE}" in result.stdout
     assert result.stdout.count("src/app/models.py contains class Claim") == 1
 
 

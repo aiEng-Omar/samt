@@ -10,7 +10,6 @@ Verified 3   Unverified 0   CONTRADICTED 1
         > auth/login.py -- login() checks the password
         disk says:
         - auth/login.py does not contain 'def login'
-        claim: auth/login.py contains def login
 
 Phase 1 -- Auth  [current]
   1.1 [NOT met] `auth/login.py` defines `def login`: a user logs in with a password

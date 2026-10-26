@@ -346,12 +346,12 @@ def test_the_checks_are_one_line_the_report_is_under_details_and_the_exit_is_zer
     summary = "The checks: 1 Done line contradicted (2.1), 1 of 3 criteria not met (2.1); phase 2 of 2"
     assert flat(result.stderr.splitlines()).count("The checks: ") == 1
     assert result.stdout.partition("[y/N] ")[2] == ""
-    # Under --details, stdout after the prompt is the checks' report, byte for byte what `samt .` prints.
+    # Under --details, stdout after the prompt is the checks' report, byte for byte what `samt . --details` prints.
     use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
     detailed = runner.invoke(agents_app, [str(planted), "--details"], input="y\n")
     twin, _, _ = sample_project(tmp_path / "twin")
     use_client(monkeypatch, ScriptedClient(recorded()))
-    plain = runner.invoke(app, [str(twin)])
+    plain = runner.invoke(app, [str(twin), "--details"])
     assert plain.exit_code == EXIT_CONTRADICTED
     _, _, rest = detailed.stdout.partition("[y/N] ")
     assert rest == plain.stdout and "CONTRADICTED" in rest and PLANTED in rest
@@ -585,6 +585,12 @@ def test_a_specialist_sees_no_check_result(monkeypatch, planted: Path):
             assert word not in text, word
     judge_view = client.calls[-1]["messages"][1]["content"]
     assert "CONTRADICTED" in judge_view and PLANTED in judge_view  # the judge sees everything
+    # ...in the lines its recordings were made on, never the screen's
+    # (the plan): the claims' own sentences.
+    from samt import history
+    from samt.report import prompt_text
+
+    assert prompt_text(history.read(planted)[0][-1].report).rstrip("\n") in judge_view
 
 
 # --- the window and samt history ------------------------------------------------------------
