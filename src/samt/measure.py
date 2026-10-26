@@ -2002,29 +2002,29 @@ AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyTy
             goldens=SHIPPED,
             runs=(
                 AgentsRun(
-                    at="2026-10-18T11:12:06Z",
+                    at="2026-10-26T13:24:07Z",
                     run="run1",
                     admitted=10,
+                    hits=10,
+                    planted=12,
+                    found=10,
+                    calls=101,
+                    cost=0.02142189,
+                    before=_role_counts((8, 4, 4), (22, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=10, clean_dropped=11),
+                    code_dropped=10,
+                ),
+                AgentsRun(
+                    at="2026-10-26T13:40:56Z",
+                    run="run2",
+                    admitted=12,
                     hits=9,
                     planted=12,
                     found=9,
-                    calls=101,
-                    cost=0.0212055,
-                    before=_role_counts((8, 4, 4), (16, 5, 5), (1, 1, 1)),
-                    judge=Judged(planted_kept=9, planted_dropped=1, clean_kept=5, clean_dropped=10),
-                    code_dropped=4,
-                ),
-                AgentsRun(
-                    at="2026-10-18T12:12:18Z",
-                    run="run2",
-                    admitted=10,
-                    hits=8,
-                    planted=12,
-                    found=8,
-                    calls=101,
-                    cost=0.017922115,
-                    before=_role_counts((9, 4, 4), (19, 5, 5), (1, 1, 1)),
-                    judge=Judged(planted_kept=8, planted_dropped=2, clean_kept=8, clean_dropped=11),
+                    calls=103,
+                    cost=0.01609551,
+                    before=_role_counts((8, 5, 5), (22, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=9, planted_dropped=2, clean_kept=9, clean_dropped=11),
                     code_dropped=6,
                 ),
             ),
@@ -2035,29 +2035,29 @@ AGENTS_MEASURED: Mapping[tuple[Destination, Destination], Pair] = MappingProxyTy
             goldens=SHIPPED,
             runs=(
                 AgentsRun(
-                    at="2026-10-18T11:48:23Z",
+                    at="2026-10-26T13:31:32Z",
                     run="run1",
                     admitted=11,
                     hits=10,
                     planted=12,
                     found=10,
-                    calls=107,
-                    cost=0.08197925,
-                    before=_role_counts((8, 4, 4), (19, 5, 5), (1, 1, 1)),
-                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=8, clean_dropped=10),
-                    code_dropped=7,
+                    calls=110,
+                    cost=0.06253613,
+                    before=_role_counts((6, 4, 4), (18, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=6, clean_dropped=9),
+                    code_dropped=5,
                 ),
                 AgentsRun(
-                    at="2026-10-18T12:56:52Z",
+                    at="2026-10-26T16:42:01Z",
                     run="run2",
-                    admitted=10,
-                    hits=10,
+                    admitted=8,
+                    hits=8,
                     planted=12,
-                    found=10,
-                    calls=106,
-                    cost=0.07710148,
-                    before=_role_counts((7, 4, 4), (22, 5, 5), (1, 1, 1)),
-                    judge=Judged(planted_kept=10, planted_dropped=0, clean_kept=7, clean_dropped=13),
+                    found=8,
+                    calls=111,
+                    cost=0.070300505,
+                    before=_role_counts((7, 4, 4), (18, 5, 5), (1, 1, 1)),
+                    judge=Judged(planted_kept=8, planted_dropped=2, clean_kept=7, clean_dropped=9),
                     code_dropped=7,
                 ),
             ),
@@ -2069,16 +2069,18 @@ runs recorded under `tests/fixtures/agents/<pair slug>/<run>/`. The
 fixtures' shadow, as `MEASURED` is: the bar test
 (`tests/golden/test_agents_measured.py`) replays every recorded run on the
 installed projects and asserts this table *equal* to what they derive, both
-ways, so it is never typed alone. Recorded 2026-10-18 on the third prompt
-(the two earlier recordings, 2026-10-17, were discarded when the gate, the
-drops and the prompts changed on what they showed: a transcript measures
-the prompt it was recorded on). `openai/gpt-6-luna` judging its own
-findings through OpenRouter: cleared on run 1 (precision 0.90, recall
-0.75), below on run 2 (0.80, 0.67) -- BELOW. The same specialists judged by
-`openai/gpt-4.1` on the same row: 0.91 and 1.00 precision, 0.83 recall on
-both -- CLEARED, so it is the judge `samt agents` computes for that model
-when no `--judge-model` is typed (decided 2026-10-18). The `at` of each run
-is the instant of its last recorded completion. A cleared pair is the one
+ways, so it is never typed alone. Recorded 2026-10-26, after the judge's
+view came to read each verdict line in code's words
+(the plan); the recordings of 2026-10-18, on the third
+prompt, were discarded with the old lines, as the two of 2026-10-17 were
+before them: a transcript measures the prompt it was recorded on.
+`openai/gpt-6-luna` judging its own findings through OpenRouter: cleared
+on run 1 (precision 1.00, recall 0.83), below on run 2 (0.75, 0.75) --
+BELOW, as on 2026-10-18. The same specialists judged by `openai/gpt-4.1`
+on the same row: precision 0.91 and 1.00, recall 0.83 and 0.67 --
+CLEARED, so it stays the judge `samt agents` computes for that model when
+no `--judge-model` is typed (decided 2026-10-18). The `at` of each run is
+the instant of its last recorded transcript. A cleared pair is the one
 whose findings the stop hook delivers (step 4b, 2026-10-18;
 `findings.deliverable`, `hooks.stop_hook_check`)."""
 
@@ -2209,15 +2211,16 @@ or shipped: a figure Samt has not measured is not a figure."""
 
 TYPICAL_AGENTS: Mapping[str, Typical] = MappingProxyType(
     {
-        "specialists": Typical(calls=6.9, tokens_in=2_340, tokens_out=160),
-        "judge": Typical(calls=1.1, tokens_in=1_660, tokens_out=130),
+        "specialists": Typical(calls=7.2, tokens_in=2_360, tokens_out=150),
+        "judge": Typical(calls=1.0, tokens_in=1_570, tokens_out=120),
     }
 )
 TYPICAL_AGENTS_FROM = "the recorded agents runs shipped with samt (openai/gpt-6-luna judging itself and judged by openai/gpt-4.1)"
 """What the recorded agents runs under tests/fixtures/agents/ spent per
 project, the specialists (the checks' call and the three roles) and the
 judge apart, so `samt agents` can say a typical figure before its question
-with the judge's price counted separately when it differs (2026-10-18):
+with the judge's price counted separately when it differs (2026-10-18;
+re-derived 2026-10-26 from the recordings of that day):
 `agents_typical_of` over every shipped transcript, pinned equal by a test.
 Two models judged there; the specialists were one."""
 
@@ -2309,8 +2312,8 @@ def agents_cost_details(
     item's (`agents_cost`)."""
     typical_s, typical_j = TYPICAL_AGENTS["specialists"], TYPICAL_AGENTS["judge"]
     lines = [
-        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, {typical_s.calls:g} calls a project, {typical_s.tokens_in:,} in "
-        f"and {typical_s.tokens_out:,} out each for the checks and the specialists, {typical_j.calls:g} calls, "
+        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, {typical_s.calls:g} call{'' if typical_s.calls == 1 else 's'} a project, {typical_s.tokens_in:,} in "
+        f"and {typical_s.tokens_out:,} out each for the checks and the specialists, {typical_j.calls:g} call{'' if typical_j.calls == 1 else 's'}, "
         f"{typical_j.tokens_in:,} in and {typical_j.tokens_out:,} out each for the judge",
         f"cost, at most: the prompts samt will send, about {specialists.tokens_in + judge.tokens_in:,} tokens in all, "
         f"and every output at {_cap_words(Ceiling(specialists.calls + judge.calls, 0, 0, specialists.caps + judge.caps))}, "

@@ -1367,7 +1367,7 @@ def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_
     assert TYPICAL["observe"] == typical_of(observe) == Typical(calls=2.2, tokens_in=2_280, tokens_out=220)
     assert TYPICAL_FROM == "the recorded gpt-4.1-mini, gpt-4.1 and gpt-6-luna runs shipped with samt"
     assert typical_of([]) is None and typical_of([[{"choices": []}]]) is None  # nothing counted: no figure
-    # The agents figures (2026-10-18), the specialists and the judge apart,
+    # The agents figures (2026-10-18, re-derived 2026-10-26), the specialists and the judge apart,
     # over every recorded agents transcript shipped, by the header's roles.
     from samt.measure import TYPICAL_AGENTS, agents_typical_of
 
@@ -1377,8 +1377,8 @@ def test_the_typical_figures_are_what_the_recorded_runs_spent_per_call_on_these_
     ]
     assert len(agents) >= 52
     specialists, judge = agents_typical_of(agents)
-    assert TYPICAL_AGENTS["specialists"] == specialists == Typical(calls=6.9, tokens_in=2_340, tokens_out=160)
-    assert TYPICAL_AGENTS["judge"] == judge == Typical(calls=1.1, tokens_in=1_660, tokens_out=130)
+    assert TYPICAL_AGENTS["specialists"] == specialists == Typical(calls=7.2, tokens_in=2_360, tokens_out=150)
+    assert TYPICAL_AGENTS["judge"] == judge == Typical(calls=1.0, tokens_in=1_570, tokens_out=120)
     assert agents_typical_of([]) == (None, None)
 
 
@@ -1393,12 +1393,12 @@ def test_agents_cost_is_two_figures_and_its_derivation_the_details_with_the_judg
     specialists = Ceiling(16, 400_000, 16 * 2_560, (2_560,))
     judge = Ceiling(5, 150_000, 5 * 2_560, (2_560,))
     typical, most = agents_cost(price=price, specialists=specialists, judge=judge, judge_price=price)
-    # typical: 6.9 * (2340*0.1 + 160*0.4) + 1.1 * (1660*0.1 + 130*0.4) micro-dollars = 2,056.2 + 239.8
-    assert typical == pytest.approx(0.002296) and most == pytest.approx((550_000 * 0.1 + 21 * 2_560 * 0.4) / 1_000_000)
+    # typical: 7.2 * (2360*0.1 + 150*0.4) + 1.0 * (1570*0.1 + 120*0.4) micro-dollars = 2,131.2 + 205.0
+    assert typical == pytest.approx(0.0023362) and most == pytest.approx((550_000 * 0.1 + 21 * 2_560 * 0.4) / 1_000_000)
     one = agents_cost_details(price=price, source="the price openrouter lists now", specialists=specialists, judge=judge)
     assert one == (
-        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, 6.9 calls a project, 2,340 in and 160 out each for the checks "
-        "and the specialists, 1.1 calls, 1,660 in and 130 out each for the judge",
+        f"cost, typically: what {TYPICAL_AGENTS_FROM} spent, 7.2 calls a project, 2,360 in and 150 out each for the checks "
+        "and the specialists, 1 call, 1,570 in and 120 out each for the judge",
         "cost, at most: the prompts samt will send, about 550,000 tokens in all, and every output at the 2,560-token cap, 21 calls",
         "cost, priced: at the price openrouter lists now ($0.1 in / $0.4 out per million tokens)",
     )

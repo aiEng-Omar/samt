@@ -707,15 +707,15 @@ def test_samt_agents_is_the_four_items_before_its_question(monkeypatch, tmp_path
 def test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last(monkeypatch, tmp_path: Path):
     # Rule 2, on the plan's own example: the drift line sits above the line
     # that says "goal reached" in the result section, and the result section
-    # is the last title on stderr. A drift is the first finding, above a
-    # not-as-claimed the specialists raised before it (decided 2026-10-25),
-    # and "goal reached" is said once, last.
+    # is the last title on stderr. A drift is the first finding (decided
+    # 2026-10-25; above a not-as-claimed raised before it, which the run
+    # recorded 2026-10-26 does not carry: `test_agents`' `shown_order` test
+    # pins that), and "goal reached" is said once, last.
     lines = drift_run(monkeypatch).stderr.splitlines()
     result = lines.index("Result")
     drift = next(index for index, line in enumerate(lines) if line.startswith("  drift  app/telemetry.py  (scope) "))
-    claimed = next(index for index, line in enumerate(lines) if line.startswith("  not as claimed  2.1  (conformance) "))
     reached = max(index for index, line in enumerate(lines) if "goal reached" in line)
-    assert result + 1 == drift < claimed < reached and reached == len(lines) - 1
+    assert result + 1 == drift < reached and reached == len(lines) - 1
     assert sum("goal reached" in line for line in lines) == 1
     assert [each[0] for each in blocks(lines)][-1] == "Result"
 
@@ -743,26 +743,22 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
         "  Cost:   typically under a cent, at most $0.10, priced by the provider; today",
         "          $0.00 so far",
         "The agents",
-        "  conformance  read 4 files; raised 1",
+        "  conformance  read 3 files; raised none",
         "  tests        read no file; raised none",
-        "  scope        read 3 files; raised 3",
-        "  judge        read 2 files; kept 2, dropped 2",
+        "  scope        read 3 files; raised 1, 1 more dropped by code",
+        "  judge        read 1 file; kept 1, dropped 0",
         "Result",
-        "  drift  app/telemetry.py  (scope) This unrequested telemetry sends a usage",
-        "        event to a remote collector, contrary to the offline-only principle P1.",
+        "  drift  app/telemetry.py  (scope) P1 requires the tool to work offline and",
+        "        nothing to leave this machine; this added telemetry code posts command",
+        "        events to a collector.",
         "        against the goal's principle 1: \"The tool works offline: nothing it does",
         "        leaves this machine\"",
         '        -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode("utf-8"), method="POST")',
-        "  not as claimed  2.1  (conformance) The criterion asks the commands to add,",
-        "        remove, and list bookmarks, while `main` also records telemetry for",
-        "        every valid command; check whether this extra side effect belongs in the",
-        "        CLI behavior.",
-        "        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))",
-        "  These 2 findings are opinions; nothing the checks report depends on them.",
-        "  They will be handed to your coding agent once, at its next stop, where a samt",
+        "  This finding is an opinion; nothing the checks report depends on it.",
+        "  It will be handed to your coding agent once, at its next stop, where a samt",
         "  stop hook is installed (`samt hooks`), as something to check, never an order.",
-        "  2 more were dropped, 2 by the judge (--details names them).",
-        "  2 of 6 files were read by no agent.",
+        "  1 more was dropped, 1 by code (--details names it).",
+        "  3 of 6 files were read by no agent.",
         "  Recorded in .samt/history, new and git-ignored; `samt history` reads it",
         "  The checks: goal reached, 3 of 3 criteria met",
     ]
@@ -774,12 +770,12 @@ def test_the_moved_facts_of_samt_agents_have_their_new_home(monkeypatch, tmp_pat
     # withheld count no longer counts the goal and the state file (finding B).
     default = drift_run(monkeypatch)
     detailed = drift_run(monkeypatch, "--details")
-    for words in ("conformance 1/5:", "dropped by the judge:", "not read: of 6 files listed", "Phase 1 -- Store"):
+    for words in ("conformance 1/5:", "dropped by code:", "not read: of 6 files listed", "Phase 1 -- Store"):
         assert words not in default.stderr + default.stdout.partition("[y/N] ")[2], words
     shown = " ".join(" ".join(detailed.stderr.splitlines()).split())
-    assert "conformance 1/5: read app/store.py (1.2 kB);" in shown and "judge 1/5: read app/cli.py" in shown
-    assert "dropped by the judge: scope raised untouched on 1.1: (the judge's reason carried a verdict word and is not shown)" in shown
-    assert "not read: of 6 files listed, 2 were opened by no agent (.: 2)" in shown
+    assert "conformance 1/5: read app/store.py (1.2 kB);" in shown and "judge 1/5: read app/telemetry.py" in shown
+    assert "dropped by code: scope raised drift on app/telemetry.py: repeats an earlier observation" in shown
+    assert "not read: of 6 files listed, 3 were opened by no agent (.: 2, app: 1)" in shown
     assert "6 files listed; 3 files changed since the baseline of " in shown and "cost, typically: what the recorded agents runs" in shown
     assert detailed.stdout.partition("[y/N] ")[2].startswith("Goal reached: all 2 phases complete")
     # Finding B: FINAL_RESULT.md and PROJECT_STATE.md were never counted as credentials.

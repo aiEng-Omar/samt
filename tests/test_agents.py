@@ -738,6 +738,20 @@ def gated(project: Path) -> list[Finding]:
     ]
 
 
+def test_the_result_shows_a_drift_first_and_keeps_the_specialists_order_within_a_kind():
+    """Rule 2 of docs/boundaries/screens.md (decided 2026-10-25): a drift
+    comes first, above a not-as-claimed raised before it. Pinned here since
+    the `drift_module` run recorded 2026-10-26 carries no not-as-claimed for
+    tests/test_screens.py to show it on."""
+    claimed = Finding(kind="not-as-claimed", role="conformance", phase=2, criterion=1, path="app/cli.py", line="telemetry.record(argv[0])", concern="a side effect")
+    unclear = Finding(kind="unclear", role="conformance", phase=1, criterion=1, line="A bookmark is saved...", concern="two readings")
+    first, second = (
+        Finding(kind="drift", role="scope", path=path, line=UPLOAD_LINE, concern=concern, principle=1, principle_text="offline")
+        for path, concern in (("app/telemetry.py", "one"), ("app/store.py", "two"))
+    )
+    assert agents.shown_order([unclear, claimed, first, second]) == [first, second, claimed, unclear]
+
+
 def judged(project: Path, client: Any, findings: list[Finding] | None = None, watch: Watch | None = None, **kwargs: Any) -> agents.Judgement:
     watch = watch or Watch()
     inputs = load(project)

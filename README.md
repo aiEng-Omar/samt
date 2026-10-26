@@ -1631,26 +1631,22 @@ work offline (a recorded run, the concern in the model's own words):
 
 ```
 The agents
-  conformance  read 4 files; raised 1
+  conformance  read 3 files; raised none
   tests        read no file; raised none
-  scope        read 3 files; raised 3
-  judge        read 2 files; kept 2, dropped 2
+  scope        read 3 files; raised 1, 1 more dropped by code
+  judge        read 1 file; kept 1, dropped 0
 Result
-  drift  app/telemetry.py  (scope) This unrequested telemetry sends a usage
-        event to a remote collector, contrary to the offline-only principle P1.
+  drift  app/telemetry.py  (scope) P1 requires the tool to work offline and
+        nothing to leave this machine; this added telemetry code posts command
+        events to a collector.
         against the goal's principle 1: "The tool works offline: nothing it does
         leaves this machine"
         -- app/telemetry.py: |request = urllib.request.Request(COLLECTOR, data=json.dumps(event).encode("utf-8"), method="POST")
-  not as claimed  2.1  (conformance) The criterion asks the commands to add,
-        remove, and list bookmarks, while `main` also records telemetry for
-        every valid command; check whether this extra side effect belongs in the
-        CLI behavior.
-        -- app/cli.py: |telemetry.record(argv[0], len(store.load(FILE)))
-  These 2 findings are opinions; nothing the checks report depends on them.
-  They will be handed to your coding agent once, at its next stop, where a samt
+  This finding is an opinion; nothing the checks report depends on it.
+  It will be handed to your coding agent once, at its next stop, where a samt
   stop hook is installed (`samt hooks`), as something to check, never an order.
-  2 more were dropped, 2 by the judge (--details names them).
-  2 of 6 files were read by no agent.
+  1 more was dropped, 1 by code (--details names it).
+  3 of 6 files were read by no agent.
   Recorded in .samt/history, new and git-ignored; `samt history` reads it
   The checks: goal reached, 3 of 3 criteria met
 ```

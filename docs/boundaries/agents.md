@@ -299,13 +299,14 @@ for the pair's standing alone, as `deep.py` does for the investigator's;
 `findings.py` imports nothing that calls a model; `cli.py` alone imports
 either. The investigation boundary's `deep.py` is now imported by `cli.py`
 and `agents.py`, which shares its budget, its tools' runner and its gate's
-words and judges nothing, as `deep.py` does not. Recorded 2026-10-18 on the
-third prompt, two runs per pair under `tests/fixtures/agents/`
-(`measure.AGENTS_MEASURED`; the two recordings of 2026-10-17 were
-discarded when the gate, the drops or the prompts changed on what they
-showed, because a transcript measures the prompt it was recorded on and a
-replay through a changed gate numbers the judge's rulings for a list it
-never saw): `openai/gpt-6-luna` judging its own findings through
+words and judges nothing, as `deep.py` does not. Recorded 2026-10-26, two
+runs per pair under `tests/fixtures/agents/`, after the judge's view came
+to read each verdict line in code's words (`measure.AGENTS_MEASURED`,
+the plan; the recordings of 2026-10-17 and 2026-10-18
+were discarded when the gate, the drops, the prompts or the judge's view
+changed on what they showed, because a transcript measures the prompt it
+was recorded on and a replay through a changed gate numbers the judge's
+rulings for a list it never saw): `openai/gpt-6-luna` judging its own findings through
 OpenRouter cleared once and fell below once, so it is BELOW;
 `openai/gpt-4.1` judging the same specialists cleared on both runs, so it
 is the judge `samt agents` computes for that model by default, and the pair
