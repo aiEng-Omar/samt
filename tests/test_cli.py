@@ -997,11 +997,15 @@ def test_a_key_stored_at_setup_beats_a_key_exported_for_another_program(planted:
     assert lines[0] == CHECK_TITLE
     items = items_of(result.stderr)
     assert items["Model"] == f"{tagged(model)} on OpenRouter (https://openrouter.ai/api/v1)"
-    # Beneath the four items, where the price line's note was.
-    assert "  GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it" in lines
+    # Beneath the four items under --details only (decided 2026-10-26: it
+    # printed on every run); setup's provider question and `samt doctor` say it.
+    passed = "  GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it"
+    assert passed not in lines
+    detailed = runner.invoke(app, [str(planted), "--details"])
+    assert passed in detailed.stderr.splitlines()
     assert "gemini" not in items["Model"].lower() and "sk-or-stored" not in result.output
-    (entry,) = ledger.read(planted)[0]
-    assert entry.model == model
+    entries = ledger.read(planted)[0]
+    assert len(entries) == 2 and all(entry.model == model for entry in entries)  # the run, then the --details run
 
 
 def test_the_price_is_said_on_stderr_before_the_call_and_the_call_lands_in_the_ledger(planted: Path, replayed):

@@ -302,7 +302,7 @@ def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(m
     ) in text
     # Offline no list answers, so no price: no figure, and the line says why.
     assert "Cost: priced by the provider (no listed price to estimate with); today $0.00 so far" in text
-    assert re.search(r"baseline taken for samt agents: 5 files, \S+ \S+, beside trust\.json$", text)
+    assert re.search(r"baseline taken for samt agents: 5 files, \S+ \S+, kept outside this project with samt's settings$", text)
     # Then the one refusal every paid command shares, and nothing else.
     assert lines[-1] == f"samt: {AGENTS_NOT_RUN}" and lines[-1] == "samt: not run; nothing spent"
     assert lines[: len(shown)] == shown and len(lines) == len(shown) + 1
@@ -467,7 +467,7 @@ def test_a_drop_is_counted_on_the_result_and_named_under_details_never_a_warning
     assert result.exit_code == EXIT_OK, result.stderr
     assert "warning: finding dropped" not in result.stderr and "dropped by the judge:" not in result.stderr
     assert "This finding is an opinion; nothing the checks report depends on it." in flat(block(result, "Result"))
-    assert "1 more was dropped, 1 by the judge (--details names it)." in flat(block(result, "Result"))
+    assert "The judge dropped 1 more (--details names it)." in flat(block(result, "Result"))
     assert findings.latest(planted).dropped == 1
     use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, judge)))
     detailed = runner.invoke(agents_app, [str(planted), "--details"], input="y\n")
@@ -480,8 +480,8 @@ def test_nothing_past_the_gate_makes_no_judge_call(monkeypatch, planted: Path):
     result = agents_run(monkeypatch, planted, client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     assert client.script == [] and len(client.calls) == 4
-    assert "judge nothing to judge: no agent raised a finding that samt's check kept" in flat(block(result, "The agents"))
-    assert flat(block(result, "Result")).startswith("Result No findings: no agent raised one that samt's check kept.")
+    assert "judge nothing to judge: no finding was left for it" in flat(block(result, "The agents"))
+    assert flat(block(result, "Result")).startswith("Result No findings: no agent raised one.")
     assert kinds(planted) == [("propose", None), ("investigate", "conformance"), ("investigate", "tests"), ("investigate", "scope")]
 
 
@@ -525,7 +525,7 @@ def test_a_second_run_shows_the_changes_since_the_baseline_and_a_drift_may_cite_
     result = agents_run(monkeypatch, planted, "--details", client=client)
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(before(result))
-    assert "the diff of the 1 file changed since the baseline of " in text and "(+7 -0 lines" in text
+    assert "the diff of the 1 file changed since the baseline of " in text and "(7 lines added, 0 removed" in text
     assert "drift is measured from the criteria alone (FINAL_RESULT.md writes no principles)" in text
     shown = block(result, "Result")
     assert "drift src/app/telemetry.py (scope) events are posted to a collector no criterion asks for" in flat(shown)

@@ -934,7 +934,7 @@ def test_one_line_per_role_at_a_fixed_column():
     assert agents.role_line("conformance", agents.role_words(agents.Outcome(role="conformance"))) == ["  conformance  read no file; raised none"]
     failed = agents.role_line("tests", agents.role_words(agents.Outcome(role="tests", failed="the reply was not a report, which is a long reason to give")))
     assert failed[0].startswith("  tests        failed: the reply was not a report") and failed[1].startswith(" " * agents.ROLE_COLUMN)
-    assert agents.judge_words(agents.Judgement(), 0) == "nothing to judge: no agent raised a finding that samt's check kept"
+    assert agents.judge_words(agents.Judgement(), 0) == "nothing to judge: no finding was left for it"
     assert agents.judge_words(agents.Judgement(kept=(done.findings[0],), dropped=("a", "b")), 3) == "read no file; kept 1, dropped 2"
     assert agents.failed_line("tests", "the reply was not a report") == "agents: the tests agent failed: the reply was not a report; this result is incomplete"
 
@@ -957,8 +957,10 @@ def test_the_result_lines_attribute_and_put_the_cited_line_behind_a_gutter():
     assert agents.opinion_words(1) == "This finding is an opinion; nothing the checks report depends on it."
     assert agents.opinion_words(2) == "These 2 findings are opinions; nothing the checks report depends on them."
     assert agents.dropped_words(0, 0) is None
-    assert agents.dropped_words(1, 0) == "1 more was dropped, 1 by the judge (--details names it)."
-    assert agents.dropped_words(2, 1) == "3 more were dropped, 2 by the judge and 1 by code (--details names them)."
+    assert agents.dropped_words(1, 0) == "The judge dropped 1 more (--details names it)."
+    assert agents.dropped_words(0, 2) == "Code dropped 2 more (--details names them)."
+    assert agents.dropped_words(2, 1) == "3 more were dropped: 2 by the judge, 1 by code (--details names them)."
+    assert agents.dropped_words(0, 0) is None
     assert agents.dropped_line("finding dropped: scope raised drift on a.py: a kind this agent does not raise") == "dropped by code: scope raised drift on a.py: a kind this agent does not raise"
     assert agents.dropped_line("finding dropped by the judge: x") == "dropped by the judge: x"
     assert agents.dropped_line("finding dropped by code: x") == "dropped by code: x"

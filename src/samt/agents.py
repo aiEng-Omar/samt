@@ -1392,8 +1392,7 @@ def _files(count: int) -> str:
 
 def role_words(outcome: Outcome) -> str:
     """What a specialist did, said when it finishes: the files it opened and
-    what it raised that samt's check kept, with what the check dropped; or
-    why it failed."""
+    what it raised that code kept, with what code dropped; or why it failed."""
     if outcome.failed:
         return f"failed: {outcome.failed}; this result is incomplete"
     raised = len(outcome.findings)
@@ -1411,7 +1410,7 @@ def judge_words(judgement: Judgement, judged: int) -> str:
         noun = "finding" if judgement.unchecked == 1 else "findings"
         return f"failed: {judgement.failed}; {judgement.unchecked} {noun} went unchecked and are not shown"
     if not judged:
-        return "nothing to judge: no agent raised a finding that samt's check kept"
+        return "nothing to judge: no finding was left for it"
     return f"read {_files(len(opened_files([judgement])))}; kept {len(judgement.kept)}, dropped {len(judgement.dropped)}"
 
 
@@ -1442,15 +1441,16 @@ def opinion_words(kept: int) -> str:
 def dropped_words(judge: int, code: int) -> str | None:
     """How many findings were dropped and by whom, for the result section;
     `--details` names them (decided 2026-10-21, question 6: a drop is the
-    judge or code doing its job, never a warning)."""
-    parts = [f"{judge} by the judge"] if judge else []
-    if code:
-        parts.append(f"{code} by code")
-    if not parts:
-        return None
+    judge or code doing its job, never a warning). Each number is said once:
+    `2 more were dropped, 2 by the judge` said it twice (found 2026-10-26)."""
     total = judge + code
-    verb = "was" if total == 1 else "were"
-    return f"{total} more {verb} dropped, {' and '.join(parts)} (--details names {'it' if total == 1 else 'them'})."
+    if not total:
+        return None
+    them = "it" if total == 1 else "them"
+    if judge and code:
+        return f"{total} more were dropped: {judge} by the judge, {code} by code (--details names {them})."
+    who = "The judge" if judge else "Code"
+    return f"{who} dropped {total} more (--details names {them})."
 
 
 def dropped_line(line: str) -> str:

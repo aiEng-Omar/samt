@@ -993,7 +993,7 @@ def notice_lines(entries: Sequence[Entry]) -> list[str]:
     found = all_notices(entries)
     if found:
         lines.extend(["", "Notices:"])
-        lines.extend(f"  {_when(each.at)}  {each.text}" for each in found)
+        lines.extend(f"  {screen.moment(each.at)}  {each.text}" for each in found)
     blind = unstamped(entries[-1])
     if blind:
         why = "its command names no file" if len(blind) == 1 else "their commands name no file"
@@ -1079,13 +1079,13 @@ def trend(entries: list[Entry], *, keep: int = KEEP) -> list[str]:
     """One line per run, newest last, then where each CONTRADICTED began."""
     lines = [
         f"{DIRECTORY}/{RUNS}: {_n(len(entries), 'run')}, "
-        f"{_when(entries[0].at)} to {_when(entries[-1].at)} "
+        f"{screen.moment(entries[0].at)} to {screen.moment(entries[-1].at)} "
         f"(keeps the last {keep})",
         "",
     ]
     rows = [
         (
-            _when(entry.at),
+            screen.moment(entry.at),
             _short(entry.commit),
             _phase(entry),
             _met(entry),
@@ -1125,7 +1125,7 @@ def contradiction_lines(entries: list[Entry]) -> list[str]:
         )
         where = f" ({_short(each.commit)})" if each.commit else ""
         lines.append(
-            f"  {each.phase}.{each.criterion}  {_when(each.at)}{where}; {still}"
+            f"  {each.phase}.{each.criterion}  {screen.moment(each.at)}{where}; {still}"
         )
         if each.item:
             lines.append(f"       > {each.item}")
@@ -1183,7 +1183,7 @@ def _entry_line(entry: Entry, current: State | None, before: State | None, first
         else:
             word = "met" if current.met else "NOT met"
         body = f"{word:7}  {verdicts}"
-    line = f"  {_when(entry.at)} {_short(entry.commit):8} {body}"
+    line = f"  {screen.moment(entry.at)} {_short(entry.commit):8} {body}"
     if first:
         line = f"{line}   {FIRST}"
     if current and before and current.text != before.text:
@@ -1287,8 +1287,10 @@ def _run_summary(entry: Entry) -> dict:
 
 
 def _when(at: str) -> str:
-    """`2026-09-06T14:03:22Z` as `2026-09-06 14:03Z`. The field is pattern-checked
-    at validation, so this is a slice, not a parse."""
+    """`2026-09-06T14:03:22Z` as `2026-09-06 14:03Z`, UTC as stored: a notice
+    is printed and also pasted into the judge's view (`cli._judge_view`), and
+    what a model reads does not move with the machine's zone. The field is
+    pattern-checked at validation, so this is a slice, not a parse."""
     return f"{at[:10]} {at[11:16]}Z"
 
 

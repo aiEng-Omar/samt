@@ -52,7 +52,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import baseline, trust
+from samt import baseline, screen, trust
 from samt.models import AgentRole, Finding, FindingKind, Inputs
 from samt.trust import Destination
 
@@ -432,6 +432,8 @@ def finding_lines(found: Stored, inputs: Inputs | None) -> list[str]:
 
 
 def _when(at: str) -> str:
+    """UTC, as stored: the delivery reason is read by the coding agent, and
+    what a model reads does not move with the machine's zone."""
     return f"{at[:10]} {at[11:16]}Z"
 
 
@@ -454,7 +456,7 @@ def standing_words(result: Result) -> str:
 def window_lines(result: Result, inputs: Inputs | None) -> list[str]:
     """The newest result for `samt watch`'s own section: a header, then each
     finding. Display only, apart from the verdict panes."""
-    header = f"agents' findings, {_when(result.at)} ({standing_words(result)}; the agents' opinions, nothing above depends on them)"
+    header = f"agents' findings, {screen.moment(result.at)} ({standing_words(result)}; the agents' opinions, nothing above depends on them)"
     lines = [header]
     for found in result.findings:
         lines.extend(finding_lines(found, inputs))
@@ -470,7 +472,7 @@ def history_lines(results: Sequence[Result]) -> list[str]:
         commit = f", {result.commit[:7]}" if result.commit else ""
         judge = judge_words(result)
         lines.append(
-            f"  {_when(result.at)}{commit}  {result.specialists.where}; judge {judge}  {standing_words(result)}"
+            f"  {screen.moment(result.at)}{commit}  {result.specialists.where}; judge {judge}  {standing_words(result)}"
         )
     return lines
 

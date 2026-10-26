@@ -138,7 +138,7 @@ def test_no_secret_leaves_the_project_for_the_config_directory(project: Path):
 
 def test_it_says_how_much_space_it_took(project: Path):
     taken = take(project)
-    assert re.fullmatch(r"baseline taken for samt agents: 6 files, \d+ (bytes|kB), beside trust\.json", baseline.taken_line(taken))
+    assert re.fullmatch(r"baseline taken for samt agents: 6 files, \d+ (bytes|kB), kept outside this project with samt's settings", baseline.taken_line(taken))
     assert taken.bytes == sum(each.stat().st_size for each in taken.where.rglob("*") if each.is_file() and each.name != baseline.SEAL)
 
 
@@ -201,7 +201,7 @@ def test_a_link_is_listed_and_never_followed(project: Path, tmp_path: Path):
 def test_nothing_changed_is_no_change(project: Path):
     taken = take(project)
     changes = baseline.diff(project, snapshot.take(project), taken.baseline)
-    assert changes.files == () and baseline.changed_words(changes) == "0 files changed since the baseline of 2026-10-02 (+0 -0 lines, 0 bytes)"
+    assert changes.files == () and baseline.changed_words(changes) == "0 files changed since the baseline of 2026-10-02 (0 lines added, 0 removed)"
 
 
 def test_added_removed_and_changed_files(project: Path):
@@ -228,7 +228,14 @@ def test_added_removed_and_changed_files(project: Path):
     assert by["src/new.py"].added == 2 and by["src/new.py"].lines == ()
     assert by["src/shop.py"].removed == 2
     assert changes.paths[-1] == "src/shop.py"  # the removed last
-    assert baseline.changed_words(changes).startswith("3 files changed since the baseline of 2026-10-02 (+3 -3 lines, ")
+    assert baseline.changed_words(changes).startswith("3 files changed since the baseline of 2026-10-02 (3 lines added, 3 removed; ")
+
+
+def test_files_only_added_are_said_in_lines_with_no_size_of_diff():
+    # Found 2026-10-26: `(+50 -0 lines, 0 bytes)` read as a contradiction --
+    # an added file is counted in lines and has no diff text.
+    added = baseline.Changes(since="2026-10-26T18:00:00.000000Z", commit=None, files=(baseline.Change(path="app/new.py", kind="added", added=50),))
+    assert baseline.changed_words(added) == "1 file changed since the baseline of 2026-10-26 (50 lines added, 0 removed)"
 
 
 def test_a_changed_secret_is_said_and_never_diffed(project: Path):

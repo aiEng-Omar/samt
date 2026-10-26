@@ -339,7 +339,7 @@ def setup_screens(monkeypatch, tmp_path: Path) -> dict[str, Any]:
 
 WIZARD_TITLE = re.compile(
     r"^(\d of 5  \S|one more: \S|samt setup: |Automatic work goes to |No model chosen |Check the key and the model now$"
-    r"|.+: set up \d{4}-\d\d-\d\d \d\d:\d\dZ$|.+: never set up$)"
+    r"|.+: set up \d{4}-\d\d-\d\d \d\d:\d\d$|.+: never set up$)"
 )
 """A title line of setup's screens: the opening, a question's mark, one more,
 where automatic work goes said back, the summary's first line, the probe."""
@@ -388,9 +388,12 @@ def test_the_moved_facts_of_setup_have_their_new_home(monkeypatch, tmp_path: Pat
     # Rule 11, the plan's moved-facts table for step 4.
     shown = setup_screens(monkeypatch, tmp_path)
     out = shown["first"].stdout
-    # The expert lines: once, in the opening; never under a question.
-    assert out.count("SAMT_PROVIDER") == 1 and out.count("SAMT_MODEL") == 1
+    # The expert line: not on a new user's first screen (decided 2026-10-26);
+    # its home is `samt setup --show`'s last line.
+    assert "SAMT_PROVIDER" not in out and "SAMT_MODEL" not in out
     assert "names one instead" not in out
+    shown_lines = shown["--show"].stdout.splitlines()
+    assert " ".join(" ".join(shown_lines[-2:]).split()) == samt.setup.EXPERT
     # The default's reason, on its row (new on screen).
     assert "     1  openrouter  OpenRouter     recommended; a key is stored for it" in out.splitlines()
     # The trust path: said once, on the summary's last line.
@@ -737,8 +740,8 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
         "          agents on the sample projects",
         "  Sent:   up to 480.0 kB of file text, secrets written into source code",
         "          included; .env and key-shaped files are never sent; the diff of the 3",
-        "          files changed since the baseline of <date> (+50 -0 lines, 0",
-        "          bytes); the subjects of the 2 entries that moved HEAD since 13d9c74",
+        "          files changed since the baseline of <date> (50 lines added, 0",
+        "          removed); the subjects of the 2 entries that moved HEAD since 13d9c74",
         "          (191 B; --no-git leaves them out)",
         "  Cost:   typically under a cent, at most $0.10, priced by the provider; today",
         "          $0.00 so far",
@@ -757,7 +760,7 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
         "  This finding is an opinion; nothing the checks report depends on it.",
         "  It will be handed to your coding agent once, at its next stop, where a samt",
         "  stop hook is installed (`samt hooks`), as something to check, never an order.",
-        "  1 more was dropped, 1 by code (--details names it).",
+        "  Code dropped 1 more (--details names it).",
         "  3 of 6 files were read by no agent.",
         "  Recorded in .samt/history, new and git-ignored; `samt history` reads it",
         "  The checks: goal reached, 3 of 3 criteria met",
@@ -858,7 +861,7 @@ def test_samt_next_screens_are_titles_bodies_and_the_users_words(monkeypatch, tm
     ]
     # The instruction blocks themselves are unchanged (rule 5): the markers, verbatim.
     stderr = shown["written"].stderr
-    assert "---- the model's text; the last two lines are samt's and stay ----" in stderr
+    assert "---- the model's text, then samt's two lines ----" in stderr
     assert stderr.count(samt.cli.NEXT_COPY_BEGIN) == 1 and stderr.count(samt.cli.NEXT_COPY_END) == 1
 
 
@@ -1192,9 +1195,83 @@ def test_numbers_money_and_moments_read_as_the_plan_says():
     assert screen.count(74445) == "74,445" and screen.count(12) == "12"
     assert screen.money(0.157096) == "$0.16" and screen.money(1.9) == "$1.90" and screen.money(0.0) == "$0.00"
     assert screen.money(0.0009) == "under a cent" and screen.money(0.0049) == "under a cent"
-    assert screen.moment("2026-10-21T09:15:02Z") == "2026-10-21 09:15Z"
+    assert screen.moment("2026-10-21T09:15:02Z") == "2026-10-21 09:15"
+    assert screen.day("2026-10-21T23:15:02.123456Z") == "2026-10-21"
     assert screen.plural(1, "attempt") == "1 attempt" and screen.plural(2, "attempt") == "2 attempts"
     assert screen.plural(1200, "file") == "1,200 files" and screen.plural(0, "entry", "entries") == "0 entries"
+
+
+def test_a_moment_is_shown_in_this_machines_time_and_stored_in_utc(monkeypatch):
+    # Decided 2026-10-26: `2026-10-26 18:14Z` showed a user west of UTC
+    # tomorrow's date or the wrong hour. The suite pins the zone to UTC
+    # (conftest); seven hours west, the same instant is the evening before.
+    from datetime import timedelta, timezone
+
+    monkeypatch.setattr(screen, "ZONE", timezone(timedelta(hours=-7)))
+    assert screen.moment("2026-10-27T01:14:00Z") == "2026-10-26 18:14"
+    assert screen.day("2026-10-27T01:14:00.000000Z") == "2026-10-26"
+    # A stamp that does not parse is shown as stored, never an error.
+    assert screen.day("2026-10-27") == "2026-10-27" and screen.moment("2026-10-27T01:14").startswith("2026-10-27 ")
+    # What a model reads keeps UTC: the writer's and the coding agent's words,
+    # and the history notices the judge is shown.
+    import samt.history
+    import samt.instructions
+
+    assert samt.instructions.when("2026-10-27T01:14:00Z") == "2026-10-27 01:14Z"
+    assert samt.history._when("2026-10-27T01:14:00Z") == "2026-10-27 01:14Z"
+
+
+def test_a_paragraph_marks_each_new_line_says_once_how_it_ends_and_keeps_a_paste_whole():
+    # Found 2026-10-26: after the first Enter the screen waited silently, and
+    # users thought samt had frozen.
+    def reading(*lines: str, waiting: tuple[bool, ...] = ()):
+        prompts: list[str] = []
+        queue = list(lines)
+        pending = list(waiting)
+
+        def ask(prompt: str) -> str:
+            prompts.append(prompt)
+            if not queue:
+                raise EOFError
+            return queue.pop(0)
+
+        text = screen.paragraph(ask, lambda: pending.pop(0) if pending else False)
+        return text, prompts
+
+    text, prompts = reading("a todo app", "with tags", "and search", "")
+    assert text == "a todo app\nwith tags\nand search"
+    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE, screen.CONTINUE]
+    # One line, then Enter: the mark and the one sentence, then done.
+    assert reading("no, it is a CLI only", "") == ("no, it is a CLI only", ["> ", f"{screen.FINISH}\n{screen.CONTINUE}"])
+    # Enter at the first line is the empty answer; end of input ends it too.
+    assert reading("") == ("", ["> "])
+    assert reading("one")[0] == "one"
+    # A paste: the lines already waiting are read with no mark, the paragraph
+    # arrives whole, and the sentence is said at the first line the person types.
+    text, prompts = reading("line one", "line two", "line three", "", waiting=(True, True, False))
+    assert text == "line one\nline two\nline three"
+    assert prompts == ["> ", "", "", f"{screen.FINISH}\n{screen.CONTINUE}"]
+    # Off a terminal nothing is waiting: the probe looks and never reads.
+    assert screen.typed_ahead() is False
+    # The draft's answers and `samt next`'s edit are this one reader.
+    import samt.instructions
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(screen, "paragraph", lambda ask, waiting=None: "the one reader")
+        assert samt.draft._paragraph(input) == samt.instructions.read_paragraph(input) == "the one reader"
+
+
+def test_the_result_of_samt_next_counts_a_text_you_edited_as_yours():
+    # Found 2026-10-26: "2 instructions written by the model" for a text the user edited.
+    def said(**counts: int) -> str:
+        lines = samt.cli.next_result(
+            kept=2, fallbacks=(), template=False, approved=1, deleted=1, kept_record=None, details=False, checks_line="The checks: x", **counts
+        )
+        return lines[1].strip()
+
+    assert said(by_model=2, by_template=0) == "2 instructions written by the model; 1 approved, 1 deleted"
+    assert said(by_model=2, by_template=0, edited_model=1) == "1 instruction written by the model, 1 edited by you; 1 approved, 1 deleted"
+    assert said(by_model=0, by_template=2, edited_template=1).startswith("1 shown as samt's fixed text, 1 edited by you;")
 
 
 # --- the user's words (rule 8) -------------------------------------------------------------

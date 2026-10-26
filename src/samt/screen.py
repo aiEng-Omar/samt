@@ -22,9 +22,11 @@ not (rule 8): `SAID`, `WARNINGS` and `NEVER_ON_SCREEN`. Each is pinned by
 from __future__ import annotations
 
 import re
+import sys
 import textwrap
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone, tzinfo
 from types import MappingProxyType
 
 WIDTH = 80
@@ -214,15 +216,98 @@ def cost_line(
     return line
 
 
+ZONE: tzinfo | None = None
+"""The zone a moment is shown in: None is this machine's own (decided
+2026-10-26: a UTC time with a `Z` showed a user tomorrow's date or the
+wrong hour). The tests pin it to UTC, so no string depends on where they
+run. Only a screen converts: what is stored, and what a model reads,
+stays UTC."""
+
+
+def _local(stamp: str) -> datetime | None:
+    try:
+        at = datetime.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return None
+    return at.replace(tzinfo=timezone.utc).astimezone(ZONE)
+
+
 def moment(stamp: str) -> str:
-    """`2026-10-21T09:15:02Z` as `2026-10-21 09:15Z`. The field is
-    pattern-checked where it is read, so this is a slice, not a parse."""
-    return f"{stamp[:10]} {stamp[11:16]}Z"
+    """`2026-10-21T09:15:02Z` as `2026-10-21 02:15` on a machine seven hours
+    west of UTC: the stored instant in this machine's time. A stamp that
+    does not parse is shown as stored, cut to the minute."""
+    at = _local(stamp)
+    return at.strftime("%Y-%m-%d %H:%M") if at is not None else f"{stamp[:10]} {stamp[11:16]}Z"
+
+
+def day(stamp: str) -> str:
+    """The date of a stored instant, in this machine's time (`moment`'s rule)."""
+    at = _local(stamp)
+    return at.strftime("%Y-%m-%d") if at is not None else stamp[:10]
 
 
 def plural(number: int, word: str, many: str | None = None) -> str:
     """`1 attempt`, `2 attempts`; `many` for a word that does not take an s."""
     return f"{count(number)} {word if number == 1 else (many or word + 's')}"
+
+
+# --- a paragraph typed at a prompt -------------------------------------------------
+
+CONTINUE = "... "
+"""The prompt of each line after the first of a paragraph: without it the
+screen waited silently after the first Enter, and users thought samt had
+frozen (found 2026-10-26)."""
+
+FINISH = f"{INDENT}(an empty line finishes)"
+"""Said once per paragraph, before its second line's mark."""
+
+
+def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
+    """Lines until an empty one or end of input, joined: the draft's answers
+    and `samt next`'s edit. A pasted paragraph arrives as several lines, and
+    one `input()` would take the first and leave the rest for the next
+    prompt; so they are read here, each after the first with `CONTINUE`,
+    the first mark after `FINISH`. A line already waiting (`waiting`:
+    the rest of a paste, at a terminal) is read with no prompt, so a paste
+    is not followed by a row of marks."""
+    waiting = waiting or typed_ahead
+    lines: list[str] = []
+    told = False
+    while True:
+        if not lines:
+            prompt = "> "
+        elif waiting():
+            prompt = ""
+        else:
+            prompt = CONTINUE if told else f"{FINISH}\n{CONTINUE}"
+            told = True
+        try:
+            line = ask(prompt)
+        except EOFError:
+            break
+        if not line.strip():
+            break
+        lines.append(line.rstrip())
+    return "\n".join(lines).strip()
+
+
+def typed_ahead() -> bool:
+    """Whether the terminal already holds input not yet read -- the rest of a
+    paste. False off a terminal and wherever it cannot be told: the one
+    function here that looks at anything outside its arguments, and it only
+    looks."""
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if sys.platform == "win32":
+            import msvcrt
+
+            return bool(msvcrt.kbhit())
+        import select
+
+        return bool(select.select([sys.stdin], [], [], 0)[0])
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 # --- the words every command shares (rules 6, 7 and 8) ----------------------------
@@ -274,7 +359,7 @@ NEVER_ON_SCREEN: Mapping[str, str] = MappingProxyType(
         "pair": "these agents and their judge",
         "standing": "how it did on the sample projects; measured / not measured",
         "row": "provider",
-        "gate": "samt's check on a finding; kept by code / dropped by code",
+        "gate": "kept by code / dropped by code",
         "derived block": "the part of PROJECT_STATE.md samt keeps",
         "sealed read rule": "Claude Code file rule",
         "the checks'": "1 for the checks / none for the checks",

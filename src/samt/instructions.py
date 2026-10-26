@@ -55,7 +55,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import baseline, findings, trust
+from samt import baseline, findings, screen, trust
 from samt.findings import Result, Stored
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import PATH_TOKEN, CriterionReport, Inputs, Report, Verdict, guard, placeholder, same_tail
@@ -446,12 +446,13 @@ def screen_kind(kind: str) -> str:
 def source_words(fact: Fact) -> str:
     """Where a candidate's fact comes from, for its row in `To write`: this
     run's report for an error the report proves, the stored `samt agents`
-    run and its instant for a finding; nothing for a next step, which is
-    the report's too and needs no saying twice."""
+    run for a finding (its time is the one line beneath the rows, so no row
+    passes the width); nothing for a next step, which is the report's too
+    and needs no saying twice."""
     if fact.kind in PROVEN:
         return "from the report"
     if fact.kind in RAISED or fact.kind == "drift":
-        return f"from samt agents, {when(fact.at)}"
+        return "from samt agents"
     return ""
 
 
@@ -493,7 +494,9 @@ def also_words(found: Sequence[Candidate], index: int) -> str | None:
 
 
 def when(at: str) -> str:
-    """`2026-10-18 14:03Z` from a stored instant."""
+    """`2026-10-18 14:03Z` from a stored instant: UTC, as stored, for the
+    texts a model or the coding agent reads (the picture, the template, the
+    attribution, the delivery). A screen says `screen.moment`."""
     return f"{at[:10]} {at[11:16]}Z"
 
 
@@ -957,18 +960,9 @@ def request(model: str, picture_text: str, facts: str) -> dict[str, Any]:
 
 def read_paragraph(ask: Callable[[str], str]) -> str:
     """The user's edit: lines until an empty one or end of input, joined --
-    `draft.describe`'s rule for a paragraph (pinned equal), so a pasted
-    paragraph arrives whole."""
-    lines: list[str] = []
-    while True:
-        try:
-            line = ask("> " if not lines else "  ")
-        except EOFError:
-            break
-        if not line.strip():
-            break
-        lines.append(line.rstrip())
-    return "\n".join(lines).strip()
+    `screen.paragraph`, the draft's reader too, so a pasted paragraph
+    arrives whole."""
+    return screen.paragraph(ask)
 
 
 # --- the store --------------------------------------------------------------------------
@@ -1185,9 +1179,9 @@ def state_lines(entries: Iterable[tuple[Path, Instruction]]) -> list[str]:
     lines: list[str] = []
     for _, each in entries:
         if each.state == "delivered" and not each.reported:
-            lines.append(f"delivered: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)}, was handed to your coding agent at {when(each.changed_at or each.at)}")
+            lines.append(f"delivered: {screen_kind(each.kind)} on {each.where}, approved {screen.moment(each.at)}, was handed to your coding agent at {screen.moment(each.changed_at or each.at)}")
         elif each.state == "cancelled" and not each.reported:
-            lines.append(f"cancelled and returned to you: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)} -- {each.reason}; it is a candidate again from the facts as they are now")
+            lines.append(f"cancelled and returned to you: {screen_kind(each.kind)} on {each.where}, approved {screen.moment(each.at)} -- {each.reason}; it is a candidate again from the facts as they are now")
         elif each.state == "pending":
-            lines.append(f"pending: {screen_kind(each.kind)} on {each.where}, approved {when(each.at)}, waits for your coding agent's next stop; not proposed again")
+            lines.append(f"pending: {screen_kind(each.kind)} on {each.where}, approved {screen.moment(each.at)}, waits for your coding agent's next stop; not proposed again")
     return lines

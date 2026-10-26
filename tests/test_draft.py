@@ -843,7 +843,14 @@ def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_t
     assert "dropped by the checker: 1.3: outcome " in second[2]["content"]
     assert "kept as a guard (already true today, not progress): 1.1 nothing new" in second[2]["content"]
     assert second[3] == {"role": "user", "content": "drop the old phase"}
-    assert any(line.startswith("dropped 1.3: outcome ") for line in terminal.said)
+    # The person is shown the line by its own sentence, why in plain words,
+    # and what to do (decided 2026-10-26); the model's words above are unchanged.
+    at = terminal.said.index(draft.LEFT_TITLE)
+    assert terminal.said[at + 1 : at + 3] == [
+        '  1.3  "it is VERIFIED": its sentence carries a verdict word (VERIFIED)',
+        "  To keep it, type what to change at the question below, or add it to",
+    ]
+    assert not any(line.startswith("dropped ") for line in terminal.said)
     assert guards_head(1) in terminal.said
 
 
@@ -879,7 +886,7 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
     approved, terminal = session(root, client, "", "a todo app", "", "y")
     assert approved is not None
     assert terminal.said.count(draft.AGAIN[0]) == 1
-    assert terminal.prompts[:3] == ["> ", "> ", "  "]
+    assert terminal.prompts[:3] == ["> ", "> ", f"{screen.FINISH}\n{screen.CONTINUE}"]
     assert client.calls[0]["messages"][1]["content"].startswith("# what you described\na todo app\n")
     # The second empty line is the answer: nothing to draft from, no call.
     client = ScriptedClient(drafted())
@@ -895,11 +902,16 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
 def test_the_prompts_say_an_empty_line_ends_the_answer():
     # The review of 2026-10-25: "press Enter twice" is not how a prompt says
     # it; mail and editors say the empty line. The mechanism is unchanged.
+    # Since 2026-10-26 the empty line is said once, when an answer runs to a
+    # second line (`screen.FINISH`, beside the `...` mark); the intros say
+    # only what Enter does at the first line, and no fixed example stands
+    # under a model's question.
     lines = (*draft.DESCRIBE, *draft.AGAIN, *draft.ANSWER)
-    assert not any("Enter twice" in line or "Enter alone" in line for line in lines)
-    assert draft.DESCRIBE[-1] == "  Type it after the >; an empty line ends it."
-    assert draft.AGAIN[-1] == "  An empty line ends your answer; an empty first line now ends the draft."
-    assert draft.ANSWER[-1] == "  An empty line ends your answer; an empty first line drafts now."
+    assert not any("Enter twice" in line or "Enter alone" in line or "empty line" in line for line in lines)
+    assert screen.FINISH == "  (an empty line finishes)"
+    assert draft.DESCRIBE[-1] == "  Type it after the >."
+    assert draft.AGAIN[-1] == "  Enter with nothing typed again ends the draft."
+    assert draft.ANSWER == ("  Answer in your own words after the >; Enter with nothing typed drafts now.",)
     assert all(len(line) <= 80 for line in lines)
 
 

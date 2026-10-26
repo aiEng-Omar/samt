@@ -291,6 +291,11 @@ class Selection:
     """Why no call can be made with this selection, or None."""
     note: str | None = None
     """Something worth one line and no more: `SAMT_BASE_URL` ignored."""
+    passed: tuple[str, ...] = ()
+    """A key in the environment the rule passed over, one line each
+    (`passed_over`): said by setup's provider question and `samt doctor`,
+    and elsewhere under `--details` only (decided 2026-10-26: it printed on
+    every run and changed nothing the user had to do)."""
 
     @property
     def label(self) -> str:
@@ -321,7 +326,7 @@ def select(
     is the single key present in the environment; none or several at a
     level is the default, and the words say which keys were seen so the
     doctor can print them. Beside a choice or a stored key, a key in the
-    environment for another row is said (`note`), with the variable that
+    environment for another row is said (`passed`), with the variable that
     would use it. `local` is never inferred -- it has no key to infer from --
     and needs an `http://` or `https://` address: `SAMT_BASE_URL`, else the
     one chosen at setup. `SAMT_BASE_URL` beside any other row is ignored and
@@ -334,6 +339,7 @@ def select(
     held = [name for name in KEY_NAMES if name in stored]
     picked = PROVIDERS.get(chosen.provider.lower()) if chosen is not None else None
     notes: list[str] = []
+    passed: tuple[str, ...] = ()
     if named:
         provider = PROVIDERS.get(named.lower())
         if provider is None:
@@ -350,12 +356,12 @@ def select(
     elif picked is not None:
         provider = picked
         source = f"chosen at samt setup{chosen.when if chosen else ''}"
-        notes.extend(passed_over(provider, exported))
+        passed = tuple(passed_over(provider, exported))
     elif len(held) == 1:
         (key,) = held
         provider = next(row for row in PROVIDERS.values() if row.key_env == key)
         source = f"the one key stored, {key}"
-        notes.extend(passed_over(provider, exported))
+        passed = tuple(passed_over(provider, exported))
     elif held:
         provider = PROVIDERS[DEFAULT]
         source = f"default; {len(held)} keys stored ({', '.join(held)}) and {PROVIDER_ENV} unset"
@@ -391,13 +397,13 @@ def select(
                 source,
                 problem=f"{BASE_URL_ENV} must start with http:// or https://",
             )
-        return Selection(provider, url, source, note="; ".join(notes) or None)
+        return Selection(provider, url, source, note="; ".join(notes) or None, passed=passed)
     if url:
         notes.insert(
             0,
             f"{BASE_URL_ENV} is ignored: {provider.name} has its own base URL; {PROVIDER_ENV}=local uses it",
         )
-    return Selection(provider, provider.base_url, source, note="; ".join(notes) or None)
+    return Selection(provider, provider.base_url, source, note="; ".join(notes) or None, passed=passed)
 
 
 def passed_over(provider: Provider, exported: Collection[str]) -> list[str]:

@@ -169,7 +169,7 @@ def test_the_lines_attribute_and_say_when_a_finding_is_on_an_older_goal(project:
     one = result(inputs, drift("events leave the machine"), unclear(), project=trust.key(project))
     lines = findings.window_lines(one, inputs)
     assert lines == [
-        "agents' findings, 2026-10-17 10:03Z (complete; 2 kept; the agents' opinions, nothing above depends on them)",
+        "agents' findings, 2026-10-17 10:03 (complete; 2 kept; the agents' opinions, nothing above depends on them)",
         'scope raised drift on app/t.py against the goal\'s principle 1 ("stays offline") events leave the machine',
         "    -- app/t.py: |urllib.request.urlopen(URL)",
         "conformance raised unclear on 1.1 by what key?",
@@ -193,9 +193,9 @@ def test_the_history_section_is_one_line_per_run_and_the_json_key_sits_beside_th
     assert findings.history_lines(runs) == [
         "",
         "agents' findings (3 runs; opinions, never a verdict):",
-        "  2026-10-17 10:03Z, aaaaaaa  openai/gpt-6-luna on openrouter; judge the same  complete; 1 kept",
-        "  2026-10-17 10:30Z, aaaaaaa  openai/gpt-6-luna on openrouter; judge gpt-5 on openai  incomplete: the tests agent failed; 0 kept",
-        "  2026-10-17 10:40Z  openai/gpt-6-luna on openrouter; judge the same  the judge failed, 4 unchecked; 0 kept",
+        "  2026-10-17 10:03, aaaaaaa  openai/gpt-6-luna on openrouter; judge the same  complete; 1 kept",
+        "  2026-10-17 10:30, aaaaaaa  openai/gpt-6-luna on openrouter; judge gpt-5 on openai  incomplete: the tests agent failed; 0 kept",
+        "  2026-10-17 10:40  openai/gpt-6-luna on openrouter; judge the same  the judge failed, 4 unchecked; 0 kept",
     ]
     assert findings.history_lines([]) == []
     document = findings.history_json(runs)

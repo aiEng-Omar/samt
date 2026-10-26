@@ -151,6 +151,29 @@ def wrap(text: str, indent: str = "  ", first: str | None = None) -> str:
 QUESTIONS = 5
 """The questions the opening promises; the limit and the price are "one more"."""
 
+HOOKS_TITLE = "Automatic checks"
+"""The fifth question's title: the checks that run on their own, before a
+commit and when a coding agent stops (until 2026-10-26 "The free checks",
+under words a new user did not know: pre-commit hook, stop hook)."""
+
+
+def tests_words(commands: Sequence[str]) -> list[str]:
+    """The tests question, in what it gives and what it costs: the goals it
+    lets samt check, that it runs the project's own code (so yes only for a
+    project you trust), and -- when the goal quotes no test command -- that
+    the answer can wait (decided 2026-10-26)."""
+    quoted = ", ".join(f"`{command}`" for command in commands[:3])
+    if len(commands) > 3:
+        quoted += f" and {len(commands) - 3} more"
+    lines = [
+        "A yes lets samt check the goals that say tests pass"
+        + (f": FINAL_RESULT.md quotes {quoted}." if quoted else "."),
+        "It runs this project's own code on this machine each time samt checks, so say yes only for a project you trust.",
+    ]
+    if not commands:
+        lines.append("FINAL_RESULT.md quotes no test command yet, so this can wait: no is fine, and samt setup asks again.")
+    return lines
+
 
 def mark(number: int, title: str) -> str:
     """A question's title with its progress mark: `3 of 5  How much samt
@@ -167,16 +190,24 @@ def one_more(title: str) -> str:
 OPENING = screen.Screen(
     "samt setup: five questions for this project, answered once",
     body=(
-        "1 where model calls go, and the key   2 which model   3 how much samt "
-        "does on its own   4 whether to run your tests   5 the free checks",
-        "Expert: SAMT_PROVIDER, SAMT_MODEL and a provider's key variable in the "
-        "shell or in .env override an answer; samt doctor says what is in effect.",
+        "1  where model calls go, and the key",
+        "2  which model",
+        "3  how much samt does on its own",
+        "4  whether to run your tests",
+        "5  automatic checks",
     ),
 )
-"""Said once, before the first question: what setup asks, in the order it
-asks, and the one line for the user who sets things in the environment
-instead. `samt init --write` shows it as its offer, and setup then does not
-say it again."""
+"""Said once, before the first question: what setup asks, one question a
+line, in the order it asks. `samt init --write` shows it as its offer, and
+setup then does not say it again. The line for a user who sets things in
+the environment instead is `EXPERT`, on `samt setup --show` (decided
+2026-10-26: it does not belong on a new user's first screen)."""
+
+EXPERT = (
+    "SAMT_PROVIDER, SAMT_MODEL and a provider's key variable in the shell or in "
+    ".env override these answers; samt doctor says what is in effect."
+)
+"""The last line of `samt setup --show`."""
 
 MODE_CHOICES: dict[Mode, str] = {
     "manual": "you run every check yourself",
@@ -472,16 +503,8 @@ def resolve(
         run_tests = given.run_tests
     elif tty:
         say(mark(4, "Your tests"))
-        quoted = ", ".join(f"`{command}`" for command in commands[:3])
-        if len(commands) > 3:
-            quoted += f" and {len(commands) - 3} more"
-        say(
-            wrap(
-                "Running them runs this project's own code on this machine, each time samt checks: "
-                f"the commands FINAL_RESULT.md quotes{f' ({quoted})' if quoted else ''}."
-            )
-        )
-        say(wrap(f"A yes also asks how long each test command may take (Enter keeps {timeout_for(current, None):g}s)."))
+        for line in tests_words(commands):
+            say(wrap(line))
         run_tests = _ask_yes_no(ask, say, "Run them?", current.run_tests)
     else:
         run_tests = current.run_tests
@@ -506,21 +529,21 @@ def resolve(
         installed_hooks = given.hooks and mode != "manual"
     elif mode == "manual":
         if tty:
-            say(mark(5, "The free checks"))
-            say("  Not asked in manual mode: a hook is an automatic check.")
+            say(mark(5, HOOKS_TITLE))
+            say("  Not asked in manual mode: these checks run on their own.")
         installed_hooks = False
     elif tty:
-        say(mark(5, "The free checks"))
+        say(mark(5, HOOKS_TITLE))
         # The question names the agents found here (`found`, from the caller's
         # root); without one, those found by their home directory alone.
         agents = found if found is not None else hooks.detect(Path("."), hooks.home(), os.environ)
-        what = hooks.question_words(agents).removesuffix(".")
+        say(wrap(hooks.question_words(agents)))
         does = (
-            "they warn or block, they never write to your files, and they call no model outside automatic mode"
+            "They are free: they warn or block, never write to your files, and call no model outside automatic mode."
             if agents
-            else "it warns or blocks, it never writes to your files, and it calls no model outside automatic mode"
+            else "It is free: it warns or blocks, never writes to your files, and calls no model outside automatic mode."
         )
-        say(wrap(f"{what}: {does}."))
+        say(wrap(does))
         installed_hooks = _ask_yes_no(ask, say, "Install them?", current.hooks)
     else:
         installed_hooks = current.hooks
@@ -695,13 +718,20 @@ def _shown(root: Path, path: Path) -> str:
 
 
 def render(
-    root: Path, consent: Consent, note: str | None, key: str | None = None, applied: Applied | None = None
+    root: Path,
+    consent: Consent,
+    note: str | None,
+    key: str | None = None,
+    applied: Applied | None = None,
+    *,
+    expert: bool = False,
 ) -> str:
     """The summary setup ends with, and `--show`: the answers as they stand,
     one row each, the most telling first, and where they are recorded, on
     the last line. `key` is the key row's words, from the caller: where the
     key comes from, never its value. `applied` is what this run's hooks
-    answer did (`apply`); `--show` has none, and says yes or no."""
+    answer did (`apply`); `--show` has none, and says yes or no, and ends
+    on `EXPERT` (`expert`)."""
     root = Path(root)
     lines = []
     if not consent.set_up:
@@ -745,6 +775,8 @@ def render(
         row("note", note)
     if consent.set_up:
         row("recorded in", str(trust.path()), whole=True)
+    if expert:
+        lines.append(wrap(EXPERT))
     return "\n".join(lines) + "\n"
 
 
@@ -1321,7 +1353,7 @@ def probe_lines(
     if ok:
         counted = f"{tokens['in']} tokens in, {tokens['out']} out" if tokens else "no token count returned"
         spent = f", {screen.money(cost)}" if cost is not None else ""
-        return screen.wrap(f"{model} answered a forced tool call: {counted}{spent}.", indent=" " * 6, first="  ok  ")
+        return screen.wrap(f"{model} answered in the shape samt needs: {counted}{spent}.", indent=" " * 6, first="  ok  ")
     lines = screen.wrap(detail, indent=" " * 10, first="  failed  ")
     if hint:
         lines.extend(screen.wrap(hint, indent=" " * 10))

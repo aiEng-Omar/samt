@@ -246,8 +246,15 @@ old screen stands; the ratchets below make sure it gets no worse.
 9. **Numbers, money and dates.** A count of a thousand or more carries a
    separator (`screen.count`); money is `$0.04` in prose and "under a
    cent" below it (`screen.money`; the spend table keeps four decimals and
-   the ledger the exact figure); a moment is `2026-10-21 09:15Z`
-   (`screen.moment`); plurals are right (`screen.plural`). Step 8 brought
+   the ledger the exact figure); a moment is `2026-10-21 02:15`, in this
+   machine's time (`screen.moment`, `screen.day`; decided 2026-10-26: a UTC
+   time with a `Z` showed a user tomorrow's date or the wrong hour), while
+   what is stored stays UTC, and so does every time a model reads -- the
+   writer's picture, an instruction's text and its `-- rests on:` line, the
+   stop hook's delivery, the history notices the judge is shown
+   (`instructions.when`, `history._when`, `findings._when`); `screen.ZONE`
+   is the zone, pinned to UTC by the suite; plurals are right
+   (`screen.plural`). Step 8 brought
    `samt history`'s run table (tokens with separators, cost as prose money,
    `under a cent` below a cent -- decided 2026-10-25 in place of the plan's
    `$0.00`, which reads a priced run as free) and `samt history --spend`
@@ -255,7 +262,17 @@ old screen stands; the ratchets below make sure it gets no worse.
    decimals through `ledger.spend`, `under $0.0001` below that, `1 attempt`
    -- defect C).
    *Test:* `test_numbers_money_and_moments_read_as_the_plan_says`;
+   `test_a_moment_is_shown_in_this_machines_time_and_stored_in_utc`;
    `test_the_spend_view_is_a_title_and_an_indented_body`.
+
+   A paragraph typed at a prompt -- the draft's answers, `samt next`'s
+   edit -- is read by one function, `screen.paragraph` (decided 2026-10-26:
+   after the first Enter the screen waited silently, and users thought samt
+   had frozen): each line after the first is prompted `... `, the first of
+   them after `(an empty line finishes)`, said once; a line already waiting
+   (the rest of a paste, `screen.typed_ahead`) is read with no mark, and the
+   lines are joined as before, so a pasted paragraph arrives whole.
+   *Test:* `test_a_paragraph_marks_each_new_line_says_once_how_it_ends_and_keeps_a_paste_whole`.
 10. **Width and one idea per line.** No line wider than 80 columns, broken
     between words (`screen.wrap`); a path or a model id longer than that
     stays whole, and a line is excused only when one such word accounts

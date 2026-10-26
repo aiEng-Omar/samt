@@ -737,7 +737,7 @@ def model_item(
     its destination was never measured on the sample projects; the provider
     and its base URL; with `why`, why that provider was chosen -- and the
     lines said beneath the four items: a key in the environment the
-    selection passed over, the measured default outranking the model
+    selection passed over (under `details` only), the measured default outranking the model
     chosen, a key that is not the one confirmed at setup, and an automatic
     limit reached (a typed run still goes). What the price line and its
     `note:` lines said before 2026-10-24. A derived model is tagged `the
@@ -756,6 +756,8 @@ def model_item(
         text += f"; {selection.source}"
     now = wire(root)
     notes = [note for note in (selection.note, found.note if ours else None, ledger.key_words(now, consent)) if note]
+    if details:
+        notes.extend(selection.passed)
     if details and ours and found.kind == "derived" and not found.confirmed:
         notes.append(f"{model} was not checked against {selection.provider.label}'s list of models: {found.why}")
     if consent.mode == "automatic":
@@ -3219,7 +3221,7 @@ def setup(
         # The project's .env as every run reads it, for the key line: names
         # and places, never a value, and the store is not asked.
         apply_env_file(root)
-        print(render_setup(root, current, note, key_line(root)), end="")
+        print(render_setup(root, current, note, key_line(root), expert=True), end="")
         raise typer.Exit(code=EXIT_OK)
     tty = setup_module.interactive()
     if store is not None and not tty:
@@ -4044,10 +4046,11 @@ def measure_command(
     make, where the calls go and what they may cost -- or that they are
     unpriced -- then asks. Every call lands in ROOT's ledger (kind
     `measure`); the daily limit and a `samt pause` are honoured between
-    calls. Needs a terminal. The result is sealed beside trust.json, bound
-    to the digest of the sample projects it ran on, and read by `samt .
-    --deep` to decide whether observations are on by default for this
-    model; the transcripts are kept beside it for you to read. --details
+    calls. Needs a terminal. The result is sealed outside the project with
+    samt's settings, bound to the digest of the sample projects it ran on,
+    and read by `samt . --deep` to decide whether observations are on by
+    default for this model; the transcripts are kept beside it for you to
+    read. --details
     shows the projects, how the cost was counted and each run against the
     bar.
     """
@@ -5467,7 +5470,8 @@ def agents_command(
     recorded in .samt/history/ always), then the three specialists one
     after another, each up to 5 model calls and 20 file reads within 120 kB
     and 120 seconds, then the judge under a fourth budget. On the first run
-    the baseline is taken and kept beside trust.json; later runs show the
+    the baseline is taken and kept outside the project with samt's
+    settings; later runs show the
     specialists the diff since it and, on a repository, the subjects of
     what moved HEAD. Before anything is spent the screen says what will
     happen, the models, what is sent and the cost, and asks. File text
@@ -5909,8 +5913,10 @@ def agents_result(
             sentences.append(f"The judge failed, so none of the {judgement.unchecked} findings it was to check is shown.")
     elif kept:
         sentences.append(agents_module.opinion_words(len(kept)))
+    elif not judged and code_dropped:
+        sentences.append("No findings: code dropped every one the agents raised.")
     elif not judged:
-        sentences.append("No findings: no agent raised one that samt's check kept.")
+        sentences.append("No findings: no agent raised one.")
     else:
         sentences.append("No findings: the judge and code dropped every one the agents raised.")
     if delivered:
@@ -6291,25 +6297,23 @@ NEXT_PAUSED = screen.said("paused")
 docs/boundaries/screens.md), taken from `screen.SAID` when its screen was
 converted (step 7 of the plan, 2026-10-24)."""
 NEXT_CHECKS_FAILED = "The checks could not run: {why}; no instruction came from the report this run, and the writer was told"
-NEXT_DELIVERY = (
-    "An approved instruction is handed to your coding agent once, at its next stop (a samt stop hook is "
-    "installed), and printed to copy by hand."
+NEXT_APPROVED = "approved; handed to your coding agent once, at its next stop (a samt stop hook is installed)"
+NEXT_APPROVED_NO_HOOK = (
+    "approved; samt keeps it outside this project until a samt stop hook is installed "
+    "(`samt hooks --install`), and it is below to copy by hand"
 )
-NEXT_NO_HOOK = (
-    "No samt stop hook is installed here (`samt hooks --install`): an approved instruction waits in "
-    "samt's store and is printed to copy by hand."
-)
-NEXT_APPROVED = "approved; handed to your coding agent at its next stop (a samt stop hook is installed)"
-NEXT_APPROVED_NO_HOOK = "approved; it waits in samt's store until a samt stop hook is installed"
+"""What becomes of an approved instruction, said once it is approved: until
+2026-10-26 it was also a line beneath the opening's four items (rule 3:
+four items, nothing else, before the question)."""
 NEXT_DELETED = "deleted; not proposed again while its fact stands"
 NEXT_STOPPED = "stopped: nothing after this is written; the facts stay, and `samt next` runs the checks again"
 NEXT_QUESTION = "Run the checks and write? [y/N] "
 NEXT_ANSWER = "Approve, edit, delete, or Enter to stop [a/e/d]: "
-NEXT_EDIT = "type the replacement text; Enter on an empty line ends it, and Enter alone keeps the shown text"
+NEXT_EDIT = "type the replacement text after the >; Enter with nothing typed keeps the shown text"
 NEXT_CONFIRM_BOUNDS = "Confirm these bounds? [y/N] "
 NEXT_COPY_BEGIN = "---- the instruction, to copy by hand: from here ----"
 NEXT_COPY_END = "---- to here ----"
-NEXT_TEXT_BEGIN = "---- {source}; the last two lines are samt's and stay ----"
+NEXT_TEXT_BEGIN = "---- {source}, then samt's two lines ----"
 NEXT_TEXT_END = "----"
 NEXT_FACTS_GUESS = 600
 """Characters of facts assumed per instruction in the ceiling said before
@@ -6371,10 +6375,27 @@ def _pair_facts(result: findings.Result | None) -> tuple[str | None, str | None,
     return pair, f"the pair {words}", f"this finding comes from a pair that {words}"
 
 
+NEXT_SOURCE: Mapping[str | None, str] = {
+    None: "its agents are not measured",
+    measure_module.ONCE: "its agents cleared the bar once",
+    measure_module.BELOW: "its agents measured below the bar",
+    measure_module.CLEARED: "its agents cleared the bar",
+}
+"""`NEXT_STANDING` in the few words that keep `_agents_source` one line."""
+
+
 def _agents_source(result: findings.Result) -> str:
-    """The `To write` line beneath the rows that came from a stored `samt
-    agents` run (each row names its instant): its models, and how they did
-    on the sample projects."""
+    """The one `To write` line beneath the rows that came from a stored `samt
+    agents` run: when it ran, in this machine's time, and how its agents did
+    on the sample projects (decided 2026-10-26: one line, and the rows say
+    only `from samt agents`, so none passes the width). The models and the
+    whole sentence are `_agents_models`', under `--details`."""
+    standing = agents_module.pair_standing(result.specialists, result.judge)
+    return f"From samt agents, {screen.moment(result.at)}; {NEXT_SOURCE[standing]}."
+
+
+def _agents_models(result: findings.Result) -> str:
+    """The stored run's models and the whole standing sentence, `--details`'."""
     judge = "the same model" if result.judge == result.specialists else result.judge.where
     standing = agents_module.pair_standing(result.specialists, result.judge)
     return (
@@ -6546,7 +6567,7 @@ def next_command(
         if newest[1].complete:
             result = newest[1]
         else:
-            incomplete_run = f"The newest samt agents run ({instructions_module.when(newest[1].at)}) is incomplete: no instruction comes from its findings."
+            incomplete_run = f"The newest samt agents run ({screen.moment(newest[1].at)}) is incomplete: no instruction comes from its findings."
     pair, standing_words, warning = _pair_facts(result)
     standing = agents_module.pair_standing(result.specialists, result.judge) if result is not None else None
 
@@ -6579,10 +6600,10 @@ def next_command(
     if template:
         writes = "then every instruction as samt's fixed text (--template: no model call for them)"
     elif early:
-        writes = f"then one call per instruction -- {early} samt can name now -- each priced before it"
+        writes = f"then one model call per instruction ({early} known so far), each priced first"
     else:
-        writes = "then one call per instruction the checks find, each priced before it"
-    does = f"the checks first ({checks_words}), {writes}; you approve, edit or delete every text, and Enter stops at any point"
+        writes = "then one model call per instruction the checks find, each priced first"
+    does = f"the checks first ({checks_words}), {writes}; you approve, edit or delete each"
     notes: tuple[str, ...] = ()
     if model is None:
         named = "none: the checks call no model, and --template writes every instruction from samt's fixed text"
@@ -6591,15 +6612,11 @@ def next_command(
         if template:
             named += "; for the checks only (--template)"
     size = baseline.size_words(len(guess.encode("utf-8")))
-    sized = f"about {size}, from the last recorded run" if last_report is not None else f"about {size}: the goal alone, since no run is recorded yet"
     sent_parts: list[str] = []
     if checks_model:
         sent_parts.append(f"for the checks, {PLAIN_SENT}")
     if model is not None and not template:
-        sent_parts.append(
-            f"for each instruction, the report and the goal ({sized}) with its facts; "
-            "no file text beyond the lines the report and the store already hold"
-        )
+        sent_parts.append(f"for each instruction, the report, the goal and its facts (about {size}), no other file text")
     sent = "; ".join(sent_parts) or "nothing: no model call"
     price = call_price(root, consent, model) if model is not None else None
     source = ""
@@ -6617,9 +6634,6 @@ def next_command(
         cost = f"nothing: no model call; today {screen.money(day.spent)} so far"
     hooked = stop_hook_installed(root)
     body: list[str] = [*notes]
-    if incomplete_run:
-        body.append(incomplete_run)
-    body.append(NEXT_DELIVERY if hooked else NEXT_NO_HOOK)
     if details:
         size_note = (
             "the newest recorded report's size; this run's may differ"
@@ -6628,7 +6642,7 @@ def next_command(
         )
         if model is not None and not template:
             body.append(f"the picture the writer is shown: about {measure_module.tokens_of(picture_chars):,} tokens ({size_note})")
-            body.append(f"{early} instruction{'s' if early != 1 else ''} samt can name now: the stored findings, and the criteria the last recorded run has as not met")
+            body.append(f"{early} instruction{'s' if early != 1 else ''} known so far: the stored findings, and the criteria the last recorded run has as not met")
         if model is not None:
             body.append(_next_cost_line(calls=total, picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * early, checks=checks_size, price=price, source=source))
     before = screen.Screen(
@@ -6733,6 +6747,10 @@ def next_command(
     said: list[str] = [] if kept else [instructions_module.NOTHING_TO_WRITE]
     if result is not None and any(candidate.fact.kind in instructions_module.RAISED or candidate.fact.kind == "drift" for candidate in kept):
         said.append(_agents_source(result))
+        if details:
+            said.append(_agents_models(result))
+    if incomplete_run:
+        said.append(incomplete_run)
     said.extend(instructions_module.state_lines(entries))
     said.extend(f"set aside: {line}" for line in aside)
     if skipped_deleted:
@@ -6773,6 +6791,7 @@ def next_command(
             _warn(problem)
 
     by_model = by_template = approved = deleted = 0
+    edited_model = edited_template = 0
     fallbacks: list[str] = []
     stopped = False
     for number, candidate in enumerate(kept, start=1):
@@ -6793,6 +6812,7 @@ def next_command(
         if why:
             _say_body(why)
         source_words = "the template" if is_template else "the model's text"
+        from_template = is_template
         again = False
         while True:
             if again:
@@ -6887,6 +6907,11 @@ def next_command(
             stopped = True
             _say_body(NEXT_STOPPED)
             break
+        if source_words == "your text":
+            if from_template:
+                edited_template += 1
+            else:
+                edited_model += 1
         if stopped:
             break
 
@@ -6897,6 +6922,8 @@ def next_command(
         kept=len(kept),
         by_model=by_model,
         by_template=by_template,
+        edited_model=edited_model,
+        edited_template=edited_template,
         fallbacks=fallbacks,
         template=template or model is None,
         approved=approved,
@@ -6914,6 +6941,8 @@ def next_result(
     by_model: int,
     by_template: int,
     fallbacks: Sequence[str],
+    edited_model: int = 0,
+    edited_template: int = 0,
     template: bool,
     approved: int,
     deleted: int,
@@ -6924,18 +6953,21 @@ def next_result(
     """`samt next`'s result section, the last thing on stderr (rule 2 of
     docs/boundaries/screens.md): how many instructions the model wrote and
     how many were samt's fixed text, and why, said only when there were
-    some; how many were approved, deleted and not reached; the notices and
+    some -- a text you edited counted as yours, not theirs (decided
+    2026-10-26); how many were approved, deleted and not reached; the notices and
     the ledger's lines; where the checks were recorded; and last the checks
     in one line, every problem named -- the one place it is said (decided
     2026-10-25: once is enough)."""
     sentences: list[str] = []
     if kept:
         written = []
-        if by_model:
-            written.append(f"{screen.plural(by_model, 'instruction')} written by the model")
-        if by_template:
+        if by_model - edited_model:
+            written.append(f"{screen.plural(by_model - edited_model, 'instruction')} written by the model")
+        if by_template - edited_template:
             why = f" ({'; '.join(fallbacks)})" if fallbacks else " (--template)" if template else ""
-            written.append(f"{by_template} shown as samt's fixed text{why}")
+            written.append(f"{by_template - edited_template} shown as samt's fixed text{why}")
+        if edited_model or edited_template:
+            written.append(f"{edited_model + edited_template} edited by you")
         left = kept - approved - deleted
         done = f"{approved} approved, {deleted} deleted" + (f", {left} not reached" if left else "")
         sentences.append(f"{', '.join(written)}; {done}" if written else done)

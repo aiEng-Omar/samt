@@ -256,7 +256,7 @@ def test_the_wizard_asks_the_five_questions_in_the_order_the_opening_promises(tt
         "3 of 5  How much samt does on its own",
         "4 of 5  Your tests",
         "4 of 5  How long each test command may take",
-        "5 of 5  The free checks",
+        "5 of 5  Automatic checks",
         "one more: Daily spend limit",
         "Automatic work goes to ",
         f"{root.resolve()}: set up ",
@@ -274,11 +274,12 @@ def test_the_run_tests_question_says_what_it_means_in_the_users_words(tty, tmp_p
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root)], input="\nbalanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert (
-        "Running them runs this project's own code on this machine, each time samt checks: the commands "
-        "FINAL_RESULT.md quotes."
-    ) in flat(result.stdout)
-    assert "A yes also asks how long each test command may take (Enter keeps 120s)." in flat(result.stdout)
+    # The benefit first, yes only for a project you trust, and with no test
+    # command quoted yet, that the answer can wait (decided 2026-10-26).
+    text = flat(result.stdout)
+    assert "A yes lets samt check the goals that say tests pass." in text
+    assert "so say yes only for a project you trust." in text
+    assert "FINAL_RESULT.md quotes no test command yet, so this can wait" in text
     assert "test_passes" not in result.stdout
     # The commands the goal quotes are named, so the yes is to something seen.
     said: list[str] = []
@@ -286,7 +287,9 @@ def test_the_run_tests_question_says_what_it_means_in_the_users_words(tty, tmp_p
         DEFAULT, Answers(mode="balanced", hooks=False), tty=True, ask=lambda _: "n", say=said.append,
         commands=("pytest", "npm test", "go test ./...", "cargo test"),
     )
-    assert "the commands FINAL_RESULT.md quotes (`pytest`, `npm test`, `go test ./...` and 1 more)." in flat("\n".join(said))
+    told = flat("\n".join(said))
+    assert "A yes lets samt check the goals that say tests pass: FINAL_RESULT.md quotes `pytest`, `npm test`, `go test ./...` and 1 more." in told
+    assert "can wait" not in told
 
 
 def test_the_tests_question_names_the_commands_the_goal_quotes(tmp_path):
@@ -304,7 +307,7 @@ def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, t
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root)], input="\nmanual\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "5 of 5  The free checks\n  Not asked in manual mode: a hook is an automatic check." in result.stdout
+    assert "5 of 5  Automatic checks\n  Not asked in manual mode: these checks run on their own." in result.stdout
     assert "Daily spend limit" not in result.stdout
     assert load(root)[0].mode == "manual"
 
@@ -1518,10 +1521,10 @@ def test_the_probe_question_says_the_four_items_and_a_ceiling_before_anything_is
 
 def test_the_probe_answer_is_setups_own_words_and_the_strict_words_stay_the_doctors():
     ok = samt_setup.probe_lines(MODEL, ok=True, detail="forced tool call honoured; strict ...", tokens={"in": 312, "out": 14}, cost=0.0004, hint=None)
-    assert ok == [f"  ok  {MODEL} answered a forced tool call: 312 tokens in, 14 out,", "      under a cent."]
+    assert ok == [f"  ok  {MODEL} answered in the shape samt needs: 312 tokens in, 14 out,", "      under a cent."]
     assert "strict" not in " ".join(ok)
     assert samt_setup.probe_lines("m", ok=True, detail="", tokens=None, cost=None, hint=None) == [
-        "  ok  m answered a forced tool call: no token count returned."
+        "  ok  m answered in the shape samt needs: no token count returned."
     ]
     failed = samt_setup.probe_lines("m", ok=False, detail="OpenRouter rejected the credentials.", tokens=None, cost=None, hint="samt setup again types a new key")
     assert failed == ["  failed  OpenRouter rejected the credentials.", "          samt setup again types a new key"]
@@ -1545,7 +1548,7 @@ def test_setup_offers_the_probe_last_and_sends_it_on_a_typed_yes_with_its_ledger
     assert "Send it? Enter is no [y/N] " in out
     assert len(client.calls) == 1 and client.calls[0]["tool_choice"]["function"]["name"] == "confirm_channel"
     # (Piped input: the line after the [y/N] prompt follows it on the same line.)
-    assert f"  ok  {MODEL} answered a forced tool call: " in out and "provider    forced tool call honoured" not in out
+    assert f"  ok  {MODEL} answered in the shape samt needs: " in out and "provider    forced tool call honoured" not in out
     [line] = [each for each in ledger.read(root)[0] if each.kind == "probe"]
     assert line.source == "setup" and line.cost == 0.000021 and line.model == MODEL
     # Enter, or nothing more to read: no call, no line.
@@ -1838,24 +1841,26 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
         ask=lambda _: next(answers), say=said.append, found=(hooks.AGENTS[1], hooks.AGENTS[0]),
     )
     screen = flat("\n".join(said))
-    assert said[0] == "5 of 5  The free checks"
+    assert said[0] == "5 of 5  Automatic checks"
     assert (
-        "A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found here), both samt's own: they warn "
-        "or block, they never write to your files, and they call no model outside automatic mode."
+        "Checks samt runs on its own: one before each git commit, and one when Codex CLI or Claude Code says its "
+        "work is done. They are free: they warn or block, never write to your files, and call no model outside "
+        "automatic mode."
     ) in screen
     said.clear()
     answers = iter(["n"])
     resolve(DEFAULT, Answers(mode="balanced", run_tests=False), tty=True, ask=lambda _: next(answers), say=said.append, found=())
     screen = " ".join("\n".join(said).split())
     assert (
-        "A git pre-commit hook (no coding agent found here; `samt hooks --install --agent NAME` adds a stop hook later): it warns "
-        "or blocks, it never writes to your files, and it calls no model outside automatic mode."
+        "A check before each git commit. No coding agent was found here; `samt hooks --install --agent NAME` adds a "
+        "check for one later. It is free: it warns or blocks, never writes to your files, and calls no model outside "
+        "automatic mode."
     ) in screen
     # The CLI hands in what it detects: the suite's home holds Claude Code's directory alone.
     root = project(tmp_path)
     result = runner.invoke(setup_app, [str(root)], input="\nbalanced\nn\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "a stop hook for Claude Code (found" in result.stdout, result.stdout
+    assert "one when Claude Code says its work is done" in flat(result.stdout), result.stdout
 
 
 # --- the timeout: remembered per project, a raise like any other ---------------------------

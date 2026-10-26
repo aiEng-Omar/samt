@@ -219,7 +219,7 @@ def _endpoint_check(selection: Selection) -> Check:
     if selection.problem:
         return _check("endpoint", Status.FAIL, selection.problem)
     provider = selection.provider
-    hint = selection.note
+    hint = "; ".join(each for each in (selection.note, *selection.passed) if each) or None
     if hint is None and provider.forcing != "documented":
         hint = provider.note
     return _check("endpoint", Status.OK, f"{selection.wire} ({selection.source})", hint=hint)

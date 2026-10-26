@@ -1029,14 +1029,15 @@ Draft FINAL_RESULT.md now? Enter is no [y/N] y
 What are you building, and what must be true when it is finished?
   A sentence or two in your own words, for example:
     A Python CLI that converts temperatures, with tests that pass and a README.
-  Type it after the >; an empty line ends it.
+  Type it after the >.
 > a chatbot template a client can set up in an afternoon
->
+  (an empty line finishes)
+...
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
-  Answer in your own words, for example: "No, it is a CLI only."
-  An empty line ends your answer; an empty first line drafts now.
+  Answer in your own words after the >; Enter with nothing typed drafts now.
 > no, and a client should need three values in .env, not fourteen
->
+  (an empty line finishes)
+...
 samt: calling openai/gpt-6-luna: call 2 of at most 8; at most $0.01, priced by the provider; today under a cent so far
 
 # FINAL_RESULT — chatbot
@@ -1116,7 +1117,8 @@ project's tests (a standing yes to `--run-tests`; the typed flag still works
 as it always did), and after a yes how long each test command may take
 (`--timeout SECONDS`; the default is 120, and every run here then uses the
 answer unless `--timeout` is typed on it); and, outside Manual, whether to
-install the free checks, the hooks below. Two more questions come only where
+install the automatic checks -- one before each git commit, one when your
+coding agent says it is done: the hooks below. Two more questions come only where
 they apply, marked `one more:`: the daily limit, for Automatic, and on a
 provider that sends no price with its responses, what the selected model
 costs per million input and output tokens (`--price-in`, `--price-out`), so
@@ -1163,8 +1165,8 @@ Check the key and the model now
   Sent:   a fixed message; nothing from this project
   Cost:   priced by the provider; today $0.00 so far
 Send it? Enter is no [y/N] y
-  ok  openai/gpt-6-luna answered a forced tool call: 58 tokens in, 5 out, under
-      a cent.
+  ok  openai/gpt-6-luna answered in the shape samt needs: 58 tokens in, 5 out,
+      under a cent.
 ```
 
 The answers live outside the project, in your config directory
@@ -1332,19 +1334,20 @@ samt history --json              # the same as a summary document
 ```
 
 ```
-.samt/history: 14 runs, 2026-08-30 09:12Z to 2026-09-06 14:03Z (keeps the last 500)
+.samt/history: 14 runs, 2026-08-30 09:12 to 2026-09-06 14:03 (keeps the last 500)
 
-date               commit   phase  met  looked  V  U  C  tokens      cost          model
-2026-08-30 09:12Z  e704b06  9/9    8/9  9/9     8  1  0  21,837/612  under a cent  openai/gpt-4.1-mini
-2026-09-03 09:40Z  1a2b3c4  9/9    7/9  9/9     7  0  1  22,105/640  under a cent  openai/gpt-4.1-mini  --run-tests
+date              commit   phase  met  looked  V  U  C  tokens      cost          model
+2026-08-30 09:12  e704b06  9/9    8/9  9/9     8  1  0  21,837/612  under a cent  openai/gpt-4.1-mini
+2026-09-03 09:40  1a2b3c4  9/9    7/9  9/9     7  0  1  22,105/640  under a cent  openai/gpt-4.1-mini  --run-tests
 
 CONTRADICTED first seen:
-  2.1  2026-09-03 09:40Z (1a2b3c4); still contradicted in the last run
+  2.1  2026-09-03 09:40 (1a2b3c4); still contradicted in the last run
        > src/app/report.py -- render() writes the report
 ```
 
-An entry holds the `--json` report and the circumstances you need to read it
-against: the time, the commit if the project is in Git, whether `--run-tests`
+The times are this machine's (the entries store UTC; a notice, which a
+model may read, says UTC with a `Z`). An entry holds the `--json` report and
+the circumstances you need to read it against: the time, the commit if the project is in Git, whether `--run-tests`
 was on, which model proposed, and what the call cost in tokens. It never holds
 your API key or the file outline. The `looked` column is criteria the run had
 a verdict on: `1/10` beside `10/10` is a run where the model stopped short, not
@@ -1645,7 +1648,7 @@ Result
   This finding is an opinion; nothing the checks report depends on it.
   It will be handed to your coding agent once, at its next stop, where a samt
   stop hook is installed (`samt hooks`), as something to check, never an order.
-  1 more was dropped, 1 by code (--details names it).
+  Code dropped 1 more (--details names it).
   3 of 6 files were read by no agent.
   Recorded in .samt/history, new and git-ignored; `samt history` reads it
   The checks: goal reached, 3 of 3 criteria met
@@ -1726,7 +1729,7 @@ To write
 [1 of 2]  a Done line the disk disproves, 2.1
   calling openai/gpt-6-luna: call 1 of at most 2; at most $0.01, priced by the
   provider; today under a cent so far
----- the model's text; the last two lines are samt's and stay ----
+---- the model's text, then samt's two lines ----
 Criterion 2.1 asks for src/app/report.py with def render, and PROJECT_STATE.md claims it is done. The report has that claim failing: the file is not on disk. Either write src/app/report.py with a render function, or correct the Done line that claims it.
 -- rests on: the report of 2026-10-19 10:02Z has 2.1 CONTRADICTED: PROJECT_STATE.md says done and the disk disagrees
 -- change only src/app/report.py and that Done line in PROJECT_STATE.md; touch nothing else

@@ -1558,14 +1558,21 @@ def test_codex_s_windows_line_and_copilot_s_two_fields_run_the_same_resolution(t
 
 def test_setup_s_question_is_worded_from_the_agents_found():
     claude, codex, gemini, copilot = AGENTS
+    # By what the hooks do, never "pre-commit hook", "stop hook" or "(found
+    # here)" (decided 2026-10-26).
     assert hooks.question_words(()) == (
-        "A git pre-commit hook (no coding agent found here; `samt hooks --install --agent NAME` adds a stop hook later)."
+        "A check before each git commit. No coding agent was found here; "
+        "`samt hooks --install --agent NAME` adds a check for one later."
     )
-    assert hooks.question_words((claude,)) == "A git pre-commit hook and a stop hook for Claude Code (found here), both samt's own."
+    assert hooks.question_words((claude,)) == (
+        "Checks samt runs on its own: one before each git commit, and one when Claude Code says its work is done."
+    )
     assert hooks.question_words((codex, claude)) == (
-        "A git pre-commit hook and a stop hook for Codex CLI and Claude Code (found here), both samt's own."
+        "Checks samt runs on its own: one before each git commit, and one when Codex CLI or Claude Code says its work is done."
     )
-    assert "Claude Code, Codex CLI, Gemini CLI and GitHub Copilot CLI" in hooks.question_words(AGENTS)
+    assert "Claude Code, Codex CLI, Gemini CLI or GitHub Copilot CLI" in hooks.question_words(AGENTS)
+    for words in (hooks.question_words(()), hooks.question_words(AGENTS)):
+        assert "pre-commit" not in words and "stop hook" not in words and "found here)" not in words
 
 
 def test_the_hooks_boundary_names_every_agent_of_the_table():

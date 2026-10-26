@@ -100,6 +100,16 @@ def _the_real_config_directory_is_never_touched():
 
 
 @pytest.fixture(autouse=True)
+def _moments_in_utc(monkeypatch):
+    """A screen shows a moment in this machine's time (`screen.ZONE`); the
+    suite pins it to UTC, so no expected string depends on where it runs.
+    By name, so the copy of `samt.screen` in use is the one patched."""
+    from datetime import timezone
+
+    monkeypatch.setattr("samt.screen.ZONE", timezone.utc)
+
+
+@pytest.fixture(autouse=True)
 def _trust_in_a_temporary_directory(tmp_path_factory, monkeypatch):
     where = tmp_path_factory.mktemp("trust")
     monkeypatch.setattr(trust, "config_dir", lambda: where)

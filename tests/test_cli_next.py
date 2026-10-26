@@ -41,9 +41,7 @@ from samt.cli import (
     NEXT_COPY_BEGIN,
     NEXT_COPY_END,
     NEXT_DELETED,
-    NEXT_DELIVERY,
     NEXT_NEEDS_TERMINAL,
-    NEXT_NO_HOOK,
     NEXT_NOT_RUN,
     NEXT_PAUSED,
     NEXT_STOPPED,
@@ -185,19 +183,20 @@ def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(m
     assert [line.split(":")[0].strip() for line in items] == list(screen.LABELS)
     text = flat(result)
     assert (
-        "Does: the checks first (1 model call, no test command: pass --run-tests), then one call per "
-        "instruction the checks find, each priced before it; you approve, edit or delete every text, and "
-        "Enter stops at any point"
+        "Does: the checks first (1 model call, no test command: pass --run-tests), then one model call per "
+        "instruction the checks find, each priced first; you approve, edit or delete each"
     ) in text
     assert "on OpenRouter (https://openrouter.ai/api/v1)" in text
     assert re.search(
-        r"Sent: for the checks, the file tree and symbol names, never file contents; for each instruction, the report "
-        r"and the goal \(about \d+ bytes: the goal alone, since no run is recorded yet\) with its facts; no file text "
-        r"beyond the lines the report and the store already hold",
+        r"Sent: for the checks, the file tree and symbol names, never file contents; for each instruction, the report, "
+        r"the goal and its facts \(about \d+ bytes\), no other file text",
         text,
     ), text
     assert "Cost: " in text and "today $0.00 so far" in text
-    assert words(NEXT_NO_HOOK) in text
+    # The four items and nothing else before the question (decided 2026-10-26):
+    # what becomes of an approved instruction is said when one is approved.
+    assert [line for line in lines[1:-1] if not line.startswith(" " * screen.COLUMN)] == items
+    assert "stop hook" not in text
     # The price line's facts are the items: no `calling` line before the question.
     assert "samt: calling " not in result.stderr
     assert lines[-1] == f"samt: {NEXT_NOT_RUN}" and NEXT_NOT_RUN == screen.said("not_run")
@@ -213,10 +212,10 @@ def test_with_a_recorded_run_and_a_stop_hook_the_screen_counts_what_it_can_name(
     assert runner.invoke(hooks_app, [str(planted), "--install", "--agent", "claude"]).exit_code == EXIT_OK
     result = next_run(monkeypatch, planted, client=ScriptedClient(), answers="n\n")
     text = flat(result)
-    assert re.search(r"the report and the goal \(about [\d.]+ kB, from the last recorded run\)", text), text
+    assert re.search(r"the report, the goal and its facts \(about [\d.]+ kB\)", text), text
     # 2.1 is CONTRADICTED and not met, 2.2 not met: two instructions it can already name.
-    assert "then one call per instruction -- 2 samt can name now -- each priced before it" in text
-    assert words(NEXT_DELIVERY) in text and words(NEXT_NO_HOOK) not in text
+    assert "then one model call per instruction (2 known so far), each priced first" in text
+    assert "stop hook" not in text
 
 
 def test_details_says_how_the_most_was_counted_and_the_picture_in_tokens(monkeypatch, planted: Path):
@@ -224,7 +223,7 @@ def test_details_says_how_the_most_was_counted_and_the_picture_in_tokens(monkeyp
     monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
     default = next_run(monkeypatch, planted, client=ScriptedClient(), answers="n\n")
     detailed = next_run(monkeypatch, planted, "--details", client=ScriptedClient(), answers="n\n")
-    for each in ("the picture the writer is shown: about", "0 instructions samt can name now", "cost, at most about"):
+    for each in ("the picture the writer is shown: about", "0 instructions known so far", "cost, at most about", "no run is recorded yet, so the report's size"):
         assert each not in flat(default) and each in flat(detailed), each
 
 
@@ -284,16 +283,13 @@ def test_the_checks_are_one_line_the_report_is_on_stdout_under_details_and_the_e
 WHOLE_SCREEN = """\
 samt next: writes instructions for your coding agent from what samt found
   Does:   the checks first (1 model call, no test command: pass --run-tests),
-          then one call per instruction the checks find, each priced before it;
-          you approve, edit or delete every text, and Enter stops at any point
+          then one model call per instruction the checks find, each priced
+          first; you approve, edit or delete each
   Model:  openai/gpt-6-luna on OpenRouter (https://openrouter.ai/api/v1)
   Sent:   for the checks, the file tree and symbol names, never file contents;
-          for each instruction, the report and the goal (about 469 bytes: the
-          goal alone, since no run is recorded yet) with its facts; no file text
-          beyond the lines the report and the store already hold
+          for each instruction, the report, the goal and its facts (about 469
+          bytes), no other file text
   Cost:   at most $0.01, priced by the provider; today $0.00 so far
-  No samt stop hook is installed here (`samt hooks --install`): an approved
-  instruction waits in samt's store and is printed to copy by hand.
 <warnings>
 To write
   1  a Done line the disk disproves  2.1  from the report
@@ -303,17 +299,18 @@ To write
 [1 of 2]  a Done line the disk disproves, 2.1
   calling openai/gpt-6-luna: call 1 of at most 2; at most $0.01, priced by the
   provider; today under a cent so far
----- the model's text; the last two lines are samt's and stay ----
+---- the model's text, then samt's two lines ----
 <2.1>
 ----
-  approved; it waits in samt's store until a samt stop hook is installed
+  approved; samt keeps it outside this project until a samt stop hook is
+  installed (`samt hooks --install`), and it is below to copy by hand
 ---- the instruction, to copy by hand: from here ----
 <2.1>
 ---- to here ----
 [2 of 2]  next step, 2.2
   calling openai/gpt-6-luna: call 2 of at most 2; at most $0.01, priced by the
   provider; today under a cent so far
----- the model's text; the last two lines are samt's and stay ----
+---- the model's text, then samt's two lines ----
 <2.2>
 ----
   deleted; not proposed again while its fact stands
@@ -389,7 +386,7 @@ def test_a_text_that_fails_a_check_shows_the_template_with_the_reason(monkeypatc
     result = next_run(monkeypatch, planted, client=client, answers="y\n\n")
     text = flat(result)
     assert "the model's text failed: names src/app/models.py, outside the instruction's bounds; the template is shown" in text
-    assert "---- the template; the last two lines are samt's and stay ----" in result.stderr
+    assert "---- the template, then samt's two lines ----" in result.stderr
     assert "Either make src/app/report.py do what 2.1 says, or correct that Done line." in result.stderr
     assert words(NEXT_STOPPED) in text
     assert (
@@ -452,7 +449,7 @@ def test_an_edit_may_widen_the_bounds_when_confirmed_and_the_other_checks_still_
     text = flat(result)
     assert "bounds: src/app/report.py, and now src/app/models.py" in text
     assert "the edit failed: carries a verdict word (VERIFIED): an instruction relays a verdict as the report's, in the line code appends, never as its own; type it again" in text
-    assert "---- your text; the last two lines are samt's and stay ----" in result.stderr
+    assert "---- your text, then samt's two lines ----" in result.stderr
     # The title is said again above each text shown again.
     assert result.stderr.splitlines().count("[1 of 2]  a Done line the disk disproves, 2.1") == 4
     first = stored(planted)[0]
@@ -494,12 +491,11 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(result)
     assert "The checks could not run: openrouter rate limit reached" in text and "no instruction came from the report this run, and the writer was told" in text
-    assert "  1  code not as claimed (an agent's finding)  1.1" in result.stderr.splitlines()
-    assert "from samt agents, 2026-10-18 09:41Z" in text
-    assert (
-        "The agents' findings: openai/gpt-6-luna on openrouter, judged by vendor/cleared-judge on openrouter; "
-        "the agents and their judge cleared the bar on the sample projects."
-    ) in text
+    # The row names its source; when the agents ran, in this machine's time,
+    # and how they did is one line beneath the rows (decided 2026-10-26).
+    assert "  1  code not as claimed (an agent's finding)  1.1  from samt agents" in result.stderr.splitlines()
+    assert "  From samt agents, 2026-10-18 09:41; its agents cleared the bar." in result.stderr.splitlines()
+    assert "The agents' findings:" not in text
     assert "Current phase" not in result.stdout and history.read(planted)[0] == []
     kept = stored(planted)
     assert len(kept) == 1 and kept[0].kind == "not-as-claimed" and kept[0].bounds == ("src/app/models.py",)
@@ -515,6 +511,13 @@ def test_a_finding_from_agents_below_the_bar_is_a_candidate_said_true_above_it_a
     from test_hooks import LUNA, claimed, stored_run
 
     stored_run(planted, claimed(), judge=LUNA)
+    # The models and the whole sentence: --details' (rule 11). Enter stops at
+    # the first instruction, so nothing is stored or deleted before the run below.
+    detailed = next_run(monkeypatch, planted, "--template", "--details", client=ScriptedClient(recorded()), answers="y\n\n")
+    assert (
+        "The agents' findings: openai/gpt-6-luna on openrouter, judged by the same model; the agents and their "
+        "judge are not measured on the sample projects."
+    ) in flat(detailed)
     result = next_run(monkeypatch, planted, "--template", client=ScriptedClient(recorded()), answers="y\nd\na\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(result)
@@ -524,10 +527,8 @@ def test_a_finding_from_agents_below_the_bar_is_a_candidate_said_true_above_it_a
     title = lines.index("[2 of 3]  code not as claimed (an agent's finding), 1.1")
     assert words(" ".join(lines[title + 1 : title + 3])) == "this finding is from agents and a judge that are not measured on the sample projects"
     assert "warning: this finding" not in result.stderr and "delivered" not in words(" ".join(lines[title + 1 : title + 3]))
-    assert (
-        "The agents' findings: openai/gpt-6-luna on openrouter, judged by the same model; the agents and their "
-        "judge are not measured on the sample projects."
-    ) in text
+    assert "  From samt agents, 2026-10-18 09:41; its agents are not measured." in lines
+    assert "The agents' findings:" not in text
     kept = stored(planted)
     raised = [each for each in kept if each.kind == "not-as-claimed"]
     # The delivered text keeps the wire's words.

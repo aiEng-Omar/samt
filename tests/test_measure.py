@@ -285,8 +285,12 @@ def test_offered_is_the_measured_default_and_every_model_measured_here_ranked_fi
     where.write_text(where.read_text(encoding="utf-8").replace("z/one-run-only", "z/agent-wrote-this"), encoding="utf-8")
     rows, uncounted = measure.offered("openrouter", URL, luna.model)
     assert "z/agent-wrote-this" not in [each.destination.model for each in rows]
-    assert uncounted is not None and uncounted.startswith("1 entry measured here is not counted (")
-    assert uncounted.endswith("; samt measure records fresh ones")
+    # One short line in the user's words (decided 2026-10-26); the whole note
+    # is `samt doctor`'s measured line.
+    assert uncounted == "1 result samt measure saved here is not used (samt cannot confirm it wrote it); samt measure makes new ones."
+    assert measure.uncounted_words([measure.UNCONFIRMED, measure.UNCONFIRMED]).startswith("2 results samt measure saved here are not used (samt cannot confirm it wrote them)")
+    assert "older set of sample projects" in measure.uncounted_words([measure.OLDER_GOLDENS])
+    assert "samt doctor says why" in measure.uncounted_words(["the file cannot be read", measure.OLDER_GOLDENS])
 
 
 def test_ranked_is_by_row_and_endpoint_shipped_first_then_here_and_one_destination_on_both_sides_is_one_entry():

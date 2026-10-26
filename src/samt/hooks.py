@@ -631,17 +631,19 @@ def choose(root: Path, agents: Sequence[str] | None) -> tuple[tuple[Agent, ...],
 
 
 def question_words(found: Sequence[Agent]) -> str:
-    """`samt setup`'s hooks question, worded from what is here: the pre-commit
-    always, and a stop hook for the agents found -- or how to add one later
-    when none is."""
+    """`samt setup`'s hooks question, worded from what is here and by what
+    the hooks do: a check before each git commit always, and one when each
+    coding agent found says it is done -- or how to add that later when
+    none is (decided 2026-10-26: "pre-commit hook", "stop hook" and "(found
+    here)" were our words)."""
     if not found:
         return (
-            "A git pre-commit hook (no coding agent found here; "
-            "`samt hooks --install --agent NAME` adds a stop hook later)."
+            "A check before each git commit. No coding agent was found here; "
+            "`samt hooks --install --agent NAME` adds a check for one later."
         )
     titles = [agent.title for agent in found]
-    named = titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " and " + titles[-1]
-    return f"A git pre-commit hook and a stop hook for {named} (found here), both samt's own."
+    named = titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " or " + titles[-1]
+    return f"Checks samt runs on its own: one before each git commit, and one when {named} says its work is done."
 
 
 # --- planning -------------------------------------------------------------------

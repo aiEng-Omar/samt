@@ -392,6 +392,10 @@ class Admitted:
     dropped: tuple[str, ...]
     guards: tuple[tuple[str, str], ...] = ()
     reasons: tuple[str, ...] = ()
+    left: tuple[tuple[str, str], ...] = ()
+    """What the person is shown of `dropped`, one `(where, words)` each: the
+    line by its own sentence and why in plain words (`left_lines`). The
+    model, on a revision, is told `dropped` as it stands."""
 
     @property
     def criteria(self) -> int:
@@ -419,6 +423,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
     root = Path(root)
     phases: list[Kept] = []
     dropped: list[str] = []
+    left: list[tuple[str, str]] = []
     guards: list[tuple[str, str]] = []
     reasons: list[str] = []
     total = 0
@@ -427,9 +432,11 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         problem = _text_problem(title)
         if problem:
             dropped.append(f"phase {p}: title {problem}")
+            left.append((f"phase {p}", f"its title {problem}"))
             continue
         if len(phases) >= MAX_PHASES:
             dropped.append(f"phase {p} ({title}): over the cap of {MAX_PHASES} phases")
+            left.append((f"phase {p}", f'"{title}": more than the {MAX_PHASES} phases a draft keeps'))
             continue
         lines: list[str] = []
         for c, criterion in enumerate(phase.criteria, start=1):
@@ -437,6 +444,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             problem = _problem(criterion, root, outline, runner)
             if problem:
                 dropped.append(f"{where}: {problem}")
+                left.append((where, f'"{_outcome(criterion)}": {_plain(problem)}'))
                 continue
             if isinstance(criterion.anchor, PairedAnchor):
                 # A subject that fails its checks costs the subject, not the
@@ -444,15 +452,18 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                 problem = _subject_problem(criterion)
                 if problem:
                     dropped.append(f"{where}: subject dropped ({problem}); the command is kept without it")
+                    left.append((where, f'"{_outcome(criterion)}": kept without the symbol it names, because {_plain(problem)}'))
                     criterion = DraftCriterion(
                         outcome=criterion.outcome,
                         anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
                     )
             if len(lines) >= MAX_PER_PHASE:
                 dropped.append(f"{where}: over the cap of {MAX_PER_PHASE} criteria in one phase")
+                left.append((where, f'"{_outcome(criterion)}": more than the {MAX_PER_PHASE} lines a phase keeps'))
                 continue
             if total >= MAX_CRITERIA:
                 dropped.append(f"{where}: over the cap of {MAX_CRITERIA} criteria")
+                left.append((where, f'"{_outcome(criterion)}": more than the {MAX_CRITERIA} lines a draft keeps'))
                 continue
             # Already true on disk: kept, in its place, as a guard -- never
             # dropped (a regression would go unseen) and never a question
@@ -467,9 +478,54 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             total += 1
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
+            left.append((f"phase {p}", f'"{title}": nothing was left in it'))
             continue
         phases.append(Kept(title, tuple(lines)))
-    return Admitted(tuple(phases), tuple(dropped), tuple(guards), tuple(reasons))
+    return Admitted(tuple(phases), tuple(dropped), tuple(guards), tuple(reasons), tuple(left))
+
+
+_PLAIN_PREFIXES = (
+    ("outcome ", "its sentence "),
+    ("path ", "its file path "),
+    ("symbol ", "its symbol "),
+    ("command ", "its test command "),
+)
+
+
+def _plain(problem: str) -> str:
+    """A drop's reason as the person reads it: whose part of the line it is
+    (`its sentence contains a backtick`, not `outcome contains a backtick`)."""
+    if problem == NO_RUNNER:
+        return "it names a test command, and the project has no test command to quote"
+    if problem == NOT_A_HEAD:
+        return "its symbol is a bare name, not a declaration such as def login"
+    for prefix, plain in _PLAIN_PREFIXES:
+        if problem.startswith(prefix):
+            return plain + problem.removeprefix(prefix)
+    return problem
+
+
+LEFT_TITLE = "Left out of the draft"
+
+
+def left_lines(admitted: Admitted, *, last: bool) -> list[str]:
+    """What the checks left out, said after the draft: each line by its own
+    sentence and why, then what the person can do -- ask for it again at the
+    question below, or add it by hand (decided 2026-10-26: `dropped 1.1:
+    outcome contains a backtick` said neither what nor what to do). On the
+    last call no change can be asked for, so only the second is said."""
+    if not admitted.left:
+        return []
+    lines = [LEFT_TITLE]
+    for where, words in admitted.left:
+        lines.extend(screen.wrap(f"{where}  {words}", indent=" " * (len(screen.INDENT) + len(where) + 2), first=screen.INDENT))
+    it = "it" if len(admitted.left) == 1 else "them"
+    by_hand = f"add {it} to {FINAL_RESULT} yourself after the draft is written"
+    if last:
+        lines.extend(screen.wrap(f"To keep {it}, {by_hand}."))
+    else:
+        lines.extend(screen.wrap(f"To keep {it}, type what to change at the question below, or {by_hand}."))
+    return lines
 
 
 def guard_line_of(criterion: DraftCriterion) -> str:
@@ -700,20 +756,21 @@ DESCRIBE = (
     "What are you building, and what must be true when it is finished?",
     "  A sentence or two in your own words, for example:",
     f"    {EXAMPLE}",
-    "  Type it after the >; an empty line ends it.",
+    "  Type it after the >.",
 )
 AGAIN = (
     "Nothing typed. Type a sentence or two after the >, for example:",
     f"    {EXAMPLE}",
-    "  An empty line ends your answer; an empty first line now ends the draft.",
+    "  Enter with nothing typed again ends the draft.",
 )
 """Said when the description's first line is empty, before the one more
 try: Enter pressed at `>` without typing, because the prompt did not say
 what to write there, ended three trials of 2026-10-12 in silence."""
-ANSWER = (
-    '  Answer in your own words, for example: "No, it is a CLI only."',
-    "  An empty line ends your answer; an empty first line drafts now.",
-)
+ANSWER = ("  Answer in your own words after the >; Enter with nothing typed drafts now.",)
+"""Said under each of the model's questions. No example: one fixed example
+("No, it is a CLI only.") stood under every question, unrelated to it
+(found 2026-10-26). That an empty line finishes is said once, when the
+answer runs to a second line (`screen.FINISH`)."""
 CHANGE_EXAMPLE = '"drop phase 3"'
 REVIEW = (
     f"Write this to {FINAL_RESULT}? y writes it; or type what to change, for\n"
@@ -888,11 +945,11 @@ def run(
             say("")
             say(shown.rstrip("\n"))
             say("")
-        for each in admitted.dropped:
-            say(f"dropped {each}")
+        last = calls >= MAX_CALLS
+        for line in left_lines(admitted, last=last):
+            say(line)
         for line in guard_lines(admitted):
             say(line)
-        last = calls >= MAX_CALLS
         # A draft with nothing to reach is not a goal: nothing survived, or
         # everything that did already holds. Either way: say why, then one
         # more call or Enter to stop.
@@ -943,19 +1000,9 @@ def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
 
 
 def _paragraph(ask: Callable[[str], str]) -> str:
-    """Lines until an empty one or end of input, joined. A pasted paragraph
-    arrives as several lines; one `input()` would take the first and leave
-    the rest for the next prompt."""
-    lines: list[str] = []
-    while True:
-        try:
-            line = ask("> " if not lines else "  ")
-        except EOFError:
-            break
-        if not line.strip():
-            break
-        lines.append(line.rstrip())
-    return "\n".join(lines).strip()
+    """Lines until an empty one or end of input, joined (`screen.paragraph`,
+    which `samt next`'s edit reads with too)."""
+    return screen.paragraph(ask)
 
 
 def _line(ask: Callable[[str], str], prompt: str) -> str:

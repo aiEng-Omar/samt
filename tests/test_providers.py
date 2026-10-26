@@ -273,8 +273,8 @@ def test_the_provider_chosen_at_setup_ranks_between_samt_provider_and_an_exporte
     found = select({"OPENAI_API_KEY": "k"}, chosen=chosen)
     assert found.provider.name == "openrouter" and found.base_url == "https://openrouter.ai/api/v1"
     assert found.source == "chosen at samt setup on 2026-10-10"
-    assert found.note == "OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it"
-    assert select({"OPENROUTER_API_KEY": "k"}, chosen=chosen).note is None
+    assert found.passed == ("OPENAI_API_KEY is in the environment; SAMT_PROVIDER=openai uses it",) and found.note is None
+    assert select({"OPENROUTER_API_KEY": "k"}, chosen=chosen).passed == ()
     # SAMT_PROVIDER beats the choice.
     assert select({PROVIDER_ENV: "openai"}, chosen=chosen).provider.name == "openai"
     # A row Samt does not know chooses nothing.
@@ -289,18 +289,18 @@ def test_the_one_key_stored_ranks_above_an_exported_key_and_the_passed_over_key_
     # folder never set up, and the run went to a row with no model.
     found = select({}, stored=("OPENAI_API_KEY",))
     assert found.provider.name == "openai" and found.source == "the one key stored, OPENAI_API_KEY"
-    assert found.note is None
+    assert found.note is None and found.passed == ()
     passed = select({"GEMINI_API_KEY": "k"}, stored=("OPENROUTER_API_KEY",))
     assert passed.provider.name == "openrouter" and passed.source == "the one key stored, OPENROUTER_API_KEY"
-    assert passed.note == "GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it"
+    assert passed.passed == ("GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it",)
     # The same key stored and exported: one row, nothing passed over.
-    assert select({"OPENAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).note is None
+    assert select({"OPENAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).passed == ()
     # Two exported, one stored: the stored one still decides, and both are named.
     both = select({"GEMINI_API_KEY": "k", "XAI_API_KEY": "k"}, stored=("OPENROUTER_API_KEY",))
     assert both.provider.name == "openrouter"
-    assert both.note == (
-        "GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it; "
-        "XAI_API_KEY is in the environment; SAMT_PROVIDER=xai uses it"
+    assert both.passed == (
+        "GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it",
+        "XAI_API_KEY is in the environment; SAMT_PROVIDER=xai uses it",
     )
     # Nothing stored: the one key exported, as before.
     assert select({"XAI_API_KEY": "k"}).provider.name == "xai"

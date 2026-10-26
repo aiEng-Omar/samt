@@ -53,7 +53,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import reads, trust
+from samt import reads, screen, trust
 from samt.models import (
     ContainsEvidence,
     CriterionReport,
@@ -597,22 +597,28 @@ def _within(changed: str, path: str) -> bool:
 
 
 def taken_line(taken: Taken) -> str:
-    """`baseline taken for samt agents: 412 files, 3.1 MB, beside trust.json`"""
+    """`baseline taken for samt agents: 412 files, 3.1 MB, kept outside this
+    project with samt's settings` (until 2026-10-26 `beside trust.json`, a
+    file name the user never chose)."""
     count = len(taken.baseline.files)
     return (
         f"baseline taken for samt agents: {count} file{'s' if count != 1 else ''}, "
-        f"{size_words(taken.bytes)}, beside {trust.FILE}"
+        f"{size_words(taken.bytes)}, kept outside this project with samt's settings"
     )
 
 
 def changed_words(changes: Changes) -> str:
-    """`18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)`"""
+    """`18 files changed since the baseline of 2026-10-02 (340 lines added, 95
+    removed; 22 kB of diff)`, the date in this machine's time. The size is
+    said only when there is diff text: an added file is counted in lines and
+    has none, which read as `+50 -0 lines, 0 bytes` (found 2026-10-26)."""
     added = sum(change.added for change in changes.files)
     removed = sum(change.removed for change in changes.files)
     count = len(changes.files)
+    size = f"; {size_words(changes.size)} of diff" if changes.size else ""
     return (
-        f"{count} file{'s' if count != 1 else ''} changed since the baseline of {changes.since[:10]} "
-        f"(+{added} -{removed} lines, {size_words(changes.size)})"
+        f"{count} file{'s' if count != 1 else ''} changed since the baseline of {screen.day(changes.since)} "
+        f"({screen.plural(added, 'line')} added, {screen.count(removed)} removed{size})"
     )
 
 

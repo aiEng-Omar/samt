@@ -100,11 +100,12 @@ def test_a_finding_is_a_raised_error_bounded_to_the_criterions_files_with_the_ci
     raised = cands[1]
     assert raised.bounds == ("src/app/models.py",) and raised.fact.role == "conformance" and raised.fact.at == RUN_AT
     assert raised.fact.warning and "below the bar" in raised.fact.warning and raised.also is None
-    # A source past the width goes on the next line, under its column.
+    # The row names the source alone; when the agents ran is the one line
+    # beneath the rows (decided 2026-10-26: `from samt agents, <time>` ran
+    # past 80 columns).
     assert instructions.to_write_rows(cands) == [
         "  1  a Done line the disk disproves            2.1  from the report",
-        "  2  code not as claimed (an agent's finding)  1.1",
-        "                                                    from samt agents, 2026-10-18 14:03Z",
+        "  2  code not as claimed (an agent's finding)  1.1  from samt agents",
     ]
 
 
@@ -423,12 +424,12 @@ def test_mark_rewrites_sealed_and_state_lines_say_delivered_cancelled_and_pendin
     entries, notes = instructions.read(project)
     assert notes == [] and entries[0][1] == delivered and instructions.pending(project) == []
     lines = instructions.state_lines(entries)
-    assert lines == ["delivered: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z, was handed to your coding agent at 2026-10-19 10:41Z"]
+    assert lines == ["delivered: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02, was handed to your coding agent at 2026-10-19 10:41"]
     cancelled = instructions.mark(project, path, pending, state="cancelled", at="2026-10-19T10:41:00Z", reason="src/app/report.py changed")
     assert instructions.state_lines([(path, cancelled)]) == [
-        "cancelled and returned to you: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z -- src/app/report.py changed; it is a candidate again from the facts as they are now"
+        "cancelled and returned to you: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02 -- src/app/report.py changed; it is a candidate again from the facts as they are now"
     ]
-    assert instructions.state_lines([(path, pending)]) == ["pending: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02Z, waits for your coding agent's next stop; not proposed again"]
+    assert instructions.state_lines([(path, pending)]) == ["pending: a Done line the disk disproves on 2.1, approved 2026-10-19 10:02, waits for your coding agent's next stop; not proposed again"]
     assert instructions.state_lines([(path, delivered.model_copy(update={"reported": True}))]) == []
 
 

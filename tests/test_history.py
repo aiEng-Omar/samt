@@ -362,11 +362,11 @@ def test_the_trend_has_one_row_per_run_and_says_what_the_window_holds():
     ]
     lines = history.trend(entries)
     assert lines[0] == (
-        ".samt/history: 2 runs, 2026-09-01 09:12Z to 2026-09-01 10:12Z (keeps the last 500)"
+        ".samt/history: 2 runs, 2026-09-01 09:12 to 2026-09-01 10:12 (keeps the last 500)"
     )
     assert lines[2].split() == ["date", "commit", "phase", "met", "looked", "V", "U", "C", "tokens", "cost", "model"]
-    assert lines[3].split() == ["2026-09-01", "09:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "1", "0", "-", "-", "openai/gpt-4.1-mini"]
-    assert lines[4].split() == ["2026-09-01", "10:12Z", "e704b06", "1/1", "1/2", "2/2", "1", "0", "1", "-", "-", "openai/gpt-4.1-mini"]
+    assert lines[3].split() == ["2026-09-01", "09:12", "e704b06", "1/1", "1/2", "2/2", "1", "1", "0", "-", "-", "openai/gpt-4.1-mini"]
+    assert lines[4].split() == ["2026-09-01", "10:12", "e704b06", "1/1", "1/2", "2/2", "1", "0", "1", "-", "-", "openai/gpt-4.1-mini"]
 
 
 def test_the_trend_shows_what_each_run_cost_when_the_provider_said():
@@ -421,7 +421,7 @@ def test_the_trend_names_the_run_a_contradiction_started_in_and_whether_it_still
     lines = history.trend(entries)
     assert "CONTRADICTED first seen:" in lines
     body = lines[lines.index("CONTRADICTED first seen:") + 1 :]
-    assert body[0] == "  1.1  2026-09-01 10:12Z (e704b06); still contradicted in the last run"
+    assert body[0] == "  1.1  2026-09-01 10:12 (e704b06); still contradicted in the last run"
     assert body[1] == "       > src/app/report.py -- render() writes the report"
 
 
@@ -468,7 +468,7 @@ def test_the_timeline_shows_transitions_and_collapses_what_did_not_change():
     assert lines[3] == "  (2 runs unchanged)"
     assert "NOT met  CONTRADICTED" in lines[4] and lines[4].endswith(history.FIRST)
     # The newest run is always shown, changed or not: it is where the project is.
-    assert "2026-09-01 14:12Z" in lines[5] and history.FIRST not in lines[5]
+    assert "2026-09-01 14:12" in lines[5] and history.FIRST not in lines[5]
     assert len(lines) == 6
 
 
@@ -1061,7 +1061,7 @@ def test_the_trend_lists_each_notice_once_at_the_run_that_first_said_it():
     section = lines[lines.index("Notices:") + 1 :]
     assert len([line for line in section if "tests/test_core.py changed" in line]) == 1
     assert len([line for line in section if "was met in the previous run" in line]) == 1
-    assert all(line.startswith("  2026-09-01 09:17Z  ") for line in section if "1.1" in line)
+    assert all(line.startswith("  2026-09-01 09:17  ") for line in section if "1.1" in line)
 
 
 def test_a_history_with_nothing_to_notice_has_no_section():

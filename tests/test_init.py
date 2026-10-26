@@ -642,7 +642,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     assert result.stdout.startswith(OPENING.render() + "\n" + OFFER.strip())
     assert result.stdout.count(OPENING.title) == 1
     # The tests question names the command the scaffold quotes.
-    assert "the commands FINAL_RESULT.md quotes (`pytest`)." in " ".join(result.stdout.split())
+    assert "A yes lets samt check the goals that say tests pass: FINAL_RESULT.md quotes `pytest`." in " ".join(result.stdout.split())
     # The same questions as samt setup: the model too, and the destination recorded.
     assert "Which model on OpenRouter" in result.stdout and load(root)[0].destination is not None
     consent, _ = load(root)

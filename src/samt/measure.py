@@ -1075,10 +1075,24 @@ def offered(provider: str, base_url: str | None, default: str | None = None) -> 
     )
     uncounted = None
     if notes:
-        count = len(notes)
-        what = "1 entry measured here is" if count == 1 else f"{count} entries measured here are"
-        uncounted = f"{what} not counted ({notes[0]}); samt measure records fresh ones"
+        uncounted = uncounted_words(notes)
     return tuple(each for each, _ in (*ranked_rows, *others)), uncounted
+
+
+def uncounted_words(notes: Sequence[str]) -> str:
+    """Setup's one line for results `samt measure` saved here that are not
+    used, with why in a few words (decided 2026-10-26: "2 entries measured
+    here are not counted (...)" was long and meant nothing to a new user).
+    `samt doctor`'s measured line says the whole note for the model in use."""
+    count = len(notes)
+    what = "1 result samt measure saved here is" if count == 1 else f"{count} results samt measure saved here are"
+    if all(note.startswith(UNCONFIRMED) for note in notes):
+        why = "samt cannot confirm it wrote " + ("it" if count == 1 else "them")
+    elif all(note.startswith(OLDER_GOLDENS) for note in notes):
+        why = "from an older set of sample projects"
+    else:
+        why = "samt doctor says why"
+    return f"{what} not used ({why}); samt measure makes new ones."
 
 
 def entry_of(destination: Destination) -> tuple[Entry, str] | None:
