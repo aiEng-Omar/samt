@@ -585,12 +585,56 @@ def test_a_specialist_sees_no_check_result(monkeypatch, planted: Path):
             assert word not in text, word
     judge_view = client.calls[-1]["messages"][1]["content"]
     assert "CONTRADICTED" in judge_view and PLANTED in judge_view  # the judge sees everything
-    # ...in the lines its recordings were made on, never the screen's
-    # (the plan): the claims' own sentences.
+    # ...in the screen's lines, without --details (the plan):
+    # each verdict line what code checked, never a claim's own sentence.
     from samt import history
-    from samt.report import prompt_text
+    from samt.report import render_text
 
-    assert prompt_text(history.read(planted)[0][-1].report).rstrip("\n") in judge_view
+    checked = history.read(planted)[0][-1].report
+    assert render_text(checked).rstrip("\n") in judge_view
+    assert "the model wrote" not in judge_view
+
+
+def test_no_prompt_that_pastes_the_report_shows_a_models_sentence_on_a_verdict_line():
+    """the plan, "Done when": the judge's view and the
+    next writer's picture, built from a report whose every statement is a
+    model's prose, carry none of that prose -- on a verdict line or the
+    contradiction block's `claim:` line -- and every verdict line says what
+    code checked."""
+    from samt import instructions
+    from samt.cli import _judge_view
+    from samt.loader import load
+    from samt.models import Report, checked_words
+    from samt.report import render_text
+
+    goldens = Path(__file__).resolve().parents[1] / "src" / "samt" / "goldens"
+    expected = Path(__file__).resolve().parent / "golden" / "expected"
+    plain = Report.model_validate_json((expected / "planted.json").read_text(encoding="utf-8"))
+
+    def prose(result):
+        sentence = f"PROSE {result.claim.phase}.{result.claim.criterion}: the model says this works as the goal wants"
+        return result.model_copy(update={"claim": result.claim.model_copy(update={"statement": sentence})})
+
+    report = plain.model_copy(
+        update={
+            "phases": [
+                phase.model_copy(update={"criteria": [item.model_copy(update={"results": [prose(r) for r in item.results]}) for item in phase.criteria]})
+                for phase in plain.phases
+            ],
+            "contradictions": [prose(r) for r in plain.contradictions],
+        }
+    )
+    results = [r for phase in report.phases for item in phase.criteria for r in item.results]
+    assert results and report.contradictions
+    view = _judge_view(report, [], None)
+    picture = instructions.picture(
+        load(goldens / "planted"), render_text(report), report_at="2026-10-25T10:00:00Z", checks_why=None, result=None, pair=None, standing=None
+    )
+    for text in (view, picture):
+        assert "PROSE" not in text and "the model wrote" not in text and "claim:" not in text
+        for result in results:
+            assert f"{result.verdict.value}  {checked_words(result.claim)}\n" in re.sub(r" {2,}", "  ", text)
+
 
 
 # --- the window and samt history ------------------------------------------------------------

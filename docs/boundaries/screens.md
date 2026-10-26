@@ -16,6 +16,10 @@ tag, a count or an exit code: the report (`report.render_text`) is
 untouched, the instruction and copy blocks of `samt next` are untouched,
 and every prompt a model reads is frozen (see "The wire is frozen" in the
 plan, pinned by `tests/golden/test_next_recorded.py`'s `picture` check).
+One exception, on purpose: since the plan the judge's
+view and the next writer's picture paste the report's own lines
+(`render_text`, no `details`), so a change to the report's lines is a
+re-recording.
 
 The rules generalize the one screen rule that already existed, init.md's
 "Written for a beginner, still exact for an expert", to every command.

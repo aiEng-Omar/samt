@@ -47,7 +47,7 @@ from samt.cli import _pair_facts, transcript_secrets, write_instruction
 from samt.loader import casefolds, load
 from samt.models import Report
 from samt.proposer import KEY_ENV, MODEL, MODEL_ENV, Recording, Replaying, make_client
-from samt.report import prompt_text
+from samt.report import render_text
 from samt.trust import Consent, Destination
 
 from .test_golden import TESTS
@@ -111,7 +111,7 @@ def facts_for(source: Source, result: findings.Result | None) -> Facts:
     cands, aside = instructions.candidates(inputs, report, report_at=AT, result=result, warning=warning, pair=pair)
     matching = [c for c in cands if c.fact.kind == source.kind and c.key == source.key]
     assert len(matching) == 1, (source, [(c.fact.kind, c.fact.where) for c in cands], aside)
-    picture = instructions.picture(inputs, prompt_text(report), report_at=AT, checks_why=None, result=result, pair=pair, standing=standing)
+    picture = instructions.picture(inputs, render_text(report), report_at=AT, checks_why=None, result=result, pair=pair, standing=standing)
     return Facts(root, inputs, listing_of(root), report, result, matching[0], picture)
 
 
@@ -203,7 +203,9 @@ def test_recorded_text_passes_the_checks_and_is_shown_beside_its_template(monkey
     # The wire is frozen (the plan, "The wire is frozen", step 2):
     # the picture the writer is shown is the bytes this recording was made on.
     # A screen change that leaks into `instructions.picture`, `_kind_words`,
-    # `findings.finding_lines` or `cli._pair_facts` fails here, offline.
+    # `findings.finding_lines` or `cli._pair_facts` fails here, offline. The
+    # report's lines (`report.render_text`) reach the picture on purpose since
+    # the plan: a change to them is a re-recording.
     assert facts.picture == fixture["picture"]
     if source.kind in FINDING_KINDS:
         planted = {(each.kind, each.criterion, each.paths) for each in measure.AGENTS_PLANTED[source.golden]}

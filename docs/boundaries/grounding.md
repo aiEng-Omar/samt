@@ -234,12 +234,16 @@ whether they work as the goal says is what `samt agents` reads
 (`report.found_line`). A met tag there promises a file and a head, never
 behaviour.
 
-**The prompts keep the old lines, for now.** The judge's view
+**The prompts read the screen's lines (2026-10-25).** The judge's view
 (`cli._judge_view`) and the next writer's picture (`instructions.picture`)
-paste `report.prompt_text`: the lines as they were before 2026-10-25, each
-verdict line the claim's own sentence. Their transcripts were recorded on
-those bytes ("The wire is frozen", the plan). The judge and
-the writer must not read the model's sentence beside a verdict either.
-That change, with the re-recordings and the measure it needs, is
-the plan, the next step. The chat and the MCP `report`
-tool show the screen's lines: nothing was recorded on them.
+paste `report.render_text` without `details`: each verdict line what code
+checked, no `the model wrote:` line and no contradiction `claim:` line.
+The judge and the writer must not read the model's sentence beside a
+verdict either; for the judge it is one more model's testimony against
+the specialists' findings. Until that day they pasted the old lines
+(`report.prompt_text`, removed with the plan), and
+their transcripts were recorded on those bytes ("The wire is frozen",
+the plan): the agents transcripts, the measure and the six
+`next` recordings are made again on the new ones. A test builds both
+from a report whose statements are prose and finds none of it. The chat
+and the MCP `report` tool show the screen's lines too.

@@ -247,7 +247,7 @@ from samt.proposer import (
     statement_of,
     usage_of,
 )
-from samt.report import build, prompt_text, render_json, render_text
+from samt.report import build, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
 from samt import sync as sync_module
 from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
@@ -5389,11 +5389,14 @@ def _agent_shared(
 
 
 def _judge_view(report: Report | None, record_lines: Sequence[str], why: str | None) -> str:
-    """The checks as the judge sees them: the report as `report.build` wrote
-    it, each probe's outcome, the notices; or why they could not run."""
+    """The checks as the judge sees them: the report as `samt .` prints it,
+    each verdict line in code's words and no model's sentence (no
+    `details`: the sentence is one more model's testimony,
+    the plan), each probe's outcome, the notices; or why
+    they could not run."""
     if report is None:
         return f"(the checks could not run: {why})"
-    lines = [prompt_text(report).rstrip("\n")]
+    lines = [render_text(report).rstrip("\n")]
     if report.probes:
         lines.append("# the load-bearing probes")
         lines.extend(
@@ -6557,7 +6560,7 @@ def next_command(
     last_report = last_runs[-1].report if last_runs else None
     guess = instructions_module.picture(
         inputs,
-        prompt_text(last_report) if last_report is not None else None,
+        render_text(last_report) if last_report is not None else None,
         report_at=instructions_module.now_at(),
         checks_why="not run yet",
         result=result,
@@ -6715,7 +6718,7 @@ def next_command(
     skipped_deleted = sum(1 for candidate in cands if candidate.id in deleted_ids)
     picture_text = instructions_module.picture(
         inputs,
-        prompt_text(report) if report is not None else None,
+        render_text(report) if report is not None else None,
         report_at=report_at,
         checks_why=checks_why,
         result=result,

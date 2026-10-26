@@ -372,24 +372,6 @@ def render_text(report: Report, details: bool = False) -> str:
     return "\n".join(lines) + "\n"
 
 
-def prompt_text(report: Report) -> str:
-    """The report as the prompts paste it -- the judge's view (`cli._judge_view`)
-    and the next writer's picture (`instructions.picture`): the lines as they
-    were before 2026-10-25, each verdict line the claim's own sentence and the
-    contradiction block's `claim:` line kept. A recorded transcript measures
-    the prompt it was recorded on, so the screen's change does not reach a
-    prompt until those recordings are made again (the plan;
-    "The wire is frozen", the plan)."""
-    lines = header_lines(report)
-    if report.contradictions:
-        lines.append("")
-        lines.extend(contradiction_lines(report.contradictions, prompt=True))
-    for phase in report.phases:
-        lines.append("")
-        lines.extend(phase_lines(phase, current=phase.number == report.current_phase, prompt=True))
-    return "\n".join(lines) + "\n"
-
-
 CHANGED_SHOWN = 3
 """How many moved files the header names before folding to a count."""
 
@@ -579,10 +561,10 @@ def _numbers(pairs: list[tuple[int, int]]) -> str:
     return ", ".join(f"{p}.{c}" for p, c in pairs)
 
 
-def contradiction_lines(results: list[ClaimResult], *, details: bool = False, prompt: bool = False) -> list[str]:
+def contradiction_lines(results: list[ClaimResult], *, details: bool = False) -> list[str]:
     """Every CONTRADICTED result, before anything else, naming its accuser.
-    The `claim:` line is the model's sentence: on a screen only under
-    `details` (decided 2026-10-25), in a prompt always (`prompt_text`)."""
+    The `claim:` line is the model's sentence, only under `details`
+    (decided 2026-10-25); the prompts that paste the report never pass it."""
     lines = [BANNER, HEADLINE, BANNER]
     for index, result in enumerate(results):
         if index:
@@ -593,7 +575,7 @@ def contradiction_lines(results: list[ClaimResult], *, details: bool = False, pr
         lines.append(f"        > {result.contradicted_item}")
         lines.append("        disk says:")
         lines.extend(f"        - {check.detail}" for check in result.checks if not check.ok)
-        if details or prompt:
+        if details:
             lines.append(f"        claim: {result.claim.statement}")
     return lines
 
@@ -603,20 +585,21 @@ MODEL_WROTE = "the model wrote: "
 it is not code's words: what was proposed, never what was checked."""
 
 
-def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False, prompt: bool = False) -> list[str]:
+def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False) -> list[str]:
     """One phase: its label, every criterion with its tag, every claim under it.
 
     A verdict line says what code checked, in code's words
     (`checked_words`), whatever the verdict: a model's sentence beside
     VERIFIED read as if the verifier had checked it (found 2026-10-25 on
     the `stub` golden, docs/boundaries/grounding.md). Under `details` the
-    model's sentence follows, last under its claim. `prompt` keeps the lines
-    the prompts were recorded on (`prompt_text`)."""
+    model's sentence follows, last under its claim. The judge's view and the
+    next writer's picture paste these lines without `details`
+    (the plan)."""
     lines = [f"Phase {phase.number} -- {phase_title(phase)}  [{phase_label(phase, current)}]"]
     for criterion in phase.criteria:
         lines.append(f"  {phase.number}.{criterion.number} {tag(criterion)} {criterion.text}")
         for result in criterion.results:
-            words = result.claim.statement if prompt else checked_words(result.claim)
+            words = checked_words(result.claim)
             lines.append(f"        {result.verdict.value:<{_VERDICT_WIDTH}}  {words}")
             if result.verdict is not Verdict.VERIFIED:
                 # Only the failures: they are the point, and a passing check
@@ -626,7 +609,7 @@ def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False, pro
                     for check in result.checks
                     if not check.ok
                 )
-            if details and not prompt and result.claim.statement != words:
+            if details and result.claim.statement != words:
                 lines.append(f"{_DETAIL_INDENT}{MODEL_WROTE}{result.claim.statement}")
     return lines
 

@@ -30,7 +30,6 @@ from samt.report import (
     command_shaped,
     criteria_counts,
     header_lines,
-    prompt_text,
     render_json,
     render_text,
     tag,
@@ -291,10 +290,10 @@ def test_the_contradiction_lists_what_the_disk_said():
     assert "claim:" not in banner
 
 
-def test_the_claim_line_of_a_contradiction_is_shown_under_details_and_kept_in_the_prompt():
+def test_the_claim_line_of_a_contradiction_is_shown_under_details_alone():
     claim = "claim: src/app/report.py exists and defines a function render"
     assert claim in render_text(build(STORY, INPUTS), details=True).split("\nPhase 1")[0]
-    assert claim in prompt_text(build(STORY, INPUTS)).split("\nPhase 1")[0]
+    assert claim not in render_text(build(STORY, INPUTS))
 
 
 def test_every_verdict_line_says_what_code_checked_and_never_the_models_sentence():
@@ -317,16 +316,6 @@ def test_the_model_wrote_line_is_left_out_when_the_sentence_is_codes_words():
         update={"claim": Claim(statement="src/app/models.py exists", evidence=[{"type": "file_exists", "path": "src/app/models.py"}], phase=1, criterion=1)}
     )
     assert "the model wrote" not in render_text(build([code], INPUTS), details=True)
-
-
-def test_the_prompt_text_keeps_the_lines_the_prompts_were_recorded_on():
-    """The judge's view and the next writer's picture paste `prompt_text`:
-    each verdict line the claim's own sentence, no `the model wrote:` line,
-    whatever the screen does (the plan)."""
-    text = prompt_text(build(STORY, INPUTS))
-    assert "        VERIFIED      src/app/models.py is there\n" in text
-    assert "        CONTRADICTED  src/app/report.py exists and defines a function render\n" in text
-    assert "the model wrote" not in text
 
 
 def test_the_found_line_names_criteria_met_on_files_and_symbols_alone():
