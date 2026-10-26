@@ -3748,7 +3748,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 728 files in 187 directories; 2538 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 728 files in 187 directories; 2539 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 254 .json, 244 .py, 155 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3757,7 +3757,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1518 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1518 top-level symbols)
-- `tests/` — 348 files, 2514 test functions; 2 subdirectories: fixtures, golden; 48 files here (3076 top-level symbols)
+- `tests/` — 348 files, 2515 test functions; 2 subdirectories: fixtures, golden; 48 files here (3077 top-level symbols)
 - `tests/fixtures/` — 214 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 109 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (186 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

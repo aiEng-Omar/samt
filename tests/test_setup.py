@@ -980,6 +980,25 @@ def test_the_model_question_offers_the_recorded_then_the_measured_default_and_en
     assert ask_model(Scripted("none").ask, lambda line: None, measured) is None
 
 
+def test_results_samt_measure_saved_that_are_not_used_are_one_short_wrapped_sentence():
+    # Found 2026-10-26: "2 entries measured here are not counted (...)" ran to
+    # 200 columns and meant nothing to a new user.
+    from samt import measure
+
+    offer = Offer(
+        OPENROUTER_ROW, recorded=None, recorded_when="", measured=MODEL, candidates=candidates(LISTING, OPENROUTER_ROW),
+        uncounted=measure.uncounted_words([measure.UNCONFIRMED, measure.UNCONFIRMED]),
+    )
+    asked = Scripted("")
+    ask_model(asked.ask, asked.say, offer)
+    said = [line for each in asked.said for line in each.splitlines()]
+    assert said[-2:] == [
+        "  2 results samt measure saved here are not used (samt cannot confirm it wrote",
+        "  them); samt measure makes new ones.",
+    ]
+    assert all(len(line) <= 80 for line in said)
+
+
 def test_the_measured_models_are_one_plain_sentence_each_and_a_number_picks_one():
     from samt.setup import MeasuredRow
 

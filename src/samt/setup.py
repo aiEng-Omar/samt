@@ -941,7 +941,7 @@ def ask_model(ask: Callable[[str], str], say: Callable[[str], None], offer: Offe
     say(f"  {pick_all:>4}  {PICK_ALL.format(label=provider.label)}")
     say(f"  {type_name:>4}  {TYPE_NAME}")
     if offer.uncounted:
-        say(f"  {offer.uncounted}")
+        say(wrap(offer.uncounted))
     keep = f"Enter keeps {default}" if default else "Enter leaves it unset"
     while True:
         answer = _read_or_end(ask, f"Model? {keep}; or a number: ").strip()
