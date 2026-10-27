@@ -3592,6 +3592,7 @@ cannot be contradicted by a failing command.
 - 2026-10-26 -- a polish pass on the screens from the second new-user walkthrough (the plan), on the `screens-polish` branch: `src/samt/screen.py` -- `ZONE`, `moment` in this machine's time without the `Z`, `day`, `paragraph` (each line after the first prompted `... `, `(an empty line finishes)` once, a pasted line read with no mark) and `typed_ahead`; `src/samt/providers.py` -- `Selection.passed`, the keys passed over, apart from `note`; `src/samt/cli.py` -- `model_item` says them under `--details` only; `samt next`'s opening the four items (the hook line moved into `NEXT_APPROVED_NO_HOOK`, the incomplete run under `To write`, shorter `Does:` and `Sent:`, `(N known so far)`), `_agents_source` one line with its local time and `NEXT_SOURCE`, `_agents_models` under `--details`, `NEXT_TEXT_BEGIN` shorter, `next_result` counts an edited text as yours, `NEXT_EDIT` reworded; the empty-findings sentences of `samt agents` say who dropped what; `samt measure` and `samt agents` help say "outside the project with samt's settings"; `src/samt/setup.py` -- `OPENING` one question a line, `EXPERT` on `--show`, `HOOKS_TITLE` `Automatic checks`, `tests_words`, the probe's `answered in the shape samt needs`; `src/samt/hooks.py` -- `question_words` by what the checks do; `src/samt/draft.py` -- `ANSWER` without the fixed example, `DESCRIBE` and `AGAIN` reworded, `_paragraph` through `screen.paragraph`, `Admitted.left`, `_plain`, `LEFT_TITLE`, `left_lines` in place of `dropped ...` on screen; `src/samt/instructions.py` -- `read_paragraph` through `screen.paragraph`, `source_words` without the time, `state_lines` in local time; `src/samt/agents.py` -- `dropped_words` says each number once, `judge_words`; `src/samt/baseline.py` -- `changed_words` in lines added and removed with a size only when there is diff text, `taken_line` reworded; `src/samt/measure.py` -- `uncounted_words`; `src/samt/history.py`, `src/samt/findings.py` -- the history view and the window's lines in local time, the notices and the delivery kept UTC; `src/samt/doctor.py` -- the endpoint hint says the passed-over keys; `tests/conftest.py` -- `_moments_in_utc`; `tests/test_screens.py`, `tests/test_setup.py`, `tests/test_draft.py`, `tests/test_cli_next.py`, `tests/test_cli_agents.py`, `tests/test_agents.py`, `tests/test_baseline.py`, `tests/test_providers.py`, `tests/test_cli.py`, `tests/test_hooks.py`, `tests/test_measure.py`, `tests/test_instructions.py`, `tests/test_findings.py`, `tests/test_history.py`, `tests/test_init.py` -- the new words pinned, and new tests for the local time, the paragraph, the edited count and an added file's diff; `README.md`, `docs/boundaries/screens.md` -- the screens as printed now; the plan -- the plan, with the three parts held because a model reads them
 - 2026-10-26 -- setup's line for results `samt measure` saved that are not used wraps to the width, on the `screens-polish` branch: `src/samt/setup.py` -- `ask_model` says `offer.uncounted` through `wrap`; `tests/test_setup.py` -- `test_results_samt_measure_saved_that_are_not_used_are_one_short_wrapped_sentence`
 - 2026-10-27 -- the three held parts of the plan kept as they are, on the `screens-polish` branch: the ideas list -- `principle 1` inside `samt next`'s instructions recorded for after launch, with the UTC times and spend days kept; the `test_hooks` case that failed twice in a subset run recorded to check before launch
+- 2026-10-27 -- a plan for the goal draft's quality (a plan only; nothing built, no model called), on the `draft-quality-plan` branch: the plan -- the walkthrough's weak draft traced to `draft.py`'s prompt, wire and gate with file and line, fixes proposed (a `behaviours` list and `covers` on each criterion, `principles` rendered in the preamble, the anchor rule, backticks removed by code), the recordings it invalidates (`tests/fixtures/draft/vague.json`) with their cost, and an eight-case measure with its bar and cost; the user's six answers of the same day folded in, and `covers` made the behaviour's words rather than its number because the draft's schema is pinned to hold no integer
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3745,17 +3746,17 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-26 -->
+<!-- samt:derived begin 2026-10-27 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 728 files in 187 directories; 2539 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 254 .json, 244 .py, 155 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 729 files in 187 directories; 2539 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 254 .json, 244 .py, 156 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 36 files; 2 subdirectories: boundaries
+- `docs/` — 37 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1518 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1518 top-level symbols)
