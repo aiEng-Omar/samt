@@ -54,7 +54,7 @@ from samt.trust import Destination
 TODAY = date(2026, 10, 27)
 FIXTURES = Path(__file__).parent / "fixtures" / "draft" / "quality"
 RUN_ENV = "SAMT_DRAFT_RUN"
-RECORD_COMMAND = f"SAMT_RECORD=1 {RUN_ENV}=run1 uv run pytest tests/test_draft_quality.py -k record -s"
+RECORD_COMMAND = f"SAMT_RECORD=1 {RUN_ENV}=run1 uv run pytest tests/test_draft_quality.py -k test_record_draft_quality -s"
 MOST_CALLS = draft.MAX_QUESTIONS + 1
 """A scripted session's calls at most: the questions, then the draft. The
 script never gives feedback at the review -- `y`, or Enter at a refused
