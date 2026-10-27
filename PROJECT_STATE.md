@@ -3593,6 +3593,7 @@ cannot be contradicted by a failing command.
 - 2026-10-26 -- setup's line for results `samt measure` saved that are not used wraps to the width, on the `screens-polish` branch: `src/samt/setup.py` -- `ask_model` says `offer.uncounted` through `wrap`; `tests/test_setup.py` -- `test_results_samt_measure_saved_that_are_not_used_are_one_short_wrapped_sentence`
 - 2026-10-27 -- the three held parts of the plan kept as they are, on the `screens-polish` branch: the ideas list -- `principle 1` inside `samt next`'s instructions recorded for after launch, with the UTC times and spend days kept; the `test_hooks` case that failed twice in a subset run recorded to check before launch
 - 2026-10-27 -- a plan for the goal draft's quality (a plan only; nothing built, no model called), on the `draft-quality-plan` branch: the plan -- the walkthrough's weak draft traced to `draft.py`'s prompt, wire and gate with file and line, fixes proposed (a `behaviours` list and `covers` on each criterion, `principles` rendered in the preamble, the anchor rule, backticks removed by code), the recordings it invalidates (`tests/fixtures/draft/vague.json`) with their cost, and an eight-case measure with its bar and cost; the user's six answers of the same day folded in, and `covers` made the behaviour's words rather than its number because the draft's schema is pinned to hold no integer
+- 2026-10-27 -- step 1 of the plan (the measure of the goal draft, offline; no model called), on the `draft-quality-measure` branch: `tests/test_draft_quality.py` -- the eight cases (`CASES`: the walkthrough's notes CLI new and with pytest, the converter, a todo app with code, a bug fix, the vague description, the notes CLI in Arabic, a TypeScript API), the scorer over the file the draft shows (`score`, `metrics`) read through the loader and the goal's own readers, the bar the user approved (`bar`), the session through `draft.run` typed by a script (`Typist`, `drive`), the walkthrough's own draft scored as failing every check it should, the replay and the pin (`SCORED`, empty until recorded), and the opt-in record test (`test_record_draft_quality`, `SAMT_DRAFT_RUN`); the plan -- step 1 marked built
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3751,8 +3752,8 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 729 files in 187 directories; 2539 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 254 .json, 244 .py, 156 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 730 files in 187 directories; 2559 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 254 .json, 245 .py, 156 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
@@ -3760,7 +3761,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1518 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1518 top-level symbols)
-- `tests/` — 348 files, 2515 test functions; 2 subdirectories: fixtures, golden; 48 files here (3077 top-level symbols)
+- `tests/` — 349 files, 2535 test functions; 2 subdirectories: fixtures, golden; 49 files here (3126 top-level symbols)
 - `tests/fixtures/` — 214 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 109 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (186 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
