@@ -1,0 +1,286 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "vague",
+  "run": "run1",
+  "description": "make it easy to set up and sellable",
+  "answers": [
+    "Three values to set, and the web channel only."
+  ],
+  "seconds": [
+    2.141,
+    64.328,
+    22.328
+  ],
+  "costs": [
+    0.0001338,
+    0.0001971,
+    0.0008023
+  ],
+  "completions": [
+    {
+      "id": "gen-1793120757-7SeC9E6bUuFtq4pNb4AN",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_989Fl1Wp8y6xpWta7WNK1XR1",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What would make setup easy and the product sellable in observable terms—for example, how many configuration values must a new customer set, and which customer-facing features or channels must be included?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120757,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 61,
+        "prompt_tokens": 1033,
+        "total_tokens": 1094,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001338,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001338,
+          "upstream_inference_prompt_cost": 0.0001033,
+          "upstream_inference_completions_cost": 3.05e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793120759-wzotItA1Oh0v132tRtdr",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_HVUnsZNNT39fiJqIokSgDSTU",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What must a customer be able to do through the web channel for you to consider it sellable—for example, which customer action or outcome should it support?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying sellable criteria**\n\nI need to tackle some ambiguity around what \"sellable\" means in this context. They provided three values and mentioned \"web only,\" but I should dig deeper. I wonder if I should ask a specific question about the expected outcomes for sellable. It might make sense to clarify which three configuration values are necessary. I’ll focus on narrowing it down to one question about customer features and call the tool to get more clarity.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying sellable criteria**\n\nI need to tackle some ambiguity around what \"sellable\" means in this context. They provided three values and mentioned \"web only,\" but I should dig deeper. I wonder if I should ask a specific question about the expected outcomes for sellable. It might make sense to clarify which three configuration values are necessary. I’ll focus on narrowing it down to one question about customer features and call the tool to get more clarity.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4No3snbWzyoWXnRxgQU3Zg5-xxStrOyJDRxAXkA3J74CPrTozUsTdCgPq8ANqfHFlu13DX-cBWI7a2lmqtga5Hc-brq-x84DFQrtHHwTf2Am9btq2a_ffB2cSLfDuKDGtpIjlkB3EslLhtx1BuVpF_RTUVHAexuRU4Q8FVsS6VFkg4VhlAIpD_x-O4RJUWR9qZ5RTD7vO_AoQwEMDMjr6vkKmi5kbgHGkFv3vEQYvjQqAZLqjd_f5dwJ_Sp_z92z09EFrh0pmSB393_ffKENKp55kNE8ADXL2fhIQEiSsKibhcseZQ3D4PxQYAKmcAcF4lUbc-Y6hoby4NSTKCG4hrB9M3vcD7jD52o9aMpX2jbYB_WBb0B6hcgI7GwB9AtzOyV-_mtKZsmGAV1PHcH37SGmFBBHDb-wNps7wC5e-3rSaZjT7fWNvYAXDpeONtKnNYI1tyAUjhkanTtbTVOGA-gKAJDmH64wMpGgCcVS96OtcEYrvpA7m_nYxRQUtN-54alhuJ0sRLjr1t5aSStmL75zdRRKTXpYTZsrTQmzd-dsg3jYidtEKf2JbmkN6XhvDoEJh0PKVFgRCjJe2jXGeRPlUYRxbylvdRBGpo00K00GiWzkH8-Dv4TIO86kDKGxm2MBOMuc_EL4EAumc8QUiY_Ium6qU_8ROFbdeNmm0-RVeApvhST9QW9qMYInFyLS3HFbzGKVTQ9acIm3WxN5Vy1cRTswV-omIk8m_aTrIlKK_n4ALpYdsoi7O0b2RJrOgYaewSyWdpkFS0B1i5MGrFeMnEQGZ_RdL0gf0VdZIE12uqVj5aYnVT1xVgNEs4u6LeTIZO0Mx6fwU84xYRdhh6gFLvSU8n5dLQo86diBvzJYnR6Ui1niSrO68sh4Ok5HUWlr9O-DNxM4ZuWSCm0bsv_yaXEpaE_EmNezEhG926tuNOR4egi3uqOTF1_ptDV-ZchZ9VkovWS1foPA4jt1vavqjGoFuxG4hyYX2WTZaOfVS2j2YGnlE7RP2COt3ofySeHGiqS6bfERa28atYd7q3HUkaWGPh5Qoyxrqux6pSXq2I_daZH874jCMOoDOtMCY9sYjLI_xsv9dNstDL1Fsh7vZnPCA6PZRB1agcwtECuEWtMj6KnlsS9zAz7A9a4OHdXxXu3JJWXNPBb43KOZE957LSFzgeqLGT45KU7b1EX05F8ON1sZy7TEmKnoQ4yDhKrY8npD5vTiH1V9C6Lc3qULkZUHpcn18E6AdQpPPsJEtXa_BaqtezJWMgCwR2L7RcTrld3KwB_6KM8VCwwvPLdkvgONZEDZRvTpjsdqYv9pk9bRd-5H7ZfuZyzGY9nIFL7mKol4Q_jwpq1RXqg8qEbEng8ohilI9m1wA9gTrTaDd6VB1tNduz9Fzu1eljK-gzZQmXzXVw8AzfTDnRdUbwRpzak-XHNmTOLNGSXMJZivWTJk7l0mgjLAstBNW_aSgJSPfziSTHEy4MpF1gMfomvfl33KslvV1f9seG8m98WNq24A1ElOqaid12PnWZermbfAsYpJgw192h-KNeLUkQvjwJHinFsRglr892TV1_36MY-eYqp5-Gl3krxI5rzE3Gv_T0ncuplN3cfLCyTmAnScyUrdIXvd6c4lC5j-YGdozZNE3Ksi8lZuUVgiETu9l7etxkE7dAO2jMUl4nFZD7l_9LtpSl4SIwvg4BgO0JKaX4OU6BhwA1qmRTDp74A4B_klU1fzj43Iv9MpJaxvR_Gqnfdphpe6jdr4tBgzxw_C_QFZbOd-ww1PGV9EcSciO1JySMY0CGvOtysuhKsHR0FqU8iQzbVN7pUzGpER9J-r64eb8P1x7GwYrrjgHCW8f3e2Uqr_8jazWS8WVQugh24gBAOeCqPqZq0yNW6vXAwlc4Ck5B0pCbL_pWoGd5citdMK6uPSnwXGsopzDHxbCTwEnCZw7tjwxUIoGjkiHZpdFpnySkzBavXb7htbGGescpXKnugnSGtJwXr5_QYfskbBQ6WpF-uMQomSz00HGGaInF8j9o5V6fdLOLCUR05-Vl5ANYa9eohs6U79jSAulSz-6oWDPuUmNGBmFYjMK6zcFPwKpP-LPJ6xutA8uRzFBN9HYJnFQzZSXCIJgGG4MeVRbocG-I-ZqkQzyfVQh76sp38arbuggvOuWTvYT3U-FCA4TfYIz8fwNYnTGRuCcnSHf52hGpMEXqPqZnLYx5sb52_M44prz8h-aEcnnuQookP8H5-mhj0wdGbXl7wGEoV_zt0sbnr96Td1f68ZsljFU3Q7CUKWAowtnrPWrdsbRXlEZF0wO5JGZAU4gR3u28gfkocf59xXXN0Xb5NH6uAGS1Uv4gUqA_OnHphFDXIZIMw_GjE2MVq8bWosyo-DTntI70jIZJxrVnZGTfpTdid5SKfYnbkFSS_MKhCEZxMiTzHtqX6UmscZbetCU_uLv08-bY2Mt4jlK7SKzZUMIBILG6CMdhG_SEMmIv9nBA62kqlhcLe995GKXVG8zkv-r9zRkNQNQFy3A0NWOLoZRewCmVvHs4cNKTmYVU8dv-Z9GQf1o7iypZMm424WgXyKyKC7YBmwvMeQxkjBWy4uQv_HpYkCuMTpGRHufSTDw0eB9o6RaufBaNmdikHEy1uzKLM3EjgDzIjMbmrVJPWuK2whgpEgp6T-dssBwkEk_LVwSeEWEkb9iu4E-nsmjyOwdGUEMFLKh2uwxiTnzZkpaO2UyV5IZPr-0VVX5TzdiIJ80z2POTDpi7ZkVh2GViAkVVazn0f705yHMKTkMFvtZxA6ncuZmN3jjNRFj80BnsmXV8abCPQidACK6Dc-UfXbTtKqvNfikFDy87_pDDQpwV7LrcRCdK-ZEuj2B4cUUIS2LE5EXxl9HeMa3pFJ_J3R2Rije53vT0-_XoAEGvpwjfCJnsMqf2nH1AIN5Af68OqyY3ByopBv4oPLh5qYS6h45wQFMvS9P5MQsDJ8nyouFmrsAIfzYQZkHhefu2IROKxHShG4VV7AtE_bFQ_W71UFIgSeDlDQ9CDrTHAsZnkBeivYL0uYmyd9i4g7TgoGuh7bsbhCX6YccR70B2g6DEg_iKHREYFY27cxqmN-KB_nCYoIJJxwqO4_Q9O4Ccl_4d7y12EYKokeV8Ha1DMrx1IRL59ycw==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0f2a155755b60182016ae0da35108087d1bbdd30be65d6bcc2",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120759,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 176,
+        "prompt_tokens": 1091,
+        "total_tokens": 1267,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 119,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001971,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001971,
+          "upstream_inference_prompt_cost": 0.0001091,
+          "upstream_inference_completions_cost": 8.8e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793120824-hS3ZbnvtACaMTwt0sdI2",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_FGh3WZfX72Rxb53R3TuNkFZj",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"phases\":[{\"title\":\"Three-value setup\",\"criteria\":[{\"outcome\":\"A new customer can configure the application with exactly three values; setup rejects configurations with fewer or more.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\",\"tests/test_config.py\"],\"path\":\"src/config.py\",\"symbol\":\"def load_config\"}},{\"outcome\":\"The three customer-supplied values and how to set them are documented.\",\"anchor\":{\"kind\":\"file_exists\",\"path\":\"README.md\"}}]},{\"title\":\"Web-only channel\",\"criteria\":[{\"outcome\":\"A configured application exposes the web channel as its only supported channel.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\",\"tests/test_app.py\"],\"path\":\"src/app.py\",\"symbol\":\"def create_app\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Evaluating setup documentation**\n\nI’m considering the setup docs, particularly the README.md path. It seems like it might not be listed, but it should meet the outcome where “a new customer can complete setup by supplying exactly three configuration values.” The checker checks existence but not content, which is a bit tricky. I’m thinking I might need to propose tests to validate this behavior in test_setup.py against the configuration loading. I also wonder if the web channel can appropriately handle customer requests and how that fits into the criteria.**Refining setup criteria**\n\nI'm drafting the exact requirement for setting up three customer-supplied values and ensuring the web channel is in scope. The basic criterion states: \"The application can be configured with exactly three values and start the web channel.\" I realize I need to confirm the work location path and the test symbols. I'm considering includes for tests in both test_setup.py and test_web.py to validate this, while keeping the user’s goal of having the web channel as the sole supported channel in mind.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Evaluating setup documentation**\n\nI’m considering the setup docs, particularly the README.md path. It seems like it might not be listed, but it should meet the outcome where “a new customer can complete setup by supplying exactly three configuration values.” The checker checks existence but not content, which is a bit tricky. I’m thinking I might need to propose tests to validate this behavior in test_setup.py against the configuration loading. I also wonder if the web channel can appropriately handle customer requests and how that fits into the criteria.**Refining setup criteria**\n\nI'm drafting the exact requirement for setting up three customer-supplied values and ensuring the web channel is in scope. The basic criterion states: \"The application can be configured with exactly three values and start the web channel.\" I realize I need to confirm the work location path and the test symbols. I'm considering includes for tests in both test_setup.py and test_web.py to validate this, while keeping the user’s goal of having the web channel as the sole supported channel in mind.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4NpC5yqiMfvqCDt64PpZPL6TDo0iimO9oBEIiVDDYyN-VVVlylgcwZz9lta7m-f8BhwqjQzbIuFdriJpgRyxnw6Uil9pqNSGZmtBtkbhH8z4mcue5aXdWXBLRvJ5-RJeG-7yv29LOiCOSjIPXHL7Ey-hMhtZOk6rlj3fPlGFB2Ff9Et2iAiIVquZn4UX52un7QAOCpP2Aym-rm8DEUmLLB8-oFDiWQhEfKQk8I0Gpgc8aoEWQNq5V8beq9IzNP9wtlzRXoELBGVXicz8z4TrMCihvK5BQrZydpTY_LfDlHzmvePTFz1EM7JUrE652dziiqtYvdMCPwdbGTRlfc5JFxosXDGfavQP6v-4Bmc44-_N0oKlooFgVmBxsmUdNBhNlV3ynKy2O-AdLjzsONtozq_MgEmBx2Niq9DW5tImpq7T34ksZgS6LUsds-DUtTyoDimasZktM2sfCG3pTz25PVkILWUwjyO4jczNIa2hFGqC5VmeCt-lXUNfM1luX0o98mv64eEEkV4Ec2csCPYwalmHA0ugvTfHftHCrpQ517v4f-xwGXKxrBfKDc39yWy9zPhmkajB5r_Z_oZfr7qZBLnexx4cIxvnvJZEqvCOvzdj861AYiswykyeU71AZx8ht0O_2davXLl0SiQD2s_a_Hz35aKVBnqtMkny6qKImu1t_iA1o4AIb4QyQa_lUI2btJX-33iZkPPmirNnEmokvJ6h9R6ZK5ly-hUBJLS2hqRaenz0JFtBY2-_ErTWeRJi5JUJYZzZ1IKp9egH-DkLFR0hzDgVXF9F19cN-c_Guo920QT3FNatLmkr0NgJR7bBL7bLI7aNnv9f1wZJ93cLBBN9e8FkG0WffUfXboMmwSIo6t-OrT5-opMlUUqYzLG2REDz-sjT8CpSgI5xHU_Y1AGoDLDLqqdkGF-uqxSSG-VD1V0QjLeweXEOUWiqBl41u7vit1BX285E5CPCybBi3KKc-1yFfvD_G5mInVO2wTMy62pvctY3vCYAMbaB1KE-NY3yF6SYuNvhnNVN2hdcnRF5kVGcwb2aGhnI0z9KkdJkMlLICYHPs25man2iFVbqhSYx9MoGqUJIGXNuEAQQOYfn-yDkFGUAjh4EdqdUdn9r9PBka2o07RHyif-9AdAExFo-AbWLSF5CWKWlvvUcrym70VEWKpgxD_jQXz2p7E-Is96_98107xgunNyltC6RaM8ShOnDEcJQ4iwcuj1nfR9FW8khr56w3aVhwKrf7WKHrHNU6zq21PnGsAS5ap7pIg_0_-47XzF1y4CeU-ZNUNg7rSeFlWtSk_Gys1cOvmlfuuvcvFWvQYrDCXUY7Wz-GkSpPUare1NlQbpWI06mreEAtpU96ZODEFOf7H3pZng5oI9OZYx8fqY_-SrSq83qgY3WwFIsL2UfjKx8M2KpcTuAaiTUDztV_FNdjklcgrwVhr4LnTqftSy3nWGw0MYWvJGJL6xll1AcTVPTbi8lNItNbW2PiahRWvnghiTfZTlSVPDPefbz5QhA10ptKivbAaz3nkixxwweHNfqoJO-rAInuJtWrY7jolOvZFZxm7gQU5f7tnfnIVwHhXbeaKvGLwH3NyfDat31azbD5oOMGLPWujU_jexOcjhX4RJpyFjzzaoMTYQUSWI5nqVxHNJjKefLle7z9MonRAdq7AMgIfjtXE92IiddApHNbqcyHlndTI0KlcUILiXCStulwBNTEiIlyb24t_k8xqpij-Y--aNnXWtEvuM-W5OUCftO22YmKMLsMKEvTbD8dxAVxfjTIiWU8sTWJ3-GtBEqhh7TsoYERIQnhquO9IT5HKhGvaI49RpC3pBT23WPVVVtivoYadCV93u4ctDkx-m9FmrHEJjAhFCeSYvZDkw-i9CPNjo7ZfFRru_xac4Df5vKzNXhiJX4hNDvrO2Y6W4uvYYuIz9ihM2K63hzgaGbxff4Xt4AwE8ftTwVWIHYm4BXYY1lxtIiOibYy5nAM3D2_H03QZao8H9m4JjfSCXIlfilvmqMmEnoVZXeqeqoc3HoeCNejUsK8Fd1E8MevhY1pKIxWtM8eBll5b2i3iB4W9jIPOKrX79mGYBc1S699zb2AWz_1yISp4GKPqwOpRW-uiYB7oPbrO_kUDBZ6lBa2AUD_Zv_OTIfyKSSrXwjKOm3TV9Q2j9UhIQ4uqNwl2QtZ17Xytv3TOLqVzwvH16eq6ayuklO1cM6CXww3Ohm0VFxpsMdvgbeGKxAWBfX07h2njprpeJFV-Nt2L8uGlWQtzEZ42a8xG7rhyicktT51EbYMEg_TIE3Oq3jMG1etUDPN6RrkkyHlrqo1PV_AscRv1mFbGQvGpIfHo4USrpHFEKupZLmATz7J7l78LSt6RSTM1_fVKRAqttzg8RjGOhAbz3bX4zac3RP9gROC3lntRHdbKgwnRE4XOkFOZNTZJ0MaNfm80-DF9lx6LIaiuIy8LqGV14rmuWcr9krlPhLKXk0guXim5sRHUQ8wTgTdXHlMe-Mf5uHIV1CFHCf6E6J1wsRAP8acEte7XkePjt9A4qx9B6KSN3nyzBrsBYRGseuQgJ-EowZkNHehEUF17Ba1VyiaIunXFJN70xGZGVkDctcfCu8ayj_Dpp4ndyoz74oA_JQkxOQrtfkygH2myZJEzJpR3s_nEAqmkq4H77r2gxqgheAvykktadnwaJ4Ar-IxXe6d3xVD4EVeEwudg7BNKVQ1dvQ0nBYAaLiRxZeLeT8ckKhtemlql0PjTcuAhZEIrF1-Sf9f8mebSa4r5jHVg_e2H2cjP9L1FYQOCMCBsyvIOqJX8s0zOk82EW0csmfMNCPrrhHjvFg4deEfUwjWgLImw7tGxrP7N73NzEOnrk9-NB0NZzPs-1kO_BMBWk1dB-yX2yRsBKh05LKd-x3zjYOfA6OThqXPADGx3DtxoslQ6Xgj5PKgZK4VywhTnM5jEAkgex2Mq9KPk8aATqVUPasVvjirdyvum8JZEgP7dcYTCJkY2tLcaRMOQWHST7TeAZ8mtL3kN7Xbr0ZY93JfobvNaomykJkRKhqZtJc_zgmOxWf-DFMXLGVF_weLn8ymhhTvZt5_w_aWoO5g0z2LhV--EA0LWboHMHMXzpDj1x51F9IYum68OV_2htFVj67Kd5KwRJaNH4Hc1ahf5bIqrPn2Jqv671JGcdXB2_8cu1vjgj2V-LdYlDUoigoDddV0aO4CPkOrcG_QBoUo_LjX9aH9Yy9Ogsi2ix7qx0w1h-hntMzAULcL1bpMEvfc9UvEsj9ON60fYDs1EEUHMD1mH668DdaMoq5UuYBhT7KpGMxM0CWYT9CKSTU8d5Otkd_b9XMVYGnOdhAaMRHCSH5F_IWz41dLhth4tuvPsg-9y1k-QA6RQM9skItOKuFWB9koGjscYwvvH4E6bzWew9OHyrDDj1mN5oxHDz6fSUC4cPi5WkUBhcPj1ojK-PK503MTql9-iJ4YlutSSEpEU5xvNfhqvNbW9VYPSKXbg_YpPuKbKBLHj1QbkLqsocggRJhDFPKnKLe8TWiNgXXv6waooqBnh57m55a3PBasfXKBrDL0DDH7XWOnOwIrkWLtCk5UfR_JrHl6YG3AaENCFJXO4P45zUueo_ZT3HD7USnDc-TnkEljcRSNObrr-aq08Wt7DDRfhu8Ln_HHcJq5Y4bwT-0YlBpVGC5mSf1kzSHdX_BlldKaoaj69ksUoRq_AsJK4bWx_hBHeT2U4a-pYu9B1h0kmHwy5lNhhmvp4vEME7w7kNr-sui6ee4X6xl6EJarsfUaKPBDWAMNdZFXc1vThgpu9YGpukQ0MIDcMc2WWYGJUMtqbdTmcKh7cJNGEJxYAgBfN4OKB3-NWU4CupbOHIb2E304LHSIiBysOTBuyh1k1eL6oL9FE2XGFObQ8l9YMWtbwa4wT0OTo0fs-ZDr5zB6Tew_08BpRtqZqXexJX9V31DEXNrQp3JUDyyPt-GMypPwSTsIotQ0VdiQR9UWdBplLQwrvBsygSgJm4vbhPPeGw_Lr5gUbhQinfWucKksQBp04jsccM4dkouLQBYefGXuwfmcc6oDzuUR-rLOL5e-Wgmr8LkyuwKcq2UJ3cV1tHg5UFy6iH4uZg6yAwk5utyAi3u3KgiSugaunrKVfiiiV9cUU7HXSkbnfsIhmx4uZTbhmFe2P7TAaxyKEN2yL8QD0_gSYSn1cJ3r8LGBz2Zwx3BV5URXkOfpZex_gNs7zMpDSv7Ij_s_a_H57RJVbcYqxM8PfryfO7Tg-0ZBF5gKdeWnEqBYKi-pJ_-FokrMXfOLqT2fDW_DQ70498ZOL6cKLhMMiiUZnCd6e3sP_yq49P82YrLNaWhYJALOq4I2WY8cQH78sfYEymZQufGPDKrewe7VnTjYRHmA542pIBrIo59T6Y4ubhTSrXxjPJ9gKspmhzbs43mh7pwv6SdZdO87eczlGSU4Vy1Clo5jPLkr9bHh03R-BmkXPxv-iDCq5Ry89dHbEW8ewL0Mh2fq-7sxA4bNZM9jT4Drgw5nN8_-QiaI1mqaZLJknuNsmTzVkbwQUgfXkkWbDrUkrPG6uU1I1UqnmjfHJOSONqz_ZOnAG531p_GiEwJ7MGhNQTSUv7ZQHld0rU39-Qu0E4nTtAy-uAhICV2mU_9vUNZYfsywL8jMbU_J-mO-Ovv50nGrfTEs0ho_Obol0RpSNuBhacazeAgVngZ7m-7C54bPZBnoGAKdqqZ44IHQ-Sx4yoYar1_PTU1JrnDaaQ1cKL-Ys6RKy0_-0sfWYYHTwf7tqv2bTL-zDluyI8iJ8_SJsxvI-hO7NS8GLiMEIrJFTb6c7ZCHDbnoEgHxYwM2iNFmRsnnMzEB5AfLL5DcXFaTkczfsExoaNM8Zrj7-j_1a5CPCRp-O6TQO6OSuuEgJBYZeTAsmJy09GKoOAvbXBKUFr3Mp4tRKlIxEAU239Rxr3RU6qoAjZT8oWtMy6Iz9jQISPQEvg324_aS-52cGQPTEuYLjAc0lgMB0SSJoRiQ1_igWZdSWQ3A6TazvKhGn0DLCEvqhmGzyFYl-UvszPzSLVXdAgWYQa6Uwpb0N-ny2K89JSFnrL_Fg1TL91kvmdfI96CUlD6G0L2nu3gmrtqx53DErj40doRy5Ahcz3mITcxZXppahRdxvp39gKD1C9IDx4OphKzEgs-DlobexVbCqIQ3qMFAWgJki_m5QZtOumhSnJq7Ff-v4ELh845zndvRxjzLJoskRTzXCTr2HuUylQ8eOndJO7IhDYYUM-F9Eue7yUuJBd11p0FYQo1nHQNISh4B1Qhk4AOgRusN7fTbxRoC-XPpmsodrnu1pxsyRqgu4UGaKBzfF3DHFEpbn2ctG6p_J0FQBF8osiGAs8s2blufYbZBTAtbQoxaq7M5HATxOP7Wl0EcxDeKSvWy3UClNDwoYBkbMxU3gb4a7nKUEqsqDMUZXXAzLYwNmjPYFlMydzKfL0lSzHjEE0ChY3zwE9uCO9l8m9uADDOE9areIHKn-hmFdMpKgnpB7MkbdN55wVbawPJE9maxIfTGmQJKfuhETzCU2BGl2MLtUoDZ1nshrHzDl0-VHbSg7wx3Zb_UZPDGCv7Vog2zpflr0bDGtTPvZc-GlGyWUolR-5nwkHaORB-kyXvcdKTnccT8ZjdvuCfZQYSg9_Ak1G806zcl5Sl_uzCARwJPOL3ODh2l1WsCqOZORrI1NcFxDHY-q_SNrYKQvIygPYHYGTEzJZEh_gw9PAHcy5SQdJdkoW2ldRbPSBCzwfLDpBd0DrHAuwhxt76oqzzJiuiF7a6ikbiajJ0uzIf2nb2TvNrERwrqrv-OSYvSPqOhYBeMyCqxi_ztANJQ0oS9bv_4xunCQZ91VtI4Kp_rhDyEYnTGyO2nIVNw-kVHBsGdsS98QMKwwNdRCGb-a5CP9eRRbya0FPMf0m7frqIzThmQUyXIdsJFmNJQIkJV6G3xjq9_cF167rQcHGwnx6vaJasRfLSDSGrRcL1eQ9LCc5lrIVg6O-uV3JMbq5el_aRXco1HyqJlReQgTa24iM34CGjacqCwWikkb5OUpgfDbxiH4qK5pN2PWSMUb75zeZorh_jahVoFUvDipBfFuULsMWp9ba304D-_jkttcJehl3ay1RZxEiiZuwlP_sWDnKI4uSDl-CSkpd9dbDWjcIBLOPJb0SbVMDa52h-WfiwR06saQ6eLkw0obXbv4vFnSEiPzhdeGzhCz0PMmpt_pFEyYCNPPcmR8YEBmhte1MMrMaZvO1y2cnD5tswjIlndP1Qokz8gqYnnZ9F2O7K1rveodfO9Vw9wiY0WMIh6TiNi_tdXZPGz6SJ-9Y2YWIEBnqXQCiCi42YFi5Jhb0s0AbrYImGVvCSfrW1zuyWli5tIZuX-bXV7aUYbq6iEYnGUJjnxYvisyTfb5yw61zkz9ZtKfzbXF8-XayKvlVZ0gDk9e0uTvRNW3LHALLnW7TSq7IdQUfnvXMpvS-3YNHvMkRW6pkMU2Y_XNbpa2Nb0fTzYy20GwAE-4OcguRwHL4DVCgDRIML_W6BkPHmbi2oMFDWHfKMMYGJyd3q2k71JRTtP3xP6YV0z7ylOPHgTu3U1iZGFnxSvki_k_HifFINnaSf_vUb1MpPFTskhb3lpj5mxt2ce3KS_4ocBvcSsa14_FjfoYZCkDY98zbWwOOhJ_KUAziS5vvqtITV4wWrX0A716sShFBB0ttzYWoVe6Gi-JU0JOAfdPtKMn-mASZWFX5NmiKpd5WPoTU6HNtXekRgwiDQaQTAihL4S7PQ7cKw7RJZwI-LCb0g95pkZH0z18FVbewHi-lg_rC1E4zFJFPEIUk1QCJmkv4iZBE4dkwXp6lLEFnr5FYggXsT35i66UXmQjSgbuXttqXZpVlonjcNF_I9hBoFKiy_n818cjWr1XgJzToiRP-CCnfoB6XXYblEJWlgeVVTU2FRgYceWtAWUJE1UhCVghVagbbWx9AnueuUhO8lB3McOAR_9iyDyvYIVreM9tcxCg6NhkhtsROV2dW8aWZYCfOO1mSmzzhbuKhHU4sm4pBgkE4bD7iF_fUguKgGkeA1nO1WTBkyxRisWH6xUEiuEDpzzAISA57PoBkR1lS8aMEJ9sGqpKZGefmUwvn-i1vux0ylyUXfsC4imcG6csW9u-IbI8vA0JIC-mW78rFJtOoSvMwfGuzVkL-vAAttipjzleWbyXQ4611nxKmTbxdtJ8x63KVX_m5MMpwZngBX-BMKH1JBDQoAKpbxcDJWBLlOOMFySGnkf9K8uuKn1MHE2cP8nUmBFpPWfu7_RhwHwmrnhWhZBf9cYuHUuz_gd9PndJ5lhxGgusVf69bcsUHUklo20kkzjTHXJp5XsHmwkxJAulNixRcTZoGCUrpOkG4AyYq2FbyGE5MQNMcYLiktYzsqgH6etCb8-SGsPD9Zj04EdNz2k7030dX9jLF_vgk03cptD0Kp5DEFxkb316XWWGOO71jr1xYjlH7rz9iXUTHegETLBimuHJm3js96QVa583slgpYHyL5X52ZgEWgj_vuO8rEHh6oTMz-j6jp5UJ7jJaGtV8KWmwqx7qnqc5yyFLEiplOolFIUrDiYTn0qHFXcV3eIe3V_pW5sVTwFIn_cLuz0DBTqloe-jh7Guh3676gdl00k761k7jWB4P8g6bE4PDwfsEQkPiBCw1hCe4TSM3oIDpeccAxde6ddsutTnRcw1I0EzYY1aUmzNhYt6X802EmbaSgyCdlsCNTA5KL_zHM1HK5EAX4u9hcAgSNjmDrjn_nkhXtR2PuW8ghu5rQsgdDwLS2ELQNKi-Glo4DhHPk6Sc4GEohICS9BIJVdNDzdNh8ZNm1lzXaLcrB3UiXXslfKeI8RQ5EO5cMV8K1vQCnzl7gMKvyivapicUDg1F8Jpl6KiLy9Sa9b1DL2BH69IdQ4dnnhXgKDMGB3RACFWig44B0mfo-7WzoC0vvpLkZU0b48oS6gxbSKydRp2KR5Xmq0qoxOVfIq0jltw1x4Pr6Hg2AWkjHEx4svDnWxMdBWs6yYTCy_Vfo6dNummaPSodjfrPpTIpfnswjT8jqKJwgHRhxNHVObViOQo8btCGMxEyPVHJwSgkz-V1N4cVoTCbDbWvqVBJfMEy0MNFaTLbA7otOwebO-5b9SROd6R_aCs2TO_FkS4hP6L-htISRmPJK64KPk2Q0ZlWfJLgMu07-RUlaIjS1g5iCKTYmYSgeelEe5oc5lWB6FvMjYgZHgNBbkFD5--PS_EzMxMgkh1QW-6UyB6NMb85xBFQYLwdt3_KGGTquQ_zOldFNvce0jN2ldBRfb4PTnFUHTGOFJ0NK5-POlgmggKBT5K2EJOBul8RCRfixp7k2GSh5K-FTnbQg2YpehFX-kAvKGiQgm6KFhh5wt0nIa8KwEs2Q6svbcp4gAzh45aAeN5JnQB4bAJgPdoRQwkBsOoU8SF3KBvkXt-1iiPn7n6-BpW6VhA0dwNmrHZcFfIwettFvnE_mdz3Y0GBbFOOhCtszUPi0vZdGFpkydedKeo_ClimrY1Uth_IwEGgJG_s_N09zBiQqBlJBOibjdIPGHkJDQ3rLLDVMu2qq0EXjDWH0hjo9nHk01-b4n6pD1K5ksW2w4_JldGKLR5IBcfRV0yyEMpBzVZa-qtgJVM8HPGWvIx-Q06JtETZ1FLeCJ--X9jljp-gpwYvCx0mRS3TCLG1CM_xEWQNjQ1riKrmIE-crzITLPDQEwuiSnbLEuzYjb.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_052c2e7e5dd205c3016ae0da39d75487d186fe7a9fe7e865d4",
+                "index": 1
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4NpJdg_nFBRZMP6F2vOMW-dOWPfzBe6NwQ1OCvtpoQHeAPPrjoe3W1f6nKcRwhc41cu33aptQRureZJ2kXepXB4TF1Q0K8FkYsb4aF5yJiKE2BOCcvV9czqPJ0agSokBj7m1fuT9zwAkU0vJw7RIJSTChGDrvL9oJP3Tigq2lYQ9HP4MliUx4aw9LtdRQC3pe_4GwA9fvVedmjiK5Tzc6QkQ5uPYrt98e1aIV96fj-O2NjkBGpdvkch2dSAFjbKznocvtXrzfJjam6Z9qKcHbstnMiOwJ8bDgau0r5NRjn71CrVx2O2bX3eZIdnB27kcZ8_Jm0CW08eDzrOcD3e-fPocCLGAW6HgmULAfLpzkNs-fhZV8vGETyqNo8MjJ7uvnjSNCnWvQQO2Tazy9qcNqWUT1s-FaZ1t7gEakhWeuZPvVj8I881c26qSVKOeiNZLwiSeJQvOk0VvL9W0iBqQrcPxTP3KC0btqNYqJVtHrdLie3sSNbbIZYfMjx8H328myj8i4ufVVU8KaSp7RxVhAGy3N4BVSiC_NP1ZzUB7PW6Tmin6jqthyOO-vleRqjtdm7R7tqIs06av_dMnsOXisTCBT7WybYQUJxSw_Bcvrg-J8bzN2w5OAo0F6mI0NAP9WWw4JORCTIrTy3SlvnRP5bjC5ybHWvOdiFPnwJMj3CTwvfQednxHqvw5d1j9Dm_fm5XsunKGPqgCdHRTLpO-bJ7q6HGLbf92f9gyPCom3dSSE-PxIsa7oLU0aqLqiBYdBE3_Eu5lKatYRoFL-0GHOrTVXCmZhN2xTzUfw4t30R-_IrhobAtaysOH0fKp0CCi1xGmE9j5be12L94ZzpjpO5-DVecVod9q5eIkKtMsVw7ssIjchfS9IFNwXPsc-2FVUxDmq6Kd0VPegE9366emhACBwNKHP-msDmqbrrwyN1rY7cSrTDWdo5BVcWj_6F702b_XMcpnfk92qkVcC6yBVwouEjl3c4gxZdkrzrYj-maqVXyegen-hS3kcE8xRoRkifDlj9nkcxZtCouP-E5kF7DWTBfZJMQBzscqO7w6BHyu_eygB4kkmqjTjNwjoJUjEZpxo3G-dCygZwItKszSu8drDsRzRVK1y3hPc_VVmJg2QZV4cgxh8tXJQuZEz6jaYwoc7aM-erjMBHDTfMSN50QBJTvaC69tog6lmgYidN3LOngtWTYLwS-r6opV8e7b0xbfu7ti2UIFclBCpr-ckkb1o0gtSUCjyiv_LyBrqehbfN0-11tt4iTR6pc7Ht8TWOAdViHpVTZp0tnF68hFjeTsPB8_HhGCoj-Altxrv5tUcI9Jt2vQcAft7i1BUf7lplTwZbAqHias4FTOrzQvVY0W7CUAwyFBMLSwh25Sb-OU6mtmrpIJe3axaHriJ7nyd_CrUpgeTlkS_FC5PfzV7yYyrUkZHrTyKO5THapAgwEaEhPGBwTSYDGHcgw5a-1aI_Vp2y3jxX5gk2pVkfNrac9aV_o_pz3M-yJ_57Qdx5tkD2_HKKzM3wBrKJaUefAiZwfG9l8rNln0ljEwt_IPM9596jdak6XLksZmWpUO8AxIJCbt1c5zmtjzjULKhvZGh28AGy2hsmLnmquEeuG8eUVawRG-zZsSwemEZzKx9SDq19CI43LigvsXKFYQdzW5NmQ2DqEmiGmS1YsSHfgl_fGAf1G5ja4VLGCFqMppiiyK3B6Ega06gEH6L-BOvypHSo753DybNlvd_aLU5RjAwwtkzx0dI_MVMPSnt3MpRYL1b0qp2flzWGJIDGYQfs63xkfUsCkRekhc5J8by_uds5B5eZNR4QWtu0d4ANCXaE8KMK9y2-Rh8xnl2Gmr68Uii4Y8vJXd20E1H4i-WHgFeyc8e3R2WumQLip2v6213kFAXYAGEd_eEVGEb-Tc_U_RfnFhtTFWhOdkUAJ0m7_aFk5KGv2ubktUoAysjEpUJEYdfr5V1w-vaohH-_SX0NBkxgSVbb86H7dPQZHnKHDBV4q6gIhEQ8TAqGpJV2f1zi6-5ic8XSg0JcfjA96Iapm2pUMLvAJTl0uk1owqqQ_30jszpn9rHOXd8Cy8UAFwkwYi_oPIzQ3-h-j8ozBvxfFb_OLXBlBRlnpXqMDMQwV8Cgv9fLHej6tM7zz5IiOEWX3va6HHjYSYVD9m26saOZzfrIphdL4hmiHlpvb8HVIE4rt7lE6JxQ9HANcOH4bu6Ex3Rx5xGgBSlJah0dHr5ZunJYWX_asAL9sV-psBjt5dQXVAPoMCctZlDwcCgZYeuneNAiipgs65HBPOSPEu6sMFg_n2rrh-xJRSmoKS6twU351RHXqzIe_2dmUASBXosh0MVbK42el7kZ0PbJtSS1gaWdb1dCBhWTVp4Kmufym9PyvFli7vK7qNH_m3lgnxKMZUrEK2156fE6W8V7mylYMw21Nc9KualwvLwocGMAd5L1Mcft0YYgkkM1ijs2uy8TcDgwVjQyId9ZoETcttcqk87meUYEHepXZLc-aq0cZEMVPLwkoIhJZPeeDMTZnEv_Iou4T1CX5C7XjI_7Y6d2sL6HI4QGj9xdvo5gQIxIcXqmBTya0CNdv8aeylldPZ0MrQJ-Es5Tv0Ab_-IlOsMXGHaNW4Mw6d1cur65kTgIqLMHFDMGam91tMfFxVQ9izwqkkzS12KZwupqyalAOkRbDl9YGvr1b1_09bhaxqFQWQkt3kyzFv4YlWV0Y-GFdW0lmSqh7dYqpOE-THf8lDpsN9tMsgLXVnfhrQYugfhqYcD0HDifjmDo11UppkfnC4EW1uIChRNQ-B_TObeYazJMRDnHFACKLuOVVhq9sj0il6pGjLmlleYTpUDyVfM_Yo_mp3dGYankbBopzDttIwSMk74EAkDTB2Uo3WaTf9ePjWNB58IYu2pf_Kup7fsrY77KPImm_0juS3bPFG6s2WdD-Khc-uEDFwdbxtO4KGuKARfmNAOMTcVNdCaUEZl6uE9EhZE-yCnoCiEC43o7E3HRLCXYj726g5gxen72AgJ3_QcdQ7F_AFiFUjF-JKt0HHoEAj8x95atzfehGmddZ6k1nNtHJqn1sIW8Sa_-hStUlHugQnUlRpD-vTBFNAwh4fpjkKhjpb9fAYgBLB0Ykk8TYYlBF_HmC4OAhU9dSw_o3frJQjuhkh261VwR7IiKEGDw2OJezCDQlhi-llRSeGVxnygUS3TESGOr7oVVxZ5bj7jvMBAoNPzBo2PKcSpspAFcN1MczetSmPwhx5MfrXCN6RhRWdlRFpSfkeVNrgn9UPUyn7B7usjD3wECPbY-R971QdPqv27d4tNnE-0PtDeexVGj34kmcgnxiOkxuY2D1oUs7n4wwquoGxn73VOl74vv6VBcRak7QN0VxNC7oV8JfsXQzWl4wKlIw7sjsKT2gDBN9JpiMWnQ8lWAQdPlsYWF-0WUWho_2wBdHzc3UhZXLNctf-lx-SzPDHvNF2Leu0beXbNMwCXpBtWzOG3_P89IPi_F6avBcR-SwRU8-vWaq1SpNqWKKs-c4xwKUlMRPIygenYZHyg-hw1jLjf06AE2e_t7QupbLwrRrD3Eujgzr12nE2MwVjLIM11UK-Mc-nWB-BO6z5YIoteahHI9MYi_3Mbout9pOyLJ6Y1O--OZ2G8eYqg05gfu8os25GyXaV-PBS9lNptg119OZaPKuvmKMzBq3AGqw6CWJ7pk99VbnOSR1LpjlS5B0y2hBHIPKdAqioja_6CslmmUUE4i4DJj4_WiQ8mIqBKMtLKEkrEhtodQvJHQJyXUVr8mKVpWlruZJyOIG3d5a0xIomfCOe4mpKq39FZML1Vjnu2bMIY3XQOwMcGd6OcJsWNUxL_QSzKlZeoTkNJ79Q1XZQexmwXJvWVPqKukmF1xOsXcpeCQIyaZZDaHVRb8hpuMLAr5QTPV5unw9viLnlxe4H6VZGl_-EAf0IDLBZuGgJHqlvAgPD1v3Um7yq-LTdRjQ_m4i-5yEQj15U_5q4prYmYHozaWFLLOovNjGW-Uefu7agyEQQ_xh1LLAXtCXFjXPT0Lqc19OJq0nwKFZpAdhq2-Qr0EdUAxVwImGNSNvr0ncEWCpaaPiX4zi4RSI01aAcfaKSAka9FO22fTjyiqElQbWPoPf-g9Fty1yVCCb9HlyGU-RqQYk23pbjJIr7C85l77ltLuvKHsWDh3I1b2Hz6Swl-Gndl0J2mqEQ8Xf8jn1LiPCjlpxP1GoIF_VZoLxSIgMsM1hWay7fQnx-cJKCa65ieUEgesIr9aTloCv5WgqAV2NwCJ1NY5L1mHLppQCDCNaHXP7bESdT_YCZXWoDX2GZHlC75hnmUFgSTnDS92SM_bU3-ILeSfFeA-yc2uQyf8K-LKktpFQ11K1DTsGbC6sUqPejJ4t7A4YwxWaDKq3K3i0iX1Jc6_EWyKaWrA9MkBGZUMV4rOtvyd7RyZhfibKTphVAmgalDPTllgCdrl5YbfvnE9iL-mEOPYcTnSCU8nYLoYSFJf7bNgCLpc9fJxD6BH1Jtg_kNbqrYBUfeGglT6w2F86V7DEqL3f7DHIYMS9tHYGSMDDgkzYcZHTmWivGRPJmIp4snF072GpjIYdhZlR6eEQHLEnF5vXXLKwRe29-dzVAXF7bqyQT20WADyPNfBY2P1aKY1-3WnrfiYbWKMKKcEVFxcB7KVX53DDnNWBpcVWoVISaUpTI4q-Jq8ESrUzxG3sMp-4yKJthPgga6ToBe9JXL2Y5QeT-gxPtQ1CTUxE_bQ_OgB13LScrtW41RzbXEkJjqMKK3IVQssze07dUgH02eUI12kk1ba1CN6R1NLyHHdLXKsszJPUAz9trIA8Fp1OOfbpOoOj0-LpbVrjaKVprJAVP8CUbQ_aFIIeo7HFNYWeUeXdWTprBiKJdVczRP-GCO32Mz5VJHhms_aGjDZ5oJvvD6Cq2RVMfJQIFnIxhabybho7pY8SCky7w0ug_HG49l5SFtD-5Rb0V9cS31q1MsAzEgRABmJFPUAqvZdaz6dkpXPgSxDQDwn9W7HUO8CuAYgJR07pkKGyQ-Oi1m-DwT3EB8UOdhDacl2QtnW3k1WUaEXdDFZU_T_TSJsZtSBicuw3HrUbW4IKZJWshOe0u1Y_plwf4lL6ItJKtIijj3hEfja45u7OCukwaFGjoR9cMdJk1AUhsq5QaH9C3vrEP_EnbPWWMfNFOsoi5GNbMXs9dwOsZs-vnl4ACpZOsM0gZDzLFeio1krmgMKdBJfYzZv5K49TKa0Z9-wXlb1xWt7o2zMYyL1HGz-17IfQfSg2ybFJoHKlQEswbiRrYf31cCSVgxYMXt5PojDWrWfgyiO7PQ_XklcJY6cVHik2kG_j85mr1Sk8dM_uTPFcSAUWP8Mcyg5wQOaYnj2SzYgtGCwF3cXjep4steaT70UjCb5eDkGweNx_d6KERnPtei-DdE0O-lvu-r8o90q9VnuTal2si_gtTc0KapFJGhNmeP5r_9R2G-s_9ljqM-p8p5vJEzzQmVDFjqNYvW-EnXDziEZDKrB9VjtcYd4YsNK9As-TL1EeyC8Wwrh-3lBpX1DvakXBpg9e74AorbRD7AmSoJNNHbVSi9VKdKnavXLp4dELkwryfARM-inaaUz_gM1D4tyD545ehFUy61A9Fmc8eqJ3H2BSkN5cFB4LDT8rvOp7DsPhnJn5N42LWNPa1RYJHQvmbIDQbRL2n73eX_PbRzQse0c38U9qyBy2batZJCbrvMBUH3b75xYtz8Z8vvSk-lhKK-3AXFPW53vtse_c7g2jBbOQUPcP2CBsX7QmiGtajVCxxcAv00-bakwHd3pRIsQ39cf8WM7y0iwZcnDYimmbPKDY48tbI04bXXSJsohG8ibZcpa_986FAALM364D0BuIxcy13hgNmSIeTZwWZDb-XUoL7HUgYDCI7ucI_xzarTMkNwzFlpzG_Lj6wJaOsTuAOHWqpuM-4rtVWQ0UbyaB2G1bPEk-JwERRR4VLg6tkWHaHf4W-e5Ss8WcmysXoizdTOBwF-MXp4kUuJzZ_it-wuHP5MmM6LqmDfwThBtFNpT6p0MhEZU6ccDrXLagB5d181uH4yIVnxttr7n5X-b1RGBfl-T1EbjIAHJNNQpCMz-xTvJA-cZ2xpVI7rXDl31q5U6X0xRyLgKddGncu2FJrKxhe0ZTVkqF7z3msL7DXsSI2DUFS8HWER7v667Il7X2GceKmsW-CTxP8298mMvNBffwm3RsXQ3DTI9v-n3vCLiUDdJJtyoixmvy8xuw6_oLwxaByDDRqo7lLpxckqW6MMs2nbc5WE4V3fhBFdDYwnVSkGznAufiZoKNe1hQZqkBqK41Fjeol57F34lmWj6e_-JBGs6NPI844yJ4RNM3qo6sHCT91Di1unNrLEZmzJztLQSJr_Ut9bu708nRGdQrzo7w0aV9VBeR_0fJFx6caR6pqFqKcCjH0ZSCVjjYIE0XbR2RFOEbJwXGx5rckQuJ4Cvmo_dgcSDqwFC5MRA-HPcGLxJiBXj_78HBBHydYuHWVDbW8t92KJL5HRtwZsOsFfEdzTvdf23-So8Vn80AMGCkAFc8U9-MTfF3fTlqvSk5RF8Lkfur5-ns69JA9eTuUPq6vPLMxQo_nsgNdiPsh1bfs221ZWYykxV9aLxSJOqQNzz9Fs_0PBiFRG-hHdEhQSshiYQwnpKFiqEVMxv3xuSP016SYe-D5kbSGLIKzGljidqUBj4Ehxxg5rUdTxHUF3AFAr_y97-FXpIz6ikJzKkxouB66f2MG3CEvxdvlPb7EoB8cYqgaSX-GEAqL4HTon1iVNBr1pXdWWNSHpwlUG_vNHu7cWacOIS5OZ799DuiNImyjGUNeeMq-Hyg3g95Gx0e27x9elyOgsAy538wsEXwom5QavDthLu6UhmmOY1kFjCXrWqKuvodTnDkrlr9BxGjqBZ2RBLEPhqMnURS6MEyjObohGGkeBX9rPkLSebgvyQM5uHcoEWHb8sYAlRm5enBgsKB5IXMaog7DvKK78HBNUdN7VeqrWrrOAd08Qxdcf4P6yEOMlDQVdxwl41sSUN2I6aUOoVMk6YGlgRZ4BZe74JuN8pYQ6pky_kS3p7AL9b5RPAtw-FvFPVSQAWyL0ScD67fSvlOU3UJIiyk0G_WmNza2gU92BQEcA2xYtia2sKFZ0mGfttZDjddoinfQgiJ-oCBlf1MlzrrfGhn0HsKRElsC5Bj742w7x_hwMW13U0o2b9_NAb_w72Q8qK_QLV-cn25vocjFX1Tcps7kNDkRhnxJTvVCn2NrwWbsDJ9man_KKakepSOj_XzGzaX485S_OsWSliUh8x55-lsFhFzuw_Z7_HGi_wHVpw-cpryO1U1fJiYrMvcmsOZ_Fw21xrEWVCJeOg5L09S_03lLFj7kcF7PTUdaCPkt79YAjoa2GdeK0F8jeksd98Q-bHkPKy03Ns96wtb6d7qKkbqv0FJag524w6EuZoR6oi2XxB2HCJ8hAHNUZy73cg50FedOIYp2v8kCs6lbN3qB0bS_RHZGuFibN-5z2COW5DAe_dJMcFy_Q7DlrJMp9TyZ7lAJUuAuHQzQTbhTEm6435j7mTXsXAHHJnbT7gUtTPCN2JlYjzQRBZYuYx6RXirkKX-OKsbk4Y17H6hw06h5ojH25S7mLUC_MJZL-LgA_Qxj8Gag8iqzxaMNXNqUTdd9_pNJ-C2fzkWf3Z2_R7XfEHz63IPhtM-AltCV2G9KyBT8EQ7n5RAWMGAnfIn8W9Tstlp3q5CFmDc2u-8gdw2fjCjZe_CilGP8zVapkobvciKW4o91139_ebHATJOmiDF667xcpJFklgVMeM6Q8HsXH-ZZVpUaB41TgknAhRzS8oIjk-h72_iFqXMsfIejKKVIFKITnbP_E3DF6HQ6kk5trzNqnc_ErDZmyRwRgAGDV6fbPC2GvU5ZuddFj_6r31UvmJc0bNXAfddohzp690NmSJz3HeaRHCmUVPIw-MKPLXR1HgJUuVoSCvv86SajEjFpgRvlXQx13i8O2Vhy6WA6uaZoBYQh6FszMRU4O0lilfZvaBf9clPk22tqsJBQzStL2Mf3A3vvBK2l-EO_8U9YyvcNViukBaz-M156_kgmP4vaZXLAitcqov4eEepDaZGBcjy8LEMqQGdNHuVPOZgpciLYBzX4TNSaHKryfM_CgIzyeBqw6JIsiCfUIxvHyX92S2tfyRWbdVDmMCMkZJDYPl_gek5PBX_5sUlx_XDQNM919q5mZEyixzrvNwfiv7cwrYoG-wT4ai-7D78jQ8cRef71Ca8dGuHQt929H2aZk6ODosCJ8ZeIf4dmGeo9_9KQwLt0DP6XiFXXBFMBHXB3DbAo71eGeo748NLjKmv7bg09MHxMOtaqrpvPQCibklCLBMfJ8vKVXj1XN00meelAKGaNyOmKAjMKB7mzYfUqE_6bbtAlPOfbdLNf_zncQ3X1w3X-6ZAVkwbElrpCz-U5VBaQRLdxQ56ad9Du8VgDXwLjj6zGQ6fMGua3f0jfybgJZ-w1K48RnClxAifJ6CMOn3G28wtDfknKLUMapxe5bx49YwSxDGnXopyw0Kvil9f3n_GG6vCBwpPthvH_JomYQTlLTe8AAYeDy5RnuC8U6DlOxAWJP-_pMw0yqYs6D59ouG5055XJWyzFf79p9Q3Wdy_cXQptBk8c2y9v_m0GOOZfsLXHO-NutmEFfT-5QLl4-6DNCXMUMwYKH3dDcHMn-UttgUo3du2PQPrzhC-bm0KL2k2eRDfMEIjICR4ehnaclw==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_052c2e7e5dd205c3016ae0da42afe087d1bf3af6f0d597eb1a",
+                "index": 2
+              },
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying test requirements**\n\nI don't think WhatsApp is needed here. The customer can configure the product with exactly three values and run it through the web channel only. I need to ensure the acceptance criteria are specific enough. The user mentioned it’s sellable but didn't define that clearly, so I’ll have to create a draft reflecting some ambiguity. I think testing symbols and the structure of the test files will require inferring the expected JSON format, including typical fields like \"outcome\" and \"anchor.\" Let's proceed with that!",
+                "format": "openai-responses-v1",
+                "index": 3
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4NpNzOktiLy0HIO_ACydK8tAl1FAI1Opr8ciA8Cd5attud9fWFrfouCnp0dzyAA4CPd0wo5SDAtNiDfX_-LzibB70oEcYMnaC08rglHfps60iuVXabYt7qm6CzKgkgRba_BHvlWCEGnOC3VuCr95KQGh94AXrMw0V2tys4ODWx5qdPlPdGNsnkK_5a5qz6wI6ZAZ5GYm-GSb4q62MwOhwAjEKzwWcWXAcCaIu0PCA0bkCxsRoilD-QTv-qBPTZgjGKc6b3HRnW94hOBIgb-OINw4qAShxOusN2cs1YXKkJOe_NGvOpky3n-2IphnlXmeAwFRtqBI-Uy8HiSUJHzSYdY-MAxmX0ZvUXLebHGrHjfkXo3ebAfPBuMtk4EmLnLxoivTLNua2Z6izc9koDfwbluqDs2hL9E2ARCpWnRM3hIPNXOFhREimkwzp7PRo6SttUNf5e26xQ_7QGRjydmEN9NAGG8INII76IK2JrziD5sxQwfYJeFq-CJlTAYuxyjDZw6laj6aP_H39m2PwwMQLEi9Kn2yRzEIlWIKEFGyb7LjFl1l9a7yw0htOEtf5jlxu_qD9rlRsrYWORiE9H22n6kzX2JqL1yKYcTJJUqrlIIKbwWvnP2_cLsPsPUcGhBdNtKlk4o2eZpdnaVc8ZwHh9dZrEjOurpDoh6qNKkoJxb4Q1mkSyVPs1wgnJkwjoPrGNY6Bx0m10BgOncFBTAJ3jws9ZZEcapMbJalbvphQOAJEDwfDWqeTQiKj9s9XN9jVPZ7Clsy23fEcf3xh8vaWyp7L87E4MwJdug8DWwjJGmEOTzdbxHLmb6GC43OAlaW-XDfynUYW8krmikORulEBXs6rC2-3KKHfr5-PZC1SWRghEL8iNeqjtVg5nTVYqhBEj1AK43Lr2CjOpDUAUUfqxGPCV_2dAg5jCQLety1AOmV-U6ZrCzojAyi4Gwhm3JJ9-HS5_KPmV5koug5-OjJxA0NG-zZvjfkhHmdHfo3pkarQC6Rnc4HuUiZke_wCO7E17qdCfDltA1TDZpR5KLD-ekXzi-oYmE0a9I5pKccQnsDWoOhtkMCcu9Ujh45TVPkxELrnD99w5dUJsBWsvvvw7dLVFUwPPaOAuxlvD2wa1bjnju5N9H_IrCiAI-3uQUx9dpZ6C7h-VQqXNmyIs5MfOQcHqjNaaRT4WcmGSODKLt6wHQj2xJQQzgz5E9nIoerQDHODIuLnNqwB24KNYDqwZ-Fd0VX8F6LhBO0lXp3QtJuS--KG7iyWkGkF3O1_5SojgyLf7oy8E27DkAFLb8kFT890iKdysAzlimdLfjGUm81EnKzk5LnUFlt484nkAqZScWkNhEHH3UBtIzy8Q3nHt3Z6oUAnz_X8RG5JcT2rYXVLeNSu9n8OoXauF77LoeZHR6fyqDNPnqwUq9UjevT29lnBxmOOa89QtxARs9S4enFHOFhMtYHZLUqKPvrOupiYzUJaRGVBqb-_F4yuvWSsaD4t4XhwbjP8F7wzle-AFM81DMULgJcjOlCg_qhJPq-uiqw62rDox0CcWr_sAJzMqLiq99m12gyBooAwprccrKxlcwz6WqjZCSAUVM_SEI7WqPxaS6y_MSD_CngYQvXeZNbTOZUhAr9Tx5SD9MDvq16fCLMmtV3S6i6piK8feHtoPtCoC4iMgIMct3O11BxRJCrQbOQrA5QRSdhcjEh_3t5H7uCTRe9mpcVXkOFo8J4oBG2oKLPcsLsF_fehrD_IU3E_SYm5bZUKQFEpRQeD5saRPNBZ_CJ7bDI_hsyhIKgryPquftf40mzeibvCyKrUjmOm5F0aTX6wBtZ5LWYlXuSq9rnF3TIXwBxtNIde3sx2PLDLS-11SaFBci5ExLp4JbX8h-Vs5ra_PS4ezY4LC2dfqTXjfBcd3xFVPAPfttQlShlVpwsfClFMm1eRYj-WY6eNasZtN-OqrNsJO7BzljMu0Q2MEuviQ3cGRI4YoxZIodczITQdNeqbTxzCxXqYLBgmeXgj_-gsEpKAYsKOJ2XIUa1lRgJw_hUqr_6XSMCx8nFBM9U6Xf45_bJWop6r2HDFgmmkyGaZPDpT9nlw90UY2xXC2tIy2wKl7E5QSzRBCzVKo8YwQrkEcbNenCRTU4_OoJqoonzK8XRYlq6KXyZyrnctemJvUaiJWQN_Fuy2mLxpbHWxSpH-h0l_83lQyGXbDtFcxcW3ZzhAKOLNoHcijVO5cmma3YzMh5S0119VLwY2c3QqzGBCE85XcArsgkWg_VcM6NN9fZOu4iwWOrSsRkBiPk87LG8RfUkMmnbe93XGLZWd5tXsJbX0iqpnFm9Y48LjeJRwWQUYWE9We59W3OCTrjkk7XZa7Ecn98jLtvGuHmUxUm03ayvoLEPXi4XODQUNLbEcjfLzEVoYMuf9Un1y-hB6EWc1fKVXz5I1Coizt65gegZaAih__LyEQKvXmJvl-bct9y9OsP0IYKmuozUtRGtY4Nkdxr7ABWqAuw21t8dHkxKtaAi05uORUDFSONNDgDxmCv9S9j5tR99hX7ibfdSaVUKelxUt1R82pkbKNGpSKhEqcPFwHEZ4u4r78icyeb8pAAH3eCq9moGgpgqSRulc9gnnX0eSa-d_FqzhKG2nBjcZ-2-LKJsolIlDC5xeHZ5KwMn5QUq9L609xZ4U9Vcoe_sq29A46tsW9VNiGu-4Yipu3xsJqdPUKCSXoHTvsuZrmx-ASFlcgLEVckxkEfH6nIWUPLRTA1n51go-9c-iNhm-DTCsKVDWF4uVHusp0PSma3F3vgmufHO_siKer5DoXxsKuw0kkgdrKmmh6fdFKYf6Ygnr3RlCuE3ltIP4McNK3dxYr2ljwzXc5YwfcO_plhXMOucXYE_Em8HR5ibTEjskzValYKondB3X6EB211c7HPNPaqBxy6xF8CaJTFXtth6B__-iGFvh2z98AyVJtpxOs3zNoSEkSZFFZey-8Y5TC7fhcK44ARgnfX2c9XRTRxDtPtbuRNuT_zOVDjorI6fOK8Hhb-AmliRoeMM1sJ_Xl46nmpyDU1TO5YwFOgAaNm_FWC26UMgDP_PsFi1W77KSvhNgBIZZJoC7MzOhWHTlmzziPTZ_RTmgfNKZ1TU-im6jDusEfCf6bCdMT63vCblmixxVmCuqs-3sWZBGj3Z3bXruFfLhGNqp4M5Sg_PBkn8W6AnvAp-Xqik_4zDAt8JfYEcLu7v1xCPTRN16OlC3yNjZ0-i9KX7Fvvw6mjYc0rEvtQPT62-MrNn0L52wrrexdzWx4-hk4M539XvRSwU9JdaTI9aN8yjbJBhfxL8tbszZ64-Jrx26yh3RUbcZpY3voI8bHLF3H4Tc4luVRSEcOVE5uH8zIPBerShKGgr2irPMKaM1H-iQNsQcdOkDSk5pdrGTrxF4FrelNbH5hWAI3YtRzVPMi_CGMQg57BJ5q9sEpV_9Wew4uV-jrbEthGS07pLq0dUxZL-u9WsMkRTC9jJ6s_jvazF08rp0ILx9m3v9I1yYY7ZPRSyOuc7OlvAx3vzUt2QQXGkuV0GIDSLGGdV7X0gqfZDvOvFLky89HzVJLDhEESZdNsZDS6Q21J_HzAUOdCsq2Xsdj2H-eXr1HGyFFJxQFav8il15wWgaLZOmNgI0ryhBLCbJxwkmHrdKbt8x6-dtWOLrKjqlw_-R-HLu3hEKBemMgNBQ6HW4K12YhuoK1RlGXHtEJf4VnvuQPg6Mbxjk-EoBiJrrew3pI9V3grWx-jMwsJfhknKHs08WlBxQ9ZEUcRxOJIFDBrxvVumOFY1UGKjVUUjdmVxT1Qsza2KkJJO6rpcGb-T4-Ewn3hS6B3bARxUGqqsk9r4tYgg9fRm8gYiGo9VVX-R0HpW7sorvah1tVs=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_052c2e7e5dd205c3016ae0da499d4487d182afff3c8a6a6f92",
+                "index": 4
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120824,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 1385,
+        "prompt_tokens": 1098,
+        "total_tokens": 2483,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 1207,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0008023,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0008023,
+          "upstream_inference_prompt_cost": 0.0001098,
+          "upstream_inference_completions_cost": 0.0006925
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "What would make setup easy and the product sellable in observable terms—for example, how many configuration values must a new customer set, and which customer-facing features or channels must be included?",
+    "What must a customer be able to do through the web channel for you to consider it sellable—for example, which customer action or outcome should it support?"
+  ],
+  "text": "# FINAL_RESULT — vague\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A phase is a `## ` heading; each `- ` bullet is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Three-value setup\n- `pytest tests/test_config.py` passes and `src/config.py` defines `def load_config`: A new customer can configure the application with exactly three values; setup rejects configurations with fewer or more.\n- `README.md` exists: The three customer-supplied values and how to set them are documented.\n\n## Phase 2 — Web-only channel\n- `pytest tests/test_app.py` passes and `src/app.py` defines `def create_app`: A configured application exposes the web channel as its only supported channel.\n",
+  "dropped": [],
+  "approved": true
+}

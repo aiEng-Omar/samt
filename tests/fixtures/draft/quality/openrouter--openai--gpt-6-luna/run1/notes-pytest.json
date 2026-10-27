@@ -1,0 +1,360 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "notes-pytest",
+  "run": "run1",
+  "description": "A Python CLI to keep short notes. Add a note, list notes newest first, search notes by a word. Works offline.",
+  "answers": [
+    "Store them in one JSON file in the home folder.",
+    "A package with notes/cli.py and notes/store.py.",
+    "python -m notes.cli"
+  ],
+  "seconds": [
+    6.312,
+    4.704,
+    3.937,
+    4.078
+  ],
+  "costs": [
+    0.0002323,
+    0.0002131,
+    0.0001626,
+    0.0002014
+  ],
+  "completions": [
+    {
+      "id": "gen-1793120690-tYhraDE4SMIalFN0PVZu",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_3HchJQN6gsDuWlGp8LWEBjwm",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Where should notes be stored so they persist between CLI runs?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Seeking clarification on CLI commands**\n\nI need to ask for clarification since the details were underspecified. They mentioned adding, listing newest first, searching by word, and offline storage. So, I should settle on how the behavior should work—like implementation details for the storage location and interfaces. I think I should ask a focused question about expected commands and storage paths, while keeping my inquiries simple. It’s important to get clear expectations about the note content and storage.**Clarifying storage behavior**\n\nI want to understand the storage behavior, particularly about local persistence and offline access. I need to ask specifically where the notes should be stored to ensure they persist between CLI runs. This seems essential to the functionality. Once I have clarity on storage, I can address the search semantics if they remain unresolved later. I’ll make sure to phrase my inquiries clearly to get the needed information effectively!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Seeking clarification on CLI commands**\n\nI need to ask for clarification since the details were underspecified. They mentioned adding, listing newest first, searching by word, and offline storage. So, I should settle on how the behavior should work—like implementation details for the storage location and interfaces. I think I should ask a focused question about expected commands and storage paths, while keeping my inquiries simple. It’s important to get clear expectations about the note content and storage.**Clarifying storage behavior**\n\nI want to understand the storage behavior, particularly about local persistence and offline access. I need to ask specifically where the notes should be stored to ensure they persist between CLI runs. This seems essential to the functionality. Once I have clarity on storage, I can address the search semantics if they remain unresolved later. I’ll make sure to phrase my inquiries clearly to get the needed information effectively!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4Nm4xzpzSF9l5WPNU_A1REAspFmTbQuUcQ5iCVFZr-5Ra-HFR0MUFrmcuKSjdavcUibFM8q0nILwVVgyVZ6fzr2DRlvurBbBBoxHuZFO3NcoocoeyODrxV3m-ZSXky0I3fiP42zlvCoQaKpBO85dyLebQlS5aSXc1zK2hfI26ZGOiV53_dQ8CqKh9hbqOlDht25rb16dA9__JntgbeiT3eWZiRluXpWMT86u6siVIAEfpwn5Hsq1z8HheMQr0CKTv0ld6wIn4NzfEjElVnxjNHPtEwOtNIpk7toc8-idFkB9NprX6_juSA1yAIQAvb1p_p3v_jCXc8wMTtXc6f5AbB07OumNaVUIgOLBT-r-_HCiE0loafK_fkxGM4C5C1r_hCCPbu0xHAyYume3KflhuYcbdFcnWdnLLWQsAky66s17SRvMr__IcOaEEmZeY9PRtHtB4ZrKe640URW_ulH1ro6SAGQFHHMEpoTauDvkJ2aBwBnKG6hCryqkw_u9d512E7II1WsoLZQqzw472JcY2PVjC3jshAQ-NesKtHXz0ZLRgkEV7t2W1Fensp1kIeDoYC0SUGBe_wSLyVNC5zK_Z7sjx_uxr3OpSFzOcWWkAPZTkYvgE4X_cxxbyAapcxrgzwHr09MadAsNBKsaWV4I1sHTBm-iORJjXJ2pIgswUsKTvxXZ5znUXDET3mDyOvLmpshZklf5jMtbcwNZ4dNPnIEEyq8ntjodRLrgsS4w8r2TbTj6IGjBDu_hW1bK5q8CZbJu8XJ6eVABGhLYMb3UfdHiCLD-pVBNBYaNpVQLkkY86rpanNtdDIJvPWKs9m0am78ATpFa6x2SlF_VQg8s1r3J_NSy_SZH6Zc3bLJLOc87jdfwqQsDApLHkXtYfckpTkZGS5Npl52ehdTjlAx66mMtDlp3Pq4nK5Twkz5Y2Zm3MWX1SUIgpBNM9X8Bu-k8_Mjwq42OIcJ3n_BiTOIzl6HgqenlKQmBaEn2zG4xoUprim2dj3KAx9OumyjExjOwzyyqJLbLaH0iFWQVgCMjwQGB96Fcu2elqJLqzYYH0ZorH-Q3IxO_g7YwTRE01uvkUq39PC6zYuy5Qz7AnPtcml3KT9nxyUs0jcFj9AtM2J-GLHpO3vKfeuKyNbJMl-f0HO9GID4Noiwo5TLfxieqjThieQDAgTIZGLJ4OkQQywsEMskvNAf5rT-nULrZ2lEP98a7nNqLWzqWOObOWLL6X2gI_js8kF8K3yswIVID2M72nzoDlBMJZngjMZac4t19BJPJk0Ed-XJT7gOviKLiNmj3pUjJs8JH4vHbs_4IJ_TfkT_7CJh8EhVIXaNElBRa45lZAKvscYNiLBK9bFZRutq0jRDSVzqGOqsyQcerhRhG0WSKZ6lF1Vr03_HuR2uxKwwNVaukd-UKiMf6UzLpvXAVmLyPNvsRIOCeR7LviCLbpf8B6YmVrW2rEJgGcO2qx27nPtZiIundbiAth6s98sKpov0X99EboB4P7323Ox2x-5AF108akBlveXAyaEpWbj7yM8dhBWt-F-teMTqwIgEdcy3NWtzu6gMX5AnBwjRStZEM2k5xBLcktAprqdD4MVexwnsAI63pwstTVbqOPV761YJckBgkuhXw1lebAlGzF252idtQzwmMxoqMkZt8xXE-z6q01afi6wY_yLU-FjLRQ8LbLtQbTjZRMof8sRB2UhQKcTywiesOdYeOvBDO_q4SFOCaDKeMjXkA1atfnM2Ta5-ggqUCh_iLn1ClHSGAHnPeUAqjgzdvXOKQQOkMCS04_kHlslymyWf9RE1L84tzNpc7k5opxrMg4LUhhH26kaRTFxWpvEaRttQ-1cuDHslJ9_gNQBcQP4FxGRBl9dm8YWgdvefZFv5wOjTvUctJF4IlRT2K-HzhQVieEYSNDPuzJHlTvNm7R3onbXMze54GshjUML4nBByumIANwHFsknUt19Yougad6tkAxeklW2baYL-qwGrtAC499KMLn_qyu13fWvAqo_CmkPEKtWqbJ5k4xAfN11lAOF_bJikgFiGz658Ih0eJy6gx2mZKKA7VAojsrXy-Zw5BdSNll8DCaZNG80CoWfG-54IWZbyoum-71zAgP-ibPnvxCAIr71feJYgsKvbxSLCg0DIEFygOgcAhZCQIeKFE01Z1MUOFwUEaXqzMZZ6OM2R0jY4vVshiXT6Q2kvUyZ_KgwOjc-C_VGdCzurb9S6JR8pOqUNX6_jQB0O_OK5pO4VgFa5OxhUfV75AGrkkloYAtX99sCSOkiFO5OlC4wO4J_2K9reRr9wDYK9CMW_F3f97LFq1gQIRc5Rpv19Li8tF4mgsGjh53IuCwU0kT7o1cFTIdzXrDaxUeST-zSMmeUgP8b2RrstbUYfsOdQ66AlXZda4_tJTBV4xJLNNwKSw-Rhuef-zWc4r1rnWqLsEfM2hZZdqETStY8dhA-w74Tj4vEsKbBpUD_86W5angWny6Eyx6Vo0HfzqQBC-FkGtldjF2V3U4YtrEuCLMA2o5eXdeURQ7ng6g-pPEEWoEKHvDEGYG5xfp1rgJeTRG68ZYAF9UMpEP_KfmRyK-qUDnzVcxn1quJ2q552rtlGXYeBRko5iruD929GDgBYqibjlJciNlsTBix-w8S_HUny_tuTOnMadPQMZY6KWZAphu0K87UvGRZiJdjVNTZ3stgmOLMxGXNJelh0FtOH4f50sbK0AwzPSkb5AQV2wbCCUhNN5jadjuWIL3iOqwOrObXsL7DA0wzXgKDLFCzhAt966-7aNnZctTRYZ6WMXLRiQVWn_YwE_DU5tu5IZAtcrbkx7O7xtNUAvXytMogFqWAuTls9vgY1r7Du81YYiU8EowdB4FF_YSmK1-kNqmzUc3W7_tz4fEZtvqva20fJXHnpHiO0R3rvy_VlYmqXXdu-5ajH96xrzKttHrHmY4ky56bmL6MhY-iLQy5r17k7Anw9oH_9iPWMxQSLOYaE9xFFmAQwddws5HTFa1eujeOk96BiJO5MKYLOvUEKbv7t4PYzxXUjYcFUGzxto7dkzMDvP799Rr_qcrcu8zZbSpuwgk8fvhgvrDnpZ9wbcoTsgKOGJSM8SM3OgB_XrDTw-5P6zXBae9dUlbwiCyFQR7eqF3xRK52fPx6FrNvQNwuwXdBb_L2J0G9sG_qeLoY01sbgDuskSVG_UTnkpWPJ17AlNQFJcYg3nkdJTcE9n_jQi2JCK6bY21ryrN0OLrrTvogPwoIJJTx3oZ5IocPOafX6Y7Y95bC-cGxozW9sLWsXcQz4W8mnvvHr7zqDV2KO3mMAoVWr4_-QxGDsnbV-FjX3KPNGtvVhfy442tPH_G53ZECnDT08Dfr5wIevgMYsWKUbodaGDrVxCGEuiW_IpcBSyBqJ6VIW3_UcRZPJXW-utLOrPmvmFcuth9DUprfUHwC-ERA0PIf0atYXbliy7trOIUGQ8_ElXxynm2TclM2ouz6iDIBkK-DLgPjhnnE15M68oQFwrCZ3QoqjsY4pxzEu0957PsGMMCF0QIK-Opo6TsZEH-XqKIEVjhaxRedvIh3W7GkQUG0Ft_5EEdrnXd4FDQNxXz6_1oCeNhghPo9KJnlcT3ByGUil5RE1wx1svHX72MIsJ09zOmkv_MDPf3WAOM153C4STKDLuTtNdif1QOCf-3Raj5XOyFh69JGFWj00LoO0OV32e2vWz0KfCmNzkEnJU5hNK2JSMPJi6V0dKacJIWX29PBm_gx9qJhb7l-kM4LdLNYtSSxKOl0dpJdL7iYErHPNk7bXW_sb7rwduRuiOKlx89H09qBGRuzJfx7kjl3ASR5sMR8JibhuhyFWzjiDE3Fh-D0OQRZ5rWSnn5K-jmVyRCWb46WApF0rHgOyV3uSvsNgBpjisGzKw-1WL0pNDXK5H2RfWo9SIkLCFgaR5Lm2Zusuq9bM5isG6sIjKjwdz9CWPv2XtjaNCgMABk7TwkU7u-fIxhYqpzYYwiwdepWN5jSbwz5kPa5YXYNB7CLyK509oze8pUN3SlwRlNT2Cj1psuv_eimF4g5OXkOBii0yddxNqWUMFk0koAEYyTtc8S2e9zRF2cDsT6ynSfZD1MWSiW_s3TZgkccdzzYTGPHlMUVdV4z7WNM4ENKX2JbwaA_Qad20Zw2_JBZD2rHpgBjRBnBFTLtsY6PAx-sMQKFW6T2GBJZNw4geA2GIufrErncmHAI0l9eOhyXCI_AURksFRJnj14Tzu8gfuq30rUHqzCHsIn8OVgPWxVz1kfvgQKU04apOH6LV_WHZ0bKSnwHsrc74RTyEp9BYo0LmQbwrADGO7AJ_Cc3m_VRlelj_WB0wrbcqtGYKiDT9U1KAODanFeme4jzNgWofxsH3awHAc4d9y1VZ1LXFvEDtuAcLYj11RJwOWsUGU9VduFDa8ENkRB-1oG00tRYKp_wKDSjjXP3vkhdU2WPWCH6taONOVPGHzoNMuCR4tnJsF4V-XT7AjJnMPG_cHIvB7ItY-T4lhdCHmglJnP48Sy6VaBf5exOLQRyVQbyz_0RAGKmlPPurh7Y8MakZ1jGKNtpuMWuhLw6w5PquTekIY-0VzkSAu5dwBWFSXp4MQqUFNURMItQ3Xic2hHa1rR4TnMbtruCTX3W2ThFAFAGGX8EAlpa4ZJiuT-HAq2MEx.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0e15e739a6b1ffc4016ae0d9b38d6c87d19757ae99dbd83784",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120690,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 262,
+        "prompt_tokens": 1013,
+        "total_tokens": 1275,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 224,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002323,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002323,
+          "upstream_inference_prompt_cost": 0.0001013,
+          "upstream_inference_completions_cost": 0.000131
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793120696-4LQYMTzPMnk4Xp4yk6I1",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_lsM22yb3QCVzstUHr54ceiNB",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Should searching for a word match only whole words, or also notes containing that text as part of a longer word?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4Nm9c5qAMH_gPEnrNb5WpBfOC7PazwW6qNdDBDcxnZen888Fvy98Yks4fn6ygsiIaUmQYOrxcEhE7MsHm7mimLESCPg5MA4c7SCsT6pPNnSYwCvvd2zkizs6brR-fwqKKHjGQBWVgjd5s--_j_BlXOE2ogM7DRdATqAq2ViHYyEShwwIuMXP90vvZpPZCtXMRYoDRx0W0MfGDN9rCjBG10qSqz70TtLRJDlgygOrQyN4tlHgehVdoY4yLiVShoq7ZwWjsV7FPzLx66Bq_vqtzWdkHJHEfdfFmC6Btj3PiNOyDAIzNSlQ1B9ye7UbXaG0t1g8Od04wDRQCyPiyDzBuwbIPYIj8Cn6tAgfdpZqmd57NvLH2U1j9t-4-FuNROfVNOcSbv7ogUHXSMbPcMpBwEaxVSmjicEaNbACQfn_WjrMOijASbxv56HnDQjXx62dUjAV9VXh_s3EcULvkoVsKlaHZps71VzYVHNBOsQC6n4vZcwnXte3BTlUorx8jUtx0d10CWzBNqYpf9M9MP-AUloGsTZJ8QRuz29DzSVe6Cgw3a97W1co9ojVYiGC6dB9L3H2v8HJffoPiS_1248No07vtxiD2lmGPBTM0mpBwO7_Jr5G3aUZ4Rd87FRT7-PVA5XPxv5DfDrdIaD2hAbvPqdxhCxDHWPUaNceN2o68aRZf8DX9EYL-_k0W3I_yqobZrjz61RGnByj288TDIbRCJLotSG01HTHC2ftZCeLR60y4iQ8XCmPl9fiskmD28uzQuIUxS230Xct-7PKepJUnUjwkNrP1KxBF6IqG89_f7O-oV-XX0SKQdWKx_TGpQt32umdbuMLviodDaN2jhZMv4-gNOfrhNZFR-1UzKTihXAgY3NxHlcGro8LoOBOnVuz47e-q9hzuErVLSW3lOEuwI7qF5uBvOOSZC4OLnRPT6xc-yg9D7M6dU7caT475RrlReAEhd9YA3pjMT_oGmnbC55_Mya5MJbCdBGPIrBBJ6n0hCG-dBHOnqFlW_yTrP1Mwd29qJHaOM61mw96rUuQUi-8sJ48oX4Da8EaqX0_Rc-L78rb3GrEKQ8n7tAmr0MG7A3WKJYMsgfBsqUUG9fm94GEU8hO_qRD79ngFGBwEXIUAoGYzG3WTPAIcknKbMzzY6PFL7FE_TebDwxEDSWBK4WcKS0RIZ7qLL-lEVW8fu4ovsheNZHSCf-mdd3q_IuahMtwa-55ej_UCdQTmLBGeeo_8X7kKTwbp1mFpEg6YZWA2vpERCjb1PYoN1DhaweYG9k1aBKWh4LpxnAjPVPp6_zG058wLUr2brp_Ds3v9XDAwcG44P-jEWsJ5kwtGQMsNIS6K4ywoOAZM8zcgRdjkOcZkVClcx9bCUJ8GCG9uLGq8kDjamYDsDQguuDa0UzC9PWoFZ7ixHKHjZ2H5oSGGLkYl1N2T3vQTJLafIFKTanta4mEw2MONyNAbeYOtk3CEyiPqmRPV8y-J-FpOLFapjy2kwKIjRzgAbXL2ar3BRip0Ayce38sHLi-giNoG8nyYEcEjcOnCU8rcHM0aEWy2pxkfB2_iNBYNvEU2wP-_eOFnDKnK5aGK8wX5BNEx40CgclcrUwY5ZU9nryi3qOtBdpfUk6kkPfea9LfBiQpecnAHvnowNwz3fcMQ6MSoEAZvzyFLRrJWp6Zo54CrLq_aiSxLK0qu_krfrV3nZD6uO7sQqLSsfgRE1Ekd5p8B8rPZ2fHOaeLIIWh0BvtnqMCIh6mQfPUn_RVUEaH91Nmndw14nwbLPoVzDSwXEIHGspINkTVKcW5mdkgnUSU6fCFYaL7wIobl-ppZZ64ZSeoXtLw1VlnWNmcUy_ZBgxNU_svStmr8a3T9YQCDFMbz19xnCaWwfBEXY9eKnJ3u6ueSBnZvWaiobqGvNQLZvR7vlhZrdwV7SEevP8nJU9BRjW-1Oxg82OgauE3NFEXm2EG8dGzQ5mVhWUBKFV5UIoBpiNR9--PthnBibEe13BikNPCVQD0wHfQ_kTNAE1TcikAYjZsDsUsqiYCx3W_xJEaetC-spVZOywBf40xdW5A5lSZNACEY-F_XRFYiz_71jPp1SqO7xugQepytUPqoyF2kO8Sxh9d2opJXo3hT2V-yGHGposXFtVmQMiNEzrTkpyuhZGshfr2TNWyIV8Y-BZWTuCwHUOEFsq7Foyu9e3DM-M-_wiAovNwLZ1zN-QfhhgEQmrFOQBNjOICG9pvxt0WRK8igrBfUCoiP5zfnEHqZh81FaYzSr7YsPmixv3s_UHeqk2akF_myLbmrWLJSTEFooFsufkvUmqwIU_lI1TkdloZF26o5hRcRB_Gi8TDhjCYCylwf9_l9FKgPRWXVadHusZm72lcRddq0f0PtFBp5IIivVlIiu7gfYNFf8hzLSgbz3RI8Uiy40EiSAGPdOCeKY8MsmDYMjZKFiHcqwfgF7WBDXpKFq7him35jJoinL_uiesj2WMYXaCohW-Z7UgLGSE2UTEjH66aH59y94OVwLoTLB2PuvFaRlNpTfNfg85S3hFmUQEpjr0DVCM_4yh1jXVqCJ6mSO0N74mWMVupScfPQq8LJItLBJ_JPVQ4d4LxD9g5eXZoFjR0aTOUT96Ezvkid0X4W_B_iQ8npKJDZjRisqQa4kHcDNtfml3rhxOVYnFltljVQB4QAgNy-nXzShT3DC3k-PxvoIln8BUN_GHkx7raZ96dYKe_VPCOEa0fx1_cRcFL5REqXwLb3UwTPi-Fmyl7k3YSCaKH0bJBgJD6hV85XQholECAH_L9r8X2tyJy6FiavCSMTDBjIFiEqkpLHvk3W7XnkTkaytao4hSsVl9ukMG3iGwbBcPHvxFz_sUb0Yk71MzWOWvvXCRXjFCm1VQGPxFawa-Lwmw672D6lgwu_2upefuSpcpvJlLxgMvlcgupEMSZDuQyXYitvAM_hgthFytivkId55AuwQy3L5Nv7mteK9JXvpevDNOiT9SAtBedLg1-0_lMjvApkGViHiTPzl6On8ViGVGlXik3hVvPeFSo2URz0_ID9p_jTUZTmzVS3iUF0W4VVGUvdGNXmH_xLGCDxxzUoUeJALRsqs1BXZzlGGITT8lhXO9SUpx4rnrdeTep2JwMdaummg1z2NflKtFe0DEebBj-am2t6t0ZAblf9bnSCczJczRh5DKcR0XpPe4nI4CYCAZLQT6a5mcDOcPmBkNsyf3YArpk0yHAudPocCbY09UGx9HVexpiFzsA4Zf6oO3C0XNyr1m9hQ4F9xb4NHMRS6WGkwGfigjdN3zPsopfhrW_pvYz_mGvW4bJcEMhCSEB58Y1PsXQNH8F5Kau6XTRKBKAZwILqIiTPh9o15gdM75wTWX-fsvsQGLdSBqa01f7Ex3MUQr1Rc5XiyeATRQCpfptzxottX_xJn94vzz9qJvafhEJKIqtGgZqu6GpouFVD7F6cNVkPK2lDCe80aDtpdizCydVA6yAktkftRRWmfRucC94paS94yuz3364eFXXqAA-80Uvl-cwMsTQ-Cod_v0PqXDVHLIpwblNrJHHzigTGJ2loqdhgC0nsCu7mAuyCs5glQyjpUeaIo3pmlOriccXgZbuaYL5l4riSzVF0qfub4Vh74LI1Lo7uwX2F_j8zVljSKBngwuq6C0yLRgcEDs8-nZaI7zc-IJRv2hZD3Ch7BzFo2vd37UB2f4LTUSg042MEGeJCA-c6ZtQiU1-HQ4tWZU22s7gHYJbWOBcghaVD6tQofT08r8nOwW4dNnTOb2A9JHN2pWbeHJFPe49t6u1CBWK-Wp18eq-JhURFTzwJhpi4NQPgBgiqUvirfZGVAoP4_rY94x62-HHq4e3VyTgowJF2TPPvto1PNKRCPjKW-W8hM1d2sz1qwG3ZJt2EZgyNizzhBIN.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_033d1686c4125055016ae0d9ba7f0487d1aebfc51fcadc68b5",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120696,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 217,
+        "prompt_tokens": 1046,
+        "total_tokens": 1263,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 168,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002131,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002131,
+          "upstream_inference_prompt_cost": 0.0001046,
+          "upstream_inference_completions_cost": 0.0001085
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793120701-tIMFrfjJpQFzSuLL96Eo",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_DYhs4qjMze4H0kwLKvjPOkst",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Should searching match only whole words, or also notes that contain the search text as part of a longer word?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying package inquiry**\n\nI need to focus on the user's latest reply, which seems to address \"where is the package?\" rather than getting into search semantics. Previously, the user mentioned something about package architecture, and that leaves some ambiguity. It looks like I should ask a specific question using the tool right away to clarify search behavior. Even though we've been talking, they might be answering a different question than intended. So, it's time to dig deeper!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying package inquiry**\n\nI need to focus on the user's latest reply, which seems to address \"where is the package?\" rather than getting into search semantics. Previously, the user mentioned something about package architecture, and that leaves some ambiguity. It looks like I should ask a specific question using the tool right away to clarify search behavior. Even though we've been talking, they might be answering a different question than intended. So, it's time to dig deeper!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4NnBZdgFZjIUvEPLWgoEdiTy0hRDcu8rNgjf4J7fVi43jgZF48dXW5Q5L5pdBF27GlNOHEfzjuKtIvhUiifnOZtthEABtlOxT96q90Zk8kxDhADRhai5sOIpnk-7KMfG7WJW7QL1kuHE9jOeMqSc1K3bfsgJ8Jh0qYftLwIq4TCJy8lCcOPvqyoMLk4ouK3cBH9hpPjWhn1rAVrwnXaY_RXeUJXw48U9I-k_tON3kJpj0eBYgwrI3BEOIUuY5NvuqmRiASIJFklZLfQdCaBysTLG8BZUS5quFnPNXQ-hyBNZ9iEH02fBWOItCPKBAsaLwQBpPTlCQ0-484HIciOnUJmMmmrQwM58kr5mZGjoYH7Oy7YFYxoSXygqStMo_YZaTpMkZRyfrBQbdaFpquFw3Kjs_TVaw9Gf_VyYJH6dM0LmgOSm7Ze7X7dNHMrgud5HJDZceC1lr6hVVS672n1vsCeVKMDb4Ed8ld-W204NuY6JlZtJRahy4CKB2t2BVQxY5bAreb240knKwfrOEBq3dBANUyc2sMFyd38fzWZi5HwABwUh-PzoypkwNbGJPLRzzGxlj0Gjxpd3GRuWO5FPDWvk1O0_8USGXQouKp38whfjaXRO5sUjypZLYxcwRqYu_owoGCXCFXf_5hIqK-d52ekXTXcFAp6V8fYFMDC0RCGrYCVxS6DNPLwejMQULObtcp77K_4Gih21isF8-7CkNjsbwuBn_DypJl4ckWvEPDj-VC8ijWH0UD1lgcAJcMx2c6dRb5WULIKt5dlsGxhQ1nyTm2Lb7rE9dJDdf6Rq0_mYMfkNL2iIMfv8t3sT2RZpJg0YSmZOPoWK4vcvXUu_SnZy4GHE2XqAF0TVUhBU3MBDjebBhl6To42NpAT6AWmgZC-utbfJl7MBgBQf4WV8HkK5KkKVqxfTm2znWMQGcPIeMQTHj6xbYM4bIHE6bml4BYGE-dbEdATl_whfmaeBiFwc_WIGEz688Qse3QASHI-mmOQ6vE2l1oaqCCtBl1RY8i859f6rskzCSp66lJL6s8yuB6zsZKoA1iMSB5oWVG_Zaw08zWexbRv8YBrjNIyiym2wJU1pvtLRjv63H4Hrx3KyyWqWPuk0OZyLfSuSFfcUGoe1CZenGJGPhFWQYFUSZDtnc1vjILHI68HMhIGrjUQEtn_i7DoX6xNATBO73zDT2jcgtcDAZKaCKiRVIpeAjrNtRtFJ2hxjIQq0ReTth4_Fgw-AiPu6BBmCd0p7ihy_KgqkAoM5ujtPkpVEbuYT-rfo8bIzI_14rrEYwOXyHicV9w_VRzslHgMRS393QeSlCWnPZh0VOTjk1rmGhxXNTpvMlJ_RTeQE8JlSHpXOCO9jXJfD4vPnuvYgvI2D5cxf5Yh2W7VRtgnZBMsG4DSkUSlBAs7zvuvJZcK6bzzzc5KLbvwDaqQqpSiggCn1i3gyunT6ti2tkOLyNWltGmItg2OCsRUeCmj-5l7Q9mxwErYP0kPdug7g4lirMmwbEkOp19Mi1HIkISIoHePaPFTvH9I759BGuVMMCduIFANVAkyqgx5Bha9pux1e3sErQDURz0MSTeydAB-kr2QAThIV_rYabhoaocv8KK3bMMl01vzNINaHXOsUZnUx8qmmfs0IyUyzvyrNQSBmYaiUPgob19qQ4oESY0F-eOP0TLMMujScfuKRecy36oFU8qP6ixL6FBe7dvjWmEm4RabTN75Dxos-Np6jknvxvhDPi7tolLEWlPQDSRtP1fryXWkikeH_EEm42jurZ8dF6R44fNlQeJayrGF5F5YsrUxdN-lxtxb6Gbgt6InHIO-E1-xCkekTWUdWvlDGEjx7V25Ihqn7tLVpkwaQRez7LPKVzJAsno3CZAPdilPVLQUzanNmEikWoHknMlagTbzLwWJjXHyY9wNJHKtCmmU09roj_VN2NWmsSYMPmlj-eqemn3-tmrnVwQm4C2gr5i43N37HEUlScGb0DlUERLK8Izy8fYw20386gyq9QosVscVB0qR8X6mjLIWUMAYD8hkP8sHr3D85Wkw1kulWN5tLxjaDfXTNtPf3Vw7R8nlZJT28gdPq7FpNJuS6mXhkCj6rBInjBapo5guI7R_f2IR8H4yuWBe7jXD4Z2I_RRWKL7fC2iWNg0p7C_-ppS83vUAd7fuW_LWY8ZeBfeXveZ9ooscZq4rcXPql_Em-64oLjcYtwT_Bb5lFWTMgXvGgWy04P4PM8tSxpKJa2eFdtsPClLAcCAMWhLlRF8KVC1EvxaB3H3NlbdlGy13doXNEEo8Uk83SrRs-qnuVCh-NhzkZ3ClCZs4C8r8EyQDivbhcwLzLLB6w1p6L28bDrHEF0fr4244jQ6LOFTT0yf2qEFlHiA9mdXm1tMCaasK-Yg_ZEIAHK49wbYHRQoD-HjTgTv5RklSgCUo63jcHor7CCwXy5DgoyKNS2h2ccg==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_052a94ac44e7a627016ae0d9bef67487d1b3daf85a4ad3e5fe",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120701,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 107,
+        "prompt_tokens": 1091,
+        "total_tokens": 1198,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 59,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001626,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001626,
+          "upstream_inference_prompt_cost": 0.0001091,
+          "upstream_inference_completions_cost": 5.35e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793120705-7v0xwrfJ6poO1T5LhTD5",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ztoI4TmwRYejjctpRSAA68AL",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"phases\":[{\"title\":\"CLI interface\",\"criteria\":[{\"outcome\":\"The notes CLI can be launched with `python -m notes.cli`.\",\"anchor\":{\"kind\":\"file_exists\",\"path\":\"notes/cli.py\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4NnErFaolEInjOSl47c46MIUkxXPzKsy943D2NoWPQtgujFAtkcgPkQjHsrydslWx-OCyDZYiSHo0JBnbvIvcX5gkP7DfoK63NZlf05fEylArkaET5L0pm0jG51oeKJAsdjis6Ll-0HeUDkVByMeR95nZKrRPxmVwA53shLMXSqwykaJ3yjklazMLiNsHm-X3K4_KFUHh6bJCvLa3h5IVJ_D5-SKnaqcah9owxlMXHGwXcWdxMarzwSDkzVDkBCptHWG525ThjXSds-pIarzyn2I-8WyWDL8ebIe18nxHYwxdbBlbSmUumXlg4KRjhRzj5WUd4JLX_5Nf3YdeZPYPkndi7RlgZO4tIFOYSoehpHIx_XCF8xBIAkerHQLu6LCbGwaD-RcGxSSCdire4EvHqGPPoSrr9O6u-K-dO8eKjcC5Pqca5tBxUp8ILk3BLUUHi50-7V0s2Xdw5S-lAlriKi1rsy649jqa7RVw4NKHZsBdMQ-9BDTzkAAezqRHbhWvbXYOzolmzhUdQoLpZDx0XQpA0j456IByzmv827NUqr4RphXCCV-Zy8aq1Zl2zzh6wE8uHzfrp0DJQHApsuJ1Nc7yizPFsUZ9z4qVHpFtMuxXRQF1heKb-F3Cbqb72fOVs-uoP_jw03YuiQSy6EMYQiB5mt2MQTahK0vxmRw9NDnIZ-ghUajMV375IpEktm-CNZ4m6QXpcU2WNM_FkLrtnt1cXnhMcAa-A9L1GcwKl4BT5-FiWUdJB9GTi8UcGdypIuV726-3EN-Z7deN4ed_CdekNWP2LvpMjduL3egMRe6r0eA0cAtZQ6p4cEYxgKwmM_XyWVjw5WGdTSL1LcOQirUb-Bj06k2myNXKrhNhSlNMa2ZW3T9kn4yoXVdvM-_B9MDEqUb8TURC-kPMyef_ug8SVfrrHR7eGQpXpX1fcBsad2pUenOs-oP-s6ZVLAPc6ueKilCAhkdWsU2XaxQVsdbwrySC8vCZrnc-FybOWj7mjFLrfeUUfUFycU2A4nnINtqQXXTzz_hfGKMGkKdfqEKgx9EV4Q2mmWGkULF17VCYaAfuQbAGQIiKxdDzaZWRrdNUjf9GeW4GTgkhYpLCNB2MuVaXjhHogqiFy3YyR27-EUUTTwYl2JMuF6DB5ORf6EF50PhCurr40xaoNA-XHd9ytKNXNlRqVAkhkfESYefun4QMldN-Z0bk0tRAbVqrwj9z8zmdinMcbvT6DH53-G3mWAul-VGS54XQPwQFo92MQG6QJ5hCBWh92GNYz_z5gNkpKqkWW-Ri3YoXNKZLFeozc9GrYtBu0dd1tKuai4_qgagUHCb-klaCCnTHbo-WqFeIuTKM6cUubiTLwI-NhHiLvvqO7E7eXLOs_5Z0wfrXDO8epr9uwPeUkWpAsO3w68jZCCre31pYIjZ0UVnG3JjtJN8agkjueTH-3Ub9oQ1b4H_HfET4Rso_OpnVkXvXHXGvG_SVMMkRaLOHdx3GmC3LblvnSU6GnD_yYBM4pconLQ2cfKvtZAISO9PxiN22l8Kijd7tpgtUib12gd781t8GX-u1aVWk11xyI7bXX62emhv0mCFff9MKqM4nyjwfTPCLRReZYmPs-RSK2Vb58aOInL8IaOortlqbBjz7mWWLfhqQ7rIeqkPnsCZ6dyAbCOLl65UjW2R1HvV1Z5pLPXqAweTm58G5XblkaEmPD4jgWN2lmU0pXyWtDCeRfnxU9WbXNvLbIERJLWiVLG5ajfClojhxCov0-nzNZXjB5D5U8UXZ8ncc38F-U4kVInkiP6DmKat20qWuV3VTaGLf7-8zIhtt4em0tvWGnZQ3qb2JTIiCAN2QqfI8TpnRBbuEaJJF6oo1_YHz5gomUrihPKsP7iCm1mmOSnqApBa8Xtwrz76KKjfMv-WZYOeqTSVnuyhykwZ8CB0OOlRtXhZwaWH9FZ4XLrQs8a8rOKoyJ6VsHOHJb-mNTedjVtGl4Vc-cnIUuefrWr67nuBScJy215J_gnsLJt5VOY8EiTA-TZR_dt157C7wPr34r8LfEq7H5BtsTdP17qAwcIxD_Hj88G3d7pJINvauSY5ulJRxcfyDFwpzKx-1bY8DcfC0Nlf3I_tCt1qTzT4aaiFUJI-u4WDg1E4d0J45Zfn62BA2XsT8pXQc2sczVKSWeXr-gc3k5-UM_Kpl-6xnH1IGoA6xB7XoUc2_yj1eoK3SE-TyMjjj75NTMHpFFxrjgXG_Rzu0889tJuNes_-OzB1bcYB1YvBPafK8-2KBrffbHVS179XZXPr99WkqsRbTVsAQbFsHRdMu6KBwnHysr6U8Mcg2lsQp790XmHrg6vSQy0c2XrVeDdKki3N6-MPd7xivkFIYQUxYE-609zQa4AbPhBg9ljRmrwcrMTCeCFSe4FPprRv6bIiTkm6QukyukxtrsMhOj_kNjakKWXrg9IPQGjBsdd-ySrYknSW1OWsYIyYX-feZgZv6WSrPkErRIbz_T96VSTKT5Z-RZ7kIyZhQ1V5Y9kGekopAA6aiD3H5wgI2HciM-FJxDQST-SL51CJjcj9l4gI_IWMB4ADwg8IJKLJB93n0hMn7ZFYASWuvxSOPIcVGn0E9H4fFp1gniS_hrbgqqYuPX-SgiyAvCQc5Yi36FpUy3tuDzSj_saP5uowbJ6Hwe1f2awstYJWHs-0rwQxFON1tZ_XoK79dEX2NvTFLCU2ppA8T9ZDCyUg9t-OpEMdXlE2xkY1jfXFgHZE6ryGjG_kdOuid_-pFFUr5aZ14d_fwQEzM9GxTDZEerVhrZenKJ-AVhfT2NNTH01_FdCk14fCvKs65-L-FQAxxSuCuMY_CYKbXRMFaeJLafrwpORNzXe_DdM283lgf1Tw8b_U6od3DAJTdwXp7zuVeCWDRcF-jVqfoIuUREDM9jLgLgeIi6DlTHu0sIPxteK4p2j-7TT2HMYBmI3MFotGyc9JBJIFDro9zzrNCuffiUqF5r65QqGiwbu28Pl9yQBUyQ3g6u9FiPe3VXwXqRZSPUJvDXGumoDGtzIRzfvMB_rxBI-XJdV1-HV2lFnc_cLv0uRsUnhoCcEXD65GIg3BOs2N8cGM2DoW-yApKMldasyvtJdjaU6DpJqP1zx_lpTMP25cnMEI6ft8TpP0QHV7qlcDxYHpsDorfnMOuftpr5aDHp1OKkA=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_062efc45032e70aa016ae0d9c29c4887d1afbcb4b76ef3c5e4",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793120705,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 186,
+        "prompt_tokens": 1084,
+        "total_tokens": 1270,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 116,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002014,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002014,
+          "upstream_inference_prompt_cost": 0.0001084,
+          "upstream_inference_completions_cost": 9.3e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "Where should notes be stored so they persist between CLI runs?",
+    "Should searching for a word match only whole words, or also notes containing that text as part of a longer word?",
+    "Should searching match only whole words, or also notes that contain the search text as part of a longer word?"
+  ],
+  "text": null,
+  "dropped": [
+    "1.1: outcome contains a backtick",
+    "phase 1 (CLI interface): no criterion left"
+  ],
+  "approved": false
+}

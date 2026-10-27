@@ -76,8 +76,12 @@ def _offline(monkeypatch):
 class Behaviour:
     """One thing the person named: met by a line that quotes a declaration
     on one of `paths` whose bare name matches `pattern` (case ignored).
-    `tested`: the line must also quote a command (a paired line).
-    `to_reach`: a guard does not count -- the thing is new work."""
+    The paths bind only once the session has said one of them, in the
+    description or an answer actually typed: a model that drafted before
+    the answer naming the files was asked for may put the declaration in
+    any outlined file (`said`). `tested`: the line must also quote a
+    command (a paired line). `to_reach`: a guard does not count -- the
+    thing is new work."""
 
     name: str
     pattern: str
@@ -322,16 +326,29 @@ def lines_of(text: str | None) -> tuple[list[str], int]:
     return [line for phase in phases for line in phase.criteria], len(phases)
 
 
+def said(case: Case, turns: Sequence[str]) -> str:
+    """What the person typed in the session: the description and one answer
+    per question asked (the typist's order), never an answer the model did
+    not ask for."""
+    return "\n".join([case.description, *case.answers[: list(turns).count("question")]])
+
+
 def score(case: Case, text: str | None, dropped: Sequence[str], turns: Sequence[str]) -> Score:
     lines, phases = lines_of(text)
     read = [(line, symbol_anchors(line), quoted_commands(line)) for line in lines]
+    typed = said(case, turns)
 
     def meets(behaviour: Behaviour, *, paired: bool) -> bool:
         pattern = re.compile(behaviour.pattern, re.IGNORECASE)
+        bound = any(path in typed for path in behaviour.paths)
+
+        def placed(path: object) -> bool:
+            return str(path) in behaviour.paths if bound else for_path(str(path)) is not None
+
         return any(
             (not behaviour.to_reach or not guard(line))
             and (commands or not paired)
-            and any(str(path) in behaviour.paths and pattern.search(bare_name(symbol)) for path, symbol in anchors)
+            and any(placed(path) and pattern.search(bare_name(symbol)) for path, symbol in anchors)
             for line, anchors, commands in read
         )
 
@@ -615,8 +632,26 @@ def test_a_paired_line_is_tested_and_a_declaration_alone_is_not():
 
 
 def test_a_declaration_on_a_file_the_case_does_not_allow_does_not_count():
+    """Once the answer naming the files was typed (the second question)."""
     text = rendered(("Notes", ("`src/app.py` defines `def add`: a note can be added",)))
-    assert score(BY_NAME["notes-new"], text, (), ["draft"]).covered == 0
+    assert score(BY_NAME["notes-new"], text, (), ["question", "question", "draft"]).covered == 0
+
+
+def test_before_the_files_were_named_a_declaration_in_any_outlined_file_counts():
+    """The Arabic runs of 2026-10-27: one question, the storage answer typed,
+    then a draft on `notes.py` -- the answer naming notes/store.py was never
+    asked for, so the scorer cannot hold the model to it."""
+    case = BY_NAME["notes-arabic"]
+    lines = (
+        "`notes.py` defines `def add_note`: a",
+        "`notes.py` defines `def list_notes`: b",
+        "`notes.py` defines `def search_notes`: c",
+        "`README.md` defines `def add_more`: d",
+    )
+    text = rendered(("Notes", lines))
+    assert said(case, ["question", "draft"]) == "\n".join([case.description, case.answers[0]])
+    assert score(case, text, (), ["question", "draft"]).covered == 3
+    assert score(case, text, (), ["question", "question", "draft"]).covered == 0
 
 
 def test_a_guard_does_not_count_where_the_thing_is_new_work():
@@ -750,10 +785,21 @@ def transcripts() -> dict[tuple[str, str], list[dict[str, Any]]]:
     return found
 
 
-SCORED: dict[tuple[str, str], Metrics] = {}
+LUNA = "openrouter--openai--gpt-6-luna"
+SCORED: dict[tuple[str, str], Metrics] = {
+    # The "before" runs, recorded 2026-10-27 on the prompt at 045b31f
+    # (the plan, "The before table").
+    (LUNA, "run1"): Metrics(
+        named=16, covered=7, tested_named=6, tested=3, existence_only=1, principles=4, placed=0,
+        leaks=2, text_drops=5, padded=("converter",), vague_asked=True,
+    ),
+    (LUNA, "run2"): Metrics(
+        named=16, covered=7, tested_named=6, tested=1, existence_only=2, principles=4, placed=0,
+        leaks=2, text_drops=1, padded=(), vague_asked=True,
+    ),
+}
 """The recorded runs' metrics, pinned equal to what the transcripts derive
-(as `measure.MEASURED` is to its fixtures). Empty until the user records
-the "before" run (the plan, order of work, step 2)."""
+(as `measure.MEASURED` is to its fixtures)."""
 
 needs_transcripts = pytest.mark.skipif(not transcripts(), reason=f"nothing recorded yet: {RECORD_COMMAND}")
 
