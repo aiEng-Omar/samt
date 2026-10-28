@@ -1072,8 +1072,9 @@ your words plus one anchor Samt can check -- a path, a path and a symbol, or the
 project's own test command with a test path -- because the tool's schema has no
 other shape: "the login works" cannot come out of it. The draft also lists
 each thing you said the project must do, and every criterion names the one it
-checks: a line that checks nothing you named is dropped, and a thing nothing
-checks is said under the draft (`Nothing checks this yet`). What must stay true
+checks: a line that checks nothing you named is kept and said under the draft
+(`Checks nothing you named`), and so is a thing nothing checks (`Nothing
+checks this yet`). What must stay true
 throughout -- works offline, no account -- is a *principle*, written as a
 bullet above the first phase, where `samt agents` reads it, never a criterion.
 A line that checks only that a source file exists is kept and said, because an

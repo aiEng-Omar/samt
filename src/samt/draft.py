@@ -30,8 +30,8 @@ meant, or come out met on a README existing. Five rules, each structural:
   to the preamble** (the plan). A draft lists the
   `behaviours` the person said the project must do and the `principles` it
   must stay true to; each criterion names in `covers` the behaviour it
-  checks. A line that covers none is dropped, a behaviour no kept line
-  covers is said at review, and the principles are written as the preamble's
+  checks. A line that covers none is kept and said, a behaviour no kept
+  line covers is said at review, and the principles are written as the preamble's
   bullets (`loader.parse_principles`), never as a criterion. A `file_exists`
   line on a source file is kept and said: an empty file meets it. Backticks
   are removed from the person's words rather than costing the line, and an
@@ -442,6 +442,10 @@ class Admitted:
     existence: tuple[tuple[str, str], ...] = ()
     """One `(where, path)` per kept `file_exists` line on a source file of an
     outlined language: an empty file meets it (`existence_lines`)."""
+    unnamed: tuple[tuple[str, str, str], ...] = ()
+    """One `(where, outcome, covers)` per kept line whose `covers` is none of
+    the behaviours listed (`unnamed_lines`): kept, as a weaker line, and
+    covering nothing."""
 
     @property
     def criteria(self) -> int:
@@ -481,6 +485,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
     guards: list[tuple[str, str]] = []
     reasons: list[str] = []
     existence: list[tuple[str, str]] = []
+    unnamed: list[tuple[str, str, str]] = []
     total = 0
     # A behaviour whose words fail the outcome's rules is not shown, but a
     # line covering it still covers something named: a lost line costs more
@@ -519,10 +524,6 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                 dropped.append(f"{where}: {problem}")
                 left.append((where, f'"{_outcome(criterion)}": {_plain(problem)}'))
                 continue
-            if _key(criterion.covers) not in named:
-                dropped.append(f'{where}: {COVERS_NOTHING} (covers "{_unquoted(criterion.covers).strip()}", which is none of the behaviours listed)')
-                left.append((where, f'"{_outcome(criterion)}": it {COVERS_NOTHING}'))
-                continue
             if isinstance(criterion.anchor, PairedAnchor):
                 # A subject that fails its checks costs the subject, not the
                 # line: the command alone is weaker, and still a criterion.
@@ -556,7 +557,13 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             if isinstance(criterion.anchor, FileAnchor) and for_path(_normalise(criterion.anchor.path)) is not None:
                 # Kept -- a weaker line, never a lost one -- and said.
                 existence.append((where, _normalise(criterion.anchor.path)))
-            covered.add(_key(criterion.covers))
+            if _key(criterion.covers) in named:
+                covered.add(_key(criterion.covers))
+            else:
+                # Kept and said, never dropped: a weaker line, never a lost
+                # one. On 2026-10-28 a covers that drifted from the listed
+                # words cost every conversion line of a draft.
+                unnamed.append((where, _outcome(criterion), _unquoted(criterion.covers).strip()))
             total += 1
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
@@ -584,6 +591,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         principles=tuple(principles),
         uncovered=tuple(words for words in shown if _key(words) not in covered),
         existence=tuple(existence),
+        unnamed=tuple(unnamed),
     )
 
 
@@ -662,6 +670,23 @@ def uncovered_lines(admitted: Admitted, *, last: bool) -> list[str]:
     it = "it" if one else "them"
     by_hand = f"add a line for {it} to {FINAL_RESULT} yourself after the draft is written"
     lines.extend(screen.wrap(f"To check {it}, {by_hand}." if last else f"To check {it}, type what to change at the question below, or {by_hand}."))
+    return lines
+
+
+UNNAMED_TITLE = "Checks nothing you named"
+
+
+def unnamed_lines(admitted: Admitted, *, last: bool) -> list[str]:
+    """Each kept line that covers none of the behaviours listed, by its own
+    sentence, and what the person can do about it."""
+    if not admitted.unnamed:
+        return []
+    lines = [UNNAMED_TITLE]
+    for where, outcome, _ in admitted.unnamed:
+        lines.extend(screen.wrap(f'{where}  "{outcome}"', indent=" " * (len(screen.INDENT) + len(where) + 2), first=screen.INDENT))
+    it = "it" if len(admitted.unnamed) == 1 else "them"
+    by_hand = f"edit or delete {it} in {FINAL_RESULT} after the draft is written"
+    lines.extend(screen.wrap(f"Kept as written; {by_hand}." if last else f"Kept as written; say what {it} should check at the question below, or {by_hand}."))
     return lines
 
 
@@ -1134,6 +1159,8 @@ def run(
             say(line)
         for line in uncovered_lines(admitted, last=last):
             say(line)
+        for line in unnamed_lines(admitted, last=last):
+            say(line)
         for line in existence_lines(admitted, last=last):
             say(line)
         if runner is None and admitted.phases:
@@ -1165,6 +1192,10 @@ def run(
         notes = [
             *(f"dropped by the checker: {each}" for each in admitted.dropped),
             *(f"no kept criterion covers this behaviour: {words}" for words in admitted.uncovered),
+            *(
+                f'{COVERS_NOTHING} (covers "{covers}", which is none of the behaviours listed; kept): {where} {outcome}'
+                for where, outcome, covers in admitted.unnamed
+            ),
             *(
                 f"checks only that a file exists (an empty file meets it; anchor the function it must define): {where} {path}"
                 for where, path in admitted.existence

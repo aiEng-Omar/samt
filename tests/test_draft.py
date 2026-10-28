@@ -592,19 +592,40 @@ def test_a_question_mark_inside_an_outcome_is_not_a_question(tmp_path: Path):
     assert admitted.dropped == ()
 
 
-def test_a_line_that_covers_nothing_named_is_dropped_and_covers_matches_word_for_word(tmp_path: Path):
-    """Cause 1: nothing tied a criterion to what the person named."""
+def test_a_line_that_covers_nothing_named_is_kept_said_and_covers_nothing(tmp_path: Path):
+    """Cause 1: nothing tied a criterion to what the person named. A line
+    whose covers is none of the behaviours is kept and said -- a weaker
+    line, never a lost one: on 2026-10-28 dropping it cost converter run1
+    every conversion line, its covers having drifted from the list."""
     root = project(tmp_path)
     lines = [
-        criterion("a note can be added", covers="`Add` a  NOTE", path="src/a.py"),
-        criterion("notes are exported", covers="export notes", path="src/b.py"),
+        criterion("a note can be added", covers="`Add` a  NOTE", path="src/a.md"),
+        criterion("notes are exported", covers="export notes", path="src/b.md"),
     ]
-    admitted = admit(a_draft(("Notes", lines), behaviours=["add a note"]), root=root, snapshot_text=outline(root), runner=None)
-    assert admitted.phases == (Kept("Notes", ("`src/a.py` exists: a note can be added",)),)
-    assert admitted.dropped == (
-        f'1.2: {draft.COVERS_NOTHING} (covers "export notes", which is none of the behaviours listed)',
+    admitted = admit(a_draft(("Notes", lines), behaviours=["add a note", "list notes"]), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == (Kept("Notes", ("`src/a.md` exists: a note can be added", "`src/b.md` exists: notes are exported")),)
+    assert admitted.dropped == () and admitted.left == ()
+    assert admitted.unnamed == (("1.2", "notes are exported", "export notes"),)
+    assert admitted.uncovered == ("list notes",)
+    shown = draft.unnamed_lines(admitted, last=False)
+    assert shown[:2] == [draft.UNNAMED_TITLE, '  1.2  "notes are exported"']
+    assert "say what it should check at the question below" in " ".join(" ".join(shown).split())
+    assert draft.unnamed_lines(Admitted((), ()), last=False) == []
+
+
+def test_a_line_that_covers_nothing_named_is_told_to_the_model_on_a_revision(tmp_path: Path):
+    root = project(tmp_path)
+    drifted = drafted(
+        {"title": "Notes", "criteria": [{"covers": "export notes", "outcome": "notes are exported", "anchor": {"kind": "file_exists", "path": "docs/export.md"}}]},
+        behaviours=["add a note"],
     )
-    assert admitted.left == (("1.2", f'"notes are exported": it {draft.COVERS_NOTHING}'),)
+    client = ScriptedClient(drifted, drafted())
+    approved, terminal = session(root, client, "a notes app", "", "cover the right thing", "y")
+    assert approved is not None
+    assert draft.UNNAMED_TITLE in terminal.said
+    told = client.calls[1]["messages"][2]["content"]
+    assert f'{draft.COVERS_NOTHING} (covers "export notes", which is none of the behaviours listed; kept): 1.1 notes are exported' in told
+    assert "`docs/export.md` exists: notes are exported" in told
 
 
 def test_a_behaviour_no_kept_line_covers_is_said_and_a_guard_covers(tmp_path: Path):

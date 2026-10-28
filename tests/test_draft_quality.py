@@ -788,8 +788,10 @@ LUNA = "openrouter--openai--gpt-6-luna"
 SCORED: dict[tuple[str, str], Metrics] = {
     # The "after" runs, recorded 2026-10-28 on the prompt at e294e51
     # (the plan, "The after table"): below the bar.
+    # Scored through the gate that keeps a line whose covers names nothing
+    # listed (run1's converter, 0/2 when such a line was dropped).
     (LUNA, "run1"): Metrics(
-        named=16, covered=8, tested_named=6, tested=1, existence_only=0, principles=4, placed=3,
+        named=16, covered=10, tested_named=6, tested=3, existence_only=0, principles=4, placed=3,
         leaks=1, text_drops=0, padded=(), vague_asked=True,
     ),
     (LUNA, "run2"): Metrics(

@@ -116,10 +116,13 @@ or discards. It draws the agent layer's rules into code:
   least one) and each criterion names in `covers` the behaviour it checks,
   copied word for word -- a string, never an index: no number stands
   beside a claim on this wire. A line whose `covers` is none of them is
-  dropped (`COVERS_NOTHING`), so a padded line has nothing to cover; a
-  behaviour no kept line covers, a guard counting as cover, is said at
-  review under "Nothing checks this yet" and told to the model on a
-  revision. Structural, as coverage is for claims (docs/boundaries/coverage.md):
+  kept, covers nothing, and is said at review under "Checks nothing you
+  named" (`COVERS_NOTHING`) and told to the model on a revision -- a
+  weaker line, never a lost one: dropped, until 2026-10-28, it cost a
+  recorded draft every conversion line when its `covers` drifted from the
+  listed words. A behaviour no kept line covers, a guard counting as
+  cover, is said at review under "Nothing checks this yet" and told to the
+  model on a revision. Structural, as coverage is for claims (docs/boundaries/coverage.md):
   in the walkthrough of 2026-10-27 three behaviours had become one line that
   checked a file existed.
 - **Principles go to the preamble.** The draft branch lists `principles`
