@@ -5,7 +5,7 @@ feedback, or discards. Nothing is written without that approval.
 The problem it solves: a new user gets a goal file that says TODO and a blank
 page, and writing checkable criteria is the hardest part of using Samt. A
 vague goal ("easy to set up") makes Samt check something weaker than what was
-meant, or come out met on a README existing. Four rules, each structural:
+meant, or come out met on a README existing. Five rules, each structural:
 
 - **The goal describes what the person wants, not what exists.** A goal
   derived from the code on disk comes out met on day one and Samt checks
@@ -26,6 +26,16 @@ meant, or come out met on a README existing. Four rules, each structural:
   check. Code renders the line in `samt init`'s four shapes,
   so every drafted criterion is `models.anchored` by construction and the
   proposer's gate already knows how to ground a claim against it.
+- **Every criterion covers one thing the person named, and principles go
+  to the preamble** (the plan). A draft lists the
+  `behaviours` the person said the project must do and the `principles` it
+  must stay true to; each criterion names in `covers` the behaviour it
+  checks. A line that covers none is dropped, a behaviour no kept line
+  covers is said at review, and the principles are written as the preamble's
+  bullets (`loader.parse_principles`), never as a criterion. A `file_exists`
+  line on a source file is kept and said: an empty file meets it. Backticks
+  are removed from the person's words rather than costing the line, and an
+  outcome that is a question is dropped.
 - **Commands are quoted from the manifest.** The `test_passes` anchor is on
   the wire only when `init.detect_runner` found a runner, and its argv must
   start with that runner's tokens: the model may add a test path, never
@@ -59,7 +69,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import screen
 from samt.init import Runner, detect_runner
-from samt.languages import probeable
+from samt.languages import for_path, probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import (
     GUARD,
@@ -118,7 +128,9 @@ class DraftError(Exception):
 
 class FileAnchor(BaseModel):
     """A path, relative to the project root with forward slashes, that must
-    exist when the phase is finished. Not a path that already exists."""
+    exist when the phase is finished. Not a path that already exists. Only
+    for a file whose existence is itself the outcome (a README, a config
+    file, a manifest), never a source file: an empty file would meet it."""
 
     model_config = _STRICT
     kind: Literal["file_exists"]
@@ -127,8 +139,10 @@ class FileAnchor(BaseModel):
 
 class SymbolAnchor(BaseModel):
     """A path and the symbol that file must declare when the phase is
-    finished, written as its head: `def login`, `class Store`, `export
-    function login`, `func (s *Server) Start`."""
+    finished, written as its head: def login, class Store, export function
+    login, func (s *Server) Start. The anchor for a behaviour: the
+    declaration of the function or class that does it, in the file the
+    person named for it."""
 
     model_config = _STRICT
     kind: Literal["contains"]
@@ -160,15 +174,21 @@ class PairedAnchor(BaseModel):
 
 
 Anchor = Annotated[
-    Union[FileAnchor, SymbolAnchor, CommandAnchor, PairedAnchor], Field(discriminator="kind")
+    # The declaration first and the existence check last: listed first, a
+    # file_exists read as the default anchor (the plan).
+    Union[SymbolAnchor, PairedAnchor, CommandAnchor, FileAnchor], Field(discriminator="kind")
 ]
 
 
 class DraftCriterion(BaseModel):
-    """One acceptance criterion: what must be true, in the person's words, and
-    the one place the checker looks to test it."""
+    """One acceptance criterion: the one behaviour it checks (covers, copied
+    word for word from behaviours), what must be true when it is finished in
+    the person's words (a statement, never a question, and no backticks: the
+    checker quotes the anchor itself), and the one place the checker looks
+    to test it."""
 
     model_config = _STRICT
+    covers: str = Field(min_length=1)
     outcome: str = Field(min_length=1)
     anchor: Anchor
 
@@ -191,10 +211,16 @@ class Question(BaseModel):
 
 
 class Draft(BaseModel):
-    """The proposed goal: phases in order, each with its criteria."""
+    """The proposed goal. behaviours: every thing the person said the
+    finished project must do, one per item, in their words. principles: what
+    must stay true throughout and is never a criterion (works offline, no
+    account, runs on Windows), empty when the person stated none. phases: in
+    order, each criterion covering one of the behaviours."""
 
     model_config = _STRICT
     kind: Literal["draft"]
+    behaviours: list[str] = Field(min_length=1)
+    principles: list[str]
     phases: list[DraftPhase] = Field(min_length=1)
 
 
@@ -261,38 +287,49 @@ channels are part of the goal: WhatsApp, web, others?"). A description of a \
 sentence or less that settles none of these is never enough to draft from; ask \
 before guessing. One thing at a time, and never more than a few in all.
 - A draft, once the description settles what the thing is and what would show \
-it finished: the fewest phases and criteria that cover the stated goal, scaled \
-to its size. A bug fix is one phase with one or two criteria; a new product is \
-a handful of phases. Never pad.
+it finished. First list, in behaviours, every thing the person said the \
+finished project must do, one per item, in their words. List in principles \
+what must stay true throughout (works offline, no account, runs on Windows): \
+a principle is written above the phases and is never a criterion, so it is \
+never part of an outcome. Then the fewest phases and criteria that cover \
+every behaviour named, scaled to its size: at least one criterion per \
+behaviour, each naming in covers the behaviour it checks, copied word for \
+word. A bug fix is one phase with one or two criteria; a new product is a \
+handful of phases. Never pad.
 
-Every criterion is an outcome plus one anchor. The outcome is what must be \
-true, in the person's words — "the second request answers in under 50 ms" — \
-never how it is achieved ("use Redis"), and never a judgement. The anchor is \
-the one place the checker looks:
+Every criterion is an outcome plus one anchor. The outcome is a statement of \
+what must be true when the work is finished, in the person's words — "the \
+second request answers in under 50 ms" — never how it is achieved ("use \
+Redis"), never a judgement, and never a question: a question belongs in the \
+question turn. Write it without backticks; the checker quotes the anchor itself. The \
+anchor is the one place the checker looks:
 
-- file_exists: a path that must exist when the phase is finished.
 - contains: a path and the symbol that file must declare, written as its head \
-(`def login`, `class Store`, `export function login`).
+(def login, class Store, export function login). This is the anchor for a \
+behaviour: the declaration of the function or class that does it, in the file \
+the person named for it.
+- file_exists: a path that must exist when the phase is finished. Only for a \
+file whose existence is itself the outcome (a README, a config file, a \
+manifest), never for a source file: an empty file would meet it.
 
-Paths are relative to the project root, with forward slashes. Prefer, in each \
-phase, one criterion for the location of the work and, where a test command is \
-available, one for its behaviour.
+An answer that names files says where the anchors go; it is not more outcome \
+text. Paths are relative to the project root, with forward slashes.
 """
 
 RUNNER = """\
 
-This project's test command is `{command}` ({source}), so two more anchors \
+This project's test command is {command} ({source}), so two more anchors \
 are available:
 
-- test_passes: that command, as a list of tokens, optionally followed by one \
-test path — {example}. The tokens must start with exactly {argv}; any other \
-runner is discarded. Use it for behaviour: the test named should show the \
-outcome.
-- test_checks: the same command, plus the one symbol that test is there to \
-check -- a path and the symbol's head, as for contains. Prefer it over \
-test_passes whenever a test is meant to show one function or class working: \
-the checker then also confirms that the test really depends on that symbol, \
-so a test that was emptied to make it pass is caught.
+- test_checks: that command, plus the one symbol the test is there to check \
+-- a path and the symbol's head, as for contains. This is the anchor for a \
+behaviour here: the test plus the function or class it checks. The checker \
+then also confirms that the test really depends on that symbol, so a test \
+that was emptied to make it pass is caught.
+- test_passes: the command alone, as a list of tokens, optionally followed by \
+one test path — {example}. The tokens must start with exactly {argv}; any \
+other runner is discarded. Use it when a test shows an outcome no one symbol \
+does.
 """
 
 TOOL_DESCRIPTION = (
@@ -396,6 +433,15 @@ class Admitted:
     """What the person is shown of `dropped`, one `(where, words)` each: the
     line by its own sentence and why in plain words (`left_lines`). The
     model, on a revision, is told `dropped` as it stands."""
+    principles: tuple[str, ...] = ()
+    """The preamble's bullets as they will be written (`render`), never a
+    criterion."""
+    uncovered: tuple[str, ...] = ()
+    """The behaviours the person named that no kept line covers, guards
+    included (`uncovered_lines`)."""
+    existence: tuple[tuple[str, str], ...] = ()
+    """One `(where, path)` per kept `file_exists` line on a source file of an
+    outlined language: an empty file meets it (`existence_lines`)."""
 
     @property
     def criteria(self) -> int:
@@ -411,14 +457,22 @@ class Admitted:
 EXISTS = "already on disk"
 DECLARED = "already declared there"
 NO_RUNNER = "a command anchor, but the project has no test command to quote"
+COVERS_NOTHING = "checks nothing you named"
+MAX_PRINCIPLES = 5
+"""The preamble's cap (decided 2026-10-27), applied in order, what fell off
+named, as the other caps are."""
 
 _VERDICT = re.compile("|".join(rf"\b{v.value}\b" for v in Verdict), re.IGNORECASE)
 _PHASE_PREFIX = re.compile(r"^\s*phase\s*\d+\s*[—:\-]*\s*", re.IGNORECASE)
+_QUESTION_MARKS = ("?", "؟", "？")
+"""The ASCII, the Arabic (U+061F) and the full-width question mark: the rule
+reads the mark, never a language's words."""
 
 
 def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None) -> Admitted:
     """Every drafted criterion through the gate, in order; caps last, so what
-    fell off the end is named as such and not as a fault of its own."""
+    fell off the end is named as such and not as a fault of its own. Then
+    what the person named and nothing kept checks, and the principles."""
     outline = symbols_by_path(snapshot_text)
     root = Path(root)
     phases: list[Kept] = []
@@ -426,9 +480,24 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
     left: list[tuple[str, str]] = []
     guards: list[tuple[str, str]] = []
     reasons: list[str] = []
+    existence: list[tuple[str, str]] = []
     total = 0
+    # A behaviour whose words fail the outcome's rules is not shown, but a
+    # line covering it still covers something named: a lost line costs more
+    # than an unlisted behaviour.
+    named = {_key(behaviour) for behaviour in draft.behaviours}
+    shown: list[str] = []
+    for b, behaviour in enumerate(draft.behaviours, start=1):
+        words = _unquoted(behaviour).strip()
+        problem = _text_problem(words)
+        if problem:
+            dropped.append(f"behaviour {b}: {problem}")
+            left.append((f"behaviour {b}", f"its words {problem}"))
+        elif words not in shown:
+            shown.append(words)
+    covered: set[str] = set()
     for p, phase in enumerate(draft.phases, start=1):
-        title = _PHASE_PREFIX.sub("", phase.title).strip()
+        title = _PHASE_PREFIX.sub("", _unquoted(phase.title)).strip()
         problem = _text_problem(title)
         if problem:
             dropped.append(f"phase {p}: title {problem}")
@@ -441,10 +510,18 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         lines: list[str] = []
         for c, criterion in enumerate(phase.criteria, start=1):
             where = f"{p}.{c}"
+            # Backticks are the file's own quoting: removed from the person's
+            # words, never fatal there (a whole line was lost to two
+            # characters). Inside a path or a symbol they stay a problem.
+            criterion = criterion.model_copy(update={"outcome": _unquoted(criterion.outcome)})
             problem = _problem(criterion, root, outline, runner)
             if problem:
                 dropped.append(f"{where}: {problem}")
                 left.append((where, f'"{_outcome(criterion)}": {_plain(problem)}'))
+                continue
+            if _key(criterion.covers) not in named:
+                dropped.append(f'{where}: {COVERS_NOTHING} (covers "{_unquoted(criterion.covers).strip()}", which is none of the behaviours listed)')
+                left.append((where, f'"{_outcome(criterion)}": it {COVERS_NOTHING}'))
                 continue
             if isinstance(criterion.anchor, PairedAnchor):
                 # A subject that fails its checks costs the subject, not the
@@ -454,6 +531,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                     dropped.append(f"{where}: subject dropped ({problem}); the command is kept without it")
                     left.append((where, f'"{_outcome(criterion)}": kept without the symbol it names, because {_plain(problem)}'))
                     criterion = DraftCriterion(
+                        covers=criterion.covers,
                         outcome=criterion.outcome,
                         anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
                     )
@@ -475,13 +553,50 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                 reasons.append(reason)
             else:
                 lines.append(line_of(criterion))
+            if isinstance(criterion.anchor, FileAnchor) and for_path(_normalise(criterion.anchor.path)) is not None:
+                # Kept -- a weaker line, never a lost one -- and said.
+                existence.append((where, _normalise(criterion.anchor.path)))
+            covered.add(_key(criterion.covers))
             total += 1
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
             left.append((f"phase {p}", f'"{title}": nothing was left in it'))
             continue
         phases.append(Kept(title, tuple(lines)))
-    return Admitted(tuple(phases), tuple(dropped), tuple(guards), tuple(reasons), tuple(left))
+    principles: list[str] = []
+    for n, principle in enumerate(draft.principles, start=1):
+        words = _unquoted(principle).strip()
+        problem = _text_problem(words)
+        if problem:
+            dropped.append(f"principle {n}: {problem}")
+            left.append((f"principle {n}", f"its words {problem}"))
+        elif len(principles) >= MAX_PRINCIPLES:
+            dropped.append(f"principle {n}: over the cap of {MAX_PRINCIPLES} principles")
+            left.append((f"principle {n}", f'"{words}": more than the {MAX_PRINCIPLES} principles a draft keeps'))
+        elif words not in principles:
+            principles.append(words)
+    return Admitted(
+        tuple(phases),
+        tuple(dropped),
+        tuple(guards),
+        tuple(reasons),
+        tuple(left),
+        principles=tuple(principles),
+        uncovered=tuple(words for words in shown if _key(words) not in covered),
+        existence=tuple(existence),
+    )
+
+
+def _unquoted(text: str) -> str:
+    """The person's words without backticks, runs of spaces collapsed; line
+    breaks kept, so a second line is still said as one."""
+    return re.sub(r"[ \t]{2,}", " ", text.replace("`", ""))
+
+
+def _key(text: str) -> str:
+    """A behaviour as `covers` is matched to it: copied word for word, so
+    only backticks, spacing and letter case may differ."""
+    return " ".join(_unquoted(text).split()).casefold()
 
 
 _PLAIN_PREFIXES = (
@@ -528,6 +643,64 @@ def left_lines(admitted: Admitted, *, last: bool) -> list[str]:
     return lines
 
 
+UNCOVERED_ONE = "Nothing checks this yet"
+UNCOVERED_MANY = "Nothing checks these yet"
+
+
+def uncovered_lines(admitted: Admitted, *, last: bool) -> list[str]:
+    """What the person named that no kept line checks, in their words, and
+    what they can do about it, as `left_lines` says it."""
+    if not admitted.uncovered:
+        return []
+    one = len(admitted.uncovered) == 1
+    if one:
+        lines = screen.wrap(f"{UNCOVERED_ONE}: {admitted.uncovered[0]}", first="")
+    else:
+        lines = [f"{UNCOVERED_MANY}:"]
+        for words in admitted.uncovered:
+            lines.extend(screen.wrap(f"- {words}", indent=screen.INDENT * 2))
+    it = "it" if one else "them"
+    by_hand = f"add a line for {it} to {FINAL_RESULT} yourself after the draft is written"
+    lines.extend(screen.wrap(f"To check {it}, {by_hand}." if last else f"To check {it}, type what to change at the question below, or {by_hand}."))
+    return lines
+
+
+EXISTENCE_TITLE = "Checks only that a file exists"
+
+
+def existence_lines(admitted: Admitted, *, last: bool) -> list[str]:
+    """Each kept `file_exists` line on a source file, said: an empty file
+    meets it (decided 2026-10-27: kept and said, never dropped)."""
+    if not admitted.existence:
+        return []
+    lines = [EXISTENCE_TITLE]
+    for where, path in admitted.existence:
+        lines.extend(
+            screen.wrap(
+                f"{where}  checks only that {path} exists; an empty file meets it.",
+                indent=" " * (len(screen.INDENT) + len(where) + 2),
+                first=screen.INDENT,
+            )
+        )
+    each = "it" if len(admitted.existence) == 1 else "each"
+    lines.extend(
+        screen.wrap(
+            f"To check what it does, name the function {each} must define in {FINAL_RESULT} yourself."
+            if last
+            else f"To check what it does, ask at the question below for the function {each} must define."
+        )
+    )
+    return lines
+
+
+NO_TEST_COMMAND = (
+    "There is no test command here, so these lines check that the code declares "
+    "each thing, not that it works."
+)
+"""Said under a draft for a project without a runner: code never invents
+one (the commands rule), so the ceiling is said instead."""
+
+
 def guard_line_of(criterion: DraftCriterion) -> str:
     """The same line as `line_of`, marked as a guard (`models.guard`)."""
     return f"{GUARD} {line_of(criterion)}"
@@ -565,6 +738,10 @@ def _problem(
     problem = _text_problem(criterion.outcome)
     if problem:
         return f"outcome {problem}"
+    if criterion.outcome.strip().endswith(_QUESTION_MARKS):
+        # Not something that is true when the phase is finished: on
+        # 2026-10-27 a model's own unanswered question came back as one.
+        return "outcome is a question"
     anchor = criterion.anchor
     if isinstance(anchor, (CommandAnchor, PairedAnchor)):
         # A paired anchor's command is checked exactly as a command anchor's;
@@ -665,7 +842,8 @@ def _text_problem(text: str) -> str | None:
     """One line of the person's words: not empty, not two lines, not a TODO,
     not a verdict — a verdict word in a criterion exempts that word from the
     proposer's leak check for every claim under it — and no backtick, which
-    is the goal file's own quoting."""
+    is the goal file's own quoting. `admit` removes backticks from words
+    (`_unquoted`) before asking, so here the last rule holds a symbol."""
     if not text.strip():
         return "is empty"
     if "\n" in text.strip() or "\r" in text:
@@ -702,11 +880,15 @@ def _normalise(path: str) -> str:
 
 def render(admitted: Admitted, name: str, today: date) -> str:
     """FINAL_RESULT.md as it will be written: the header comment above the
-    first `## ` (the loader drops everything before the first heading),
-    then one `## Phase n — title` per kept phase and one `- ` per line."""
+    first `## ` (the loader drops everything before the first heading), the
+    principles as `- ` bullets beneath it (what `loader.parse_principles`
+    reads), then one `## Phase n — title` per kept phase and one `- ` per
+    line."""
     comment = [
         f"<!-- Drafted by `samt init --draft` on {today} from your description. Every line",
-        "is yours to change. A phase is a `## ` heading; each `- ` bullet is one acceptance",
+        "is yours to change. A `- ` bullet above the first phase is a principle: what the",
+        "project stays true to throughout, read by `samt agents` and never checked.",
+        "A phase is a `## ` heading; each `- ` bullet under it is one acceptance",
         "criterion Samt checks against the files on disk: a path exists, a file defines a",
         "symbol, a test command passes, or a test command passes and names the symbol it checks",
         "(commands only under --run-tests; with a symbol, Samt also checks that the test",
@@ -718,6 +900,8 @@ def render(admitted: Admitted, name: str, today: date) -> str:
         "one. -->",
     ]
     lines = [f"# FINAL_RESULT — {name}", "", *comment]
+    if admitted.principles:
+        lines += ["", *(f"- {principle}" for principle in admitted.principles)]
     for n, phase in enumerate(admitted.phases, start=1):
         lines += ["", f"## Phase {n} — {phase.title}", *(f"- {line}" for line in phase.lines)]
     return "\n".join(lines) + "\n"
@@ -948,6 +1132,13 @@ def run(
         last = calls >= MAX_CALLS
         for line in left_lines(admitted, last=last):
             say(line)
+        for line in uncovered_lines(admitted, last=last):
+            say(line)
+        for line in existence_lines(admitted, last=last):
+            say(line)
+        if runner is None and admitted.phases:
+            for line in screen.wrap(NO_TEST_COMMAND, indent="", first=""):
+                say(line)
         for line in guard_lines(admitted):
             say(line)
         # A draft with nothing to reach is not a goal: nothing survived, or
@@ -973,6 +1164,11 @@ def run(
             feedback = answer
         notes = [
             *(f"dropped by the checker: {each}" for each in admitted.dropped),
+            *(f"no kept criterion covers this behaviour: {words}" for words in admitted.uncovered),
+            *(
+                f"checks only that a file exists (an empty file meets it; anchor the function it must define): {where} {path}"
+                for where, path in admitted.existence
+            ),
             *(
                 f"kept as a guard (already true today, not progress): {where} {outcome} — {reason}"
                 for (where, outcome), reason in zip(admitted.guards, admitted.reasons)

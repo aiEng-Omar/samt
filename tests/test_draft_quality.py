@@ -590,13 +590,9 @@ WALKTHROUGH_LINE = (
 
 
 def rendered(*phases: tuple[str, tuple[str, ...]], principles: Sequence[str] = ()) -> str:
-    """A file as the draft renders it today, with preamble bullets put
-    after the header comment where the plan's step 5 will write them."""
-    text = draft.render(Admitted(tuple(Kept(title, lines) for title, lines in phases), ()), "notes-new", TODAY)
-    if principles:
-        head, sep, rest = text.partition("\n## ")
-        text = head + "\n" + "".join(f"- {p}\n" for p in principles) + sep + rest
-    return text
+    """A file as the draft renders it, principles in the preamble."""
+    kept = tuple(Kept(title, lines) for title, lines in phases)
+    return draft.render(Admitted(kept, (), principles=tuple(principles)), "notes-new", TODAY)
 
 
 def test_the_walkthroughs_draft_fails_every_check_it_should():
@@ -732,7 +728,10 @@ def test_each_part_of_the_bar_holds_a_run_below_it(change: dict[str, Any], words
 
 
 def drafted_now(*criteria: dict[str, Any]) -> Any:
-    return tool_call({"turn": {"kind": "draft", "phases": [{"title": "Notes", "criteria": list(criteria)}]}}, name=TOOL_NAME)
+    """A draft whose behaviours are its lines' `covers`."""
+    behaviours = list(dict.fromkeys(c["covers"] for c in criteria))
+    turn = {"kind": "draft", "behaviours": behaviours, "principles": [], "phases": [{"title": "Notes", "criteria": list(criteria)}]}
+    return tool_call({"turn": turn}, name=TOOL_NAME)
 
 
 def asked(text: str) -> Any:
@@ -742,9 +741,9 @@ def asked(text: str) -> Any:
 def test_a_scripted_session_types_the_answers_in_order_and_says_yes(tmp_path: Path):
     case = BY_NAME["notes-new"]
     good = [
-        {"outcome": "a note can be added", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def add"}},
-        {"outcome": "notes are listed newest first", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def list_notes"}},
-        {"outcome": "a note has `tags`", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def tag"}},
+        {"covers": "add a note", "outcome": "a note can be added", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def add"}},
+        {"covers": "list notes", "outcome": "notes are listed newest first", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def list_notes"}},
+        {"covers": "tag a note", "outcome": "a note has tags?", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def tag"}},
     ]
     client = ScriptedClient(asked("Where are the notes kept?"), asked("Which files?"), drafted_now(*good))
     session = drive(case, folder(case, tmp_path), client, model="m")
@@ -753,14 +752,14 @@ def test_a_scripted_session_types_the_answers_in_order_and_says_yes(tmp_path: Pa
     sent = [call["messages"][-1]["content"] for call in client.calls[1:]]
     assert sent == [NOTES_ANSWERS[0], NOTES_ANSWERS[1]]
     assert session.approved and session.text is not None and session.text.startswith("# FINAL_RESULT — notes-new")
-    assert session.dropped == ("1.3: outcome contains a backtick",)
+    assert session.dropped == ("1.3: outcome is a question",)
     got = score(case, session.text, session.dropped, session.turns)
     assert (got.covered, got.text_drops) == (2, 1)
 
 
 def test_a_question_past_the_answers_gets_an_empty_line_which_drafts_now(tmp_path: Path):
     case = BY_NAME["bugfix"]  # one answer
-    draft_line = {"outcome": "search ignores case", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def search_any_case"}}
+    draft_line = {"covers": "search ignores case", "outcome": "search ignores case", "anchor": {"kind": "contains", "path": "notes/store.py", "symbol": "def search_any_case"}}
     client = ScriptedClient(asked("Which file?"), asked("Anything else?"), drafted_now(draft_line))
     session = drive(case, folder(case, tmp_path), client, model="m")
     assert client.calls[2]["messages"][-1]["content"] == draft.DRAFT_NOW
@@ -769,7 +768,7 @@ def test_a_question_past_the_answers_gets_an_empty_line_which_drafts_now(tmp_pat
 
 def test_a_refused_draft_is_scored_on_what_it_showed_and_not_approved(tmp_path: Path):
     case = BY_NAME["todo-existing"]
-    held = {"outcome": "items can be added", "anchor": {"kind": "contains", "path": "todo/store.py", "symbol": "def add"}}
+    held = {"covers": "add an item", "outcome": "items can be added", "anchor": {"kind": "contains", "path": "todo/store.py", "symbol": "def add"}}
     session = drive(case, folder(case, tmp_path), ScriptedClient(drafted_now(held)), model="m")
     assert not session.approved and session.text is not None and "guard:" in session.text
 
@@ -785,21 +784,13 @@ def transcripts() -> dict[tuple[str, str], list[dict[str, Any]]]:
     return found
 
 
-LUNA = "openrouter--openai--gpt-6-luna"
-SCORED: dict[tuple[str, str], Metrics] = {
-    # The "before" runs, recorded 2026-10-27 on the prompt at 045b31f
-    # (the plan, "The before table").
-    (LUNA, "run1"): Metrics(
-        named=16, covered=7, tested_named=6, tested=3, existence_only=1, principles=4, placed=0,
-        leaks=2, text_drops=5, padded=("converter",), vague_asked=True,
-    ),
-    (LUNA, "run2"): Metrics(
-        named=16, covered=7, tested_named=6, tested=1, existence_only=2, principles=4, placed=0,
-        leaks=2, text_drops=1, padded=(), vague_asked=True,
-    ),
-}
+SCORED: dict[tuple[str, str], Metrics] = {}
 """The recorded runs' metrics, pinned equal to what the transcripts derive
-(as `measure.MEASURED` is to its fixtures)."""
+(as `measure.MEASURED` is to its fixtures). The "before" runs of
+2026-10-27 were recorded on the prompt at 045b31f and are in
+the plan, "The before table"; their transcripts no
+longer parse under this schema and were removed with their entries. Empty
+until the user records the "after" runs (order of work, step 4)."""
 
 needs_transcripts = pytest.mark.skipif(not transcripts(), reason=f"nothing recorded yet: {RECORD_COMMAND}")
 

@@ -55,7 +55,8 @@ or discards. It draws the agent layer's rules into code:
 - **A criterion on the wire is an outcome plus one anchor, never prose.**
   Rule 2's mechanism applied to the goal: the strict tool schema
   (`draft.tool_schema`, one forced tool, `draft_goal`) has no free-text
-  criterion — `outcome` is the sentence in the user's words, `anchor` a
+  criterion — `covers` names the behaviour it checks (below), `outcome` is
+  the sentence in the user's words, `anchor` a
   path, a path and a symbol, or a command's argv, a discriminated union like
   `Evidence`. Code renders the line in `samt init`'s three shapes
   (`` `path` exists: outcome ``, `` `path` defines `symbol`: outcome ``,
@@ -97,13 +98,48 @@ or discards. It draws the agent layer's rules into code:
   hold for free. One Pydantic class still accepts the cut branch, so `admit`
   drops a command anchor without a runner and `parse_reply` refuses a
   question where the wire offered none.
-- **An outcome is one line in the user's words.** Not empty, not two lines,
-  not `TODO`, no backtick, no verdict word (it would exempt that word from
-  `_verdict_leak` for every claim under it), and a file or symbol line whose
-  outcome makes it `command_shaped` is dropped — it would be tagged
-  `[command not claimed]` forever. Titles the same.
+- **An outcome is one line in the user's words, a statement, never a
+  question.** Not empty, not two lines, not `TODO`, no verdict word (it
+  would exempt that word from `_verdict_leak` for every claim under it), and
+  a file or symbol line whose outcome makes it `command_shaped` is dropped —
+  it would be tagged `[command not claimed]` forever. Titles the same. A
+  backtick is removed by code (`draft._unquoted`), from an outcome, a
+  title, a behaviour and a principle, and the rules then run on what is
+  left: until 2026-10-27 a backtick cost the whole line, and the prompt
+  itself quoted code in backticks. Inside a path or a symbol it stays a
+  problem. An outcome whose last character is a question mark (`?`, `؟`,
+  `？`: the mark, never a language's words) is dropped and said: a model's
+  own unanswered question once came back as one (the plan).
+- **Every criterion covers one thing the person named; a named thing
+  nothing covers is said.** The draft branch lists `behaviours` (every
+  thing the person said the finished project must do, in their words, at
+  least one) and each criterion names in `covers` the behaviour it checks,
+  copied word for word -- a string, never an index: no number stands
+  beside a claim on this wire. A line whose `covers` is none of them is
+  dropped (`COVERS_NOTHING`), so a padded line has nothing to cover; a
+  behaviour no kept line covers, a guard counting as cover, is said at
+  review under "Nothing checks this yet" and told to the model on a
+  revision. Structural, as coverage is for claims (docs/boundaries/coverage.md):
+  in the walkthrough of 2026-10-27 three behaviours had become one line that
+  checked a file existed.
+- **Principles go to the preamble.** The draft branch lists `principles`
+  (what must stay true throughout, never checked; empty when none was
+  stated), and `render` writes them as the `- ` bullets between the header
+  comment and the first `## `, exactly what `loader.parse_principles`
+  reads for `samt agents`. Each passes the outcome's text rules; at most
+  `MAX_PRINCIPLES` (5), in order, what fell off named.
+- **A declaration, not an existence check, for a behaviour.** The prompt
+  and the anchors' docstrings say it: `contains` (or, with a runner,
+  `test_checks`) is the anchor for a behaviour, in the file the person
+  named for it; `file_exists` only where a file's existence is the outcome
+  (a README, a config file, a manifest); an answer naming files says where
+  anchors go. A `file_exists` line on a file in an outlined language
+  (`languages.for_path`) is kept -- a weaker line, never a lost one -- and
+  said at review: an empty file meets it. Without a runner, one line says
+  the ceiling (`NO_TEST_COMMAND`): the lines check that the code declares
+  each thing, not that it works. Code never invents a runner.
 - **The fewest criteria, under a cap.** The prompt asks for the fewest that
-  cover the stated goal, scaled to its size; code caps at `MAX_PHASES` (6),
+  cover every behaviour named, scaled to its size; code caps at `MAX_PHASES` (6),
   `MAX_PER_PHASE` (4) and `MAX_CRITERIA` (12) in order, naming what fell off
   (strict mode has no `maxItems`).
 - **Every call is typed, priced before, recorded after.** At most

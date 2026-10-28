@@ -68,7 +68,7 @@ from samt.draft import (
 )
 from samt.bearing import Pair, pairs
 from samt.init import SCAFFOLD_MARK, Runner, detect_runner, goal_text, is_scaffold
-from samt.loader import FINAL_RESULT, parse_final_result
+from samt.loader import FINAL_RESULT, parse_final_result, parse_principles
 from samt.setup import OFFER as SETUP_OFFER
 from samt.models import (
     GUARD,
@@ -123,7 +123,12 @@ def outline(root: Path) -> str:
     return render_snapshot(take(root))
 
 
-def criterion(outcome: str = "items survive a restart", **anchor: Any) -> DraftCriterion:
+NAMED = "the thing the person asked for"
+"""What every scripted line covers unless a test says otherwise, so a test
+of something else never meets a behaviour drop or an uncovered one."""
+
+
+def criterion(outcome: str = "items survive a restart", covers: str = NAMED, **anchor: Any) -> DraftCriterion:
     kind = anchor.get("kind", "file_exists")
     if kind == "file_exists":
         made: Any = FileAnchor(kind="file_exists", path=anchor.get("path", "src/store.py"))
@@ -131,11 +136,23 @@ def criterion(outcome: str = "items survive a restart", **anchor: Any) -> DraftC
         made = SymbolAnchor(kind="contains", path=anchor.get("path", "src/store.py"), symbol=anchor.get("symbol", "def save"))
     else:
         made = CommandAnchor(kind="test_passes", argv=list(anchor.get("argv", ["pytest", "tests/test_store.py"])))
-    return DraftCriterion(outcome=outcome, anchor=made)
+    return DraftCriterion(covers=covers, outcome=outcome, anchor=made)
 
 
-def a_draft(*phases: tuple[str, list[DraftCriterion]]) -> Draft:
-    return Draft(kind="draft", phases=[DraftPhase(title=title, criteria=crit) for title, crit in phases])
+def a_draft(
+    *phases: tuple[str, list[DraftCriterion]],
+    behaviours: list[str] | None = None,
+    principles: tuple[str, ...] = (),
+) -> Draft:
+    """A draft whose behaviours are, unless given, every line's `covers`."""
+    if behaviours is None:
+        behaviours = list(dict.fromkeys(c.covers for _, crit in phases for c in crit)) or [NAMED]
+    return Draft(
+        kind="draft",
+        behaviours=behaviours,
+        principles=list(principles),
+        phases=[DraftPhase(title=title, criteria=crit) for title, crit in phases],
+    )
 
 
 def payload(turn: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +163,9 @@ def question(text: str = "Is Telegram part of the goal?") -> ChatCompletion:
     return tool_call(payload({"kind": "question", "text": text}), name=TOOL_NAME)
 
 
-def drafted(*phases: dict[str, Any]) -> ChatCompletion:
+def drafted(*phases: dict[str, Any], behaviours: list[str] | None = None, principles: tuple[str, ...] = ()) -> ChatCompletion:
+    """A scripted draft on the wire; as `a_draft`, a line without `covers`
+    covers `NAMED` and the behaviours are every line's `covers`."""
     if not phases:
         phases = (
             {
@@ -160,7 +179,13 @@ def drafted(*phases: dict[str, Any]) -> ChatCompletion:
                 ],
             },
         )
-    return tool_call(payload({"kind": "draft", "phases": list(phases)}), name=TOOL_NAME)
+    phases = tuple(
+        {**phase, "criteria": [{"covers": NAMED, **c} for c in phase["criteria"]]} for phase in phases
+    )
+    if behaviours is None:
+        behaviours = list(dict.fromkeys(c["covers"] for phase in phases for c in phase["criteria"])) or [NAMED]
+    turn = {"kind": "draft", "behaviours": behaviours, "principles": list(principles), "phases": list(phases)}
+    return tool_call(payload(turn), name=TOOL_NAME)
 
 
 # --- the schema is the guardrail --------------------------------------------------
@@ -218,11 +243,33 @@ def test_the_schema_has_no_oneof_and_no_discriminator():
     assert '"anyOf"' in text
 
 
-def test_a_criterion_on_the_wire_is_an_outcome_plus_one_anchor_and_nothing_else():
+def test_a_criterion_on_the_wire_is_an_outcome_plus_one_anchor_and_the_behaviour_it_covers():
     schema = tool_schema(runner=True, questions_left=True)
-    assert sorted(schema["$defs"]["DraftCriterion"]["properties"]) == ["anchor", "outcome"]
+    assert sorted(schema["$defs"]["DraftCriterion"]["properties"]) == ["anchor", "covers", "outcome"]
+    assert schema["$defs"]["DraftCriterion"]["properties"]["covers"]["type"] == "string"
     kinds = [schema["$defs"][name]["properties"]["kind"]["const"] for name in ("FileAnchor", "SymbolAnchor", "CommandAnchor")]
     assert kinds == ["file_exists", "contains", "test_passes"]
+
+
+def test_a_draft_on_the_wire_lists_the_behaviours_named_and_the_principles():
+    """Cause 1 and 3 of the plan: nothing listed what the
+    person named, and nothing had room for a principle."""
+    schema = tool_schema(runner=False, questions_left=True)
+    draft_schema = schema["$defs"]["Draft"]
+    assert list(draft_schema["properties"]) == ["kind", "behaviours", "principles", "phases"]
+    assert draft_schema["properties"]["behaviours"] == {"items": {"type": "string"}, "minItems": 1, "title": "Behaviours", "type": "array"}
+    assert draft_schema["properties"]["principles"]["items"] == {"type": "string"}
+    assert "minItems" not in draft_schema["properties"]["principles"]
+
+
+def test_the_declaration_is_listed_first_and_the_existence_check_last():
+    """Cause 2: file_exists stood first in the union and in the prompt."""
+    criterion_schema = tool_schema(runner=True, questions_left=True)["$defs"]["DraftCriterion"]
+    order = [branch["$ref"].removeprefix("#/$defs/") for branch in criterion_schema["properties"]["anchor"]["anyOf"]]
+    assert order == ["SymbolAnchor", "PairedAnchor", "CommandAnchor", "FileAnchor"]
+    system = build_request("x", (), "", model=MODEL, runner=None, questions_left=True)["system"]
+    assert system.index("- contains:") < system.index("- file_exists:")
+    assert "never for a source file" in system
 
 
 def test_without_a_runner_the_command_branch_is_absent_and_the_gate_drops_it(tmp_path: Path):
@@ -275,8 +322,34 @@ def test_the_description_and_the_listing_are_data_in_one_user_message_and_exchan
 
 def test_with_a_runner_the_prompt_quotes_the_manifests_command(tmp_path: Path):
     request = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)
-    assert "`uv run pytest` (uv.lock is there)" in request["system"]
+    assert "uv run pytest (uv.lock is there)" in request["system"]
     assert "['uv', 'run', 'pytest']" in request["system"]
+    assert request["system"].index("- test_checks:") < request["system"].index("- test_passes:")
+
+
+@pytest.mark.parametrize("runner", [None, UV_PYTEST])
+def test_the_prompt_quotes_nothing_in_backticks_and_says_why_an_outcome_has_none(runner):
+    """Cause 4: the prompt put code in backticks and never said the rule, so
+    a model copying it lost the line."""
+    request = build_request("x", (), "", model=MODEL, runner=runner, questions_left=True)
+    assert "`" not in request["system"]
+    assert "Write it without backticks" in request["system"]
+    for name in ("FileAnchor", "SymbolAnchor", "DraftCriterion", "Draft"):
+        assert "`" not in tool_schema(runner=True, questions_left=True)["$defs"][name].get("description", ""), name
+    assert "no backticks" in tool_schema(runner=True, questions_left=True)["$defs"]["DraftCriterion"]["description"]
+
+
+def test_the_prompt_asks_for_each_behaviour_named_and_puts_a_constraint_in_principles():
+    """Causes 1-3: the prompt asked for one location line per phase, never
+    per behaviour, never said what an answer naming files is for, and never
+    said the word principle."""
+    system = build_request("x", (), "", model=MODEL, runner=None, questions_left=True)["system"]
+    assert "location of the work" not in system
+    assert "at least one criterion per behaviour" in system
+    assert "cover every behaviour named" in system and "Never pad." in system
+    assert "An answer that names files says where the anchors go" in system
+    assert "never a criterion, so it is never part of an outcome" in system
+    assert "never a question" in system
 
 
 def test_a_reply_that_does_not_fit_the_schema_is_a_proposer_error():
@@ -446,7 +519,6 @@ def test_an_outcome_is_one_line_in_the_persons_words_and_never_a_verdict(tmp_pat
             criterion("two\nlines"),
             criterion("TODO decide later"),
             criterion("the store is VERIFIED to work"),
-            criterion("uses `Redis`"),
             criterion("   "),
             criterion("works with tox installed"),  # a file criterion that reads as a command result
             criterion("works with tox installed", kind="test_passes", argv=["uv", "run", "pytest"]),
@@ -454,16 +526,180 @@ def test_an_outcome_is_one_line_in_the_persons_words_and_never_a_verdict(tmp_pat
     )
     admitted = admit(shapes, root=root, snapshot_text=outline(root), runner=UV_PYTEST)
     assert admitted.phases == (Kept("Words", ("`uv run pytest` passes: works with tox installed",)),)
-    reasons = [line.split(": ", 1)[1] for line in admitted.dropped[:6]]
+    reasons = [line.split(": ", 1)[1] for line in admitted.dropped[:5]]
     assert reasons == [
         "outcome spans more than one line",
         "outcome is a TODO placeholder",
         "outcome carries a verdict word (VERIFIED)",
-        "outcome contains a backtick",
         "outcome is empty",
         "reads as a command result, so a file criterion would wait for a command that never runs; "
         "keep command words out of the outcome",
     ]
+
+
+def test_backticks_are_removed_from_the_persons_words_and_the_line_is_kept(tmp_path: Path):
+    """Cause 4: a whole criterion was lost to two characters. Removed from an
+    outcome, a title, a behaviour and a principle; the rest of the rules then
+    run on what is left."""
+    root = project(tmp_path)
+    quoted = a_draft(
+        ("The `store`", [
+            criterion("uses `Redis`  and `notes/store.py`", covers="save a `note`"),
+            criterion("the store is `VERIFIED`", covers="save a note"),
+        ]),
+        behaviours=["save a `note`"],
+        principles=["Works `offline`"],
+    )
+    admitted = admit(quoted, root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == (Kept("The store", ("`src/store.py` exists: uses Redis and notes/store.py",)),)
+    assert admitted.dropped == ("1.2: outcome carries a verdict word (VERIFIED)",)
+    assert admitted.principles == ("Works offline",)
+    assert admitted.uncovered == ()
+
+
+def test_a_cleaned_outcome_naming_a_second_file_leaves_the_lines_anchors_unchanged(tmp_path: Path):
+    """What removing backticks could change: a bare path or symbol left in
+    an outcome. The goal's readers still find the one anchor and no command."""
+    root = project(tmp_path)
+    line = criterion("`src/cli.py` calls `def load` from `src/app.py`", kind="contains", path="src/store.py", symbol="def load")
+    admitted = admit(a_draft(("Store", [line])), root=root, snapshot_text=outline(root), runner=None)
+    [[kept]] = [phase.lines for phase in admitted.phases]
+    assert kept == "`src/store.py` defines `def load`: src/cli.py calls def load from src/app.py"
+    assert symbol_anchors(kept) == [(PurePosixPath("src/store.py"), "def load")]
+    assert quoted_commands(kept) == [] and not command_shaped(kept)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "What maximum note length, in characters, should the CLI allow?",  # run2's notes-new, 2026-10-27
+        "هل تعمل الأداة دون اتصال بالإنترنت؟",
+        "最大の長さは？",
+        "Does it `work`?  ",
+    ],
+)
+def test_an_outcome_that_is_a_question_is_dropped_and_said(tmp_path: Path, outcome: str):
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Notes", [criterion(outcome), criterion("a note can be added", path="src/n.py")])), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.dropped == ("1.1: outcome is a question",)
+    [(where, words)] = admitted.left
+    assert where == "1.1" and words.endswith(": its sentence is a question")
+
+
+def test_a_question_mark_inside_an_outcome_is_not_a_question(tmp_path: Path):
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Notes", [criterion("delete asks 'sure?' before it removes a note")])), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.dropped == ()
+
+
+def test_a_line_that_covers_nothing_named_is_dropped_and_covers_matches_word_for_word(tmp_path: Path):
+    """Cause 1: nothing tied a criterion to what the person named."""
+    root = project(tmp_path)
+    lines = [
+        criterion("a note can be added", covers="`Add` a  NOTE", path="src/a.py"),
+        criterion("notes are exported", covers="export notes", path="src/b.py"),
+    ]
+    admitted = admit(a_draft(("Notes", lines), behaviours=["add a note"]), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.phases == (Kept("Notes", ("`src/a.py` exists: a note can be added",)),)
+    assert admitted.dropped == (
+        f'1.2: {draft.COVERS_NOTHING} (covers "export notes", which is none of the behaviours listed)',
+    )
+    assert admitted.left == (("1.2", f'"notes are exported": it {draft.COVERS_NOTHING}'),)
+
+
+def test_a_behaviour_no_kept_line_covers_is_said_and_a_guard_covers(tmp_path: Path):
+    root = project(tmp_path)  # src/app.py defines class Store and def save
+    named = ["add a note", "save a note", "search notes by a word", "list notes"]
+    lines = [
+        criterion("a note can be added", covers="add a note", kind="contains", path="src/notes.py", symbol="def add"),
+        criterion("a note can be saved", covers="save a note", kind="contains", path="src/app.py", symbol="def save"),
+        criterion("notes are listed", covers="list notes", kind="contains", path="src/notes.py", symbol="def `list`"),
+    ]
+    admitted = admit(a_draft(("Notes", lines), behaviours=named), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.guards == (("1.2", "a note can be saved"),)
+    assert admitted.dropped == ("1.3: symbol contains a backtick",)
+    assert admitted.uncovered == ("search notes by a word", "list notes")
+    shown = draft.uncovered_lines(admitted, last=False)
+    assert shown[:3] == [f"{draft.UNCOVERED_MANY}:", "    - search notes by a word", "    - list notes"]
+    one = Admitted((), (), uncovered=("search notes by a word",))
+    assert draft.uncovered_lines(one, last=True) == [
+        f"{draft.UNCOVERED_ONE}: search notes by a word",
+        "  To check it, add a line for it to FINAL_RESULT.md yourself after the draft is",
+        "  written.",
+    ]
+    assert draft.uncovered_lines(Admitted((), ()), last=False) == []
+
+
+def test_a_behaviour_whose_words_fail_is_not_shown_but_its_line_still_covers_it(tmp_path: Path):
+    root = project(tmp_path)
+    lines = [criterion("a note can be added", covers="add a VERIFIED note", path="src/a.py")]
+    admitted = admit(a_draft(("Notes", lines), behaviours=["add a VERIFIED note", "two\nlines"]), root=root, snapshot_text=outline(root), runner=None)
+    assert len(admitted.phases) == 1 and admitted.uncovered == ()
+    assert admitted.dropped == ("behaviour 1: carries a verdict word (VERIFIED)", "behaviour 2: spans more than one line")
+
+
+def test_principles_are_capped_cleaned_and_written_as_the_preambles_bullets(tmp_path: Path):
+    """Cause 3: the wire and the file had nowhere to put a principle, so a
+    drafted goal always had none for `samt agents` to read."""
+    root = project(tmp_path)
+    given = ["Works offline", "No account", "Works offline", "It is VERIFIED", "Runs on Windows", "MIT licence", "No telemetry", "One more"]
+    admitted = admit(a_draft(("Notes", [criterion()]), principles=given), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.principles == ("Works offline", "No account", "Runs on Windows", "MIT licence", "No telemetry")
+    assert admitted.dropped == ("principle 4: carries a verdict word (VERIFIED)", f"principle 8: over the cap of {draft.MAX_PRINCIPLES} principles")
+    text = render(admitted, "demo", TODAY)
+    assert parse_principles(text) == list(admitted.principles)
+    assert parse_final_result(text)[0].criteria == ["`src/store.py` exists: items survive a restart"]
+    assert text.index("- Works offline") > text.index("-->") and text.index("- No telemetry") < text.index("## Phase 1")
+    assert "principle" in text.split("-->")[0]
+    assert parse_principles(render(Admitted((Kept("A", ("`src/a.py` exists: a",)),), ()), "demo", TODAY)) == []
+
+
+def test_an_existence_line_on_a_source_file_is_kept_and_said(tmp_path: Path):
+    """Cause 1: `_problem` took any file_exists; an empty file meets one on
+    a source file. Kept (decided 2026-10-27), said, told to the model."""
+    root = project(tmp_path)
+    lines = [
+        criterion("notes are stored", path="notes/store.py"),
+        criterion("a README says how to run it", path="README.md"),
+        criterion("a client sets three values", path=".env.example"),
+        criterion("the app has a store", path="src/app.py"),  # on disk: a guard, and as weak
+    ]
+    admitted = admit(a_draft(("Notes", lines)), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.criteria == 4
+    assert admitted.existence == (("1.1", "notes/store.py"), ("1.4", "src/app.py"))
+    shown = draft.existence_lines(admitted, last=False)
+    assert shown[0] == draft.EXISTENCE_TITLE
+    assert shown[1] == "  1.1  checks only that notes/store.py exists; an empty file meets it."
+    assert "ask at the question below for the function each must define" in " ".join(" ".join(shown).split())
+    assert draft.existence_lines(Admitted((), ()), last=False) == []
+
+
+def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_without_a_runner(tmp_path: Path):
+    root = bare(tmp_path)
+    assert detect_runner(root) is None
+    weak = drafted(
+        {"title": "Notes", "criteria": [{"covers": "add a note", "outcome": "notes are stored", "anchor": {"kind": "file_exists", "path": "notes/store.py"}}]},
+        behaviours=["add a note", "search notes by a word"],
+        principles=("Works offline",),
+    )
+    client = ScriptedClient(weak, drafted())
+    approved, terminal = session(root, client, "a notes CLI", "", "anchor the functions", "y")
+    assert approved is not None
+    said = "\n".join(terminal.said)
+    assert f"{draft.UNCOVERED_ONE}: search notes by a word" in said
+    assert "1.1  checks only that notes/store.py exists; an empty file meets it." in said
+    assert " ".join(draft.NO_TEST_COMMAND.split()) in " ".join(said.split())
+    assert "- Works offline" in said
+    told = client.calls[1]["messages"][2]["content"]
+    assert "no kept criterion covers this behaviour: search notes by a word" in told
+    assert "checks only that a file exists (an empty file meets it; anchor the function it must define): 1.1 notes/store.py" in told
+
+
+def test_with_a_runner_the_ceiling_is_not_said(tmp_path: Path):
+    root = project(tmp_path)
+    approved, terminal = session(root, ScriptedClient(drafted()), "a todo app", "", "y")
+    assert approved is not None
+    assert "There is no test command here" not in " ".join(" ".join(terminal.said).split())
 
 
 def test_the_caps_apply_in_order_and_name_what_fell_off(tmp_path: Path):
@@ -563,6 +799,7 @@ STORE_TEST = ["uv", "run", "pytest", "tests/test_store.py"]
 
 def paired(outcome: str = "a saved item can be read back", **subject: Any) -> DraftCriterion:
     return DraftCriterion(
+        covers=NAMED,
         outcome=outcome,
         anchor=PairedAnchor(
             kind="test_checks",
@@ -1045,7 +1282,7 @@ def test_write_replaces_only_the_bytes_the_session_started_from(tmp_path: Path):
 
 
 VAGUE = "make it easy to set up and sellable"
-RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/test_draft.py -k record -s"
+RECORD_COMMAND = "SAMT_RECORD=1 uv run pytest tests/test_draft.py -k test_record_fixture -s"
 
 
 def vague_project(root: Path) -> Path:
@@ -1061,15 +1298,22 @@ def vague_project(root: Path) -> Path:
 
 
 @pytest.mark.skipif(not os.environ.get("SAMT_RECORD"), reason=f"recording is opt-in: {RECORD_COMMAND}")
-def test_record_fixture(tmp_path: Path):
+def test_record_fixture(tmp_path: Path, monkeypatch):
     """One live call with the vague description; the answer is written to
-    the fixture. The payload must not carry the key."""
-    from samt.proposer import make_client
+    the fixture. The key is found the way `samt .` finds it: the shell, else
+    this repository's `.env`. The model and the request's size are said
+    before the call. The payload must not carry the key."""
+    from samt import env
+    from samt.proposer import make_client, request_tokens
 
+    repo = Path(__file__).resolve().parent.parent
+    for name in env.apply(repo)[0]:
+        monkeypatch.setenv(name, os.environ.pop(name))
     if not os.environ.get(KEY_ENV):
         pytest.skip(f"{KEY_ENV} is not set")
     root = vague_project(tmp_path)
     request = build_request(VAGUE, (), outline(root), model=MODEL, runner=detect_runner(root), questions_left=True)
+    print(f"\ncalling {MODEL}: 1 call, about {request_tokens(request):,} tokens in, output capped at {draft.MAX_TOKENS}")
     completion = make_client().chat.completions.create(**chat_completion_body(request))
     text = json.dumps(completion.model_dump(mode="json"), indent=2) + "\n"
     assert "sk-or" not in text

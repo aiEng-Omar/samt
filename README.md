@@ -1070,7 +1070,17 @@ nothing written, and `Next` then reads `edit FINAL_RESULT.md, or samt init
 The model drafts; you decide. Every criterion it can produce is an outcome in
 your words plus one anchor Samt can check -- a path, a path and a symbol, or the
 project's own test command with a test path -- because the tool's schema has no
-other shape: "the login works" cannot come out of it. A criterion the disk
+other shape: "the login works" cannot come out of it. The draft also lists
+each thing you said the project must do, and every criterion names the one it
+checks: a line that checks nothing you named is dropped, and a thing nothing
+checks is said under the draft (`Nothing checks this yet`). What must stay true
+throughout -- works offline, no account -- is a *principle*, written as a
+bullet above the first phase, where `samt agents` reads it, never a criterion.
+A line that checks only that a source file exists is kept and said, because an
+empty file meets it; without a test command in the project, one line says
+the draft can check that the code declares each thing, not that it works.
+Backticks in your words are removed rather than costing the line, and an
+outcome that is a question is dropped. A criterion the disk
 already satisfies is kept as a *guard* -- the same line with a `guard:` prefix,
 which Samt watches and never counts as progress (a goal made of what exists
 checks nothing, but a line dropped for that reason would let a later regression
@@ -1080,7 +1090,7 @@ sentences, and a line saying to remove any of them by editing the file. Delete
 the word `guard:` to make a line a goal, delete the line to drop the guard. A
 draft in which everything already works is refused as a goal with nothing to
 do. A command that does not start with your test command is dropped, and the
-fewest criteria that cover what you said are asked for, under a cap. The
+fewest criteria that cover everything you named are asked for, under a cap. The
 model sees the file listing and symbol names, never file contents. It asks at
 most three questions; typing feedback at the review is one more call each, up
 to eight; every call is priced before it is made and recorded in the
