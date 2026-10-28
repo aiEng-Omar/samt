@@ -1,0 +1,351 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "api-ts",
+  "run": "run2",
+  "description": "An HTTP API in TypeScript: POST /login returns a token, POST /logout ends the session. No user data is logged.",
+  "answers": [
+    "The handlers go in src/auth.ts as exported functions login and logout.",
+    "Tokens are random strings kept in memory; tests are in tests/auth.test.ts."
+  ],
+  "seconds": [
+    4.39,
+    4.156,
+    3.031,
+    3.5
+  ],
+  "costs": [
+    0.00011463,
+    9.8505e-05,
+    0.00012451,
+    0.00020841
+  ],
+  "completions": [
+    {
+      "id": "gen-1793152226-hltPhjjbIA988A8uwO4R",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_QvVvaUEHAEoPQ0SeNWpsxJ4z",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What should POST /login accept as credentials, and what should its token response contain; for POST /logout, how should the client provide the token and what observable behavior proves that session has ended?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying endpoint specifications**\n\nI need to clarify the details about the authentication endpoints. The description mentions core functionalities, like returning a token and logging out to end a session, but it doesn't specify user data logging. I should ask about the expected input and response to understand specific outcomes better. It's crucial to know what request fields are needed and how the token or session behaves. I’ll focus on asking one clear question about the endpoint contract.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying endpoint specifications**\n\nI need to clarify the details about the authentication endpoints. The description mentions core functionalities, like returning a token and logging out to end a session, but it doesn't specify user data logging. I should ask about the expected input and response to understand specific outcomes better. It's crucial to know what request fields are needed and how the token or session behaves. I’ll focus on asking one clear question about the endpoint contract.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VTldBRjJQDcxNGMKxIMwYpGoIfkMF8uAVqvfQIn5vOfWjFcGcEujffbEOe4QgIMP5EGXZtjjZAMCyyjJ2RH1TnzISOEVUIOV9iDkrR7mWriyaqY7G5SNnkSOz18vW_ABi51hsDiHx3Ytmr3lsL78ytnKvi8fY99YVwKT2EJ0Eq-BbQEXOVpWwHAoJ3aRsLTHAbW-Lo-FZqr1C3sRzJOC-PUkG1QT4DrDVAwqSdE2qSJYUtsekcKBmd9gEG_a2Sw2_Y8sQ7tZIA5dNLLiOc9bMDcpBcj3ZWV6CXxSYxmYOS0zyYFE1fSjcB5ruepQDvTE6TCnemAmyscMwkPa9aedlQxlqqlpQ6G5Aa3dL7MquDSvwjzFcC95vPwMJ71XrtgWpvWo1qFhUzvSloMWEek1fYcm2NMvGeqlULNWHplCS_oIf9Hpndc04L2z6VYRzkZOOx8f1mxYCzR4Pef2Hesc2_RVYCD851y9EqyE0I_POOkTNlogVZmApvGmlMRM4SIxujymzaAfkIIx8YpEV1vWM-0oEi0fiy40hztWIYL3kNwOTin3FhNXPGEPXe7SeSAC1ud0MRAG2Wyp-CcZlYVv8dn6YR9RTC71JcBCuWRvnQxLSKKlqcFi7ky_8YQyMdGMLmLhQYDs-A4Ma_uh6Ks7IiDFSBYdev8gASvmoKn7e7uIWZn2FGg0Tjrs9hEeQxcTy_kTAYT0Syj5EoON2w8XJVNkWsjq5uU-O-5JJHGxZF72E3as3JM_itCtmWrSqY-xl9aUR5b_3ZaKarnm-L87hchImOTXc8UxEVml18SBfIptQRSIWnZ5eYIGEIRd21ut_hiWWd2zhIzgLNty1a82bn8ehyUKfZWBEpEcziNEnZGQTtMI5uUiD1vm2dLvxMRlIM8hxHxA6DjZXhm_7Cx9pxtHp7U5ivuxSJdNXQJkWmrHRMx2BNyOIZMw6wSPsbBLH94N-a7Bnkr17rfx1BJwPSGGQ0A55PTbpfOK4eRdb8sxeSIyHyZK6neuUuqgubQEqdS7I10tAztk_CxP1YUONe0BZXOG8ui8eNNc80TunwwDLTOz34Fqs2AviEy3oyra3fR5F3NSjPlfk_ogIkpWvvpx495ENcS-5M28jnF8rtGHuFmYXnM9NI7nvYeaCkix02vGbnjCk5dJDLcysXBoITUeDBvej_KqeI6uvzfa6TBLce110zPxoAutRDHIPqMZ9Ip8sb_Rel2xSj1YEde5B6LPncrAW5lAS69tLcu8xdW70D5lFgEvN5_JsUm17I6F6Vd1aYEvjR1LydsQ228W4bPbqZHSxfKvICzPgMGVstxPQJ9Wd8svGli_9AcMMBL_quextZlVXyO6jP8N4ENOwO9l1_9wnYqFrkZl_C7i2XdHGpGLiCkmo8S0BtnoPl7bMnGJIpfGfXSin-O5XcGTZ8_AvciQUH7gMu1OMuvwhl0FKHRMzCEW9WMG0CTbzsW0YEUt0_7iSm1l6nd-ozVWeBIMjBTlTBiUFtMNFP0fdiu5EqtZwrQ-D9FiA1Kjkk-cF7FPPkmLx4-I4kJhMdqXE7GqiWt5Wk-W9ct9X0F7mC6jlYMesgvKFNOVLNmnmiIQskqAXGGyUr7fZvdxMS4mrN8YecTZ_0VoBd337gV5YMG_lWo8WwQr0tlWHfGBCb7lcpfRH-o4PJxsVfOEhfo4NKjl9IwVWOIEupqjTDJZfyo0_J7Q_YCl7_x2qD_vuVB8UmGTcX2fj-18kbzfxbOMAu0NC390gmRmPMabHedxUjy2U5jvprmhMvN5s5XuhOxHdd70xZCtq_LMIwUm-4yMQVkv9XxlMSWa7VmCdqANBVpjPby8VWr4kGGLbeK1Q7T1is3ahZvO2iP_7UGDRadRLzoEIqlVGEQejOXvWmmcHCQA10LcIDdKFwbt4qvL0Fp6ULBheKQU-3iH89v05eKD4HloMG0FEQtt0h22EuOmAu-6-fbTEBtJoF4n9SPrsRo76dd10pc0XrDzRYs09f7mwdS-UasYfGJ__yh38R44_-AeTkBYFCYt1tWwvQXf91ykc7RggsEzW-Xfn5kS9m4sbR__qoW9kjHONfBMEcW4WG22KqH33atJR-PxZtXitSZj2JWXMiR3AuEnWia8PdbP8gYDkllUJ-nha6EDD3ut7LhvVr7EnrXQ6NlW-H-c1UK3BFh-1eP07NAnAeUq2K53hi4jN8JDGguyCYnE2wYjmmCDfEu-ksJbLIgLLH4FzKEEClOxJU6_4nzh3Z_o_3ccDCcOLuudhJb9obkUR1g3riY1OhIRP3bwWVKr16QIO5HGWFgC-Y0F5rmcApmbblvHwMYxCQu1K4lZSa6_fnL8Ls7z44ZanWNQBw1MjNATSZUq3w7MZ76-zhv-9OrYYPOWTSRwNdiWEl7nt9VJ8yacf8tIdMMxQ2Jrm7K2dX5VbQb7u6bxnZ83JY_SwEt1u-cELVsOQEQQh959BeUVY0Y8E9Aluo1XgUu3ethzfYabTQS0PocrzjmahTVlBfa5DswR860e-StJZiPAyM4LMKHidmGD4JnM9QBxrmL1bL5kCMpvHHiakZzEwixQzD9Ug41XMBMggJl4WjZLQVXbqvNRjNQiFooxx5kBcyqdxvxpk1qK0lIOe5jb-FPWAc4mLQzjY6JHfabjdZh7rfXvuQ-mtEHzkG5qkDgYyc5wWoGZIVTsBJ6daMfA3g8tgTEuEirbv0iBuFTf_7arLF0l_bi0hHUZkno4NkUIXZkypu0doxSsmusvL6Q34RK4a-k7OXBIvW4KuAqMDrRtnCZoC_yj9XplKuiS3g_PKG0tOuJi56FHcm6GdRYpKJB70KMcs8g8Q7Hqyr3AUSkOenlWR7FGmqOpSJm0ZOHIJPqrLd6F3CEI_CexmTCem8YSZErjAy0WnQLh8zUVH9JYiZJv8tPnzOibCZByBA0-6SAeLJd7umdxZ88M_Yi4L8CZ7ygfVaspncwTb24VJg5_VRg2yMK99_qGuZ9oYH3jOsbw6dbelCblTQ-sLiRnmN4HTCkMI2SFylZIuYerdIHZ0x59SUIbRtP2vUvOQTw7eReHVT055NmRBRFqY-EC_DqTXOYtSKpg-aZc7HqSrMtXxuvbbbpzybD_aMu3HRdB5PvBgsmAoOJ1a77-KKn_PEtRKnY11ctCu1DFxQPjGM0qAqdnSsptmDH-qyqlXof9uoNgrLq_ddOgaW3U58V1rYirYYql-86DZhY7g==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_08ccd72cc94eaa4d016ae154e3544c87d1ac80ca84a8671842",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152226,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 180,
+        "prompt_tokens": 1266,
+        "total_tokens": 1446,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 115,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 1133,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00011463,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00011463,
+          "upstream_inference_prompt_cost": 2.463e-05,
+          "upstream_inference_completions_cost": 9e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152230-5qUBSetkXkYxq9NKR9Sh",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_G7Oy8LzsXtrjIJ3mPa3OcaMO",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What credentials should POST /login accept, and what should its token response contain?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying login and logout questions**\n\nI see that I need to focus on asking specific questions regarding the login credentials, token format, and logout behavior. It’s probably best to combine these related topics but keep each question clear and singular. For instance, I could ask, \"What credentials should POST /login accept and what response token format should be used?\" Then I can tackle the logout details afterward. I’ll remember to call the appropriate tool as well.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying login and logout questions**\n\nI see that I need to focus on asking specific questions regarding the login credentials, token format, and logout behavior. It’s probably best to combine these related topics but keep each question clear and singular. For instance, I could ask, \"What credentials should POST /login accept and what response token format should be used?\" Then I can tackle the logout details afterward. I’ll remember to call the appropriate tool as well.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VTqhGkUXZyzBMSQubo4ki4BNnGcweDaolI58uwwLFurdd3uilPjmSzvx6fG7lNKbrRM3UFUUam41UDfXFQRgtycZLaMmB5PFPWXvfOxxjfP-ct2dzHVQOf0418d1S4ZAnvkQUguEd89qlYS_i5vkBr9FtDA8vkBKKaQ_dDyo5tmjrSqtbNJa5XEVYED38DGkwUp1xDQowxth53XQdtYYzjpShaDzcytK2taM4y_nD-j96GDuvElmI1ogzWXUefREbA68QvCz7GvoGlATK-RYpbQvkoqxQTCh4AEPcDnWc08FcivDVo0ZNP-lKruJ7fnlN_LM6b5zNHTI06KNtxEsB_p-oQjUMIfMG0UgAF9V_aDWc15YjpQK2s0YaEQyBY06wT9gEx3Z1I2zNPYlfOoeXoLDBtjoxZbJDfD7GUVseaNQMYbx8vvsesUWzgH0jOR_VH6iFAQBFx5e0ATcSqrB3UHvhZMBis8WlSPXQ2ZW7uSrt4kSsoToOIXc4_QOXoUHyyvFZXsWiOI8vnYsa98tKYivx1kkSGjx2EGd2eoomdpUdDqoHtAvb2UuTDN_EsT-n9VWaVfzu-UzBT8xY1A4xqHYMf1XnZejYlv_ONlqAus7RMLrZDIKW6OA99kuCJkrZcQS4szrGS3AN2OsPavl7DJnmJtH7l0-r6CsFENHlxkPhvlVUEMBlaIoil3KoiyYfFcR2ku1uvQlWIZPUfLIdwTFBtXlkHM9TAMBOtxSuCSPlMBo1nKHEKv5UmgPcjlqoKnev1abt4TrsoQKKhErnozfcrL4V-HrHZZgxVZ--PhiLO8PbD0CBf7Bborm5LMt_yKVMxysYgVyUzLFAHdruBXJi-NEx8hHTasNrS5UX46sKpBzRii9CW4pcp9Ysqtwnwmh_9G7q8OPteFhnSepYHwwM2G8PmH_pXZ1ELdqfvY2KZY60yezld7lZSFzyFZWxhWFKVoF_5lD66mgVoMs8NHvaRWFKAfhT6wfYYtMuGTE64mjD8tD6RR8P4FQwNWOMSa9y0PJP8nnmX6apaXKnw9WeN7IS9gGlAj2SLnI_ILs9L_C7EWCnd3fSrkBcHnkFHG307IOhVJ6Oa4im8ALK_NDmvSaOlj5VKBGsTl-24IJhjo8sPIZjL1C2hte7kPk3bdyRVVQPMhqw2Gfl0nT9RtNY5Z8Weik53uFSrpMijYoWbQbNMjNF3SJ7MBbZ_s360zg1oC-ghzBu7CebBuxc6wEKGHB2BGFx4xFm2R-_Pr1U78biBghqI8NBkayZ4Xg7E2SyPffmx8x9mHfY2ZvmGbGnWgb5TH4f0F0Q5zqmhLUGu8sfMjzs9V9eAG2KxiqQsNsODKR2nZvXLnxktQFHjanoGOOiutDgu7TKZWmq7uy9F8vWm9hel7z872pl4Jj0LQSWchgkzmWuX8JshyT1Fmt8iRnpQaatp1eRyYiW2NzdPoqoHm7l6hdD061LjeYXmU9T2BX6RiggRcrUqUwP2QxVhukLfkc-9oSfd26d8YG0pk48N1CdPJpgBq0hXNT09YMibl1qdRXKMgHTmAaXN_L7pqXfpO_iq2ZQ21nw8BKJCCMpEHsDpqj9j0hJNzgJShlsmsziVuYzPLwTjk6dKnQhRhs5gqaRr7jzTBPMvOvh3-T-ns8vmgfeRhyVo7gW76pVFHStIrffQ3VsGDviCMsmW6WwteibpDkFXs9kmomF6V6a05eY7T_Nr_Ch5drdZHNpbmKzS76d5Bsx3knD54hzaQHya9Py-UP8Wdo-dyZJ0JGsttIubBbnZ1q7tVnqYu-OtzRVsEW1HOdQIt7BexL9nSHh893TfcsUwv2kNEA_iABDerZY7xzsxTPoW6tWNdzPkrJZV9wW88ZY0hDYilbYwjEie9MkTfaYPJrDIDIm6TJgd17wgCtvkwWLQc0lwSBKU5GX3TBPCjNBkFiUxLOn380HbBfHQnCJXU0KwzPi5ZqPcA6-p7xYTeIojitpMCxQVpHVk2ML1PCXaeTK4S_VOw31yddaGGNiAJl6VtcC5FW_uExzjzsiAVYWc3DvVsYiRHtYnyhIngd8gk6KPLG41PAAOYn805Vr9ZBOKkZY_DVPWWyuQd8SzETWR_LoNTK3wHM7iTtiiW0eyKlhei22jRTiMq_h6Fyb8WO5HcCKdwQDC7jdKtlrfEJ79IYb_yIVWtzihiT2v6iX04zqXXjEcLVBQcyhpvJTSqTWYNzcupPkhLxiv6Knoael7zIEMJATM8e6PDrO87V2jJ0wYWZ4ajpFvi7XZkELt3pPMhOfNEpQI_Yug6HwEtL-QvIpY2_7iv_rE8etsKBQAehuIfwtAN9iKTsIbuTyNJpHFcIWjDVXNwxWnFmLbiK9NfE8r3HidYh_jXBG9vRwD4-bBmiDFI4H55IPprO78NuFClNAJloA_lfc3Fopfe7ix3vomAAuF1GXrRsf2uOFJMuTLkJsZdz5bnFoZc2U1HaqpgwTm7bZrGCGQXIVkqiG6VMsz4lI1hjRUS3cy2_jM9guKERruLIqnSCrLOdTEWLeFs1_tBd2IRsbPXTBy3g64aBMSkfRTPIe0EwuOWx1v_o5xidRjG1PQ5_Uu04IY4HAI7pV2gX_VgDiEL2h3UmOVDaieYmkucolJkqOXn9sRzOuxIR1YEyp2XUK78lj9bIE5dfSmtumyygmfTkRXMlQYfeEeugmnSONyeYqvtHdvHacT97Aq7WWgTouJ4VGvktIGsuO2EqKGtUF1przuo8atjn-OEiXNNTv_x_CJVFzzNY0Zlidtjp0jHKZtwkG11es8hkYQ=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_089cdf873517da93016ae154e8037c87d1a3cd67066bac53ea",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152230,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 132,
+        "prompt_tokens": 1329,
+        "total_tokens": 1461,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 90,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 63,
+          "cached_tokens": 1133,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.8505e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.8505e-05,
+          "upstream_inference_prompt_cost": 3.2505e-05,
+          "upstream_inference_completions_cost": 6.6e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152234-AjUgiHiyDaOiJrzDFOHq",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_0bg7LIpV3Jtz6bVQocZ6vfL2",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What credentials should POST /login accept, and what should a successful response contain besides the random token (if anything)? \"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VTtP5KtotoDiomPbgZH-YCiezXiyfK6TsdyWbYis-GV55Dmww8V5qGpwgcM8hCDFk0iNaA59dOjrPZncgELZbTVg9E28QMtmVCLItYbx6KkpN8VYGeMd5_dcUymO3wctu8YdxTfeNuDwXLMJ1ak5OWCqRYZbxxBcXRte4G08xTx2sfEwjnKg8GiXPzX6C7JCUbKjXKcgdlZIukN8aDV-_HkpGlr9YJyLHO_-uUQin4FxatkmLTdCioizUDeTZjVYcDUti98_1erILoip5R8XKKTmMokiIDvan0CgPIYbQIaY0_O4rwvEMltlgocTcu6aYa-SEZh-BGpH-8lBTdYXCsNTPvfVdGJhE9r5B9W_5OeOH8diTaT5LUOJ-Qh7NOqc2n6O3ozWlrmrJOmtggN-06inkq-9zWrU9LwL6l4pbkt5uu1iSUJbJmlVeOrAPQbU1zKyVmxaNHa_8hfA_dxVMcIdLWDoxTqcbGwR3_k4s44q7PybeVdXhb3GYFgnQ4fdD9wBamOtfK8WOk18u-nGL0kQANwcAAdWk8YXuEYpY8SAcTOhhpxZw45m7y8ZE3x-5BiHeLg9lnMYydMIwB_TdBox8bJgNbUd5rEf2SXwJZUwIPG9yjw25X37r2bVRW3C4RZeYRvnJnh3UBIq0YBZRme_59-02ZhDr4ZoiUt7Wvo5KNG_Z0RrEsO4Nyl4daoGB41ESmoh07Wa4ZRy3ZlPU2tNsqaaHVlY1GErRc94BMh4-eY9gAmnnCUXbQXYE8u569bt7cSsZFSNsMDrPh3xnv02eTUeQst9QGZZClb5p9QrbA796rD6FB1YPrehf1zLGcZURwoPBf_d1XTn7_7KgGK-4s7VxeBIhv-XpfS3ZID9vnwWV5vgjhvhd7evRhmbBKZ9NFDxEwNnxEVuXVAX6qxnasvE8paYOmZrSsZAqLreLbprCJP9mVCPodShnorREzXsygAevSvvsfGPClDY9XtzCphXZcG8t9zBD-U1kvYPDJnQbKaeaOHYYafR6hyyp7-3pxBMOFxTpGqrTt16paKucVdb7UEIAzgTv-DEENbnPvQAEO0c44G1QKVpBhS9AzU_EKp8RkJCf0LFSEkGYG20tUxQrPdlxg_oK3WIh4d-lTLZuO6jasltaGg5TQLTz-bZhubNbF6_uSRuKCDE3KJiTGf0gBDgYtyYhQycx3S7Sm-9I73F5ZM2rbxh8rAneYGJgjwmgccqkPo4PVrfgsu7usDPELHP428UZK6eHAZResseFbN4v91lh32ACHncPJfLyG_dCNE6nhoUvIm3faY9APl2F0ZmmLioW0xD8DIR43dtVy7OtBUGmmSfSTwGCQpIJTymfTIqCuOXdpQXwfN-N9fooWuoPtCGVTKwqzPln3deFaWrDzRvAvuSOqofCGpalZ0KUy8pZKHKkk92qckz3Em1e9_1tuXPbWMm4M8zUJ-kD3wdtboMh3hbj5sCtAllxvTvKwzbadWpN_RPqVtps33y5E_GoCYMo4s1CBV8Z3bVbGMSsd7XvrzCA9YDGgIknr2Js4ts2nz7NtyWmJw0Yv1WUHpXfDoGstwX_uG4_G2L4ajds8TNCDL6-LV5hubmqC32TXlX13quI7r5PnWghn1_JsTQ8kJhYO_4kOsFPX016xM0-QCc7ViYhPeYbRH6tTTeRt4Bu6mfq3y-Fm13LhtUNM_ie6Yp_Cm7ZaoIETCRvNYrPm7Z_02Lv0Q-vvoGtkAJqoMUzsdu51LNUFc_fxMZ1GwbRtJCCfdYMw9xi0Bvg6loqP64E0f41S8HiZaRunTqwMaUl3IrvkdmoLCU4SxWJ-Y45EZa4NR-SksFkMkL5D7k0VylDr-zsXV5iZomKIwruAJdz_ISqiwENa0ZBqVfMAr_zMfbqdyR-FKfBoyzQTPAjd0gFQfNGkV-tOKMKwmvq_LUqFbF24cyOktO422zRNuk0Rp19NfLQmrXyPDPi543Pnh065NUNVXGEkc-Df90SceN3L1Nt3uBTlY4bG8-GH_D8YxNiWUR6BmYtpHG5alGXa_H2H0MrHJs-ywuh9wi6VePyq8nNSGomUb5C4B_0RHU-gemLSWMMu8TIv4TmajSUP2zURJKoeKIJClvMQ1hUL3HLWExfJFjA-HXR2Ens9uB5F2BNue9mdHythTfVPJiISgW23uW6jac0BnD8lMe6sp7MNtnV0I5iNAUy7jP2vpHOwJyU-Oo1WCtZkJUd_6t-RTEX_KTsrkoUHEbqK04unXNmnH4-0_Ka_Th2Bwlw6tYprmaKBjP80aaRcG-MdfPr1-gKZgMXbkFpJUQWtvRt6neBZ5msKN28O94uKILbgk7KUnq77zrHB87jIRJQLmbepTeog5uhZm1l27FVmdgo5v43036tpUk4cSLqIKqJctXF_kqd6HeSAmrPIu_RRUfsJrRuGttjOvTgj8LbFCFKOkqBS2zIwgOTAkMLSDyWURJwDmNA8dGrmAK0eULjdepS9tLbNHpTrUrtTBOGhTuZIVjlfdOzTyRDVprkdqVFA2Jv5nmYa1G3LtTzSwjIvrqRagg-8tNz0qUeovRjuXFwyIlq9xGkZx7XXr-v-dI8oqU_NmpVPRcwwM2xUB_xQOQ50ecE6e6A4QcAcCSI_NB_Fh4RNvXFSN872mRFTbDd89t19Wq3GFVj9OAUazNGe5JGBXFVb1pYxDp601fG5NfWRe0d3yD7mkkeDBaiB6Hfjf5xJC4lPtGaxFP5oAWkwjaRmkX05MSuXppFIy_wP_sA97umO1VzdXW1w5Hx_jg_OsCMYeRJ-8wyI2_Z9OGqTrk_0fIrVwY1c7lTRlVVvVFtt9e2TLO664rffmJPYZp1onAublHpCN6LACnrCV_6MHfm_19FU0Y-6aB4jhAJuxPMFFJPI5PrDk6zby-oOUo--_4vwYzKQXXYNRtVtpkiGV6tVMqjLo_mMegFpc_OR3G6NF2gfBwwVaROyddd9QyS8xIVJx9QR99XGf2KBWPQKdsjv7BZKSBNS8AZJK0XkYQrgYcSDDfC51AvTs-00lMRgaiXO1yDMyF-VbYavcUPU5tDE0bUGukYFr-SoXVWSCWeHW4Mov30_3Ru4c7J9mgPzbaFs-mshVRYA8S889bUZpITjMnk75hcA5ORYmRokPzaMwm-5e1BPS9YXRky7UuBWIVfwPmX3MFZ5R2fFcldq2zzRPzvh3OWtPtlys41KlVbjPWa3qG0qv_ET-a8DJx3NhK9xn6MYedNsajrDfUsu_FjyW5Nn2vULiktLsvC1LpVBlmwbeJGMSELi0LFi9PkttBrW9U_nW73VirD8J5fvpp6Gk_osJ6pTuUKKgkDsfvIxB5rNB_AzjZPFOO4N1YKvcZTfNMTkh6eeioi3d2d72olJgcob03sr69LUWdmtLHNvLcRFc7hhf_Skw3LkIe6lC83GNk0w-2N2S8p0zHyKkUv3soqAcic8_ZlVZ6J_s0eWa9Cym2JElTQiUlw==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_05ad995ef2554432016ae154eb95d087d1b44af60ea1faab7b",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152234,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 188,
+        "prompt_tokens": 1371,
+        "total_tokens": 1559,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 138,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 42,
+          "cached_tokens": 1196,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00012451,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00012451,
+          "upstream_inference_prompt_cost": 3.051e-05,
+          "upstream_inference_completions_cost": 9.4e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152237-jlCadiYMDh46OoAPgb4q",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_cCMQi4r3yPEfAs47Vpw74pCg",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"POST /login returns a token\",\"POST /logout ends the session\",\"No user data is logged\",\"Tokens are random strings kept in memory\",\"The handlers go in src/auth.ts as exported functions login and logout\"],\"principles\":[],\"phases\":[{\"title\":\"Authentication handlers\",\"criteria\":[{\"covers\":\"POST /login returns a token\",\"outcome\":\"POST /login returns a random string token kept in memory.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"src/auth.ts\",\"symbol\":\"export function login\"}},{\"covers\":\"POST /logout ends the session\",\"outcome\":\"POST /logout ends the session associated with its token.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"src/auth.ts\",\"symbol\":\"export function logout\"}},{\"covers\":\"No user data is logged\",\"outcome\":\"No user data is logged by the login or logout handlers.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"npm\",\"test\"],\"path\":\"src/auth.ts\",\"symbol\":\"export function login\"}},{\"covers\":\"Tokens are random strings kept in memory\",\"outcome\":\"Tokens are random strings stored in memory for active sessions.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"npm\",\"test\"],\"path\":\"src/auth.ts\",\"symbol\":\"export function login\"}},{\"covers\":\"The handlers go in src/auth.ts as exported functions login and logout\",\"outcome\":\"The login and logout handlers are exported functions.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"src/auth.ts\",\"symbol\":\"export function logout\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152237,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 319,
+        "prompt_tokens": 1371,
+        "total_tokens": 1690,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 202,
+          "cached_tokens": 1036,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00020841,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00020841,
+          "upstream_inference_prompt_cost": 4.891e-05,
+          "upstream_inference_completions_cost": 0.0001595
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "What should POST /login accept as credentials, and what should its token response contain; for POST /logout, how should the client provide the token and what observable behavior proves that session has ended?",
+    "What credentials should POST /login accept, and what should its token response contain?",
+    "What credentials should POST /login accept, and what should a successful response contain besides the random token (if anything)? "
+  ],
+  "text": "# FINAL_RESULT — api-ts\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Authentication handlers\n- `src/auth.ts` defines `export function login`: POST /login returns a random string token kept in memory.\n- `src/auth.ts` defines `export function logout`: POST /logout ends the session associated with its token.\n- `npm test` passes: No user data is logged by the login or logout handlers.\n- `npm test` passes: Tokens are random strings stored in memory for active sessions.\n",
+  "dropped": [
+    "1.3: subject dropped (no probe for .ts files yet; a paired line there would read \"not probed\" on every run); the command is kept without it",
+    "1.4: subject dropped (no probe for .ts files yet; a paired line there would read \"not probed\" on every run); the command is kept without it",
+    "1.5: over the cap of 4 criteria in one phase"
+  ],
+  "approved": true
+}

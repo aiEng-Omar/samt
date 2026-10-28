@@ -1,0 +1,372 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "notes-new",
+  "run": "run2",
+  "description": "A Python CLI to keep short notes. Add a note, list notes newest first, search notes by a word. Works offline.",
+  "answers": [
+    "Store them in one JSON file in the home folder.",
+    "A package with notes/cli.py and notes/store.py.",
+    "python -m notes.cli"
+  ],
+  "seconds": [
+    7.953,
+    2.531,
+    2.656,
+    6.5
+  ],
+  "costs": [
+    0.0002894,
+    0.0001908,
+    8.304e-05,
+    0.000427925
+  ],
+  "completions": [
+    {
+      "id": "gen-1793152084-KeUL0EuowC9HSAUDiOp3",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_2Kb1r4Yc85PZS75Gjb5FFayR",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What command syntax should the CLI support for adding, listing, and searching notes (for example, `notes add \\\"text\\\"`, `notes list`, and `notes search WORD`)?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying note-taking features**\n\nI'm thinking about how to phrase a question that resolves the note shape and command line interface (CLI) concerns. They mentioned keeping notes short. I should ask, \"What should a note contain, and what command syntax is necessary?\" I want to bundle that into one question, but I should focus on one thing at a time. It might be better to first inquire about how users invoke commands and what the specific syntax is.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying note-taking features**\n\nI'm thinking about how to phrase a question that resolves the note shape and command line interface (CLI) concerns. They mentioned keeping notes short. I should ask, \"What should a note contain, and what command syntax is necessary?\" I want to bundle that into one question, but I should focus on one thing at a time. It might be better to first inquire about how users invoke commands and what the specific syntax is.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VRaV-N0n3JVItlHZxDDhcSY-IAqEEq3ls9YzF7Lj_yyC1rMdusIB_wezPanHrKN5GMUsjOTB6_iOX5J_o93qQyvy23KyQfB-FLsS1OzpydXpkuJgjf6sQCJW25uOWy8-oixR2m3dyCkgmA7MMAn9dQOjwDN34TVvxFu4TxNIifeqsoXfVpO-jYPIHFq55IsYWbKe9IZ5CZzIaifsjF7bLwKhT622leEsRdrVaebjejFIxIr1XrwyOggwatDtAedbD3hx7VqGfHKtwQUR9Ob8XhYcsTyN15Sj-CejucOcPpgmH7ht2wD64JxmHiHx9jK96JOb15YaJT4qDzKUbYySPY1OhlwZoXB-2o9UYeJuMJrpst1UshU-3V09DCwnn0pGHVx4QoG5Dx5wXLM1t52VuD5uehPFAafzPNycfw-8XMG76jOyGKD0m-KiQxpn7gT4f4I1yltu-AoGshLlzG02hbSRfTZT_T46BwoKaQ2rioVTKhoIYIEI4M7cPlj5CKv47f5W07N7miyEu5qX76uO8cIV378wgDKecPFaMH0oCmviNqyl8PMN1HXZ6ed3Qy5RCXjYyrRLjWOAMtLXjCbwekPwE-z0ao2K2y1ifoVQ5qExNYrC0gVUYA96RPoJH8ARu1gD3EjB3iVvgM4BRFgmb6H8gi7zubedXzVM2iu0kRiNEI4E63a9D5CDDi9Lm9mvwL3exIVKRetWTBics1CkcTmfFCx6i8sno9LBEaEXDS-0wfVfwbP-DYwB_w7_z4qe5KiuL4lKR9ZEUu8G-6cPmq9BzI7zVcyoxKNkcTSgBONiP6_xihCIs6-tsXz6TQvIlvZAUiNaTxHoYwnTUhB2vywWPsoPUg7sDRqRaaq0L0Dlj-_l_o073CeLyJO_K6JNX_3A_oeZMYSldj6Z9ntzhRz-TQ6l1gHC7F88-XXGaBbNBzdesHpcjv6euG0oy2kkodcNmv_UYh6lDr5nH9uru_XjyCgyQZFrnJrY-FwoiVcbcihWk_pQAUep1L5z4MvcC78DtibWTo6zyFV0U9T2PlcsISAXmFq-7JvhX0SZBteKynZeELLfyTJgOKNv6yBxc6gSw8Gf8iLzeNdKdCdNEeV3Ru0iQbGD0jKdhFPpl0cuxsaTE_FUDL8NNIxE-0N9BsvNRpduW-O4JGbXXYTC37-eMCytrN_aI5bt2fdgZEJ71u8DJLStyrUb3h9Xvh7OYRh0nikkTll7yhdMOpanu6SUzKS7hn-Cy3BgvurVcZRZ6FjjfVQeG17m5b541XcdVCy9Z0hIdbtuAGQhVq67kKUeByqFgTnIWerRVNC0jeqTbt8OANF7Vn8elq5DX5HkrE56tHTcqryUfE0ZGST_K_--AzXxrbufbFXL3tvtwVPL-jtgo_SQIGWPpGzLCSOzzV2Ur94iElA_CtFC6LfLslEUCe5yZJ7NDsiMs61s0iMWCCH0VtOpufgvVnWUfBbyKEAHLExkGiQSc5nrgUJbJMI4UlZn5q7wj4uh4H_ME87AMXllsxZl0EnYHF7uTlJHBYwnXIOjPdIsDmtradp1ACz0FIhZBMpIiheBnihUross3cjwIHMEaZ31hYYMSAHjvsI1a9U4aDpVZqimX7kdnTFVc9fP2WFSQ5rgTnCjnGMIonAZDp-q6K3I0F2anitzMejXOTrK5nWRqtpEK3stzerWFCGUg1ziNYQcGY7xPqhMjBDoMWu8eAFIC_E24JAWZHRG6Id35GyFcW76WSj2QGCOsUxAQBdDQufLbvpk459wA48fn5WV0jSRUBjjIyotgw9EOzIyqc1Yg5Pu-lD39LrKM0YNkxS4OJfGi9_QdXpRMbV5T0hFluSS2s1lwJTtwh29oVnRyRJmkdi3LKDKi3qU07fzM_mX3zfuWya3ZByRKirYhKeLXPJOQvICxw5dVoBlL3o5Yvn7zXQGm-nuqaaD3vj46QgfVxQo66cY-5K87_GKsPCtlBPFjYwzbWYF2F1FqQmG6qH2TByMPRMbfQre7UgvrRIljGDYW90D_sMzYDUoHsPHDNMsUKQEXBJk84Nd14y8l28-EfISbdu9Rfh5KOg_hjGVI-h8eLPZduzGdyoKvWj9cTB0WXVnnuzioeuQSrw_aKzpWUfKSx5KN-FJFQmbsJ3aqB1xhLbYnpdhRo3OYOJvGcXPSKhv-4gPjq6sbSEtKhBGAKBGqnXkMJs16LY7C_LTlOe78ixDnbHs0Next79j6Dq1h7NXEbY5k2apjhhflFyxxhQF0egce0LSjf190vCSqOCrwVn5M94oqHylAaUsQexEPBePEjWmC0dfeupWRIZwbRBviAokOlT1ELnHaCjDws-U-jhzgko5nyo9dXbAYt-pqyffBj3yFVJTSVsYVkj8YOzxjsuKK9yPOFbxng3NZ0IuJXclCoBcajGTUQBLyhjnUufcEIHD_3fYjBqpx0j1Pjgq0UXO7aQ-fe-WtJiJay1V8MpdLI6j8Oeoovc53QoCLRZATwrycztpcKDiOSgiyI2qQExR6yWW4Vjf3Bk8aQbyye8_kmV9PaIChN2_fX8YaPIRioU9YNrZzDx_xg4XsvevAiQG8PCgYlvJsFxuxuLrK1UY-cXyHM2mGXd7dQmU58Z0RZe_KSB3fXaK3bB2DSH_smSzw33Jap3jVlxjqz-TlX9Rl3_rSspasn81PI56NgOdKWD6Um0U7vGtJzUmTfo1fgd9v6l0Rw2tYO0d00Rcf0WJ_WKTNYBUuSaYHX4C1Wg0gA2SLYPECM8uSohJ-WdzjhCdfSDtvN-0akpimgJDr903xr-GgIBsbfYZ7Tbq53LiCF1zYOJXr_iCcY_CozEhwwYhyls-AfaoXdEc17nmfJe-7a9LI4H_3CMNCyPq7ZZsEWthTjD4QNxxb52Gw5wImG7HgHc0b1HLyHiUOQkQzTgUz8K0IDMYT7mykSMlcL7fmXmNkjovqR-M0SKIKMaNVtc_m1lHl08DJsY4GP8VEiZJWTD8FGaRsCpqzA2KEFPl1Rq_MR70HdkUyYDJDzsnhpBMUe51zhEOwydZizpPIGfbRkOdnC0CgBw-Yvp6vCzGN-BYsMaQe0NVSMFMLvEc3_VNIyHom2bas3i-YCkjnbwOQwj9lgSWF9442RpQh2Y3BtZGsXoZVQrWjdtvEgxmHwbkrx3-roF4v1YTUgDFvpi9Xf49fl3RNQGN4Lk0jJOsopF2MjkVAGzQoxscLGHBOwpVX_ppZNLr73mpLvZYSQLTO3ALSMtWbogM_22pBsthM-9dwVn64N4BmUphYyq84Fd5xg11ka8RcSE0vrJCQqLszsvwcdNutmMIcs2kFc9PThu_c0klVVodwtYXKa_PQyVmwEIxnhYG8DM0s3Z3qXh8pZCtSW2JDz40dkU3riiiaaTMlEwrbC552UuW2p7pVnspZxKHH4IoCam4e53bOOEX4RVIYYvM12ngHTq1hv3sQkovJNDMlsX4LKqjwL7pgmaNrUpjWBeKYNfEUsxYZj5KIiYxR46wdWqGgkTS4jvd_1cV1mnvuSSgNNrpPJPDAiwgqqZPyh-fBjasa83MnWFZI3_NnnjdM084prQ6uaku8_xkNq_Um1lACNK-FgMYXGF-QHnHADOBeXjvtr2R1MrSHcZxWzWW17PU5RHr7YT5pBlgcNOEynkeiU75aRpyz5a9Bv0g_aDbENli-7hL1eMnIf66H04Y0O2q_xDaB00jMK0iRI5IZVbNegNTA8GMz66efxgUIpGpmU21-HPvLnGIKNa-ZNeWGIcb5Ow6XHyLreEKur7I0RdPABNnEyKYC6yRTan62idJ6rCYNS4T23b6GhWiTXBGzaHh8bHhy9bF0kU8eU1eWyDEkU4soRR9Inxse6KzMz85Vll2KO4NHOpTpjGq68W96HjBl4x5VdqWfy4MdpianUHLO28WAjzcDi_34MqnD_hoBkwKDIghtmxjSsehjZJoNw_zZMQTvnQkfNX3NWb01_Dq9pmmPBkNbc8gIg7kiZiQ8cBaVgNbWuUCYS-ZaPLLOsoFePwIZxlpWR_HMBJdCPbyWOn6tlxVAhb-Xdr1-9UGCWqnamyLmcb7UxBq_c3V2YmdAH8JD6hSnDJUu7zONU3dhW2yyeA1BeAJ9zXtIKtky7-I5sSpkpZ8Y7A0ljzmnyW_QzBtNb0lTEq7ckhAnVzhZgiMnF-j81aIbcJMCh8EDNzS_8Uo8ISPXaH1U9hUyWLwYZqiiCz9B6Cf4oYjSKAjk5EOZXlxMH0cwwIi7UMP7pLhyZmhMl_E28x4-Z1GrpOEX0qR0jL1sH8Rjwj2EzpZ9iMwrz90Dlix7TlbhjF9sbzPEi28zgmNj5BhuIBOGRjanCrzfhA9QWFYhM3wy8LyhySR23AEcbr4rebLMVapNzNqfCdJYLhLwaLmsQjruEGUsrVdG0cymPw1gN1SfYxir_0eTv_rRpX-gXAXMNlLn8O1qF1viece73eicpDki4s-cck9WEAFCI9ERJ5t3RbgBr4iuESrOVNBSeZyiKt59UVTXU1VL953dJSgHtG2q5M66Ux1TEl_quoiI-0an8qvgprcgdWtRlrrKD2cDaARFLtBrzVosLgj_jKJaxmY8hK7liiWOaFrh_8ZIGgA47DNMMBQuQod7bzGmBeK7fWvcc4-KG32up26Ip0RHPqDb6iAduTLUlzoSqE3tXzXKBzShWPAQvKgvUHrjr1eu8oQyIlTR3Lds-duaW3I_GxdKdzKN0pI4irYkyq8SdQGbRk88Uzxy5yo2KL1sqer0fP_Y07NexfIC0tm_0VVNJQv8qcWui7vccusjT_A2_ysLnj1uukAh5iISwHQ3vIKWl--7NdkVni1HiC4ZHgsjknQQH0b3oZTj6GrGIEIZ9jco52LDDBRXQNzAhzR4xY5QcMUulWfsH-sO5D1BBBmzZUIytwq2Zv-9cOFvGn1m__Uqq3pj63GUtW2Yopkmumg5DOBtcQQSbp2OD_4vHRE_5v4Gk5ygUNP0WyzdXk9YA83220X9fUGsZvlvcnk5XUr5TkkfkXlQNoB2rznhqTuu5z8y3a6OQHk3IpzYCOmOhwDW8jAUIc-FH-FnE7wsK_raNhcYcZoPpTy079pawbXIhXu5v7FGW-_KXLzl1RtsQ0UXgOXp7JhypxRqiA5wsy2g7RFqNGppLgCJUxFWIFEXwAy9oBD35bgKXbfen10bEjIpFQViknx9xDVxCzq9uEmfXccuipQUCzRX_2XffDoa3AXyf2NTixHEGNPAIOc13egDf4ZUtSIlpl14jFbEs6ZbZ2ocBzHP4fEW1WYCR5Y8XTzEq9JHjh6yNsQHeCFtdyw8nw5GV-TqDo9A9qDn9IRN3mc_iByuss7UtXA0FrZ8hwwxlFcJElPS2whBUDrtfdnkY1slDYPQWZjlT0ojqVlrWEdeaAhQjcM6Uhk4deh3gst7gJxZVJEULIS0vEH91HRrFLekIbu3FDqc0l_r0qmpvAcKRNVJ8Ue6PkIoCRPqv5H-U74o07YXtso_T8-8kSVF_V7uCzLrpS7D9eH-Ohwsr-pDtLc1wb0OSKOFkLZBtAS_Brl6evyqUrQmyfSZTSKxVzeZ3MILmY-rCAgOzLaUxnNxBawsB-PVop38DFK4LwtZkSqbX7ebDspR8z-GrC.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_059f6e2ffecc0598016ae154554b7c87d192c1d58c5f46720d",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152084,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 359,
+        "prompt_tokens": 1099,
+        "total_tokens": 1458,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 296,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002894,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002894,
+          "upstream_inference_prompt_cost": 0.0001099,
+          "upstream_inference_completions_cost": 0.0001795
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152090-ij7XhGzLnTcx1Qiy5SC4",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ex05P4SmI2qs7vbU90CfV0S4",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What command syntax should the CLI use for adding, listing, and searching notes (for example, `notes add \\\"text\\\"`, `notes list`, and `notes search WORD`)? \"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Deciding command syntax**\n\nI need to figure out the command syntax for the tool call since we're still undecided about that. It’s important to focus on specific questions related to CLI syntax. I should also consider how storage should be informed in this context. It looks like I need to clarify and finalize these points to ensure everything runs smoothly. Let's keep going and sort this out!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Deciding command syntax**\n\nI need to figure out the command syntax for the tool call since we're still undecided about that. It’s important to focus on specific questions related to CLI syntax. I should also consider how storage should be informed in this context. It looks like I need to clarify and finalize these points to ensure everything runs smoothly. Let's keep going and sort this out!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VRdCbpSEUQQpZqeHT3IUzA7ImbrJS7bAzp8Z5L-x2orBlF_AYYaSTpgApVaxXjs_obQDDd-sVWMudXm6b1B-Bc5bhp-PUQ1AvzIBLxblK4EG-RgOVXpE5jCTDyx3Rp3wKnIzLe7XYL2EaTulIjmrO7YLxShBCuxW1mJtm72TDXMp1qwZENugHTrERrVB-hyAmL_pIFJDimDGGNXDwBEKVQYbVp2xVieydvUY4ZAMKgLD0Vu6gWRn18mYly6bDuwME8D9d2Vm2EYmpwNrwa9V_hMmpdvgUt0-gUN4OUCzryrsXIoSkp7wJr7bbDdAGeBcrxcxmkGObRa61SgubrtunDVf8tZ74aZocGXfgCUA9pU-BN2pfEKlpNeL7vf0nacrCXELgv5nN5eK6s8lScepkuQdqSZUKXF6R2z6sTRsEIHeVUN9pTAkg0BRl2tBwGqrUJDeMSDN9jscdAtMFEao-T1ihC29v4up88e2LdbwI6tS6fqQU_562vqGH3KaAotPKrwNMLho2-6fGpy9uI_FnGa2J5S9nyHTFAQ-Iz3nfeH3MIG_FeZOmR5wFycddq3Lc2r6M2n3CqR-N3J-0kzTouw5P2bvOmAMSHkI2jy1A0qqm8pDCQbLwYmAHEPQFBU7YuyfTh2Xh_qnGVzv-C9BxI3yotNNIoCiYmOQP-S96M5Bw0M84jBcGOoEUt6_lHnEXQaAwq8AzfpzM1YCcFiwg6olIZYxTwanbvfFjz30VmB9l1UYGFkTRFIcdXSgMB2IMHupKiFWaE-Sd3inEpu04DpUCk7L3yQEcrZMhM3co2fnz_h3FXuhq9KkmbFV_IwUMgpluAzfDg2vhNWT43jYv50IDxJEmq6bTB6cR6qemwX3j8CtJ66tgs9n8IlpBb7_7FCVd92vXm0Iu2nPP1bSY3vh7P3ZLA7fqbcluSTPnfpO7W9u5pUE06SDF5llBm6dzrbuno6BeamMCZkvTMYhKKnRvdMOp6dR4SrAjl6GXuQ_lBwlIJQEQQTTfchvOLX-J8aQ1NlNP6jky6DYDgvlsBxxgKNLQH1Vhqs_ESMOtqtJ5w18nqWOIBz8TJn3_iYDjPK-KlX3huHxfkkjAoxLZLogwgBfk2g8fue2iYCRkwajXkzAE7hkbTri-qAAsOt4lGJhNFZQIldK-OjgrjjXYvPQFyr6D_8ntQVakUVIm5ZnAjzhGJA4Hica0nwcZ5ScsHscwrcSv66jGPm4B1hOvnHJjNIwYl466V8M_nuCd7pakyqFvG60Y_FxcNVkn7Ok85d-zcfWjthZd3ydXQyHG3bNrABGG85Kqxyc0AiTa8p5Yj0jRYDJHU_m5ABba72hhXB07HkWZfny6_c7YA2pghq8XpXc7IufqH2bQtLtwdf_1b4anHdsyn_WZljnHuCH-ybbKif86tjqWR0PDh4_u9Fofa-8O9dw4c0CtjuzNucMoBNVy3p9IdhrQnmDnXMWGF0uB48VbTammXzXksTz1wr4zYvDKyX19qDKa7Jj5jMbqRG2k7A80dbD8EUUO9SI1kOu8_PWXOXfoVdNLp1P0tGXPTScEY8n-Yf86nERwOKjp745soHqzMreS-T2DTxrjaQdSOwDXHXxSlWXM_swMY12V-82xkNGrmER4HQaWtx82BVjOQtg06w1AONyobJ2T5__raAHjvUzjksspo1jNIIRA3j2PHu-rNi7uh_bGIPUVNh93qWmMbBxSBAVt17eiH47Kaep1LwNqEP4RczxgT9NHOmMDz3WUENxb67KoXq0iSL8LNkq1r-VOMgT-eocEeBg7vVJ_cvqJjTfu7pyVpF8qdrvYkhorud01zjUGU6Pp1pz3XEM2hWr6ntQwIyrSXEGJvtbAYQ4-qh2OZXPX9dk23cikexN1uwOfH39JdICb-aHChCiWlR4UsRtWJFHK2RgdXCGnefQsVAOAlPtVBspUcA5AJu4NTFaZa-vvChTHnnjCzeNrOll-u4-rhIdgzkjEAMfBaB1scSB1OMXYF3QwUzqi7pqQgwcOqbY8E41gDbGWjnJ3zahfPX2EEM1m6X.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0fcdf752949c19ab016ae1545ba3bc87d1a356d0a998eb65bc",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152090,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 99,
+        "prompt_tokens": 1157,
+        "total_tokens": 1256,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 35,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1024,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0001908,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0001908,
+          "upstream_inference_prompt_cost": 0.0001413,
+          "upstream_inference_completions_cost": 4.95e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152093-sqLEchkqAiAYuLU9pfEs",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_M9ErPTEdbGEKjtVCf8ZNDkRG",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What command syntax should the CLI use for adding, listing, and searching notes (for example, `notes add \\\"text\\\"`, `notes list`, and `notes search WORD`)? \"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying command syntax**\n\nI need to figure out the command syntax since it’s still undecided. There’s a tool question that’s lingering, and I know I need to use the tool for that. The new response definitely clarifies the package structure, but the syntax remains unclear to me. I guess it might be best to ask for clarification on the syntax so I can ensure I’m using it correctly!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying command syntax**\n\nI need to figure out the command syntax since it’s still undecided. There’s a tool question that’s lingering, and I know I need to use the tool for that. The new response definitely clarifies the package structure, but the syntax remains unclear to me. I guess it might be best to ask for clarification on the syntax so I can ensure I’m using it correctly!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VRfV6srfw_S51yJ_YoSvv0-zYSt2zE7OePGND6yMyQYLqq50RkjPE8Cm_gpStPLXjAZwxVe-1QBBiVkI-QGMNKd-O0mS1ysi5_2tQRu6Gva1aNliZyY4VfBEQfQOvMAkB1UgeNzHG8QprkOQvT5W_4-l_4--2dopUK0mJpjjRdUjDAR9gkmqHKdi6ackxA8LUyBvbAanCwaz9S-26vealjIiUq3iIagBKwUqQqPfHtFLzok7j_QJZ2gFr0WiZlYppewISz97jkwEac0x0mSafvQgCZrn6lW1OIp2_XLAlowjxzISUDxSjOOr_C3-7tUvwKN98adaVxZoh67G5_wvg1CjMzI-ngFRqFXkQdEgZua4IkzGPzH5jDwoJIYPybBIvhX_flnC7S6-l0f--aITHfumsh5fbsXu66aATodrL7iMQeWPxJvt5NeDNwXyEDst_6bhkkURM1sqtiWhRa3ntV303caGzLrlT6_zPZb0Ya9vRv9Lzw6OxHuPQbuB3f8hKd4WjNZmNqxybIzbCPU1v-h_cwhLnfxZZKUSFXbUztfio-VD4wHiciZlCREqe76D8Iix7t2cy3uJOZfx9vDJSn1x2S9RdEc-_udt5MMwA_KqXwQ9Zy2y1mqVLIbGtZx5xriRGi9jBuU5iSgYdlDQKAW7BaBP7QRsZO1NuOruNBQHbDns8ICAkgc5p5XPkwaH3BpRadriNmTt8827ghel16x5jHZFddCvC4foD54eXmg2qLbw7l80N5gvqdsMR2oH4tPd72G9RtxHyNogjOO1B3lqXT7y6SXu_wvZbHz5z09IdC32arXnTcoioXCCWWDldvRDJ-dO_4px7q2A4voIiqvuJyblSseCUMC8BCyAiJnInVH2DVmAOgfvrzQ1kkwplmRkC2rfZdMOj-_6kq91tlKM5b_o55kWKw3A-8wp0QDuZEJ7da904JeAzCd3efYELtgFZIZMe54cjE0k0hCcNZY0sDuA8-qft4-ybtJZt_z2DlZEQLGC7FOO4cH7pnUezD20Hb0rdIcTCClSMm0YJOWqTc3PuKRF7nhnfPU6_AbvORI11pNlUL_b8IWZMQEnZPU0ig0vEG3itqVWtcuFMw5pZk-1pl80RIJMiDa3NaWcLLeegaAD6elDL1ZxaLcsiCHszYd_s7FomL7ia4D-NuoL5_1s_PoFT461SFvPBGys3RCjpl100QRrkbCbdu4MiLrMGnzHczdmIeuBwva-jrT_Dza4ewL9UEL-vC5fsbANhMOXJcuzJHQ-B_BPIkMM2wOL7iD-Q48QRk3fJvheZMPBSAZXTfCST9yivMQhW9LKY9lm1-OKEJnuZWdy-sn0HhYq2QK2uhLM-qaO0HioAe83xEk-5BOAb_N_YXo1xBN0HH5EHXYsbHnwBbrlWgqY-ep3f2fMjOBOgKbUO2N3TcgbryMSjGL-uR3Uc9RJ9gFCT3qDcNhb_SLStZMYc1q67aTmVKcc_9dpHjKDxiWqFyaKgpUkzqZ3juVVqOkaphM6B5Hlwh0kMIJcktxkNIJsT4fV84g_jLMr8NYVuBrKJALaynq-Yo2NQRPImMfXdcLHq4oQZlNtFOzRH2Q-plAxsE2Zz0MLhY0lC9febpUuYDtF-PCmvwsd9tO-dBb1sCteCaWTHRE0BhT-1s_38C30j5a52Wm9tli87dLYHLP6hsd3mQ4PAWz7rGEKURq94JojeTUl5UJtIKVz7-d4NouLUleUUBUg4HrYwxqek65Ee3fkWUEOwgIeg2eTkY36o5gTTHan4PZ8r4xlvUYHt9QD1tZ9i63t-QuXfg9W3aK9mDI7cQzg1hoyV9-ccRo4VoeXqBkUOrzZWvieMvmt-Wwh8ySwZcWd5OzHTIMHVtjTfWycCCxvnI2wKlY6Qagj1cMvpEcruzIGVuGKyOUm67xtFesStEpTjlbAB_iWAZwkam_yPX-LrTQDyqDJfsF0CSWjqwVTz4tuodZ770X_c44czdyVRnIbHduJ0MXWlo2z75yaGITQGuT6FSbusv11gSdVDIAz2BEJnoAQlPI9ky2BEQ322jZr7zgC7H1KcJ6JgMzWOgNANIfzREYhdqd-GHJn1E=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0662bd93893aa8d5016ae1545e68c487d1af1f6e583876138c",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152093,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 104,
+        "prompt_tokens": 1217,
+        "total_tokens": 1321,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 40,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 60,
+          "cached_tokens": 1024,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 8.304e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 8.304e-05,
+          "upstream_inference_prompt_cost": 3.104e-05,
+          "upstream_inference_completions_cost": 5.2e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152096-X88UmXgeJ2mFoT93Ba5t",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_x60bU1eievxCId6CekXQnByr",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"A Python CLI to keep short notes: add a note, list notes newest first, and search notes by a word.\",\"Store them in one JSON file in the home folder.\",\"Run the CLI with python -m notes.cli.\"],\"principles\":[\"Works offline.\"],\"phases\":[{\"title\":\"Implement the notes package\",\"criteria\":[{\"covers\":\"A Python CLI to keep short notes: add a note, list notes newest first, and search notes by a word.\",\"outcome\":\"The CLI supports adding a note, listing notes newest first, and searching notes by a word, invoked with python -m notes.cli.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"def main\"}},{\"covers\":\"Store them in one JSON file in the home folder.\",\"outcome\":\"Notes are stored in one JSON file in the home folder.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/store.py\",\"symbol\":\"class NoteStore\"}},{\"covers\":\"Run the CLI with python -m notes.cli.\",\"outcome\":\"The package CLI can be invoked with python -m notes.cli.\",\"anchor\":{\"kind\":\"file_exists\",\"path\":\"notes/__main__.py\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying command syntax**\n\nI need to figure out the input requirements for Python CLI short notes. I’m thinking about how to structure things like adding a note, listing the newest first, and searching by a word while storing in a JSON file. The invocation is clear, but there's ambiguity in how commands are structured. I should ask about the desired command syntax and flags, as the user only provided general descriptions without specific commands or symbols.**Determining symbols and syntax**\n\nI’m considering whether we can choose symbols ourselves for the tool’s checker since the user hasn’t specified exact function names. I think we can identify likely candidates for the `main` and store functions, but I need to establish anchor declarations. It’s unclear if I can propose new symbols. I’ve asked the user about command syntax several times, but only received the invocation. I should ask a clear, concise question to clarify the syntax moving forward.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying command syntax**\n\nI need to figure out the input requirements for Python CLI short notes. I’m thinking about how to structure things like adding a note, listing the newest first, and searching by a word while storing in a JSON file. The invocation is clear, but there's ambiguity in how commands are structured. I should ask about the desired command syntax and flags, as the user only provided general descriptions without specific commands or symbols.**Determining symbols and syntax**\n\nI’m considering whether we can choose symbols ourselves for the tool’s checker since the user hasn’t specified exact function names. I think we can identify likely candidates for the `main` and store functions, but I need to establish anchor declarations. It’s unclear if I can propose new symbols. I’ve asked the user about command syntax several times, but only received the invocation. I should ask a clear, concise question to clarify the syntax moving forward.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VRlYoOy9fD0mHc1_wcdC8tNIUCIqoxl-lkLr2aMEntSpav3fuLh_R4OsMMuHjgoADeVWvAG4u3GVLjUqXy29vSh7lHNQtQmMi4jwbAxlTxVLSAbevRRKENg6VFrDywDFoQbI3yeuTnco7z0axh34K_0JEtocDLVdoZf_VIpbn8jT7_WOEkOD3eZLT4jGRyJkLh79_8IzaBXnhpESgr2hv-HnNjeN6NfZAvhPhBOZgE0YjbnymJLPj0NHeUqyO7BPK0bNYT9eStHYwB7MmMjVUXhPCW0cx-iN1juVjS7iSjh0YU6dI3SKlravJMCk6h_zl3wRqVxG4rjBzqpALyye3Vux6fLAd8PnOWIntzqOyktJ58l0s2PeTUVKaOaFuPDxqrIeSSAQcF-k0SMIxk2yU0tvWVKigVuz0HQiBwCKU5c7UK92YdnKX5LftrTpN7zyHwlGWLK6uX6Mrhy18vQXFuyvOorgZpCBlreNT6jEhsyKWR1FZLpOM17CddSEhUQnkDcDgl32nLGjpiG68mrl88TuoHXm4WXKJj7UgyaulRBOgFjH60MunZicjVAUvJtLpZspaDhMVyLoP3CJsEk-xGE1jarEJTC2AP0sAe0hJeF1xgJURGL5LpfHCOBJDQuHdcuz_FhA0f27REUo8VBMWFjg_oSrTuFJkFZJdDYhauE9VtRV3GAWT585cJ765Zrtet_eGMsapiAYW_3s_-ZACmbRbIOc3rI4e9_bhW-L5asy26WIGqbscqkSvhFAwZ03Dyd5EKlu2L5o5vgtXw2sAozXGbA8X_OVicA2I1aeFeK2bZMDWx--TRaiEQxyY-QPVilI_KMxfh03zbOs748vH-x4zd16vi6wKZUqk1iSJLxGY6pRTGzzmJbg7i14TJdQYs8w4BPn43sznqfhyMkFKXRLMKhlvKkBFa7V5fdwxckeuaKVosMVU5UHGk6Zf4jK_N-9BYomRHaitnNbAVYqP51cuwLuW2X_5Wcl_ROFXtDg0o23I0LLHseThtO4HczotlbusvokS6-TC29iYb7Xryb1RALkGwHoKczNTD2LyHsBysCHUQPwNZ3deR7FRkaK94Tw4-FrW-oQgko2QSHF-1sBW_VzU-q-8SgIsH5-H4uK2b3BNXcmr_-u9JNc3_pKncRVEkN7OtPITaiXPSjjGdrVVLAyoor702Y4JOFb_EBR706hCk9Ws0hoF6nUbUKtJhFR9pzB8EAiNV9JsnSXngcgoDMqEDLD65Dgticmslc7iV6FyO8soiGIwPxvM_AT88t986mkwhXIDoVHy-lwyKDLXNARWmIctd0xTC6bR_UkM0iEv6W1xsbC4pd_4hKxpOXm0wEKSFzI09ShBPG0bnF5DjM_yBa9sfRarYBlxb91q8QqQc4MupVjZDvq275c1qMgjjit2QY1H92X-IXydoUNVjdeNDpqaRMRDFBfQkRBrLrGvd4t8bi_j4-lhfsTbYtu0P7DUmGTgG97fSoLy7bQmj2SCkCh8a9Jdcv59v8grVc_PoBHloRH3W4iH9OoNjxIKsVjI795-zl1WTXwcB3TJcCUzfq8N7YIf6IBam7m9n5xOsBLqNCozQXSAD2uTEZ9NyOdliR2Iypz1nGjTGbaupCTSaxareRzZdfVwEG_aDduds1nb013NN29CtqFQXA3DEpZZ3K3OAxqwXfBJBOj1uQ_pkkb77gSNI5OPZxRl-C3Iz-l9NODeD7G8eL3yWifcxXBIkr9lkokb__i7xdPyK1aumBPKhFwDz-hb6diJnLoD5qLyOoHo4AgJZdG_Zh5g0YgR7QSuyJCQ1YlIgFrCgzNDF6a2AButvlixNt6K2WmpscZlmxzzd4cCLaVEa-YB-0B44L9aAIjywLD3r1tc09mewSfrXZKdQCyuRq_O5-2CfMFY9MZCUtBChMRiHgl6OXi7NAhA8hsOYHCDo9pDOBkGSle3_yW4_x_ojn3m44keoROfjxW8nLLgrRUBBRH4WW1eRPHHaUNgyWrW7trAojrF-nM5Gl_mASKbbd41jqCznHqesT29YXiSGOClmJT1iFiBtzwOKMjQPnEeszGF4PsAT4x_pPvu6oDwqDICDZSW0HKyAuU4D4bjjq4dgiqgknpgGLUFqnYlytKZIrqN-Frakaveo0oB0kaD3iK3PDBqJpNXqNJu7Rt882xK3qOQvIMWUYQZ_BD8ks93faxv39u491V8oItsGjTgPSknJoMDoXu5uX202Ur1NCTrXJSRQjSbnaesY5bbpwVdyX8ZGs-Gm4TRObTIcvkHhT4EcKbkhHgvdyy_5Y2kER8OulFXqdK-WMqOpl4NU0__NMTkbA7M2--AW5GCQrcRfbJp55F8v9bLiCOdwwpSSw-RSjuPSk2vJi70L8-I4dMM90MjDXTGP0p3CtjTX6al8unHF49JqqUkM65by5v6q05sWYgENhMMqbbA6FnT1PmB0T3vzAx9XfOrjP2t1DsR2x5DO8XABoKPg58_vFjrfVFivAbNEM9QdKsY-3En7ogmKj2P7psF3O5-AKFlm0um53-P_JWE22YCJQP70R3Lqc4xd5ey1pST6a9hkCx4gyuMZXCNMqPANZd8QPAxq_aBmohnq_l54EZ2gAUgBMMntLEXa3QQ0UwdPZEoi2N2pvxmfTXEXQJS8RVWmTWLPkXSO9xN8SXuz0gDEHe6_9DSfPHc1oTwaRSx-V_wWAYyDuivhPFOxKJa0hJWasOttp6F3Eliz4lSCigvJH0Je2PlfLKHn87Ry237mCF6vH47ddaKvvBL_Dp1K3y3EF1yp3MN4zatsLTdo932pTGT7YaOXSuE2fjLU1xOKJcrIeruEWgfM7S79v89rHbx1Huv9d2pe-gc68j2Kz89rInNTTHKipnSicY1suNO7tvZlHqWgIgqvJx2JhMzz3DNkqzPz-SLWXOMRwhtLTgbL3e6xLxjsUftOiYj3oPZxelFOj6sb4MHpz-B9OwnXu4c_A5GmHHesIUzXLFc6yic23drHjuIOjDTAu1c1RVpN-0YG2bAhtb4FRHNh3fSs5-Rrn0xaf41B9Q-Rad1uF_6JKGkc614noOb_-Z99JUOt3Gni703rHl4z0rVju4Ldp1Xb5pmQ6GFlf9E_m9P8UApplSSH1UbQiEtm8BsYhnsXkkb2Q9-vyp_d9TCmpIczzUehpIIWkQaPna8AgTaJY-bW6V2ys7zB-IDjBotNkJSX5atNlbnaWEW4oWhIbNmiwmZ_HleMoV1xpGmt3ojpfL_5M-JxYR3mB7PaB3yF2KTR0iPQjdblU0pHGl5xsO_gvFydLPNwctSHOc33Ts9DdlJeA2SWDaqMiK5-Q4egoyF0zF32jOWWW9xZhpfOGN-RPPA851mkWId3Z2JgBXzxTqc34fLUFkZw1MlGWXcRAqrnEpVmUNZgyzCOPYcfdrJMcT6kOUmC9x9bheBCzolIUjBj_cRu038f82Np2hAG030ohkqWOV1OKjKUVYy88EKK7ElbfncQUg7rH-kZTvTWqnVKFA_nsTm8TMX35mo9HfKk-b1E-n0JZXd8KaWj-HGGeSrrXZ7B-gLumyPhfWMQ_opoklf76SIaukj-Z6ilEiLrwtiHea_jBUuFnOWSFEr0fVnXYmZhtsG1IRsioGtjlF6o7sUiAjscDIsnNWd9uxr7gsAkApAP5W21UEDpRgIkTU04KBeZ92bb6jWCLAn1UQWgbxnqJFkjB0cygs7yetwBKmqDqCpltOOLQsDhXOh74BGMBjJQnt4uPZIGxSzuCsuAHRMkX4hirnlLEhxN-ypb5B8GGQGenOGpxMUN3cC9hLWgh-wo9TYT3ThVdewcnkoTDx30_4F-OqyMuKlhBR2ohC-aXPl3dnUCtGasefzK_z_s3h1SMrkqO2_nYXmOWfNEiZgZAJ5ltyTsQI_TY-1exKPxam_vXgNfsOG2w-JXM7DHnuGZE5rS_iVEA6SO9a3-5uHorcrylu6ooZ5IqoX_biwPKh2-GYNzvFLt8nfyl1lQus-0olq-J11ZJmSKySE19SOVpIxePeSEzXHnBO71t3krAzIMsCOyf5hTv5bputi_zpNeSOmMbo-R-6zLQ7bjWMPcI2HpFzsoPTY0CBnsSWyb5T7o2xMFAeBzaaemwlxvpQg6ix28-Z3vPJZ0GOenlipuq3G1cGywy18Yq4u4PsUdJTllNCTrV0cHrH6bnZGH-iG3yPEzOtMJ5_WfPuPlGBM064x5D5wwwzDbnbH5AX20d9Uo7UF7QXNYINJXkowXxAO-733SNInE-Q5v3QPZdbVs0oUZVZz7wEoeHvSNpn7lgp185ChvwrnBcjeo0akHcEZrG3OynDOrFYnBPwTSbbVJX_kl1sT9KrutluTqBw5bNTMNDpzXMv-do-jpBywdXbeiVq1fVPY-yTtGDNOpHlvqOPVZIlu3x_uPLyfcyUuaeVHzassa2nOHRmrJYrmcjwlWpSA1qf_457i_jkIkGeZ_JhW2M7i4NXGhvs4r88YHyJyV5TaRqNe1R-FHQMwVnMYzwBfKLjEiLAe6xjB4N58upof9REAqbUiD0BZa4sebRGMQff_a6D00foshIPw4Q3i7-x88iMbhYlKGM6HBkUouoiCVXVG1Wn4s3xG0BOvjApCaIuK66aMKsLPQ6gdHViY7d5WWIW66qZUOzQ76fncOKGANIelnJ8hB2NjUDjmhn8M4_7OsE4ZDS_Ha-4et11zpm77jH3TyNpjLmJOR8TirTDr9RlDA6apYNwFndwYnNMj2huXbXORINgi6e0CsNhFlKR5lbsrY68DzIDarrLRm49NB4hII2re940Shyen0bP2pIyHuUt4YWa7IWW4oAcmF-7Mez3tSW6ZjWEmj31sfB_qmTLrw4teaQN85ldEpfdJlKbVjpzjRRsyTqk5Y4eQHVLft-Yn02nJa6BStjsBn7lfJM7anwCUEvWFwMxuf2VAaZxh0Z8m3FzEm-iGCynk3uhhJpoCn8PHKrfNEIPYafgV30KIgOIxDqxJcKFqKPpnkg5qjo66iPH5KMY2uOrgVmk2VksXzjvNH5Ap3LyvRcrK_LXBJ0K1MtaTknX5v_O94Ot9dnovdMzz6YNNoZw7BX5hXNxjbtHpLpSFrXtfMkVuMEesERX35vOF58zDe2T2KGmYzKl8xadsJXCzjqBNGalkyVELd1LDu-Me0wjKvAtdauwHO7QG2XR7MbDPT_nvAmxfG4BOBt0R_zqQrUAGK22G5KKCLV_edDeFQ1kQA3h33WPlBbOKqM6RiU5M8eP2M34v4tLJpJqixg-FrSOn0grXUUfvOriYMEmpzAk2rhsEYJoOw0ACElRi9zrMCXa44vl8_xtzQfK109zQvLOigeRKqNBzmCKIDiu6oAINaxSyvTGLpDsvx6LNn750pOEA5pl59S3NgRHxlbRn3glskIcyZ9YjhM6w4nuk9aV7v-exmmKWfmmUNAZy5HI1uBV1rKT5HsiX5daKy2z8XRP3p2Hp6gwM89Ort84S_gCDFv7vp622lPxeUVpzahCfPcaWm1I0TAUp9o2Rjxe8_uwfRpNz61F-bsMhr1gi8b6ZdWASZ9PcF_u4PU-NYGoBJdZpZ6pU4hV7IsXCe087cB2p5HxuN6DhXaqivZ2ariUrK0-sRFB7JO.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0c77ebc6f684d609016ae154614ee887d184202f2d5d7f4856",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152096,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 556,
+        "prompt_tokens": 1226,
+        "total_tokens": 1782,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 294,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1093,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000427925,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000427925,
+          "upstream_inference_prompt_cost": 0.000149925,
+          "upstream_inference_completions_cost": 0.000278
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "What command syntax should the CLI support for adding, listing, and searching notes (for example, `notes add \"text\"`, `notes list`, and `notes search WORD`)?",
+    "What command syntax should the CLI use for adding, listing, and searching notes (for example, `notes add \"text\"`, `notes list`, and `notes search WORD`)? ",
+    "What command syntax should the CLI use for adding, listing, and searching notes (for example, `notes add \"text\"`, `notes list`, and `notes search WORD`)? "
+  ],
+  "text": "# FINAL_RESULT — notes-new\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n- Works offline.\n\n## Phase 1 — Implement the notes package\n- `notes/store.py` defines `class NoteStore`: Notes are stored in one JSON file in the home folder.\n",
+  "dropped": [
+    "1.1: reads as a command result, so a file criterion would wait for a command that never runs; keep command words out of the outcome",
+    "1.3: reads as a command result, so a file criterion would wait for a command that never runs; keep command words out of the outcome"
+  ],
+  "approved": true
+}

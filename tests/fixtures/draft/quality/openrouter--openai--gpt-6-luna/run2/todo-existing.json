@@ -1,0 +1,260 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "todo-existing",
+  "run": "run2",
+  "description": "A todo CLI in Python. It can already add and list items. Next: delete an item by its id, and export all items to a CSV file.",
+  "answers": [
+    "The code is in todo/store.py."
+  ],
+  "seconds": [
+    3.844,
+    3.063,
+    2.86
+  ],
+  "costs": [
+    0.0002309,
+    0.0002063,
+    0.000220675
+  ],
+  "completions": [
+    {
+      "id": "gen-1793152146-9YqTJzO2awIC0yOwJMrx",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_t3epUY5yEl6xiuDchS8yEHcq",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What command syntax should the CLI use for deleting by ID and exporting to CSV—for example, `delete ID` and `export PATH`—and should the export command take a destination path or use a fixed filename?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VSVmoaTRqS39Z9vozW28EbFDrqMzaCYKZ8bklb1Zb_MZMpzAc5XNViPaZttGqjHVc5zkGiRTq49iCfap7oYw6OGPqOXhNSiq4MFzpzhGcedkTrf-2QNgi_tMGo4hZ-xL5DhWJsK08Xbsx0mxHISMdoKHiJeNsspgqVip6cG3sF0AYo9leNA3Bjf87JvteThBe7C8z8Lm4O204qUjC48_E1Cqs90DvUTYOL3qIlfH-CPT6E4B8yFtrMF2v8wO2oSTJcMlZQyPZinsa8CaYMd6qmyI9wI9n6bmo4z7k5vQOY5hoSIJCZBzh1hCnA8JPbrzFcb-rqZLqyrapS8TeKUcnm_ev91H6hxR-JCAH1XycFY-k75p7zdIlbQDc_gKxsWDwH6lfroTYi4CsGzRpZSIUeBqXk9LjG6W9cgCnouFNEu8cxDesX3va7Buzv0Epe0oz3sYTUZAcw23nZZwRA97TlGyZtHiWdfmm40zjO-hjPG9rvqJgyQgsEG0Bgj0XZyvZKTHoo_xF44LBnJnuGMK-s2dlNOnSPfGZMptWAzpJTqtQG1fJ6Mkogw2YQS5RLxXpB_QD1AsZCMzTAdU3cgzqQ11cIr94rODLhgGbs77TDplO3BsPLeZi_Q86UIv_T4rkZcMI-7kgONL-tqcWZ_rvsHYnoRQ-30AnxjAR0DyeHBniiJR5qza58CSyhM7NvJ5UyN04KHds_q81-cyqVlPYAMIgi_52nDk__ud-gO4PzDw03EQBiWaNdq7akARuzhXLrnL9KsrjEFd7xPQvozMtmECulYVutSSc0wb_mgdJXGJd_Rk8IEwmV9rg5MYDKP2vEsOJsz0SxgWW-oCHeE_8LAdjMTLqoqECUird2rRL0wLedf7oiaQ0UufcuY53jpRvQEa7Qrr3_3AR9Zc6ALTTcy_8If-BFcAgeX9l4rXWk-F_tvBVjcO2ujB0YZnUlJa7kpgM76W7R7PIYEo1b3i70nSQS2xMsc5KB3Q0X2o_CgMM_7NbOcJX4l5DheaRjZGoSwuP3FBh0ltTv26Uj7KEdoHitfVhiVRnVkUe2fGi4zRyl58r6-axq4G7lPN8ucSwDAPQ-53HIyBH0L4Se8uzZfhWbrinIbnpzE8dJoLvnVLi4i29RD-dCrxZm_STswAiPOISH4PT8gDIlgFh4qJURymjdcOEu_capiewjCFcAxwfTm13RFJjsQFumfzxlIsw73P7ekNPoVf3LeMtSOYBBjUvQKTY5xFJKOY3rZykvz4ucEiugd7H9dMLIZevPsqsI72EwFylD3n1zf73ZPz_b6l2f-cJC64yhEXO1--96jN-NNVVryQE96MTWnwjor6ZYRQMIE4Nf_RZPxrmf4XiO6SkSwS70wqDep7iCpaotC7OmzDxxYfuNQGKc6ZKshc0bwBIsJfnEmHUhlDyVUhz5PEsZUHJpjeJYxZjlUxzlGsDOZhRZp_yDZLADwwV_JNNSEXk7dp3F9ajHJn7ECwcqpyTt7lf231YdoIuyfcscjox8rOyIJWeS4LOYV1eKaRlpTNLvC8p_dmZxE84wqR8zR0CSh_kWeHXX-5w2EST8HTTB4hla0pg28cHgKMQOLA3E7yeSigzk_s75WylQEMsiGLQ5PEky5eKbdHmU5mG345hkAJ-SWDyqTDWuL10MOefBfAOFjfRKvYccQuQDpt4hu1rF92QQH9aq2RQrA2ZSHH0Eewcuaq5fvOclxQ5Zz_YPmtS6rWNOxjPVxB78R0N9vHpyKi04TK2JYZyawi1DEsqJXy89cLLbFQvEYvt1QhllJHBSEC2pcWKNgRv3VRUuudnaaqLwc6HyrBELIPLfiOCr7a5gDfarAOVQb-4IGoTf3GdVn_vskN3i6-EBGuZa4Yg4h5PLPg1LOF_H9Sw53mymdDI1N8zoyplLv616f8EtSgZlGepAm4gEdrJJqbtsM90lQLmnVfieBiznEkzz6Z3knBkMVdjDxXF2SFCnrXbM3a9CFtzfmCbTu-HIbgyR1lOmLyE8AWX18aGQuFAQuuIgChsrDjQjxS7lgxM4-WjrhGpPJgBcHszeWdHJl5NTpXrW4A_frHP4rikdq8H1AHpcw-Fc2Ahok5FDeLhgOKudy7YimHGLB7fBnPUv8dX4aRmoVNgFJSTd9gNp7IPNrZb5gT8RM7UT0IReF4EwPo8pFQgZ7lK9b882_0B16jD66WKMwV-8OplwVgB8WC9aVYmidDkHYT-nJ6s0y5LVY3XQrwc0p1txfMWXVUqkBOYzf6zZ-1e_yJ4tnWr_o-xdovJdtJcPqpsphvn93jYq1RITqQDxX5WY-y8OsS6o3ysJ1yz56ZokikR4j6gp7xt5w0cYdB-E1F65NU6XO8mkAkufCmeXuxHCJ_xxTqdkrqm37EI2QXqiJjN7iimSND9Xyu1sFgO-5pq2S5cWkONJ8MCZVWAOhcTHO1D0h61BlyUUnpk43CvFZ9HVeMTULdb95YO3GrYAGndhUR2Lr0N0bHNl2vpHD3WL9lkWRmon_sTiaVHVQUl4N4DhmQgw1tYIpbXLs8TZN_f88JNJeKTVkRDehI1t2L-hpHlQmlJI09hUdJqZyDX5l7GdDmC9gc8Bv4c6NYqbP-11DpSgtnafWDpXTERKKSsxI_n7LSGfiAhyvcgf_8uA4iSCYwgMqnJrm62tIAtTifgQmR3v3W-q0sUAQUtE_LD2D22_mIRVOObJx9pnkTNtK6QHv77wwhxThRxNkoS37KTnC4o07el40HZEflh_mtCCBu9YWGcN2N_cDvPaShhWh7jNQiae7mgq2btp78Rz-U-aRUbe1gIxICCVjVflguF6sYI8N2a4ztgEv5si4WKghoTM4f7G3keq-XPVy1vxDMevQLAIHGzYD1HucB0wcMNgVGUQwkwWrHUrbl-fyYmrF1zlvFjf2dqlD4uSRts63h9BGDZU36fmKTa4mt2Ds10X96F074CPSP5CT9XBBFuH0gkjVavbJO9rycFDWrJG78tvePJIy9rQ3ArhS042147LxWZ5MuLK081Il-iy2kreEh3vZrBM_1RaXxpDL9F11DMnsuJth1soIbiwCxaEZovz5Zu1-PEpa8_rBWnIJx5UOK8lBLgQcFt58H5CXfJ8w4JHZEW6NoiXCJPMGsJfgZ6l0GXQM0DeeMFvpEd8UbNg3klFLDNXB_d1e1CNojUrWegx-tFpg_QDSdHrYmVkG4mVMAmuxbLNIpCmvmLomR8r-7E9GBKhQcYlxk63BVW-0riDhkm_hsXk8UPWJepBmiQ-ra7Ii-DdHIgi9WAueDJxlKBqhZHxs4KerA-p1r8qGFvWjQzn55_iA2yW1Qu7mcGXesw2H4B67fkjV6mkuOOlfn-iAmBPTuoMaOM2i6269FNBh29JGa01zm4RCbguDNBaGOZ30bAltj53jTDsMA0YwUchP4cWAsX96sfPHO2qDP1NVYsqNBSvzMOqo8FgnVsIZ1kqplN_tE4piDetyozz1HRhmulpADHCUVghpIH8MkhePnF3ZM3on9uXrLGAQX6C0M5o-ZaySgQr5H7zfnmc9weRhlg10ldQoQOfc8pFtBTyhsI7ZsqA7Xx_etyj6ZTPXoNj2-gahlUJ-DkjlWaPsRzMD2zmifqCUR9Yyp4JmJujdfhGmNSKKp7CCp-blx2bfCi8BawYNfmBbDcBnEemDuwBhKrgSYi_3oC_Z3AmCax-XbF695n9SZF-LQ0BBPbPoXrLCNOKsGmKEb1SQ2qF97uFDkCyabIEc5uBfot3qWS2FcVz_YFy0eScx3rComJse8IjfErFj_QVXQCuO2C78Ll5DmPPNKDS-SHiGvegm6_gQ1Hcei-Bhh_FD.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0ab68a695bdc33e9016ae15492f3d487d18c89e2545c9c5785",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152146,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 237,
+        "prompt_tokens": 1124,
+        "total_tokens": 1361,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 168,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002309,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002309,
+          "upstream_inference_prompt_cost": 0.0001124,
+          "upstream_inference_completions_cost": 0.0001185
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152150-BbobMg6oiRhRaE3MSh3w",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_9mvC6ZRlrmuQl7knQrW8I9SY",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What should the delete and CSV export operations look like in `todo/store.py`—for example, what arguments should each take, and how should the export destination be chosen?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying tool usage**\n\nI need to ask some undecided details regarding the tool call, specifically one question at a time. Previously, the user mentioned syntax and a destination, but they only provided a code location. I might need to adapt my question to clarify the interface, perhaps regarding syntax or how to handle the CSV destination. It’s possible that todo/store functions are supposed to operate through an API rather than a CLI syntax.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying tool usage**\n\nI need to ask some undecided details regarding the tool call, specifically one question at a time. Previously, the user mentioned syntax and a destination, but they only provided a code location. I might need to adapt my question to clarify the interface, perhaps regarding syntax or how to handle the CSV destination. It’s possible that todo/store functions are supposed to operate through an API rather than a CLI syntax.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VSYBTusLe8tDOyARh1nz5mqTosRRQ5B3dD82OOv5YICCaehoNMYT5nA1e0_QYCSCNSEt78mTgUas-Ek4VbBMhQhGcVmpwnah7pt1AkNdI4bRaBEywItKY7qhPw5j_XfmxLd0PTUTgM92rY6E3i7_qI65TDt2ZUS04m8rI-gKy3moPBBX6LNgkToGf0Id2w1MDR6CXABCLPsHY9uU5uPNu2DMhbXeVvm028foFFVvGO9BIhC-b8UqxFqPhdJLSe3a6Gs42IGxN8uMnuWqvqROTd0mWc_V9Chi9Bx5H34JVbLrO6tYsIU76Y_sTAJVLcjbAX1p8opNogC_Bi8SKsvuzt8zTFep9BpiVRUMe0Gq_hgq37FWRTK0JbL1C_9qMuCcQ0nJpVJaAytOelyqStMprUfLu4PLJ-rBMF0JvTrCCmnGw7okggkRNIylJCRwPzqS4C4cErONBizrCY5vceU8LqkQy8mBgyzN2yJq4xBhJHae2msv7W8ioPtTTr3XPkj-Sp_0J5PrO23yhQD49Fw0vfTFSW3n5bIFLnU-1wM8XkkfnuAl8esdwlD383iEgngOJfzDlFyEJx4YpPkfvvXOA0RxfSbmhHqLO40qMT1NkPw139lerXrSd43I2LeJcaNSDKdWhEBEIAVrWL9CXdyaFgaxaYwXypwUPhxOAS-R8x4YCGrXbQZrDRBJS5U5b4xi6_J9p-Lc74yC2gtAtBFLIzTXRsf805BDP3J3Hg4Ks3UJkLYLIYaV0CXBcHWIt6L9cD8yfYMz15_LgmPy65gh9rd8BPVR5SrIRs0WHeQ3yScTVG2_Svw6zX0w-XOLPhVxlt1RTMe7avClwLUBEbcp1qIoFVZ0S4V8egpkwClQL83GqvRNPGy7kOGgXTlkYLa-Hsfdwd0IsSEGYN1tGcbzIY4xUVzDmO0btLJVzfwIQUfdf1-rL2x6ALdriaIRRRT3VrbUirAvXHHpuICHwgCfsg5bPQdwSSxs0YKT0wRJJvg7dlNPwxABzMQ6SnijUpzL-mJyO_3AeEl8M-oUaiy8TZIaKI9xNJPcdDb4JmOi24J5fmqbt8HQaLvv4WMRvpsEpQSC8NvC9Tr3SmU1u3gpOKyXYlh4GsbjNapGPgTMI2terwIS2XwFymMv7HDZaVg8EqNH-PeU6yC1Y9ge-orkxZa1HXvtrgUDxgM0P6WbjZvuyksaDczeBvleJi7zFbg_t2DhLBs-uBlPwmrgfL3TcN20U7ReZoJzinVjh0rrAfn-gr2BminO74nQOoZx031GIuAjD8gG0LPu17-CIb04JwktlIa86w7SgXazuxRIMl4DXsKwjH7XDwLMC051p90vcNQI4DIFD-O0IgxTMcU_CDUbG-YUO-CIFAT40wFV_kS95oHSNWWAncb5ff4I3gw04gkVugCq7d5DIHTfkYzlDdqpQhFMfLVihD0EHgjS3XrZBntThEsiCdPHcJK_HsKX85Uru1I2QYmEcAZVUCTmVcNCQo6aWerXuYb4BJBAU7kYVAMomFv9TCfOvPzUIshbYwyAOYOt6kKJ6kQM4DXuDoQpUm9fNL19ZpV15UstLXqp3QUru2NIN7QKvKrAz8-0bjO2ol7uStHmW666wDjM0SdCe4FABaHBwRNVI9qYKFOp5v5ge9EPy6weZ2AH9JXYNnkznIpPvvZkjv7MUcRfRaL1n_TVMQ6UbrBP4GgB452lsTEIJxKKlsVNW-RSt1-7SUJQXhrPDLEBZPQ2IrSCoSDgPx-IVJEyQZhYRQ4GcNBcmr8XndRqni3HxR2fnDMQcvigfhamIXHMv6sL7ceQFyuZwlJPrh1PiYA9y289mYdXspsHunmOGTC9da-ee9dGbdFOEcsI-bD_Y3tblwCSTdvUr-JG9ctOFmUXhBEoM1bNBfYOEBMMii6xuMDr94BAXbPGAn59SBUwIoiMbFZrO7M5uWTPpw0v1y_N8LMb1fofH0hzoldIxcGkDrB6iPMZY64h5IGDBXD6mjXguuFq-tYGrIOuDhjIoLeoISzmptcxHE0og8R-_S2s76ARMZZP8qPT6Sdl0E21gA10r0synSW20neWdWpDXgjzjT5OkJPI7SHx5yFCjpWtjI26m0Bhyj5aD6Z2RJot6kVE1SyMeTIioVRQqZTbJZ6r9X8sAta0tjRbUdjXF2J3YJZOE5oI_Ay6W9G33GOM2Vw2tpQLsgGo3OJF5aO85kd3Pwie2scGJj9fG_DYopDa6bQ2b-77jrKwuoOguLn0zBX-s-QV-3IV-9EDluPuNviRnIH1DXdGkQNX4tsdQJa8uqd7x246DXOhw92pxPS-G5o9OGintO16QNwlAUnPfJnGXlXGjwtBWra2f1IWkoTLvOMW6FmdNg0CcWqMmxKHWD7Nf0CIOHqcW3oAIhAW4Y3xdv48j_easy8eKn2YXp3-R6BZXLJdyri.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0c8b2e25df434a76016ae15496f3f887d1823aff2e820abb03",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152150,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 123,
+        "prompt_tokens": 1185,
+        "total_tokens": 1308,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 62,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1052,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002063,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002063,
+          "upstream_inference_prompt_cost": 0.0001448,
+          "upstream_inference_completions_cost": 6.15e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152153-8jr1VBV0wr5Pm7WvhHlk",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_O4EpJfKl5mfePtCET6HkUscG",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"delete an item by its id\",\"export all items to a CSV file\"],\"principles\":[],\"phases\":[{\"title\":\"Delete items\",\"criteria\":[{\"covers\":\"delete an item by its id\",\"outcome\":\"An item can be deleted by its id.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"todo/store.py\",\"symbol\":\"def delete\"}}]},{\"title\":\"Export items\",\"criteria\":[{\"covers\":\"export all items to a CSV file\",\"outcome\":\"All items can be exported to a CSV file.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"todo/store.py\",\"symbol\":\"def export_csv\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152153,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 149,
+        "prompt_tokens": 1196,
+        "total_tokens": 1345,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1063,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000220675,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000220675,
+          "upstream_inference_prompt_cost": 0.000146175,
+          "upstream_inference_completions_cost": 7.45e-05
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "What command syntax should the CLI use for deleting by ID and exporting to CSV—for example, `delete ID` and `export PATH`—and should the export command take a destination path or use a fixed filename?",
+    "What should the delete and CSV export operations look like in `todo/store.py`—for example, what arguments should each take, and how should the export destination be chosen?"
+  ],
+  "text": "# FINAL_RESULT — todo-existing\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Delete items\n- `todo/store.py` defines `def delete`: An item can be deleted by its id.\n\n## Phase 2 — Export items\n- `todo/store.py` defines `def export_csv`: All items can be exported to a CSV file.\n",
+  "dropped": [],
+  "approved": true
+}

@@ -3596,6 +3596,7 @@ cannot be contradicted by a failing command.
 - 2026-10-27 -- step 1 of the plan (the measure of the goal draft, offline; no model called), on the `draft-quality-measure` branch: `tests/test_draft_quality.py` -- the eight cases (`CASES`: the walkthrough's notes CLI new and with pytest, the converter, a todo app with code, a bug fix, the vague description, the notes CLI in Arabic, a TypeScript API), the scorer over the file the draft shows (`score`, `metrics`) read through the loader and the goal's own readers, the bar the user approved (`bar`), the session through `draft.run` typed by a script (`Typist`, `drive`), the walkthrough's own draft scored as failing every check it should, the replay and the pin (`SCORED`, empty until recorded), and the opt-in record test (`test_record_draft_quality`, `SAMT_DRAFT_RUN`); the plan -- step 1 marked built
 - 2026-10-27 -- step 2 of the plan (the "before" run the user recorded; no model called here), on the `draft-quality-measure` branch: `tests/fixtures/draft/quality/openrouter--openai--gpt-6-luna/run1/` and `run2/` -- the sixteen transcripts committed; `tests/test_draft_quality.py` -- the scorer binds a behaviour's paths only once the session said one of them (`said`; notes-arabic had drafted before the answer naming the files was asked for), a test pinning it both ways, the existing path test given its typed answers, and `SCORED` pinned to both runs (behaviours 7/16 each); the plan -- "The before table" with the per-case reading and the scorer's correction, the question-outcome rule added to step 4 and the boundary list of step 5, the transcripts' removal on the fix branch, step 2 marked recorded
 - 2026-10-27 -- steps 2 to 5 of the plan and the question rule (offline; no model called), on the `draft-quality` branch: `src/samt/draft.py` -- `Draft.behaviours` and `Draft.principles` and `DraftCriterion.covers` on the wire, the union listing the declaration first and `file_exists` last, the prompt rewritten (a criterion per behaviour named, `contains` or `test_checks` for a behaviour, `file_exists` only where existence is the outcome, answers naming files say where anchors go, principles never an outcome, no backticks and no question in an outcome, no code quoted in backticks), the anchors' docstrings saying the same, the gate removing backticks from words (`_unquoted`), dropping a question outcome, a line that covers nothing named (`COVERS_NOTHING`) and principles past `MAX_PRINCIPLES`, the review saying what nothing checks (`uncovered_lines`), each existence-only source line (`existence_lines`) and the ceiling without a runner (`NO_TEST_COMMAND`), all told to the model on a revision, `render` writing the principles as preamble bullets, the module docstring; `tests/test_draft.py` -- the helpers given `covers`, `behaviours` and `principles`, regression tests per cause, the backtick case moved to its own test, `test_record_fixture` finding the key in the repo `.env` and saying its size before the call; `tests/test_draft_quality.py` -- the helpers given the new fields, `SCORED` emptied; `tests/fixtures/draft/quality/` -- the "before" transcripts removed; `docs/boundaries/draft.md` -- the outcome rule, the covering rule, the principles rule, the declaration rule; `README.md` -- the drafting section; the plan -- step 3 of the order of work marked built, with what the build settled
+- 2026-10-28 -- step 6 of the plan (the "after" runs and the re-record the user recorded; no model called here), on the `draft-quality-after` branch from main: `tests/fixtures/draft/quality/openrouter--openai--gpt-6-luna/run1/` and `run2/` -- the sixteen "after" transcripts committed; `tests/fixtures/draft/vague.json` -- the re-record on `openai/gpt-6-luna`, still a question; `tests/test_draft_quality.py` -- `SCORED` pinned to both runs (behaviours 8/16 and 10/16, principles 3/4, one leak each); the plan -- "The after table" beside the before figures, the per-case reading, step 4 of the order of work marked recorded; the ideas list -- two after-launch entries: several criteria sharing one check count as one, and with a runner behaviours were not paired with tests
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3749,13 +3750,13 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-27 -->
+<!-- samt:derived begin 2026-10-28 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 730 files in 187 directories; 2575 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 254 .json, 245 .py, 156 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 746 files in 191 directories; 2575 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 270 .json, 245 .py, 156 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
@@ -3763,8 +3764,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1522 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1522 top-level symbols)
-- `tests/` — 349 files, 2551 test functions; 2 subdirectories: fixtures, golden; 49 files here (3143 top-level symbols)
-- `tests/fixtures/` — 214 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 365 files, 2551 test functions; 2 subdirectories: fixtures, golden; 49 files here (3143 top-level symbols)
+- `tests/fixtures/` — 230 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 109 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (186 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

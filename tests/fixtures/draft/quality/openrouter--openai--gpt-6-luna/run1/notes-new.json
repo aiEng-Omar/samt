@@ -1,0 +1,366 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "notes-new",
+  "run": "run1",
+  "description": "A Python CLI to keep short notes. Add a note, list notes newest first, search notes by a word. Works offline.",
+  "answers": [
+    "Store them in one JSON file in the home folder.",
+    "A package with notes/cli.py and notes/store.py.",
+    "python -m notes.cli"
+  ],
+  "seconds": [
+    9.141,
+    5.656,
+    3.422,
+    7.063
+  ],
+  "costs": [
+    0.0002419,
+    0.0003046,
+    0.000209925,
+    0.000349675
+  ],
+  "completions": [
+    {
+      "id": "gen-1793151926-QkpLUdZUtBfypGHtz4jT",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ZKM1i5yghJVfwifoAqPnboFc",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Should notes still be available after the CLI exits and is run again, or only for the current run?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying note requirements**\n\nI need to ask the user what exactly they mean by \"notes.\" Are they thinking of short notes that might lack specific details or CLI commands? They talked about adding notes, listing them newest first, and searching by words. I wonder if I should also clarify if notes should persist across different sessions, as that seems essential for a note keeper. I should avoid making assumptions about the format and content, and confirm if a proposed file path is acceptable.**Determining storage for notes**\n\nI need to ask the user where the code for their notes should be stored. I think it’s best to ask one question at a time to keep things clear. I should clarify whether they want the notes to persist after they exit or restart the application, and what format they’d like for storage. It's essential that I understand their needs for both behavior and format to ensure their note-taking experience is smooth.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying note requirements**\n\nI need to ask the user what exactly they mean by \"notes.\" Are they thinking of short notes that might lack specific details or CLI commands? They talked about adding notes, listing them newest first, and searching by words. I wonder if I should also clarify if notes should persist across different sessions, as that seems essential for a note keeper. I should avoid making assumptions about the format and content, and confirm if a proposed file path is acceptable.**Determining storage for notes**\n\nI need to ask the user where the code for their notes should be stored. I think it’s best to ask one question at a time to keep things clear. I should clarify whether they want the notes to persist after they exit or restart the application, and what format they’d like for storage. It's essential that I understand their needs for both behavior and format to ensure their note-taking experience is smooth.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VO8MGuy0RRK1iQYV9EuFDfE1iHKoftsKbpfBR3C_kFDS_yuVdEPds7C2Sp1gBJKlKEpm0tluoyWr-XOssPj0INHgHiQytteg3RP8R9W3TmYqB9VSTmidUP4MkyMkSdxmIHFAgQs9rvloPt1_NYzJXj9_6cwhvoVgy90IcKrUVKPtSXSoI5ZqY6ZOOyK4Sl7aXM0MbeZkKFP0xMLD2mgnCHZMkc1gFeu_EZpJjsbrMymu-8Nen5Kp1epHS40ZyUPr-W2pB-T9Zi28Na5MyEm3JZitsarPqm27sBBoOHRxkX35FylkUEmg8ieS4WM8RiNnk8P7qbvnf7BdCgF_dQ1JRhCr1KZgQa4h_8UVvmfiLxH_N3aOzN__xE4tRru9Shtmb4r1G4Fken9kb5pShJEAuWlkfSRqzn8sJuxO-ecF7fZvUnXrfUFR-U4Az1j8L0Zgz6VPdWRujDAUY7us1FrAuB-x2giZXpBruvLmJZl3Zeex_8emn1SsdPooTFkGS4UTxyuis5zCmpmG63I3hFSQBYGRT4njlkw8fGigOcRWj6Qhgp0nqneDr5Up0314kyWVM7iRW5HaKF8O_ReBuOgSxK_f-IJmR4XfxTQ_WqxF8Cld1VVM3gR-WNgC_z3gG7WNd0NxLlHOe_xYAPEvNAex_u1Yx3_jITWwyDuSaiIbOm03rex0LTwf4wzW0GMCuSTfbNvqeFWPyxroDm7XfU33ajid-SfNiOoWGfxr35g2Fk7uaWE6ASSlKfLTN5g3UwoqH-ged1XNz4aKlCHxO7v1b3ju5-PpBRb2qSgDCWHb9E2d3aiFOrqsgPf5cGrGbiMyX-JChlL9AjHSGnHOZIWPECps1aogLbJDDKbmSvAjs4U9VFN4LFNHuSUNvMk7Ckk3FrZAEtI0k5aJcZP-ckiePH6XDI-fM5v2wtJgsjhemMHSXo6KJu3yCpUr9GauUUqX-S0nXhlNComqIZWvLnW_Dyte_dDIJo25CZ8zc6ZG2ChoHMbOWChfNbO5NgyHup5I0ilXM0A4fcacQkQ4pl8WmqEbuhxpHNDes4pSIxf0TEIrhpkB2hY3LwF--LeBtt5nnzWESIKuPfqMmAA9s6aHmjs4VQYq02CL_1i96RF7695R2Hu6_20HggCbbwWEBe0ccS1XU5fDCo8p0i0DNiHK6Z-cEsj1uC0WaH8QamvW4ZrSbky8tBXo3DiGW8MXKy7TctJ_caayi6giTEyMnpAaPKOMIiszJI40sBS9Wb47wCrQ2fPIskUZpT1TtKqOCNNNyEvSM2g3LfKO6Cxh68OctEKi35-l4R2EcFqZAcrWVYr3oK9RykbEvA5q3QE6MvqcgBb6LM0StHV-Xqkn9rmyi2x3b7RUHCTECr4gO2kTsXQEw-9hlFr_aCaWmPgzQTCB_kj-hZ--WjOL-pPaouo_BNLMQ_s8fpWAFjB78QntaOQKz6j0GS_TN0faJNRrTJWCEiv7sp7rnLsqxk5D4nH5POIc1ewNdT3neUKmvHyjF7oWyCtO_aVVSUyoYx-wewzLFegzsUzeAUJg4WNjBE1vac9u91gzOYAFiq9JocSUQ3-sjlx-M6IxEzK5tqgmVEDnMnGGzb3YZGv_prVeZ1EJ7M5LwnMrPUkoReqfxH_G5mAE43adwnUSN-5GFu9bSKM-8FYNsIsS7BURmIpntid2Me_As2f7NxTkUXa_3i4kyyLKhT1muvuaJgQgUPzKttFOZ1RtjK5kbkXTkYtLYP803I-GEhI8qPbiNTAbs2KCC0SU_g2IXcjf83nxQRwa5m2jOWE_VMCJA_rRiJmDVN7K4fyFNGJRNzOj4kt36-e1fN2sUbjTcQV8Zo7N35QMFTAL3LYLfQ--Zx0R1oT76yLE_1-u2dC6btr8qd5yFID0kdGhBFLzKkx3FB9L5_DU51AuQu-zRzzsqsuyVMAQ5RSGzf1lmyFZFDZvutxAbwlsyw9L55bfFhwbDqTlCh0sFwAJftiFGz-uB11dmjxb3gY3JpNMiLSZt1mBXgPQibCAiek6GizetZfdRCw3Fn-evcRB_YVN2E0Gwf0h5LXGc_-c9Xni7IHAjkcjn7SlMEPV11wOlJkWSJ_8U5sQRA0FWlrrOnz1covidb8R4ygy_IwYz0V4hClTE9ylPLniB9he4Qjn66aTgLg-KObUHHeazJDp0M194o72qOWkxvHnA_INP_dmaTG2GZaGcmiLGRDmx7yUmlq4QQoFgMPn1l-bpMeS4WdM106UO8D2Xj1FKRNpAEh9dFYP4zBPJIWLWDWgGttcZXKAli8K1tqtjRqdklnJ4f3JkmPVsgv0EnOzCgEwNHAFyKIYvcN_m-SlMp_z8vursotOuJ35jmeNu7uPIYXcLdJY9binYoUdBmzvvAgvAd4Gi3W_SOSadc0_uC3tOhCNIr8YVigMET5iqkOtPT69qe39H_qcGV4Jsra0lFi7uUdvo9zVMZYIiyJTXv1WsEqzydkXit9OCrlsxrDbyP-y7wat1wht8x04_suzNydlcv2J1He8Tqd32ttr4oI7ltsT2sU2uzgpBq0-UfAG2LE4Hx1-6nz40dYrY7XV-L-kwqvErdMeMyU1yiRwub0WEaPm0cfdkKZ_0yTvQjYX-iOxVUWpo9QgtoYTGDcJlSzTyqQBZWCAiJT7q-w0oSwLUpCfUMK4LzmnZY3RqN6PAX9K8ATMs4AmlBIhRnMdw_TcGf02icJbg-6rBeDAdZZ3gNChmPb9vJ3cFql8Qx2J_887DYJyJcxu7voLB80AgHibnGX8mRbs8ZGBkrCJlLQ4ghOqWyyHRRGNRQOGyyxr6XkD92-dGVYfF2M9m7z8rqQPQGp6NZ7U23u-N6Iu52MrBWTzjZYrQj8P_XMUaKYUMRN_pmyMAupjLDdG3oB1Ra75DtzzLntX5fH7jXKc4dzjjoHyBpbxJik34tEXJ_8vzkEu0XzHlwnGN8RnhH_kLKOCnsmjCfdWsLLV6CxTWUd6z_l4px2gN9glOPd2CLXrqOjEDscPrILk9gnDnyBGpOv_cnqgvkdWRV-45FDmnfeQWAH0mJZl3tQ7wBbIwR5QsbbY-Z3YGJ8l7w25CJ4C4egjxTarnLWb3waFge_hc11rZVQK1a7kikQfDpYaK-ATxXpcsn4OxZFLdFegrzJZJKYx-KZqBDfv5W5lG6OJGWojh2ziELfvQaKAjnbx-SLnY-qofr3vAEyMCt-WzrKY2chvPaT0bE0w7L1eJjy77_dpc1ZMwrTeJ8bQd6_miMbQeSYPNbpas808Ka63zWuwAvl_ueuUtbPJYlai1XzWMCmBUsqvLeVU5eJzslJYtN5pItmPmghz5Y7Qeqba03ZVBMjv0zK4DiEI-LR4oPqCFpotlFiKHeHjToDvTpGicwCDXe0NptU9nAczpI1r38i9-QHnDR0P-_4YQEAYJWhDyrGitUQ8EwSqTErVWhbveOD5rQfDoVTTM26v_t_FTFP6DR1_Q1Pb5PWuuYTmIRi3uIZfOrcD365bYjGy23RDe__oAXKhVpywMYQIbWP7DynhvIYXOfcW6rv99FArKphisymy80i3krj0faebMoqav1pMfR7l7mimvdTktqcs5Mt0OVGPCqdNl9uy6vn4GGHyN5-HpcHLY2FB7oWrX_AQuT5RvbqGtFJy69JAn3q5Pjg4s1Dkaocb_v2cXTtMlo_fhECNTp7KycMlL7ufXQLG6SUA-les17UBk_PjR0S62klSi6bd7Br_fESNoaM4b94EWGF_28LD-OvvJYGwpq8a3CT8qgNpaKrpMcsKcJ0uR5BlGgRCqOvjDo_rB0bDlOrhmNVp9jyvJPlKaL-3T51IKueuHlb2Me7tXhR7JqfNTdZ9fYKdIsOQYfawmjTggAjUJcB4hudfBPKIhbvbWqdtizSYHtRhItAWe1uLwY7ceSuEpT0rYf-oaKvh4wkU2tMve9-arw3rITIzqSfzAEii62Kvyga6yn_7qLwTqfF5yQL2cwqY8U_VtrCJrw-aOt8Ju4g0pDuq7IAT_gjSjFE7rW63OSuuOr7IIcpiwHKRvG7B89flXkOi_BTIS169ENzOpqan7kTTNOkjvidMD-EjFBqCfRgeuqY9AAG9O9ly2jHF2PnfdQ_9bw43LBW0AEhcJur-e0k2-vt_Dpn7EKklSbdnQLJr9VmFRQ0eh2W7M_lwcq0jGTIk8GUfikU_9SP2_C87vMjcGDD4gXzD_UNMX3K37Kp_6WHUQPHPA9sE5JElHmyGq83r7Yjp5Wqb_-ct1ZJDTCFDZ_BFTPOBmW5sPCw5UkAdfuT6xojXQfecFZmFHbcSIAw21RnyLYbkyyMz2O2I4vAMYqSTM1eBOw3JMWoq6yKXMACQZJuhMFWaivscetTiezYZqpT10gLkYggOpwwAtecMvZ3g3I04JMtN3iqdFaoi6uS0LC4HfNkZUapuoZv0KZ0jBf5eCmhC-5d8ZTPe0PR8q3gTvShw5cwLfQNCPqRcnBK.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0eb1afe988606957016ae153b787d087d1b9fda6286605f1c9",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793151926,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 264,
+        "prompt_tokens": 1099,
+        "total_tokens": 1363,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 217,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0002419,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0002419,
+          "upstream_inference_prompt_cost": 0.0001099,
+          "upstream_inference_completions_cost": 0.000132
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793151932-92uoc1ub8y553VSRKt6i",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_bZwMbDOHbYL46kiHuP09dTWA",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"When adding a note, should the CLI take its text as a command-line argument or prompt for it interactively?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying note-taking details**\n\nI'm trying to settle on a product description and storage path for a JSON home. I need to clarify what notes fields are needed — maybe \"short notes\" will be enough? The CLI operations should allow for adding, listing, and searching notes with the newest first. I wonder how many values the client has set and if the interface is clear. I should ask one question at a time, like how to add a note, considering it might be case-insensitive.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying note-taking details**\n\nI'm trying to settle on a product description and storage path for a JSON home. I need to clarify what notes fields are needed — maybe \"short notes\" will be enough? The CLI operations should allow for adding, listing, and searching notes with the newest first. I wonder how many values the client has set and if the interface is clear. I should ask one question at a time, like how to add a note, considering it might be case-insensitive.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VPBVyMEkzsis-cT8jlX31b62MeGycjbKjtfJgiULQ7tuRtVxcf-T6ZVDuPtU9nabKo09nkXGV_bBFHlhmrZCXpNHofTMoe9vYjVonHF8qkVM2NZM9Qdd_VrkCCweX5l57RBl6-Zh7SjkOkzwKPfGXdY6W7aiha-KSXl_Df3NIVbtB-N9E8WGEley4tdN2DZD9Cz4NTEuj3X4fw7mLNGl4LU9xJm1uhzH4Atd35zzdd8PQDE2Sw9sHXH-kDIPXmvYFkQ8VrgqAXM6BRDpgej8hyj-7_9dxTWceSVUcBiwMMV4ZY8dZNvfk-s3kXQe6CaDXMjCUgAn8xOwa5pFFFbRf38GJ0XzOVjOTI56yH6rvSzaRQGRwA6Fi7AwNSOBWG_Gc7QS1gXeANA8KGPkDLL2FeTh475VTkfN3s4zAmYZXPfWJm95r90uLyGUM4TDgPAUGftSLf9FwLqpUXGS0dZc7l7tp464zBR8Hvy5Rnvq8MBlvN_rufwlM1_4huT0uC39qoIuwnx1804V7eRVKYif_R9xBNCQp0TfElWxl11OeLBG-lekKquJ8PNSls2H6oSaAjLW1cs4jgbuKy_e6KphO8jzGWrc4puY6-5fAH7HtYHQkdLqKvITPpieolAnD3FZVlBoNar4SWrKQOS6Z59srjsM0eCMselWurqvoB_PO-dD3zfFdsu4ZPWcMFbpEb6bTIPbRwD2jpAjFp4cDYoD8Nl6H7MCYCPUi7_3uXK0v0-5nNsppQU8jXPIwBcGPrIcNfCSFkQfuwAV98s5dOOcr2m-hs8uGJxzrOFntWMWYiAqfcp9px6rYG6gyxwIPTDA_58vKKYA6lMzsVmExjx2tmwhcMbCVBDDsU5uSf-WSskU3hFEU8g8ldXJodYFePGVJgTIn8daeDUbeKIl5REWoX32HwfTTZCCxLQPpozaEgNENretfCl9WlBCEV2rQ9kcEWjIvB-qlWFDm9wLzPUSAIYy9VfCilmmE2r-8NSBE72P_6iaUUyy_YY7ldxfTZMXvBS8RQtmWj7KBQW8a37Ll8eJDWRFTTpTMSXVkfafBhCdx3RJxn9OvsajtMfSBx-nJ37SpmiTceUDZazF67CurTauNzNh1OavQPrpbBMl4O0cmqLLyr6y0VE_4UNeBGE27WHsZcl3WNwwx0FdiGvX2KqRa3QfkzWHM7b0MQN6h9pgrwhAJcDJGh1cbtXJa-quRSk3DmmV6gRkyvh82L1Z-NYaEFZGnHfYHVpWKLM4WQoZLn5_ZvYiFYDbmbnJDhxnoBTyDK-YON7nvx-3Dxqwwf_56hmEp-RixxpbNPb87eCdOG0CdCPmeFvyHZ61Cdut389ZcUgP7rwNd6xJ_qXc7ed6i8RoT1WhC9fOj-YuVq9wma9cS1UYA-LzrwbRubEYSXugUSA2V_7QXzYwu2wS2pOwMq7gctwMwvPhIxR0hKwbtq59A_Gvw8pSbzWOZLy0g-tOtVKkDabSJTlfeNr4wu7-F60GwYpNLB7koO5i4dFuBSDxG_8EK2-VuMMFQI85yULwARbp5-hXW8s7vnmL-KznHko7LeiDZTDvhkhUNFq968-7IY-WRKc4f9CS6LuWFPiAFq-aS46sVTXxlwlo7xg2un1BS9cJAnULZ8VrQhSzxEsXuxeZ_Z-ExUR4vrUUmFhEJhxNsgXhZYxwyLuoL0HwFL7zyotAwfFWC9Gowl0c5CEsIQPiGVBH8F4l9fqhnqUORi04DR6wl0cAtzB5tYj3dbcyfzTHBlNP-ke9-IaQ0OnpnraDb9xY1KRc6SqBzTP169T83q7f1tu2ldvhQ8FcneRvToI8siZijvh0ckHXwhlA4CKVDV4wHDS4chkWZQa9T7-iAWZSG6nIoS6lqtBd-o2TVhuIkZ4I8rrKA3My4QrMeXKnUyRJGbJNB3e-1a7QvHs4LvbG8-FON2nczDW2VPRZEdNrPm9CBjZd4TDtv30_xCrq-MJ_8_CuY6StlcKK67nr93DaU2v257jpLPMfXSuH5a1P7DF3UXm-mzSUu031-PyxbGda6XJSQTD8-tjy6pQtuFNR2Mqw3PNUZTeZIjHHQVSzahiY9djC06AwEoemq5nIKAUvaSbLpIA1zG1d4v-86_g6X9N4HhjXH0_aVxtZAhWurkE-1Sul6ZFt4OSUaHrvxKQiJUzcI27SofzXlpVFbOm3XzR_UrGtK_q6AHu26UL1yrs26F3B0-pgplcTcFNOA5QNeQPKdhiA3vTtZjcglhbSyFu2dxUzRFI59zZab7S1koPRJKkD6gGPIjqFwcRNwsfTG5W_k6qP1C3WtjgZdX-1AV7isuAfmiFcg4bbfDBgXKpCdw4iEBYuMIghFCSskH9V32CSDAHV2DgRsVmZUrhr89DUWZOSyE1FKXEWmbh-qfSXUARC6ngC3RWWLGqagIr4nsja80ELKtQiY_wA6GCd9fVYrmPRh2C3WayzlLRNngnPoeq-NGtKdDO5EutHpz-S-K_xKOWntl9cXIULk4479hY_LEFuEKGm0nIJrYp17bqLyvC5LdNdu65mXRHzuzkYqxPEKjutdUEmHtLZ4OeboU8ar8Fznh55z-g20uKPabr4PmjHq7HWiCYUA33NUN3Eqnkw5-LTV1Kd8H5NVGe5XCSlpHHxV8ZzitkGHCt1KdfHk6prgsnpE2U08qGgqY0KBAN-R2jIrwFGm0vVd54lh0xdR97QRkpkUH3hSPokYJ1IlHtxlHTrz2JT9XJpEiXFCzCs-ZYB1DlW05mMWMK9EfO8ozKT9MqkEmpZGdkH3aUvs_HChcxHFy4MQQLlV-EFaP6DYBEc0TNJLBL58rs-C3yV4Vq6A0FEIN6oA9QMKG8yhg-F4tvbUPIP4_2mBBXQMC6g92P_VF8PmPL5EKWIWk4tocqB-vIUMKota6lGw_Rv_X6ASLI_MAJNRSC0_ww0qaj5ubxYfspVmGkggfBWOZ1uoCctFZaxsSd8HQb7lqAI5ZM953hg3oiQ75fLTekONby5w81dOf-k9o02LI6Ws6TB7hz9_MCRCyFkt3bmNaE9ba00l5D8fXxDkvd8RGSUqbBxlsSqSR_9Yk2IN0qJOKG79AIp6s_LGvcmGSO3-UAE3ZQ8L1bGJ46d8kHSzzgWTvYomzncEq8Ck-MyUkjKusZCFu3dcR3fM8o5TZkT5_nzF0LaI5wZaD0ZIqCZdD4QPUSgcz2GuwdVRPyPlgYWXbAAnmQ6-osyffIeutHV0BtukEqaqmZWtkvE03k6A0jdjdh_0myOlRWDMDTJWWY5ZnxuftfRMf0nXdNJqctSQA1FTKEXCrwHb4GvyvnOuJGwQf7Q_cQ_iJOWf54x2G5sVtsdMhxGoH5BPoxu9rYutx5AnK2la_OrsPYH9BgwiNSRbPJCGDdR2JdkkevpQhc384mdGVwOv7RrEE9lRlBDhDlQjPlDk2KXhHO_kFA54oFl6lD_gLtIkkx_cLc-QjEoRusmJocJxmu6Xk0oiWlw57sBIJpZ_9uIP_rqj-JmM9sKZzKyTdfBYEGVNdGNS_45zhLpxLVnogVzGdaYKLdJ0HWltR42__mJH_PhdON3mcnAbSlelnyHNzod8d6yuRYXtwQbm1TGPzydil7K_EJAvBCrykDJpJ6dWDBO0WbkSoJJJVmsAL_J7rdRZYBGCQ9LKllItPVgpbkIWjmEMmvAjJ9Ng94fMHJO9mQPbeMoLwb3XZtK0z6ECqBykgNiGaLdHXVJ_Gt9-sxJMDRF3qsoZMHSw2OoKJfyP9lW823UxFtX4C8_lE12Ebxiusq_ejb9tEJIt1kC3P5AG_iHfV47C6OiZvYkEQ_lSMXRutZ_sBMaypT50Yi54yyNlvWqHf8G_SrTWnTRMu6x3fTkPyhYEJ0cxa4S8-diOQIc_0vQr3HfG9u-skHLb43jZIQd6cvBA4VH47RWyW2-FAYRHymZH1JgOUJjEwg-7sr7IyYv3fVe5x25hmmYc5XSToBw4I2_2K4P9KZJbXxIcIkjRXNj7P8moFTG2QyQW-qBr41Ce8amfxX3ggNbRxvxXtpoRie0oAW0eovEz8Yevf2UAGkIWMaZ6qn-krUCvMZX92egeVbYNlnZAFlL-jrJhLXcNsvw-T-4Ay0ihMJQm5k53rS2OaTfUXZR5BvYL5JwW1ECDreKzMhtJvj1psmRvC2-zahpXsUVn-S-jPc7H41WeJfPKk2FCg_fWjXfAmnW8zC3ToG5MXaaIApb9JYWj652zKB1mnqNRgapy9ljgU8pmNk10ILnkqJyFU0V5tOlPVONJgUfIXZKsuYqlUwbriYWkJMldjkKeuDeIAMnOK6tHRpNeMe63Pbg9XXxNfDmI4uhTjCJPqYS0xoOyQS6-MZDX-wdms1aOKfyvBEayUe4AkWYnahGlsBr9MB2OjVLxIN1wIUSxSUl0sNz4CBPeWWhQrYDkXBaa-R3g_oJi7SKgPi4Po8u1ET4FG7iOohhJiUWYCVgXh_Gkb2lP5wvDLrY8qRgULQNdB8Oe1w-BnaCBdi8ifqwTcQ37iXJuKINEQ3RgPbg0XzcngQi2kN72Tw4GW5xw9Gc7duLNkt-gJ8xSGPLf9mOMr7TTq9tBR6YtQw-13ApnY0zdtPa41B5PlYzypOKas8-j--LrFsFtpE-2DyMD3gzEzQqYFr65_nu4fnlKf9HizHxSl6AKOtTimBnXUcVcrHpq3T6FQilLa_JyR2bwF2HLlKVVG8Li0MA52Q6TL8mduG72yAodfi79FTm0ZeNPMP7yyBESazFgtKjSdyr_AfM9wgxNq4ShPLoX2qOWP1XP5uqkWgKnG7RnyvexnfiGrJj2VYtdp_WyQ1ZcAI7_7GIRir_ZtggsWRzzagKOHhPgzPtGZYEPstu5BbvMckmyhvmQ9gtQQopk73Pd_87uQJKeP4R4_d8Fp3ZzsaY8O1NDm8OT7LILRsaqegwIM_8J8qcg5spQsfIfIOlI83venVdEfy9iazj_GnkFkgV77fKQUex01THWniqAVrYi6IPgS1om-QEgat1fBzkdJ0hauwx0-A6Hyq9cwGX9oSBWg_OXfbCu3SLGN4952XXpX5ecCGQRrHfDaPBN_0be1AqgDMWRRhpuVZ4AP-rUnqBk2XELGzh-cyP5li6UWNBAfw6hgPrZ3eK9ntmNpMXKEtnnup0ttS56bCTEr02tnvvTr6v7gH-azSvcC7mcjjxdT6C2eI3JfNXBUs2Cm_MkEwpJpQhdup39zKpnTifVnpTFzrDOv0aA9JLlTHUF_3mXLvWvVCBDImc5XzEvUNRsTSKIaOGtHTSXe2GT24zIOSCo69-Usz8A-8uVNKoaSut9koxM5fObD46jSSlIN4ui8IGiRUTEj4bxM1XShuaNL4wzO5sIEIXqzTRowAKCqm4fz-CNb1171elDjMDVO_bX42LdInHMit9124LJK52c3JElTTUUc_8GthVZz4bIJuvKNmNT-Y6Vu6Vj9ULJudHdeXwyYd5D-BFlhMUZ4FcObOrc_cd_fmUx1QCYcXBNf-qJbUa3142fVWW7WI_BGHC-94YdKmSsWQ2pMnYAMtPDEAMxdLE7XrAUBQz-fdzxkT0vBWL-8NxZqUhTA09TxP2PPuzOO5zlu0QJ4Z3EvEhcE-3jeTnOWp0dhRJfXLM55LcRLvZFuAUY7rZNKRHtw1Ncwa-WEEe_GwYD2RhdD5oRy2qW8c-yojdXrcEqQbfRSw43eUll4St7vySG4ZTKwv0qg6dx658BCWv-Adc4i-iF8sXPZgmI7Pr_SUrOKKRSymUGB7Ae9-A_Md7aFmi3IH9Avpz8-2i4YXiexwqiJ9XLtP4XhwpQKp59Z3atAknUTIHCd0-yIVCh1HiH8bIFMz4QpAd97CcH4JryYcGP2F8wlQRGW3N7HAc5bbhUlaEsziHx_fgi6x3QbxP7F26J2-6WPuf9EXBgdYjoL4XL8fM2bahVD7Fp8oHACIlhabObGElF5K8ZJ4Fy19ectEaRbCTlaHvqB0PN1JmGrnZ9git65jM7dneYYu0xzh6MPHVYJ2ieGY6pEsbkVABd-L37H3Gi1zbqloeX5shvFEG__7YPab_KU7r7SVH0R_mXFh.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0b122c560a31f17c016ae153bd212087d1bc26d6becb1dec00",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793151932,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 381,
+        "prompt_tokens": 1141,
+        "total_tokens": 1522,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 332,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 0,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.0003046,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.0003046,
+          "upstream_inference_prompt_cost": 0.0001141,
+          "upstream_inference_completions_cost": 0.0001905
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793151938-q3kTsuS8sUllRG1P4U6W",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_FkAYxZK8H4MUnkERGng3Elfm",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Should adding a note take its text as a command-line argument, prompt for it interactively, or support both?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VPFQgs9EN2DgOGI5MCQZMgpOdyXrVx8O6codfYpSgrM0V291_GtqVXyfidFeQ2K7zhgPzcT-6wLXyPmNoN29GI6WSs9BpxAEVx_GSWutlMYrV6LaVbfGq8ystz2sXGHVeOvd7i8e05wifde-2R5stMv030Tqyv7kEWwRmJ9oNuupeS4uTKOgeoMnKWawCyH21m3BjZ_Oy5wllegWFu4oPuAHbeoUm73R4Z7g7NNVKHvRpmNuTjl0ef67fr1Kf2ZFZ3sxsB-3SAHlBOyHN8X0smJ1fgyhO6v3z8ipgL3FIqLi6dxxoZr7sgGLVTqV9K5ebFixoXAdOolO6D5_7nuEJDtPVsIYC6LIlCRbbZizLqSBjAcEiK8-BnFWCk4cL8mrSyaNuZLfEfHuWUCMsT5AvEOnXEOfzRX0j0Etgzc2A-PLBj0XhbK9R27yvE3AgaqOGve-nTM-sGzxzJa4LfhA9g8SS8ylj3ZkE34EiMSMTbm9aKJpJHD35qvFwrJrxGfAay-6hPzBHnaYndVfuaD0NZ_Ozth9zMb-yaTcOt0bRpPL77KaG82iVzOfYzgUS6Ry5l4moPAoR6ZPylY6XvYOZcO306Le6e7Yy2-uyHhEl0UnndINv23YhNck3YHXROBxb5e2wGunF040S95YdC91rAQkpY0k9aJvBNnf1MdQlMVEdEW_7y9boKI_LFzcovUlq6zWb3UZm2KObDu7b7ETKfT7ivCXypIk4my3WR3Avn_rsSongooCRHR6vuI_RJP7zG0g91GNDipLGbJYNzXw3ttnQHffF5U-4sxlUumi7KaL5wWHcL8B3_xT21eVsO5PZ63XbW13JGI4odtjdIxquUq_F0HOIx43R6oi0cOM_uqd7pfssB7atx_wIeCcAumAmgkGL84JiUcKOpQmHOpkN-AhkeubbSQUNeXo6WO6NQQ06pjObY2ebRDl5aPwt_FenXyqAPzTDahTzwQurBrFFLJmZfJkiUmEyizjofw_N4SbTvI-XrGFZjcE6JTFJeH2gGkO3seWVv8wQqThg7X4nC7zlWKg7j85Z99bSS-7kao_nSgss34l4fdXK6KkR_dSdpDdnxOCxInTS_bUjZB-3I82Y04uWJSkhQ2Casuza1i53wscbiAqOLrM1UrKJzo-oxMo20oGZu70FTVAf8_6VKC_SgxVwb8q7P2arRwcwpZ_MvtdJuHyPE3RkbqlSiTbEFuDgriJb0telFm2TfzGbeWBH6u7O15kHROmHUB6WU4LNjoKAErbbshkoC_2xrdy3ijxxwCkHiUi1OvdnaO_bty5lMEWeNmzZM4tvHU9zkDGveqOUmyMDlIJIFuBuyIlklA4Ml-ht1ch_FTdkr-SPlrtA-_DU0if27DwcxL90mVrzITAYlfOn7TAT5OSqurNbRaoF3wBVPYW3q32yT0zaTAjQheHLyfC-QDKI9eJTWaIYZ9atkJDgQMXBrJ-4WNqFfyQyRvlLpd-v-PNtj7fjiljoA7xl4ZpcnABZ0uuK05l4nc7CexutzOz4U-Y6YJhBDMnWPko8YyjRdHzPswl50qFSudTNBh1Ov5XSHUqomIVbRkKxCiFdWrwJUlLVB-TcBXdvtOJld79_Z0hCz5SI6zNZRmpf7o6uPStDLIyShJG2a3GX5AxRWHs1IEmR4MDHlQ8s7VKT2ovcsu88u8zJuuHsK8fPdjBX8IEkPGLv9AvJ9eHjUmZndeKJ3VnyHdrv0XC4gaIpMS1U7Xjhip06tWB_L03frfLGBXiZGYeeWo7ALj_uBgFN9HM004L_HbLzdFpymDQieOnn3OuUtbDoVzbl4TlGlcKsscVS4KwEOWhIf0E6QEyiN550hdTfgeJfdO-u9iAp7Ghf5uF0xsll74X75tloT0HNmHrWOfmp0rXs3FeLAtVqTRAg3q59P3ikQeu98mH2lZEDkKPA1lnHxs8MxExX3RDGIkGZqU9Dz6DBEM_7m_F1axtOQukUKimXwVIqwYjlQC5aAky8P6ovPb0-uPG8ZoB1f7BsjLOAe-9XXbGCb_o6shdnK3U1epIUN6EOnAaa8hvNIA1Om0fDvJ4s-URX4r3QoJpslx5YngAsIvU_X8dP6IH3fbje7urIymWWxK-CdYlOTjcbdk_oDbCYGSIIWmeK1YAJ1PTNFmMD-0fNjfIIGDkAfN5dq__npOvc5tE6RD6pyY91i33iVsLJLRH_XdpxDuS63sIEcLwJDtlCK6TOj7RNtcQiUY5w1ocQenuwu5sHMvrky2d7M1a7jhEUtyL_J4jKZVJidyTKVFmXt6dfzuw6kWcdk29R_36NZLzFVD4AQ63mPiv7mR2N6H770n4guy9prh4MAydnUCf0DkU6cvvV3S7HZy-ZqgdjgUNnE5aA2LQGcBCxWt-g9xu5bnrcUXaP9-y77GOsl47ckejEH5ujhN31S26NvkWPONhlEZ3FrIicz4NFT6oC3qhPxcxzT9UaNCokFcQcQkEMEXUr-fmLaYN1DgAGSH0s2UAFcOyUlN6keuWI72Bl76PseJcqy3Yqv69s56CoFLu-IX9_jYGY0uu5_KEpJLSTPpUtGS_cIxIBlyvBbb3h1Pjn6921w89axa1b6PWIiOKlpu0uK4LMgafcQFVWZhg3xFIMhuqyq5Nbu6NxBjItQg1SF4-eoWuskZZNydqdw=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0adbb66c8c16bc82016ae153c2ec2887d19af2e30e1d1d89c3",
+                "index": 0
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793151938,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 130,
+        "prompt_tokens": 1186,
+        "total_tokens": 1316,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 81,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1053,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000209925,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000209925,
+          "upstream_inference_prompt_cost": 0.000144925,
+          "upstream_inference_completions_cost": 6.5e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793151941-W2l2JB9twaDeZI7eoFNt",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_JKDRlaeQ0OXK0twCdEiAjxXa",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"A Python CLI to keep short notes.\",\"Add a note.\",\"List notes newest first.\",\"Search notes by a word.\",\"Store them in one JSON file in the home folder.\",\"Run it with python -m notes.cli.\"],\"principles\":[\"Works offline.\"],\"phases\":[{\"title\":\"Notes CLI and storage\",\"criteria\":[{\"covers\":\"A Python CLI to keep short notes.\",\"outcome\":\"The project provides the notes package entry point.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"def main\"}},{\"covers\":\"Store them in one JSON file in the home folder.\",\"outcome\":\"Notes persist in one JSON file in the user's home folder.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/store.py\",\"symbol\":\"class NoteStore\"}},{\"covers\":\"Add a note.\",\"outcome\":\"A user can add a note through the CLI.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"def add_note\"}},{\"covers\":\"List notes newest first.\",\"outcome\":\"A user can list notes with the newest note first.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"def list_notes\"}},{\"covers\":\"Search notes by a word.\",\"outcome\":\"A user can search notes by a word.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"def search_notes\"}},{\"covers\":\"Run it with python -m notes.cli.\",\"outcome\":\"The notes CLI can be run as python -m notes.cli.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"notes/cli.py\",\"symbol\":\"if __name__\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying tool use**\n\nI need to focus on calling the tool first. The current answer should really question how to clarify the invocation, rather than how to add input. The user's previous reply mentioned package modules and invocation, but they didn't specify whether this involves a CLI argument or prompt. I might need to ask specifically about that so I can continue. The tool should really only handle questions or drafts.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying tool use**\n\nI need to focus on calling the tool first. The current answer should really question how to clarify the invocation, rather than how to add input. The user's previous reply mentioned package modules and invocation, but they didn't specify whether this involves a CLI argument or prompt. I might need to ask specifically about that so I can continue. The tool should really only handle questions or drafts.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VPKzYl8JkBZ_dyKxEK0DYLvRJQ7Dw98y5l1sviLgz3pLQMYGo94n68Lew7RjNzu-nWwIHQDmCbQapGC1-VyPZjJBFjuB4iPtcSvltSYqqduGdNsAN_p2JOR3hIRSREC4IGtDgfxdpZ_Q__uaza8XRMLJsb7PmDsHPgXxAQN6l6Vm5c_kGXCCXTIrUDTU3ZBJ6tUpUjmqpivy5n6CHpUoSQhO5PG7c0_1U_JkO11WCmwAixcCi5QPZRpOG1hZ044hMlUgZPuRMLIHTVqU278iJ-tYkG7MLC23XOkBKvIHqcJptZu-EC08Iru-DXkraona9zREEJBwhxONeIjRh2dsdS-zAGGZ5mm8pMO-d1BF3GOvXpYvYYvLH2xHA5z9OzW8uskZphuBBIcTtPQlMiG15LL9kMJVxB_sOdDhRePvFKocJUfzXxeLxfnq48MZakVxO6gcDa-76tI3Z-Uzt9ki7mvhvUGn2U-3hB2B6XtzGln2cB7xXI9p9iA61geTK1Xag4wRAe_q37DxkkfpBn0obcfSSrotBgrCxJW1Z3jWjkhGoi_eqKgNXuJryKpcTMUSaUH3YDjrNyCwqk8gvSQX2K3pq8ytMtgpiUVYEU_AV-uBxzuBA352yag7MnthlhiYGYjsDvAEfuu_xhwR9Xiyi0enaodINIbwF6cllpRml5xe96T-DAfyGHkJZDVNLc2Dmyi_Fxc1zUB7gInL-VnldjjLGwqwD5UFL0vOLigEreofpD0geRyCv7nhMoQWGiIDDOWBkLLavWVhoxEJnUTsCsN5o1MulYWDcpvuLeKK33Hqd7P0_1YbMgaX8wFjf4burYVlw0-1C-rqMk8DB6Pwvf2nWZDXkajs1FV8DIr7fjbCgm6fB-QnYCxxd_a79prkWPP7LKEq-h-FNvqhdQLZaQVjXykkguvSNxvUyTToobhKC4U_0Hz-EXYEynQtIz6Mv77eQpawJHtO6KbMc-Cm51jmjVP6VEWIxUXWpjJoqE_Lzoe_Vv671ZpNoXPKB7pspj76GDkjFkWdESYQWpnZMGatgl3Ct1dxfMr9zbwiAw96dkjYBY8xWa83Yv7tPQ9vg8hzq4Xp7CmUTIhTUXzrks95SrmVK1enH8A01TMNbBdxycnPjFF0wQJVEuA2IxOMnHiRqu9J2G5r3guwOyswZ3efL7vhuTTe6yj7-kIsuXzU6BXwO7eDNeXSu4o9sw8zx9OGvbsApfKckUTsg_vsHAcX0btwnkRIXzDFnCh3waHhXZ8fe_vw8mKRAoleTq_U_q0SRnWXgf__5el0xwKz0KFKK4rR7Fuq6uCyhygwiynCYz8vpoJGhrgRnjTooh7h9--QNXByIAYtd__aDG3KcU3HP4F8OVR0JAeAgnBPlWS7SpiKgedPgnhcO-3_Na9MxFHVkvJFflvMAoCS4fT1xHjSpqLvzp_clT-fu-Tmt_tQbLsB2TEHeKcTKiRazRAUIaB7eYLvZR0mp1uveWHXithdGHmKRronDN_TkRfwJYuR1KS5f6n6sthlmVvtkZpgZnrkeL1cbGFKCzxlv59yvovzUdZXZgKFMveyjrLbsjcx-u61eFkXrNyxztUQd5NIndC11WFGOAzsCxEu-Gp2CEFnLAAM0KPwFMelpregFUY1s5M3LdymGBYRiSaTdXGKpXYrMxEA8OvYgkF7LvDkujAkpLb1ufm8MXMyg8b8gjgwn20nYcGi4UFR0RXMiLptyScbcMxUYzE7mN0dwOKzjxlGo1XUUnuLaIiiVghXH-BaAcjku0YAv5P8xQDFMtLWeeyzaRH8y6irtOjFzh42-45vdNFUvVwpK4QU4Y6O8p6IKHteKpc7VrQiDFN1MCQhZr3SZYhLhtBRvKP9T0cSfbeYO0vpBbI8hjKpR38T8oVff4d8lvINd_REhpUgm88OJYNOKtcs5ArG2DtQ8RwqbOeilO5-r-b4UiVnVEe7VGVlYWgpeHvgbfVq5awDJPYu2cCIKoIunbDWYX0sMCF2q0_Q40EBu8jSnWTbXf8DWBgayjsiFDDBcgP5Bp0CTj4MJfnhNF1l1B6ewi1heOdYSQSE61x6fHh0jXz92YuRfe-W5bSSgcnSRBOynmQhxCV5DvdGIslf6c7mWW7jaIm8rIqLl5u217DsDkA8_vh6DbTAhcO6WZjw2uQ0p3ayrmj9nO6nGYU48FRA2VhDjXYHMsHW-82FK6ybl_4yF06Mn_zDYFd5_L6bW0BJiyyzqd_g6qXMmKlMEvaDYbDWzWLoSTvbHlRcD6s2uNHsHdARPEwoCXN-S20KOyZDxggwRlTDt-f4smmV9PAtECevAZvprOidw773Qd0rH1Z9Etekn-Sa6F1UNTOfVG7YddyNESdSXVRySJpNL8t1KLWjvU9UDfq9UGnssMl6T5viLAvCYkr34w=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0dc717bb67f26d39016ae153c9285c87d191b7dcc8299a3b8c",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793151941,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 411,
+        "prompt_tokens": 1180,
+        "total_tokens": 1591,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 61,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 1047,
+          "cached_tokens": 0,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.000349675,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.000349675,
+          "upstream_inference_prompt_cost": 0.000144175,
+          "upstream_inference_completions_cost": 0.0002055
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "Should notes still be available after the CLI exits and is run again, or only for the current run?",
+    "When adding a note, should the CLI take its text as a command-line argument or prompt for it interactively?",
+    "Should adding a note take its text as a command-line argument, prompt for it interactively, or support both?"
+  ],
+  "text": "# FINAL_RESULT — notes-new\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n- Works offline.\n\n## Phase 1 — Notes CLI and storage\n- `notes/cli.py` defines `def main`: The project provides the notes package entry point.\n- `notes/store.py` defines `class NoteStore`: Notes persist in one JSON file in the user's home folder.\n- `notes/cli.py` defines `def add_note`: A user can add a note through the CLI.\n- `notes/cli.py` defines `def list_notes`: A user can list notes with the newest note first.\n",
+  "dropped": [
+    "1.5: over the cap of 4 criteria in one phase",
+    "1.6: symbol does not read back as a symbol of that file: write its head (def login, class Store), not a bare name"
+  ],
+  "approved": true
+}

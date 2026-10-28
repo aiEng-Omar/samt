@@ -1,0 +1,282 @@
+{
+  "model": "openai/gpt-6-luna",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "case": "vague",
+  "run": "run1",
+  "description": "make it easy to set up and sellable",
+  "answers": [
+    "Three values to set, and the web channel only."
+  ],
+  "seconds": [
+    3.734,
+    3.843,
+    9.266
+  ],
+  "costs": [
+    0.00011053,
+    9.1745e-05,
+    0.00048059
+  ],
+  "completions": [
+    {
+      "id": "gen-1793151999-BkO7M5qX2NFoZqBOkVZ1",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_BgyElFr3VMiavNlSI6YN6Ywz",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What would “easy to set up” mean in observable terms—for example, how many configuration values should someone need to provide before the app can run?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying questions for sellability**\n\nI need to ask a clear question since the original one is vague and not easily sellable. It’s better to focus on one aspect at a time. I should clarify what “observable” means in terms of setup and sellability. Maybe I can ask something like, “What does ‘easy to set up’ mean in observable terms?” For example, I could inquire about the number of configuration values. This way, I can get more concrete information while keeping it simple!",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying questions for sellability**\n\nI need to ask a clear question since the original one is vague and not easily sellable. It’s better to focus on one aspect at a time. I should clarify what “observable” means in terms of setup and sellability. Maybe I can ask something like, “What does ‘easy to set up’ mean in observable terms?” For example, I could inquire about the number of configuration values. This way, I can get more concrete information while keeping it simple!",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VQDUhtl-dpsy9zxrpD95HRaEsmoG_7m_xTzzNfgVrao4gDQ79weUYpa1CE6mb1uT3G4GSNFB2wvoeCeDpiJVCrexdAm9kvHspGHZDLoYt55Bm_twPTi0RAZFNCXH-8qlds4jaxxK_4Dy_a0QD4h5-60HDOfZEqPNoYqQfUmTNeIAotHr0Lf8iiCnu0_BBbJ4QWI2Y1pxcVAJw4aeOqzVaf-EW_jQ-0PTuHEkPxYSHvrnJHENhPMWZNJmUsqY2Lyt5wu9PS7z91KlE8NylDZXh-h5FfXdS9GmQjvss8euxqEVjM-Eane0_xt5b-AVi46dhYzy_bbMoTnR-cmxr-G8XPUEY8EAPQbA_zLChZDUeKU5McvGjWOaIN8kvEAkQtkYR-LB4Hm0efT-9GHSlviWSMd7gJUlpvncXGEdGf0ieOqF8kQtVxZmf7jXINjDbSKOaFxNhL1hiRTOpqM3Y_FSJqClDKP8jYiVdxSlrF018C4FSfyZUx8hD_HHDTLi730lbmBxEfik9x99m5w3ESxhcEK6RQdqWCF-bFHCtv5G4Xmo_D8UsMNMjRoaPV5tSM6NbWhsvsJOBEfVA485xVp_qr1hCvqwvsqqq3_90v3bnJrc978IHltVSS5aWJ_xSgfmsAES6XdWZTkyp2cx69l4Fi3YS_Us3mwvZgfOKtCT0CkJ-Hg2LPpFSrdsgyLezIZAnOg_P4jKWgARAKwjrU1bZ2ngztYmG0IKX-JeJyF3CoIIVCg36cSgJvujHqHPQtUaskpR5A-3gc8pXDOep4Me-ZFS49egorGmZWv3nzCKaWWuJgE47o3GzvmBWC9Rsjipa4e85I1Lhyw1S87_Tv13uL_sO7uPdQrCsEm6H-4PQHQSmm7LToSdW1ttaSJbnqo4CKqCAE21L_eP5ab4SL40vZ2dP6ArRzVt03QvlDnMyLJa_ZjwmEleny2y3Na6x-qdoz9MbuuY3j2LM92AaDQ9R3jW1fGqpv_KUqOMyFWNr-dUHYt5DJNSbAdnkNZ2wmY06RbqvUyKMkMHTYpVNBX1aJbTY5d3NnMCZnq0vs8ynK3AMzS7OluOsI4Sgn_547DU9qxOx_Gws01UjIOVgc2LetAql1XkJbh0jEOQHJSK860uRmcdthjEWccBBE3LbDdz3PKcenjxREYIJbrcXJOH6PgJVRhICS-gFiLkjI8Jj7HAjefNoVHclCVfpZn7NIU1Gcy8bABybKnsjtPXwb8hGkPCUbczYBUYvFgDj867vgCYLVOrsrqA-0Fp--GDa2lkEEud84PxOhvuAfhazz94L_dtGvuKGN-J5s9qQPciSc5zDuZFrSmgr7FBAp4iYs1gmC-T-fEPBAcW6-AD0VczkUtVBUQpak4fOUinboYbfzqX7oYsi-DfQ2fuf6ZeEWffDy0GhDLUgylRUTC6-Ogm6Ld3drwdQYvYoMpfrEDxyNKdZK38Lys0pp05CURE6y858QPhfi9JUcVH5WYvM9sdksZKW4dQWndjBhyJ2sLzOcA3R80Pyf_wmU-zncskmrHAY5_8Wq8kVjaf6suGEZ43eej3EzbWju4AerWvASRwitWF7SVTha0xyj-Pa71GTtIVZOoS1NVPYjBvAJ1IJp5oxb551t7tyVxSwrX0k5pEliHXFpqlmTCDIiwC57QadEyVTOCeDOApU-tX95cfTf5II968yTA2iWPowRU1y1JcLhDRa2GIgtrO8w8vyQFY3bGM1xRdw5GQIlI3Zd0SXlkpA-DwFK_KreuLr0s2cRusn8CbGKWL_h7rinBCu5pfZLgwoWVo2cvM9rvIVzfQWzfHAmBDhV5Ej5Q7Y7qS33ZW_u61TyqVTt7wsXs8I_iDtn04jUiHEc-Hya0llHUJVG5beV3PyJlZTmAwrg-pw_KFtLrLSyBUT1zn221Fbfoep78yMHBNOhabcGLNnnUh4-8ZmlIr4YtLqUo0JeCYUMoHU6DwB_59S8gHZfWQt8duwKecwjKEF-ijdaOo3epIz8hUYbvXX1ThiU50t9ZzQYv32vsxBdW5fgrpzIfHKp0ZE3rXpRoA47SPsHFezdKKfnnZ6BnYUFwsM-ArBzf92K88Xmw50Bw1DJQoGIEqkXl88L-saw0XSLJerI6g5V1dAdzCdcEYu1ahjdsIZMisSWK3mmkg__i_Mis2TGHTT21hmMq-WSnoeOQKtfNe8d9itx5bMcg1_i0_LkLKFfnlvJ3LBSJ68uEfqVnGrkRpaqxaX8i1waLMEutSJmtZSYArMoIp1fvxkoz7n67cRPQRRdeAgTFFbFhXEXMbm52wJfEzbMmx-smbkV_0QO9a81DcNpsswJPmlKeT5fR7Gpa_3qupR0iGSVYpEqDaW8nadYsy6Zo3fIMI3tGlbV46yM-w_mP3-Brn6ksWL_1SmruIWy8vEhSiPgvolvSXVzavak2_ZOQdySgl8hYi9546m1VicLleukIJ7v5pE7dkv68PKYge6jyl2Aai8dCewemMAkjKmjOaYrqKPbHEsjVv8JF1eYKVMaIWy4orzLY2SMDmYkcEgVzwQfcst49wWq1dqqPABlqG4LO28gU0XXwKWJEAr_ASJseLblps2CE8tcEC5IlUBZGuclATE4QQPYVyzK6J0tP4gPlKETEu_bbwEp4ux01bY7XEHyIf2cWKbOM6sUBTPv9sZBhUHnMfey7RecCwcEShf-YtRrpxjeYFFzxNf6HPtLGWIexymBL4KPKuDf1rV8edCqWv72k93T9cmk0t5iSEnM6znM6NGhTaG_1I2i16S3tu_xpI-UXQ-0Ly0_H6ssyCNo77jHs1I4ywVJekTEDfuDbrawAAyLXnIdDBf59E9Q_E3pgBkzWuYJ5Oo0WWQ77zBE=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0640dc28e5a1019a016ae154006dfc87d1a1fc61eb39185cec",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793151999,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 152,
+        "prompt_tokens": 1290,
+        "total_tokens": 1442,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 96,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 84,
+          "cached_tokens": 1073,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00011053,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00011053,
+          "upstream_inference_prompt_cost": 3.453e-05,
+          "upstream_inference_completions_cost": 7.6e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152003-arwOCKHTwvj1MH8MMptH",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_NlsvraU7A3TQE8TxqZK6muVS",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What would make the web-only app “sellable” in an observable, checkable way—for example, a payment flow, pricing page, or documented product package?\"}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Clarifying definitions for sellable items**\n\nI need to clarify what \"sellable\" means in this context since it seems vague. They provided three configuration values but only through the web. It might be helpful to ask what \"sellable\" means in observable terms. I should also consider if setting up the run configuration with precise names is necessary. They only specified the count, not the exact values, and I've realized that \"sellable\" needs to be defined by dimensions. I'll ask one question at a time to narrow it down.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Clarifying definitions for sellable items**\n\nI need to clarify what \"sellable\" means in this context since it seems vague. They provided three configuration values but only through the web. It might be helpful to ask what \"sellable\" means in observable terms. I should also consider if setting up the run configuration with precise names is necessary. They only specified the count, not the exact values, and I've realized that \"sellable\" needs to be defined by dimensions. I'll ask one question at a time to narrow it down.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VQGwblLK4H0yyssrF6dwO8pqmPAqXa_Q8Xqj77J0uhkurbRtgSjUvqyGNQftgMvW3WMUrZ22j7jeCoVNVLezOh0mFH95EkhPEqaKLHhAmThbjYrUoO4bzpDtddNkD5SyLDZI9fjkC9slJRpelMZ8H74WNCKV2ffehlIkLvEQJ5w4dt5Xit7ar3W46CAHQIKB3ZRh7P7evEYP-or2TgkLEz2XhR23sJV-XmKtI3ygBJiGRGxXkF7QbvPDkUXlQHpLjotVVU6YvJnA9FHUtryIw3oEmXI6ufXuXafwoXzJUPkSwSfK_2f5oBdXr_yjPzd-uSEGNYeIw7oP0eMQH7VApYIHrvmQ2RlFJ6E87OYrNvjRqaQUqXm2JJIvgYQ3kx0FG7UOPiankgmaHfMQNtYxpVkrI8Hg4-qoSyMQYyUF1UWxxP0B2OgGy3UWyXKaikF7B_JavzyKYAGf0pD-2a3-Qu3dPX5CYqcvUokMAj2Q6wvepBGhXJG-1mzWWP9u7WZBn6T-fUEXBX2PPE1YsGfpG6yyJtvOz5dspZVUwTWLXn1hB90kQs_XQ88k7K4DZAu2ajjcXvimE--eT_da8OfkT3m_BnPWspxrl93hkJk5lAERzr2ze1LoRByqHcVk9Zsn0Ez6t7t98SW-RZ1IwOxlmAiz1iHY81N3HUPl_9qViTiYAgCec1N8S_UkP0ACtGMSAhRPPO5UqBk8y2ooa--0OtGwg90SXUVh2kLhWw5ba8AbqMw_424JI7IfP-JM4mp5-Nydf4QqFU1KSW9IrFKHuWC9QLJRHtJvTa_u7ylFVhEI2Gah7h_BvVSKQmFCfEs-DbUoSBl4qJ7dJhX9Mx6ZjtB__tkqTPlGEMFaFmsV8smHZCMtIek_WTPRk28Kil2cvjb5g0g8dsLsas3fGUsupa0-e8H43GMBRXiK4yhqK9ACncUVJZkJe_kChdun8jWSPCnsiVtc-fXEpYtaTiAb12kL5j23ib5FVpyzDAfQV1c6mTtX5dcIJ7wsCOQnbIvIlZQWKJegy5_6CTsw1HooZa7yLbG7gC-tMl7HskZJwvr9KdPQEh2YUZQqdY9jstzS73UR419xhMmwcx1dh7EdVMnWzalGNQXeopF0diAKffJXgXecw80Ilx3Ehzbu0WxIfwBxjp5AeqNFfMRlgAwWGD7B2p7R_P4U1gLNnK-2yzusqJaAEYlLYmmrtPy1L7BDEIxbVIkJ0FIlOf4ig2HaZ4RgSVD46Stw0eXLJJwHFcCK6wySZm0c_h10YPf4mzupoh6K-bXpZo2976TglRJdw9KlvM2bsK7-vTtBM9ZoLxv893yZBqWKZW5aPKcYWpje1ctrCMvUvT5Uk0SGlwV-D-eXexEpFPGDoX3jgdw4H7KRv5DH65f7CZuYzq3wcVbrOJCtwsHU6S0Ke--iVg-3MU21NAl1Qt09AWo2_FEByFJPgOcNRjHTce_a05yFnX4dtN0XPWSA-NlWL1fPH3rJEex-e0pw3XQkUnvzno2YRvMzA4C8k6FSXiZXaVH1PpXrReKhKU1tlGgHNbyPdfTp6kiX-4hfveW21ORDrNmGX9Otrn12fq4oRWnmCD6Jp9SdxkcjzPDLe3Gjbbshn1ZohRFDDwmVCNbGp0IMa2z3Z1SQgIkoj7JG2kUTnaMG7uAj6LuqvAbVTsK37qRi1nrXpx6n8TnD5JKGY7G7b5FqW-euPLVyUGK-pQ5ecRoFrbIBNN4D9T4WLW1ahY_v0PhCPU0oqbGicj3hr1FnIo3yqIlz81i-2JWdmVvxDBsGn_bj0zmiGwk8OYglBlJpHDb7JcsrXukva7FqXjgtW6g3TlS4ZxnzRuqxioOAXETkbfMAcjApQ1oLVsnRbhMtqIAHQlTYFUg0HeiiESNUYvuMqxbuUPE_wwiM6ftnT1yIi6a2Zigy8K-JKHfsJ-6c2BUDjLgJSWnmpYcZF-S82zhwGjX3OjCz03hGH2ng1-W-pst2i6ooIUiMcn0O8yD3IqOYimTHEMPZbeCNiH-PizZfJ_zcCI-uNGT0ddlv7S7WHHi2VSNSYdnhf6sQxq-5X8wrwKSbhd9XSgu_YmsgTCx12A0Llua2JLVatGzK5c-Hmmbio9OCKq6x7wrCUzlXNbbaZ0TY3_lPC9-Zk5aPfbFINxxQPWsSfXXsqeVvOfs_KAyYevXHVI7oFysoBpCGOj0Cw3dTUvtskbTKUlqmrsvTWJdYiNHBultSMYPpgfJRbB0wJWZyzukaNKCmTUhMPNsw6cR4nL4XWp2u4o4ua8hpKpvij5YZ-o0NDaiSipKc5aW_cR-dGO2_f8CdBsVSa7TWzcVhS8fDzgsw4LnwpDVOQ-SGJu7_Y_o3ewN5El-AO-q3bg2SuNek7XxSfJhThMhsoVcqA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_0caa1c387aee6ac4016ae15405030087d1ac31f58d7b74d111",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152003,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 121,
+        "prompt_tokens": 1341,
+        "total_tokens": 1462,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 62,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 51,
+          "cached_tokens": 1157,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 9.1745e-05,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 9.1745e-05,
+          "upstream_inference_prompt_cost": 3.1245e-05,
+          "upstream_inference_completions_cost": 6.05e-05
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1793152007-DIcWvrRRyUod4wEtOWwd",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_qLRB48YSfWUYiaYNZDwxJqOJ",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"Three values to set\",\"the web channel only\"],\"principles\":[],\"phases\":[{\"title\":\"Set up the web-only app\",\"criteria\":[{\"covers\":\"Three values to set\",\"outcome\":\"The app can be configured by setting three values.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"src/app.py\",\"symbol\":\"def load_config\"}},{\"covers\":\"the web channel only\",\"outcome\":\"The app exposes the web channel only.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"src/app.py\",\"symbol\":\"def create_app\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": null,
+            "reasoning_details": [
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VQNmxd5sz9EfKBYpyn5SZNxfG349pqExidfqFrf8U_auoBRcFTMz-fv66Q7ZBky6_6p-JZL3JYy2IWI6vW65DB2no7DZ1t9kVBSvakT335oSgB1JsO95BwtLch3_u7O7eNOPmxS11OoM7rgojZxqEao2HSKf-WWSIfxkbmnonFwTvI4uABRdl36nBgTVcrmwWDriGkPUPGT1hRVxE5f92MzA5HHHx0gPstmIG2-wqBiZQ5DOXn8Ds14mk6tNegDstbTKiFaCQlPCDPXeEHpYQaRhY4_10Xnhm21ieuPpskTJQ2WPiUeapFMcCaKZ2ktMCMfZWIxP7-mUTNRxsXN4gx9vLFoboAQAx_433pHG3QK5ASoIG58qpPQoLrE2--7Rl9LMarlGDyMVbbsJa-1KnE7Y4sbTTXTTGZebFC_ogcW3YowIeBZHVdeCCuskAZtFCLL941Sv4WqnWG3UTlR5FmULRh2jP5lHb9m6Pzt4c6UGPxnmlw3DdnrheRmcAkxD9-ViMPLBkhJGLKwKCAmRYjSERRoViX96NIb8jqh3EJRv5TXOIGhOZGCHU5UQudCw3jTvWSIIwb8trOO2aUeOtH1JJtBcoCscioMk9NJ078hLjgyJw3UIZqHgsNImJYHfDbnF9SqR-s2-GU85YN528ufnWe95kGRKc8XWv201nCQe-h_I5jyDeULs_6vvr3eQJNeRDsmekSWes6JerOQRq2zbskXtqH2NBultpvf0minVR05oCyti3tpKWyget3UC3E3qRcYD8lcWjvePEiNuo3wY0D-dy55O_lnA9gzzOZNmfZp5i9GyAnhlaeVy4WA8Qa5bnVXnVrHgR6-CisxspjR52OC-b_uvbJLZav-pccwDB7zmw01E9xYMPNl9RDLecKXuXiXGV6MPfnYNWFTNbI_MsyLiFJR0m0P6aZuZlcauq8fBhfrRDz91YZqREPDEhsXw1mop7sNtuA_bm-87MFPLz0W1DpDoTh7afvOGoQ1NYRdvkYwfe95b-qf0okgSN9ExN24Azr7N_UStaykn25FckBPIAPVP4m7TsfWlAgc07nDV5Qwg7FCkBNFIdNM3jP3LEztpdKM917oWMseeUqmf_sCRthhjx6tSTUjVvahpY5RZ4KjinktiJ-QK5ZDYOrW04CGtbzOeMxm4ybun9BW_v71oUXVizdg7tI4z7DmY_3SnHg3-I1HQfa2VNGlCMOITOGaA0giPv_H2Z7dGxNhIYj4phufOpVpN8oYTTMxUhEISb8AGmv1tfgDHX3e58TL4D7cLcqORaEsKgCtGcgWXsWuc6MEIPnEJZFJ77EriLlGpvS4KCaWYJqt3ylEH0SW58VvrqOPWp2zdYXqsNQEF3rkKV1KceEbDjirRXIuRKXYOaQ2ddkEluTwsRXeu5weKa2FuydVcJqrAiwEeflj-dE1KvKJM5S0UjVTrayvHHAMs7_B4cLfXfnFWuM3KocKZLqyLv9jwR1AHK3JTieiYt48eD8dWFzmcPL_HnxnMHN6mrLTwmtmqX5T4h1D6Pomub4EuDoQLCLk9WL8DrhFsgs1sMqo20I1HU1T16Lb65DCIaxFeroSAAu1j5D8dM4EwSpGFMTgV9UbtTOkjo6yv0OJg-bEFzhCCK2e7mIR2sSVK6422vxDaWcs6hB0tYAwIA-fT0mrK0js6bmgWY6W1xag130aoz_H7U1pNql3MlRnMbjiKh2WrIXDqCVKW8mLhmTQyWfJlaqNue-N-oVYRR8ZUWj-m3rpSTQK4RbKChyj7jkSy9I590NH6Z11FxLx5b6fsbzCmiwlS9zEfdASHuEDFvXp0FoIJsCuiU2PBsGcHy4lJB-nXjtwu3iJ6s--aXqrbbCOWBT6p9LM5c_9C8nImH1y9VSRfVfCiw6wjaUIC3TlI08LeL8JN2pZAJzbPfFEVQT-j3PgNTrw2ggw3dYptLL7bi_cm00FM6SbJhTeTNiDgyc7WFrubEAVsozymljOf4vlcJOd65ZC0_NLMJB-hJ6kweJiJ0TFqipI1y0o2udFgon-lBGh5rkk5gU3SUdtZH8bLY3QnBCuP1gKKVfZYYQSZ85gxQ6xMVnVHyR-YR17Kl4j-Bcp8tRd6hgLk89y7s8K1lapNntF13ReSk44i_4Tuk4Kz6DN_JoAFxIjWPy8m5Jpx4MwFtA7As1VV5FSZmYBve4AIjNls7BhqWK5MEMwYL32U5B_CnN0aT0Q6oCOpnzEPniKr7TEBU4wTNuPBu2XLumB_Ca0NrXTuN-1ZmVeOyiZArHttzoJaHaGhTBsKB2GWiCs8BWFnYZ4dBkJlG5PZzsCuzZND79toN8ryk3xF-JvlC0s_oY7QB_jiq-0d5XQDeaDuu0f0tFkiWOo04KLlzMVmBn-hQ-75FKSlVJlhG_PyWjxjxYhytziaFFWvNbHalrcWmdLA8z_js27UafW5YkNF1JUOKvF-QzHHSaEHyDJgOOszJ5K7AqMQz3lchdBWH8cCkrH26tASnZZwaXsbmfc2V4a-2JKXGyINxW4vUErEBlnUV5Ao-lMOLp5J2-sHbiLqKom5WYONOL5ZbPS70rkNsHc20YMttn0LVZZFtte_U8a6SDQQBkdDy4V7NITjI6RaF4zbkQXaq16Ke1qIznqpQ-pYnFMc73wulqBDtQXSFuksNX8hxbglSCgmTMltfXVJK2df_2BCczIyPSOFnmbETTP6D0r56AT-6mwsZGutbqaQuybd30iAFPTr_5VjXiHzk25ntqTMxIB1QT7sXhu46rZviVjGaIf4BoTVQcxSHil3nKSRR2I4W7i5Gox9N7f8Lqtijo2XwyUoDoUbIvZprL0QGgzIlN8neIocoV1rAMqOBSOUb4htfMdqYYxAlLoiLwkR83rXBwDbOvdGxCPhUxJ7tMhMvCOahbt8v_pmRRaINrE54M0MT3VL67EPWLlXPSDCjIscpsjm9oRQ6Z1n7wBKp7zGT2KvsEmaFq-eTn9jo-1-PBvEC-PJSPcUqOaDcSlQt9InGYmxZnH8-81tpN8HchTFwlXtVIa6pgTefhdBrsLiAdcKR_3fWRagX1-RxVTDupHZPHwI9zBFK47wNsHfs8i6wzbrXjCpwjs5Ov1FPC-rcypYD_G8wnOtEbwxxAbgvvA7P_0f5s8i10Kb5xRRno04UAlzX8c87tIuWKwvjFL59pfBKaYnXUHl15NlLiHgZ60I1nwoz7fvQx7m2gLzWi4Z8phWSL7MNF2CuwCD3D7aSenr23AJz2nbsBdKBVN6ibvt01_WDbXUqfzpTENCFfdO4qYMTZ69Y5gaHRtAjPb6Hmc8PyL7UfupQX_RyNH_p2cgiJp11GO4fBHAwyQukzaVaOJDBR3ML_QvcEAHWicvChNsQEJYAmW42LzsELSmD714sB5QnJEsSX0_ZfyHMDxF7-K6Cr2XS9n710IvUDsIOjXCGFic8FuAsHDA6Cz2v-85Vka6DbxdpTrib395xMau6twAegVhj8D5LFGZEaPfrJRANKHAubvk2fS8T4J6HhnUZpBGQ3Uzc9jAnuR4VxgJRs1g-QJ1zx1XANPOWg0o64UXuXadKzYxHBptz6UvBgn8zSPD2lsnyCpxokxeBEqmNBHEguud1dT8frB-kWWm5EPME5IfYj3Cnhw5PJ3uMcxztKX5CKAZNH2lbn71MOjDJoZ86uBeISU8bfjmGQW2vLPkjDF9ekZTNUP6yyoQ6uxzDNsgJr0wT9pWFqW8TD8nOcttOn33QzrlkEq_tVL9TQlSXdpuXlPBPtbzVkXxRjQmseFy-Wj1yMckZw44XJw8PfmyPXY3XwxPn-HiSXzoYeZyZ-aBZCIFBcCUj-nTlXEuIf-GzakokosLHfyD2d3GwobeyYFymJ2yr9xF_NpcExRJJW9gswCoSC38HeLamR4ECurPiq1GIUzEbJ4xxgC-5UMpU33LKlLoZENdfhahBgcAIMQRUVvdSkkKQJazqs814QNvyBDnLB91dCtKEJVBLQOAtjA0oZBqqbmuWkyM47bFe8PkfAjPh18grXnPB81EmMxb-LqjkQptwoJFzPir2TI0T46yCF-JFsi8IGfrHxSrQ727yhrFbPlTU-phaQyvSIx5MJhGxFHpyu3dF0WNoLNQo_hLpwLlvcEDomirdJpdzMJgatgIS5EvMmcTp8uPGNwuSzfE-m-fJ-I6KGCJXhgxN7b42KsC_mtuBJZqEStQjqNPS_tA3DH-fsJB5rySUe1WhJ8hbN9yHCQJexcqXiRvheG1ltPGUTOscqZ9S9INyNj6VUzi8JSm1UQkcJiA6D37JqTttuxUfX6JRWY4qSgFSkSLt7d_RL11SW-CDEyeYFTtYbDIFgw2RT7wPMuAXo6Vjt8MxgF3mzvFKLc9cCA_kvG2L_ZpWmxS_m7rRBVTmUT4hEmMVjJxgBC6t7hdEO875n_Gkgp2ML3TgaQi1d0NGF0AfwaAIRrTPdlHqo5TM_4Bx_9te3hQfVZeKPeOjFTufwTBTfdXbvz6TZ2NPgGy1gVK8cUf4Zq4RmpIiJIm_8a68ifHTiAF-ZNN_SUlC3b9nGe0xjejv3SwM1Ar_5-waiVd_dEZyZT5cqrb-N22DWsYOe-8bdGCVQme9514bgxXtlnd4o8gT8tcyZyf_W5sx458aJT7Ep1YMxAAJEQvMZ2kOZz53wm3oIK1ECXxojqfQ7upyQ4NGX3OfWNmP8PO-uJMTqXd2cEYvHaj8ie5PfxLahnqH5HPCryREcslr-uVAeeMDhQBby9WdhOKTPijfNqtkYZLL0DKfy3H2q7KM5IUpUnSGDKw35EnzIenpVtI65XFSUvNCpxDTtk38o-I5bywGJbZfLO2H4XzHXGrLGleuX_LhFjtVw27xXjj6gFVrX3DNiLCCJTYTx2vqMCU-JJqocbLeIClV1GbHT1YT76c57g5wV51JNYjF_S0jGrJBZNZHqvZobRXgo-ftr1vPkhe0G6X7cGtG7N5cPqhNhOtu6DvXvy_5bvaAUYXA66Fi4exrag2mqgWOMLuxsbGbgxSgN39bPtRN3_JtB_jOHBr0NyNtu-AUFNUG5jlHi0Ie7b17Ctcyx1rIUURnoEQtoPUG0EyT7S8duKbmm8jjfejH0Lh-pUoemh3Y9lOfdpeNX4wECKHh9_dYgCo9O1pk_8G-yMTwKUaXseCjDIt0V8iNRqbc0HNNgFOTEQm_RJiu0NGS5xsD_0V_KaOalnGA4Mrzi515hBRi2xry4z2gjIgCZWZs_tkdCIa0zhjSkf8CfmAJ8N352I_MgUoHORqdgytxG1IfJZiiu4yEwxRdolRhxe1lFzEExtSnDVzyZA7f8ojU0rSt97SclWC67H6HY7rYC236xvi-1OGfT_pvQG-07IkVI3hcPAKrOZIty10_ukpXMZv3xDYf-p7uR_sITNjGOFbBc3_IcTC7W9XuXJZtW39Q96S_uFKtp5XqdPoab8s5kezu9vWUyE9HTVMaSVb1Rvn3ZFl_pxY13jDtESJAIW3oect0UASfUB21_5Gf2nMR-5urALFM9_IkVhddfSUtVtdAFJFIrVk2RutSsAToTqRiEacEu16ZjmO8c5Zm8OwfMyEh6UTAxf4u8m_vhcj_CvyLP65HPrGRfLW1Skl4k8qkXCN7IywPehpZllq6lLPDvtxqeOeCcj03Zfy26K0DhX0QwNatMtKt7XwwfLjx7MqdLh2t2xnUJ0Dwu3v0xAvCuSCx3P0FKCY7UA9rKpSHMUu2EB-ly_D6xlGgP07QHVZa_i3jSxON6x6TADLn31Q_1X5X_TsuSZBVxzLP1aJwbElKxY7lWXsKV4x7aFKTFc3zZGloCvhkL561jDzrhl1_2ABC_kyW4-rqlPuwh5ydFSKrQ4tyIL869duzWllcL3ikQYwfgi7bCVkcdTwTr0Q2-CA4Ho5c3KK8MUq_a8uoEqy23JC17Fg3yNaN5zt4BUnjRlYwKDuTQr_gf42uvZH1kpKuHLM016lnv0dNwBPtSf4tLL7bWuvmE357PT7peBHr0Ty0osV1wf8uIAn5xOEEikFypsfiJOuI0W8rXllmm6n77s8Jesr63vg3y6FzwDvIh14f6Vr6WH7a8dppy0MpUD3oqEZjC72GGIxxVjFPAH24OSxS6V825t0v8WxpmOM1VlwgqEu0PXmCrKxfyZjZQoc0PgxER5HG3dvBQ10xiaGw5rN8ilwdOxMQhx118BJKnD_DucjEU0UvNsWBv7nfdsJYT91juMyyQtO74G-yKKy1XtWTy4lVPl3FBUnq-mBW9BFUAJAMZuil9k1EYKf1RJLfPzlLZioWTQlpcIALla33YHKTRuFxAkPXBWzd_KPag710kqUV2l55aJw8j0s8A3kFxzzt_4kk2TcpO8tdr_rCr2VZZ_ibNbGJmREjzmJVGG448PGGHVFwXc0ar9eklxrGn2z-oxGsg3HHlWVh3Q8v8w_wb3nM5sU4RzwMR52GZG40D5Sk_lfPRcoZcqbrVr-9YbLw03kqyPUMreqFCzJjXwHALrCq9xZKk6puiKqS12jFfv7CzgYMZJ1At-J5UMxLeVSypNptQa0jdChNvvfi5em1e7vTNPjy53dAxMptSPeAyhhQKsD2XbfJG5K359V2dX4ndiPaZ2REX9ZnLtuy4cQ46roP5odGYNgxN1XcwDliwWzA_G-TdtIuddaR_S7MI_yUzp2Mm98Fif09kIui-Alfl88epvtbqK_KSPUNypT2ksNLEFDf2a_M9_0b2Mi_XkA-atsaWEZM003g6KtD8IoljtAqhdItkNWl-YCKWQBB1-NxuEUsFLW-fQ_tbkOuTiGGZamOECGOqtB6LDMC9YRwW62ZsvZCwiHnFBdRUuWjoh2XLENl3a4KUO3H_pr0-4zUrIviDw33Ex55a7Se4H3PqDJEREbtvRvLKGBFfpJbqqEg3uXg57-Nz435AMv2QeKXMoD5cSUxpJBEWGaHCYImsgTMZuMRtF4nfO7VhiVzPgp7l_ImSdi2JyzbZIcDt6ajusrVKAwGtUQijD3nT9RZ1yS567YLl4nXYssSIyAnldh3Cm2jk_jenNZaMFJunDXuf7GgwwH2nBKfirrHdpl5L0RjpN_KX2wbpItfWgDoy1nm3TR5kRNvewvq3Tk1EBMrbZkcheACkkUlY4yp0uvAImTYyEDeG6e00Zov9DXrv_BvtpfepZ4ZTSMaEQA-MQ4L94IhuhbeC0bFLoj4T1SS9emcPe7yUaP-Y2TYeBDT6ttvfIZsLYf1RTo0h0s3e_tqvcgHwiAGDljhmDAKcpRcnYmj1p7zkdNBa1YRcel9h_Vlx_IiWS8okhuHr3ck6YpioQC9KbYLgQBeVkBsDtCq0PHwy94ss3RmZw4afbBE63ZLqNzVS7Zo80hbBg7JaPbbAQfaSzECypqeuUm6HJgWCBqeROYhKmmXI1Oa2UEOloGVAeVFodZGIJPpoyMBGgpQ9TVNc7S2qOkm0ZMXUT7WthssKqmtfrOCdHL9JQSONzSWD9FtlxJRz583b3n1e_ovTsjCZ_xCcUNjbO7wkdAbAGhCCaNmc7sya-pVeh21u7XghdLIYpGlRIa2o2fly3Gxso0WoQE0wI5N6r7jVf-L3h_t9cL-SrkWPdIvkAI9TwB4zG2L5ITXbYECbRf8xMsXkgWXNqspvR-0gYGYZeTo5YPNC73rC8tfZwH85GZUHR4l8vujczXvb5ALsAzKhxOYHDPCFW1LtO_RvGCYU83yiZLEBJIvbbC_XnTE8UNvSazekTZyv4PGrpITpchisIywvKn8MpPAbIzaVIYqrVBZlqL-9XRgk8bo12gEKgIxcw9DGutrauSz3PRv82L7yC6qNcxYCBUvJlLHf29r1WriWFAuCD_sZfPz_uIp1KDwgDbB6UaOZsuTnKyxtx9zwa4f4eemDY3vFxMPRUXrklneZsqwaM7NbfD3bHCmdhmeBwKd5pEc4xmIR45svqMD3JV7F0VB0K8FRCKgqoTEo8HPCBMSmn_6uqkI2euZ0MLCfJISR4VWR5Ix9CdVL3Yl7uTQdVy19fhFRhc3fN-V3YukYxnmDPsSSowPY3kKBiK3a32infaRnTD6XCJviQk8jv_ZkfAEsuvLP2-1jC-YUYpU5A3L6W_LRCz_cSpi-du7NHidC_bbiLJmXkTsch-ocw9eSRfvN5Hb_7aWleUOecxIgOSbnzpVY2A1jQEGVvSRzxDfmc5EdmavpxfB1m3rUHkvRjptVpukWikQAQqhROqyHL4VLzplnD14OST6tK5FKsZh87YxTXbp2xfYlcJS1XRlnGOBa-qevGmDcy7BfXtdW3d50EPb2XX1ouRZH_jLfdtSWab-F6wv8lj2kRllQVbM0FtcdCjEuYHABGSLIwXHnkdRz2AciTJaQ8cEW8KvPVFpUbhEKMqZrXnNNtrzwFJRqLT0u4S2w_PnSx9tiE79tKs8dR6AXSsJS7Leyl-4wxSEvsFAXTw-If05I3QA3RLmUfrXSQg1hP_V0b3Tubu8GS9hTFlyALhAsChxh_sLvWoZXU4SO0DG6Ilnz8vqV1aw2xuLOhh_28wv83tZFpMmH4YsmXEHA_x3uKYuFG6cg3cxYeE1So38zoAkn2eyo1NK4ZdA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_04d0bd869c2aa274016ae15407f06487d181057bf336f01575",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq4VQPzwYDsLsZmvHwWYHdtYFTy_fIGO6TVosFcHAmpVaD8DhsJv8xAXTLBraisDJ-Zk42DA46Rn_db7CkxhUgiVqWpGZTRv_DR9snbjHMwWaMcMttfQjuKKPOp6NsdfS5irp3rS7RoT9ZVHaFdAx6OLkEtKiBkDNMjhGQVM__Gw7KFsQLa-MxA0lX2F8WUSEXZ5KpmOM3viW0OLRkOgR4yLgulK6oNuiIw37i7LZrSK5R-5u-toJEhxwbcMWidt3tUu5tNHSqzxhcA4QGoRyVQMz4sLSLhUEOtC_ruBR7lEzjYNivJUquvS-NugNrWdiXH9b-SqnBGIHTf6PMfJG5tmbatVqurs6lB4L8mZfDCaOLaW7nhBDQYYmMEJpf3idcNh4AwZzELaczoguMfkCoUO94vkumlRbp8SDGZ5MPw_H3nmdlRwBSa79GeOuiqjackRfriP-2jC-uSMmBZIH7hH983XmlxCfpqChuHcc2Zm0LpQWbuO1-3I-alu9udWeTBhYAYlZABlu7l_K9B_aiy7Vy01c5KowOnCiYoB8CRDvlKm4I8GdXFocKtwR7cCHu0M2LQb1ucGAy_raWTAfZKXFg26C1V1guKjfbpgDUuPP9xiAG3E2XWsLpPVXoZNWMfaJUZGNowU6vHwnC3QsyjvkJZ8a_Ua9HAtDWTC7js4X6lsHr6ZNIsKkjuTGnHI6rN2xRzkwAhocqHYBOXNiChyNRZVnFZtpO-Bjz8lPea6JAsAFE56eJUmAL1yHPnmsvvuxN4VPIzkIFhHo9bazJekl73ddz-s77YdIw88rkfOl0G9u_mgPanUuLhJyTISvK7MQ2u1OZRqvrGjQk8I68GVFR1KfIa9YEnUDVVAfg6WzbY-SU8XfwU53lWETd6rJd7eoy1bQL394Juclr2pSbizkxZln9MXOKZxIb7g3CPDvuzJe0rXR4Wor50Ibkr9JXNECa7ip5_qK_j3iFAHgpDS_4jih7JjQBwWdDnt6ohNqfWkOby2ZhgG9rLt5rh77NZG7W3Xy1dMi-kg60KRsaEioQPEjvxhWfGGN-VkYpYD15mj4Sm4W1AGEFX_6AWcFmFkpdydjs7RANJI1wTlYqBKzLHn8UONg5qO1xdc54eoKumVCpGZSG8wczXKDEYFP8f7YMWpiOQL1YyH7YbJmE2k4jteSFP5i2vm4r-BdaKmDR9nVRux0Fy946QFoL3Hf1xdfj0YjzpAAExkCMaWNMPBZsxZ_UarKPvxRbjHwDjeIGxMGoZJFOAZvnkJK412qT7gzxcNFKf_GWjxOUodHDVGhBFKdGSjh7pm27M1hLvGPhulToMBBtWmEKKTmlzjQCWkV9xSANqFfjoUEXB0HMspDWk6xwKHKXeAH1jcHCHvbljHrmuk3CxuoogCA5GsnlcKCoufnvQ75Npkmo0AJ3ADzAP5CFdjlZxt_y-QTTVuJ2NPextpyH6hxprYdLOsMry2NNYAvCCW3LAz7xZGQuxcg-HFHdCujGu6ZTsmf3FdvlHSV6Qa1thgedYsUbNmqlO0UkQcF24UlpIkaopM08sOseYpFeZ-zf48haCK-32Mj6EdE-LcaLt_jeJnKpkn14S7NaQt-M73sZoEkimx3vTo0D5_EBGCClGQPKHZo4M9j8KGEvqq4CcLh_u24GU8bjjyReOVHa4y_rkLq-pjpNeUweLyQUTJ3RdMeCBqVG4nQlikqwQaxuyw8GoXb1TFZOgO_xh_XTGQqAUpLIlI2sZbQmkUgExVMbQuKhg19SRLy5trZGxbyTLFeXSesc6YFLnUDpky9cA731lPQhLOpIAYqew1puETL5Yo7TluBTrUY0TknXCaMPfQifqkM5of7bUivKB5R0QbEHdhvGihEkY1W8NzFsqjCKhQtjKjXoSQhCTbQwUg6gnPxzc8zreJ6js8AJZvhejQhiqBSltShyHXDFMvVtamlz3G8yF4bFtXkA5tRVGkcmAxTJzYgHqo9MVfmo2YgfvKXhb2Rbi5kRIjzOAKZvvxtDdJeJYgFlVS0md_9aIz_V2z2gUrViakN1n8tOju6-w47vP0uxr-1vh3PhIbUqu9pzSIuHZ9xOslUGxmLlZchudFauNRPgD07Sqakv8IdynOc1NroYSczOW4cGELBpOO2TPcJhc8yUiWpqkl8BPrzNU8e7Hc1ogcnnzeofONV6AbIDLjBS_koTYK3ng9ZYvf7LiBxzGTkNI3EQ5qgv0qHFf1PPKgLUWvGeJuIRJQJNStktXE9u9CfG5o6TzvW2SefaBn4lGqTk5xutOq8XV0-xSw23ItGbRlckK1TqhEezUrs1jRPRtZVV6712t7wIchA-GCrLd_zE1ta5o-eRx4eR8VQFms-A05YCLDvdDl5wPgDIWKOZIsQbooZpxxnU-walVsuZCo9NlvYBU3nGXwxzlIrmB7BnP1DEmX05H-3-razxhdzvYfNYmr7l9q_FIDfjfNwEKzMkpxJoj96lE-fuxAu2tKaMyZKKuXNk3oOVkffFgnnVUhIiTKCEqrLTNE7WVkeVc2ATYG01MBEDs9KwtpYAfizQh1LQy3kr7bAJP1a5rvx98pRdgU4AYstw-UOKip6-Ox6rSSxxte_qahtu3VnSYCMAyyz2Xt0_07QLslilxKSsJB6-7Z7oI68jiqg1igITKcMVsRHKyHah2h2b2xDpIzUP7qq8zNbbD1SbypV8--syQtVmVIinyTenEr2p7eWzjjV4BweoNFsbcxvWn5qT9rTqXZzbaTP3LateMEYlCYOtqMjhv66Uy1rsvTSygfiPAqxGQnzqMfrTX_L22hm6KHETViv1DHNnWzIwsGYfPqbEDGp54BQRTUUrW7vWyrwfNsSKbiWTeQb4nrGxeGWx8Ran-bCSYWcWTFw_uf-OWrtc-V3XT034sVczWl-Yid-nK5aUleVjgHEBHOl6QTb8VmCiq84vcjE-ojhO8pig64L2T8RJ7qTphKMk7s36MeOAcxNi81YKwscxikdGCFFmYW7spwLSt1x5cUOv99u-gcp-kD8lsVDg1E5kaOZ9U53YL3h7xjQLgTU2p8Bn3OfGP5TlUEMeAZRFMG1ffxCRdsqnX_9op1QWTWbEJslFu1FpuP8Q8NLVidl06CFJ2HN8hw_kEhBieA8-b69aW5a6iJ9G9jEyqIoR_rkFD0acdgGQey-79gP08iHcXFMguIZjq4IOLgIEByuBEKm63tq6TasVvoM_bi0CpMt2G17NOzdXj-B9LjtowSqzri_oc7VX5myCXkogjbnsWQKJfzYp_8H8PTdUT_dgAxMEpIEofZdiKmk970xYqwGfe1Rg8p7iy_rWqLUAnKjjU0MoU9LCuFDJs51VqCQKEYDnzku72Hwrz8bJCv0oXFO4G3ONIkXhvO_sm4p1aKTLDdwfqAm-H3lkf1qsTZXLos8Aw6T-kiCXhY5kzEJnauhRdegiXOmZhEWIlAakzVVJUs0-kzvU_nGi6HQ4-e3fSEQLfhEjBLTUZ0OaYSFnFkJ9CovvNJPKMMZClp3dtyPwvLOK7PMO81Ufx3H5LU-HVMRMa9a1i9wfRDyFk4c_m_HDSU9jlTmD10GhOGkUlZDBwKTqUSrQ_TawZaQdtjXX3x4vfFFa6T48BfSBK9b88rjsFhhx2Qpqn8fd1oeoa0y87oJ0vOwlNwdYEAUHs_wsZhQGNgNG0vRRcgfa2nG--PC09ns87_9tAsfY_wWsc4OHA_w2zr1QF766DTKL5tcgy1GZ-sj7g7Zv-llrGOhyue6_vf3eLnDSol8ao9Hu3YEQVoWtKA4WdQdmhZgTKXu34-lJM6jsIVZH68cZtjwryXPCs1iviq1fFCxjBrfctVhkdIdzPSIuXzGymfhJRMGGnMD0UwHmZTlr2bli4WzoWfCRB3y8Ditlq26VoIknleGbA9vg4mUCVI6S1T1sCqk9OPkInrXL9m5MH9uN1VCeLgvsLgLfD13iGjsXjmzRcLJIorQyy6Cliu9TIBTQdmqofQdnKPDNEK6D6-HMFgF4LcWIekxnnZd902G0ANvDEFFJLDNR9rKFPZNwvO6jhqGq_xYt5LCnDJ82YEz-KWgBLptUxGGo-sRzO0Xrbld0c_NidFhp0TQi0csM9u-Onueu4OQB88k2kdf6zn730LudyDXU49l5QwrbGT5kwIwqeyVUL1QHvW55MaiERTAtnc6JYLpoCpRPqv72yGyGO7Hn2zQd38XQ-xkzfssFiDgKN76bmhas9-bkh2jWfEW4S2N8y5SQmN_zLD3s5ikPmHCxNnId1efRtf-n8Ppynqzbvit8yYQavOzmL58oyOHyDGfvurKspATNbFgXRnTZoaITJkCUZRw8yrHAqsfPB5hD71Yc8iuDLUloNvj4kqLNmkJFyg0YCdoOO17OwR0af1ym_wDCNB4DYvFaAAuUMiQ7jWoYRfqBczp23ldn1ZeaNRDi3sKmurUp97-DeV-XUSYL3dg=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_04d0bd869c2aa274016ae1540d79f487d1bc0a8143e65833c3",
+                "index": 1
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1793152007,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 867,
+        "prompt_tokens": 1350,
+        "total_tokens": 2217,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 731,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 188,
+          "cached_tokens": 1029,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00048059,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00048059,
+          "upstream_inference_prompt_cost": 4.709e-05,
+          "upstream_inference_completions_cost": 0.0004335
+        }
+      },
+      "provider": "OpenAI"
+    }
+  ],
+  "turns": [
+    "question",
+    "question",
+    "draft"
+  ],
+  "questions": [
+    "What would “easy to set up” mean in observable terms—for example, how many configuration values should someone need to provide before the app can run?",
+    "What would make the web-only app “sellable” in an observable, checkable way—for example, a payment flow, pricing page, or documented product package?"
+  ],
+  "text": "# FINAL_RESULT — vague\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Set up the web-only app\n- `src/app.py` defines `def load_config`: The app can be configured by setting three values.\n- `src/app.py` defines `def create_app`: The app exposes the web channel only.\n",
+  "dropped": [],
+  "approved": true
+}

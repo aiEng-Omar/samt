@@ -784,13 +784,24 @@ def transcripts() -> dict[tuple[str, str], list[dict[str, Any]]]:
     return found
 
 
-SCORED: dict[tuple[str, str], Metrics] = {}
+LUNA = "openrouter--openai--gpt-6-luna"
+SCORED: dict[tuple[str, str], Metrics] = {
+    # The "after" runs, recorded 2026-10-28 on the prompt at e294e51
+    # (the plan, "The after table"): below the bar.
+    (LUNA, "run1"): Metrics(
+        named=16, covered=8, tested_named=6, tested=1, existence_only=0, principles=4, placed=3,
+        leaks=1, text_drops=0, padded=(), vague_asked=True,
+    ),
+    (LUNA, "run2"): Metrics(
+        named=16, covered=10, tested_named=6, tested=1, existence_only=0, principles=4, placed=3,
+        leaks=1, text_drops=0, padded=(), vague_asked=True,
+    ),
+}
 """The recorded runs' metrics, pinned equal to what the transcripts derive
 (as `measure.MEASURED` is to its fixtures). The "before" runs of
 2026-10-27 were recorded on the prompt at 045b31f and are in
 the plan, "The before table"; their transcripts no
-longer parse under this schema and were removed with their entries. Empty
-until the user records the "after" runs (order of work, step 4)."""
+longer parse under this schema and were removed with their entries."""
 
 needs_transcripts = pytest.mark.skipif(not transcripts(), reason=f"nothing recorded yet: {RECORD_COMMAND}")
 
