@@ -103,8 +103,18 @@ from samt.watch import (
     banner,
     body,
     check,
+    alerts,
     header,
     Outline,
+    PANES,
+    pane_lines,
+    pane_width,
+    sidebar_width,
+    standing,
+    tab_row,
+    TAB_IDS,
+    MENU_HINTS,
+    PANE_IDS,
     RowItem,
     EntryItem,
     FoldItem,
@@ -195,6 +205,19 @@ def session(**overrides) -> Session:
     return Session(**{"root": Path("."), "run_tests": False, "consent": BALANCED, **overrides})
 
 
+def showing(s: Session, screen: str) -> Session:
+    """`s` on `screen` -- a Phases tab, `tree` for Files, or a pane by its id
+    -- through the session's own transitions."""
+    if screen == "tree":
+        s.on_open("files")
+    elif screen in TAB_IDS:
+        s.on_tab(screen)
+    else:
+        s.on_open(screen)
+    assert s.screen == screen
+    return s
+
+
 def test_a_change_while_idle_starts_a_check():
     s = session()
     assert s.on_change() is Tier.CHECK
@@ -262,7 +285,7 @@ def test_a_problem_keeps_the_last_report_and_shows_it(planted: Path):
     s.on_run_done(run)
     s.on_check_done(Checked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, False))
     assert s.run is run
-    assert "FINAL_RESULT.md is missing" in "\n".join(header(s))
+    assert "FINAL_RESULT.md is missing" in "\n".join(alerts(s))
 
 
 def test_an_outcome_is_a_note_and_a_bug_is_kept_for_stderr():
@@ -341,14 +364,15 @@ def test_a_check_asks_how_far_head_moved_and_the_header_relays_it(planted: Path)
     )
     assert checked.moved == line
     s = session(root=planted)
-    assert line not in header(s)
+    assert line not in standing(s)
     s.on_check_done(checked)
-    assert header(s)[3] == line and len(header(s)) == 5
+    # Home's status: the line before the first run, the state file, this, the mode.
+    assert standing(s)[2] == line and len(standing(s)) == 4
     assert styles_at(line, 0) == [SECONDARY]
     assert styles_at("HEAD moved since the last full run (a1b2c3d -> d4e5f6a)", 0) == [SECONDARY]
     assert not any(verdict.value in line for verdict in Verdict)
     s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
-    assert line not in header(s)
+    assert line not in standing(s)
 
 
 def test_a_plain_folder_has_no_staleness_line(planted: Path):
@@ -592,25 +616,27 @@ def test_the_body_is_report_py_lines_and_nothing_else(planted: Path):
 
 def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     s = session(root=planted)
-    text = "\n".join(header(s))
-    assert "no full run yet" in text and "shift+r runs one (1 model call)" in text
-    assert len(header(s)) == 4  # the wordmark, the state file's standing, the cost, the mode
-    assert header_right(s) == ["", "checked --:--:--"]
+    # The header line: the wordmark and the project, and on its right the
+    # phase-of-N, the runs and the times; nothing under it when nothing is wrong.
+    assert header(s) == f"samt watch  {planted.name}"
+    assert header_right(s) == ["", "checked --:--:--"] and alerts(s) == []
+    # Home's status before a run: the cost, the state file's standing, the mode.
+    assert standing(s)[0] == "no full run yet -- shift+r runs one (1 model call)"
+    assert len(standing(s)) == 3
     s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
-    text = "\n".join(header(s))
-    assert "1 full run this session" in text and len(header(s)) == 4
-    assert header_right(s) == ["phase 2 of 2", "full run 14:02:00"]
+    assert header_right(s) == ["phase 2 of 2", "1 full run, 0 model calls", "full run 14:02:00"]
+    assert len(standing(s)) == 2
     # The report's own header lines are the summary's, at the top of the body.
     assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
-    assert not any("Verified" in line for line in header(s))
+    assert not any("Verified" in line for line in [header(s), *header_right(s), *standing(s)])
     s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, judged(planted), False))
-    assert header_right(s)[2] == "verifier looked again 14:31:00"
-    stale = header(s)[1]
+    assert header_right(s)[3] == "verifier looked again 14:31:00"
+    stale = standing(s)[0]
     assert stale == "PROJECT_STATE.md behind the disk -- samt sync --write"
     # A reminder, not an alarm: the secondary tone, plain.
     assert styles_at(stale, 0) == [SECONDARY]
     s.goal_changed = True
-    assert "goal changed since the last run" in "\n".join(header(s))
+    assert alerts(s)[0].startswith("goal changed since the last run")
     s.chat_calls = 2
     assert header_right(s)[-1] == "2 chat model calls"
 
@@ -789,8 +815,8 @@ async def test_launch_shows_the_goal_as_written_and_calls_nothing(planted: Path)
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        head = shown(app, "#header")
-        assert "no full run yet" in head
+        assert app.session.pane == "home" and app.query_one("#sidebar").has_focus
+        assert "no full run yet" in shown(app, "#home")
         assert "Phase 2 -- Report" in body_shown(app) and "[" not in body_shown(app)
         assert not app.query_one("#banner").has_class("-shown")
     assert calls == [] and app.session.runs == 0
@@ -804,7 +830,7 @@ async def test_r_runs_once_and_the_screen_shouts_the_lie(planted: Path):
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted] and app.session.runs == 1
-        assert "1 full run this session" in shown(app, "#header")
+        assert "1 full run, 0 model calls" in shown(app, "#right")
         assert app.query_one("#banner").has_class("-shown")
         assert HEADLINE in shown(app, "#banner") and "src/app/report.py does not exist" in shown(app, "#banner")
         assert "2.1 [NOT met]" in body_shown(app) and "CONTRADICTED" in body_shown(app)
@@ -834,8 +860,8 @@ async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
         await pilot.press("R")
         await reached(app, pilot, lambda: calls == [planted])
         await pilot.press("R")
-        await reached(app, pilot, lambda: "busy" in shown(app, "#header"))
-        assert app.session.busy is Tier.RUN and "busy" in shown(app, "#header")
+        await reached(app, pilot, lambda: "busy" in shown(app, "#alerts"))
+        assert app.session.busy is Tier.RUN and "busy" in shown(app, "#alerts")
         gate.set()
         await settle(app, pilot, lambda: app.session.runs == 1)
     assert calls == [planted] and app.session.runs == 1
@@ -917,7 +943,7 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
         await pilot.press("R")
         await settle(app, pilot, lambda: finished(app, Tier.RUN) == 1)
         assert app.session.run is None and app.session.busy is None
-        assert "no credentials" in shown(app, "#header")
+        assert "no credentials" in shown(app, "#alerts")
         before = app.session.checked_at
         await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
@@ -983,7 +1009,7 @@ async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(pl
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
         await pilot.press("R")
         await settle(app, pilot, lambda: finished(app, Tier.RUN) == 1)
-        assert "internal error" in shown(app, "#header")
+        assert "internal error" in shown(app, "#alerts")
         await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
         assert app.session.busy is None
@@ -1017,6 +1043,10 @@ async def test_a_tiny_terminal_still_renders_and_takes_keys(planted: Path):
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.screen.has_class("-narrow")
         assert "samt watch" in shown(app, "#header")
+        # The keys still reach the panes with the sidebar hidden.
+        await pilot.press("P")
+        await pilot.pause()
+        assert app.session.pane == "phases"
         await pilot.resize_terminal(100, 30)
         await pilot.pause()
         assert app.screen.has_class("-wide")
@@ -1191,10 +1221,10 @@ async def test_the_field_is_framed_on_every_screen_with_the_model_and_the_status
         assert "watching" in str(frame.border_subtitle)
         assert frame.styles.border_top[0] == "round"
         assert shown(app, "#prompt").startswith("❯")
-        for key in ("T", "D", "S", "exclamation_mark"):
+        for key in ("T", "D", "S", "exclamation_mark", *(key for _, _, key in PANES)):
             await pilot.press(key)
             await pilot.pause()
-            assert frame.display and frame.region.height == 3
+            assert frame.display and frame.region.height == 3, key
             await pilot.press("escape")
             await pilot.pause()
         await pilot.press("slash")
@@ -1207,8 +1237,13 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
     app, _, _ = make_app(planted)
     async with app.run_test(size=(100, 40)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        # Home: its sentence and the status lines.
+        assert app.screen_text().startswith(samt.watch.HOME)
+        assert app.session.chat_view(5, app.screen_text()).screen == "home"
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
+        await pilot.press("P")
+        await pilot.pause()
         # The report screen: the summary, the banner, the outline as folded.
         text_ = app.screen_text()
         assert text_.startswith("Current phase: 2 of 2")
@@ -1235,6 +1270,13 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
         await pilot.press("exclamation_mark")
         await pilot.pause()
         assert app.screen_text().startswith("1 contradiction:")
+        # Every other pane: what it shows, under its own name.
+        for key, pane in (("A", "agents"), ("N", "next"), ("Y", "history"), ("O", "settings")):
+            await pilot.press(key)
+            await pilot.pause()
+            assert app.session.chat_view(5, app.screen_text()).screen == pane
+            assert app.screen_text() == "\n".join(pane_lines(app.session, pane))
+        assert app.screen_text().startswith(samt.watch.SETTINGS)
 
 
 def test_transcript_text_never_parses_markup():
@@ -1272,9 +1314,9 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
         assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
         # Outside the field a lowercase letter does nothing at all.
-        await pilot.press("r", "t", "s")
+        await pilot.press("r", "t", "s", "h", "p")
         await settle(app, pilot, only_quiet)
-        assert calls == [] and app.session.screen == "report"
+        assert calls == [] and app.session.screen == "home"
         await pilot.press("slash")
         assert app.focused is app.query_one("#ask")
         # Inside it a lowercase letter types, and `/` types too.
@@ -1287,7 +1329,7 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
         assert calls == [planted] and app.query_one("#ask", Input).value == "r/"
         assert app.focused is app.query_one("#ask")
         await pilot.press("escape")
-        # So do the screen keys: the screen changes under the field.
+        # So do the screen keys: the pane changes under the field.
         for key, screen in (
             ("T", "tree"),
             ("D", "distance"),
@@ -1298,11 +1340,23 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
             await pilot.press(key)
             await pilot.pause()
             assert app.session.screen == screen, key
-            await pilot.press("escape")
-            await pilot.pause()
+        await pilot.press("slash")
+        await pilot.press("exclamation_mark")
+        await pilot.pause()
         assert app.session.screen == "report" and app.query_one("#ask", Input).value == "r/"
+        # A pane key types its letter in the field and opens nothing, so a
+        # question can start with a capital...
+        await pilot.press("slash")
+        # Textual selects the draft on focus; `end` keeps it.
+        await pilot.press("end", "H", "P")
+        await settle(app, pilot, lambda: app.query_one("#ask", Input).value == "r/HP")
+        assert app.session.screen == "report"
         await pilot.press("escape")
         assert app.focused is app.query_one("#lines")
+        # ...and outside it opens its pane.
+        await pilot.press("H")
+        await pilot.pause()
+        assert app.session.screen == "home"
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 2)
         assert calls == [planted, planted]
@@ -1352,9 +1406,9 @@ async def test_the_fields_cursor_blinks_bright_from_the_first_frame_focused_or_n
     async with app.run_test(size=(80, 24)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
         field = app.query_one("#ask", Input)
-        # Focus stays on the body at launch — ↑↓ and Enter are the outline's —
+        # Focus is on the sidebar at launch — ↑↓ and Enter are the sidebar's —
         # and the cursor blinks anyway, on the placeholder's first cell.
-        assert app.focused is app.query_one("#lines") and not field.has_focus
+        assert app.focused is app.query_one("#sidebar") and not field.has_focus
         assert field.cursor_blink is True
         await blinks(app, pilot, field, 0)
         # The cursor: the bright tone, bold and underlined, over the terminal's
@@ -1553,13 +1607,13 @@ def nodes_by_key(app) -> dict:
 
 
 def test_the_hints_and_the_session_know_the_tree_and_it_starts_nothing():
-    assert "shift+t tree" in HINTS
     s = session()
-    assert s.screen == "report"
+    assert s.screen == "home"
     s.on_toggle_tree()
-    assert s.screen == "tree" and s.busy is None and s.dirty is False
+    assert s.screen == "tree" and s.pane == "files" and s.busy is None and s.dirty is False
+    assert "shift+t report" in hints(s)
     s.on_toggle_tree()
-    assert s.screen == "report"
+    assert s.screen == "report" and s.pane == "phases"
 
 
 @pytest.mark.anyio
@@ -1571,7 +1625,7 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
         await pilot.press("T")
         await pilot.pause()
         assert app.session.screen == "tree"
-        assert app.query_one("#treeview").has_class("-shown")
+        assert app.query_one("#panes").current == "pane-files"
         assert app.query_one("#body").has_class("-hidden")
         assert app.query_one("#tree", Tree).has_focus
         legend = shown(app, "#legend")
@@ -1580,10 +1634,15 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
         assert seen[0] == f"{planted.name}/  files: 5 unexamined"
         assert f"README.md  {UNEXAMINED}" in seen
         assert not any(verdict.value in label for verdict in Verdict for label in seen)
+        # Escape takes focus to the sidebar and changes no pane; the same key
+        # again is the report.
         await pilot.press("escape")
         await pilot.pause()
+        assert app.session.screen == "tree" and app.query_one("#sidebar").has_focus
+        await pilot.press("T")
+        await pilot.pause()
         assert app.session.screen == "report"
-        assert not app.query_one("#treeview").has_class("-shown")
+        assert app.query_one("#panes").current == "pane-phases"
         assert not app.query_one("#body").has_class("-hidden")
         assert body_shown(app) == before
         await pilot.press("T")
@@ -1685,7 +1744,7 @@ def test_tree_labels_keep_their_text_and_colour_a_verdict_as_the_claim_column_do
 
 
 def test_the_hints_and_the_session_know_the_distance_view_and_it_starts_nothing():
-    assert "shift+d distance" in HINTS
+    assert "Distance  shift+d" in tab_row("report", 200).plain
     s = session()
     s.on_show("distance")
     assert s.screen == "distance" and s.busy is None and s.dirty is False
@@ -1711,12 +1770,12 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         assert app.session.screen == "distance"
         assert app.query_one("#derived").has_class("-shown")
         assert app.query_one("#body").has_class("-hidden")
-        assert not app.query_one("#treeview").has_class("-shown")
+        assert app.query_one("#panes").current == "pane-phases"
         assert app.query_one("#viewscroll").has_focus
         view = shown(app, "#view")
         assert view.startswith(NO_RUN) and "not checked yet" in view
         assert "met" not in view.split("\n", 1)[1]
-        await pilot.press("escape")
+        await pilot.press("D")
         await pilot.pause()
         assert app.session.screen == "report"
         assert not app.query_one("#derived").has_class("-shown")
@@ -1726,9 +1785,9 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
         # Every line is views.py's, from the session's own report and inputs,
-        # at the window's width less the container's padding.
+        # at the window's width less the sidebar's and the pane's padding.
         expected = "\n".join(
-            text(distance(app.session.report, app.session.inputs, 78))
+            text(distance(app.session.report, app.session.inputs, pane_width(80)))
         )
         assert shown(app, "#view") == expected
         # The sample's phase 2 holds the lie and the gap: two failed claims.
@@ -1737,7 +1796,7 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         assert body_shown(app) == "\n".join(body(app.session))
         await pilot.press("T")
         await pilot.pause()
-        assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
+        assert app.session.screen == "tree" and app.query_one("#panes").current == "pane-files"
         await pilot.press("D")
         await pilot.press("D")
         await pilot.pause()
@@ -1796,7 +1855,8 @@ def row_items(app) -> list:
 
 
 def test_the_hints_and_the_session_know_the_two_sided_views():
-    assert "shift+s state" in HINTS and "shift+! contradictions" in HINTS
+    row = tab_row("report", 200).plain
+    assert "State  shift+s" in row and "Contradictions  !" in row
     s = session()
     s.on_show("state")
     assert s.screen == "state" and s.busy is None
@@ -1859,7 +1919,7 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
         await pilot.pause()
         assert "names:" not in rendered(app, 500)
         assert body_shown(app) == "\n".join(body(app.session))
-        await pilot.press("escape")
+        await pilot.press("S")
         await pilot.pause()
         assert app.session.screen == "report" and not app.query_one("#derived").has_class("-shown")
     assert calls == [planted]
@@ -1938,7 +1998,7 @@ async def test_bang_shows_each_contradiction_with_its_gap(planted: Path):
         assert _ALARM in styles and "done" not in _PART_STYLE
         await pilot.press("T")
         await pilot.pause()
-        assert app.session.screen == "tree" and not app.query_one("#derived").has_class("-shown")
+        assert app.session.screen == "tree" and app.query_one("#panes").current == "pane-files"
         await pilot.press("exclamation_mark")
         await pilot.press("exclamation_mark")
         await pilot.pause()
@@ -2032,30 +2092,58 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
     # The planted project after `r` has every verdict, the banner, a not-met
     # tag and an unexamined file: every colour the window owns is on screen.
     app, _, _ = make_app(planted)
+    # Every pane and every tab, each reached by its key: (key, screen). `!`
+    # twice leaves Phases on its Report tab, where `shift+p` reopens it next time.
+    visits = (
+        ("H", "home"), ("P", "report"), ("D", "distance"), ("S", "state"),
+        ("exclamation_mark", "contradictions"), ("exclamation_mark", "report"),
+        ("T", "tree"), ("A", "agents"), ("N", "next"), ("Y", "history"), ("O", "settings"),
+    )
+    seen: dict[str, set[str]] = {}
+
+    async def every_pane(when: str) -> None:
+        last = frame(app)[0]
+        for key, screen in visits:
+            moved = app.session.screen != screen
+            await pilot.press(key)
+            await reached(
+                app, pilot, lambda: app.session.screen == screen and (frame(app)[0] != last or not moved)
+            )
+            last, seen[f"{screen} {when}"] = frame(app)
+
     async with app.run_test(size=(100, 40)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        seen = {"report before a run": frame(app)[1]}
+        await every_pane("before a run")
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.session.report.contradicted == 1
+        await pilot.press("P")
         # The frame catches up with the session on a refresh: wait for the
         # report's every colour, the banner's among them.
         await reached(app, pilot, lambda: PALETTE <= frame(app)[1])
-        report, seen["report"] = frame(app)
-        for key, screen in (
-            ("T", "tree"),
-            ("D", "distance"),
-            ("S", "state"),
-            ("exclamation_mark", "contradictions"),
-        ):
-            await pilot.press(key)
-            await reached(app, pilot, lambda: app.session.screen == screen and frame(app)[0] != report)
-            seen[screen] = frame(app)[1]
-            await pilot.press("escape")
-            await reached(app, pilot, lambda: frame(app)[0] == report)
+        seen["report"] = frame(app)[1]
+        await every_pane("after a run")
+        # The tab row with focus, the sidebar with focus, the ask field.
+        await pilot.press("P")
+        app.query_one("#tabs").focus()
+        await reached(app, pilot, lambda: app.query_one("#tabs").has_focus)
+        seen["tab row"] = frame(app)[1]
+        await pilot.press("escape")
+        await reached(app, pilot, lambda: app.query_one("#sidebar").has_focus)
+        seen["sidebar"] = frame(app)[1]
         await pilot.press("slash")
         await reached(app, pilot, lambda: app.query_one("#ask", Input).has_focus)
         seen["ask"] = frame(app)[1]
+        # The rail, and the hidden sidebar opened over the pane.
+        await pilot.resize_terminal(80, 30)
+        await reached(app, pilot, lambda: app.screen.has_class("-rail"))
+        seen["rail"] = frame(app)[1]
+        await pilot.resize_terminal(50, 30)
+        await reached(app, pilot, lambda: app.screen.has_class("-narrow"))
+        await pilot.press("escape", "tab")
+        await reached(app, pilot, lambda: app.query_one("#sidebar").has_focus)
+        seen["menu"] = frame(app)[1]
+    assert len(seen) == 2 * len({screen for _, screen in visits}) + 6
     for screen, colours in seen.items():
         assert colours <= PALETTE, (screen, sorted(colours - PALETTE))
     assert seen["report"] == PALETTE
@@ -2172,47 +2260,59 @@ def test_the_mark_is_a_six_row_needle_in_the_logos_tones():
 
 
 @pytest.mark.anyio
-async def test_the_mark_the_phase_and_the_overview_sit_above_the_report_and_only_there(
+async def test_the_mark_tops_the_sidebar_and_the_overview_sits_above_the_report_and_only_there(
     planted: Path,
 ):
     app, calls, _ = make_app(planted)
-    async with app.run_test(size=(80, 30)) as pilot:
+    async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        assert app.query_one("#mark").has_class("-shown")
+        # The mark: at the top of the full sidebar, on every pane.
+        assert app.query_one("#mark").display
         assert shown(app, "#mark") == "\n".join(MARK)
-        assert shown(app, "#right").split("\n")[0] == "2 phases"
+        assert app.query_one("#mark").region.y < app.query_one("#sidebar").region.y
+        assert shown(app, "#right").split("   ")[0] == "2 phases"
+        await pilot.press("P")
+        await pilot.pause()
         # Before a run: one line per phase, "not checked", no glyph, no bar.
         assert app.query_one("#overview").has_class("-shown")
         assert app.query_one("#rule-overview").has_class("-shown")
         assert shown(app, "#overview") == "  1  Data model   not checked\n  2  Report   not checked"
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
-        assert shown(app, "#right").split("\n")[0] == "phase 2 of 2"
-        expected = "\n".join(text(overview(app.session.report, app.session.inputs, 78)))
+        assert shown(app, "#right").split("   ")[0] == "phase 2 of 2"
+        expected = "\n".join(text(overview(app.session.report, app.session.inputs, pane_width(100))))
         assert shown(app, "#overview") == expected
         assert expected.startswith("✓ 1  Data model\n▸ 2  Report\n[")
         assert expected.endswith("]  met 1  not met 2  unexamined 0")
         before = body_shown(app)
-        for key in ("T", "D", "S", "exclamation_mark"):
+        for key in ("T", "D", "S", "exclamation_mark", "H", "A", "N", "Y", "O"):
             await pilot.press(key)
             await pilot.pause()
-            assert not app.query_one("#mark").has_class("-shown")
+            assert app.query_one("#mark").display, key
             assert not app.query_one("#overview").has_class("-shown")
             assert not app.query_one("#rule-overview").has_class("-shown")
-            # The outer rules stay on every screen.
+            # The outer rules stay on every pane.
             assert app.query_one("#rule-top").display and app.query_one("#rule-bottom").display
-            await pilot.press("escape")
+            await pilot.press("P")
             await pilot.pause()
-            assert app.query_one("#mark").has_class("-shown")
+            if app.session.screen != "report":  # the same key again is the report
+                await pilot.press(key)
+                await pilot.pause()
+            assert app.session.screen == "report"
             assert app.query_one("#overview").has_class("-shown")
         assert body_shown(app) == before == "\n".join(body(app.session))
+        # The rail and the hidden sidebar carry no mark; nor does a short window.
+        await pilot.resize_terminal(80, 30)
+        await pilot.pause()
+        assert not app.query_one("#mark").display
         await pilot.resize_terminal(12, 30)
         await pilot.pause()
         narrow = shown(app, "#overview")
         assert "[" not in narrow and narrow.endswith("met 1  not met 2  unexamined 0")
         # A short window folds the phase lines into the one-line strip.
-        await pilot.resize_terminal(80, SHORT_ROWS - 1)
+        await pilot.resize_terminal(100, SHORT_ROWS - 1)
         await pilot.pause()
+        assert not app.query_one("#mark").display
         assert shown(app, "#overview").startswith("✓ 1  ▸ 2\n[")
     assert calls == [planted]
 
@@ -2222,6 +2322,7 @@ async def test_the_outline_opens_the_current_phase_and_folds_the_rest(planted: P
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await pilot.press("P")
         # Before a run: the goal as written, every phase open.
         assert body_shown(app, visible_only=True) == "\n".join(goal_lines(app.session.inputs.phases))
         await pilot.press("R")
@@ -2253,6 +2354,7 @@ async def test_a_trimmed_line_shows_in_full_under_the_body_while_highlighted(pla
     async with app.run_test(size=(120, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
         await pilot.press("R")
+        await pilot.press("P")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert not app.query_one("#peek").has_class("-shown")
         await pilot.resize_terminal(40, 30)
@@ -2347,43 +2449,40 @@ async def test_a_long_run_of_unexamined_done_lines_folds_and_enter_unfolds_it(pl
 
 def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase_is_bound():
     priority = {b.key for b in WatchApp.BINDINGS if b.priority}
-    assert priority == set(COMMAND_KEYS)
-    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape"}
-    assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in priority)
+    # Tab too: under RAIL_COLUMNS it opens the hidden sidebar, else it moves focus.
+    assert priority == set(COMMAND_KEYS) | {"tab"}
+    panes = {key for _, _, key in PANES}
+    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape"} | panes
+    assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in priority - {"tab"})
+    assert all(len(key) == 1 and key.isupper() for key in panes) and not panes & set(COMMAND_KEYS)
     field = AskField()
     for key in COMMAND_KEYS:
         assert not field.check_consume_key(key, key if len(key) == 1 else "!")
+    # A pane key types its letter in the field: it is no command there.
+    for key in panes:
+        assert field.check_consume_key(key, key)
     assert field.check_consume_key("r", "r") and field.check_consume_key("slash", "/")
     # The hints write each command as the chord that types it, in lowercase,
     # and no hint shows a bare capital or a lowercase letter as a key.
-    for key in (
-        "shift+r run",
-        "shift+c check",
-        "shift+t tree",
-        "shift+d distance",
-        "shift+s state",
-        "shift+! contradictions",
-        "/ ask",
-        "shift+q quit",
-    ):
+    for key in ("shift+r run", "shift+c check", "shift+letter pane", "/ ask", "shift+q quit"):
         assert key in HINTS
     assert not re.search(r"(^| )[A-Za-z] ", HINTS)
     s = session()
     for screen in ("tree", "distance", "state", "contradictions"):
-        s.screen = screen
-        assert re.search(r"shift\+[a-z!] or esc back", hints(s)), screen
+        assert re.search(r"shift\+[a-z!] report  esc menu", hints(showing(s, screen))), screen
 
 
 def test_hints_say_what_the_keys_do_on_each_screen():
     s = session()
-    for screen in ("report", "tree", "distance", "state", "contradictions"):
-        s.screen = screen
-        line = hints(s)
-        assert line.endswith(HINTS) and "esc back" in line or screen == "report"
-    s.screen = "report"
-    assert hints(s).startswith("↑↓ move  enter fold/unfold")
-    s.screen = "state"
-    assert "enter unfold/fold" in hints(s)
+    for screen in ("report", "tree", "distance", "state", "contradictions", *PANE_IDS):
+        if screen in ("phases", "files"):
+            continue
+        line = hints(showing(s, screen))
+        assert line.endswith(HINTS) and "esc menu" in line, screen
+    # With the sidebar focused, its own keys, on every pane.
+    assert hints(s, menu=True) == f"{MENU_HINTS}   {HINTS}"
+    assert hints(showing(s, "report")).startswith("↑↓ move  enter fold/unfold")
+    assert "enter unfold/fold" in hints(showing(s, "state"))
 
 
 @pytest.mark.anyio
@@ -2495,8 +2594,8 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER))
     s.auto_pending = True
     s.on_run_done(paid(judged(planted)))
-    assert "1 full run this session (1 model call, 1 automatic) -- shift+r: 1 model call" in header(s)
-    assert any(line.startswith("mode automatic") for line in header(s))
+    assert "1 full run, 1 model call, 1 automatic" in header_right(s)
+    assert any(line.startswith("mode automatic") for line in standing(s))
     for word in ("VERIFIED", "CONTRADICTED"):
         assert word not in mode_line(automatic)
 
@@ -2507,8 +2606,8 @@ async def test_in_automatic_mode_the_launch_check_is_followed_by_one_proposal(pl
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted] and app.session.runs == 1 and app.session.auto_runs == 1
-        head = shown(app, "#header")
-        assert "1 automatic" in head and "mode automatic" in head and "today $" in head
+        assert "1 automatic" in shown(app, "#right")
+        assert "mode automatic" in shown(app, "#home") and "today $" in shown(app, "#home")
         # No second proposal on the heels of the first: the interval holds.
         await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
@@ -2524,7 +2623,7 @@ async def test_automatic_holds_its_proposal_when_the_ledger_says_no_and_says_why
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
         assert calls == [] and app.session.runs == 0
-        head = shown(app, "#header")
+        head = shown(app, "#alerts")
         assert "automatic run held" in head and "daily limit" in head
         await pilot.press("R")  # typed: never held
         await settle(app, pilot, lambda: app.session.runs == 1)
@@ -2544,7 +2643,7 @@ async def test_a_pause_recorded_elsewhere_lands_on_the_next_change(planted: Path
         app._changed()
         await settle(app, pilot, lambda: app.session.consent.paused)
         assert app.session.consent.paused
-        assert "paused --" in shown(app, "#header")
+        assert "paused --" in shown(app, "#alerts") and "paused --" in shown(app, "#home")
         assert calls == [planted]
 
 
@@ -2557,7 +2656,7 @@ async def test_in_manual_mode_a_change_starts_no_check(planted: Path):
         app._changed()
         await settle(app, pilot, lambda: app.session.changes == 1)
         assert app.session.checked_at == first and app.session.changes == 1
-        assert "mode manual" in shown(app, "#header")
+        assert "mode manual" in shown(app, "#home") and "mode manual" in shown(app, "#settings")
         await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
         assert app.session.checked_at != first and app.session.changes == 0
@@ -2678,7 +2777,8 @@ ANCHORED_GOAL = "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `
 
 def priced(s: Session) -> list[str]:
     """Every line of the window that prices shift+r."""
-    return [line for line in [*header(s), hints(s), *status(s)] if "shift+r" in line or "running (" in line]
+    lines = [*header_right(s), *standing(s), hints(s), hints(s, menu=True), *status(s)]
+    return [line for line in lines if "shift+r" in line or "running (" in line]
 
 
 def test_shift_r_is_priced_by_the_rule_full_run_follows(planted: Path):
@@ -2693,7 +2793,7 @@ def test_shift_r_is_priced_by_the_rule_full_run_follows(planted: Path):
 def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_r_says_no_model_call():
     s = session()
     s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=False))
-    assert "no full run yet -- shift+r runs one (no model call)" in header(s)
+    assert "no full run yet -- shift+r runs one (no model call)" in standing(s)
     assert "shift+r run (no model call)" in hints(s)
     s.on_started(Tier.RUN)
     assert status(s)[0].startswith("running (no model call)...")
@@ -2705,7 +2805,7 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_r_says_no_model_c
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_r_says_one_call():
     s = session()
     s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=True))
-    assert "no full run yet -- shift+r runs one (1 model call)" in header(s)
+    assert "no full run yet -- shift+r runs one (1 model call)" in standing(s)
     assert "shift+r run (1 model call)" in hints(s)
     assert not any("no model call" in line for line in priced(s))
 
@@ -2720,10 +2820,10 @@ def test_until_the_rule_has_an_answer_the_window_states_the_call():
 def test_after_a_run_the_header_counts_the_calls_it_made_and_prices_the_next(planted: Path):
     s = session(root=planted)
     s.on_run_done(judged(planted))  # a run that called no model
-    assert "1 full run this session (0 model calls) -- shift+r: no model call" in header(s)
+    assert "1 full run, 0 model calls" in header_right(s)
     assert "shift+r run (no model call)" in hints(s)
     s.on_run_done(paid(judged(planted)))
-    assert "2 full runs this session (1 model call) -- shift+r: 1 model call" in header(s)
+    assert "2 full runs, 1 model call" in header_right(s)
     assert "shift+r run (1 model call)" in hints(s)
 
 
@@ -2737,3 +2837,327 @@ def test_the_screens_before_a_run_carry_the_same_price(planted: Path):
     assert state(None, None, inputs, price=price)[0][0][0][0] == no_run(price)
     assert contradictions(None, inputs, price)[0][0][0][0] == no_run(price)
     assert build_tree(take(planted), None, price).legend[0].endswith("shift+r runs one (no model call)")
+
+
+# --- the frame: a header line, a sidebar, the panes, the bottom block --------------
+#
+# the plan, step 1. The report screen and its three derived
+# views moved into the Phases pane as tabs, the tree into Files; the header's
+# lines went to the header line, the alerts under it and Home; the agents'
+# section became a pane. "The key map" says where every key and every view
+# went, and the test below is one assertion per row of it.
+
+
+def ancestors(widget) -> list[str]:
+    """The ids of `widget`'s containers, nearest first."""
+    found = []
+    node = widget.parent
+    while node is not None:
+        if getattr(node, "id", None):
+            found.append(node.id)
+        node = node.parent
+    return found
+
+
+def test_the_session_opens_on_home_and_a_pane_or_a_tab_starts_nothing():
+    s = session()
+    assert (s.pane, s.tab, s.screen) == ("home", "report", "home")
+    for pane in PANE_IDS:
+        s.on_open(pane)
+        assert s.pane == pane and s.busy is None and s.dirty is False
+    # Phases reopens on the tab last shown there; Files is the tree.
+    s.on_show("state")
+    s.on_open("agents")
+    s.on_open("phases")
+    assert s.screen == "state"
+    s.on_open("files")
+    assert s.screen == "tree"
+    s.on_tab("distance")
+    assert (s.pane, s.screen) == ("phases", "distance")
+    with pytest.raises(ValueError):
+        s.on_open("report")
+    with pytest.raises(ValueError):
+        s.on_tab("tree")
+
+
+def test_the_sidebar_names_seven_panes_in_order_each_with_its_capital():
+    assert [name for _, name, _ in PANES] == [
+        "Home", "Phases", "Agents", "Next", "History", "Files", "Settings",
+    ]
+    assert [key for _, _, key in PANES] == ["H", "P", "A", "N", "Y", "F", "O"]
+    # The widths: names and keys, a rail of letters, hidden.
+    assert sidebar_width(120) == sidebar_width(96) == 15
+    assert sidebar_width(95) == sidebar_width(60) == 4
+    assert sidebar_width(59) == sidebar_width(20) == 0
+    assert pane_width(80) == 80 - 4 - 2
+
+
+def test_the_tab_row_marks_the_open_tab_and_shortens_when_it_does_not_fit():
+    row = tab_row("state", 200)
+    assert row.plain == "Phases    Report   Distance  shift+d  ▌State  shift+s   Contradictions  !"
+    short = tab_row("state", 40)
+    assert short.plain == "Phases   ▌State  shift+s   ←→ more" and short.cell_len <= 40
+    assert tab_row("report", 40, narrow=True).plain.endswith("tab: menu")
+    # The open tab's mark is bright while the row has focus, secondary otherwise.
+    mark = lambda text: next(str(s.style) for s in text.spans if text.plain[s.start:s.end] == "▌")  # noqa: E731
+    assert mark(tab_row("state", 200, focused=True)) == BRIGHT
+    assert mark(tab_row("state", 200)) == SECONDARY
+
+
+def test_no_word_banned_from_a_screen_is_on_any_pane(planted: Path):
+    from samt.screen import banned
+
+    s = session(root=planted)
+    s.inputs = load(planted)
+    s.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
+    lines = [header(s), *header_right(s), *alerts(s), *keys_everywhere(s)]
+    for pane in ("home", "agents", "next", "history", "settings"):
+        lines += pane_lines(s, pane)
+        lines.append(samt.watch.pane_title(pane, narrow=True).plain)
+    s.findings = ()
+    lines += pane_lines(s, "agents")
+    lines.append(tab_row("report", 200, narrow=True).plain)
+    lines += list(samt.chat.SCREEN_NOTES.values())
+    for line in lines:
+        assert banned(line) == [], line
+
+
+def keys_everywhere(s: Session) -> list[str]:
+    return [hints(showing(s, screen)) for screen in ("report", "tree", *DERIVED_SCREENS)] + [hints(s, menu=True)]
+
+
+DERIVED_SCREENS = ("distance", "state", "contradictions")
+
+
+@pytest.mark.anyio
+async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path):
+    app, calls, _ = make_app(planted, run_at_launch=True)
+    async with app.run_test(size=(120, 40)) as pilot:
+        # `--run` at launch: one run as the window opens, and it opens on Home.
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        assert calls == [planted] and app.session.pane == "home"
+        assert app.query_one("#panes").current == "pane-home"
+        # The main screen's overview, summary lines, banner and outline: the
+        # Phases pane's Report tab, the same widgets, the same lines.
+        await pilot.press("P")
+        await pilot.pause()
+        for selector in ("#overview", "#summary", "#banner", "#lines"):
+            assert "pane-phases" in ancestors(app.query_one(selector)), selector
+        assert body_shown(app) == "\n".join(body(app.session))
+        assert shown(app, "#summary") == "\n".join(summary(app.session))
+        assert shown(app, "#banner") == "\n".join(banner(app.session))
+        # The mark: the top of the sidebar.
+        assert ancestors(app.query_one("#mark"))[0] == "side" and app.query_one("#mark").display
+        # The header's lines: the wordmark and the runs on the header line;
+        # what qualifies a verdict under it; the state file, the move and the
+        # mode on Home; the mode on Settings too.
+        assert shown(app, "#header") == header(app.session)
+        assert "1 full run, 0 model calls" in shown(app, "#right")
+        app.session.goal_changed = True
+        app.session.notes = ("a launch note",)
+        app.session.problem = "FINAL_RESULT.md is missing"
+        app.session.note = "automatic run held: the daily limit"
+        app.session.consent = app.session.consent.model_copy(update={"paused": True})
+        app._render()
+        await pilot.pause()
+        assert shown(app, "#alerts").split("\n") == [
+            "goal changed since the last run -- the verdicts below are against the old goal; press r",
+            "paused -- nothing runs on its own; samt resume",
+            "note: a launch note",
+            "cannot read the project: FINAL_RESULT.md is missing",
+            "automatic run held: the daily limit",
+        ]
+        app.session.goal_changed, app.session.notes, app.session.problem, app.session.note = False, (), None, None
+        app.session.consent = app.session.consent.model_copy(update={"paused": False})
+        app.session.behind, app.session.moved = True, "3 commits since the last full run (a1b2c3d)"
+        app._render()
+        await pilot.pause()
+        assert not app.query_one("#alerts").has_class("-shown")
+        home = shown(app, "#home")
+        assert "PROJECT_STATE.md behind the disk -- samt sync --write" in home
+        assert "3 commits since the last full run (a1b2c3d)" in home
+        assert mode_line(app.session) in home and mode_line(app.session) in shown(app, "#settings")
+        # The agents' section: the Agents pane.
+        app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
+        app._render()
+        await pilot.pause()
+        assert shown(app, "#agents") == app.session.findings[0]
+        assert "pane-agents" in ancestors(app.query_one("#agents"))
+        # shift+r and shift+c: unchanged by this step (step 0c renames them),
+        # from any pane.
+        await pilot.press("H", "R")
+        await settle(app, pilot, lambda: app.session.runs == 2)
+        await pilot.press("C")
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        assert calls == [planted, planted]
+        # shift+t: the Files pane. shift+d, shift+s, !: Phases on that tab.
+        for key, pane, screen in (
+            ("T", "files", "tree"),
+            ("D", "phases", "distance"),
+            ("S", "phases", "state"),
+            ("exclamation_mark", "phases", "contradictions"),
+        ):
+            await pilot.press("H", key)
+            await pilot.pause()
+            assert (app.session.pane, app.session.screen) == (pane, screen), key
+            assert app.query_one("#panes").current == f"pane-{pane}"
+            # The same key again: the Report tab. Escape: focus to the sidebar.
+            await pilot.press(key)
+            await pilot.pause()
+            assert app.session.screen == "report", key
+            await pilot.press("escape")
+            await pilot.pause()
+            assert app.query_one("#sidebar").has_focus and app.session.screen == "report"
+        # / asks, and Escape leaves the field: unchanged.
+        await pilot.press("slash")
+        assert app.query_one("#ask", Input).has_focus
+        await pilot.press("escape")
+        assert not app.query_one("#ask", Input).has_focus
+        # ↑↓ and Enter fold and unfold inside each pane: the outline's.
+        await pilot.press("P")
+        await pilot.pause()
+        outline = app.query_one("#lines", Outline)
+        assert outline.has_focus
+        phase_one = outline.cursor_node
+        assert phase_one.data[0] == "phase" and not phase_one.is_expanded
+        await pilot.press("enter")
+        await pilot.pause()
+        assert phase_one.is_expanded
+        # The peek and the chat transcript: the bottom block, under every pane.
+        assert ancestors(app.query_one("#peek"))[0] == "main"
+        assert "bottom" in ancestors(app.query_one("#chat"))
+        assert [child.id for child in app.query_one("#main").children] == ["panes", "peek", "bottom"]
+        assert app.query_one("#bottom").region.y >= app.query_one("#panes").region.bottom
+        # A chat turn is told the pane's name (and tab), and what it shows.
+        # (The checks above read the store again, which holds nothing here.)
+        app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
+        await pilot.press("A")
+        await pilot.pause()
+        assert app.session.chat_view(5, app.screen_text()).screen == "agents"
+        assert app.screen_text() == app.session.findings[0]
+        assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
+            set(PANE_IDS) - {"phases", "files"}
+        )
+        # shift+q quits: unchanged.
+        await pilot.press("Q")
+        await pilot.pause()
+    assert app.return_code == 0
+
+
+@pytest.mark.anyio
+async def test_moving_the_highlight_opens_nothing_and_enter_opens_the_pane_and_focuses_it(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        sidebar = app.query_one("#sidebar", ListView)
+        assert sidebar.has_focus and sidebar.index == 0
+        home = shown(app, "#home")
+        await pilot.press("down", "down")
+        await pilot.pause()
+        assert sidebar.index == 2 and app.session.pane == "home"
+        assert app.query_one("#panes").current == "pane-home" and shown(app, "#home") == home
+        # The open pane is marked apart from the highlight.
+        assert app.query_one("#side-home").has_class("-open")
+        assert not app.query_one("#side-agents").has_class("-open")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.session.pane == "agents" and app.query_one("#pane-agents").has_focus
+        assert app.query_one("#side-agents").has_class("-open")
+        assert not app.query_one("#side-home").has_class("-open")
+        await pilot.press("escape")
+        await pilot.pause()
+        assert sidebar.has_focus and app.session.pane == "agents"
+        # Phases: focus lands on the outline; Files: on the tree.
+        await pilot.press("up", "enter")
+        await pilot.pause()
+        assert app.session.pane == "phases" and app.query_one("#lines").has_focus
+        await pilot.press("escape", "down", "down", "down", "down", "enter")
+        await pilot.pause()
+        assert app.session.pane == "files" and app.query_one("#tree").has_focus
+        # Each pane's key opens it from every pane, the highlight following.
+        for start, _, _ in PANES:
+            for pane, _, key in PANES:
+                app.session.on_open(start)
+                app._render()
+                await pilot.press(key)
+                await pilot.pause()
+                assert app.session.pane == pane, (start, key)
+                assert sidebar.index == PANE_IDS.index(pane)
+        # The hints follow focus: the sidebar's keys there, the pane's in it.
+        await pilot.press("escape")
+        await pilot.pause()
+        assert shown(app, "#hints").startswith(MENU_HINTS)
+        await pilot.press("P")
+        await pilot.pause()
+        assert shown(app, "#hints").startswith("↑↓ move  enter fold/unfold")
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_the_tab_row_moves_between_tabs_with_the_arrows(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await pilot.press("P", "shift+tab")
+        await pilot.pause()
+        tabs = app.query_one("#tabs")
+        assert tabs.has_focus and "▌Report" in shown(app, "#tabs")
+        for screen in ("distance", "state", "contradictions", "contradictions"):
+            await pilot.press("right")
+            await pilot.pause()
+            assert app.session.screen == screen and tabs.has_focus
+        for screen in ("state", "distance", "report", "report"):
+            await pilot.press("left")
+            await pilot.pause()
+            assert app.session.screen == screen
+        assert "▌Report" in shown(app, "#tabs")
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_the_sidebar_is_full_at_120_a_rail_at_80_and_hidden_at_50_until_tab(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        side = app.query_one("#side")
+        assert app.screen.has_class("-wide") and side.region.width == 15
+        text, _ = frame(app)
+        assert "Settings  O" in text and "Phases    P" in text
+        await pilot.resize_terminal(80, 30)
+        await pilot.pause()
+        assert app.screen.has_class("-rail") and side.region.width == 4
+        assert not app.query_one("#side-home .name").display and app.query_one("#side-home .letter").display
+        assert not app.query_one("#mark").display
+        # The rail takes keys as the full sidebar does.
+        await pilot.press("down", "enter")
+        await pilot.pause()
+        assert app.session.pane == "phases"
+        await pilot.resize_terminal(50, 30)
+        await pilot.pause()
+        assert app.screen.has_class("-narrow") and not side.display
+        assert shown(app, "#tabs").endswith("tab: menu")
+        # Tab opens the sidebar over the pane; Escape closes it.
+        await pilot.press("tab")
+        await pilot.pause()
+        assert side.display and app.query_one("#sidebar").has_focus
+        assert app.query_one("#panes").region.x == 0  # over the pane, not beside it
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not side.display and app.query_one("#lines").has_focus
+        # Enter picks an item and closes it.
+        await pilot.press("tab")
+        await pilot.pause()
+        sidebar = app.query_one("#sidebar", ListView)
+        sidebar.index = PANE_IDS.index("history")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.session.pane == "history" and not side.display
+        assert app.query_one("#pane-history").has_focus
+        # Escape in a pane does not open it: Tab does.
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not side.display
+        await pilot.resize_terminal(120, 40)
+        await pilot.pause()
+        assert side.display and side.region.width == 15
+    assert calls == []

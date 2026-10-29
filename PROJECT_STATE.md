@@ -3603,6 +3603,7 @@ cannot be contradicted by a failing command.
 - 2026-10-29 -- the window plan's second revision (a plan only; no code, no model called), on the `watch-layout-plan` branch: the plan -- edited: questions 11-14 recorded as decided; a section for `samt check [ROOT]` as the basic run's name (one body, two spellings, `samt .` and `samt ROOT` kept, the table of every screen string that changes, the wire's strings kept, a folder named `check`); a section "Check and look again" (`shift+c` becomes the check, the free re-check moves to `shift+l` look again, `shift+r` retired to a note that starts nothing, the window's words and the tiers' code names renamed to match); the drawings, the key map, the feature table, the boundary sentences (13, 14), the steps (0b, 0c, 15) and the tests updated; three new questions (15-17).
 - 2026-10-29 -- the window plan's answers 15-17 folded in (a plan only; no code, no model called), on the `watch-layout-plan` branch: the plan -- edited: `shift+c` as the check with no transition question, the `./check` line's words, the agent note left unchanged; the three recorded as decided and no question left open.
 - 2026-10-29 -- step 0 of the plan (the palette defect; offline, no model called), on the `watch-palette-defect` branch from main: `src/samt/watch.py` -- `WatchApp.ENABLE_COMMAND_PALETTE = False`, so Textual's own palette (Theme repainting outside `PALETTE`, Screenshot writing a file) no longer opens on `ctrl+p`; `tests/test_watch.py` -- `test_ctrl_p_opens_nothing_and_textuals_system_commands_are_never_reached` (the key outside and inside the ask field and the action itself push no screen, type nothing, and `get_system_commands` is never called).
+- 2026-10-29 -- step 1 of the plan (the frame; offline, no model called), on the `watch-frame` branch from main: `src/samt/watch.py` -- the window as a header line (`header`, `header_right`, `runs_line`), the alerts under it (`alerts`), a sidebar of seven panes (`PANES`, `SideItem`, the pane keys `H P A N Y F O`, not priority so they type in the ask field), the panes in a `ContentSwitcher` (Phases holding the report screen and the three derived views as tabs, `TABS`, `TabRow`, `tab_row`; Files holding the tree; Home with `HOME` and `standing`, Agents with the stored findings or `AGENTS_NONE`, Next, History and Settings one sentence each, `pane_lines`), the bottom block under the pane; `Session.pane`, `Session.tab`, `Session.screen` as a property, `on_open`, `on_tab`, `on_toggle_tree` and `on_show` re-expressed; Escape to the sidebar; the three widths (`sidebar_width`, `pane_width`, `RAIL_COLUMNS`, `WIDE_COLUMNS`), the hidden sidebar opened over the pane by Tab (`action_menu`); hints per pane and for the sidebar (`MENU_HINTS`); the highlight selector `-highlight` (Textual 8's class; `--highlight` matched nothing); `src/samt/chat.py` -- `SCREEN_NOTES` gains home, agents, next, history and settings, today's five unchanged; `tests/test_watch.py` -- the tests that pinned the single screen moved to the panes, and new ones: the key map row by row, the sidebar, the tab row, the three widths, the banned words over every pane, the palette over every pane and tab before and after a run; `tests/test_chat.py` -- the notes' keys.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3761,16 +3762,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 747 files in 191 directories; 2577 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 747 files in 191 directories; 2585 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 270 .json, 245 .py, 157 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 38 files; 2 subdirectories: boundaries
 - `docs/boundaries/` — 20 files
-- `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1523 top-level symbols)
-- `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1523 top-level symbols)
-- `tests/` — 365 files, 2553 test functions; 2 subdirectories: fixtures, golden; 49 files here (3145 top-level symbols)
+- `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1533 top-level symbols)
+- `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1533 top-level symbols)
+- `tests/` — 365 files, 2561 test functions; 2 subdirectories: fixtures, golden; 49 files here (3156 top-level symbols)
 - `tests/fixtures/` — 230 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 109 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (186 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

@@ -120,8 +120,25 @@ SCREEN_NOTES = {
         "the contradiction view: each CONTRADICTED claim as the Done line it "
         "disproves, the checks that failed, and the path both name as the gap"
     ),
+    "home": (
+        "the Home pane: one sentence on what samt compares, then the window's own "
+        "status lines -- whether PROJECT_STATE.md is behind the disk, how far HEAD "
+        "moved since the last full run on record, and the mode"
+    ),
+    "agents": (
+        "the Agents pane: the newest stored result of samt agents, the agents' "
+        "opinions, which change no verdict -- or one sentence when none is stored"
+    ),
+    "next": "the Next pane: one sentence on what samt next does",
+    "history": "the History pane: one sentence on what samt history does",
+    "settings": (
+        "the Settings pane: one sentence on samt setup and samt doctor, then the "
+        "mode line"
+    ),
 }
-"""One sentence per screen, so the model knows what the lines it is shown are."""
+"""One sentence per screen, so the model knows what the lines it is shown are:
+the Phases pane's tabs and the Files pane by today's five names, and each
+other pane of the window by its own."""
 
 
 @dataclass(frozen=True)

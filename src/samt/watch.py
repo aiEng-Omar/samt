@@ -52,13 +52,25 @@ imports it lazily, so `samt .` never pays for either.
 that returns which tier, if any, to start next, so the rules above are tested
 without a terminal. `WatchApp` is the thin shell that runs them.
 
-`shift+t` swaps the body for the file tree (`tree.py`): the snapshot's files with
+The window is a frame (the plan): a header line across the
+top, with the alerts that qualify every verdict beneath it; a sidebar on the
+left naming the seven panes (`PANES`) -- Home, Phases, Agents, Next, History,
+Files, Settings -- each opened by Enter on its item or by its Shift + letter
+from anywhere outside the ask field; the pane chosen; and under it the bottom
+block: the peek, the chat, the ask field, the hints. Moving the sidebar's
+highlight changes no pane; Enter does, and moves focus into it; Escape brings
+focus back to the sidebar. Under `WIDE_COLUMNS` the sidebar is a rail of
+letters, and under `RAIL_COLUMNS` it is hidden until Tab opens it over the
+pane. Phases holds the report screen and its three derived views as tabs
+(`TABS`); Files holds the tree; the others say in a sentence what they hold.
+
+`shift+t` opens the file tree (`tree.py`), the Files pane: the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
 directories folded to counts, a file no claim named tagged `[unexamined]`.
 The same session data, joined on the path — the tree computes no verdict and
-writes nothing, and the report body it hides is not touched.
+writes nothing, and the report it sits beside is not touched.
 
-`shift+d` swaps it for the distance view (`views.py`): the phases as a timeline
+`shift+d` opens the distance view (`views.py`), a tab of Phases: the phases as a timeline
 with the report's labels, each phase's criteria counted by the report's tag —
 met, not met, unexamined — and a three-segment bar for the current phase, no
 percentage. Every number is a count of a word the report printed; the width
@@ -69,13 +81,12 @@ tone for hints and for every tag that means nobody looked, and a bright tone
 for headings and VERIFIED. The terminal's own background stays. CONTRADICTED
 is reverse video — dark text on a light block — in the banner, the claim
 column, the tree and both two-sided views alike (`_ALARM`, one constant).
-The screen is three regions under two rules that are always there: the
-header — the compass-needle mark (`MARK`, the main screen only) beside the
-window's own three lines, the phase-of-N and the times on the right
-(`header`, `header_right`) — then the body, then the footer with the chat,
-the ask field beside the status line, and the hints for this screen
-(`hints`). On the main screen the overview (`views.overview`) sits under the
-header behind its own rule: one line per phase led by the glyph
+The header is one line -- the wordmark and the project (`header`), the
+phase-of-N, the session's runs and the times on the right (`header_right`)
+-- over the alerts (`alerts`) and a rule; the compass-needle mark (`MARK`)
+sits at the top of the sidebar when the window has room for it. On the
+Report tab the overview (`views.overview`) sits under the
+tab row behind its own rule: one line per phase led by the glyph
 `report.phase_label`'s word picks (or "not checked" before a run; the one-line
 strip when the window is short, `SHORT_ROWS`), then a bar over every
 criterion of the goal with its three counts beside it. The body is the
@@ -95,9 +106,10 @@ is `views.state_items`: a heading per section (`HeadingItem`), one row per
 Done line (`EntryItem` — the status cell, the glyph, the line trimmed to the
 row; Enter opens it to its names and its claims) and a section's tail behind
 a fold. Every command is a capital — Shift + letter, `!` — and means the same
-thing whether the ask field has focus or not (`COMMAND_KEYS`, `AskField`); a
-lowercase letter types in the field and does nothing outside it; `/` focuses
-the field and Escape leaves it. The field's cursor blinks, bright and
+thing whether the ask field has focus or not (`COMMAND_KEYS`, `AskField`),
+except the seven pane keys, which type their letter in the field so a
+question can start with "How"; a lowercase letter types in the field and
+does nothing outside it; `/` focuses the field and Escape leaves it. The field's cursor blinks, bright and
 underlined, while it has focus, and nothing else on the screen blinks. All of
 it is display over data already on screen, and a test pins that no colour
 outside the palette is ever emitted.
@@ -128,7 +140,7 @@ from textual.events import Resize
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.timer import Timer
-from textual.widgets import Input, ListItem, ListView, Rule, Static, Tree
+from textual.widgets import ContentSwitcher, Input, ListItem, ListView, Rule, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
 from watchdog.events import (
@@ -216,8 +228,60 @@ flag, until someone needs the knob (the ideas list)."""
 """Seconds of quiet after the last file event before one check runs."""
 
 DERIVED = ("distance", "state", "contradictions")
-"""The screens `views.py` draws, each behind its own key (`shift+d`, `shift+s`, `!`);
-`Session.screen` holds one of these, `report` or `tree`."""
+"""The screens `views.py` draws, each behind its own key (`shift+d`, `shift+s`, `!`):
+three of the Phases pane's tabs."""
+
+PANES: tuple[tuple[str, str, str], ...] = (
+    ("home", "Home", "H"),
+    ("phases", "Phases", "P"),
+    ("agents", "Agents", "A"),
+    ("next", "Next", "N"),
+    ("history", "History", "Y"),
+    ("files", "Files", "F"),
+    ("settings", "Settings", "O"),
+)
+"""The sidebar, in its order: each pane's id, its name and the capital that
+opens it from anywhere outside the ask field (`H` is Home's, so History is
+`Y`; `S` stays the state view's, so Settings is `O`)."""
+
+PANE_IDS = tuple(pane for pane, _, _ in PANES)
+
+TABS: tuple[tuple[str, str, str], ...] = (
+    ("report", "Report", ""),
+    ("distance", "Distance", "shift+d"),
+    ("state", "State", "shift+s"),
+    ("contradictions", "Contradictions", "!"),
+)
+"""The Phases pane's tabs: the report screen and the three derived views, each
+with the key that opens it from anywhere."""
+
+TAB_IDS = tuple(tab for tab, _, _ in TABS)
+
+RAIL_COLUMNS = 60
+"""Under this many columns the sidebar is hidden, and Tab opens it over the pane."""
+
+WIDE_COLUMNS = 96
+"""Under this many columns (and from `RAIL_COLUMNS` up) the sidebar is a rail
+of letters; from here it is the full sidebar, names and keys."""
+
+SIDEBAR = 15
+RAIL = 4
+"""The sidebar's width at full size and as a rail, its right border included."""
+
+
+def sidebar_width(width: int) -> int:
+    """The columns the sidebar takes at a window `width`: the pane gets the rest."""
+    if width >= WIDE_COLUMNS:
+        return SIDEBAR
+    if width >= RAIL_COLUMNS:
+        return RAIL
+    return 0
+
+
+def pane_width(width: int) -> int:
+    """The cells a pane's lines may use at a window `width`: the window less
+    the sidebar and the pane's padding. A bar's width is this, never more."""
+    return width - sidebar_width(width) - 2
 
 
 class Tier(Enum):
@@ -362,10 +426,25 @@ class Session:
     """What the run in flight said it is about to do -- the probes' extra runs
     of the user's tests -- for the status line; cleared when the run ends."""
 
-    screen: str = "report"
-    """What the body shows: the report, the file tree behind `shift+t`, or one of
-    `DERIVED` behind its key. Display state only — no tier reads it, and
-    nothing a verdict depends on does."""
+    pane: str = "home"
+    """The pane open beside the sidebar, one of `PANE_IDS`; the window opens on
+    Home. Display state only — no tier reads it, and nothing a verdict depends
+    on does."""
+
+    tab: str = "report"
+    """The Phases pane's tab, one of `TAB_IDS`, kept while another pane is open
+    so Phases reopens where it was left."""
+
+    @property
+    def screen(self) -> str:
+        """What is in front of the reader, in the words a chat turn is told
+        (`ChatView.screen`): a Phases tab by its name (`report` or one of
+        `DERIVED`), `tree` for Files, and any other pane by its id."""
+        if self.pane == "phases":
+            return self.tab
+        if self.pane == "files":
+            return "tree"
+        return self.pane
 
     @property
     def report(self):
@@ -463,16 +542,36 @@ class Session:
         self.chat_pending = question
         return None if self.busy is not None else Tier.CHAT
 
+    def on_open(self, pane: str) -> None:
+        """A pane's key, or Enter on its sidebar item: that pane, Phases on the
+        tab last shown there. Starts nothing."""
+        if pane not in PANE_IDS:
+            raise ValueError(f"not a pane: {pane!r}")
+        self.pane = pane
+
+    def on_tab(self, tab: str) -> None:
+        """←→ on the tab row: Phases on that tab. Starts nothing."""
+        if tab not in TAB_IDS:
+            raise ValueError(f"not a tab: {tab!r}")
+        self.pane, self.tab = "phases", tab
+
     def on_toggle_tree(self) -> None:
-        """`shift+t`: the tree, or back to the report. Starts nothing."""
-        self.screen = "report" if self.screen == "tree" else "tree"
+        """`shift+t`: the Files pane, or back to the report when it is open.
+        Starts nothing."""
+        if self.pane == "files":
+            self.pane, self.tab = "phases", "report"
+        else:
+            self.pane = "files"
 
     def on_show(self, screen: str) -> None:
-        """A derived view's key: that view, or back to the report when it is
-        already showing. Starts nothing."""
+        """A derived view's key: Phases on that tab, or back to the Report tab
+        when it is already showing. Starts nothing."""
         if screen not in DERIVED:
             raise ValueError(f"not a derived view: {screen!r}")
-        self.screen = "report" if self.screen == screen else screen
+        if self.screen == screen:
+            self.tab = "report"
+        else:
+            self.pane, self.tab = "phases", screen
 
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
@@ -889,8 +988,8 @@ MARK: tuple[str, ...] = (
 )
 """The compass needle in block characters, six rows and seven cells: the
 upper half pointing up, one row at the waist, the lower half pointing down,
-the silhouette one cell wide at both tips. Left of the wordmark, on the main
-screen only."""
+the silhouette one cell wide at both tips. At the top of the full sidebar,
+on every pane, when the window is tall enough (`SHORT_ROWS`)."""
 
 MARK_TONES: tuple[str, ...] = (PRIMARY, PRIMARY, PRIMARY, SECONDARY, BRIGHT, BRIGHT)
 """One tone per row of `MARK`, top to bottom: the north half in the text's
@@ -923,35 +1022,35 @@ def _clock(at: datetime | None) -> str:
     return "--:--:--" if at is None else at.strftime("%H:%M:%S")
 
 
-def header(session: Session) -> list[str]:
-    """The header's left side, the window's own words: the wordmark and the
-    project, the state file's standing, what the session has spent — three
-    lines when nothing is wrong, and one more per thing that is (a changed
-    goal, a launch note, a project that cannot be read, the last failure).
-    The report's own header lines are `summary`'s, not this one's."""
+def header(session: Session) -> str:
+    """The header line's left side, the window's own words: the wordmark and
+    the project. The report's own header lines are `summary`'s, not this one's."""
     root = session.root.resolve().name or str(session.root)
-    lines = [f"samt watch  {root}"]
-    if session.behind:
-        lines.append(f"{PROJECT_STATE} behind the disk -- samt sync --write")
-    else:
-        lines.append(f"{PROJECT_STATE} in step with the disk")
+    return f"samt watch  {root}"
+
+
+def runs_line(session: Session) -> str | None:
+    """The session's full runs and the model calls they made, for the header
+    line; None before the first. A count of what was spent, never a price:
+    the price of the next run is on the hints (`keys`)."""
     if session.run is None:
-        lines.append(no_run(run_price(session)))
-    else:
-        plural = "" if session.runs == 1 else "s"
-        calls = "" if session.run_calls == 1 else "s"
-        auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
-        lines.append(
-            f"{session.runs} full run{plural} this session ({session.run_calls} model call{calls}{auto})"
-            f" -- shift+r: {run_price(session)}"
-        )
-    if session.moved:
-        # History's word, relayed: how far the tree is from the last full run
-        # on record. Not a verdict and not on a verdict's line.
-        lines.append(session.moved)
-    lines.append(mode_line(session))
+        return None
+    plural = "" if session.runs == 1 else "s"
+    calls = "" if session.run_calls == 1 else "s"
+    auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
+    return f"{session.runs} full run{plural}, {session.run_calls} model call{calls}{auto}"
+
+
+def alerts(session: Session) -> list[str]:
+    """Under the header line on every pane, one line each and only when it
+    applies: what qualifies every verdict below it -- a changed goal, a pause,
+    a launch note, a project that cannot be read, the last failure or a held
+    automatic run. A verdict anywhere is read under them."""
+    lines: list[str] = []
     if session.goal_changed:
         lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")
+    if session.consent.paused:
+        lines.append(mode_line(session))
     for note in session.notes:
         lines.append(f"note: {note}")
     if session.problem:
@@ -959,6 +1058,68 @@ def header(session: Session) -> list[str]:
     if session.note:
         lines.append(session.note)
     return lines
+
+
+def standing(session: Session) -> list[str]:
+    """Home's status lines, the window's own words: the line before the first
+    run with its price, the state file's standing, how far HEAD has moved
+    since the last full run on record, and the mode."""
+    lines: list[str] = []
+    if session.run is None:
+        lines.append(no_run(run_price(session)))
+    if session.behind:
+        lines.append(f"{PROJECT_STATE} behind the disk -- samt sync --write")
+    else:
+        lines.append(f"{PROJECT_STATE} in step with the disk")
+    if session.moved:
+        # History's word, relayed: how far the tree is from the last full run
+        # on record. Not a verdict and not on a verdict's line.
+        lines.append(session.moved)
+    lines.append(mode_line(session))
+    return lines
+
+
+HOME = (
+    "samt compares this project with its goal in FINAL_RESULT.md and checks the Done lines "
+    "in PROJECT_STATE.md against the files: Phases holds the report, Files the project's "
+    "files with each verdict beside the file its evidence names."
+)
+AGENTS_NONE = (
+    "No result of samt agents is stored for this folder. Three agents read the code against "
+    "the goal and a judge keeps or drops what they found; what they say is an opinion, "
+    "shown here apart from every verdict, and samt agents in a terminal runs them."
+)
+NEXT = (
+    "samt next writes one instruction per problem the checks or the agents found, for your "
+    "coding agent to read at its next stop, and sends nothing until you approve the text; "
+    "type it in a terminal."
+)
+HISTORY = (
+    "samt history lists every full run recorded in .samt/history/ -- shown, never an input "
+    "to a verdict; type it in a terminal."
+)
+SETTINGS = (
+    "samt setup answers where model calls go, how much samt does on its own and whether "
+    "your tests run; samt doctor --offline says whether samt can run here."
+)
+
+
+def pane_lines(session: Session, pane: str) -> list[str]:
+    """What a pane other than Phases and Files shows: Home's sentence and the
+    status lines, the agents' newest stored result (or what the agents are,
+    when none is stored), and one sentence for each of the others -- with the
+    mode under Settings' as under Home's."""
+    if pane == "home":
+        return [HOME, "", *standing(session)]
+    if pane == "agents":
+        return agents_section(session) or [AGENTS_NONE]
+    if pane == "next":
+        return [NEXT]
+    if pane == "history":
+        return [HISTORY]
+    if pane == "settings":
+        return [SETTINGS, "", mode_line(session)]
+    raise ValueError(f"not a pane of sentences: {pane!r}")
 
 
 def run_price(session: Session) -> str:
@@ -990,9 +1151,13 @@ def mode_line(session: Session) -> str:
 
 
 def header_right(session: Session) -> list[str]:
-    """The header's right side: where the project stands (`phase_of`), when
-    the verdicts on screen were made, what the chat has spent."""
+    """The header line's right side, in parts: where the project stands
+    (`phase_of`), the session's runs (`runs_line`), when the verdicts on
+    screen were made, what the chat has spent."""
     lines = [phase_of(session)]
+    runs = runs_line(session)
+    if runs is not None:
+        lines.append(runs)
     if session.run is None:
         lines.append(f"checked {_clock(session.checked_at)}")
     else:
@@ -1042,12 +1207,10 @@ def body(session: Session) -> list[str]:
 
 def agents_section(session: Session) -> list[str]:
     """`samt agents`' newest stored result, as the last check read it through
-    `cli.agents_lines`: the agents' opinions in a section of their own under
-    the body, apart from every verdict pane, on the report screen alone.
-    Empty when there is none. Display only: the window has no key that runs
-    the agents, and nothing a verdict depends on reads these lines."""
-    if session.screen != "report":
-        return []
+    `cli.agents_lines`: the agents' opinions in a pane of their own, apart
+    from every verdict. Empty when there is none. Display only: the window
+    has no key that runs the agents, and nothing a verdict depends on reads
+    these lines."""
     return list(session.findings)
 
 
@@ -1097,30 +1260,80 @@ def transcript_text(session: Session) -> Text:
 
 
 def keys(price: str = MODEL_CALL) -> str:
-    """The keys that work on every screen, the field focused or not: each a
-    capital, written as the chord that types it so a first-time user knows
-    Shift is involved, and `shift+r` with what it costs. A lowercase letter is
-    never a key."""
-    return (
-        f"shift+r run ({price})  shift+c check  shift+t tree  shift+d distance  "
-        "shift+s state  shift+! contradictions  / ask  shift+q quit"
-    )
+    """The keys that work on every pane: each a capital, written as the chord
+    that types it so a first-time user knows Shift is involved, and `shift+r`
+    with what it costs. The sidebar names the panes and the tab row the tabs,
+    so neither is listed here but as the one chord that opens a pane. A
+    lowercase letter is never a key."""
+    return f"shift+r run ({price})  shift+c check  shift+letter pane  / ask  shift+q quit"
 
 
 HINTS = keys()
 
+MENU_HINTS = "↑↓ move  enter open"
+"""What the keys do while the sidebar has focus."""
+
 _SCREEN_HINTS = {
-    "report": "↑↓ move  enter fold/unfold",
-    "tree": "↑↓ move  enter open/close  shift+t or esc back",
-    "distance": "shift+d or esc back",
-    "state": "↑↓ move  enter unfold/fold  shift+s or esc back",
-    "contradictions": "↑↓ move  shift+! or esc back",
+    "home": "↑↓ scroll  esc menu",
+    "report": "↑↓ move  enter fold/unfold  esc menu",
+    "tree": "↑↓ move  enter open/close  shift+t report  esc menu",
+    "distance": "↑↓ scroll  shift+d report  esc menu",
+    "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
+    "contradictions": "↑↓ move  shift+! report  esc menu",
+    "agents": "↑↓ scroll  esc menu",
+    "next": "↑↓ scroll  esc menu",
+    "history": "↑↓ scroll  esc menu",
+    "settings": "↑↓ scroll  esc menu",
 }
 
 
-def hints(session: Session) -> str:
-    """What the keys do here, then the keys that work everywhere."""
-    return f"{_SCREEN_HINTS[session.screen]}   {keys(run_price(session))}"
+def hints(session: Session, menu: bool = False) -> str:
+    """What the keys do here -- in the sidebar, or in the pane that is open --
+    then the keys that work everywhere."""
+    here = MENU_HINTS if menu else _SCREEN_HINTS[session.screen]
+    return f"{here}   {keys(run_price(session))}"
+
+
+def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False) -> Text:
+    """The Phases pane's title line: its name, then each tab with its key, the
+    open one marked -- the mark bright while the row has focus -- and, while
+    the sidebar is hidden, the key that opens it. When the row does not fit
+    `width`, the open tab alone and `←→ more`."""
+    menu = Text("   tab: menu" if narrow else "", style=SECONDARY)
+
+    def cell(name: str, key: str, open_: bool) -> Text:
+        mark = Text()
+        mark.append("▌" if open_ else " ", style=BRIGHT if focused else SECONDARY)
+        mark.append(name, style=f"bold {BRIGHT}" if open_ else PRIMARY)
+        if key:
+            mark.append(f"  {key}", style=SECONDARY)
+        return mark
+
+    title = Text("Phases   ", style=f"bold {BRIGHT}")
+    row = title.copy()
+    for at, (tab_id, name, key) in enumerate(TABS):
+        if at:
+            row.append("  ")
+        row.append_text(cell(name, key, tab_id == tab))
+    row.append_text(menu)
+    if row.cell_len <= width:
+        return row
+    (name, key) = next((name, key) for tab_id, name, key in TABS if tab_id == tab)
+    short = title.copy()
+    short.append_text(cell(name, key, True))
+    short.append("   ←→ more", style=SECONDARY)
+    short.append_text(menu)
+    return short
+
+
+def pane_title(pane: str, narrow: bool) -> Text:
+    """A pane's title line: its name, and -- while the sidebar is hidden --
+    the key that opens it."""
+    name = next(name for pane_id, name, _ in PANES if pane_id == pane)
+    title = Text(name, style=f"bold {BRIGHT}")
+    if narrow:
+        title.append("   tab: menu", style=SECONDARY)
+    return title
 
 
 ASK_PLACEHOLDER = "ask about the project or this screen"
@@ -1247,7 +1460,40 @@ COMMAND_KEYS: tuple[str, ...] = ("R", "C", "T", "D", "S", "exclamation_mark", "Q
 drops from the binding chain every key a focused `Input` would consume — any
 printable character, priority or not — so the ask field has to decline these
 itself (`AskField.check_consume_key`) for them to mean the same thing with the
-field focused. A test pins that these are exactly the priority bindings."""
+field focused. A test pins that these, and Tab, are exactly the priority
+bindings. The pane keys (`PANES`) are not among them: in the field they type
+their letter, so a question can start with "How" or "Phase"."""
+
+
+class SideItem(ListItem):
+    """One item of the sidebar: the pane's name and its key at full width, the
+    key alone on the rail -- both drawn, the width's class shows one. The
+    pane that is open carries `-open`; the highlight is the list's own."""
+
+    def __init__(self, pane: str, name: str, key: str) -> None:
+        self.pane = pane
+        self.full = None
+        super().__init__(
+            Static(f" {name:<10}{key}", classes="name", markup=False),
+            Static(key, classes="letter", markup=False),
+            id=f"side-{pane}",
+        )
+
+
+class TabRow(Static, can_focus=True):
+    """The Phases pane's title line and its tabs (`tab_row`): with focus, ←→
+    move between the tabs."""
+
+    BINDINGS = [
+        Binding("left", "app.step_tab(-1)", "Previous tab", show=False),
+        Binding("right", "app.step_tab(1)", "Next tab", show=False),
+    ]
+
+    def on_focus(self) -> None:
+        self.app.call_later(self.app._render_titles)
+
+    def on_blur(self) -> None:
+        self.app.call_later(self.app._render_titles)
 
 
 class AskField(Input):
@@ -1430,13 +1676,35 @@ class WatchApp(App[None]):
     #rule-overview.-shown { display: block; }
 
     #head { dock: top; height: auto; }
-    #top { height: auto; }
-    #mark { width: 9; height: auto; padding: 0 1; display: none; }
-    #mark.-shown { display: block; }
-    Screen.-narrow #mark { display: none; }
-    #header { width: 1fr; height: auto; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
-    #right { width: auto; height: auto; padding: 0 1; text-align: right;
+    #top { height: 1; }
+    #header { width: 1fr; height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    #right { width: auto; max-width: 75%; height: 1; padding: 0 1; text-align: right;
              text-wrap: nowrap; text-overflow: ellipsis; }
+    #alerts { height: auto; padding: 0 1; display: none;
+              text-wrap: nowrap; text-overflow: ellipsis; }
+    #alerts.-shown { display: block; }
+
+    /* The sidebar: names and keys from WIDE_COLUMNS, a rail of letters
+       from RAIL_COLUMNS, hidden under it until Tab opens it over the pane. */
+    #frame { height: 1fr; }
+    #side { width: 15; height: 1fr; border-right: solid #8B7B63; }
+    Screen.-rail #side { width: 4; }
+    Screen.-narrow #side { display: none; }
+    Screen.-narrow #side.-open { display: block; overlay: screen; }
+    #mark { width: 100%; height: auto; padding: 0 0 1 3; display: none; }
+    Screen.-wide.-tall #mark { display: block; }
+    #sidebar { height: 1fr; }
+    SideItem .letter { display: none; }
+    Screen.-rail SideItem .name { display: none; }
+    Screen.-rail SideItem .letter { display: block; }
+    SideItem.-open { color: #FBFAF7; text-style: bold; }
+
+    #main { width: 1fr; height: 1fr; }
+    #panes { height: 1fr; }
+    .pane { height: 1fr; }
+    .title { height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    .words { height: auto; padding: 0 1; }
+    #agents { color: #8B7B63; }
     #overview { height: auto; padding: 0 1; display: none;
                 text-wrap: nowrap; text-overflow: ellipsis; }
     #overview.-shown { display: block; }
@@ -1451,8 +1719,7 @@ class WatchApp(App[None]):
     #banner.-shown { display: block; }
     #lines { height: 1fr; padding: 0 1; overflow-x: hidden; scrollbar-size-horizontal: 0; }
 
-    #treeview { display: none; height: 1fr; min-height: 1; padding: 0 1; }
-    #treeview.-shown { display: block; }
+    #treeview { height: 1fr; min-height: 1; padding: 0 1; }
     #legend { height: auto; color: #8B7B63; }
     #tree { height: 1fr; padding: 0; overflow-x: hidden; scrollbar-size-horizontal: 0; }
     Tree > .tree--guides, Tree > .tree--guides-hover, Tree > .tree--guides-selected,
@@ -1474,17 +1741,15 @@ class WatchApp(App[None]):
     ListItem.-nested { margin-left: 2; }
     HeadingItem { margin-top: 1; }
     HeadingItem:first-child { margin-top: 0; }
-    ListView > ListItem.--highlight { background: ansi_default; border-left: thick #8B7B63; }
-    ListView:focus > ListItem.--highlight { background: ansi_default; border-left: thick #FBFAF7; }
+    /* Textual 8 marks the highlighted item `-highlight`; the `--highlight`
+       written here before matched nothing, so the thick border never drew. */
+    ListView > ListItem.-highlight { background: ansi_default; border-left: thick #8B7B63; }
+    ListView:focus > ListItem.-highlight { background: ansi_default; border-left: thick #FBFAF7; }
 
-    #agents { height: auto; max-height: 30%; overflow-y: auto; padding: 0 1; display: none;
-              border-top: solid #8B7B63; color: #8B7B63;
-              text-wrap: nowrap; text-overflow: ellipsis; }
-    #agents.-shown { display: block; }
     #peek { height: auto; max-height: 3; padding: 0 1; display: none; }
     #peek.-shown { display: block; }
 
-    #bottom { dock: bottom; height: auto; }
+    #bottom { height: auto; }
     #chat { display: none; height: auto; max-height: 40vh; padding: 0 1; }
     #chat.-shown { display: block; }
     #askrow { height: 3; border: round #8B7B63; padding: 0 1;
@@ -1509,10 +1774,13 @@ class WatchApp(App[None]):
     VERTICAL_BREAKPOINTS = [(0, "-short"), (SHORT_ROWS, "-tall")]
     # One key scheme: every command is Shift + letter, and `priority=True`
     # checks it before the focused widget sees the key, so it means the same
-    # thing whether the ask field has focus or not. Lowercase letters bind to
-    # nothing: they type in the field and do nothing outside it. `/` is not
-    # priority — inside the field it has to type — and Escape leaves the
-    # field first (`action_back`).
+    # thing whether the ask field has focus or not. The pane keys are not
+    # priority: inside the field they type, so a question can start with a
+    # capital. Lowercase letters bind to nothing: they type in the field and
+    # do nothing outside it. `/` is not priority — inside the field it has to
+    # type — and Escape leaves the field first (`action_back`). Tab is
+    # priority so that, under `RAIL_COLUMNS`, it can open the hidden sidebar
+    # before the screen moves focus (`action_menu`); otherwise it moves focus.
     BINDINGS = [
         Binding("R", "run", "Run", priority=True),
         Binding("C", "check", "Check", priority=True),
@@ -1523,8 +1791,10 @@ class WatchApp(App[None]):
         Binding("slash", "ask", "Ask"),
         Binding("escape", "back", "Back", show=False),
         Binding("Q", "quit", "Quit", priority=True),
+        Binding("tab", "menu", "Menu", show=False, priority=True),
+        *(Binding(key, f"open('{pane}')", name, show=False) for pane, name, key in PANES),
     ]
-    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (60, "-wide")]
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (RAIL_COLUMNS, "-rail"), (WIDE_COLUMNS, "-wide")]
     # Textual's own command palette is off: on `ctrl+p` it offered Theme,
     # which repaints outside `PALETTE`, and Screenshot, which writes a file
     # the window never writes. Off, `ctrl+p` binds to nothing.
@@ -1576,52 +1846,74 @@ class WatchApp(App[None]):
     # -- layout --
 
     def compose(self) -> ComposeResult:
-        # The top: the mark (main screen only), the wordmark and standing
-        # lines, the phase-of-N and times on the right; a rule; the overview
-        # (main screen only) and its rule.
-        # One docked container: widgets docked to the same edge on their own
-        # would paint over each other instead of stacking.
+        # The top: the header line -- the wordmark and the project, the
+        # phase-of-N, the runs and the times on the right -- the alerts under
+        # it, and a rule. One docked container: widgets docked to the same
+        # edge on their own would paint over each other instead of stacking.
         with Vertical(id="head"):
             with Horizontal(id="top"):
-                yield Static(mark_text(), id="mark")
                 yield Static(id="header")
                 yield Static(id="right")
+            yield Static(id="alerts")
             yield Rule(id="rule-top")
-            yield Static(id="overview")
-            yield Rule(id="rule-overview")
-        # The report: its own summary lines, the banner, the outline.
-        with Vertical(id="body"):
-            yield Static(id="summary")
-            yield Static(id="banner")
-            yield Outline("", id="lines")
-        # The second screen, shown in the body's place while `shift+t` is on.
-        with Vertical(id="treeview"):
-            yield Static(id="legend", markup=False)
-            yield Outline("", id="tree")
-        # The derived views: the distance lines, or a header above rows.
-        with Vertical(id="derived"):
-            with VerticalScroll(id="viewscroll"):
-                yield Static(id="view")
-            yield ListView(id="rows")
-        # The peek: the highlighted line in full, when its row trimmed it.
-        # The agents' findings: their own section under the body, never in it.
-        yield Static(id="agents", markup=False)
-        yield Static(id="peek")
-        # The bottom dock: a rule, the chat above the ask row, the hints beneath.
-        with Vertical(id="bottom"):
-            yield Rule(id="rule-bottom")
-            with VerticalScroll(id="chat"):
-                yield Static(id="transcript")
-            # The field: a frame whose title names the model and the price
-            # and whose subtitle is the status line; a prompt glyph inside,
-            # always visible, and the Input's own cursor blinking beside it
-            # while the field has focus — the one thing on the screen that
-            # blinks, so the chat being live can be seen. Textual runs the
-            # blink only between focus and blur.
-            with Horizontal(id="askrow"):
-                yield Static("❯ ", id="prompt", markup=False)
-                yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
-            yield Static(id="hints", markup=False)
+        with Horizontal(id="frame"):
+            # The sidebar: the mark when there is room, then the seven panes.
+            with Vertical(id="side"):
+                yield Static(mark_text(), id="mark")
+                yield ListView(*(SideItem(*pane) for pane in PANES), id="sidebar")
+            with Vertical(id="main"):
+                with ContentSwitcher(id="panes", initial="pane-home"):
+                    with VerticalScroll(id="pane-home", classes="pane"):
+                        yield Static(classes="title", id="title-home")
+                        yield Static(id="home", classes="words")
+                    with Vertical(id="pane-phases", classes="pane"):
+                        yield TabRow(classes="title", id="tabs")
+                        # The Report tab: the overview and its rule, then the
+                        # report's own summary lines, the banner, the outline.
+                        yield Static(id="overview")
+                        yield Rule(id="rule-overview")
+                        with Vertical(id="body"):
+                            yield Static(id="summary")
+                            yield Static(id="banner")
+                            yield Outline("", id="lines")
+                        # The derived tabs: the distance lines, or a header above rows.
+                        with Vertical(id="derived"):
+                            with VerticalScroll(id="viewscroll"):
+                                yield Static(id="view")
+                            yield ListView(id="rows")
+                    with VerticalScroll(id="pane-agents", classes="pane"):
+                        yield Static(classes="title", id="title-agents")
+                        # The agents' findings: a pane of their own, never beside a verdict.
+                        yield Static(id="agents", classes="words", markup=False)
+                    for pane in ("next", "history"):
+                        with VerticalScroll(id=f"pane-{pane}", classes="pane"):
+                            yield Static(classes="title", id=f"title-{pane}")
+                            yield Static(id=pane, classes="words")
+                    with Vertical(id="pane-files", classes="pane"):
+                        yield Static(classes="title", id="title-files")
+                        with Vertical(id="treeview"):
+                            yield Static(id="legend", markup=False)
+                            yield Outline("", id="tree")
+                    with VerticalScroll(id="pane-settings", classes="pane"):
+                        yield Static(classes="title", id="title-settings")
+                        yield Static(id="settings", classes="words")
+                # The peek: the highlighted line in full, when its row trimmed it.
+                yield Static(id="peek")
+                # The bottom block: a rule, the chat above the ask row, the hints beneath.
+                with Vertical(id="bottom"):
+                    yield Rule(id="rule-bottom")
+                    with VerticalScroll(id="chat"):
+                        yield Static(id="transcript")
+                    # The field: a frame whose title names the model and the price
+                    # and whose subtitle is the status line; a prompt glyph inside,
+                    # always visible, and the Input's own cursor blinking beside it
+                    # while the field has focus — the one thing on the screen that
+                    # blinks, so the chat being live can be seen. Textual runs the
+                    # blink only between focus and blur.
+                    with Horizontal(id="askrow"):
+                        yield Static("❯ ", id="prompt", markup=False)
+                        yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
+                    yield Static(id="hints", markup=False)
 
     def on_mount(self) -> None:
         self.register_theme(SAMT_THEME)
@@ -1635,7 +1927,11 @@ class WatchApp(App[None]):
         self.query_one("#ask", Input).cursor_blink = True
         self.session.watching = self._watcher.start()
         self._render()
-        self.query_one("#lines").focus()
+        # The window opens on Home with the sidebar focused: ↑↓ and Enter
+        # reach a pane, its key from anywhere.
+        sidebar = self.query_one("#sidebar", ListView)
+        sidebar.index = PANE_IDS.index(self.session.pane)
+        sidebar.focus()
         self._start(Tier.CHECK)
 
     def close(self) -> None:
@@ -1727,12 +2023,47 @@ class WatchApp(App[None]):
 
     def action_ask(self) -> None:
         self._peek(None)
+        self._close_menu()
         self.query_one("#ask", Input).focus()
+
+    def action_open(self, pane: str) -> None:
+        """A pane's key: that pane, and focus into it."""
+        self.session.on_open(pane)
+        self._opened_pane()
+
+    def action_step_tab(self, step: int) -> None:
+        """←→ on the tab row: the next or previous tab, focus kept on the row."""
+        at = TAB_IDS.index(self.session.tab) + step
+        self.session.on_tab(TAB_IDS[max(0, min(at, len(TAB_IDS) - 1))])
+        self._render()
+
+    def action_menu(self) -> None:
+        """Tab: with the sidebar hidden, open it over the pane (or close it,
+        when open); otherwise the next widget, as Tab always moves focus."""
+        if self._menu_open():
+            self._focus_screen()
+        elif self.size.width < RAIL_COLUMNS:
+            self.query_one("#side").add_class("-open")
+            self.query_one("#sidebar").focus()
+        else:
+            self.screen.focus_next()
+
+    def _menu_open(self) -> bool:
+        return self.size.width < RAIL_COLUMNS and self.query_one("#side").has_class("-open")
+
+    def _close_menu(self) -> None:
+        self.query_one("#side").remove_class("-open")
+
+    def _opened_pane(self) -> None:
+        """After the pane changed: the sidebar's highlight on it, the screen
+        drawn, focus in it."""
+        self.query_one("#sidebar", ListView).index = PANE_IDS.index(self.session.pane)
+        self._render()
+        self._focus_screen()
 
     def action_tree(self) -> None:
         self.session.on_toggle_tree()
-        self._render()
-        self._focus_screen()
+        self._opened_pane()
 
     def action_distance(self) -> None:
         self._show("distance")
@@ -1745,33 +2076,37 @@ class WatchApp(App[None]):
 
     def _show(self, screen: str) -> None:
         self.session.on_show(screen)
-        self._render()
-        self._focus_screen()
+        self._opened_pane()
 
     def action_back(self) -> None:
-        """Escape: out of the field; then from any other screen back to the report."""
-        if self.query_one("#ask", Input).has_focus:
+        """Escape: out of the field into the pane; out of the hidden sidebar
+        opened over the pane; from the pane back to the sidebar. It changes
+        no pane."""
+        if self.query_one("#ask", Input).has_focus or self._menu_open():
             self._focus_screen()
-            return
-        if self.session.screen == "tree":
-            self.session.on_toggle_tree()
-            self._render()
-        elif self.session.screen in DERIVED:
-            self.session.on_show(self.session.screen)
-            self._render()
-        self._focus_screen()
+        elif self.size.width >= RAIL_COLUMNS:
+            self._peek(None)
+            self.query_one("#sidebar", ListView).focus()
 
     def on_resize(self, event: Resize) -> None:
-        """A bar's width is the window's; nothing else on any screen is. The
-        event's size is the new one; `self.size` still holds the old."""
+        """A bar's width is the window's less the sidebar's; nothing else on
+        any screen is. The event's size is the new one; `self.size` still
+        holds the old."""
         if self.session.screen in DERIVED:
             self._render_view(event.size.width)
         elif self.session.screen == "report":
             self._render_overview(event.size.width, event.size.height)
+        if event.size.width >= RAIL_COLUMNS:
+            # The sidebar opened over the pane belongs to the narrow window
+            # it was opened in; narrowed again, it waits for Tab.
+            self._close_menu()
+        self._render_titles(event.size.width)
         self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
+        """Focus into the open pane, on what its keys move."""
         self._peek(None)
+        self._close_menu()
         screen = self.session.screen
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
@@ -1779,8 +2114,17 @@ class WatchApp(App[None]):
             self.query_one("#viewscroll").focus()
         elif screen in DERIVED:
             self.query_one("#rows", ListView).focus()
-        else:
+        elif screen == "report":
             self.query_one("#lines", Outline).focus()
+        else:
+            self.query_one(f"#pane-{screen}").focus()
+
+    def on_descendant_focus(self) -> None:
+        """The hints say what the keys do where focus is: the sidebar's, or the pane's."""
+        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused()))
+
+    def _menu_focused(self) -> bool:
+        return self.focused is self.query_one("#sidebar")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "ask":
@@ -1825,9 +2169,14 @@ class WatchApp(App[None]):
         self.call_after_refresh(self._refresh_peek)
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        """Enter on a fold opens or closes it; on an entry with something
-        beneath, likewise; on a heading or a two-sided row, nothing."""
+        """Enter on a sidebar item opens its pane and moves focus into it. In a
+        list of rows, Enter on a fold opens or closes it; on an entry with
+        something beneath, likewise; on a heading or a two-sided row, nothing."""
         item = event.item
+        if isinstance(item, SideItem):
+            self.session.on_open(item.pane)
+            self._opened_pane()
+            return
         key: OpenKey
         if isinstance(item, FoldItem):
             key = ("fold", item.fold.lines[0].index)
@@ -1970,9 +2319,21 @@ class WatchApp(App[None]):
         session = self.session
         screen = session.screen
         main = screen == "report"
-        self.query_one("#mark", Static).set_class(main, "-shown")
-        self.query_one("#header", Static).update(painted(header(session)))
-        self.query_one("#right", Static).update(painted(header_right(session)))
+        self.query_one("#header", Static).update(paint(header(session)))
+        self.query_one("#right", Static).update(
+            Text("   ").join(paint(part) for part in header_right(session) if part)
+        )
+        warned = alerts(session)
+        alerts_widget = self.query_one("#alerts", Static)
+        alerts_widget.set_class(bool(warned), "-shown")
+        alerts_widget.update(painted(warned))
+        for item in self.query(SideItem):
+            item.set_class(item.pane == session.pane, "-open")
+        self.query_one("#panes", ContentSwitcher).current = f"pane-{session.pane}"
+        self._render_titles()
+        for pane in ("home", "next", "history", "settings"):
+            self.query_one(f"#{pane}", Static).update(painted(pane_lines(session, pane)))
+        self.query_one("#agents", Static).update("\n".join(pane_lines(session, "agents")))
         self._render_overview()
         lines = summary(session)
         summary_widget = self.query_one("#summary", Static)
@@ -1988,13 +2349,8 @@ class WatchApp(App[None]):
         self.query_one("#transcript", Static).update(transcript_text(session))
         chat.scroll_end(animate=False)
         self.query_one("#askrow").border_subtitle = status(session)[0]
-        self.query_one("#hints", Static).update(hints(session))
-        section = agents_section(session)
-        agents_widget = self.query_one("#agents", Static)
-        agents_widget.set_class(bool(section), "-shown")
-        agents_widget.update("\n".join(section))
+        self.query_one("#hints", Static).update(hints(session, self._menu_focused()))
         self.query_one("#body").set_class(not main, "-hidden")
-        self.query_one("#treeview").set_class(screen == "tree", "-shown")
         self.query_one("#derived").set_class(screen in DERIVED, "-shown")
         if screen == "tree":
             self._render_tree()
@@ -2008,10 +2364,21 @@ class WatchApp(App[None]):
     # part kind like the tree's labels. The width is the only thing the window
     # adds, and it decides how many cells a bar gets, never a number on it.
 
+    def _render_titles(self, width: int | None = None) -> None:
+        """Each pane's title line; the Phases pane's is its tab row, cut to
+        the pane's width."""
+        width = self.size.width if width is None else width
+        narrow = width < RAIL_COLUMNS
+        tabs = self.query_one("#tabs", TabRow)
+        tabs.update(tab_row(self.session.tab, pane_width(width), tabs.has_focus, narrow))
+        for pane in PANE_IDS:
+            if pane != "phases":
+                self.query_one(f"#title-{pane}", Static).update(pane_title(pane, narrow))
+
     def _render_overview(self, width: int | None = None, height: int | None = None) -> None:
         """The phase lines and the goal-wide bar above the banner: on the
-        report screen; compact when the window is short; hidden elsewhere."""
-        width = (self.size.width if width is None else width) - 2
+        Report tab; compact when the window is short; hidden elsewhere."""
+        width = pane_width(self.size.width if width is None else width)
         height = self.size.height if height is None else height
         session = self.session
         lines: list[Line] = []
@@ -2023,7 +2390,7 @@ class WatchApp(App[None]):
         self.query_one("#rule-overview").set_class(bool(lines), "-shown")
 
     def _render_view(self, width: int | None = None) -> None:
-        width = (self.size.width if width is None else width) - 2  # the container's padding
+        width = pane_width(self.size.width if width is None else width)
         session = self.session
         screen = session.screen
         derived = self.query_one("#derived")
@@ -2099,10 +2466,14 @@ class WatchApp(App[None]):
             lines = list(self._built.legend) if self._built is not None else []
             lines += _visible(self.query_one("#tree", Outline))
         elif screen == "distance":
-            lines = plain_lines(distance(session.report, session.inputs, self.size.width - 2, run_price(session)))
-        else:
+            lines = plain_lines(
+                distance(session.report, session.inputs, pane_width(self.size.width), run_price(session))
+            )
+        elif screen in DERIVED:
             head, rows = self._list_screen()
             lines = rows_text(head, rows)
+        else:
+            lines = pane_lines(session, screen)
         return "\n".join(lines)
 
     # -- the report body: the outline --

@@ -249,7 +249,13 @@ def test_the_system_prompt_names_the_screen_and_shows_what_is_on_it(planted: Pat
     assert shown in prompt and "[unexamined] means no claim named the file" in prompt
     # The default view says nothing about a screen: the window fills it in.
     assert "The user is looking at" not in system_prompt(view(planted))
-    assert set(SCREEN_NOTES) == {"report", "tree", "distance", "state", "contradictions"}
+    # Today's five, the Phases pane's tabs and the Files pane by their old
+    # names, so the prompt a turn on them is shown is unchanged; and one
+    # sentence for each other pane of the window.
+    assert set(SCREEN_NOTES) == {
+        "report", "tree", "distance", "state", "contradictions",
+        "home", "agents", "next", "history", "settings",
+    }
 
 
 def test_the_system_prompt_states_the_mode_and_the_missing_run(planted: Path):

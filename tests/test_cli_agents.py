@@ -674,10 +674,12 @@ def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path
     assert agents_section(s) == []
     s.on_check_done(checked)
     assert agents_section(s) == ["agents' findings, x", "scope raised drift on a.py c"]
-    s.screen = "tree"
-    assert agents_section(s) == []
-    s.screen = "report"
-    assert agents_section(s) == ["agents' findings, x", "scope raised drift on a.py c"]
+    # A pane of its own: the findings are on the Agents pane and on no other.
+    from samt.watch import pane_lines
+
+    assert pane_lines(s, "agents") == ["agents' findings, x", "scope raised drift on a.py c"]
+    for pane in ("home", "next", "history", "settings"):
+        assert not set(s.findings) & set(pane_lines(s, pane)), pane
     assert Checked(checked.at, None, "x", None, False, None, False).findings == ()
     assert Session(root=planted, run_tests=False).findings == ()
 
