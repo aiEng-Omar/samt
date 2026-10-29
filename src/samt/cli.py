@@ -254,7 +254,8 @@ from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.views import Agents as HomeAgents
-from samt.views import Opinion
+from samt.views import NO_HISTORY, Opinion, Runs
+from samt.views import Recorded as RecordedRun
 from samt.verifier import (
     COMMAND_TIMEOUT,
     STARTED_AT,
@@ -3731,8 +3732,9 @@ def watch(
         print(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # Once, before the screen is taken: under the TUI stderr is invisible, so
-    # the problem also becomes a note on screen.
-    _, env_problem = apply_env_file(root)
+    # the problem also becomes a note on screen. What it set is the Health
+    # tab's `.env` line, as `samt doctor` reads it at its start.
+    applied, env_problem = apply_env_file(root)
     consent, run_tests = consent_for(root, run_tests)
     # The same for why the answers read lower than the trust file says.
     _, trust_note = load_trust(root)
@@ -3746,6 +3748,7 @@ def watch(
         run_at_launch=run,
         notes=tuple(note for note in (env_problem, trust_note) if note),
         consent=consent,
+        health=lambda where: health_lines(where, applied=tuple(applied), env_problem=env_problem),
     )
     try:
         window.run()
@@ -3873,6 +3876,131 @@ def _criterion_pair(text: str) -> tuple[int, int] | None:
     if int(phase) < 1 or int(number) < 1:
         return None
     return int(phase), int(number)
+
+
+# --- the window's History and Settings: each command's own lines, read for a pane ---
+#
+# `samt watch` shows these commands' screens in its History and Settings panes
+# (step 3 of the plan) and imports none of the modules
+# behind them: it reaches the history, the ledger, the trust file, the
+# doctor, the hooks and the measured standings here, as it reaches
+# `staleness`. Each reads; none writes, calls a model or reads a list over
+# the network.
+
+TREND_HEAD = 3
+"""The lines `history.trend` prints above its table's first row: its title,
+a blank line, the table's head. A test pins that the row after them is the
+oldest entry's."""
+
+CRITERION_WORDS = "a criterion is a phase and a number, like 8.1, as the report prints it; not {text!r}"
+"""The Criterion tab's answer to what `--criterion` refuses."""
+
+
+def history_runs(root: Path) -> Runs | None:
+    """`samt history`'s output for the window's History pane, Runs tab: the
+    command's table (`history.trend`) with each run's report beside its row,
+    then the agents' section (`findings.history_lines`), then what the
+    command says on stderr -- an entry or a stored result it could not read,
+    where the baseline and the next store are kept. None where there is no
+    entry: the command's exit 2. Display, never an input."""
+    entries, notes = history.read(root)
+    if not entries:
+        return None
+    lines = history.trend(entries)
+    rows = tuple(
+        RecordedRun(row=lines[TREND_HEAD + index], moment=screen.moment(entry.at), report=entry.report)
+        for index, entry in enumerate(entries)
+    )
+    results, result_notes = findings.read(root)
+    tail = [*lines[TREND_HEAD + len(entries) :], *findings.history_lines(results)]
+    said = [screen.warning(line) for line in (*notes, *result_notes)]
+    said += [line for line in (baseline.kept_line(root), instructions_module.kept_line(root)) if line is not None]
+    if said:
+        tail += ["", *said]
+    return Runs(head=tuple(lines[:TREND_HEAD]), rows=rows, tail=tuple(tail))
+
+
+def history_criterion(root: Path, text: str) -> tuple[str, ...]:
+    """`samt history --criterion P.C`'s timeline for the History pane's
+    Criterion tab: the runs that said something new about one criterion."""
+    pair = _criterion_pair(text)
+    if pair is None:
+        return (CRITERION_WORDS.format(text=text.strip()),)
+    entries, _ = history.read(root)
+    if not entries:
+        return (NO_HISTORY,)
+    return tuple(history.timeline(entries, *pair))
+
+
+def history_spend(root: Path) -> tuple[str, ...]:
+    """`samt history --spend` for the History pane's Spend tab: what samt
+    spent on ROOT, by day, from the ledger (`ledger.render_days`)."""
+    entries, skipped = ledger.read(root)
+    return tuple(ledger.render_days(root, ledger.by_day(entries), skipped).splitlines())
+
+
+def setup_lines(root: Path) -> tuple[str, ...]:
+    """`samt setup --show` for the Settings pane's Setup tab: the answers as
+    they stand, through the function the command prints with. The window
+    applied ROOT's `.env` at launch, as `--show` does first; the key row says
+    where the key comes from, never its value, and asks no store."""
+    current, note = load_trust(root)
+    return tuple(render_setup(root, current, note, key_line(root), expert=True).splitlines())
+
+
+DOCTOR_FAILED = "samt doctor could not run here: {why}"
+
+
+def health_lines(root: Path, *, applied: Sequence[str] = (), env_problem: str | None = None) -> tuple[str, ...]:
+    """`samt doctor --offline` for the Settings pane's Health tab: the same
+    checks (`doctor_checks`), the same text. Nothing reaches the network,
+    nothing is written. `applied` and `env_problem` are what the window's
+    launch read of `ROOT/.env` returned, as the command reads them at its
+    start; a walk that cannot finish is the command's exit 2, in a line."""
+    try:
+        checks = doctor_checks(root, offline=True, applied=applied, env_problem=env_problem)
+    except SnapshotError as exc:
+        return (DOCTOR_FAILED.format(why=exc),)
+    return tuple(doctor.render_text(checks).splitlines())
+
+
+MEASURE_ABOUT = "How {where} does on samt's sample projects, measured by code:"
+MEASURE_NO_MODEL = "No model is chosen here, so there is nothing measured to show: `samt setup` chooses one."
+MEASURE_JUDGE = "with the judge {judge}, which samt agents takes where its key is here: {words}"
+
+
+def measure_lines(root: Path) -> tuple[str, ...]:
+    """What `samt measure` has recorded for the destination a call would go
+    to now, for the Settings pane's Measure tab, in the measure's own rows
+    (`measure.checks_line`, `observations_line`, `agents_line`): the
+    shipped runs and the ones recorded here, the stricter deciding. Read
+    without the provider's list (`--offline`'s resolution); reads, never
+    runs: the measure itself is paid and asks first."""
+    selection = selected(root)
+    if selection.problem:
+        return (selection.problem,)
+    model = resolution(None, root, listing=False).model
+    if model == UNNAMED:
+        return (MEASURE_NO_MODEL,)
+    where = Destination(provider=selection.provider.name, model=model, base_url=selection.base_url or "")
+    merged = measure_module.entry_of(where)
+    judges = measure_module.cleared_judges(where)
+    judge = judges[0] if judges else where
+    agents = measure_module.agents_line(where, judge)
+    if judges:
+        agents = MEASURE_JUDGE.format(judge=judge.where, words=agents)
+    body = (
+        screen.Row(measure_module.CHECKS_LABEL, measure_module.checks_line(merged[0].plain if merged else ())),
+        screen.Row(measure_module.OBSERVATIONS_LABEL, measure_module.observations_line(where)),
+        screen.Row(measure_module.AGENTS_LABEL, agents),
+    )
+    return (MEASURE_ABOUT.format(where=where.where), *screen.body_lines(body))
+
+
+def hooks_lines(root: Path) -> tuple[str, ...]:
+    """Bare `samt hooks` for the Settings pane's Hooks tab: what is
+    installed here and how to change it (`hooks.status`); writes nothing."""
+    return tuple(hooks_status(root).splitlines())
 
 
 # --- samt measure ---------------------------------------------------------------
@@ -5117,82 +5245,8 @@ def doctor_command(
     # Same order as `run`: `.env` first, outside the try. Kept, not discarded:
     # which names it set is the provenance the key line reports.
     applied, env_problem = apply_env_file(root)
-    checks: list[doctor.Check] = []
-
-    def say(check: doctor.Check) -> None:
-        # Kept, and printed once every check is in, the summary first (step 8
-        # of the plan; decided 2026-10-25): the one line said
-        # before anything is sent is the calling line, on stderr, before the
-        # SDK is touched.
-        checks.append(check)
-
     try:
-        for check in doctor.connection(root, env_applied=applied, env_problem=env_problem):
-            say(check)
-        consent, _ = consent_for(root, False)
-        # The gate is asked on the model as the rank names it, before any
-        # list is read: a process the gate refuses touches nothing.
-        permitted, held = ledger.permit(
-            consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root, listing=False)
-        )
-        selection = selected(root)
-        if offline:
-            not_probing: str | None = "--offline"
-        elif selection.problem:
-            not_probing = "endpoint failed"
-        elif not has_key():
-            not_probing = "no key"
-        elif not permitted:
-            # Protection 8: the probe is a model call like any other, and a
-            # process with no terminal may only make one automatically.
-            not_probing = held or ledger.NO_TERMINAL
-        else:
-            not_probing = None
-        # The provider's free list, read only where a probe would follow,
-        # once for the process: it confirms the derived default and says,
-        # before anything is paid, whether the model is one the provider
-        # has at all.
-        listing, why = listing_once(selection) if not_probing is None else (None, not_probing)
-        found = resolution(None, root, listing=not_probing is None)
-        model = found.model
-        say(doctor.model_line(found, applied, root))
-        on_list = doctor.listed(model, listing, why, selection)
-        say(on_list)
-        if not_probing is not None:
-            say(doctor.skipped(not_probing))
-        elif model == UNNAMED:
-            say(doctor.skipped("no model"))
-        elif on_list.status is doctor.Status.FAIL:
-            say(doctor.skipped("listed failed"))
-        else:
-            print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
-            probed = doctor.live(model)
-            say(probed)
-            if probed.retries:
-                print(f"samt: {retried_line(model, probed.retries)}", file=sys.stderr, flush=True)
-            # The one call doctor makes is a model call like any other: in the
-            # ledger (protection 6), outside the project -- doctor still writes
-            # nothing in it and appends no history entry.
-            note = ledger.append(
-                root,
-                ledger.call(
-                    root,
-                    "probe",
-                    source="doctor",
-                    model=model,
-                    tokens=probed.tokens,
-                    cost=probed.cost,
-                    retries=probed.retries or 0,
-                    price=typed_price(consent, model, root),
-                ),
-            )
-            if note:
-                print(f"samt: warning: {note}", file=sys.stderr)
-        say(doctor.measured(selection, model))
-        for check in doctor.inputs(root):
-            say(check)
-        for check in doctor.outline(root):
-            say(check)
+        checks = doctor_checks(root, offline=offline, applied=applied, env_problem=env_problem)
     except SnapshotError as exc:
         print(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -5205,6 +5259,92 @@ def doctor_command(
     else:
         print(doctor.render_text(checks, verbose))
     raise typer.Exit(code=doctor.exit_code(checks))
+
+
+def doctor_checks(root: Path, *, offline: bool, applied: Sequence[str], env_problem: str | None) -> list[doctor.Check]:
+    """`samt doctor`'s checks, in its order: the command's body, and the
+    window's Settings, Health tab, which asks it `offline` -- one path, so
+    the tab says what the command says. `applied` and `env_problem` are what
+    `apply_env_file` returned when the process read `ROOT/.env`. Offline,
+    nothing reaches the network and nothing is written; online, the probe's
+    calling line is said on stderr before the call and its ledger line is
+    written after. Raises `SnapshotError` when the outline cannot walk ROOT."""
+    checks: list[doctor.Check] = []
+
+    def say(check: doctor.Check) -> None:
+        # Kept, and printed once every check is in, the summary first (step 8
+        # of the plan; decided 2026-10-25): the one line said
+        # before anything is sent is the calling line, on stderr, before the
+        # SDK is touched.
+        checks.append(check)
+
+    for check in doctor.connection(root, env_applied=applied, env_problem=env_problem):
+        say(check)
+    consent, _ = consent_for(root, False)
+    # The gate is asked on the model as the rank names it, before any
+    # list is read: a process the gate refuses touches nothing.
+    permitted, held = ledger.permit(
+        consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root, listing=False)
+    )
+    selection = selected(root)
+    if offline:
+        not_probing: str | None = "--offline"
+    elif selection.problem:
+        not_probing = "endpoint failed"
+    elif not has_key():
+        not_probing = "no key"
+    elif not permitted:
+        # Protection 8: the probe is a model call like any other, and a
+        # process with no terminal may only make one automatically.
+        not_probing = held or ledger.NO_TERMINAL
+    else:
+        not_probing = None
+    # The provider's free list, read only where a probe would follow,
+    # once for the process: it confirms the derived default and says,
+    # before anything is paid, whether the model is one the provider
+    # has at all.
+    listing, why = listing_once(selection) if not_probing is None else (None, not_probing)
+    found = resolution(None, root, listing=not_probing is None)
+    model = found.model
+    say(doctor.model_line(found, applied, root))
+    on_list = doctor.listed(model, listing, why, selection)
+    say(on_list)
+    if not_probing is not None:
+        say(doctor.skipped(not_probing))
+    elif model == UNNAMED:
+        say(doctor.skipped("no model"))
+    elif on_list.status is doctor.Status.FAIL:
+        say(doctor.skipped("listed failed"))
+    else:
+        print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
+        probed = doctor.live(model)
+        say(probed)
+        if probed.retries:
+            print(f"samt: {retried_line(model, probed.retries)}", file=sys.stderr, flush=True)
+        # The one call doctor makes is a model call like any other: in the
+        # ledger (protection 6), outside the project -- doctor still writes
+        # nothing in it and appends no history entry.
+        note = ledger.append(
+            root,
+            ledger.call(
+                root,
+                "probe",
+                source="doctor",
+                model=model,
+                tokens=probed.tokens,
+                cost=probed.cost,
+                retries=probed.retries or 0,
+                price=typed_price(consent, model, root),
+            ),
+        )
+        if note:
+            print(f"samt: warning: {note}", file=sys.stderr)
+    say(doctor.measured(selection, model))
+    for check in doctor.inputs(root):
+        say(check)
+    for check in doctor.outline(root):
+        say(check)
+    return checks
 
 
 # --- samt agents ------------------------------------------------------------------

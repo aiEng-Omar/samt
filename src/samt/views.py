@@ -114,6 +114,7 @@ from samt.report import (
     tag,
     trim_title,
 )
+from samt.report import render_text as report_text
 from samt.report import summary_line as checks_line
 from samt.tree import UNEXAMINED, Mark, Part, Tally
 from samt.verifier import failed_paths, names, path_tokens, same_tail
@@ -1609,3 +1610,42 @@ def home_text(facts: Facts) -> list[str]:
         else:
             out.extend(item.lines())
     return out
+
+
+# --- History: `samt history`'s lines, a run opened to its report ------------------------
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """One run of `samt history`'s table: its row as the command prints it,
+    and the report the entry holds, issued then."""
+
+    row: str
+    moment: str
+    report: Report
+
+
+@dataclass(frozen=True)
+class Runs:
+    """The History pane's Runs tab: `samt history`'s output cut where its
+    table's rows are -- the lines above them, one `Recorded` per run (newest
+    last, as the command prints them), the lines below. Display, never an
+    input (the history boundary)."""
+
+    head: tuple[str, ...]
+    rows: tuple[Recorded, ...]
+    tail: tuple[str, ...] = ()
+
+    def lines(self) -> list[str]:
+        return [*self.head, *(row.row for row in self.rows), *self.tail]
+
+
+NO_HISTORY = "no check recorded yet: shift+c makes the first"
+"""The History pane before any entry: `samt history`'s exit 2, in the window."""
+
+
+def recorded_lines(run: Recorded) -> list[str]:
+    """A run opened from the History pane: its report as `report.py` prints
+    it, under the words that say it was issued then, against the disk as it
+    was then -- never a verdict about the disk now."""
+    return [ON_RECORD.format(moment=run.moment), "", *report_text(run.report).splitlines()]

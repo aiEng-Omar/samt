@@ -134,15 +134,45 @@ SCREEN_NOTES = {
         "opinions, which change no verdict -- or one sentence when none is stored"
     ),
     "next": "the Next pane: one sentence on what samt next does",
-    "history": "the History pane: one sentence on what samt history does",
-    "settings": (
-        "the Settings pane: one sentence on samt setup and samt doctor, then the "
-        "mode line"
+    "runs": (
+        "the History pane's Runs tab: samt history's table, one line per check recorded "
+        "in .samt/history/, where each contradiction first appeared, and the agents' "
+        "stored runs -- or one run opened to its report as recorded, issued then against "
+        "the disk as it was then, never a verdict about the disk now"
+    ),
+    "criterion": (
+        "the History pane's Criterion tab: one criterion's timeline from the history, "
+        "only the runs that said something new about it"
+    ),
+    "spend": (
+        "the History pane's Spend tab: what samt spent on this project by day -- model "
+        "calls, test commands, tokens and cost -- from the ledger"
+    ),
+    "setup": (
+        "the Settings pane's Setup tab: the answers samt setup recorded for this folder "
+        "-- the mode, the model automatic work goes to, whether tests run, the hooks, "
+        "the spend limit, the price, where the key comes from (never the key) -- and the "
+        "commands that change them"
+    ),
+    "health": (
+        "the Settings pane's Health tab: samt doctor --offline's checks, whether samt "
+        "can run here (the key's source, the model, the two files, the outline); the "
+        "probe is not run"
+    ),
+    "measure": (
+        "the Settings pane's Measure tab: how the model a call would go to did on samt's "
+        "sample projects, as samt measure recorded it -- the checks, the observations, "
+        "the agents -- measured by code"
+    ),
+    "hooks": (
+        "the Settings pane's Hooks tab: which of samt's hooks are installed here (the "
+        "git pre-commit, a stop hook per coding agent, Claude Code's file rule), how to "
+        "change them, and how another program starts samt's MCP server"
     ),
 }
 """One sentence per screen, so the model knows what the lines it is shown are:
-the Phases pane's tabs and the Files pane by today's five names, and each
-other pane of the window by its own."""
+the Phases pane's tabs and the Files pane by today's five names, each tab of
+History and Settings by its own, and each other pane of the window by its own."""
 
 
 @dataclass(frozen=True)

@@ -68,8 +68,15 @@ Start here before the session's first check, and "Needs you" in three groups
 -- the report's contradictions and broken guards, the agents' findings, what
 is the person's to do; Enter on a row opens the pane or tab it names and
 starts nothing. Phases holds the report screen and its three derived views as
-tabs (`TABS`); Files holds the tree; the others say in a sentence what they
-hold.
+tabs (`TABS`); Files holds the tree. History and Settings show commands'
+own lines under tab rows of their own (`HISTORY_TABS`, `SETTINGS_TABS`):
+`samt history` (its runs, Enter opening one to its report as recorded; one
+criterion's timeline; the spend), `samt setup --show`, `samt doctor
+--offline`, what `samt measure` recorded, bare `samt hooks` -- each read by
+the command's own function through `cli` when its tab opens, on a worker of
+its own (`read_tab`), never a model, never a write, and each broken at the
+pane's width under its own column (`reflowed`). What the window cannot start
+yet, a line names the command to type. Agents and Next say what they hold.
 
 `shift+t` opens the file tree (`tree.py`), the Files pane: the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
@@ -129,6 +136,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import textwrap
 import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -178,9 +186,16 @@ from samt.cli import (
     staleness,
     agents_lines,
     agents_summary,
+    health_lines,
+    history_criterion,
+    history_runs,
+    history_spend,
+    hooks_lines,
+    measure_lines,
     next_named,
     on_record,
     retried_line, typed_price,
+    setup_lines,
     wire,
 )
 from samt.init import is_scaffold
@@ -213,6 +228,7 @@ from samt.tree import build as build_tree
 from samt.views import (
     FROM_THE_AGENTS,
     MODEL_CALL,
+    NO_HISTORY,
     NO_MODEL_CALL,
     STATUS_WIDTH,
     Agents,
@@ -225,9 +241,11 @@ from samt.views import (
     Node,
     OpenKey,
     Row,
+    Runs,
     Title,
     Todo,
     contradictions,
+    recorded_lines,
     distance,
     home,
     home_text,
@@ -276,6 +294,37 @@ TABS: tuple[tuple[str, str, str], ...] = (
 with the key that opens it from anywhere."""
 
 TAB_IDS = tuple(tab for tab, _, _ in TABS)
+
+HISTORY_TABS: tuple[tuple[str, str, str], ...] = (
+    ("runs", "Runs", ""),
+    ("criterion", "Criterion", ""),
+    ("spend", "Spend", ""),
+)
+"""The History pane's tabs: `samt history`, `--criterion` and `--spend`."""
+
+SETTINGS_TABS: tuple[tuple[str, str, str], ...] = (
+    ("setup", "Setup", ""),
+    ("health", "Health", ""),
+    ("measure", "Measure", ""),
+    ("hooks", "Hooks", ""),
+)
+"""The Settings pane's tabs: `samt setup --show`, `samt doctor --offline`,
+what `samt measure` recorded, bare `samt hooks`."""
+
+PANE_TABS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "phases": TABS,
+    "history": HISTORY_TABS,
+    "settings": SETTINGS_TABS,
+}
+"""Every pane with a tab row, and its tabs in order."""
+
+READ_TABS = ("runs", "criterion", "spend", "setup", "health", "measure", "hooks")
+"""The tabs whose lines a command's own function reads off the disk when the
+tab opens (`read_tab`), on a worker of its own: never a model, never a write."""
+
+
+def tab_ids(pane: str) -> tuple[str, ...]:
+    return tuple(tab for tab, _, _ in PANE_TABS[pane])
 
 RAIL_COLUMNS = 60
 """Under this many columns the sidebar is hidden, and Tab opens it over the pane."""
@@ -484,15 +533,43 @@ class Session:
     """The Phases pane's tab, one of `TAB_IDS`, kept while another pane is open
     so Phases reopens where it was left."""
 
+    history_tab: str = "runs"
+    settings_tab: str = "setup"
+    """The History and Settings panes' tabs (`HISTORY_TABS`, `SETTINGS_TABS`),
+    each kept while another pane is open."""
+
+    history: Runs | None = None
+    """`samt history`'s runs as the Runs tab last read them (`cli.history_runs`);
+    None before the first read and where there is no entry (`history_read` says which)."""
+
+    history_read: bool = False
+
+    opened_run: int | None = None
+    """The run the Runs tab shows opened to its report, by its place in
+    `runs.rows`; None while the table shows."""
+
+    criterion: str = ""
+    """What was last typed in the Criterion tab's field."""
+
+    read: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """What each tab of History and Settings but Runs showed when last read,
+    by the tab's id: each command's own lines. Display only -- no tier reads
+    it, and nothing a verdict depends on does."""
+
     @property
     def screen(self) -> str:
         """What is in front of the reader, in the words a chat turn is told
-        (`ChatView.screen`): a Phases tab by its name (`report` or one of
-        `DERIVED`), `tree` for Files, and any other pane by its id."""
+        (`ChatView.screen`): a tab of Phases, History or Settings by its name
+        (`report`, one of `DERIVED`, `runs`, `setup`...), `tree` for Files, and
+        any other pane by its id."""
         if self.pane == "phases":
             return self.tab
         if self.pane == "files":
             return "tree"
+        if self.pane == "history":
+            return self.history_tab
+        if self.pane == "settings":
+            return self.settings_tab
         return self.pane
 
     @property
@@ -611,6 +688,41 @@ class Session:
             raise ValueError(f"not a tab: {tab!r}")
         self.pane, self.tab = "phases", tab
         self.said = None
+
+    def on_pane_tab(self, pane: str, tab: str) -> None:
+        """←→ on a tab row: that pane on that tab. Starts nothing."""
+        if pane == "phases":
+            self.on_tab(tab)
+            return
+        if tab not in tab_ids(pane):
+            raise ValueError(f"not a tab of {pane}: {tab!r}")
+        self.pane = pane
+        if pane == "history":
+            self.history_tab = tab
+        else:
+            self.settings_tab = tab
+        self.said = None
+
+    def tab_of(self, pane: str) -> str:
+        """The tab a pane with tabs shows, or would show when opened."""
+        return {"phases": self.tab, "history": self.history_tab, "settings": self.settings_tab}[pane]
+
+    def on_read(self, tab: str, shown: object) -> None:
+        """A tab of History or Settings read: the Runs tab's runs (a run
+        still opened stays open while it is still there), any other's lines."""
+        if tab == "runs":
+            self.history = shown  # type: ignore[assignment]
+            self.history_read = True
+            self.read.pop("runs", None)
+            if self.history is None or (self.opened_run is not None and self.opened_run >= len(self.history.rows)):
+                self.opened_run = None
+        else:
+            self.read[tab] = tuple(shown)  # type: ignore[arg-type]
+
+    def on_open_run(self, index: int | None) -> None:
+        """Enter on a run of the Runs tab: its report, as recorded; Enter on
+        that report: the table again. Starts nothing."""
+        self.opened_run = index
 
     def on_toggle_tree(self) -> None:
         """`shift+t`: the Files pane, or back to the report when it is open.
@@ -1190,32 +1302,148 @@ NEXT = (
     "coding agent to read at its next stop, and sends nothing until you approve the text; "
     "type it in a terminal."
 )
-HISTORY = (
-    "samt history lists every full run recorded in .samt/history/ -- shown, never an input "
-    "to a verdict; type it in a terminal."
+READING = "reading..."
+"""A tab of History or Settings before its first read has come back."""
+
+READ_FAILED = "could not read this: internal error, this is a bug in Samt (details on stderr after q)"
+
+CRITERION_ASK = (
+    "Type a criterion's number as the report prints it, like 2.1, then Enter: "
+    "each run that said something new about it."
 )
-SETTINGS = (
-    "samt setup answers where model calls go, how much samt does on its own and whether "
-    "your tests run; samt doctor --offline says whether samt can run here."
+
+SETUP_TO_CHANGE = (
+    "",
+    "To change",
+    "  `samt setup` in a terminal asks the five questions again",
+    "  `samt pause` in a terminal stops everything automatic here; `samt resume` starts it again",
 )
+HEALTH_TO_CHANGE = (
+    "",
+    "The probe",
+    "  `samt doctor` in a terminal adds it: 1 model call, a fixed probe of a few hundred tokens, "
+    "no project content",
+)
+MEASURE_TO_CHANGE = (
+    "",
+    "To measure",
+    "  `samt measure` in a terminal: the checks and the observations (paid; it says what it "
+    "sends and costs, then asks)",
+    "  `samt measure --layer agents` in a terminal: the agents (paid; it asks first)",
+)
+MCP = (
+    "",
+    "MCP",
+    "  Another program (Claude Code, Cursor) can ask samt over MCP: it starts `samt mcp` with "
+    "this folder itself, from its own configuration, which samt does not write. See the "
+    'README, "MCP server".',
+)
+"""What each tab of Settings adds under its command's lines while the window
+cannot yet start the command: the command to type."""
+
+_AFTER = {"setup": SETUP_TO_CHANGE, "health": HEALTH_TO_CHANGE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
+
+
+def tab_lines(session: Session, tab: str) -> list[str]:
+    """What a tab of History or Settings shows: Runs, the command's table or
+    a run opened to its report, as recorded; Criterion, the question and the
+    timeline last asked for; every other, its command's lines as last read,
+    and under a Settings tab the command to type for what the window does
+    not start yet."""
+    if tab == "runs":
+        if "runs" in session.read:
+            return list(session.read["runs"])  # the read failed: said, never "no run"
+        if not session.history_read:
+            return [READING]
+        if session.history is None:
+            return [NO_HISTORY]
+        if session.opened_run is not None:
+            return recorded_lines(session.history.rows[session.opened_run])
+        return session.history.lines()
+    if tab == "criterion":
+        if not session.criterion:
+            return [CRITERION_ASK]
+        timeline = session.read.get("criterion")
+        return [CRITERION_ASK, "", *(timeline if timeline is not None else [READING])]
+    shown = session.read.get(tab)
+    if shown is None:
+        return [READING]
+    return [*shown, *_AFTER.get(tab, ())]
 
 
 def pane_lines(session: Session, pane: str) -> list[str]:
     """What a pane other than Phases and Files shows: Home (`home_lines`), the
     agents' newest stored result (or what the agents are, when none is
-    stored), and one sentence for each of the others -- with the mode under
-    Settings' as on Home."""
+    stored), one sentence for Next, and History's and Settings' open tab
+    (`tab_lines`); a tab of either by its own name too."""
     if pane == "home":
         return home_lines(session)
     if pane == "agents":
         return agents_section(session) or [AGENTS_NONE]
     if pane == "next":
         return [NEXT]
-    if pane == "history":
-        return [HISTORY]
-    if pane == "settings":
-        return [SETTINGS, "", mode_line(session)]
+    if pane in ("history", "settings"):
+        return tab_lines(session, session.tab_of(pane))
+    if pane in READ_TABS:
+        return tab_lines(session, pane)
     raise ValueError(f"not a pane of sentences: {pane!r}")
+
+
+_GAP = re.compile(r"\S( {2,})(?=\S)")
+"""Two spaces or more between words: where a command's line starts a column."""
+
+
+def reflowed(lines: Iterable[str], width: int) -> list[str]:
+    """A command's lines broken at the pane's `width` between words, each
+    continuation under its own line's column -- after the last run of two
+    spaces in the first half of the line (`  ok    key         ...`), else
+    under its indent. A path or a model id longer than the width stays
+    whole. The words are the command's and none is rewritten; only where a
+    line breaks is the pane's (screens rule 10, at the pane's width)."""
+    out: list[str] = []
+    for line in lines:
+        if width <= 0 or len(line) <= width:
+            out.append(line)
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        columns = [gap.end(1) for gap in _GAP.finditer(line) if gap.end(1) <= width // 2]
+        if columns:
+            indent = columns[-1]
+        out.extend(
+            textwrap.wrap(
+                line,
+                width=width,
+                subsequent_indent=" " * indent,
+                break_long_words=False,
+                break_on_hyphens=False,
+            )
+            or [line]
+        )
+    return out
+
+
+def read_tab(
+    root: Path,
+    tab: str,
+    criterion: str = "",
+    *,
+    health: Callable[[Path], tuple[str, ...]] = health_lines,
+) -> object:
+    """One tab's read, on a worker thread: each command's own function,
+    through `cli`, so this module opens no store. Never a model call, never
+    a write, never the provider's list."""
+    if tab == "runs":
+        return history_runs(root)
+    if tab == "criterion":
+        return history_criterion(root, criterion)
+    readers: dict[str, Callable[[Path], tuple[str, ...]]] = {
+        "spend": history_spend,
+        "setup": setup_lines,
+        "health": health,
+        "measure": measure_lines,
+        "hooks": hooks_lines,
+    }
+    return readers[tab](root)
 
 
 def run_price(session: Session) -> str:
@@ -1391,23 +1619,37 @@ _SCREEN_HINTS = {
     "contradictions": "↑↓ move  shift+! report  esc menu",
     "agents": "↑↓ scroll  esc menu",
     "next": "↑↓ scroll  esc menu",
-    "history": "↑↓ scroll  esc menu",
-    "settings": "↑↓ scroll  esc menu",
+    "runs": "↑↓ move  enter open the run  esc menu",
+    "criterion": "type a number, enter shows it  esc menu",
+    "spend": "↑↓ scroll  esc menu",
+    "setup": "↑↓ scroll  esc menu",
+    "health": "↑↓ scroll  esc menu",
+    "measure": "↑↓ scroll  esc menu",
+    "hooks": "↑↓ scroll  esc menu",
 }
+
+OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
 
 
 def hints(session: Session, menu: bool = False) -> str:
     """What the keys do here -- in the sidebar, or in the pane that is open --
     then the keys that work everywhere."""
-    here = MENU_HINTS if menu else _SCREEN_HINTS[session.screen]
+    if menu:
+        here = MENU_HINTS
+    elif session.screen == "runs" and session.opened_run is not None:
+        here = OPENED_RUN_HINTS
+    else:
+        here = _SCREEN_HINTS[session.screen]
     return f"{here}   {keys(run_price(session))}"
 
 
-def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False) -> Text:
-    """The Phases pane's title line: its name, then each tab with its key, the
-    open one marked -- the mark bright while the row has focus -- and, while
-    the sidebar is hidden, the key that opens it. When the row does not fit
-    `width`, the open tab alone and `←→ more`."""
+def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False, *, pane: str = "phases") -> Text:
+    """A pane's title line when it has tabs (`PANE_TABS`): its name, then
+    each tab with its key, the open one marked -- the mark bright while the
+    row has focus -- and, while the sidebar is hidden, the key that opens
+    it. When the row does not fit `width`, the open tab alone and `←→ more`."""
+    tabs = PANE_TABS[pane]
+    pane_name = next(name for pane_id, name, _ in PANES if pane_id == pane)
     menu = Text("   tab: menu" if narrow else "", style=SECONDARY)
 
     def cell(name: str, key: str, open_: bool) -> Text:
@@ -1418,16 +1660,16 @@ def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False) -
             mark.append(f"  {key}", style=SECONDARY)
         return mark
 
-    title = Text("Phases   ", style=f"bold {BRIGHT}")
+    title = Text(f"{pane_name}   ", style=f"bold {BRIGHT}")
     row = title.copy()
-    for at, (tab_id, name, key) in enumerate(TABS):
+    for at, (tab_id, name, key) in enumerate(tabs):
         if at:
             row.append("  ")
         row.append_text(cell(name, key, tab_id == tab))
     row.append_text(menu)
     if row.cell_len <= width:
         return row
-    (name, key) = next((name, key) for tab_id, name, key in TABS if tab_id == tab)
+    (name, key) = next((name, key) for tab_id, name, key in tabs if tab_id == tab)
     short = title.copy()
     short.append_text(cell(name, key, True))
     short.append("   ←→ more", style=SECONDARY)
@@ -1592,19 +1834,44 @@ class SideItem(ListItem):
 
 
 class TabRow(Static, can_focus=True):
-    """The Phases pane's title line and its tabs (`tab_row`): with focus, ←→
-    move between the tabs."""
+    """A pane's title line and its tabs (`tab_row`): with focus, ←→ move
+    between the tabs of its pane."""
 
     BINDINGS = [
-        Binding("left", "app.step_tab(-1)", "Previous tab", show=False),
-        Binding("right", "app.step_tab(1)", "Next tab", show=False),
+        Binding("left", "step(-1)", "Previous tab", show=False),
+        Binding("right", "step(1)", "Next tab", show=False),
     ]
+
+    def __init__(self, pane: str = "phases", **kwargs) -> None:
+        self.pane = pane
+        super().__init__(**kwargs)
+
+    def action_step(self, step: int) -> None:
+        self.app.action_step_tab(step, self.pane)
 
     def on_focus(self) -> None:
         self.app.call_later(self.app._render_titles)
 
     def on_blur(self) -> None:
         self.app.call_later(self.app._render_titles)
+
+
+class RunItem(ListItem):
+    """One run of the Runs tab: its row of `samt history`'s table, cut to the
+    pane with the whole row in the peek. Enter opens it to its report, as
+    recorded."""
+
+    def __init__(self, index: int, row: str, full: Text | None) -> None:
+        self.index = index
+        self.full = full
+        super().__init__(Static(paint(row), classes="run"))
+
+
+class Scroller(VerticalScroll):
+    """A tab's lines that scroll. On the Runs tab, with a run opened to its
+    report, Enter brings the table back."""
+
+    BINDINGS = [Binding("enter", "app.close_run", "Back to the runs", show=False)]
 
 
 class AskField(Input):
@@ -1936,6 +2203,15 @@ class WatchApp(App[None]):
     HeadingItem:first-child { margin-top: 0; }
     #todo { height: 1fr; }
     TitleItem.-level0 { margin-top: 1; }
+    #runs-table { height: 1fr; padding: 0 1; }
+    #runs-head { height: auto; text-wrap: nowrap; text-overflow: ellipsis; }
+    #runs { height: auto; max-height: 60%; }
+    RunItem .run { text-wrap: nowrap; text-overflow: ellipsis; }
+    #runs-tail { height: auto; max-height: 40%; }
+    #criterion-ask { height: auto; padding: 0 1; }
+    #criterion { margin: 0 1; border: round #8B7B63; height: 3; }
+    #criterion:focus { border: round #FBFAF7; }
+    #history-scroll, #settings-scroll { height: 1fr; }
     /* Textual 8 marks the highlighted item `-highlight`; the `--highlight`
        written here before matched nothing, so the thick border never drew. */
     ListView > ListItem.-highlight { background: ansi_default; border-left: thick #8B7B63; }
@@ -2013,6 +2289,8 @@ class WatchApp(App[None]):
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
         consent: Consent = DEFAULT,
         named: Callable[..., int] = next_named,
+        read: Callable[..., object] = read_tab,
+        health: Callable[[Path], tuple[str, ...]] = health_lines,
     ) -> None:
         super().__init__()
         self.session = Session(
@@ -2029,6 +2307,11 @@ class WatchApp(App[None]):
         self._ask = ask
         self._record = record
         self._named = named
+        self._read = partial(read, health=health)
+        """A tab of History or Settings read (`read_tab`); `health` is
+        `cli.health_lines` bound to what the launch read of `.env` returned."""
+        self._runs: Runs | None = None
+        """The Runs tab's runs as last built into rows, so a render that changes none rebuilds none."""
         self._home: list[Title | Todo] | None = None
         """Home's rows as last built, so a render that changes none rebuilds none."""
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
@@ -2089,18 +2372,33 @@ class WatchApp(App[None]):
                         yield Static(classes="title", id="title-agents")
                         # The agents' findings: a pane of their own, never beside a verdict.
                         yield Static(id="agents", classes="words", markup=False)
-                    for pane in ("next", "history"):
-                        with VerticalScroll(id=f"pane-{pane}", classes="pane"):
-                            yield Static(classes="title", id=f"title-{pane}")
-                            yield Static(id=pane, classes="words")
+                    with VerticalScroll(id="pane-next", classes="pane"):
+                        yield Static(classes="title", id="title-next")
+                        yield Static(id="next", classes="words")
+                    with Vertical(id="pane-history", classes="pane"):
+                        yield TabRow("history", classes="title", id="tabs-history")
+                        # Runs: `samt history`'s table, its rows a list Enter
+                        # opens, the lines above and below it apart.
+                        with Vertical(id="runs-table"):
+                            yield Static(id="runs-head", markup=False)
+                            yield ListView(id="runs")
+                            with VerticalScroll(id="runs-tail"):
+                                yield Static(id="runs-below", markup=False)
+                        # Criterion: what to type, then the field, every key typing.
+                        yield Static(CRITERION_ASK, id="criterion-ask", markup=False)
+                        yield Input(id="criterion", placeholder="a criterion's number, like 2.1")
+                        # Every other view of the pane: lines that scroll.
+                        with Scroller(id="history-scroll"):
+                            yield Static(id="history", classes="words")
                     with Vertical(id="pane-files", classes="pane"):
                         yield Static(classes="title", id="title-files")
                         with Vertical(id="treeview"):
                             yield Static(id="legend", markup=False)
                             yield Outline("", id="tree")
-                    with VerticalScroll(id="pane-settings", classes="pane"):
-                        yield Static(classes="title", id="title-settings")
-                        yield Static(id="settings", classes="words")
+                    with Vertical(id="pane-settings", classes="pane"):
+                        yield TabRow("settings", classes="title", id="tabs-settings")
+                        with Scroller(id="settings-scroll"):
+                            yield Static(id="settings", classes="words", markup=False)
                 # The peek: the highlighted line in full, when its row trimmed it.
                 yield Static(id="peek")
                 # The bottom block: a rule, the chat above the ask row, the hints beneath.
@@ -2241,11 +2539,36 @@ class WatchApp(App[None]):
         self.session.on_open(pane)
         self._opened_pane()
 
-    def action_step_tab(self, step: int) -> None:
-        """←→ on the tab row: the next or previous tab, focus kept on the row."""
-        at = TAB_IDS.index(self.session.tab) + step
-        self.session.on_tab(TAB_IDS[max(0, min(at, len(TAB_IDS) - 1))])
+    def action_step_tab(self, step: int, pane: str = "phases") -> None:
+        """←→ on a tab row: the next or previous tab of its pane, focus kept
+        on the row; a tab of History or Settings is read as it opens."""
+        tabs = tab_ids(pane)
+        at = tabs.index(self.session.tab_of(pane)) + step
+        self.session.on_pane_tab(pane, tabs[max(0, min(at, len(tabs) - 1))])
         self._render()
+        self._read_shown()
+
+    def action_close_run(self) -> None:
+        """Enter on a run opened to its report: the Runs table again, the run
+        still highlighted."""
+        if self.session.screen != "runs" or self.session.opened_run is None:
+            return
+        self.session.on_open_run(None)
+        self._render()
+        self.call_after_refresh(self._focus_screen)
+
+    def _read_shown(self) -> None:
+        """The open tab of History or Settings, read again by its command's
+        own function on a worker of its own (`read_tab`): the keystore, the
+        outline's walk and five hundred history entries can each take a
+        while, and the window keeps taking keys meanwhile. Free: no model,
+        no write, no list over the network; one read at a time, a newer one
+        replacing the one in flight."""
+        screen = self.session.screen
+        if screen not in READ_TABS or (screen == "criterion" and not self.session.criterion):
+            return
+        work = partial(self._read, self.session.root, screen, self.session.criterion)
+        self.run_worker(work, name=screen, group="display", thread=True, exclusive=True, exit_on_error=False)
 
     def action_menu(self) -> None:
         """Tab: with the sidebar hidden, open it over the pane (or close it,
@@ -2270,6 +2593,7 @@ class WatchApp(App[None]):
         self.query_one("#sidebar", ListView).index = PANE_IDS.index(self.session.pane)
         self._render()
         self._focus_screen()
+        self._read_shown()
 
     def action_tree(self) -> None:
         self.session.on_toggle_tree()
@@ -2311,6 +2635,8 @@ class WatchApp(App[None]):
             # it was opened in; narrowed again, it waits for Tab.
             self._close_menu()
         self._render_titles(event.size.width)
+        self._render_history(event.size.width)
+        self._render_settings(event.size.width)
         self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
@@ -2328,8 +2654,21 @@ class WatchApp(App[None]):
             self.query_one("#lines", Outline).focus()
         elif screen == "home":
             self.query_one("#todo", ListView).focus()
+        elif screen == "runs" and self._runs_table():
+            self.query_one("#runs", ListView).focus()
+        elif screen == "criterion":
+            self.query_one("#criterion", Input).focus()
+        elif screen in ("runs", "spend"):
+            self.query_one("#history-scroll").focus()
+        elif self.session.pane == "settings":
+            self.query_one("#settings-scroll").focus()
         else:
             self.query_one(f"#pane-{screen}").focus()
+
+    def _runs_table(self) -> bool:
+        """Does the Runs tab show the table: runs read, and none opened?"""
+        session = self.session
+        return session.history_tab == "runs" and session.history is not None and session.opened_run is None
 
     def on_descendant_focus(self) -> None:
         """The hints say what the keys do where focus is: the sidebar's, or the pane's."""
@@ -2339,6 +2678,13 @@ class WatchApp(App[None]):
         return self.focused is self.query_one("#sidebar")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "criterion":
+            # The number stays in the field; its timeline is read beneath it.
+            self.session.criterion = event.value.strip()
+            self.session.read.pop("criterion", None)
+            self._render()
+            self._read_shown()
+            return
         if event.input.id != "ask":
             return
         event.input.clear()
@@ -2371,6 +2717,9 @@ class WatchApp(App[None]):
         elif screen in DERIVED:
             item = self.query_one("#rows", ListView).highlighted_child
             self._peek(getattr(item, "full", None))
+        elif screen == "runs" and self._runs_table():
+            item = self.query_one("#runs", ListView).highlighted_child
+            self._peek(getattr(item, "full", None))
         else:
             self._peek(None)
 
@@ -2399,6 +2748,12 @@ class WatchApp(App[None]):
             elif opens is not None:
                 self.session.on_open(opens)
                 self._opened_pane()
+            return
+        if isinstance(item, RunItem):
+            # A run opens to its report as recorded: display, never an input.
+            self.session.on_open_run(item.index)
+            self._render()
+            self.call_after_refresh(self._focus_screen)
             return
         key: OpenKey
         if isinstance(item, FoldItem):
@@ -2520,6 +2875,9 @@ class WatchApp(App[None]):
             self.session.notes = (*self.session.notes, *notes)
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
+        if event.worker.group == "display":
+            self._read_done(event)
+            return
         if event.worker.group != "pipeline":
             return
         tier = Tier(event.worker.name)
@@ -2537,6 +2895,10 @@ class WatchApp(App[None]):
                 self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
                 self._count_instructions()
+                # The check left a history entry and ledger lines: an open
+                # History tab reads them again.
+                if self.session.pane == "history":
+                    self._read_shown()
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
         elif event.state is not WorkerState.CANCELLED:
@@ -2544,6 +2906,28 @@ class WatchApp(App[None]):
         following = self.session.after(tier)
         self._render()
         self._start(following)
+
+    def _read_done(self, event: Worker.StateChanged) -> None:
+        """A tab's read came back: its lines replace what the tab showed. A
+        read that raised is a bug in Samt: said on the tab, kept for stderr,
+        and the window keeps working."""
+        tab = event.worker.name
+        if event.state is WorkerState.SUCCESS:
+            self.session.on_read(tab, event.worker.result)
+        elif event.state is WorkerState.ERROR:
+            self.session.crashes.append("".join(traceback.format_exception(event.worker.error)))
+            self.session.read[tab] = (READ_FAILED,)
+            if tab == "runs":
+                self.session.history, self.session.history_read, self.session.opened_run = None, True, None
+        else:
+            return  # pending, running, or replaced by a newer read
+        focused = self.focused
+        self._render()
+        # Focus was in the tab's lines while they said "reading...": it
+        # follows to what the tab shows now (the table, once there are runs).
+        if focused is None or focused.id in ("history-scroll", "runs"):
+            if self.session.screen == tab:
+                self.call_after_refresh(self._focus_screen)
 
     # -- the screen --
 
@@ -2564,8 +2948,9 @@ class WatchApp(App[None]):
         self.query_one("#panes", ContentSwitcher).current = f"pane-{session.pane}"
         self._render_titles()
         self._render_home()
-        for pane in ("next", "history", "settings"):
-            self.query_one(f"#{pane}", Static).update(painted(pane_lines(session, pane)))
+        self.query_one("#next", Static).update(painted(pane_lines(session, "next")))
+        self._render_history()
+        self._render_settings()
         self.query_one("#agents", Static).update("\n".join(pane_lines(session, "agents")))
         self._render_overview()
         lines = summary(session)
@@ -2590,6 +2975,52 @@ class WatchApp(App[None]):
         elif screen in DERIVED:
             self._render_view()
         self.call_after_refresh(self._refresh_peek)
+
+    def _text_width(self, width: int | None = None) -> int:
+        """The cells a tab's lines may use: the pane less its padding and a
+        scrollbar's column."""
+        return pane_width(self.size.width if width is None else width) - 1
+
+    def _render_settings(self, width: int | None = None) -> None:
+        """Settings: the open tab's lines (`tab_lines`), broken at the pane's width."""
+        lines = tab_lines(self.session, self.session.settings_tab)
+        self.query_one("#settings", Static).update(Text("\n".join(reflowed(lines, self._text_width(width)))))
+
+    def _render_history(self, width: int | None = None) -> None:
+        """History: on Runs with runs read and none opened, the command's
+        table with its rows as a list -- rebuilt only when the read changed,
+        the highlight kept, the newest run highlighted the first time; else
+        the open tab's lines (`tab_lines`), broken at the pane's width. The
+        criterion's field shows on its tab alone."""
+        session = self.session
+        fits = self._text_width(width)
+        table = self._runs_table()
+        self.query_one("#runs-table").display = table
+        criterion = session.history_tab == "criterion"
+        self.query_one("#criterion").display = criterion
+        self.query_one("#criterion-ask").display = criterion
+        self.query_one("#history-scroll").display = not table
+        if not table:
+            lines = tab_lines(session, session.history_tab)
+            # On Criterion the question stands above the field; the timeline beneath it.
+            self.query_one("#history", Static).update(painted(reflowed(lines[2:] if criterion else lines, fits)))
+            return
+        runs = session.history
+        assert runs is not None
+        self.query_one("#runs-head", Static).update(painted(runs.head))
+        self.query_one("#runs-below", Static).update(painted(reflowed(runs.tail, fits)))
+        self.query_one("#runs-tail").display = bool(runs.tail)
+        if runs is self._runs:
+            return
+        widget = self.query_one("#runs", ListView)
+        index = widget.index if self._runs is not None else None
+        self._runs = runs
+        widget.clear()
+        widget.extend(
+            RunItem(at, row.row, paint(row.row) if len(row.row) > fits else None) for at, row in enumerate(runs.rows)
+        )
+        last = len(runs.rows) - 1
+        widget.index = last if index is None else min(index, last)
 
     def _render_home(self) -> None:
         """Home: the status over its rows (`views.home`). The rows are rebuilt
@@ -2619,10 +3050,10 @@ class WatchApp(App[None]):
         the pane's width."""
         width = self.size.width if width is None else width
         narrow = width < RAIL_COLUMNS
-        tabs = self.query_one("#tabs", TabRow)
-        tabs.update(tab_row(self.session.tab, pane_width(width), tabs.has_focus, narrow))
+        for row in self.query(TabRow):
+            row.update(tab_row(self.session.tab_of(row.pane), pane_width(width), row.has_focus, narrow, pane=row.pane))
         for pane in PANE_IDS:
-            if pane != "phases":
+            if pane not in PANE_TABS:
                 self.query_one(f"#title-{pane}", Static).update(pane_title(pane, narrow))
 
     def _render_overview(self, width: int | None = None, height: int | None = None) -> None:

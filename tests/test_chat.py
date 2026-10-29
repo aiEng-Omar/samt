@@ -250,11 +250,13 @@ def test_the_system_prompt_names_the_screen_and_shows_what_is_on_it(planted: Pat
     # The default view says nothing about a screen: the window fills it in.
     assert "The user is looking at" not in system_prompt(view(planted))
     # Today's five, the Phases pane's tabs and the Files pane by their old
-    # names, so the prompt a turn on them is shown is unchanged; and one
-    # sentence for each other pane of the window.
+    # names, so the prompt a turn on them is shown is unchanged; one sentence
+    # for each tab of History and Settings; and one for each other pane.
     assert set(SCREEN_NOTES) == {
         "report", "tree", "distance", "state", "contradictions",
-        "home", "agents", "next", "history", "settings",
+        "home", "agents", "next",
+        "runs", "criterion", "spend",
+        "setup", "health", "measure", "hooks",
     }
 
 

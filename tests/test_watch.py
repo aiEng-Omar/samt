@@ -40,8 +40,9 @@ from typer.testing import CliRunner
 import samt.cli
 import samt.vault
 import samt.watch
+from samt import history
 from samt.chat import MAX_CALLS, Turn
-from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
+from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, setup_lines, watch_app
 from samt.loader import PROJECT_STATE, load
 from samt.models import Claim, Verdict
 from samt.proposer import KEY_ENV, Proposed, ProposerError
@@ -67,6 +68,7 @@ from samt.views import (
     BLOCK_CELL,
     MODEL_CALL,
     NAMES_NO_FILE,
+    NO_HISTORY,
     NO_MODEL_CALL,
     NO_RUN,
     STATUS_WIDTH,
@@ -217,12 +219,16 @@ def session(**overrides) -> Session:
 
 
 def showing(s: Session, screen: str) -> Session:
-    """`s` on `screen` -- a Phases tab, `tree` for Files, or a pane by its id
-    -- through the session's own transitions."""
+    """`s` on `screen` -- a tab of Phases, History or Settings, `tree` for
+    Files, or a pane by its id -- through the session's own transitions."""
     if screen == "tree":
         s.on_open("files")
     elif screen in TAB_IDS:
         s.on_tab(screen)
+    elif screen in samt.watch.tab_ids("history"):
+        s.on_pane_tab("history", screen)
+    elif screen in samt.watch.tab_ids("settings"):
+        s.on_pane_tab("settings", screen)
     else:
         s.on_open(screen)
     assert s.screen == screen
@@ -1300,13 +1306,16 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
         await pilot.press("exclamation_mark")
         await pilot.pause()
         assert app.screen_text().startswith("1 contradiction:")
-        # Every other pane: what it shows, under its own name.
-        for key, pane in (("A", "agents"), ("N", "next"), ("Y", "history"), ("O", "settings")):
+        # Every other pane: what it shows, under its own name -- History and
+        # Settings under their open tab's, once the tab has been read.
+        for key, pane, screen in (
+            ("A", "agents", "agents"), ("N", "next", "next"), ("Y", "history", "runs"), ("O", "settings", "setup"),
+        ):
             await pilot.press(key)
-            await pilot.pause()
-            assert app.session.chat_view(5, app.screen_text()).screen == pane
+            await reached(app, pilot, lambda: app.screen_text() != samt.watch.READING)
+            assert app.session.chat_view(5, app.screen_text()).screen == screen
             assert app.screen_text() == "\n".join(pane_lines(app.session, pane))
-        assert app.screen_text().startswith(samt.watch.SETTINGS)
+        assert app.screen_text().startswith(f"{planted.resolve()}: set up")
 
 
 def test_transcript_text_never_parses_markup():
@@ -2136,7 +2145,7 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
     visits = (
         ("H", "home"), ("P", "report"), ("D", "distance"), ("S", "state"),
         ("exclamation_mark", "contradictions"), ("exclamation_mark", "report"),
-        ("T", "tree"), ("A", "agents"), ("N", "next"), ("Y", "history"), ("O", "settings"),
+        ("T", "tree"), ("A", "agents"), ("N", "next"), ("Y", "runs"), ("O", "setup"),
     )
     seen: dict[str, set[str]] = {}
 
@@ -2518,8 +2527,9 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
 
 def test_hints_say_what_the_keys_do_on_each_screen():
     s = session()
-    for screen in ("report", "tree", "distance", "state", "contradictions", *PANE_IDS):
-        if screen in ("phases", "files"):
+    tabbed = (*samt.watch.tab_ids("history"), *samt.watch.tab_ids("settings"))
+    for screen in ("report", "tree", "distance", "state", "contradictions", *PANE_IDS, *tabbed):
+        if screen in ("phases", "files", "history", "settings"):
             continue
         line = hints(showing(s, screen))
         assert line.endswith(HINTS) and "esc menu" in line, screen
@@ -2702,7 +2712,10 @@ async def test_in_manual_mode_a_change_starts_no_look(planted: Path):
         app._changed()
         await settle(app, pilot, lambda: app.session.changes == 1)
         assert app.session.looked_at == first and app.session.changes == 1
-        assert "Mode        manual" in shown(app, "#home") and "mode manual" in shown(app, "#settings")
+        assert "Mode        manual" in shown(app, "#home")
+        # Settings says it as `samt setup --show` does.
+        await pilot.press("O")
+        await reached(app, pilot, lambda: "manual --" in shown(app, "#settings"))
         await pilot.press("L")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert app.session.looked_at != first and app.session.changes == 0
@@ -3084,12 +3097,28 @@ def test_no_word_banned_from_a_screen_is_on_any_pane(planted: Path):
     s.inputs = load(planted)
     s.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
     lines = [header(s), *header_right(s), *alerts(s), *keys_everywhere(s)]
-    for pane in ("home", "agents", "next", "history", "settings"):
+    for pane in ("home", "agents", "next"):
         lines += pane_lines(s, pane)
         lines.append(samt.watch.pane_title(pane, narrow=True).plain)
     s.findings = ()
     lines += pane_lines(s, "agents")
     lines.append(tab_row("report", 200, narrow=True).plain)
+    # History and Settings: every tab before its read, then with what each
+    # command's own function reads here, a run opened, and the window's words.
+    for pane in ("history", "settings"):
+        lines.append(tab_row(s.tab_of(pane), 200, narrow=True, pane=pane).plain)
+        for tab in samt.watch.tab_ids(pane):
+            lines += samt.watch.tab_lines(s, tab)
+    history.write(planted, judged(planted).report, source="cli", run_tests=False, model=None)
+    s.criterion = "2.1"
+    for tab in samt.watch.READ_TABS:
+        s.on_read(tab, samt.watch.read_tab(planted, tab, s.criterion))
+        lines += samt.watch.tab_lines(s, tab)
+        lines.append(hints(showing(s, tab)))
+    s.on_open_run(0)
+    lines += samt.watch.tab_lines(s, "runs")
+    lines.append(hints(s))
+    lines += [samt.watch.READ_FAILED, NO_HISTORY]
     lines += list(samt.chat.SCREEN_NOTES.values())
     for line in lines:
         assert banned(line) == [], line
@@ -3149,7 +3178,15 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         home = shown(app, "#home")
         assert "State file  PROJECT_STATE.md behind the disk" in home
         assert "3 commits since the last full run (a1b2c3d)" in home
-        assert f"Mode        {mode_words(app.session)}" in home and mode_line(app.session) in shown(app, "#settings")
+        assert f"Mode        {mode_words(app.session)}" in home
+        # The mode on Settings too: its Setup tab, `samt setup --show`'s lines.
+        await pilot.press("O")
+        setup_shown = [*setup_lines(planted), *samt.watch.SETUP_TO_CHANGE]
+        await reached(
+            app, pilot,
+            lambda: shown(app, "#settings").splitlines() == samt.watch.reflowed(setup_shown, app._text_width()),
+        )
+        await pilot.press("H")
         # The agents' section: the Agents pane.
         app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
         app._render()
@@ -3214,8 +3251,8 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         assert app.session.chat_view(5, app.screen_text()).screen == "agents"
         assert app.screen_text() == app.session.findings[0]
         assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
-            set(PANE_IDS) - {"phases", "files"}
-        )
+            set(PANE_IDS) - {"phases", "files", "history", "settings"}
+        ) | set(samt.watch.READ_TABS)
         # shift+q quits: unchanged.
         await pilot.press("Q")
         await pilot.pause()
@@ -3330,7 +3367,7 @@ async def test_the_sidebar_is_full_at_120_a_rail_at_80_and_hidden_at_50_until_ta
         await pilot.press("enter")
         await pilot.pause()
         assert app.session.pane == "history" and not side.display
-        assert app.query_one("#pane-history").has_focus
+        assert app.focused is not None and "pane-history" in ancestors(app.focused)
         # Escape in a pane does not open it: Tab does.
         await pilot.press("escape")
         await pilot.pause()
@@ -3491,3 +3528,197 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         await pilot.press("enter")
         await pilot.pause()
         assert app.session.screen == "next" and calls == [planted]
+
+
+# --- History and Settings: each command's own lines, read when a tab opens -----------
+
+
+def test_history_and_settings_open_on_their_first_tab_and_keep_the_one_left():
+    s = session()
+    s.on_open("history")
+    assert s.screen == "runs" and s.pane == "history"
+    s.on_open("settings")
+    assert s.screen == "setup"
+    s.on_pane_tab("history", "spend")
+    s.on_pane_tab("settings", "hooks")
+    s.on_open("home")
+    s.on_open("history")
+    assert s.screen == "spend"
+    s.on_open("settings")
+    assert s.screen == "hooks"
+    assert s.tab_of("phases") == "report"
+    with pytest.raises(ValueError):
+        s.on_pane_tab("history", "setup")
+
+
+def test_a_tab_says_reading_until_its_read_comes_back_and_never_no_run():
+    s = session()
+    for tab in samt.watch.READ_TABS:
+        if tab != "criterion":
+            assert samt.watch.tab_lines(s, tab) == [samt.watch.READING]
+    assert samt.watch.tab_lines(s, "criterion") == [samt.watch.CRITERION_ASK]
+    s.criterion = "2.1"
+    assert samt.watch.tab_lines(s, "criterion")[-1] == samt.watch.READING
+    s.on_read("runs", None)
+    assert samt.watch.tab_lines(s, "runs") == [NO_HISTORY]
+    s.on_read("setup", ("a", "b"))
+    assert samt.watch.tab_lines(s, "setup") == ["a", "b", *samt.watch.SETUP_TO_CHANGE]
+
+
+def test_a_run_opened_shows_its_report_and_its_own_keys(planted: Path):
+    history.write(planted, judged(planted).report, source="cli", run_tests=False, model=None)
+    s = showing(session(root=planted), "runs")
+    s.on_read("runs", samt.cli.history_runs(planted))
+    assert hints(s).startswith("↑↓ move  enter open the run")
+    s.on_open_run(0)
+    assert samt.watch.tab_lines(s, "runs") == samt.views.recorded_lines(s.history.rows[0])
+    assert hints(s).startswith(samt.watch.OPENED_RUN_HINTS)
+    # A later read with no run left closes the one opened.
+    s.on_read("runs", None)
+    assert s.opened_run is None
+
+
+@pytest.mark.anyio
+async def test_history_shows_the_runs_opens_one_and_reads_each_tab(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("Y")
+        await reached(app, pilot, lambda: app.session.history_read)
+        assert shown(app, "#history") == NO_HISTORY
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        # The check wrote its entry; the open History tab read it again.
+        await reached(app, pilot, lambda: app.session.history is not None and app.query_one("#runs").display)
+        runs = samt.cli.history_runs(planted)
+        assert app.session.history.lines() == runs.lines()
+        assert shown(app, "#runs-head").splitlines() == list(runs.head)
+        listed = app.query_one("#runs", ListView)
+        await reached(app, pilot, lambda: app.focused is listed)
+        assert listed.index == len(runs.rows) - 1
+        project, config = tree(planted), tree(config_dir())
+        # Enter on a run: its report as recorded, under the words that say so.
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.session.opened_run == 0 and app.query_one("#history-scroll").has_focus)
+        assert shown(app, "#history").splitlines() == samt.views.recorded_lines(runs.rows[0])
+        assert app.screen_text().splitlines() == samt.views.recorded_lines(runs.rows[0])
+        # Enter again: the table.
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.session.opened_run is None and listed.has_focus)
+        # The tab row: right is Criterion, its field, every key typing in it.
+        app.query_one("#tabs-history").focus()
+        await pilot.press("right")
+        await reached(app, pilot, lambda: app.session.screen == "criterion")
+        assert "▌Criterion" in shown(app, "#tabs-history")
+        app.query_one("#criterion", Input).focus()
+        await pilot.press("C", "2", "full_stop", "1")
+        assert app.query_one("#criterion", Input).value == "C2.1" and app.session.busy is None
+        await pilot.press("home", "delete", "enter")
+        await reached(app, pilot, lambda: "criterion" in app.session.read)
+        assert app.session.read["criterion"] == samt.cli.history_criterion(planted, "2.1")
+        assert shown(app, "#criterion-ask") == samt.watch.CRITERION_ASK
+        assert shown(app, "#history").splitlines() == list(samt.cli.history_criterion(planted, "2.1"))
+        # Right again: Spend.
+        app.query_one("#tabs-history").focus()
+        await pilot.press("right")
+        await reached(app, pilot, lambda: "spend" in app.session.read)
+        assert app.session.read["spend"] == samt.cli.history_spend(planted)
+        # Reading wrote nothing and called nothing.
+        assert tree(planted) == project and tree(config_dir()) == config
+        assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_settings_shows_each_command_s_lines_and_the_command_to_type(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        project, config = tree(planted), tree(config_dir())
+        await pilot.press("O")
+        expected = {
+            "setup": [*samt.cli.setup_lines(planted), *samt.watch.SETUP_TO_CHANGE],
+            "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_TO_CHANGE],
+            "measure": [*samt.cli.measure_lines(planted), *samt.watch.MEASURE_TO_CHANGE],
+            "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
+        }
+        for at, (tab, lines) in enumerate(expected.items()):
+            if at:
+                app.query_one("#tabs-settings").focus()
+                await pilot.press("right")
+            await reached(app, pilot, lambda: app.session.screen == tab and tab in app.session.read)
+            # The command's lines, broken at the pane's width; whole for the chat.
+            assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
+            assert app.screen_text().splitlines() == lines
+            assert app.session.chat_view(5, app.screen_text()).screen == tab
+        assert tree(planted) == project and tree(config_dir()) == config
+        assert calls == []
+
+
+@pytest.mark.anyio
+async def test_a_read_that_raises_is_said_on_its_tab_and_kept_for_stderr(planted: Path):
+    def broken(root, tab, criterion="", *, health=None):
+        raise RuntimeError("a bug")
+
+    app, _, _ = make_app(planted, read=broken)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("Y")
+        await reached(app, pilot, lambda: app.session.history_read)
+        assert shown(app, "#history") == samt.watch.READ_FAILED
+        assert app.session.crashes and "a bug" in app.session.crashes[-1]
+        await pilot.press("O")
+        await reached(app, pilot, lambda: "setup" in app.session.read)
+        assert shown(app, "#settings").startswith(samt.watch.READ_FAILED)
+
+
+@pytest.mark.anyio
+async def test_no_colour_outside_the_palette_on_any_tab_of_history_or_settings(planted: Path, monkeypatch):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        seen: dict[str, set[str]] = {}
+
+        def read(tab: str) -> bool:
+            if tab == "runs":
+                return app.session.history_read
+            return tab == "criterion" or tab in app.session.read
+
+        for pane, key in (("history", "Y"), ("settings", "O")):
+            await pilot.press(key)
+            for at, tab in enumerate(samt.watch.tab_ids(pane)):
+                if at:
+                    app.query_one(f"#tabs-{pane}").focus()
+                    await pilot.press("right")
+                await reached(app, pilot, lambda: app.session.screen == tab and read(tab))
+                seen[tab] = frame(app)[1]
+        await pilot.press("Y")
+        app.action_step_tab(-2, "history")
+        await reached(app, pilot, lambda: app.query_one("#runs").display)
+        app.query_one("#runs").focus()
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.session.opened_run is not None)
+        seen["opened run"] = frame(app)[1]
+    for screen, colours in seen.items():
+        assert colours <= PALETTE, (screen, sorted(colours - PALETTE))
+
+
+def test_a_command_s_line_breaks_at_the_pane_under_its_own_column_and_keeps_its_words():
+    doctor_line = "  ok    endpoint    openrouter at https://openrouter.ai/api/v1 (default; no key exported or stored)"
+    prose = "  `samt pause` in a terminal stops everything automatic here; `samt resume` starts it again"
+    broken = samt.watch.reflowed([doctor_line, prose, "short"], 60)
+    assert broken == [
+        "  ok    endpoint    openrouter at",
+        "                    https://openrouter.ai/api/v1 (default;",
+        "                    no key exported or stored)",
+        "  `samt pause` in a terminal stops everything automatic",
+        "  here; `samt resume` starts it again",
+        "short",
+    ]
+    assert all(len(line) <= 60 for line in broken)
+    # Nothing is rewritten: the words are the command's, in order.
+    assert " ".join(" ".join(broken).split()) == " ".join(" ".join([doctor_line, prose, "short"]).split())
+    # A word longer than the pane stays whole.
+    assert samt.watch.reflowed(["  key  " + "C:/" + "x" * 80], 40)[-1].endswith("x" * 80)
