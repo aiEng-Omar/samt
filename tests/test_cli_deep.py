@@ -122,6 +122,21 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
     assert "deep 1/5" not in before_first
 
 
+def test_samt_check_deep_says_beneath_its_items_that_check_has_a_goal_of_its_own(monkeypatch, planted: Path):
+    write(planted, "check/FINAL_RESULT.md", "# Another goal\n\n## Phase 1: one\n- it works\n")
+    monkeypatch.chdir(planted)
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, ["--deep"], prog_name=samt.cli.CHECK_PROG)
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    lines = result.stderr.splitlines()
+    assert lines.count(f"  {samt.cli.CHECK_FOLDER}") == 1
+    # The last line beneath the four items' (`Cost:`, wrapped), and before the observations' line.
+    after_cost = lines[next(i for i, line in enumerate(lines) if line.startswith("  Cost:")) + 1 :]
+    assert next(line for line in after_cost if not line.startswith(" " * 4)) == f"  {samt.cli.CHECK_FOLDER}"
+    # Said once, under the screen: never again as a refusal's `samt:` line.
+    assert f"samt: {samt.cli.CHECK_FOLDER}" not in result.stderr
+
+
 def test_the_rounds_are_behind_details_and_the_summary_is_the_investigators_line(monkeypatch, planted: Path):
     # Rule 4 (docs/boundaries/screens.md): one line per role when it
     # finishes -- the investigator's, in the result section -- and the

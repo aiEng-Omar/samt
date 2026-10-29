@@ -141,9 +141,9 @@ from test_history import make_report
 from test_proposer import FakeClient, contains, describe, exists, proposal, tool_call
 from typer.testing import CliRunner
 
-from samt import history, ledger, vault
+from samt import history, ledger, trust, vault
 import samt.cli
-from samt.cli import app, sync_app
+from samt.cli import CHECK_FOLDER, app, main, sync_app
 from samt.loader import DERIVED_BEGIN, load
 from samt import measure
 from samt.measure import GOLDENS
@@ -534,6 +534,116 @@ def test_json_report_is_the_expected_one(monkeypatch, name: str):
     assert result.exit_code == EXIT.get(name, 0), result.stderr
     Report.model_validate(json.loads(result.stdout))
     check(name, ".json", result.stdout)
+
+
+# --- `samt check`: the basic run's name, one body under two spellings ----------------
+
+
+def spelled(capsys, name: str, *argv: str, here: bool = False, prepare=None) -> tuple[int, str, str]:
+    """`main()` as `samt *argv` on a golden project: the exit code, stdout and stderr.
+
+    Through `main`, not `app`: the dispatch is what is under test. Every run
+    starts from the same disk -- a fresh copy at one fixed path, a fresh
+    config directory at another -- so two spellings can be compared byte for
+    byte, with no history or ledger line the first left behind for the
+    second. `here` runs from inside the copy, for the spellings that name no
+    ROOT; otherwise the copy's path follows `argv`.
+    """
+    assert _workspace is not None, "the _copies fixture owns the destination"
+    root = _workspace / "spelled" / name
+    config = _workspace / "spelled-config"
+    for each in (root.parent, config):
+        shutil.rmtree(each, ignore_errors=True)
+    shutil.copytree(GOLDEN / name, root)
+    config.mkdir()
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(trust, "config_dir", lambda: config)
+        patched.delenv(KEY_ENV, raising=False)
+        use_client(patched, FakeClient(completion_for(name)))
+        if name in PREPARE:
+            PREPARE[name](root)
+        if prepare is not None:
+            prepare(root)
+        if name in DURING:
+            real = samt.cli.propose
+
+            def moving(*call_args, **call_kwargs):
+                DURING[name](root)
+                return real(*call_args, **call_kwargs)
+
+            patched.setattr(samt.cli, "propose", moving)
+        if here:
+            patched.chdir(root)
+        patched.setattr(sys, "argv", ["samt", *argv, *([] if here else [str(root)]), *RUN.get(name, [])])
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+    captured = capsys.readouterr()
+    return exit_info.value.code or 0, captured.out, captured.err
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_samt_check_and_samt_dot_are_one_command_byte_for_byte(capsys, name: str):
+    # The spellings that name no ROOT, on the text report...
+    plain = spelled(capsys, name, ".", here=True)
+    assert plain[0] == EXIT.get(name, 0), plain[2]
+    assert spelled(capsys, name, "check", here=True) == plain
+    # ...and the ones that name it, on --json: `samt check ROOT` takes a root.
+    named = spelled(capsys, name, "--json")
+    assert named[0] == EXIT.get(name, 0), named[2]
+    assert spelled(capsys, name, "check", "--json") == named
+    check(name, ".json", named[1])
+
+
+def goal_in_check(root: Path) -> None:
+    (root / "check").mkdir()
+    (root / "check" / "FINAL_RESULT.md").write_text("# Another goal\n\n## Phase 1: one\n- `a.py` defines `def a`\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["java_auth", "planted"])
+def test_samt_check_says_once_beneath_its_items_that_check_has_a_goal_of_its_own(capsys, name: str):
+    # java_auth calls no model (its one-line screen), planted calls one (the four items).
+    code, out, err = spelled(capsys, name, "check", here=True, prepare=goal_in_check)
+    assert code == EXIT.get(name, 0), err
+    lines = err.splitlines()
+    assert lines.count(f"  {CHECK_FOLDER}") == 1
+    at = lines.index(f"  {CHECK_FOLDER}")
+    screen_top = next(i for i, line in enumerate(lines) if line.startswith("samt .:"))
+    assert all(line.startswith(" ") for line in lines[screen_top + 1 : at]), "beneath the title and items, first in the body"
+    assert not any(line.lstrip().startswith(("note:", "-")) for line in lines[screen_top + 1 : at])
+    # The report is untouched by it.
+    assert out == spelled(capsys, name, "check", here=True)[1]
+
+
+@pytest.mark.parametrize(
+    ("argv", "here", "prepare"),
+    [
+        (("check",), True, None),  # no ./check at all
+        (("check",), True, lambda root: (root / "check").mkdir()),  # a folder named check, no goal in it
+        ((".",), True, goal_in_check),  # `samt .` named its folder
+        (("check", "."), True, goal_in_check),  # so did `samt check .`
+        (("check",), False, goal_in_check),  # and `samt check ROOT`
+    ],
+)
+def test_the_check_folder_line_appears_only_for_samt_check_with_no_root_and_a_goal_in_check(capsys, argv, here, prepare):
+    code, out, err = spelled(capsys, "java_auth", *argv, here=here, prepare=prepare)
+    assert code == EXIT["java_auth"], err
+    assert CHECK_FOLDER not in err and CHECK_FOLDER not in out
+
+
+def test_a_samt_check_refused_for_want_of_a_goal_still_names_the_one_in_check(capsys, tmp_path, monkeypatch):
+    goal_in_check(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["samt", "check"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    err = capsys.readouterr().err.splitlines()
+    assert exit_info.value.code == 2
+    assert err[-1] == f"samt: {CHECK_FOLDER}" and err.count(f"samt: {CHECK_FOLDER}") == 1
+    # `samt .` is refused the same way, without the line.
+    monkeypatch.setattr(sys, "argv", ["samt", "."])
+    with pytest.raises(SystemExit):
+        main()
+    assert CHECK_FOLDER not in capsys.readouterr().err
 
 
 # --- what each project is for --------------------------------------------------------

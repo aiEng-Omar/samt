@@ -370,9 +370,36 @@ investigator's rounds and the record of work's lines."""
 
 OBSERVE_NEEDS_DEEP = "--observe and --no-observe need --deep: observations come from the investigator's reads"
 
+CHECK_PROG = "samt check"
+"""The basic run's name (the plan, step 0b): `main`
+dispatches `samt check [ROOT]` to the same `app` as `samt .` and `samt
+ROOT`, under this name -- one body, two spellings."""
+
+CHECK_FOLDER = "./check has a goal of its own: `samt ./check` checks it"
+"""Beneath the items of `samt check` with no ROOT, when `./check` holds a
+FINAL_RESULT.md: until 2026-10-29 that spelling checked `./check`."""
+
+
+def check_folder(ctx: typer.Context) -> tuple[str, ...]:
+    """`CHECK_FOLDER`, once, when this run was typed `samt check` with no
+    ROOT and `./check` holds a goal; else nothing. `samt .`, `samt check .`
+    and `samt check ROOT` named their folder, so they get no line. The
+    source is read by its name: Typer carries click's enum in a private
+    module of its own."""
+    source = ctx.get_parameter_source("root")
+    if ctx.info_name != CHECK_PROG or source is None or source.name != "DEFAULT":
+        return ()
+    return (CHECK_FOLDER,) if (Path("check") / FINAL_RESULT).is_file() else ()
+
+
+def beneath(shown: screen.Screen, lines: tuple[str, ...]) -> screen.Screen:
+    """`shown` with `lines` first in its body, right beneath its items."""
+    return replace(shown, body=(*lines, *shown.body)) if lines else shown
+
 
 @app.command()
 def run(
+    ctx: typer.Context,
     root: RootArgument = Path("."),
     json_output: Annotated[
         bool,
@@ -410,9 +437,13 @@ def run(
 
     `samt mcp [ROOT]` serves the same checks to an MCP client (Claude Code,
     Cursor) over stdio.
+
+    `samt check [ROOT]`, `samt .` and `samt ROOT` are the same command.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    aside = check_folder(ctx)
+    shown: list[str] = []
     if observe is not None and not deep:
         # Before anything is read or spent: neither flag has a meaning alone.
         print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
@@ -433,10 +464,18 @@ def run(
         # measured on the sample projects among them -- a fact about the
         # model, and nothing a verdict rests on.
         permit_call(root, consent)
-        print(check_screen(root, consent, before, details=details).render(), file=sys.stderr, flush=True)
+        print(beneath(check_screen(root, consent, before, details=details), aside).render(), file=sys.stderr, flush=True)
+        shown.extend(aside)
 
     def free(inputs: Inputs, checks_commands: bool) -> None:
-        print(free_screen(inputs, checks_commands).render(), file=sys.stderr, flush=True)
+        print(beneath(free_screen(inputs, checks_commands), aside).render(), file=sys.stderr, flush=True)
+        shown.extend(aside)
+
+    def unsaid() -> None:
+        # A run refused before its screen still says where the goal is: a
+        # folder with none of its own is the likeliest reason it was refused.
+        for line in aside if not shown else ():
+            print(f"samt: {line}", file=sys.stderr)
 
     used: list[str] = []
     try:
@@ -448,7 +487,9 @@ def run(
             announce=announce,
             tell=_tell,
             investigate=(
-                investigator(root, consent, run_tests=run_tests, observe=observe, details=details, done=used.append)
+                investigator(
+                    root, consent, run_tests=run_tests, observe=observe, details=details, done=used.append, aside=aside, shown=shown
+                )
                 if deep
                 else None
             ),
@@ -457,11 +498,13 @@ def run(
         )
     except Held as exc:
         print(f"samt: no model call: {exc}", file=sys.stderr)
+        unsaid()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except (LoaderError, SnapshotError, ProposerError) as exc:
         print(f"samt: {exc}", file=sys.stderr)
         if isinstance(exc, TimedOut):
             unanswered(root, consent, "propose", exc)
+        unsaid()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
         # A bug, not an outcome. Still exit 2 — a hook must never mistake a
@@ -857,6 +900,8 @@ def investigator(
     warn: Callable[[str], None] | None = None,
     details: bool = False,
     done: Callable[[str], None] | None = None,
+    aside: tuple[str, ...] = (),
+    shown: list[str] | None = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
     the consent boundary asks of a paid call wired around it. `observe` is
@@ -874,7 +919,8 @@ def investigator(
     machine and that it can include secrets written into source code, the
     cost typically and at most -- and the observations' line. Each round's
     line is said only with `details`; what the investigation used, one
-    line, goes to `done` (the result section) when given.
+    line, goes to `done` (the result section) when given. `aside` goes
+    first beneath the items (`check_folder`), and onto `shown` once said.
     Before every later call the gate is asked again with the trust file read
     afresh, and a pause is honoured even at a terminal: the first call was
     typed, the rest are the agent's. Each model call is a ledger line the
@@ -889,8 +935,10 @@ def investigator(
         model = resolve_model(root=root)
         observing = deep_module.observing(destination(root), observe)
         permit_call(root, consent)
-        shown = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
-        print(shown.render(), file=sys.stderr, flush=True)
+        opening = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
+        print(beneath(opening, aside).render(), file=sys.stderr, flush=True)
+        if shown is not None:
+            shown.extend(aside)
 
         def written(problem: str | None) -> None:
             if problem:
@@ -7014,5 +7062,7 @@ def main() -> None:
         seal_app(sys.argv[2:], prog_name="samt seal")
     elif sys.argv[1:2] == ["measure"]:
         measure_app(sys.argv[2:], prog_name="samt measure")
+    elif sys.argv[1:2] == ["check"]:
+        app(sys.argv[2:], prog_name=CHECK_PROG)
     else:
         app()

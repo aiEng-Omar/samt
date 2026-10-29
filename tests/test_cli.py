@@ -14,6 +14,7 @@ stops a report from being produced exits 2 and leaves stdout empty, so a
 
 import io
 import json
+import sys
 import tomllib
 from pathlib import Path
 
@@ -641,6 +642,19 @@ def test_help_says_what_run_tests_actually_does():
     # The honest limit, in the user's face at the moment of choosing.
     result = runner.invoke(app, ["--help"])
     assert "runs its code" in plain(result.stdout)
+
+
+def test_samt_check_is_dispatched_to_the_same_command_under_its_own_name(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["samt", "check", "--help"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code in (0, None)
+    checked = " ".join(plain(capsys.readouterr().out).split())
+    assert "Usage: samt check [OPTIONS] [root]" in checked
+    assert "`samt check [ROOT]`, `samt .` and `samt ROOT` are the same command." in checked
+    # The same help, word for word, but for the name in the usage line.
+    shown = " ".join(plain(runner.invoke(app, ["--help"], prog_name="samt").stdout).split())
+    assert checked == shown.replace("Usage: samt [OPTIONS]", "Usage: samt check [OPTIONS]")
 
 
 # --- --run-tests: the one switch that executes anything ----------------------------
