@@ -1525,6 +1525,10 @@ class WatchApp(App[None]):
         Binding("Q", "quit", "Quit", priority=True),
     ]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (60, "-wide")]
+    # Textual's own command palette is off: on `ctrl+p` it offered Theme,
+    # which repaints outside `PALETTE`, and Screenshot, which writes a file
+    # the window never writes. Off, `ctrl+p` binds to nothing.
+    ENABLE_COMMAND_PALETTE = False
 
     def __init__(
         self,

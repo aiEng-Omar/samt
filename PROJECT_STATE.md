@@ -3602,6 +3602,7 @@ cannot be contradicted by a failing command.
 - 2026-10-29 -- the window plan revised for the user's requirement that every samt feature is usable from the window (a plan only; no code, no model called), on the `watch-layout-plan` branch: the plan -- rewritten: the ten answers of 2026-10-29 folded in (seven as recommended; 6, 7, 8 changed), plain `samt` at a terminal opening the window, the table of where every feature lives, the conversation (a command's own body run in a pane with `ask`, `say` and a hidden `ask_secret`, Escape as end of input), new drawings (Home with no goal and init's flow, the investigator's four items with the observations line, the `Sealed` tab withheld from the chat, setup's five questions with the key in a hidden field, `Measure`, hooks install and remove with their confirmations), twelve boundary sentences that change, fifteen steps, the tests, four new questions (11-14).
 - 2026-10-29 -- the window plan's second revision (a plan only; no code, no model called), on the `watch-layout-plan` branch: the plan -- edited: questions 11-14 recorded as decided; a section for `samt check [ROOT]` as the basic run's name (one body, two spellings, `samt .` and `samt ROOT` kept, the table of every screen string that changes, the wire's strings kept, a folder named `check`); a section "Check and look again" (`shift+c` becomes the check, the free re-check moves to `shift+l` look again, `shift+r` retired to a note that starts nothing, the window's words and the tiers' code names renamed to match); the drawings, the key map, the feature table, the boundary sentences (13, 14), the steps (0b, 0c, 15) and the tests updated; three new questions (15-17).
 - 2026-10-29 -- the window plan's answers 15-17 folded in (a plan only; no code, no model called), on the `watch-layout-plan` branch: the plan -- edited: `shift+c` as the check with no transition question, the `./check` line's words, the agent note left unchanged; the three recorded as decided and no question left open.
+- 2026-10-29 -- step 0 of the plan (the palette defect; offline, no model called), on the `watch-palette-defect` branch from main: `src/samt/watch.py` -- `WatchApp.ENABLE_COMMAND_PALETTE = False`, so Textual's own palette (Theme repainting outside `PALETTE`, Screenshot writing a file) no longer opens on `ctrl+p`; `tests/test_watch.py` -- `test_ctrl_p_opens_nothing_and_textuals_system_commands_are_never_reached` (the key outside and inside the ask field and the action itself push no screen, type nothing, and `get_system_commands` is never called).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3755,12 +3756,12 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-10-28 -->
+<!-- samt:derived begin 2026-10-29 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 747 files in 191 directories; 2576 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 747 files in 191 directories; 2577 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 270 .json, 245 .py, 157 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
@@ -3769,7 +3770,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1523 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1523 top-level symbols)
-- `tests/` — 365 files, 2552 test functions; 2 subdirectories: fixtures, golden; 49 files here (3144 top-level symbols)
+- `tests/` — 365 files, 2553 test functions; 2 subdirectories: fixtures, golden; 49 files here (3145 top-level symbols)
 - `tests/fixtures/` — 230 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 109 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (186 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

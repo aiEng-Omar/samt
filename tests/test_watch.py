@@ -2061,6 +2061,37 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
     assert seen["report"] == PALETTE
 
 
+@pytest.mark.anyio
+async def test_ctrl_p_opens_nothing_and_textuals_system_commands_are_never_reached(planted: Path, monkeypatch):
+    # Regression: Textual's palette opened on `ctrl+p`, and its system
+    # commands included Theme (colours outside `PALETTE`) and Screenshot (a
+    # file the window writes). The palette test above never pressed the key.
+    reached_commands = []
+    monkeypatch.setattr(
+        WatchApp, "get_system_commands", lambda self, screen: reached_commands.append(screen) or iter(())
+    )
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        assert not app.use_command_palette
+        assert all(binding.action != "command_palette" for _, binding in app._bindings)
+        stack = list(app.screen_stack)
+        await pilot.press("ctrl+p")
+        await settle(app, pilot, only_quiet)
+        assert app.screen_stack == stack
+        await pilot.press("slash")
+        await reached(app, pilot, lambda: app.query_one("#ask", Input).has_focus)
+        await pilot.press("ctrl+p")
+        await settle(app, pilot, only_quiet)
+        assert app.screen_stack == stack
+        assert app.query_one("#ask", Input).value == ""
+        # The action itself, reached by any other road, opens nothing either.
+        await app.run_action("command_palette")
+        await settle(app, pilot, only_quiet)
+        assert app.screen_stack == stack
+    assert reached_commands == [] and calls == []
+
+
 def test_contradicted_is_one_reverse_treatment_on_every_screen(planted: Path):
     assert _VERDICT_STYLE[Verdict.CONTRADICTED] == _PART_STYLE["CONTRADICTED"] == _ALARM
     assert "reverse" in _ALARM and "bold" in _ALARM and BRIGHT in _ALARM
