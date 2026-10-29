@@ -63,8 +63,13 @@ block: the peek, the chat, the ask field, the hints. Moving the sidebar's
 highlight changes no pane; Enter does, and moves focus into it; Escape brings
 focus back to the sidebar. Under `WIDE_COLUMNS` the sidebar is a rail of
 letters, and under `RAIL_COLUMNS` it is hidden until Tab opens it over the
-pane. Phases holds the report screen and its three derived views as tabs
-(`TABS`); Files holds the tree; the others say in a sentence what they hold.
+pane. Home is what opens (`views.home`): where the project stands, then
+Start here before the session's first check, and "Needs you" in three groups
+-- the report's contradictions and broken guards, the agents' findings, what
+is the person's to do; Enter on a row opens the pane or tab it names and
+starts nothing. Phases holds the report screen and its three derived views as
+tabs (`TABS`); Files holds the tree; the others say in a sentence what they
+hold.
 
 `shift+t` opens the file tree (`tree.py`), the Files pane: the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
@@ -133,6 +138,7 @@ from functools import partial
 from pathlib import Path
 
 from rich.console import Console, Group, RenderableType
+from rich.padding import Padding
 from rich.rule import Rule as RichRule
 from rich.style import Style
 from rich.table import Table
@@ -171,10 +177,14 @@ from samt.cli import (
     spend_sealed,
     staleness,
     agents_lines,
+    agents_summary,
+    next_named,
+    on_record,
     retried_line, typed_price,
     wire,
 )
-from samt.loader import PROJECT_STATE, LoaderError, casefolds, load
+from samt.init import is_scaffold
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
 from samt.report import (
@@ -201,10 +211,13 @@ from samt.trust import DEFAULT, Consent
 from samt.trust import load as load_trust
 from samt.tree import build as build_tree
 from samt.views import (
+    FROM_THE_AGENTS,
     MODEL_CALL,
     NO_MODEL_CALL,
     STATUS_WIDTH,
+    Agents,
     Entry,
+    Facts,
     Fold,
     Heading,
     Item,
@@ -212,9 +225,12 @@ from samt.views import (
     Node,
     OpenKey,
     Row,
+    Title,
+    Todo,
     contradictions,
     distance,
-    no_run,
+    home,
+    home_text,
     outline,
     overview,
     rows_text,
@@ -343,6 +359,19 @@ class Looked:
     every verdict pane. Display: no tier and no verdict reads them, and the
     window has no key that runs the agents."""
 
+    agents: Agents | None = None
+    """The same result structured for Home's "Needs you" (`cli.agents_summary`)."""
+
+    missing: tuple[str, ...] = ()
+    """Which of the two input files are not on disk: a folder with no goal."""
+
+    scaffold: bool = False
+    """FINAL_RESULT.md is still what `samt init` wrote (`init.is_scaffold`)."""
+
+    on_record: tuple[str, str] | None = None
+    """The newest history entry's moment and summary line (`cli.on_record`),
+    for Home before the session's first check. Display, never an input."""
+
 
 @dataclass
 class Session:
@@ -394,6 +423,16 @@ class Session:
     findings: tuple[str, ...] = ()
     """`samt agents`' newest stored result as the last look read it, for the
     section of its own under the body (`agents_section`)."""
+
+    agents: Agents | None = None
+    missing: tuple[str, ...] = ()
+    scaffold: bool = False
+    on_record: tuple[str, str] | None = None
+    """What Home reads beside the report, as the last look found it (`Looked`)."""
+
+    named: int = 0
+    """How many instructions `samt next` could write now (`cli.next_named`),
+    as the window last counted them after a look or a check: Home's word."""
 
     problem: str | None = None
     goal_changed: bool = False
@@ -610,6 +649,10 @@ class Session:
         self.model_needed = looked.model_needed
         self.goal_changed = looked.goal_changed
         self.findings = looked.findings
+        self.agents = looked.agents
+        self.missing = looked.missing
+        self.scaffold = looked.scaffold
+        self.on_record = looked.on_record
         if looked.run is not None:
             self.run = looked.run
             self.rechecked_at = looked.at
@@ -697,25 +740,42 @@ def look(
     rerun_commands: bool = True,
     staleness: Callable[[Path], str | None] = staleness,
     findings: Callable[[Path], tuple[str, ...]] = agents_lines,
+    agents: Callable[[Path], Agents | None] = agents_summary,
+    on_record: Callable[[Path], tuple[str, str] | None] = on_record,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
     `staleness` is asked once per look for the header's line -- how far HEAD
     has moved since the last full run on record -- and through `cli.py`, so
-    this module still does not open the history; `findings` the same way for
-    `samt agents`' newest stored result, so it opens no store either."""
+    this module still does not open the history; `findings` and `agents` the
+    same way for `samt agents`' newest stored result (the Agents pane's lines,
+    Home's rows), so it opens no store either, and `on_record` for the newest
+    history entry Home shows before the session's first check."""
     at = datetime.now()
     found = findings(root)
+    summary = agents(root)
+    recorded = on_record(root)
     try:
         inputs = load(root)
     except LoaderError as exc:
-        return Looked(at, None, str(exc), None, False, None, False, findings=found)
+        missing = tuple(name for name in (FINAL_RESULT, PROJECT_STATE) if not (root / name).is_file())
+        return Looked(
+            at, None, str(exc), None, False, None, False,
+            findings=found, agents=summary, missing=missing, on_record=recorded,
+        )
+    try:
+        scaffold = is_scaffold((root / FINAL_RESULT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        scaffold = False
     behind = stale(root)
     moved = staleness(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        return Looked(at, inputs, str(exc), None, behind, None, False, moved, findings=found)
+        return Looked(
+            at, inputs, str(exc), None, behind, None, False, moved,
+            findings=found, agents=summary, scaffold=scaffold, on_record=recorded,
+        )
     model_needed = needs_a_model(
         root,
         inputs,
@@ -736,7 +796,10 @@ def look(
                 )
             except GoalChanged:
                 goal_changed = True
-    return Looked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed, found)
+    return Looked(
+        at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
+        findings=found, agents=summary, scaffold=scaffold, on_record=recorded,
+    )
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -1084,30 +1147,39 @@ def alerts(session: Session) -> list[str]:
     return lines
 
 
-def standing(session: Session) -> list[str]:
-    """Home's status lines, the window's own words: the line before the first
-    run with its price, the state file's standing, how far HEAD has moved
-    since the last full run on record, and the mode."""
-    lines: list[str] = []
-    if session.run is None:
-        lines.append(no_run(run_price(session)))
-    if session.behind:
-        lines.append(f"{PROJECT_STATE} behind the disk -- samt sync --write")
-    else:
-        lines.append(f"{PROJECT_STATE} in step with the disk")
-    if session.moved:
-        # History's word, relayed: how far the tree is from the last full run
-        # on record. Not a verdict and not on a verdict's line.
-        lines.append(session.moved)
-    lines.append(mode_line(session))
-    return lines
+def home_facts(session: Session) -> Facts:
+    """What Home is drawn from (`views.home`): the session's goal and report,
+    the price of `shift+c`, when the verdicts on screen were made, and what
+    the last look read beside them -- the newest history entry, how far HEAD
+    moved since it (history's word, relayed: not a verdict and not on a
+    verdict's line), the agents' newest result, the state file, the mode."""
+    checked = None
+    if session.run is not None:
+        checked = f"checked {_clock(session.run_at)}"
+        if session.rechecked_at is not None:
+            checked += f"; verifier looked again {_clock(session.rechecked_at)}"
+    return Facts(
+        inputs=session.inputs,
+        report=session.report,
+        price=run_price(session),
+        missing=session.missing,
+        scaffold=session.scaffold,
+        set_up=session.consent.set_up,
+        checked=checked,
+        on_record=session.on_record,
+        moved=session.moved,
+        agents=session.agents,
+        behind=session.behind,
+        mode=mode_words(session),
+        named=session.named,
+    )
 
 
-HOME = (
-    "samt compares this project with its goal in FINAL_RESULT.md and checks the Done lines "
-    "in PROJECT_STATE.md against the files: Phases holds the report, Files the project's "
-    "files with each verdict beside the file its evidence names."
-)
+def home_lines(session: Session) -> list[str]:
+    """Home as plain lines: what a chat turn asked on Home is shown."""
+    return home_text(home_facts(session))
+
+
 AGENTS_NONE = (
     "No result of samt agents is stored for this folder. Three agents read the code against "
     "the goal and a judge keeps or drops what they found; what they say is an opinion, "
@@ -1129,12 +1201,12 @@ SETTINGS = (
 
 
 def pane_lines(session: Session, pane: str) -> list[str]:
-    """What a pane other than Phases and Files shows: Home's sentence and the
-    status lines, the agents' newest stored result (or what the agents are,
-    when none is stored), and one sentence for each of the others -- with the
-    mode under Settings' as under Home's."""
+    """What a pane other than Phases and Files shows: Home (`home_lines`), the
+    agents' newest stored result (or what the agents are, when none is
+    stored), and one sentence for each of the others -- with the mode under
+    Settings' as on Home."""
     if pane == "home":
-        return [HOME, "", *standing(session)]
+        return home_lines(session)
     if pane == "agents":
         return agents_section(session) or [AGENTS_NONE]
     if pane == "next":
@@ -1159,19 +1231,25 @@ def mode_line(session: Session) -> str:
     """The `samt setup` answer in one line: what runs on its own here, and --
     in Automatic mode -- what today has cost against the limit. The price
     stands on screen before any call the mode makes."""
+    words = mode_words(session)
+    return words if session.consent.paused else f"mode {words}"
+
+
+def mode_words(session: Session) -> str:
+    """`mode_line` without its first word, as Home's `Mode` row says it."""
     consent = session.consent
     if consent.paused:
         return "paused -- nothing runs on its own; samt resume"
     if consent.mode == "manual":
         setup = "" if consent.set_up else " (no setup -- samt setup)"
-        return f"mode manual{setup}: nothing on save; shift+c checks, shift+l looks again"
+        return f"manual{setup}: nothing on save; shift+c checks, shift+l looks again"
     if consent.mode == "balanced":
         commands = ", without the test commands" if session.run_tests else ""
-        return f"mode balanced: looks again on save, for free{commands}; a check waits for shift+c"
+        return f"balanced: looks again on save, for free{commands}; a check waits for shift+c"
     limit = consent.daily_limit_usd or 0.0
     spent = f"today ${ledger.dollars(session.today.spent)}" if session.today is not None else "today unknown"
     unpriced = f", {session.today.unknown} unpriced" if session.today is not None and session.today.unknown else ""
-    return f"mode automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
+    return f"automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
 
 
 def header_right(session: Session) -> list[str]:
@@ -1305,7 +1383,7 @@ MENU_HINTS = "↑↓ move  enter open"
 """What the keys do while the sidebar has focus."""
 
 _SCREEN_HINTS = {
-    "home": "↑↓ scroll  esc menu",
+    "home": "↑↓ move  enter open  esc menu",
     "report": "↑↓ move  enter fold/unfold  esc menu",
     "tree": "↑↓ move  enter open/close  shift+t report  esc menu",
     "distance": "↑↓ scroll  shift+d report  esc menu",
@@ -1698,6 +1776,88 @@ def row_renderable(row: Row, width: int) -> tuple[RenderableType, Text | None]:
     return Group(table, RichRule(style=SECONDARY)), full
 
 
+# --- Home: `views.home`'s rows as widgets ------------------------------------------
+
+
+def status_renderable(words: list[str], status: list[tuple[str, tuple[str, ...]]]) -> RenderableType:
+    """Home's top: the words a folder with no goal gets, or the status rows
+    as a grid -- each label, then its lines, a long one wrapped under itself."""
+    parts: list[RenderableType] = [Text(line) for line in words]
+    if status:
+        table = Table.grid(expand=True, padding=(0, 2, 0, 0))
+        table.add_column(style=SECONDARY, no_wrap=True)
+        table.add_column(ratio=1)
+        for label, lines in status:
+            table.add_row(Text(label), Text("\n").join(Text(line) for line in lines))
+        parts.append(table)
+    return Padding(Group(*parts), (0, 0, 0, 2))
+
+
+class TitleItem(ListItem):
+    """A heading among Home's rows (`views.Title`): disabled, so ↑↓ pass over
+    it and Enter never lands on it."""
+
+    def __init__(self, title: Title) -> None:
+        self.heading = title
+        self.full = None
+        style = f"bold {BRIGHT}" if title.level == 0 else BRIGHT
+        super().__init__(Static(Text(title.line(), style=style)), disabled=True, classes=f"-level{title.level}")
+
+
+class TodoItem(ListItem):
+    """One row of Start here or of "Needs you" (`views.Todo`), its number and
+    key in columns as wide as its group's widest, so the words line up; what
+    Enter does on the right. Enter opens the pane or tab the row names, when
+    it names one; nothing on Home starts a command. An agent's finding is in
+    the secondary tone, as on the Agents pane: an opinion, never a verdict."""
+
+    def __init__(self, todo: Todo, indent: int, number_width: int, key_width: int, opinion: bool) -> None:
+        self.todo = todo
+        self.full = None
+        table = Table.grid(expand=True, padding=(0, 2, 0, 0))
+        cells: list[Text] = []
+        if number_width:
+            table.add_column(width=number_width, no_wrap=True)
+            cells.append(Text(todo.number, style=f"bold {BRIGHT}" if not opinion else PRIMARY))
+        if key_width:
+            table.add_column(width=key_width, no_wrap=True)
+            cells.append(Text(todo.key, style=SECONDARY))
+        table.add_column(ratio=1)
+        tone = SECONDARY if opinion else PRIMARY
+        cells.append(Text("\n").join([Text(todo.words, style=tone), *(Text(line, style=tone) for line in todo.more)]))
+        if todo.where:
+            table.add_column(no_wrap=True, justify="right", vertical="bottom")
+            cells.append(Text(todo.where, style=SECONDARY))
+        table.add_row(*cells)
+        super().__init__(Static(Padding(table, (0, 0, 0, indent))))
+
+
+def home_items(items: Iterable[Title | Todo]) -> list[ListItem]:
+    """Home's rows as list items: a title, then its rows indented under it,
+    each group's columns sized to the group."""
+    built: list[ListItem] = []
+    group: list[Todo] = []
+    level = 0
+    under = ""
+
+    def flush() -> None:
+        number = max((len(todo.number) for todo in group), default=0)
+        key = max((len(todo.key) for todo in group), default=0)
+        for todo in group:
+            built.append(TodoItem(todo, 2 * (level + 1), number, key, opinion=under == FROM_THE_AGENTS))
+        group.clear()
+
+    for item in items:
+        if isinstance(item, Title):
+            flush()
+            level, under = item.level, item.words
+            built.append(TitleItem(item))
+        else:
+            group.append(item)
+    flush()
+    return built
+
+
 class WatchApp(App[None]):
     """The shell: widgets, keys, one worker at a time, and the debounce."""
 
@@ -1774,6 +1934,8 @@ class WatchApp(App[None]):
     ListItem.-nested { margin-left: 2; }
     HeadingItem { margin-top: 1; }
     HeadingItem:first-child { margin-top: 0; }
+    #todo { height: 1fr; }
+    TitleItem.-level0 { margin-top: 1; }
     /* Textual 8 marks the highlighted item `-highlight`; the `--highlight`
        written here before matched nothing, so the thick border never drew. */
     ListView > ListItem.-highlight { background: ansi_default; border-left: thick #8B7B63; }
@@ -1850,6 +2012,7 @@ class WatchApp(App[None]):
         record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
         consent: Consent = DEFAULT,
+        named: Callable[..., int] = next_named,
     ) -> None:
         super().__init__()
         self.session = Session(
@@ -1865,6 +2028,9 @@ class WatchApp(App[None]):
         self._recheck = recheck
         self._ask = ask
         self._record = record
+        self._named = named
+        self._home: list[Title | Todo] | None = None
+        """Home's rows as last built, so a render that changes none rebuilds none."""
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
         self._built: Built | None = None
@@ -1898,9 +2064,12 @@ class WatchApp(App[None]):
                 yield ListView(*(SideItem(*pane) for pane in PANES), id="sidebar")
             with Vertical(id="main"):
                 with ContentSwitcher(id="panes", initial="pane-home"):
-                    with VerticalScroll(id="pane-home", classes="pane"):
+                    with Vertical(id="pane-home", classes="pane"):
                         yield Static(classes="title", id="title-home")
+                        # Where the project stands, then Start here and
+                        # "Needs you": rows Enter opens.
                         yield Static(id="home", classes="words")
+                        yield ListView(id="todo")
                     with Vertical(id="pane-phases", classes="pane"):
                         yield TabRow(classes="title", id="tabs")
                         # The Report tab: the overview and its rule, then the
@@ -2157,6 +2326,8 @@ class WatchApp(App[None]):
             self.query_one("#rows", ListView).focus()
         elif screen == "report":
             self.query_one("#lines", Outline).focus()
+        elif screen == "home":
+            self.query_one("#todo", ListView).focus()
         else:
             self.query_one(f"#pane-{screen}").focus()
 
@@ -2210,13 +2381,24 @@ class WatchApp(App[None]):
         self.call_after_refresh(self._refresh_peek)
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
-        """Enter on a sidebar item opens its pane and moves focus into it. In a
-        list of rows, Enter on a fold opens or closes it; on an entry with
-        something beneath, likewise; on a heading or a two-sided row, nothing."""
+        """Enter on a sidebar item opens its pane and moves focus into it; on a
+        row of Home, the pane or tab it names. In a list of rows, Enter on a
+        fold opens or closes it; on an entry with something beneath, likewise;
+        on a heading or a two-sided row, nothing."""
         item = event.item
         if isinstance(item, SideItem):
             self.session.on_open(item.pane)
             self._opened_pane()
+            return
+        if isinstance(item, TodoItem):
+            # A row of Home opens where it says; it starts nothing.
+            opens = item.todo.opens
+            if opens in TAB_IDS:
+                self.session.on_tab(opens)
+                self._opened_pane()
+            elif opens is not None:
+                self.session.on_open(opens)
+                self._opened_pane()
             return
         key: OpenKey
         if isinstance(item, FoldItem):
@@ -2290,6 +2472,13 @@ class WatchApp(App[None]):
         )
         return replace(run, warnings=(*run.warnings, *lines)) if lines else run
 
+    def _count_instructions(self) -> None:
+        """Home's count of what `samt next` could write, after the goal or the
+        report changed: through `cli.next_named`, which reads the stores so
+        this module does not, and calls no model."""
+        session = self.session
+        session.named = self._named(session.root, session.inputs, session.report)
+
     def _spend_look(self, looked: Looked) -> None:
         """A second look that re-ran commands ran code: each command is a ledger
         line (protection 6), though no history entry -- nothing was proposed."""
@@ -2338,6 +2527,7 @@ class WatchApp(App[None]):
             if tier is Tier.LOOK:
                 self.session.on_look_done(event.worker.result)
                 self._spend_look(event.worker.result)
+                self._count_instructions()
                 self._maybe_auto_run()
             elif tier is Tier.CHAT:
                 self.session.on_chat_done(event.worker.result)
@@ -2346,6 +2536,7 @@ class WatchApp(App[None]):
             else:
                 self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
+                self._count_instructions()
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
         elif event.state is not WorkerState.CANCELLED:
@@ -2372,7 +2563,8 @@ class WatchApp(App[None]):
             item.set_class(item.pane == session.pane, "-open")
         self.query_one("#panes", ContentSwitcher).current = f"pane-{session.pane}"
         self._render_titles()
-        for pane in ("home", "next", "history", "settings"):
+        self._render_home()
+        for pane in ("next", "history", "settings"):
             self.query_one(f"#{pane}", Static).update(painted(pane_lines(session, pane)))
         self.query_one("#agents", Static).update("\n".join(pane_lines(session, "agents")))
         self._render_overview()
@@ -2398,6 +2590,23 @@ class WatchApp(App[None]):
         elif screen in DERIVED:
             self._render_view()
         self.call_after_refresh(self._refresh_peek)
+
+    def _render_home(self) -> None:
+        """Home: the status over its rows (`views.home`). The rows are rebuilt
+        only when they changed, the highlight kept where it was and never on
+        a title."""
+        words, status, items = home(home_facts(self.session))
+        self.query_one("#home", Static).update(status_renderable(words, status))
+        if items == self._home:
+            return
+        self._home = items
+        widget = self.query_one("#todo", ListView)
+        index = widget.index
+        built = home_items(items)
+        widget.clear()
+        widget.extend(built)
+        enabled = [at for at, item in enumerate(built) if not item.disabled]
+        widget.index = (index if index in enabled else enabled[0]) if enabled else None
 
     # -- the overview and the derived views --
     #

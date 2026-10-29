@@ -3,6 +3,9 @@ re-judged. `distance` is the one behind `shift+d`: how far the goal is. `state` 
 the one behind `shift+s`: PROJECT_STATE.md's Done lines beside what the report
 found for each. `contradictions` is the one behind `!`: each CONTRADICTED as
 the Done line on one side, the disk on the other, and the gap between them.
+`home` is the pane the window opens on: where the project stands, Start here,
+and "Needs you" in three groups -- the checks', the agents' and the person's
+own -- from the report, the goal and what the window passes in (`Facts`).
 
 Nothing here decides anything. A view is built from the objects the session
 already holds — `Session.report` and `Session.inputs` — and every number on it
@@ -111,6 +114,7 @@ from samt.report import (
     tag,
     trim_title,
 )
+from samt.report import summary_line as checks_line
 from samt.tree import UNEXAMINED, Mark, Part, Tally
 from samt.verifier import failed_paths, names, path_tokens, same_tail
 
@@ -1248,4 +1252,360 @@ def rows_text(header: Iterable[Line], rows: Iterable[Item]) -> list[str]:
             out.append("")
             out.extend(text(left))
             out.extend("    " + line for line in text(right))
+    return out
+
+
+# --- Home: where the project stands, and what needs you ---------------------------
+#
+# What the window opens on (the plan, "Home"). Every line is
+# a count of the goal, a report line, a stored result's own words or the
+# window's status, passed in as data (`Facts`): nothing here reads a disk or
+# a store, and nothing decides. "Needs you" is three groups and never one,
+# because a verdict and an opinion may not share a list (agent layer rule 3):
+# the checks' group is the report's contradictions and broken guards, the
+# agents' group their kept findings, and the third what is the person's to
+# do. Until the window can run a command (steps 4 to 9 of the plan), a row
+# that will start one names the command to type instead.
+
+
+@dataclass(frozen=True)
+class Opinion:
+    """One kept finding of `samt agents` as Home lists it: its kind, where it
+    is on the goal now, its concern, and the older-goal note when it has one.
+    An opinion, never a verdict."""
+
+    kind: str
+    where: str
+    concern: str
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Agents:
+    """The newest stored result of `samt agents` as Home reads it
+    (`cli.agents_summary`): its moment and its standing in
+    `findings.window_lines`' words, and its kept findings in
+    `agents.shown_order`."""
+
+    moment: str
+    standing: str
+    opinions: tuple[Opinion, ...] = ()
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What Home is drawn from, gathered by the window: the session's goal and
+    report, and the status it already holds."""
+
+    inputs: Inputs | None
+    report: Report | None
+    price: str = MODEL_CALL
+    """What `shift+c` costs (`watch.run_price`)."""
+
+    missing: tuple[str, ...] = ()
+    """Which of FINAL_RESULT.md and PROJECT_STATE.md are not on disk: any is a
+    folder with no goal."""
+
+    scaffold: bool = False
+    """FINAL_RESULT.md is still what `samt init` wrote (`init.is_scaffold`)."""
+
+    set_up: bool = True
+    """`samt setup` has been answered for this folder."""
+
+    checked: str | None = None
+    """When the verdicts on screen were made, in the header's words."""
+
+    on_record: tuple[str, str] | None = None
+    """The newest history entry: its moment and `report.summary_line` of it."""
+
+    moved: str | None = None
+    """How far HEAD moved since the last full run on record (`cli.staleness`)."""
+
+    agents: Agents | None = None
+    behind: bool = False
+    """PROJECT_STATE.md's derived block no longer matches the disk."""
+
+    mode: str = ""
+    """The mode in `watch.mode_line`'s words."""
+
+    named: int = 0
+    """How many instructions `samt next` could write now (`cli.next_named`)."""
+
+
+@dataclass(frozen=True)
+class Todo:
+    """One row of Start here or of "Needs you": a number or a kind, the key
+    that does it from anywhere, its words, the lines beneath them, and on the
+    right where Enter goes -- or, for a command the window cannot start yet,
+    what to type. `opens` is the pane or Phases tab Enter opens; None, and
+    Enter opens nothing."""
+
+    number: str
+    words: str
+    key: str = ""
+    more: tuple[str, ...] = ()
+    where: str = ""
+    opens: str | None = None
+
+    def lines(self) -> list[str]:
+        head = "  ".join(part for part in (self.number, self.key, self.words, self.where) if part)
+        return [head, *(f"    {line}" for line in self.more)]
+
+
+@dataclass(frozen=True)
+class Title:
+    """A heading among Home's rows: `Start here`, `Needs you` (level 0), or a
+    group of "Needs you" (level 1)."""
+
+    words: str
+    level: int = 0
+
+    def line(self) -> str:
+        return "  " * self.level + self.words
+
+
+HomeItem = Title | Todo
+
+START_HERE = "Start here"
+NEEDS_YOU = "Needs you"
+FROM_THE_CHECKS = "From the checks"
+FROM_THE_AGENTS = "From the agents (opinions, never a verdict)"
+YOURS = "Yours to do"
+
+NEVER_RUN = "never run here"
+NO_PRINCIPLES = "none"
+
+CONTRADICTED_WORDS = "a Done line the disk disproves"
+BROKEN_WORDS = "a guard that broke"
+"""The two problems of the checks' group in `samt next`'s screen words
+(`instructions.SCREEN_KINDS`, pinned equal by a test): the same problem has
+one name on every screen."""
+
+ON_RECORD = "on record, {moment} (issued then, against the disk as it was then)"
+"""Above the newest history entry's summary, before this session's first
+check: display, never an input (the history boundary)."""
+
+TYPED = "{command}, in a terminal"
+"""Where a row's command goes until the window can start it."""
+
+
+def no_goal_words(missing: Iterable[str]) -> list[str]:
+    """What Home says in a folder without its two files."""
+    missing = tuple(missing)
+    first = (
+        "This folder has a goal but no PROJECT_STATE.md yet."
+        if missing == ("PROJECT_STATE.md",)
+        else "This folder has no goal yet."
+    )
+    return [
+        f"{first} samt compares a project with a goal you write in FINAL_RESULT.md, and checks "
+        "the Done lines you or your coding agent write in PROJECT_STATE.md against the files."
+    ]
+
+
+def goal_words(inputs: Inputs, *, principles: bool) -> str:
+    """`2 phases, 3 criteria`, with the guards counted apart when there are
+    any and -- once the principles no longer have a row of their own -- how
+    many principles there are."""
+    texts = [criterion for phase in inputs.phases for criterion in phase.criteria]
+    guards = sum(1 for criterion in texts if guard(criterion))
+    phases = len(inputs.phases)
+    criteria = len(texts) - guards
+    words = f"{phases} phase{'' if phases == 1 else 's'}, {criteria} criteri{'on' if criteria == 1 else 'a'}"
+    if guards:
+        words += f", {guards} guard{'' if guards == 1 else 's'}"
+    if principles and inputs.principles:
+        count = len(inputs.principles)
+        words += f"; {count} principle{'' if count == 1 else 's'}"
+    return words
+
+
+def home_status(facts: Facts) -> list[tuple[str, tuple[str, ...]]]:
+    """Home's status rows, a label and its lines, most important first: the
+    goal, its principles before the first check, the checks, the agents, the
+    state file, the mode."""
+    checked = facts.report is not None
+    rows: list[tuple[str, tuple[str, ...]]] = []
+    if facts.inputs is None:
+        rows.append(("Goal", (NO_PROJECT,)))
+    else:
+        rows.append(("Goal", (goal_words(facts.inputs, principles=checked),)))
+        if not checked:
+            rows.append(("Principles", tuple(facts.inputs.principles) or (NO_PRINCIPLES,)))
+    if facts.report is not None:
+        checks = [checks_line(facts.report)]
+        if facts.checked:
+            checks.append(facts.checked)
+    elif facts.on_record is not None:
+        moment, line = facts.on_record
+        checks = [ON_RECORD.format(moment=moment), line]
+    else:
+        checks = ["not checked yet"]
+    if facts.moved:
+        checks.append(facts.moved)
+    rows.append(("Checks", tuple(checks)))
+    agents = NEVER_RUN if facts.agents is None else f"{facts.agents.moment}: {facts.agents.standing} (the agents' opinions)"
+    rows.append(("Agents", (agents,)))
+    rows.append(("State file", (f"PROJECT_STATE.md {'behind' if facts.behind else 'in step with'} the disk",)))
+    rows.append(("Mode", (facts.mode,)))
+    return rows
+
+
+def start_here(facts: Facts) -> list[Todo]:
+    """What to do first: in a folder with no goal, the two files, the draft
+    and setup; before this session's first check, setup when it was never
+    answered, the draft over a scaffold, the check, and the agents when they
+    never ran here. After a check, nothing: "Needs you" says what is next."""
+    rows: list[tuple[str, str, str, str | None]] = []
+    setup = ("choose where model calls go and store the key (free)", "", "enter: Settings", "settings")
+    draft = (
+        "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)",
+        "",
+        TYPED.format(command="samt init --draft"),
+        None,
+    )
+    if facts.missing:
+        files = "the two files" if len(facts.missing) == 2 else facts.missing[0]
+        rows.append((f"create {files} (free; nothing that exists is changed)", "", TYPED.format(command="samt init --write"), None))
+        rows.append(draft)
+        rows.append(setup)
+    elif facts.report is None:
+        if not facts.set_up:
+            rows.append(setup)
+        if facts.scaffold:
+            rows.append(draft)
+        rows.append((f"check the project against the goal ({facts.price})", "shift+c", "", None))
+        if facts.agents is None:
+            rows.append(("the agents read the code against the goal (paid)", "shift+a", TYPED.format(command="samt agents"), "agents"))
+    return [
+        Todo(number=str(number), words=words, key=key, where=where, opens=opens)
+        for number, (words, key, where, opens) in enumerate(rows, start=1)
+    ]
+
+
+def from_the_checks(report: Report | None) -> list[Todo]:
+    """Each Done line contradicted, then each guard broken: the report's own
+    contradictions and `GUARD_BROKEN` tags, in its order, never recomputed."""
+    if report is None:
+        return []
+    rows: list[Todo] = []
+    lines: dict[str, list[str]] = {}
+    for result in report.contradictions:
+        keys = lines.setdefault(result.contradicted_item or "", [])
+        key = f"{result.claim.phase}.{result.claim.criterion}"
+        if key not in keys:
+            keys.append(key)
+    for item, keys in lines.items():
+        rows.append(
+            Todo(
+                number=", ".join(keys),
+                words=CONTRADICTED_WORDS,
+                more=(f"> {item}",),
+                where="enter: contradictions",
+                opens="contradictions",
+            )
+        )
+    for phase in report.phases:
+        for criterion in phase.criteria:
+            if tag(criterion) == GUARD_BROKEN:
+                rows.append(
+                    Todo(
+                        number=f"{phase.number}.{criterion.number}",
+                        words=BROKEN_WORDS,
+                        more=(criterion.text,),
+                        where="enter: Phases",
+                        opens="report",
+                    )
+                )
+    return rows
+
+
+def from_the_agents(agents: Agents | None) -> list[Todo]:
+    """The agents' kept findings, in the order the result section shows them:
+    each its kind, where and concern, the older-goal note beneath."""
+    if agents is None:
+        return []
+    return [
+        Todo(
+            number=opinion.kind,
+            words=f"{opinion.where} {opinion.concern}",
+            more=(f"({opinion.note})",) if opinion.note else (),
+            where="enter: Agents",
+            opens="agents",
+        )
+        for opinion in agents.opinions
+    ]
+
+
+def yours_to_do(facts: Facts) -> list[Todo]:
+    """The person's own: the state file behind the disk, and the
+    instructions `samt next` could already write."""
+    rows: list[Todo] = []
+    if facts.behind:
+        rows.append(
+            Todo(
+                number="",
+                words="PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
+                where=TYPED.format(command="samt sync --write"),
+            )
+        )
+    if facts.named:
+        plural = "" if facts.named == 1 else "s"
+        rows.append(
+            Todo(
+                number="",
+                words=f"samt can write {facts.named} instruction{plural} for your coding agent",
+                where="enter: Next",
+                opens="next",
+            )
+        )
+    return rows
+
+
+def needs_you(facts: Facts) -> list[tuple[str, list[Todo]]]:
+    """The three groups, always in this order, each left out when empty."""
+    if facts.missing:
+        return []
+    groups = (
+        (FROM_THE_CHECKS, from_the_checks(facts.report)),
+        (FROM_THE_AGENTS, from_the_agents(facts.agents)),
+        (YOURS, yours_to_do(facts)),
+    )
+    return [(title, rows) for title, rows in groups if rows]
+
+
+def home(facts: Facts) -> tuple[list[str], list[tuple[str, tuple[str, ...]]], list[HomeItem]]:
+    """Home: the words above (a folder with no goal), the status rows, and the
+    rows beneath -- Start here, then "Needs you" with its groups."""
+    words = no_goal_words(facts.missing) if facts.missing else []
+    status = [] if facts.missing else home_status(facts)
+    items: list[HomeItem] = []
+    started = start_here(facts)
+    if started:
+        items.append(Title(START_HERE))
+        items.extend(started)
+    groups = needs_you(facts)
+    if groups:
+        items.append(Title(NEEDS_YOU))
+        for title, rows in groups:
+            items.append(Title(title, 1))
+            items.extend(rows)
+    return words, status, items
+
+
+def home_text(facts: Facts) -> list[str]:
+    """Home as plain lines: what a chat turn is shown, and what tests read."""
+    words, status, items = home(facts)
+    out = list(words)
+    width = max((len(label) for label, _ in status), default=0)
+    for label, lines in status:
+        for index, line in enumerate(lines):
+            out.append(f"{label if index == 0 else '':<{width}}  {line}")
+    for item in items:
+        if isinstance(item, Title):
+            if item.level == 0:
+                out.append("")
+            out.append(item.line())
+        else:
+            out.extend(item.lines())
     return out

@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from samt import views as home_views
+from samt.instructions import SCREEN_KINDS
 from samt.loader import load
 from samt.measure import GOLDENS
 from samt.models import (
@@ -49,6 +51,7 @@ from samt.report import (
     phase_title,
     tag,
 )
+from samt.report import summary_line as checks_line
 from samt.views import (
     BLOCK_CELL,
     CELL,
@@ -823,3 +826,172 @@ def test_counts_add_merges_the_tags_in_order():
     total = a + b
     assert (total.met, total.not_met, total.unexamined) == (1, 2, 3)
     assert total.tags == ((NOT_RUN, 1), (NOT_PROPOSED, 1), (PLACEHOLDER_TAG, 1))
+
+
+# --- Home: where the project stands, Start here, and "Needs you" ------------------
+
+
+AGENTS = home_views.Agents(
+    moment="2026-10-27 18:40",
+    standing="complete; 2 kept",
+    opinions=(
+        home_views.Opinion("drift", "app/telemetry.py", "sends the report to a server"),
+        home_views.Opinion("not-as-claimed", "1.1", "the check returns True", note="on an older goal: 1.1 was reworded"),
+    ),
+)
+
+
+def with_principles(inputs: Inputs) -> Inputs:
+    return inputs.model_copy(update={"principles": ["The tool works offline", "Every report names its file"]})
+
+
+def test_a_folder_with_no_goal_says_so_and_offers_the_first_steps():
+    facts = home_views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md"))
+    words, status, items = home_views.home(facts)
+    assert words[0].startswith("This folder has no goal yet. samt compares a project with a goal you write")
+    assert status == [] and home_views.needs_you(facts) == []
+    rows = [item for item in items if isinstance(item, home_views.Todo)]
+    assert [item.words for item in items if isinstance(item, home_views.Title)] == ["Start here"]
+    assert [row.number for row in rows] == ["1", "2", "3"]
+    assert rows[0].words == "create the two files (free; nothing that exists is changed)"
+    assert rows[1].words.startswith("describe what you are building; samt drafts the goal (paid;")
+    assert rows[2].words == "choose where model calls go and store the key (free)"
+    # Nothing on Home starts a command yet: the two commands are named, and
+    # the one row that goes somewhere opens Settings.
+    assert [(row.where, row.opens) for row in rows] == [
+        ("samt init --write, in a terminal", None),
+        ("samt init --draft, in a terminal", None),
+        ("enter: Settings", "settings"),
+    ]
+    one = home_views.Facts(None, None, missing=("PROJECT_STATE.md",))
+    assert home_views.no_goal_words(one.missing)[0].startswith("This folder has a goal but no PROJECT_STATE.md yet.")
+    assert home_views.start_here(one)[0].words == "create PROJECT_STATE.md (free; nothing that exists is changed)"
+
+
+def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(planted: Path):
+    inputs = with_principles(load(planted))
+    facts = home_views.Facts(inputs, None, price=NO_MODEL_CALL_PRICE, mode="manual: nothing on save")
+    status = home_views.home_status(facts)
+    assert [label for label, _ in status] == ["Goal", "Principles", "Checks", "Agents", "State file", "Mode"]
+    assert dict(status)["Goal"] == ("2 phases, 3 criteria",)
+    assert dict(status)["Principles"] == ("The tool works offline", "Every report names its file")
+    assert dict(status)["Checks"] == ("not checked yet",)
+    assert dict(status)["Agents"] == (home_views.NEVER_RUN,)
+    assert dict(status)["State file"] == ("PROJECT_STATE.md in step with the disk",)
+    assert dict(status)["Mode"] == ("manual: nothing on save",)
+    rows = home_views.start_here(facts)
+    assert [(row.number, row.key, row.words) for row in rows] == [
+        ("1", "shift+c", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
+        ("2", "shift+a", "the agents read the code against the goal (paid)"),
+    ]
+    # The check row is the key's own row: Enter on it opens nothing. The
+    # agents' row opens their pane and starts nothing there either.
+    assert rows[0].opens is None and rows[1].opens == "agents"
+    assert home_views.needs_you(facts) == []
+    # No principles: said, never a blank.
+    assert dict(home_views.home_status(home_views.Facts(load(planted), None)))["Principles"] == ("none",)
+
+
+def test_start_here_offers_setup_first_and_the_draft_over_a_scaffold(planted: Path):
+    inputs = load(planted)
+    rows = home_views.start_here(home_views.Facts(inputs, None, set_up=False, scaffold=True, agents=AGENTS))
+    assert [row.words.split(";")[0].split(" (")[0] for row in rows] == [
+        "choose where model calls go and store the key",
+        "describe what you are building",
+        "check the project against the goal",
+    ]
+    assert [row.number for row in rows] == ["1", "2", "3"]
+    # The agents ran here, so they are not offered as a first step.
+    assert not any(row.key == "shift+a" for row in rows)
+
+
+def test_before_the_first_check_a_run_on_record_is_labelled_as_issued_then(planted: Path):
+    line = "The checks: 1 Done line contradicted (2.1); phase 2 of 2"
+    facts = home_views.Facts(load(planted), None, on_record=("2026-10-27 18:31", line), moved="3 commits since the last full run (a1b2c3d)")
+    assert dict(home_views.home_status(facts))["Checks"] == (
+        "on record, 2026-10-27 18:31 (issued then, against the disk as it was then)",
+        line,
+        "3 commits since the last full run (a1b2c3d)",
+    )
+    # Start here stays beneath: the recorded run is display, never this session's.
+    assert home_views.start_here(facts)[0].key == "shift+c"
+
+
+@pytest.mark.parametrize("name", GOLDEN_NAMES)
+def test_needs_you_over_every_golden_lists_the_reports_problems_and_no_opinion_among_them(name: str):
+    report = golden(name)
+    inputs = load(GOLDEN / name)
+    facts = home_views.Facts(inputs, report, agents=AGENTS, checked="checked 14:02:11")
+    groups = home_views.needs_you(facts)
+    titles = [title for title, _ in groups]
+    assert titles == [title for title in (home_views.FROM_THE_CHECKS, home_views.FROM_THE_AGENTS) if title in titles]
+    checks = dict(groups).get(home_views.FROM_THE_CHECKS, [])
+    # Each Done line contradicted, in the report's order, then each guard broken.
+    items = list(dict.fromkeys(result.contradicted_item for result in report.contradictions))
+    broken = [
+        f"{phase.number}.{criterion.number}"
+        for phase in report.phases
+        for criterion in phase.criteria
+        if tag(criterion) == GUARD_BROKEN
+    ]
+    assert [row.more for row in checks[: len(items)]] == [(f"> {item}",) for item in items]
+    assert [row.number for row in checks[len(items):]] == broken
+    assert len(checks) == len(items) + len(broken)
+    assert {row.opens for row in checks[: len(items)]} <= {"contradictions"}
+    # No agent's finding in the checks' group; no verdict word in the agents'.
+    opinions = {opinion.concern for opinion in AGENTS.opinions}
+    assert not any(concern in line for row in checks for line in row.lines() for concern in opinions)
+    agents = dict(groups)[home_views.FROM_THE_AGENTS]
+    assert [row.number for row in agents] == ["drift", "not-as-claimed"]
+    assert not any(VERDICT_WORD.search(line) for row in agents for line in row.lines())
+    assert agents[1].more == ("(on an older goal: 1.1 was reworded)",)
+    # The checks' status line is the report's own summary line.
+    assert dict(home_views.home_status(facts))["Checks"] == (checks_line(report), "checked 14:02:11")
+    # After a check, nothing to start: "Needs you" says what is next.
+    assert home_views.start_here(facts) == []
+
+
+def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(planted: Path):
+    run = judged(planted)
+    inputs = with_principles(run.inputs)
+    facts = home_views.Facts(inputs, run.report, agents=AGENTS, behind=True, named=2)
+    status = home_views.home_status(facts)
+    assert [label for label, _ in status] == ["Goal", "Checks", "Agents", "State file", "Mode"]
+    assert dict(status)["Goal"] == ("2 phases, 3 criteria; 2 principles",)
+    assert dict(status)["Agents"] == ("2026-10-27 18:40: complete; 2 kept (the agents' opinions)",)
+    assert [title for title, _ in home_views.needs_you(facts)] == [
+        "From the checks",
+        "From the agents (opinions, never a verdict)",
+        "Yours to do",
+    ]
+    yours = dict(home_views.needs_you(facts))["Yours to do"]
+    assert [(row.words, row.where, row.opens) for row in yours] == [
+        (
+            "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
+            "samt sync --write, in a terminal",
+            None,
+        ),
+        ("samt can write 2 instructions for your coding agent", "enter: Next", "next"),
+    ]
+    lines = home_views.home_text(facts)
+    at = lines.index("Needs you")
+    assert lines[at - 1] == "" and lines[at + 1] == "  From the checks"
+    assert lines[at + 2] == "2.1  a Done line the disk disproves  enter: contradictions"
+    assert lines[at + 3].startswith("    > src/app/report.py")
+
+
+def test_a_guard_that_broke_is_in_the_checks_group_under_its_number():
+    rows = home_views.from_the_checks(golden("guarded"))
+    broken = [row for row in rows if row.words == home_views.BROKEN_WORDS]
+    assert [(row.number, row.more, row.opens) for row in broken] == [
+        ("1.2", ("guard: `notes/export.py` exists: notes export to a CSV file",), "report")
+    ]
+
+
+def test_the_problems_have_samt_nexts_names():
+    # One problem, one name, on every screen.
+    assert home_views.CONTRADICTED_WORDS == SCREEN_KINDS["contradicted"]
+    assert home_views.BROKEN_WORDS == SCREEN_KINDS["guard-broken"]
+
+
+NO_MODEL_CALL_PRICE = "no model call"

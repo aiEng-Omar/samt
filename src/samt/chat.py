@@ -121,9 +121,13 @@ SCREEN_NOTES = {
         "disproves, the checks that failed, and the path both name as the gap"
     ),
     "home": (
-        "the Home pane: one sentence on what samt compares, then the window's own "
-        "status lines -- whether PROJECT_STATE.md is behind the disk, how far HEAD "
-        "moved since the last full run on record, and the mode"
+        "the Home pane: where the project stands -- the goal's size, the one-line "
+        "summary of the checks (this session's, or the newest on record, issued then), "
+        "the agents' newest result, whether PROJECT_STATE.md is behind the disk, the "
+        "mode -- then Start here, or Needs you in three groups: the report's "
+        "contradictions and broken guards, the agents' findings (opinions, never a "
+        "verdict), and what is the person's to do; a folder with no goal gets one "
+        "paragraph and its first steps"
     ),
     "agents": (
         "the Agents pane: the newest stored result of samt agents, the agents' "

@@ -664,6 +664,27 @@ def test_the_window_reads_the_newest_result_through_the_cli_and_history_has_its_
     assert agents_lines(planted) == ()
 
 
+def test_home_reads_the_same_result_structured_through_the_cli(monkeypatch, planted: Path):
+    from samt.cli import agents_summary
+
+    assert agents_summary(planted) is None
+    result = agents_run(monkeypatch, planted)
+    assert result.exit_code == EXIT_OK, result.stderr
+    summary = agents_summary(planted)
+    (stored,) = findings.read(planted)[0]
+    # The window's words for the result, and its findings in the order the
+    # result section shows them, each where it is on the goal now.
+    assert summary.moment == screen.moment(stored.at) and summary.standing == "complete; 2 kept"
+    assert agents_lines(planted)[0].startswith(f"agents' findings, {summary.moment} ({summary.standing};")
+    assert [(each.kind, each.where) for each in summary.opinions] == [("not-as-claimed", "1.1"), ("unclear", "2.2")]
+    assert summary.opinions[0].concern == "the check returns True whatever the claim holds"
+    assert all(each.note is None for each in summary.opinions)
+    # A result edited by hand is no result here either.
+    (path,) = findings.directory(planted).glob("*.json")
+    path.write_text(path.read_text(encoding="utf-8").replace("not-as-claimed", "drift"), encoding="utf-8")
+    assert agents_summary(planted) is None
+
+
 def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path):
     from samt.watch import Looked, Session, View, agents_section, look
     from test_watch import never, session

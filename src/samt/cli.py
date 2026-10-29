@@ -253,6 +253,8 @@ from samt import sync as sync_module
 from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
+from samt.views import Agents as HomeAgents
+from samt.views import Opinion
 from samt.verifier import (
     COMMAND_TIMEOUT,
     STARTED_AT,
@@ -5478,6 +5480,69 @@ def agents_lines(root: Path) -> tuple[str, ...]:
         return tuple(findings.window_lines(latest, inputs))
     except Exception:
         return ()
+
+
+def agents_summary(root: Path) -> HomeAgents | None:
+    """The newest stored result of `samt agents` for the window's Home: its
+    moment and standing in `findings.window_lines`' words, and each kept
+    finding, drift first (`agents.shown_order`), where it is on the goal now
+    with the older-goal note `findings.current` gives. The same store read as
+    `agents_lines`, structured for "Needs you"; never raises."""
+    try:
+        latest = findings.latest(root)
+        if latest is None:
+            return None
+        try:
+            inputs: Inputs | None = load(root)
+        except LoaderError:
+            inputs = None
+        opinions: list[Opinion] = []
+        # `shown_order` sorts by the kind alone, which a stored finding carries.
+        for stored in agents_module.shown_order(latest.findings):  # type: ignore[arg-type]
+            where, note = findings.current(stored, inputs) if inputs is not None else (stored.where, None)
+            opinions.append(Opinion(stored.kind, where or stored.where, stored.concern, note))
+        return HomeAgents(screen.moment(latest.at), findings.standing_words(latest), tuple(opinions))
+    except Exception:
+        return None
+
+
+def on_record(root: Path) -> tuple[str, str] | None:
+    """The newest history entry for the window's Home before this session's
+    first check: its moment and `report.summary_line` of its report. Display,
+    never an input (the history boundary); here so `watch.py` does not open
+    the history. Never raises."""
+    try:
+        entries, _ = history.read(root, last=1)
+        if not entries:
+            return None
+        return screen.moment(entries[-1].at), report_module.summary_line(entries[-1].report)
+    except Exception:
+        return None
+
+
+def next_named(root: Path, inputs: Inputs | None, report: Report | None) -> int:
+    """How many instructions `samt next` could write now, by its own rules:
+    the candidates from `report` -- the session's, else the newest recorded
+    one, as `samt next` estimates before it runs the checks -- and the
+    newest complete stored run of `samt agents`, less the ones already
+    pending or deleted in the store. A count for the window's Home, never a
+    verdict; never raises."""
+    try:
+        if inputs is None:
+            return 0
+        if report is None:
+            entries, _ = history.read(root, last=1)
+            report = entries[-1].report if entries else None
+        stored, _ = instructions_module.read(root)
+        newest = findings.newest(root)
+        result = newest[1] if newest is not None and newest[1].complete else None
+        found, _ = instructions_module.candidates(
+            inputs, report, report_at=instructions_module.now_at(), result=result, warning=None, pair=None
+        )
+        known = {each.id for _, each in stored if each.state in ("pending", "deleted")}
+        return sum(1 for candidate in found if candidate.id not in known)
+    except Exception:
+        return 0
 
 
 @agents_app.command()

@@ -75,6 +75,7 @@ from samt.views import (
     cells_for,
     contradictions,
     distance,
+    home_status,
     no_run,
     overview,
     rows_text,
@@ -117,7 +118,8 @@ from samt.watch import (
     pane_lines,
     pane_width,
     sidebar_width,
-    standing,
+    home_facts,
+    home_lines,
     tab_row,
     TAB_IDS,
     MENU_HINTS,
@@ -131,6 +133,7 @@ from samt.watch import (
     clamp,
     header_right,
     mode_line,
+    mode_words,
     hints,
     AskField,
     COMMAND_KEYS,
@@ -372,15 +375,16 @@ def test_a_look_asks_how_far_head_moved_and_the_header_relays_it(planted: Path):
     )
     assert checked.moved == line
     s = session(root=planted)
-    assert line not in standing(s)
+    assert not any(line in each for each in home_lines(s))
     s.on_look_done(checked)
-    # Home's status: the line before the first run, the state file, this, the mode.
-    assert standing(s)[2] == line and len(standing(s)) == 4
+    # Home's status: under the checks' row, beneath what the checks say.
+    checks = dict(home_status(home_facts(s)))["Checks"]
+    assert checks == ("not checked yet", line)
     assert styles_at(line, 0) == [SECONDARY]
     assert styles_at("HEAD moved since the last full run (a1b2c3d -> d4e5f6a)", 0) == [SECONDARY]
     assert not any(verdict.value in line for verdict in Verdict)
     s.on_check_done(judged(planted), datetime(2026, 8, 31, 14, 2))
-    assert line not in standing(s)
+    assert not any(line in each for each in home_lines(s))
 
 
 def test_a_plain_folder_has_no_staleness_line(planted: Path):
@@ -628,20 +632,21 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     # phase-of-N, the runs and the times; nothing under it when nothing is wrong.
     assert header(s) == f"samt watch  {planted.name}"
     assert header_right(s) == ["", "files read --:--:--"] and alerts(s) == []
-    # Home's status before a run: the cost, the state file's standing, the mode.
-    assert standing(s)[0] == "not checked yet -- shift+c checks (1 model call)"
-    assert len(standing(s)) == 3
+    # Home before a check: not checked yet, and the check priced in Start here.
+    assert dict(home_status(home_facts(s)))["Checks"] == ("not checked yet",)
+    assert "check the project against the goal (1 model call)" in "\n".join(home_lines(s))
     s.on_check_done(judged(planted), datetime(2026, 8, 31, 14, 2))
     assert header_right(s) == ["phase 2 of 2", "1 check this session (0 model calls)", "checked 14:02:00"]
-    assert len(standing(s)) == 2
+    assert dict(home_status(home_facts(s)))["Checks"][1] == "checked 14:02:00"
     # The report's own header lines are the summary's, at the top of the body.
     assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
-    assert not any("Verified" in line for line in [header(s), *header_right(s), *standing(s)])
+    assert not any("Verified" in line for line in [header(s), *header_right(s), *home_lines(s)])
     s.on_look_done(Looked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, judged(planted), False))
     assert header_right(s)[3] == "verifier looked again 14:31:00"
-    stale = standing(s)[0]
-    assert stale == "PROJECT_STATE.md behind the disk -- samt sync --write"
+    assert dict(home_status(home_facts(s)))["Checks"][1] == "checked 14:02:00; verifier looked again 14:31:00"
+    assert dict(home_status(home_facts(s)))["State file"] == ("PROJECT_STATE.md behind the disk",)
     # A reminder, not an alarm: the secondary tone, plain.
+    stale = "PROJECT_STATE.md behind the disk -- samt sync --write"
     assert styles_at(stale, 0) == [SECONDARY]
     s.goal_changed = True
     assert alerts(s)[0].startswith("goal changed since the last run")
@@ -788,8 +793,17 @@ async def _wait(app, pilot, until, *, quiet_too: bool, timeout: float) -> None:
 
 
 def shown(app, selector: str) -> str:
+    """A Static's text; a Rich renderable (Home's status grid) rendered wide
+    enough that no line wraps, its rows' trailing padding trimmed."""
     content = app.query_one(selector, Static).content
-    return content.plain if hasattr(content, "plain") else str(content)
+    if hasattr(content, "plain"):
+        return content.plain
+    if isinstance(content, str):
+        return content
+    console = Console(width=400, file=io.StringIO(), force_terminal=False, legacy_windows=False)
+    with console.capture() as captured:
+        console.print(content)
+    return "\n".join(line.rstrip() for line in captured.get().splitlines())
 
 
 OUTLINE_INDENT = {"phase": 0, "criterion": 2, "claim": 8, "detail": 22}
@@ -1252,8 +1266,9 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
     app, _, _ = make_app(planted)
     async with app.run_test(size=(100, 40)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
-        # Home: its sentence and the status lines.
-        assert app.screen_text().startswith(samt.watch.HOME)
+        # Home: where the project stands, and Start here.
+        assert app.screen_text() == "\n".join(home_lines(app.session))
+        assert app.screen_text().startswith("Goal ")
         assert app.session.chat_view(5, app.screen_text()).screen == "home"
         await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
@@ -2626,7 +2641,7 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     s.auto_pending = True
     s.on_check_done(paid(judged(planted)))
     assert "1 check this session (1 model call, 1 automatic)" in header_right(s)
-    assert any(line.startswith("mode automatic") for line in standing(s))
+    assert dict(home_status(home_facts(s)))["Mode"][0].startswith("automatic: checks on its own")
     for word in ("VERIFIED", "CONTRADICTED"):
         assert word not in mode_line(automatic)
 
@@ -2638,7 +2653,7 @@ async def test_in_automatic_mode_the_launch_look_is_followed_by_one_proposal(pla
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted] and app.session.runs == 1 and app.session.auto_runs == 1
         assert "1 automatic" in shown(app, "#right")
-        assert "mode automatic" in shown(app, "#home") and "today $" in shown(app, "#home")
+        assert "Mode        automatic: checks on its own" in shown(app, "#home") and "today $" in shown(app, "#home")
         # No second proposal on the heels of the first: the interval holds.
         await pilot.press("L")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
@@ -2687,7 +2702,7 @@ async def test_in_manual_mode_a_change_starts_no_look(planted: Path):
         app._changed()
         await settle(app, pilot, lambda: app.session.changes == 1)
         assert app.session.looked_at == first and app.session.changes == 1
-        assert "mode manual" in shown(app, "#home") and "mode manual" in shown(app, "#settings")
+        assert "Mode        manual" in shown(app, "#home") and "mode manual" in shown(app, "#settings")
         await pilot.press("L")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert app.session.looked_at != first and app.session.changes == 0
@@ -2809,7 +2824,7 @@ ANCHORED_GOAL = "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `
 
 def priced(s: Session) -> list[str]:
     """Every line of the window that prices shift+c."""
-    lines = [*header_right(s), *standing(s), hints(s), hints(s, menu=True), *status(s)]
+    lines = [*header_right(s), *home_lines(s), hints(s), hints(s, menu=True), *status(s)]
     return [line for line in lines if "shift+c" in line or "checking (" in line]
 
 
@@ -2825,7 +2840,7 @@ def test_shift_c_is_priced_by_the_rule_full_run_follows(planted: Path):
 def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=False))
-    assert "not checked yet -- shift+c checks (no model call)" in standing(s)
+    assert "shift+c  check the project against the goal (no model call)" in "\n".join(home_lines(s))
     assert "shift+c check (no model call)" in hints(s)
     s.on_started(Tier.CHECK)
     assert status(s)[0].startswith("checking (no model call)...")
@@ -2837,7 +2852,7 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_c
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=True))
-    assert "not checked yet -- shift+c checks (1 model call)" in standing(s)
+    assert "shift+c  check the project against the goal (1 model call)" in "\n".join(home_lines(s))
     assert "shift+c check (1 model call)" in hints(s)
     assert not any("no model call" in line for line in priced(s))
 
@@ -2922,7 +2937,7 @@ def window_lines(planted: Path) -> list[str]:
                 for tier in (None, Tier.LOOK, Tier.CHECK):
                     s.busy = tier
                     s.goal_changed = step == "after"
-                    lines += [*header_right(s), *standing(s), *alerts(s), *status(s), hints(s), hints(s, menu=True)]
+                    lines += [*header_right(s), *home_lines(s), *alerts(s), *status(s), hints(s), hints(s, menu=True)]
     return lines
 
 
@@ -2959,7 +2974,7 @@ def test_shift_c_on_the_hints_is_priced_by_run_price_on_a_golden(tmp_path: Path,
     assert run_price(s) == price
     for line in (hints(s), hints(s, menu=True)):
         assert f"shift+c check ({run_price(s)})" in line
-    assert no_run(run_price(s)) in standing(s)
+    assert f"check the project against the goal ({run_price(s)})" in "\n".join(home_lines(s))
 
 
 def test_shift_r_is_retired_it_says_where_the_check_went_and_starts_nothing():
@@ -3132,9 +3147,9 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         await pilot.pause()
         assert not app.query_one("#alerts").has_class("-shown")
         home = shown(app, "#home")
-        assert "PROJECT_STATE.md behind the disk -- samt sync --write" in home
+        assert "State file  PROJECT_STATE.md behind the disk" in home
         assert "3 commits since the last full run (a1b2c3d)" in home
-        assert mode_line(app.session) in home and mode_line(app.session) in shown(app, "#settings")
+        assert f"Mode        {mode_words(app.session)}" in home and mode_line(app.session) in shown(app, "#settings")
         # The agents' section: the Agents pane.
         app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
         app._render()
@@ -3324,3 +3339,155 @@ async def test_the_sidebar_is_full_at_120_a_rail_at_80_and_hidden_at_50_until_ta
         await pilot.pause()
         assert side.display and side.region.width == 15
     assert calls == []
+
+
+# --- Home in the window (step 2 of the plan) -----------------------
+#
+# Home is `views.home` over what the session holds; these tests pin what the
+# look reads for it, the three readers it goes through in `cli.py`, and that
+# Enter on a row opens where the row says and starts nothing.
+
+
+HOME_AGENTS = samt.views.Agents(
+    moment="2026-10-27 18:40",
+    standing="complete; 1 kept",
+    opinions=(samt.views.Opinion("drift", "app/telemetry.py", "sends the report to a server"),),
+)
+
+
+def test_a_look_names_the_missing_files_and_home_says_there_is_no_goal(planted: Path):
+    (planted / "FINAL_RESULT.md").unlink()
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert looked.missing == ("FINAL_RESULT.md",) and looked.inputs is None
+    s = session(root=planted)
+    s.on_look_done(looked)
+    lines = home_lines(s)
+    assert lines[0].startswith("This folder has no goal yet.")
+    assert "1  create FINAL_RESULT.md (free; nothing that exists is changed)  samt init --write, in a terminal" in lines
+    # A goal that reads is not a folder with no goal.
+    write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` exists\n")
+    s.on_look_done(look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never))
+    assert s.missing == () and home_lines(s)[0].startswith("Goal ")
+
+
+def test_a_look_says_when_the_goal_is_still_the_scaffold_and_home_offers_the_draft(planted: Path):
+    from datetime import date
+
+    from samt.init import goal_text
+
+    assert look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never).scaffold is False
+    write(planted, "FINAL_RESULT.md", goal_text("app", None, date(2026, 10, 29)))
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    assert looked.scaffold is True and looked.inputs is not None
+    s = session(root=planted, consent=Consent(mode="manual", set_at="2026-10-29T10:00:00Z"))
+    s.on_look_done(looked)
+    rows = samt.views.start_here(home_facts(s))
+    assert rows[0].words.startswith("describe what you are building; samt drafts the goal")
+    assert rows[1].key == "shift+c"
+
+
+def test_a_look_relays_the_record_and_the_agents_through_the_cli(planted: Path):
+    record = ("2026-10-27 18:31", "The checks: phase 2 of 2, 1 of 3 criteria met")
+    looked = look(
+        View(None, None, None), planted, run_tests=False, timeout=5, recheck=never,
+        on_record=lambda root: record, agents=lambda root: HOME_AGENTS,
+    )
+    assert looked.on_record == record and looked.agents == HOME_AGENTS
+    s = session(root=planted)
+    s.on_look_done(looked)
+    checks = dict(home_status(home_facts(s)))["Checks"]
+    assert checks == ("on record, 2026-10-27 18:31 (issued then, against the disk as it was then)", record[1])
+    lines = home_lines(s)
+    assert "Agents      2026-10-27 18:40: complete; 1 kept (the agents' opinions)" in lines
+    assert "drift  app/telemetry.py sends the report to a server  enter: Agents" in lines
+    # Before the session's first check the record is display; after it, the
+    # session's own report is what Home summarises.
+    s.on_check_done(judged(planted), datetime(2026, 10, 29, 14, 2))
+    assert dict(home_status(home_facts(s)))["Checks"][1] == "checked 14:02:00"
+
+
+def test_on_record_is_the_newest_entry_and_its_summary_line(planted: Path):
+    from samt import history
+    from samt.report import summary_line
+    from samt.screen import moment
+
+    assert samt.cli.on_record(planted) is None
+    run = judged(planted)
+    samt.cli.record(planted, run, source="cli", run_tests=False)
+    (entry,), _ = history.read(planted)
+    assert samt.cli.on_record(planted) == (moment(entry.at), summary_line(run.report))
+
+
+def test_next_named_counts_what_samt_next_would_write_less_what_was_deleted(planted: Path):
+    from samt import instructions
+    from samt.trust import key
+
+    run = judged(planted)
+    found, _ = instructions.candidates(
+        run.inputs, run.report, report_at=instructions.now_at(), result=None, warning=None, pair=None
+    )
+    assert len(found) >= 2
+    assert samt.cli.next_named(planted, run.inputs, run.report) == len(found)
+    assert samt.cli.next_named(planted, None, run.report) == 0
+    # No report in the session and none on record: nothing the checks found.
+    assert samt.cli.next_named(planted, run.inputs, None) == 0
+    first = found[0]
+    instructions.write(
+        planted,
+        instructions.Instruction(
+            project=key(planted), id=first.id, kind=first.fact.kind, phase=first.fact.phase,
+            criterion=first.fact.criterion, bounds=first.bounds, fact=first.fact, version=first.version,
+            text="deleted", template=True, state="deleted", at=instructions.now_at(),
+        ),
+    )
+    assert samt.cli.next_named(planted, run.inputs, run.report) == len(found) - 1
+    # The newest recorded report stands in for a session that has not checked.
+    samt.cli.record(planted, run, source="cli", run_tests=False)
+    assert samt.cli.next_named(planted, run.inputs, None) == len(found) - 1
+
+
+@pytest.mark.anyio
+async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        # Enter on the sidebar's Home: focus on its rows, past the title.
+        await pilot.press("enter")
+        await pilot.pause()
+        todo = app.query_one("#todo", ListView)
+        assert app.focused is todo and hints(app.session).startswith("↑↓ move  enter open  esc menu")
+        items = list(todo.children)
+        assert isinstance(items[0], samt.watch.TitleItem) and items[0].disabled
+        assert todo.highlighted_child is items[1]
+        # The first row is the setup this folder never answered; the check's
+        # row is the key's own, and Enter on it starts nothing.
+        rows = [item.todo for item in items if isinstance(item, samt.watch.TodoItem)]
+        assert [row.key for row in rows] == ["", "shift+c", "shift+a"]
+        await pilot.press("down", "enter")
+        await settle(app, pilot, only_quiet)
+        assert calls == [] and app.session.runs == 0 and app.session.screen == "home"
+        # The agents' row opens their pane, and runs nothing there.
+        await pilot.press("down", "enter")
+        await settle(app, pilot, only_quiet)
+        assert app.session.screen == "agents" and calls == []
+        # After a check: "Needs you", the contradiction first; Enter opens
+        # Phases on its Contradictions tab.
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await pilot.press("H")
+        await pilot.pause()
+        assert app.focused is todo
+        assert todo.highlighted_child.todo.words == samt.views.CONTRADICTED_WORDS
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.session.screen == "contradictions" and app.session.pane == "phases"
+        assert calls == [planted]
+        # The instructions row opens Next.
+        await pilot.press("H")
+        await pilot.pause()
+        named = [item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.opens == "next"]
+        assert named and app.session.named >= 1
+        todo.index = list(todo.children).index(named[0])
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.session.screen == "next" and calls == [planted]
