@@ -270,7 +270,7 @@ def test_before_a_run_every_file_is_unexamined_and_the_legend_says_so(planted: P
     built = build(take(planted), None)
     assert all(not file.marks for file in files_of(built.root))
     assert built.root.tally == Tally(unexamined=5)
-    assert any("no full run yet" in line and UNEXAMINED in line for line in built.legend)
+    assert any("not checked yet" in line and UNEXAMINED in line for line in built.legend)
     assert not any(node.expanded_by_default for node in built.root.walk() if node.path)
 
 

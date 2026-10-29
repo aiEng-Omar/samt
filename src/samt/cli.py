@@ -1132,12 +1132,12 @@ class ReplayRunner:
     command claim answered by no runner would flip to `[not run]` on every
     save. So the verifier is handed the previous results -- its own word,
     unchanged -- and a command it never ran is UNVERIFIED with a detail that
-    says a typed check re-runs it. `ran` is empty: nothing ran, so the
+    says a typed look or check re-runs it. `ran` is empty: nothing ran, so the
     ledger gets no line -- which is why what it replays is kept apart, on
     `Run.command_runs`, and carried to the save after this one.
     """
 
-    NOT_RERUN = "not re-run on save (balanced mode); shift+c or shift+r re-runs it"
+    NOT_RERUN = "not re-run on save (balanced mode); shift+l or shift+c re-runs it"
 
     def __init__(self, previous: tuple[CommandRun, ...]) -> None:
         self._previous = {command.argv: command for command in previous}
@@ -1614,7 +1614,7 @@ def needs_a_model(
     root: Path, inputs: Inputs, *, run_tests: bool, listed: Sequence[str], truncated: bool = False
 ) -> bool:
     """Would a full run call the model? The one rule `full_run` follows, and
-    the one `samt watch` asks before it states what `shift+r` costs. No when
+    the one `samt watch` asks before it states what `shift+c` costs. No when
     the goal leaves the proposer nothing to ask (`nothing_to_check`: a goal of
     placeholders, or of commands without `--run-tests`), and no when code
     builds every check the goal asks for (`Anchoring.open` is empty). Reads
@@ -3681,8 +3681,8 @@ def watch(
         typer.Option(
             "--run",
             help=(
-                "Do one full run (one model call) as the window opens. Without "
-                "it nothing calls the model until you press r."
+                "Do one check (one model call) as the window opens. Without "
+                "it nothing calls the model until you press shift+c."
             ),
         ),
     ] = False,
@@ -3695,32 +3695,34 @@ def watch(
     issued; the window never decides one.
 
     What costs what depends on the mode `samt setup` recorded for ROOT (the
-    header names it). In balanced mode a file change refreshes the free half
-    at once (the two input files, the disk, the stale check) and asks the
-    verifier to look at the last proposal again against the new disk -- still
-    no model, and no test command re-run. In manual mode a change starts
-    nothing: shift+c checks, shift+r runs. In automatic mode the window also
-    makes a fresh proposal on its own -- once after it opens, then at most
-    once per fifteen minutes after a change -- while today's spend is under
-    the daily limit; the header shows the spend. Everywhere, shift+r (or
-    --run, once, at launch) makes a fresh proposal, which is one model call;
-    the header counts them. Under --run-tests (typed, or the setup answer) a
-    typed check runs the goal's test commands, one at a time, inside ROOT;
-    a save re-runs them only in automatic mode. `samt pause` stops everything
-    automatic from another terminal.
+    header names it). In balanced mode a file change makes the window look
+    again at once, for free (the two input files, the disk, the stale check)
+    and asks the verifier to look at the last proposal again against the new
+    disk -- no model, and no test command re-run. In manual mode a change
+    starts nothing: shift+c checks, shift+l looks again. In automatic mode the
+    window also checks on its own -- once after it opens, then at most once
+    per fifteen minutes after a change -- while today's spend is under the
+    daily limit; the header shows the spend. Everywhere, shift+c (or --run,
+    once, at launch) checks, as `samt check` does: one model call, or none
+    where code checks the whole goal; the header counts them. Under
+    --run-tests (typed, or the setup answer) shift+l and shift+c run the
+    goal's test commands, one at a time, inside ROOT; a save re-runs them
+    only in automatic mode. `samt pause` stops everything automatic from
+    another terminal.
 
-    Keys: r full run, c re-check now, t the file tree (the report's verdicts
-    beside the files their evidence names; a file no claim named reads
-    [unexamined], never approved), d the distance (each phase's criteria
-    counted by the report's tag -- met, not met, unexamined -- and a
-    three-segment bar for the current phase, no percentage), s the state
-    (PROJECT_STATE.md's Done lines beside the claims the verifier's join ties
-    to each; a line naming no file is said to be beyond the join's reach),
-    ! the contradictions (each CONTRADICTED as the Done line on one side, the
-    failed checks on the other, the shared path as the gap), / ask (a model answers from the last
-    report over read-only tools; at least one model call, the field states
-    the cap), q quit. The only thing written is one .samt/history/ entry per
-    full run; a re-check and a question write nothing.
+    Keys: shift+c check, shift+l look again, shift+t the file tree (the
+    report's verdicts beside the files their evidence names; a file no claim
+    named reads [unexamined], never approved), shift+d the distance (each
+    phase's criteria counted by the report's tag -- met, not met, unexamined
+    -- and a three-segment bar for the current phase, no percentage), shift+s
+    the state (PROJECT_STATE.md's Done lines beside the claims the verifier's
+    join ties to each; a line naming no file is said to be beyond the join's
+    reach), ! the contradictions (each CONTRADICTED as the Done line on one
+    side, the failed checks on the other, the shared path as the gap), / ask
+    (a model answers from the last report over read-only tools; at least one
+    model call, the field states the cap), shift+q quit. The only thing
+    written is one .samt/history/ entry per check; a look again and a
+    question write nothing.
     """
     _utf8(sys.stderr)
     if not root.is_dir():

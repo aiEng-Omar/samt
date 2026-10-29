@@ -1692,7 +1692,7 @@ def test_a_second_carried_recheck_still_answers_every_command(monkeypatch):
 def test_two_saves_in_balanced_mode_leave_a_met_command_criterion_met(monkeypatch):
     # The same bug where the user saw it: the window keeps each look's `Run`
     # and hands it to the next check.
-    from samt.watch import View, check
+    from samt.watch import View, look
 
     monkeypatch.delenv(KEY_ENV, raising=False)
     use_client(monkeypatch, FakeClient(completion_for("tested")))
@@ -1703,7 +1703,7 @@ def test_two_saves_in_balanced_mode_leave_a_met_command_criterion_met(monkeypatc
         # A new file each time: the snapshot is paths and symbols, and only a
         # change it can see makes the verifier look again.
         (root / f"notes-{save}.txt").write_text(save, encoding="utf-8")
-        checked = check(view, root, run_tests=True, timeout=120, rerun_commands=False)
+        checked = look(view, root, run_tests=True, timeout=120, rerun_commands=False)
         assert checked.run is not None and checked.run.commands == ()
         tests = checked.run.report.phases[1].criteria[0]
         assert tests.met, save

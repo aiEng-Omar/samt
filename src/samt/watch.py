@@ -8,43 +8,45 @@ never on a timer, and it refreshes only what is free unless asked otherwise.
 
 Three tiers, each with its price stated:
 
-- **check** — free. Runs when a relevant file changed (after a short quiet
-  period) or on `shift+c`: the two input files are re-read, the disk re-walked, the
-  state file's stale check redone. And, once a full run exists in this
-  session, the verifier is asked to *look again*: `cli.recheck` re-judges the
-  last proposal's claims against the disk as it is now. No model is involved;
-  it is still the verifier's word. A file the agent just created turns
-  UNVERIFIED into VERIFIED; a Done line the agent just wrote naming a path a
-  failing claim names turns it CONTRADICTED. It can only say less than a fresh
-  proposal would — it cannot claim anything the model never saw — and the
-  header says which it is showing.
-- **run** — one model call, or none on a goal code checks end to end
-  (`cli.needs_a_model`, the rule `full_run` follows; every place the window
-  prices `shift+r` asks it). Only on `shift+r`, or once at launch with
-  `--run`. Nothing else calls the model: not a save, not a commit, not a
-  timer. The header counts the runs and the model calls they made, so the
-  cost is visible.
+- **look again** — free. Runs when a relevant file changed (after a short
+  quiet period) or on `shift+l`: the two input files are re-read, the disk
+  re-walked, the state file's stale check redone. And, once a check exists in
+  this session, the verifier is asked to *look again*: `cli.recheck`
+  re-judges the last proposal's claims against the disk as it is now. No
+  model is involved; it is still the verifier's word. A file the agent just
+  created turns UNVERIFIED into VERIFIED; a Done line the agent just wrote
+  naming a path a failing claim names turns it CONTRADICTED. It can only say
+  less than a fresh proposal would — it cannot claim anything the model never
+  saw — and the header says which it is showing.
+- **check** — exactly `samt check`: one model call, or none on a goal code
+  checks end to end (`cli.needs_a_model`, the rule `full_run` follows; every
+  place the window prices `shift+c` asks it). Only on `shift+c`, or once at
+  launch with `--run`. Nothing else calls the model: not a save, not a
+  commit, not a timer. The header counts the checks and the model calls they
+  made, so the cost is visible. `shift+r`, the check's key before it was
+  named for `samt check`, starts nothing and says where it went.
 - **chat** — at least one model call, at most `chat.MAX_CALLS`, and only on
   Enter in the field `/` focuses. A model narrates the verdicts already on
   screen over `chat.py`'s five tools (the MCP server's, served from the
   session's own data); it issues none, and it cannot start a run. The price
   is in the field's placeholder before it is paid, the status line while it
   is being paid, and the header's count after.
-- The check is skipped when nothing observable changed (same inputs, same
-  snapshot), so a re-check whose tests wrote an artifact converges instead of
-  cycling, and it is refused when the goal file changed (claims point at
-  criteria by number): then the verdicts are labelled stale until `shift+r`.
+- The verifier's second look is skipped when nothing observable changed
+  (same inputs, same snapshot), so a look whose tests wrote an artifact
+  converges instead of cycling, and it is refused when the goal file changed
+  (claims point at criteria by number): then the verdicts are labelled stale
+  until `shift+c`.
 
 What this module never does: it computes no verdict, no tag and no "met" —
 every line of report content is `report.py`'s, turned into styled text by
-pattern; it writes nothing but the `.samt/history/` entry a completed full run
-leaves behind (`cli.record`, on the worker thread — a free check, a question
-and a failed run write nothing, and no verdict on screen ever comes from
+pattern; it writes nothing but the `.samt/history/` entry a completed check
+leaves behind (`cli.record`, on the worker thread — a look again, a question
+and a failed check write nothing, and no verdict on screen ever comes from
 there); it reads `--run-tests` from the launch command line only, captured
 once like `server.py` does. The pipeline stays
 synchronous: one thread worker at a time runs it, and file-system events cross
 into the app only through `call_from_thread`. A watcher that cannot start
-(inotify limit, a network share) is a note in the footer; `shift+c` and `shift+r` still
+(inotify limit, a network share) is a note in the footer; `shift+l` and `shift+c` still
 work. This is the only module that imports Textual or watchdog, and `cli.py`
 imports it lazily, so `samt .` never pays for either.
 
@@ -108,7 +110,9 @@ row; Enter opens it to its names and its claims) and a section's tail behind
 a fold. Every command is a capital — Shift + letter, `!` — and means the same
 thing whether the ask field has focus or not (`COMMAND_KEYS`, `AskField`),
 except the seven pane keys, which type their letter in the field so a
-question can start with "How"; a lowercase letter types in the field and
+question can start with "How", and `shift+r`, retired, which types `R` in
+the field and outside it only says that the check is `shift+c` now; a
+lowercase letter types in the field and
 does nothing outside it; `/` focuses the field and Escape leaves it. The field's cursor blinks, bright and
 underlined, while it has focus, and nothing else on the screen blinks. All of
 it is display over data already on screen, and a test pins that no colour
@@ -225,7 +229,7 @@ AUTO_INTERVAL = 15 * 60
 under the daily limit's ceiling. The debounce is a fraction of a second, and a
 save storm would otherwise spend a day's limit in minutes. A constant, not a
 flag, until someone needs the knob (the ideas list)."""
-"""Seconds of quiet after the last file event before one check runs."""
+"""Seconds of quiet after the last file event before one look runs."""
 
 DERIVED = ("distance", "state", "contradictions")
 """The screens `views.py` draws, each behind its own key (`shift+d`, `shift+s`, `!`):
@@ -285,11 +289,12 @@ def pane_width(width: int) -> int:
 
 
 class Tier(Enum):
-    CHECK = "check"
+    LOOK = "look again"
     """Free: inputs, disk, stale check, and the verifier's second look."""
 
-    RUN = "run"
-    """One model call."""
+    CHECK = "check"
+    """`samt check`'s run: one model call, or none on a goal code checks end
+    to end."""
 
     CHAT = "chat"
     """One question answered: at least one model call, at most `chat.MAX_CALLS`."""
@@ -300,7 +305,7 @@ class Tier(Enum):
 
 @dataclass(frozen=True)
 class View:
-    """What a check needs to know about the session, copied so the thread never
+    """What a look needs to know about the session, copied so the thread never
     reads the live object."""
 
     run: Run | None
@@ -309,8 +314,8 @@ class View:
 
 
 @dataclass(frozen=True)
-class Checked:
-    """What one free check found."""
+class Looked:
+    """What one look again found: free, no model."""
 
     at: datetime
     inputs: Inputs | None
@@ -329,7 +334,7 @@ class Checked:
     say. Display: no tier and no verdict reads it."""
 
     model_needed: bool | None = None
-    """Whether a full run on the inputs and walk this check read would call
+    """Whether a check on the inputs and walk this look read would call
     the model (`cli.needs_a_model`); None when they could not be read."""
 
     findings: tuple[str, ...] = ()
@@ -363,31 +368,31 @@ class Session:
     auto_pending: bool = False
     """The queued run is Automatic mode's, not a keypress's."""
 
-    check_typed: bool = False
-    """The queued check is `shift+c`, which may re-run commands where a save may not."""
+    look_typed: bool = False
+    """The queued look is `shift+l`, which may re-run commands where a save may not."""
 
     runs: int = 0
     run_calls: int = 0
-    """Full runs this session that called the model; a run on a goal code
-    checks end to end calls none."""
+    """Checks this session, and those that called the model; a check on a
+    goal code checks end to end calls none."""
 
     model_needed: bool | None = None
-    """Whether the next full run would call the model, by `full_run`'s own
-    rule, as of the last check or run; None until known -- and then the
+    """Whether the next check would call the model, by `full_run`'s own
+    rule, as of the last look or check; None until known -- and then the
     window states the call, never a lower price than it may pay."""
 
     run: Run | None = None
     run_at: datetime | None = None
     rechecked_at: datetime | None = None
-    checked_at: datetime | None = None
+    looked_at: datetime | None = None
     inputs: Inputs | None = None
     snapshot: Snapshot | None = None
     behind: bool = False
     moved: str | None = None
-    """The staleness line as the last check found it; a full run clears it."""
+    """The staleness line as the last look found it; a check clears it."""
 
     findings: tuple[str, ...] = ()
-    """`samt agents`' newest stored result as the last check read it, for the
+    """`samt agents`' newest stored result as the last look read it, for the
     section of its own under the body (`agents_section`)."""
 
     problem: str | None = None
@@ -397,10 +402,15 @@ class Session:
 
     busy: Tier | None = None
     dirty: bool = False
-    """A change arrived while busy; one more check follows."""
+    """A change arrived while busy; one more look follows."""
 
     run_pending: bool = False
-    """`--run`: the model call is made after the first free check."""
+    """`--run`: one check, made after the first look."""
+
+    said: str | None = None
+    """A word for the status line about a key just pressed -- `shift+r`'s,
+    that the check is `shift+c` now; cleared when a pane or a tab opens or
+    anything starts."""
 
     watching: str | None = None
     """None while the watcher runs; otherwise why it does not."""
@@ -476,8 +486,8 @@ class Session:
         )
 
     @property
-    def automatic_checks(self) -> bool:
-        """May a file change start a free check? Not in Manual, not while paused."""
+    def automatic_looks(self) -> bool:
+        """May a file change start a look again? Not in Manual, not while paused."""
         return self.consent.mode != "manual" and not self.consent.paused
 
     @property
@@ -491,7 +501,7 @@ class Session:
         change since the last proposal (or no proposal yet), and at least
         `AUTO_INTERVAL` since the last one. Whether the ledger allows it is the
         window's question, answered fresh."""
-        if self.consent.mode != "automatic" or self.consent.paused or self.busy is Tier.RUN:
+        if self.consent.mode != "automatic" or self.consent.paused or self.busy is Tier.CHECK:
             return False
         now = now or datetime.now()
         if self.run_at is None:
@@ -501,33 +511,39 @@ class Session:
         return self.changed_at is not None and self.changed_at > self.run_at
 
     def on_change(self, at: datetime | None = None) -> Tier | None:
-        """A relevant file changed. Counted in every mode; a check follows only
+        """A relevant file changed. Counted in every mode; a look follows only
         where the mode lets one start on its own."""
         self.changes += 1
         self.changed_at = at or datetime.now()
-        if not self.automatic_checks:
+        if not self.automatic_looks:
             return None
-        return self.on_check_requested()
+        return self.on_look_requested()
 
-    def on_check_typed(self) -> Tier | None:
-        """`shift+c`: a check the user asked for, which may re-run commands."""
-        self.check_typed = True
-        return self.on_check_requested()
+    def on_look_typed(self) -> Tier | None:
+        """`shift+l`: a look the user asked for, which may re-run commands."""
+        self.look_typed = True
+        return self.on_look_requested()
 
-    def on_check_requested(self) -> Tier | None:
-        """`shift+c`, or the debounce firing: check now, or right after what is running."""
+    def on_look_requested(self) -> Tier | None:
+        """`shift+l`, or the debounce firing: look again now, or right after what is running."""
         if self.busy is not None:
             self.dirty = True
             return None
+        return Tier.LOOK
+
+    def on_check_requested(self) -> Tier | None:
+        """`shift+c`: a check, `samt check`'s run (`run_price` says what it costs) — unless
+        anything is already in flight, then nothing. Never a second concurrent check, and never a
+        queued one."""
+        if self.busy is not None:
+            self.note = f"busy ({self.busy.value}); press shift+c again when it is done"
+            return None
         return Tier.CHECK
 
-    def on_run_requested(self) -> Tier | None:
-        """`shift+r`: a full run (`run_price` says what it costs) — unless one is already in flight, then nothing.
-        Never a second concurrent run, and never a queued one."""
-        if self.busy is not None:
-            self.note = f"busy ({self.busy.value}); press shift+r again when it is done"
-            return None
-        return Tier.RUN
+    def on_retired(self) -> None:
+        """`shift+r` outside the ask field: the check's key before it was named
+        for `samt check`. One word on the status line; starts nothing."""
+        self.said = RETIRED
 
     def on_ask(self, question: str) -> Tier | None:
         """Enter in the chat field: one question queued at most, answered when
@@ -548,16 +564,19 @@ class Session:
         if pane not in PANE_IDS:
             raise ValueError(f"not a pane: {pane!r}")
         self.pane = pane
+        self.said = None
 
     def on_tab(self, tab: str) -> None:
         """←→ on the tab row: Phases on that tab. Starts nothing."""
         if tab not in TAB_IDS:
             raise ValueError(f"not a tab: {tab!r}")
         self.pane, self.tab = "phases", tab
+        self.said = None
 
     def on_toggle_tree(self) -> None:
         """`shift+t`: the Files pane, or back to the report when it is open.
         Starts nothing."""
+        self.said = None
         if self.pane == "files":
             self.pane, self.tab = "phases", "report"
         else:
@@ -568,6 +587,7 @@ class Session:
         when it is already showing. Starts nothing."""
         if screen not in DERIVED:
             raise ValueError(f"not a derived view: {screen!r}")
+        self.said = None
         if self.screen == screen:
             self.tab = "report"
         else:
@@ -575,26 +595,27 @@ class Session:
 
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
+        self.said = None
 
-    def on_check_done(self, checked: Checked) -> None:
-        self.checked_at = checked.at
+    def on_look_done(self, looked: Looked) -> None:
+        self.looked_at = looked.at
         self.changes = 0
-        self.behind = checked.behind
-        self.moved = checked.moved
-        self.problem = checked.problem
-        if checked.inputs is not None:
-            self.inputs = checked.inputs
-        if checked.snapshot is not None:
-            self.snapshot = checked.snapshot
-        self.model_needed = checked.model_needed
-        self.goal_changed = checked.goal_changed
-        self.findings = checked.findings
-        if checked.run is not None:
-            self.run = checked.run
-            self.rechecked_at = checked.at
-            self._report_updated(checked.at)
+        self.behind = looked.behind
+        self.moved = looked.moved
+        self.problem = looked.problem
+        if looked.inputs is not None:
+            self.inputs = looked.inputs
+        if looked.snapshot is not None:
+            self.snapshot = looked.snapshot
+        self.model_needed = looked.model_needed
+        self.goal_changed = looked.goal_changed
+        self.findings = looked.findings
+        if looked.run is not None:
+            self.run = looked.run
+            self.rechecked_at = looked.at
+            self._report_updated(looked.at)
 
-    def on_run_done(self, run: Run, at: datetime | None = None) -> None:
+    def on_check_done(self, run: Run, at: datetime | None = None) -> None:
         self.runs += 1
         # The run just made on these inputs is the rule's own answer for the
         # next one: it called the model exactly when `full_run` decided to.
@@ -650,23 +671,23 @@ class Session:
             self.note = f"{tier.value}: internal error, this is a bug in Samt (details on stderr after q)"
 
     def after(self, tier: Tier) -> Tier | None:
-        """What follows a finished tier: the launch run, a check the busy
+        """What follows a finished tier: the launch check, a look the busy
         period held back, a queued question, or nothing. The question comes
         last on purpose — it is answered against the freshest verdicts."""
         self.busy = None
         self.telling = None
         if self.run_pending:
             self.run_pending = False
-            return Tier.RUN
+            return Tier.CHECK
         if self.dirty:
             self.dirty = False
-            return Tier.CHECK
+            return Tier.LOOK
         if self.chat_pending is not None:
             return Tier.CHAT
         return None
 
 
-def check(
+def look(
     view: View,
     root: Path,
     *,
@@ -676,10 +697,10 @@ def check(
     rerun_commands: bool = True,
     staleness: Callable[[Path], str | None] = staleness,
     findings: Callable[[Path], tuple[str, ...]] = agents_lines,
-) -> Checked:
+) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
-    `staleness` is asked once per check for the header's line -- how far HEAD
+    `staleness` is asked once per look for the header's line -- how far HEAD
     has moved since the last full run on record -- and through `cli.py`, so
     this module still does not open the history; `findings` the same way for
     `samt agents`' newest stored result, so it opens no store either."""
@@ -688,13 +709,13 @@ def check(
     try:
         inputs = load(root)
     except LoaderError as exc:
-        return Checked(at, None, str(exc), None, False, None, False, findings=found)
+        return Looked(at, None, str(exc), None, False, None, False, findings=found)
     behind = stale(root)
     moved = staleness(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        return Checked(at, inputs, str(exc), None, behind, None, False, moved, findings=found)
+        return Looked(at, inputs, str(exc), None, behind, None, False, moved, findings=found)
     model_needed = needs_a_model(
         root,
         inputs,
@@ -715,7 +736,7 @@ def check(
                 )
             except GoalChanged:
                 goal_changed = True
-    return Checked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed, found)
+    return Looked(at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed, found)
 
 
 # --- the watcher ------------------------------------------------------------------
@@ -728,8 +749,8 @@ FILE_EVENTS: list[type[FileSystemEvent]] = [
 ]
 """The only events subscribed. Not directory events (a timestamp is not a
 change), and not opened/closed events, which watchdog's inotify mask includes
-and which the snapshot's own reads would raise — a check that triggers the
-next check, forever."""
+and which the snapshot's own reads would raise — a look that triggers the
+next look, forever."""
 
 
 def relevant(root: Path, path: str) -> bool:
@@ -746,7 +767,7 @@ def relevant(root: Path, path: str) -> bool:
 class EchoGuard:
     """Drops a 'modified' event whose file has the mtime it had last time.
 
-    On volumes that record last access, reading a file — which the check does
+    On volumes that record last access, reading a file — which a look does
     to every file — raises a modified event of its own. Creates, deletes and
     moves always pass; a file that vanished before it could be stat'ed passes.
     Touched from the watcher thread only.
@@ -792,7 +813,7 @@ class Watcher:
     """One recursive subscription on the project root, filtered in Python.
 
     Cannot start? That is a note, never an error: the window works without it
-    (`shift+c` re-checks by hand). On Linux one recursive watch is one inotify watch
+    (`shift+l` looks again by hand). On Linux one recursive watch is one inotify watch
     per directory, `.venv` included, and a huge tree can exhaust the budget —
     the note names that, and the fix is the user's (`max_user_watches`).
     """
@@ -819,7 +840,7 @@ class Watcher:
             )
             self._observer.start()  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001 — a watcher that fails is a note
-            return f"not watching ({exc}); c re-checks by hand"
+            return f"not watching ({exc}); shift+l looks again by hand"
         self._started = True
         return None
 
@@ -1030,15 +1051,15 @@ def header(session: Session) -> str:
 
 
 def runs_line(session: Session) -> str | None:
-    """The session's full runs and the model calls they made, for the header
+    """The session's checks and the model calls they made, for the header
     line; None before the first. A count of what was spent, never a price:
-    the price of the next run is on the hints (`keys`)."""
+    the price of the next check is on the hints (`keys`)."""
     if session.run is None:
         return None
     plural = "" if session.runs == 1 else "s"
     calls = "" if session.run_calls == 1 else "s"
     auto = f", {session.auto_runs} automatic" if session.auto_runs else ""
-    return f"{session.runs} full run{plural}, {session.run_calls} model call{calls}{auto}"
+    return f"{session.runs} check{plural} this session ({session.run_calls} model call{calls}{auto})"
 
 
 def alerts(session: Session) -> list[str]:
@@ -1048,7 +1069,10 @@ def alerts(session: Session) -> list[str]:
     automatic run. A verdict anywhere is read under them."""
     lines: list[str] = []
     if session.goal_changed:
-        lines.append("goal changed since the last run -- the verdicts below are against the old goal; press r")
+        lines.append(
+            "goal changed since the last run -- the verdicts below are against the old goal; "
+            "shift+c checks against the new goal"
+        )
     if session.consent.paused:
         lines.append(mode_line(session))
     for note in session.notes:
@@ -1123,7 +1147,7 @@ def pane_lines(session: Session, pane: str) -> list[str]:
 
 
 def run_price(session: Session) -> str:
-    """What `shift+r` costs, as every place in the window says it: no model
+    """What `shift+c` costs, as every place in the window says it: no model
     call when the goal is checked by code end to end, by the rule `full_run`
     follows (`cli.needs_a_model`); one otherwise, and one while that is not
     known yet. The ask field's price is its own: a question always calls the
@@ -1140,28 +1164,28 @@ def mode_line(session: Session) -> str:
         return "paused -- nothing runs on its own; samt resume"
     if consent.mode == "manual":
         setup = "" if consent.set_up else " (no setup -- samt setup)"
-        return f"mode manual{setup}: nothing on save; shift+c checks, shift+r runs"
+        return f"mode manual{setup}: nothing on save; shift+c checks, shift+l looks again"
     if consent.mode == "balanced":
-        commands = "; commands and the model wait for a key" if session.run_tests else "; the model waits for a key"
-        return f"mode balanced: free checks on save{commands}"
+        commands = ", without the test commands" if session.run_tests else ""
+        return f"mode balanced: looks again on save, for free{commands}; a check waits for shift+c"
     limit = consent.daily_limit_usd or 0.0
     spent = f"today ${ledger.dollars(session.today.spent)}" if session.today is not None else "today unknown"
     unpriced = f", {session.today.unknown} unpriced" if session.today is not None and session.today.unknown else ""
-    return f"mode automatic: runs on its own, {spent} of ${limit:.2f}{unpriced}"
+    return f"mode automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
 
 
 def header_right(session: Session) -> list[str]:
     """The header line's right side, in parts: where the project stands
-    (`phase_of`), the session's runs (`runs_line`), when the verdicts on
-    screen were made, what the chat has spent."""
+    (`phase_of`), the session's checks (`runs_line`), when the files were read
+    or the verdicts on screen made, what the chat has spent."""
     lines = [phase_of(session)]
     runs = runs_line(session)
     if runs is not None:
         lines.append(runs)
     if session.run is None:
-        lines.append(f"checked {_clock(session.checked_at)}")
+        lines.append(f"files read {_clock(session.looked_at)}")
     else:
-        lines.append(f"full run {_clock(session.run_at)}")
+        lines.append(f"checked {_clock(session.run_at)}")
         if session.rechecked_at is not None:
             lines.append(f"verifier looked again {_clock(session.rechecked_at)}")
     if session.chat_calls:
@@ -1206,7 +1230,7 @@ def body(session: Session) -> list[str]:
 
 
 def agents_section(session: Session) -> list[str]:
-    """`samt agents`' newest stored result, as the last check read it through
+    """`samt agents`' newest stored result, as the last look read it through
     `cli.agents_lines`: the agents' opinions in a pane of their own, apart
     from every verdict. Empty when there is none. Display only: the window
     has no key that runs the agents, and nothing a verdict depends on reads
@@ -1216,10 +1240,10 @@ def agents_section(session: Session) -> list[str]:
 
 def status(session: Session) -> list[str]:
     parts = []
-    if session.busy is Tier.RUN:
-        parts.append(f"{session.telling}..." if session.telling else f"running ({run_price(session)})...")
-    elif session.busy is Tier.CHECK:
-        parts.append("checking...")
+    if session.busy is Tier.CHECK:
+        parts.append(f"{session.telling}..." if session.telling else f"checking ({run_price(session)})...")
+    elif session.busy is Tier.LOOK:
+        parts.append("reading the files..." if session.run is None else "looking again...")
     elif session.busy is Tier.CHAT:
         parts.append(f"answering (model call {session.chat_call_now or 1})...")
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
@@ -1235,9 +1259,11 @@ def status(session: Session) -> list[str]:
             parts.append(f"{len(dropped)} proposer warning{'' if len(dropped) == 1 else 's'}")
     if session.run_tests:
         if session.rerun_commands_on_save:
-            parts.append("--run-tests: each check runs the goal's test commands")
+            parts.append("--run-tests: a save, shift+l and shift+c run the goal's test commands")
         else:
-            parts.append("--run-tests: shift+c and shift+r run the goal's test commands; a save does not")
+            parts.append("--run-tests: shift+c and shift+l run the goal's test commands; a save does not")
+    if session.said:
+        parts.insert(0, session.said)
     return ["  ".join(parts)]
 
 
@@ -1259,13 +1285,18 @@ def transcript_text(session: Session) -> Text:
     return Text("\n").join(lines)
 
 
+RETIRED = "shift+r is now shift+c: check"
+"""What `shift+r` says outside the ask field: the check's key before it was
+named for `samt check`, retired so `check` means one thing in the window."""
+
+
 def keys(price: str = MODEL_CALL) -> str:
     """The keys that work on every pane: each a capital, written as the chord
-    that types it so a first-time user knows Shift is involved, and `shift+r`
+    that types it so a first-time user knows Shift is involved, and `shift+c`
     with what it costs. The sidebar names the panes and the tab row the tabs,
     so neither is listed here but as the one chord that opens a pane. A
     lowercase letter is never a key."""
-    return f"shift+r run ({price})  shift+c check  shift+letter pane  / ask  shift+q quit"
+    return f"shift+c check ({price})  shift+l look again  shift+letter pane  / ask  shift+q quit"
 
 
 HINTS = keys()
@@ -1455,14 +1486,16 @@ SHORT_ROWS = 30
 instead of a line per phase, so the body keeps at least half the screen."""
 
 
-COMMAND_KEYS: tuple[str, ...] = ("R", "C", "T", "D", "S", "exclamation_mark", "Q")
+COMMAND_KEYS: tuple[str, ...] = ("C", "L", "T", "D", "S", "exclamation_mark", "Q")
 """The keys that are commands everywhere: Shift + a letter, and `!`. Textual
 drops from the binding chain every key a focused `Input` would consume — any
 printable character, priority or not — so the ask field has to decline these
 itself (`AskField.check_consume_key`) for them to mean the same thing with the
 field focused. A test pins that these, and Tab, are exactly the priority
 bindings. The pane keys (`PANES`) are not among them: in the field they type
-their letter, so a question can start with "How" or "Phase"."""
+their letter, so a question can start with "How" or "Phase". Nor is `R`,
+the check's key before `shift+c`: in the field it types, and outside it
+only says where the check went."""
 
 
 class SideItem(ListItem):
@@ -1776,14 +1809,16 @@ class WatchApp(App[None]):
     # checks it before the focused widget sees the key, so it means the same
     # thing whether the ask field has focus or not. The pane keys are not
     # priority: inside the field they type, so a question can start with a
-    # capital. Lowercase letters bind to nothing: they type in the field and
+    # capital; so is `R`, retired from the check when `shift+c` took it, which
+    # outside the field only says so. Lowercase letters bind to nothing: they type in the field and
     # do nothing outside it. `/` is not priority — inside the field it has to
     # type — and Escape leaves the field first (`action_back`). Tab is
     # priority so that, under `RAIL_COLUMNS`, it can open the hidden sidebar
     # before the screen moves focus (`action_menu`); otherwise it moves focus.
     BINDINGS = [
-        Binding("R", "run", "Run", priority=True),
         Binding("C", "check", "Check", priority=True),
+        Binding("L", "look", "Look again", priority=True),
+        Binding("R", "retired", "Retired", show=False),
         Binding("T", "tree", "Tree", priority=True),
         Binding("D", "distance", "Distance", priority=True),
         Binding("S", "state", "State", priority=True),
@@ -1932,7 +1967,7 @@ class WatchApp(App[None]):
         sidebar = self.query_one("#sidebar", ListView)
         sidebar.index = PANE_IDS.index(self.session.pane)
         sidebar.focus()
-        self._start(Tier.CHECK)
+        self._start(Tier.LOOK)
 
     def close(self) -> None:
         """Stop the watcher; safe to call twice, and before mount."""
@@ -1998,7 +2033,7 @@ class WatchApp(App[None]):
     def _maybe_auto_run(self) -> None:
         """Automatic mode's proposal: owed by the session's rule, allowed by the
         ledger's -- both asked fresh -- and then queued like `--run`, so it
-        starts after the check that is finishing. Refusals are said once."""
+        starts after the look that is finishing. Refusals are said once."""
         if not self.session.auto_run_due():
             return
         self._refresh_consent()
@@ -2013,12 +2048,18 @@ class WatchApp(App[None]):
         elif self.session.note != f"automatic run held: {why}":
             self.session.note = f"automatic run held: {why}"
 
-    def action_run(self) -> None:
-        self._start(self.session.on_run_requested())
+    def action_check(self) -> None:
+        self._start(self.session.on_check_requested())
         self._render()
 
-    def action_check(self) -> None:
-        self._start(self.session.on_check_typed())
+    def action_look(self) -> None:
+        self._start(self.session.on_look_typed())
+        self._render()
+
+    def action_retired(self) -> None:
+        """`shift+r`, outside the ask field: one word on the status line,
+        nothing started, nothing spent."""
+        self.session.on_retired()
         self._render()
 
     def action_ask(self) -> None:
@@ -2197,17 +2238,17 @@ class WatchApp(App[None]):
             return
         self.session.on_started(tier)
         root = self.session.root
-        if tier is Tier.CHECK:
+        if tier is Tier.LOOK:
             work = partial(
-                check,
+                look,
                 self.session.view(),
                 root,
                 run_tests=self.session.run_tests,
                 timeout=self._timeout,
                 recheck=self._recheck,
-                rerun_commands=self.session.check_typed or self.session.rerun_commands_on_save,
+                rerun_commands=self.session.look_typed or self.session.rerun_commands_on_save,
             )
-            self.session.check_typed = False
+            self.session.look_typed = False
         elif tier is Tier.CHAT:
             work = partial(
                 self._ask,
@@ -2234,7 +2275,7 @@ class WatchApp(App[None]):
         self._render()
 
     def _run_and_record(self, root: Path, **kwargs) -> Run:
-        """A full run, then its entry in `.samt/history/`.
+        """A check, then its entry in `.samt/history/`.
 
         On the worker thread, where the rest of the pipeline's disk work already
         is, and only after the run succeeded: a run that raised has no report to
@@ -2249,14 +2290,14 @@ class WatchApp(App[None]):
         )
         return replace(run, warnings=(*run.warnings, *lines)) if lines else run
 
-    def _spend_check(self, checked: Checked) -> None:
+    def _spend_look(self, looked: Looked) -> None:
         """A second look that re-ran commands ran code: each command is a ledger
         line (protection 6), though no history entry -- nothing was proposed."""
-        if checked.run is None or not (checked.run.commands or checked.run.sealed_ran):
+        if looked.run is None or not (looked.run.commands or looked.run.sealed_ran):
             return
         notes = (
-            *spend_commands(self.session.root, checked.run.commands, source="watch"),
-            *spend_sealed(self.session.root, checked.run.sealed_ran, source="watch"),
+            *spend_commands(self.session.root, looked.run.commands, source="watch"),
+            *spend_sealed(self.session.root, looked.run.sealed_ran, source="watch"),
         )
         if notes:
             self.session.notes = (*self.session.notes, *notes)
@@ -2294,16 +2335,16 @@ class WatchApp(App[None]):
             return
         tier = Tier(event.worker.name)
         if event.state is WorkerState.SUCCESS:
-            if tier is Tier.CHECK:
-                self.session.on_check_done(event.worker.result)
-                self._spend_check(event.worker.result)
+            if tier is Tier.LOOK:
+                self.session.on_look_done(event.worker.result)
+                self._spend_look(event.worker.result)
                 self._maybe_auto_run()
             elif tier is Tier.CHAT:
                 self.session.on_chat_done(event.worker.result)
                 self._spend_chat(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
             else:
-                self.session.on_run_done(event.worker.result)
+                self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)

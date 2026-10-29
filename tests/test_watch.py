@@ -18,6 +18,7 @@ import inspect
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -37,6 +38,7 @@ from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
 import samt.cli
+import samt.vault
 import samt.watch
 from samt.chat import MAX_CALLS, Turn
 from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, watch_app
@@ -60,9 +62,12 @@ from samt.report import (
 from samt.snapshot import take
 from samt.tree import UNEXAMINED
 from samt.tree import build as build_tree
+from samt.measure import GOLDENS
 from samt.views import (
     BLOCK_CELL,
+    MODEL_CALL,
     NAMES_NO_FILE,
+    NO_MODEL_CALL,
     NO_RUN,
     STATUS_WIDTH,
     Entry,
@@ -70,13 +75,14 @@ from samt.views import (
     cells_for,
     contradictions,
     distance,
+    no_run,
     overview,
     rows_text,
     state,
     text,
 )
 from samt.verifier import verify
-from samt.trust import Consent
+from samt.trust import Consent, config_dir
 from samt.watch import (
     AUTO_INTERVAL,
     _ALARM,
@@ -89,11 +95,12 @@ from samt.watch import (
     HINTS,
     MARK,
     PALETTE,
+    RETIRED,
     PRIMARY,
     SAMT_THEME,
     SECONDARY,
     ask_title,
-    Checked,
+    Looked,
     EchoGuard,
     Session,
     Tier,
@@ -102,7 +109,7 @@ from samt.watch import (
     Watcher,
     banner,
     body,
-    check,
+    look,
     alerts,
     header,
     Outline,
@@ -132,6 +139,7 @@ from samt.watch import (
     paint,
     phase_of,
     relevant,
+    run_price,
     status,
     summary,
     transcript_text,
@@ -218,81 +226,81 @@ def showing(s: Session, screen: str) -> Session:
     return s
 
 
-def test_a_change_while_idle_starts_a_check():
+def test_a_change_while_idle_starts_a_look():
     s = session()
-    assert s.on_change() is Tier.CHECK
+    assert s.on_change() is Tier.LOOK
     assert s.changes == 1 and s.changed_at is not None
 
 
 def test_a_change_while_busy_marks_dirty_and_starts_nothing():
     s = session()
-    s.on_started(Tier.RUN)
+    s.on_started(Tier.CHECK)
     assert s.on_change() is None
     assert s.dirty
 
 
-def test_n_changes_during_a_run_collapse_to_one_check_after():
-    s = session()
-    s.on_started(Tier.RUN)
-    for _ in range(5):
-        s.on_change()
-    assert s.after(Tier.RUN) is Tier.CHECK
-    assert s.busy is None and not s.dirty
-    assert s.after(Tier.CHECK) is None
-
-
-def test_r_while_busy_is_ignored_and_says_so():
+def test_n_changes_during_a_check_collapse_to_one_look_after():
     s = session()
     s.on_started(Tier.CHECK)
-    assert s.on_run_requested() is None
-    assert "busy" in (s.note or "")
+    for _ in range(5):
+        s.on_change()
+    assert s.after(Tier.CHECK) is Tier.LOOK
+    assert s.busy is None and not s.dirty
+    assert s.after(Tier.LOOK) is None
+
+
+def test_shift_c_while_busy_is_ignored_and_says_so():
+    s = session()
+    s.on_started(Tier.LOOK)
+    assert s.on_check_requested() is None
+    assert "busy" in (s.note or "") and "press shift+c again" in s.note
     assert not s.dirty and not s.run_pending
 
 
-def test_r_while_idle_is_one_run():
-    assert session().on_run_requested() is Tier.RUN
+def test_shift_c_while_idle_is_one_check():
+    assert session().on_check_requested() is Tier.CHECK
 
 
-def test_the_launch_run_fires_once_after_the_first_check():
+def test_the_launch_check_fires_once_after_the_first_look():
     s = session(run_pending=True)
+    s.on_started(Tier.LOOK)
+    assert s.after(Tier.LOOK) is Tier.CHECK
     s.on_started(Tier.CHECK)
-    assert s.after(Tier.CHECK) is Tier.RUN
-    s.on_started(Tier.RUN)
-    assert s.after(Tier.RUN) is None
+    assert s.after(Tier.CHECK) is None
 
 
 def test_a_full_run_counts_and_clears_the_stale_goal_flag(planted: Path):
     s = session(goal_changed=True, note="old", problem="old")
-    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    s.on_check_done(judged(planted), datetime(2026, 8, 31, 14, 2))
     assert s.runs == 1 and s.run_at == datetime(2026, 8, 31, 14, 2)
     assert not s.goal_changed and s.note is None and s.problem is None
     assert s.inputs == s.run.inputs
 
 
-def test_a_check_with_a_second_look_replaces_the_report(planted: Path):
+def test_a_look_with_a_second_look_replaces_the_report(planted: Path):
     s = session()
     first = judged(planted)
-    s.on_run_done(first)
+    s.on_check_done(first)
     at = datetime(2026, 8, 31, 14, 31)
     again = judged(planted)
-    s.on_check_done(Checked(at, first.inputs, None, None, True, again, False))
+    s.on_look_done(Looked(at, first.inputs, None, None, True, again, False))
     assert s.run is again and s.rechecked_at == at and s.behind
 
 
 def test_a_problem_keeps_the_last_report_and_shows_it(planted: Path):
     s = session()
     run = judged(planted)
-    s.on_run_done(run)
-    s.on_check_done(Checked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, False))
+    s.on_check_done(run)
+    s.on_look_done(Looked(datetime.now(), None, "FINAL_RESULT.md is missing", None, False, None, False))
     assert s.run is run
     assert "FINAL_RESULT.md is missing" in "\n".join(alerts(s))
 
 
 def test_an_outcome_is_a_note_and_a_bug_is_kept_for_stderr():
     s = session()
-    s.on_error(Tier.RUN, ProposerError("no credentials"))
-    assert s.note == "run: no credentials" and s.crashes == []
-    s.on_error(Tier.CHECK, RuntimeError("boom"))
+    s.on_error(Tier.CHECK, ProposerError("no credentials"))
+    assert s.note == "check: no credentials" and s.crashes == []
+    s.on_error(Tier.LOOK, RuntimeError("boom"))
     assert len(s.crashes) == 1 and "boom" in s.crashes[0]
     assert "bug" in s.note
 
@@ -300,8 +308,8 @@ def test_an_outcome_is_a_note_and_a_bug_is_kept_for_stderr():
 # --- check: the free tier, on a real project ---------------------------------------
 
 
-def test_before_any_run_a_check_reads_the_goal_and_never_looks_again(planted: Path):
-    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+def test_before_any_check_a_look_reads_the_goal_and_the_verifier_never_looks_again(planted: Path):
+    checked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
     assert checked.problem is None and checked.run is None and not checked.goal_changed
     assert [p.title.split()[-1] for p in checked.inputs.phases] == ["model", "Report"]
     assert checked.snapshot is not None and checked.behind is False
@@ -313,20 +321,20 @@ def test_after_a_run_the_verifier_looks_again_and_the_disk_decides(planted: Path
     assert run.report.contradicted == 1
 
     write(planted, PLANTED, "def render():\n    pass\n")
-    checked = check(View(run, run.inputs, None), planted, run_tests=False, timeout=5)
+    checked = look(View(run, run.inputs, None), planted, run_tests=False, timeout=5)
     assert checked.run is not None
     assert checked.run.report.contradicted == 0 and checked.run.report.verified == 2
     assert checked.run.proposed is run.proposed  # the same claims, judged again
 
     (planted / PLANTED).unlink()
-    checked = check(View(checked.run, checked.inputs, checked.snapshot), planted, run_tests=False, timeout=5)
+    checked = look(View(checked.run, checked.inputs, checked.snapshot), planted, run_tests=False, timeout=5)
     assert checked.run.report.contradicted == 1
 
 
 def test_nothing_observable_changed_means_no_second_look(planted: Path):
     run = judged(planted)
     view = View(run, load(planted), take(planted))
-    checked = check(view, planted, run_tests=False, timeout=5, recheck=never)
+    checked = look(view, planted, run_tests=False, timeout=5, recheck=never)
     assert checked.run is None and not checked.goal_changed
 
 
@@ -334,7 +342,7 @@ def test_a_goal_change_marks_the_verdicts_stale_and_skips_the_second_look(plante
     run = judged(planted)
     goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
     write(planted, "FINAL_RESULT.md", goal.replace("defines def render", "defines def draw"))
-    checked = check(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5, recheck=never)
+    checked = look(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5, recheck=never)
     assert checked.goal_changed and checked.run is None
     assert checked.inputs.phases != run.inputs.phases
 
@@ -344,39 +352,39 @@ def test_a_done_line_added_since_the_proposal_is_judged_without_a_model(planted:
     run = judged(planted)
     state = (planted / PROJECT_STATE).read_text(encoding="utf-8")
     write(planted, PROJECT_STATE, state.replace("## Done\n", "## Done\n- README.md documents the report command\n"))
-    checked = check(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5)
+    checked = look(View(run, run.inputs, take(planted)), planted, run_tests=False, timeout=5)
     assert checked.run.report.contradicted == 2  # README's claim now has an accuser
 
 
 def test_an_unreadable_input_is_a_problem_not_an_exception(planted: Path):
     (planted / "FINAL_RESULT.md").unlink()
-    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    checked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
     assert checked.inputs is None and "FINAL_RESULT.md" in checked.problem
 
 
-def test_a_check_asks_how_far_head_moved_and_the_header_relays_it(planted: Path):
+def test_a_look_asks_how_far_head_moved_and_the_header_relays_it(planted: Path):
     # History's word, asked through the CLI on every free check and shown as
     # the window's own line: a reminder, with no verdict word on it, gone the
     # moment a full run makes this session the last one.
     line = "3 commits since the last full run (a1b2c3d)"
-    checked = check(
+    checked = look(
         View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, staleness=lambda root: line
     )
     assert checked.moved == line
     s = session(root=planted)
     assert line not in standing(s)
-    s.on_check_done(checked)
+    s.on_look_done(checked)
     # Home's status: the line before the first run, the state file, this, the mode.
     assert standing(s)[2] == line and len(standing(s)) == 4
     assert styles_at(line, 0) == [SECONDARY]
     assert styles_at("HEAD moved since the last full run (a1b2c3d -> d4e5f6a)", 0) == [SECONDARY]
     assert not any(verdict.value in line for verdict in Verdict)
-    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    s.on_check_done(judged(planted), datetime(2026, 8, 31, 14, 2))
     assert line not in standing(s)
 
 
 def test_a_plain_folder_has_no_staleness_line(planted: Path):
-    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    checked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
     assert checked.moved is None
 
 
@@ -480,7 +488,7 @@ def test_a_watcher_that_cannot_start_is_a_note(tmp_path: Path):
     observer = FakeObserver(fail=OSError(28, "inotify watch limit reached"))
     watcher = Watcher(tmp_path, lambda: None, observer_factory=lambda: observer)
     note = watcher.start()
-    assert note is not None and "not watching" in note and "inotify" in note and "c re-checks" in note
+    assert note is not None and "not watching" in note and "inotify" in note and "shift+l looks again" in note
     watcher.stop()  # nothing started, nothing to join
     assert not observer.stopped
 
@@ -599,7 +607,7 @@ def test_the_body_is_report_py_lines_and_nothing_else(planted: Path):
     s.inputs = load(planted)
     assert body(s) == goal_lines(s.inputs.phases)
     run = judged(planted)
-    s.on_run_done(run)
+    s.on_check_done(run)
     expected: list[str] = []
     for phase in run.report.phases:
         if expected:
@@ -619,17 +627,17 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     # The header line: the wordmark and the project, and on its right the
     # phase-of-N, the runs and the times; nothing under it when nothing is wrong.
     assert header(s) == f"samt watch  {planted.name}"
-    assert header_right(s) == ["", "checked --:--:--"] and alerts(s) == []
+    assert header_right(s) == ["", "files read --:--:--"] and alerts(s) == []
     # Home's status before a run: the cost, the state file's standing, the mode.
-    assert standing(s)[0] == "no full run yet -- shift+r runs one (1 model call)"
+    assert standing(s)[0] == "not checked yet -- shift+c checks (1 model call)"
     assert len(standing(s)) == 3
-    s.on_run_done(judged(planted), datetime(2026, 8, 31, 14, 2))
-    assert header_right(s) == ["phase 2 of 2", "1 full run, 0 model calls", "full run 14:02:00"]
+    s.on_check_done(judged(planted), datetime(2026, 8, 31, 14, 2))
+    assert header_right(s) == ["phase 2 of 2", "1 check this session (0 model calls)", "checked 14:02:00"]
     assert len(standing(s)) == 2
     # The report's own header lines are the summary's, at the top of the body.
     assert "Verified 1   Unverified 1   CONTRADICTED 1" in "\n".join(summary(s))
     assert not any("Verified" in line for line in [header(s), *header_right(s), *standing(s)])
-    s.on_check_done(Checked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, judged(planted), False))
+    s.on_look_done(Looked(datetime(2026, 8, 31, 14, 31), s.inputs, None, None, True, judged(planted), False))
     assert header_right(s)[3] == "verifier looked again 14:31:00"
     stale = standing(s)[0]
     assert stale == "PROJECT_STATE.md behind the disk -- samt sync --write"
@@ -641,12 +649,19 @@ def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
     assert header_right(s)[-1] == "2 chat model calls"
 
 
-def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price():
+def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price(planted: Path):
     s = session(run_tests=True)
-    s.watching = "not watching (x); c re-checks by hand"
-    s.on_started(Tier.RUN)
+    s.watching = "not watching (x); shift+l looks again by hand"
+    s.on_started(Tier.CHECK)
     line = status(s)[0]
-    assert "running (1 model call)" in line and "not watching" in line and "--run-tests" in line
+    assert "checking (1 model call)" in line and "not watching" in line and "--run-tests" in line
+    assert "--run-tests: shift+c and shift+l run the goal's test commands; a save does not" in line
+    # The free tier says what it does, never "check": the files read before
+    # a check exists, the verifier looking again after.
+    s.on_started(Tier.LOOK)
+    assert status(s)[0].startswith("reading the files...")
+    s.run = judged(planted)
+    assert status(s)[0].startswith("looking again...")
 
 
 # --- the app, headless -------------------------------------------------------------
@@ -763,7 +778,7 @@ async def _wait(app, pilot, until, *, quiet_too: bool, timeout: float) -> None:
         f"waited {timeout:g}s for: {awaited}\n"
         f"  quiet {quiet(app)} (busy {s.busy}, change pending {app._debounce is not None}),"
         f" finished {[tier.value for tier in app.finished]}\n"
-        f"  runs {s.runs}, checked_at {s.checked_at}, changes {s.changes},"
+        f"  runs {s.runs}, looked_at {s.looked_at}, changes {s.changes},"
         f" chat_pending {s.chat_pending!r}, mode {s.consent.mode}\n"
         f"  note {s.note!r}, notes {s.notes}\n"
         f"  crashes {[crash.strip().splitlines()[-1] for crash in s.crashes]}"
@@ -814,23 +829,23 @@ def body_shown(app, visible_only: bool = False) -> str:
 async def test_launch_shows_the_goal_as_written_and_calls_nothing(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert app.session.pane == "home" and app.query_one("#sidebar").has_focus
-        assert "no full run yet" in shown(app, "#home")
+        assert "not checked yet" in shown(app, "#home")
         assert "Phase 2 -- Report" in body_shown(app) and "[" not in body_shown(app)
         assert not app.query_one("#banner").has_class("-shown")
     assert calls == [] and app.session.runs == 0
 
 
 @pytest.mark.anyio
-async def test_r_runs_once_and_the_screen_shouts_the_lie(planted: Path):
+async def test_shift_c_checks_once_and_the_screen_shouts_the_lie(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted] and app.session.runs == 1
-        assert "1 full run, 0 model calls" in shown(app, "#right")
+        assert "1 check this session (0 model calls)" in shown(app, "#right")
         assert app.query_one("#banner").has_class("-shown")
         assert HEADLINE in shown(app, "#banner") and "src/app/report.py does not exist" in shown(app, "#banner")
         assert "2.1 [NOT met]" in body_shown(app) and "CONTRADICTED" in body_shown(app)
@@ -845,7 +860,7 @@ async def test_the_run_flag_runs_once_at_launch(planted: Path):
 
 
 @pytest.mark.anyio
-async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
+async def test_shift_c_while_a_check_is_in_flight_starts_no_second_check(planted: Path):
     gate = threading.Event()
     calls: list[Path] = []
 
@@ -856,44 +871,44 @@ async def test_r_while_a_run_is_in_flight_starts_no_second_run(planted: Path):
 
     app, _, _ = make_app(planted, full_run=slow_run)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await reached(app, pilot, lambda: calls == [planted])
-        await pilot.press("R")
+        await pilot.press("C")
         await reached(app, pilot, lambda: "busy" in shown(app, "#alerts"))
-        assert app.session.busy is Tier.RUN and "busy" in shown(app, "#alerts")
+        assert app.session.busy is Tier.CHECK and "busy" in shown(app, "#alerts")
         gate.set()
         await settle(app, pilot, lambda: app.session.runs == 1)
     assert calls == [planted] and app.session.runs == 1
 
 
 @pytest.mark.anyio
-async def test_file_changes_check_and_never_call_the_model(planted: Path, monkeypatch):
+async def test_file_changes_look_again_and_never_call_the_model(planted: Path, monkeypatch):
     checks: list[View] = []
-    real_check = samt.watch.check
+    real_look = samt.watch.look
 
-    def counting_check(view, root, **kwargs):
+    def counting_look(view, root, **kwargs):
         checks.append(view)
-        return real_check(view, root, **kwargs)
+        return real_look(view, root, **kwargs)
 
-    monkeypatch.setattr(samt.watch, "check", counting_check)
+    monkeypatch.setattr(samt.watch, "look", counting_look)
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert len(checks) == 1  # the one at launch
         for _ in range(5):
             app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert len(checks) == 2  # five events, one quiet period, one check
         assert app.session.changes == 0 and app.session.changed_at is not None
     assert calls == [] and app.session.runs == 0
 
 
 @pytest.mark.anyio
-async def test_changes_during_a_run_collapse_into_one_check_after_it(planted: Path, monkeypatch):
+async def test_changes_during_a_check_collapse_into_one_look_after_it(planted: Path, monkeypatch):
     checks: list[View] = []
-    real_check = samt.watch.check
-    monkeypatch.setattr(samt.watch, "check", lambda v, r, **k: (checks.append(v), real_check(v, r, **k))[1])
+    real_look = samt.watch.look
+    monkeypatch.setattr(samt.watch, "look", lambda v, r, **k: (checks.append(v), real_look(v, r, **k))[1])
     gate = threading.Event()
 
     def slow_run(root, *, run_tests, timeout, warn, tell=None):
@@ -902,15 +917,15 @@ async def test_changes_during_a_run_collapse_into_one_check_after_it(planted: Pa
 
     app, _, _ = make_app(planted, full_run=slow_run)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
-        await reached(app, pilot, lambda: app.session.busy is Tier.RUN)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await reached(app, pilot, lambda: app.session.busy is Tier.CHECK)
         for _ in range(3):
             app._changed()
         await reached(app, pilot, lambda: app.session.dirty)
         assert app.session.dirty and len(checks) == 1
         gate.set()
-        await settle(app, pilot, lambda: app.session.runs == 1 and finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: app.session.runs == 1 and finished(app, Tier.LOOK) == 2)
     assert len(checks) == 2 and app.session.runs == 1 and not app.session.dirty
 
 
@@ -919,13 +934,13 @@ async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path,
     monkeypatch.setattr(samt.cli, "propose", never)
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.session.report.contradicted == 1
         write(planted, PLANTED, "def render():\n    pass\n")
         app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert app.session.report.contradicted == 0
         assert not app.query_one("#banner").has_class("-shown")
         assert "verifier looked again" in shown(app, "#right")
@@ -939,15 +954,15 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
 
     app, _, _ = make_app(planted, full_run=failing)
     async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
-        await settle(app, pilot, lambda: finished(app, Tier.RUN) == 1)
         assert app.session.run is None and app.session.busy is None
         assert "no credentials" in shown(app, "#alerts")
-        before = app.session.checked_at
-        await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
-        assert app.session.checked_at != before
+        before = app.session.looked_at
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
+        assert app.session.looked_at != before
     assert app.session.crashes == []
 
 
@@ -959,9 +974,9 @@ async def test_a_run_that_failed_records_nothing(planted: Path):
 
     app, _, _ = make_app(planted, full_run=failing)
     async with app.run_test(size=(60, 16)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
-        await settle(app, pilot, lambda: finished(app, Tier.RUN) == 1)
     assert not (planted / ".samt").exists()
 
 
@@ -972,8 +987,8 @@ async def test_a_history_that_could_not_be_written_is_a_footer_note_not_an_outco
 
     app, calls, _ = make_app(planted, record=refuse)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted]
         assert app.session.run is not None  # the verdicts arrived regardless
@@ -991,11 +1006,11 @@ async def test_the_recorded_run_is_the_one_the_screen_is_showing(planted: Path):
 
     app, _, _ = make_app(planted, record=spy)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         app._changed()  # a free check must not record
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
     assert seen == [("watch", True)]
 
 
@@ -1006,28 +1021,28 @@ async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(pl
 
     app, _, _ = make_app(planted, full_run=buggy)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
-        await settle(app, pilot, lambda: finished(app, Tier.RUN) == 1)
-        assert "internal error" in shown(app, "#alerts")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        assert "internal error" in shown(app, "#alerts")
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert app.session.busy is None
     assert len(app.session.crashes) == 1 and "boom" in app.session.crashes[0]
 
 
 @pytest.mark.anyio
-async def test_a_watcher_that_cannot_start_leaves_c_and_r_working(planted: Path):
+async def test_a_watcher_that_cannot_start_leaves_shift_l_and_shift_c_working(planted: Path):
     failing = FakeObserver(fail=OSError(28, "inotify watch limit reached"))
     app, calls, _ = make_app(
         planted, watcher_factory=lambda r, n: Watcher(r, n, observer_factory=lambda: failing)
     )
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert "not watching" in str(app.query_one("#askrow").border_subtitle)
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
-        await pilot.press("R")
         await settle(app, pilot, lambda: app.session.runs == 1)
     assert calls == [planted]
 
@@ -1036,10 +1051,10 @@ async def test_a_watcher_that_cannot_start_leaves_c_and_r_working(planted: Path)
 async def test_a_tiny_terminal_still_renders_and_takes_keys(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(40, 12)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.resize_terminal(20, 5)
         await pilot.pause()
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.screen.has_class("-narrow")
         assert "samt watch" in shown(app, "#header")
@@ -1061,11 +1076,11 @@ async def test_q_stops_the_watcher_and_the_run_wrote_only_its_history_entry(plan
     before = tree(planted)
     app, _, observer = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         await pilot.press("Q")
         await pilot.pause()
     assert observer.stopped and observer.joined == 2
@@ -1094,18 +1109,18 @@ def test_an_empty_question_is_nothing():
     assert s.transcript == () and s.chat_pending is None
 
 
-def test_a_question_while_busy_queues_and_is_answered_after_the_fresh_check(planted: Path):
+def test_a_question_while_busy_queues_and_is_answered_after_the_fresh_look(planted: Path):
     s = session(root=planted)
-    s.on_started(Tier.RUN)
+    s.on_started(Tier.CHECK)
     assert s.on_ask("is it honest?") is None and s.chat_pending == "is it honest?"
     s.on_change()  # a file changed during the run too
-    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 30, 0))
-    assert s.after(Tier.RUN) is Tier.CHECK  # the disk first
-    s.on_started(Tier.CHECK)
-    s.on_check_done(
-        Checked(datetime(2026, 1, 1, 14, 31, 0), load(planted), None, None, False, None, False)
+    s.on_check_done(judged(planted), at=datetime(2026, 1, 1, 14, 30, 0))
+    assert s.after(Tier.CHECK) is Tier.LOOK  # the disk first
+    s.on_started(Tier.LOOK)
+    s.on_look_done(
+        Looked(datetime(2026, 1, 1, 14, 31, 0), load(planted), None, None, False, None, False)
     )
-    assert s.after(Tier.CHECK) is Tier.CHAT  # then the answer, against fresh verdicts
+    assert s.after(Tier.LOOK) is Tier.CHAT  # then the answer, against fresh verdicts
     s.on_started(Tier.CHAT)
     s.on_chat_done(Turn("is it honest?", "no", None, 1, ()))
     assert s.after(Tier.CHAT) is None
@@ -1115,15 +1130,15 @@ def test_a_question_while_busy_queues_and_is_answered_after_the_fresh_check(plan
 
 def test_the_launch_run_outranks_a_queued_question():
     s = session(run_pending=True)
-    s.on_started(Tier.CHECK)
+    s.on_started(Tier.LOOK)
     s.on_ask("well?")
-    assert s.after(Tier.CHECK) is Tier.RUN
+    assert s.after(Tier.LOOK) is Tier.CHECK
     assert s.chat_pending == "well?"  # still queued, answered after
 
 
 def test_a_second_question_while_one_is_pending_is_refused_with_a_line():
     s = session()
-    s.on_started(Tier.RUN)
+    s.on_started(Tier.CHECK)
     s.on_ask("one?")
     assert s.on_ask("two?") is None
     assert s.chat_pending == "one?"
@@ -1151,19 +1166,19 @@ def test_a_chat_bug_clears_the_question_and_keeps_the_traceback():
 
 def test_the_divider_marks_each_report_update_once(planted: Path):
     s = session(root=planted)
-    s.on_run_done(judged(planted))
+    s.on_check_done(judged(planted))
     assert s.transcript == ()  # an empty chat gets no divider
     s.on_ask("q?")
     s.on_started(Tier.CHAT)
     s.on_chat_done(Turn("q?", "a", None, 1, ()))
     s.after(Tier.CHAT)
-    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 32, 0))
+    s.on_check_done(judged(planted), at=datetime(2026, 1, 1, 14, 32, 0))
     assert s.transcript[-1] == ("info", "-- report updated 14:32:00 --")
-    s.on_run_done(judged(planted), at=datetime(2026, 1, 1, 14, 33, 0))
+    s.on_check_done(judged(planted), at=datetime(2026, 1, 1, 14, 33, 0))
     assert [kind for kind, _ in s.transcript].count("info") == 1  # never two in a row
     s.transcript += (("samt", "another answer"),)
-    s.on_check_done(  # the verifier's second look is an update too
-        Checked(
+    s.on_look_done(  # the verifier's second look is an update too
+        Looked(
             datetime(2026, 1, 1, 14, 34, 0),
             load(planted),
             None,
@@ -1184,7 +1199,7 @@ def test_the_header_and_status_price_the_chat(planted: Path):
     s.chat_call_now = 3
     assert "answering (model call 3)..." in status(s)[0]
     queued = session()
-    queued.on_started(Tier.CHECK)
+    queued.on_started(Tier.LOOK)
     queued.on_ask("q?")
     assert "question queued" in status(queued)[0]
 
@@ -1193,12 +1208,12 @@ def test_the_status_line_says_the_probes_cost_while_the_run_is_in_flight(planted
     # What a run is about to do, and what it will cost in time, is on screen
     # before the wait and gone when the run is.
     s = session(root=planted)
-    s.on_started(Tier.RUN)
-    assert "running (1 model call)..." in status(s)[0]
+    s.on_started(Tier.CHECK)
+    assert "checking (1 model call)..." in status(s)[0]
     s.telling = "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, each up to 120s"
     assert status(s)[0].startswith("probing 2 symbols on a copy of the project")
-    assert "running (" not in status(s)[0]
-    s.after(Tier.RUN)
+    assert "checking (" not in status(s)[0]
+    s.after(Tier.CHECK)
     assert s.telling is None
 
 
@@ -1215,7 +1230,7 @@ async def test_the_field_is_framed_on_every_screen_with_the_model_and_the_status
     monkeypatch.setenv("SAMT_MODEL", "vendor/some-model")
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         frame = app.query_one("#askrow")
         assert str(frame.border_title) == ask_title("vendor/some-model")
         assert "watching" in str(frame.border_subtitle)
@@ -1236,11 +1251,11 @@ async def test_the_field_is_framed_on_every_screen_with_the_model_and_the_status
 async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(100, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         # Home: its sentence and the status lines.
         assert app.screen_text().startswith(samt.watch.HOME)
         assert app.session.chat_view(5, app.screen_text()).screen == "home"
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         await pilot.press("P")
         await pilot.pause()
@@ -1311,7 +1326,7 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
     fake_ask, asked = make_ask()
     app, calls, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
         # Outside the field a lowercase letter does nothing at all.
         await pilot.press("r", "t", "s", "h", "p")
@@ -1323,9 +1338,14 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
         await pilot.press("r", "slash")
         await settle(app, pilot, lambda: app.query_one("#ask", Input).value == "r/")
         assert calls == [] and app.query_one("#ask", Input).value == "r/"
-        # Shift+R means what it means everywhere: a run, and nothing typed.
-        await pilot.press("R")
+        # Shift+C means what it means everywhere: a check, and nothing typed.
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
+        assert calls == [planted] and app.query_one("#ask", Input).value == "r/"
+        assert app.focused is app.query_one("#ask")
+        # Shift+L too: a look again, and nothing typed.
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert calls == [planted] and app.query_one("#ask", Input).value == "r/"
         assert app.focused is app.query_one("#ask")
         await pilot.press("escape")
@@ -1351,13 +1371,17 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
         await pilot.press("end", "H", "P")
         await settle(app, pilot, lambda: app.query_one("#ask", Input).value == "r/HP")
         assert app.session.screen == "report"
+        # ...and so does the retired `R`, which starts nothing anywhere.
+        await pilot.press("R")
+        await settle(app, pilot, lambda: app.query_one("#ask", Input).value == "r/HPR")
+        assert calls == [planted] and app.session.said is None
         await pilot.press("escape")
         assert app.focused is app.query_one("#lines")
         # ...and outside it opens its pane.
         await pilot.press("H")
         await pilot.pause()
         assert app.session.screen == "home"
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 2)
         assert calls == [planted, planted]
     assert asked == []
@@ -1404,7 +1428,7 @@ async def blinks(app, pilot, field, cell: int) -> list[dict]:
 async def test_the_fields_cursor_blinks_bright_from_the_first_frame_focused_or_not(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         field = app.query_one("#ask", Input)
         # Focus is on the sidebar at launch — ↑↓ and Enter are the sidebar's —
         # and the cursor blinks anyway, on the placeholder's first cell.
@@ -1442,8 +1466,8 @@ async def test_enter_asks_once_with_the_sessions_view(planted: Path):
     fake_ask, asked = make_ask("the state file lies.")
     app, calls, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert not app.query_one("#chat").has_class("-shown")
         await pilot.press("slash")
@@ -1471,9 +1495,9 @@ async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_repor
     fake_ask, asked = make_ask()
     app, _, _ = make_app(planted, full_run=slow_run, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
-        await reached(app, pilot, lambda: app.session.busy is Tier.RUN)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await reached(app, pilot, lambda: app.session.busy is Tier.CHECK)
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await reached(app, pilot, lambda: app.session.chat_pending == "h")
@@ -1490,7 +1514,7 @@ async def test_a_chat_turn_writes_nothing_and_survives_20x5(planted: Path):
     fake_ask, asked = make_ask()
     app, _, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
@@ -1508,10 +1532,10 @@ async def test_a_chat_turn_writes_nothing_and_survives_20x5(planted: Path):
 async def test_no_event_and_no_key_reaches_the_chat_model(planted: Path):
     app, _, _ = make_app(planted, ask=never)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
     # `never` would have landed in crashes had any event or key asked the chat.
     assert app.session.crashes == []
@@ -1620,7 +1644,7 @@ def test_the_hints_and_the_session_know_the_tree_and_it_starts_nothing():
 async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouched(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         before = body_shown(app)
         await pilot.press("T")
         await pilot.pause()
@@ -1629,7 +1653,7 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
         assert app.query_one("#body").has_class("-hidden")
         assert app.query_one("#tree", Tree).has_focus
         legend = shown(app, "#legend")
-        assert "no full run yet" in legend and UNEXAMINED in legend
+        assert "not checked yet" in legend and UNEXAMINED in legend
         seen = labels(app)
         assert seen[0] == f"{planted.name}/  files: 5 unexamined"
         assert f"README.md  {UNEXAMINED}" in seen
@@ -1653,12 +1677,12 @@ async def test_t_shows_the_tree_in_the_bodys_place_and_leaves_the_report_untouch
 
 
 @pytest.mark.anyio
-async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model(planted: Path):
+async def test_the_tree_shows_the_planted_lie_after_shift_c_and_only_shift_c_calls_the_model(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("T")
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted]
         seen = labels(app)
@@ -1675,11 +1699,11 @@ async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model
         assert "verdicts on the claims naming it" in shown(app, "#legend")
         assert app.query_one("#banner").has_class("-shown")  # the banner docks above both screens
         # `c` and a file change stay on the free tier from this screen too.
-        await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         write(planted, "src/app/new.py", "x = 1\n")
         app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 3)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 3)
         assert calls == [planted]
         assert f"new.py  {UNEXAMINED}" in labels(app)
     assert app.session.runs == 1
@@ -1689,9 +1713,9 @@ async def test_the_tree_shows_the_planted_lie_after_r_and_only_r_calls_the_model
 async def test_a_fold_made_by_hand_survives_a_refresh(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("T")
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         by_key = nodes_by_key(app)
         assert by_key[("dir", "src")].is_expanded  # a marked directory opens by default
@@ -1699,7 +1723,7 @@ async def test_a_fold_made_by_hand_survives_a_refresh(planted: Path):
         by_key[("file", "README.md")].expand()
         write(planted, "src/app/new.py", "x = 1\n")
         app._changed()
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         by_key = nodes_by_key(app)
         assert ("file", "src/app/new.py") in by_key
         assert not by_key[("dir", "src")].is_expanded
@@ -1711,9 +1735,9 @@ async def test_q_from_the_tree_writes_only_the_history_entry(planted: Path):
     before = tree(planted)
     app, _, observer = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("T")
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         await pilot.press("Q")
         await pilot.pause()
@@ -1763,7 +1787,7 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
 ):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         before = body_shown(app)
         await pilot.press("D")
         await pilot.pause()
@@ -1782,7 +1806,7 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
         assert not app.query_one("#body").has_class("-hidden")
         assert body_shown(app) == before
         await pilot.press("D")
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         # Every line is views.py's, from the session's own report and inputs,
         # at the window's width less the sidebar's and the pane's padding.
@@ -1808,8 +1832,8 @@ async def test_d_shows_the_distance_view_in_the_bodys_place_and_leaves_the_repor
 async def test_the_bar_follows_the_window_and_a_narrow_one_keeps_the_counts(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(30, 24)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await pilot.press("D")
         await settle(app, pilot, lambda: app.session.runs == 1 and app.session.screen == "distance")
         view = shown(app, "#view")
@@ -1870,7 +1894,7 @@ def test_the_hints_and_the_session_know_the_two_sided_views():
 async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         before = body_shown(app)
         await pilot.press("S")
         await pilot.pause()
@@ -1882,7 +1906,7 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
         assert view.count(UNEXAMINED) == 3  # the legend and both lines
         assert not VERDICT_WORD.search(view)
         assert app.query_one("#rows").has_focus
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         # After a run: the summary line, then sections worst first — a heading
         # item and an entry item per Done line, every word of `rows_text` on
@@ -1929,8 +1953,8 @@ async def test_s_shows_the_done_lines_and_the_lie_lands_beside_its_line(planted:
 async def test_the_status_cell_is_one_column_and_a_long_line_ends_in_an_ellipsis(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(120, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await pilot.press("S")
         await settle(app, pilot, lambda: app.session.runs == 1 and app.session.screen == "state")
         rows = [line for line in rendered(app, 120).split("\n") if "▸" in line]
@@ -1971,12 +1995,12 @@ def test_clamp_and_trimmed_leave_a_fitting_text_alone_and_end_a_cut_one_with_an_
 async def test_bang_shows_each_contradiction_with_its_gap(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("exclamation_mark")
         await pilot.pause()
         assert app.session.screen == "contradictions"
         assert rendered(app, 500) == NO_RUN
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         view = rendered(app, 500)
         header, rows = contradictions(app.session.report, app.session.run.inputs)
@@ -2112,9 +2136,9 @@ async def test_no_red_is_ever_emitted_from_any_screen(planted: Path, monkeypatch
             last, seen[f"{screen} {when}"] = frame(app)
 
     async with app.run_test(size=(100, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await every_pane("before a run")
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.session.report.contradicted == 1
         await pilot.press("P")
@@ -2160,7 +2184,7 @@ async def test_ctrl_p_opens_nothing_and_textuals_system_commands_are_never_reach
     )
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert not app.use_command_palette
         assert all(binding.action != "command_palette" for _, binding in app._bindings)
         stack = list(app.screen_stack)
@@ -2239,7 +2263,7 @@ def test_phase_of_is_the_reports_numbers_and_never_a_verdict_word(planted: Path)
     s.inputs = load(planted)
     assert phase_of(s) == "2 phases"
     run = judged(planted)
-    s.on_run_done(run)
+    s.on_check_done(run)
     assert phase_of(s) == "phase 2 of 2"
     s.run = replace(run, report=run.report.model_copy(update={"current_phase": None}))
     assert phase_of(s) == "goal reached"
@@ -2265,7 +2289,7 @@ async def test_the_mark_tops_the_sidebar_and_the_overview_sits_above_the_report_
 ):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(100, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         # The mark: at the top of the full sidebar, on every pane.
         assert app.query_one("#mark").display
         assert shown(app, "#mark") == "\n".join(MARK)
@@ -2277,7 +2301,7 @@ async def test_the_mark_tops_the_sidebar_and_the_overview_sits_above_the_report_
         assert app.query_one("#overview").has_class("-shown")
         assert app.query_one("#rule-overview").has_class("-shown")
         assert shown(app, "#overview") == "  1  Data model   not checked\n  2  Report   not checked"
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert shown(app, "#right").split("   ")[0] == "phase 2 of 2"
         expected = "\n".join(text(overview(app.session.report, app.session.inputs, pane_width(100))))
@@ -2321,11 +2345,11 @@ async def test_the_mark_tops_the_sidebar_and_the_overview_sits_above_the_report_
 async def test_the_outline_opens_the_current_phase_and_folds_the_rest(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("P")
         # Before a run: the goal as written, every phase open.
         assert body_shown(app, visible_only=True) == "\n".join(goal_lines(app.session.inputs.phases))
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         # After: every line is still there, in report.py's order...
         assert body_shown(app) == "\n".join(body(app.session))
@@ -2342,7 +2366,7 @@ async def test_the_outline_opens_the_current_phase_and_folds_the_rest(planted: P
         await pilot.press("enter")
         await pilot.pause()
         assert any(line.startswith("  1.1") for line in body_shown(app, visible_only=True).split("\n"))
-        app.session.on_run_done(replace(app.session.run, warnings=("x",)))
+        app.session.on_check_done(replace(app.session.run, warnings=("x",)))
         app._render()
         await pilot.pause()
         assert any(line.startswith("  1.1") for line in body_shown(app, visible_only=True).split("\n"))
@@ -2352,8 +2376,8 @@ async def test_the_outline_opens_the_current_phase_and_folds_the_rest(planted: P
 async def test_a_trimmed_line_shows_in_full_under_the_body_while_highlighted(planted: Path):
     app, _, _ = make_app(planted)
     async with app.run_test(size=(120, 30)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await pilot.press("P")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert not app.query_one("#peek").has_class("-shown")
@@ -2389,7 +2413,7 @@ async def test_a_long_run_of_unexamined_done_lines_folds_and_enter_unfolds_it(pl
     write(planted, PROJECT_STATE, state_file.replace("## Structure notes", extra + "\n## Structure notes"))
     app, _, _ = make_app(planted)
     async with app.run_test(size=(100, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("S")
         await settle(app, pilot, lambda: app.session.screen == "state")
         # Before a run: the tag folds — the first unexamined line, then the rest.
@@ -2405,7 +2429,7 @@ async def test_a_long_run_of_unexamined_done_lines_folds_and_enter_unfolds_it(pl
         await pilot.press("enter")
         await pilot.pause()
         assert len(row_items(app)) == 2
-        await pilot.press("R")
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         # After a run: the UNEXAMINED section shows five lines, sorted by the
         # first path each names, and folds the other ten.
@@ -2452,7 +2476,9 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     # Tab too: under RAIL_COLUMNS it opens the hidden sidebar, else it moves focus.
     assert priority == set(COMMAND_KEYS) | {"tab"}
     panes = {key for _, _, key in PANES}
-    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape"} | panes
+    # The retired `R` is no priority key either: in the field it types.
+    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape", "R"} | panes
+    assert COMMAND_KEYS == ("C", "L", "T", "D", "S", "exclamation_mark", "Q")
     assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in priority - {"tab"})
     assert all(len(key) == 1 and key.isupper() for key in panes) and not panes & set(COMMAND_KEYS)
     field = AskField()
@@ -2462,9 +2488,12 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     for key in panes:
         assert field.check_consume_key(key, key)
     assert field.check_consume_key("r", "r") and field.check_consume_key("slash", "/")
+    # The retired `R` types its letter in the field; `L` and `C` are commands.
+    assert field.check_consume_key("R", "R")
+    assert not field.check_consume_key("L", "L") and not field.check_consume_key("C", "C")
     # The hints write each command as the chord that types it, in lowercase,
     # and no hint shows a bare capital or a lowercase letter as a key.
-    for key in ("shift+r run", "shift+c check", "shift+letter pane", "/ ask", "shift+q quit"):
+    for key in ("shift+c check", "shift+l look again", "shift+letter pane", "/ ask", "shift+q quit"):
         assert key in HINTS
     assert not re.search(r"(^| )[A-Za-z] ", HINTS)
     s = session()
@@ -2492,7 +2521,7 @@ async def test_a_chat_turn_lands_in_the_ledger_as_one_line_and_writes_no_history
     fake_ask, asked = make_ask()
     app, calls, _ = make_app(planted, ask=fake_ask)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
@@ -2524,7 +2553,7 @@ async def test_a_command_a_chat_check_claim_ran_lands_in_the_ledger(planted: Pat
 
     app, calls, _ = make_app(planted, ask=fake_ask, run_tests=True)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
@@ -2544,8 +2573,8 @@ def test_in_manual_mode_a_change_is_counted_and_starts_nothing_while_a_key_still
     s = session(consent=Consent(mode="manual"))
     assert s.on_change() is None
     assert s.changes == 1 and s.changed_at is not None and not s.dirty
-    assert s.on_check_typed() is Tier.CHECK and s.check_typed
-    assert s.on_run_requested() is Tier.RUN
+    assert s.on_look_typed() is Tier.LOOK and s.look_typed
+    assert s.on_check_requested() is Tier.CHECK
 
 
 def test_paused_stops_every_automatic_start_in_every_mode():
@@ -2554,11 +2583,11 @@ def test_paused_stops_every_automatic_start_in_every_mode():
         assert s.on_change() is None and s.auto_run_due() is False and s.rerun_commands_on_save is False
 
 
-def test_balanced_checks_on_save_but_re_runs_no_command_and_automatic_does():
+def test_balanced_looks_again_on_save_but_re_runs_no_command_and_automatic_does():
     balanced = session(consent=Consent(mode="balanced"), run_tests=True)
-    assert balanced.on_change() is Tier.CHECK and balanced.rerun_commands_on_save is False
+    assert balanced.on_change() is Tier.LOOK and balanced.rerun_commands_on_save is False
     automatic = session(consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER), run_tests=True)
-    assert automatic.on_change() is Tier.CHECK and automatic.rerun_commands_on_save is True
+    assert automatic.on_change() is Tier.LOOK and automatic.rerun_commands_on_save is True
     assert session(consent=Consent(mode="balanced"), run_tests=False).rerun_commands_on_save is False
 
 
@@ -2567,13 +2596,13 @@ def test_automatic_owes_a_proposal_at_launch_then_once_per_interval_after_a_chan
     t0 = datetime(2026, 9, 26, 10, 0, 0)
     assert s.auto_run_due(t0)  # nothing proposed yet
     s.auto_pending = True
-    s.on_run_done(judged(planted), at=t0)
+    s.on_check_done(judged(planted), at=t0)
     assert s.auto_runs == 1 and not s.auto_pending
     assert not s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))  # nothing changed since
     s.on_change(at=t0 + timedelta(minutes=1))
     assert not s.auto_run_due(t0 + timedelta(minutes=2))  # too soon after the last one
     assert s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))
-    s.on_started(Tier.RUN)
+    s.on_started(Tier.CHECK)
     assert not s.auto_run_due(t0 + timedelta(seconds=AUTO_INTERVAL))  # one run at a time
     assert not session(consent=Consent(mode="balanced")).auto_run_due(t0)
     assert AUTO_INTERVAL == 15 * 60
@@ -2583,25 +2612,27 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     from samt.ledger import Day
 
     assert mode_line(session(consent=Consent(mode="manual"))) == (
-        "mode manual (no setup -- samt setup): nothing on save; shift+c checks, shift+r runs"
+        "mode manual (no setup -- samt setup): nothing on save; shift+c checks, shift+l looks again"
     )
     assert mode_line(session(consent=Consent(mode="manual", set_at="2026-09-26T10:00:00Z"))).startswith("mode manual:")
-    assert mode_line(session()) == "mode balanced: free checks on save; the model waits for a key"
-    assert "commands and the model wait" in mode_line(session(run_tests=True))
+    assert mode_line(session()) == "mode balanced: looks again on save, for free; a check waits for shift+c"
+    assert mode_line(session(run_tests=True)) == (
+        "mode balanced: looks again on save, for free, without the test commands; a check waits for shift+c"
+    )
     automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
-    assert mode_line(automatic) == "mode automatic: runs on its own, today $0.25 of $2.00, 1 unpriced"
+    assert mode_line(automatic) == "mode automatic: checks on its own, today $0.25 of $2.00, 1 unpriced"
     assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused --")
     s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER))
     s.auto_pending = True
-    s.on_run_done(paid(judged(planted)))
-    assert "1 full run, 1 model call, 1 automatic" in header_right(s)
+    s.on_check_done(paid(judged(planted)))
+    assert "1 check this session (1 model call, 1 automatic)" in header_right(s)
     assert any(line.startswith("mode automatic") for line in standing(s))
     for word in ("VERIFIED", "CONTRADICTED"):
         assert word not in mode_line(automatic)
 
 
 @pytest.mark.anyio
-async def test_in_automatic_mode_the_launch_check_is_followed_by_one_proposal(planted: Path):
+async def test_in_automatic_mode_the_launch_look_is_followed_by_one_proposal(planted: Path):
     app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: app.session.runs == 1)
@@ -2609,8 +2640,8 @@ async def test_in_automatic_mode_the_launch_check_is_followed_by_one_proposal(pl
         assert "1 automatic" in shown(app, "#right")
         assert "mode automatic" in shown(app, "#home") and "today $" in shown(app, "#home")
         # No second proposal on the heels of the first: the interval holds.
-        await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert calls == [planted]
 
 
@@ -2621,11 +2652,11 @@ async def test_automatic_holds_its_proposal_when_the_ledger_says_no_and_says_why
     ledger.append(planted, ledger.call(planted, "propose", source="cli", model="a/b", cost=0.5))
     app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=0.01, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert calls == [] and app.session.runs == 0
         head = shown(app, "#alerts")
         assert "automatic run held" in head and "daily limit" in head
-        await pilot.press("R")  # typed: never held
+        await pilot.press("C")  # typed: never held
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted]
 
@@ -2648,18 +2679,18 @@ async def test_a_pause_recorded_elsewhere_lands_on_the_next_change(planted: Path
 
 
 @pytest.mark.anyio
-async def test_in_manual_mode_a_change_starts_no_check(planted: Path):
+async def test_in_manual_mode_a_change_starts_no_look(planted: Path):
     app, calls, _ = make_app(planted, consent=Consent(mode="manual"))
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        first = app.session.checked_at
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        first = app.session.looked_at
         app._changed()
         await settle(app, pilot, lambda: app.session.changes == 1)
-        assert app.session.checked_at == first and app.session.changes == 1
+        assert app.session.looked_at == first and app.session.changes == 1
         assert "mode manual" in shown(app, "#home") and "mode manual" in shown(app, "#settings")
-        await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
-        assert app.session.checked_at != first and app.session.changes == 0
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
+        assert app.session.looked_at != first and app.session.changes == 0
     assert calls == []
 
 
@@ -2674,7 +2705,7 @@ async def test_an_entry_edited_by_hand_is_said_in_the_window_and_starts_nothing(
 
     app, calls, _ = make_app(planted, consent=Consent(mode="automatic", daily_limit_usd=1.0, destination=OPENROUTER))
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         ran = list(calls)
         document = json.loads(path().read_text(encoding="utf-8"))
         document["projects"][key(planted)]["daily_limit_usd"] = 500.0
@@ -2717,8 +2748,8 @@ async def test_a_canary_found_by_a_full_run_reaches_the_window_and_moves_no_verd
 
     app, _, _ = make_app(planted, full_run=walked_run)
     async with app.run_test(size=(60, 16)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
-        await pilot.press("R")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert app.session.run is not None and app.session.crashes == []
         said = [line for line in app.session.run.warnings if "marker" in line]
@@ -2757,56 +2788,57 @@ def test_what_timed_out_is_said_in_the_window_s_summary(planted: Path):
     s = session(root=planted)
     run = judged(planted)
     timed = run.report.model_copy(update={"timed_out": [(1, 1)], "timeout": 120.0})
-    s.on_run_done(replace(run, report=timed), datetime(2026, 10, 5, 15, 0))
+    s.on_check_done(replace(run, report=timed), datetime(2026, 10, 5, 15, 0))
     assert (
         "Timed out at 120s: 1.1 -- its command did not finish; pass --timeout SECONDS to give it longer, "
         "or samt setup --timeout SECONDS to remember it"
     ) in summary(s)
 
 
-# --- what shift+r costs: the rule full_run follows -------------------------------------
+# --- what shift+c costs: the rule full_run follows -------------------------------------
 #
 # Found live on 2026-10-05, on this repo: the goal is checked by code end to
 # end, so a full run calls no model -- and the status line said so -- while the
-# header and the hint line still priced shift+r at one model call. Every place
-# the window prices shift+r asks `cli.needs_a_model`, the rule `full_run`
+# header and the hint line still priced the run (shift+r then, shift+c since
+# the keys were renamed) at one model call. Every place the window prices
+# shift+c asks `cli.needs_a_model`, the rule `full_run`
 # follows; the ask field keeps its own price, since a question always calls.
 
 ANCHORED_GOAL = "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` defines `class Claim`: a claim has a shape\n"
 
 
 def priced(s: Session) -> list[str]:
-    """Every line of the window that prices shift+r."""
+    """Every line of the window that prices shift+c."""
     lines = [*header_right(s), *standing(s), hints(s), hints(s, menu=True), *status(s)]
-    return [line for line in lines if "shift+r" in line or "running (" in line]
+    return [line for line in lines if "shift+c" in line or "checking (" in line]
 
 
-def test_shift_r_is_priced_by_the_rule_full_run_follows(planted: Path):
+def test_shift_c_is_priced_by_the_rule_full_run_follows(planted: Path):
     write(planted, "README.md", "# app\n")
-    model_free = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    model_free = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
     assert model_free.model_needed is True  # the sample goal has prose only a model can claim
     write(planted, "FINAL_RESULT.md", ANCHORED_GOAL)
-    anchored = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
+    anchored = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never)
     assert anchored.model_needed is False
 
 
-def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_r_says_no_model_call():
+def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_call():
     s = session()
-    s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=False))
-    assert "no full run yet -- shift+r runs one (no model call)" in standing(s)
-    assert "shift+r run (no model call)" in hints(s)
-    s.on_started(Tier.RUN)
-    assert status(s)[0].startswith("running (no model call)...")
+    s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=False))
+    assert "not checked yet -- shift+c checks (no model call)" in standing(s)
+    assert "shift+c check (no model call)" in hints(s)
+    s.on_started(Tier.CHECK)
+    assert status(s)[0].startswith("checking (no model call)...")
     assert not any("1 model call" in line for line in priced(s))
     # The ask field's price does not move: a question always calls the model.
     assert ask_title("some/model").startswith("ask · some/model · 1 model call")
 
 
-def test_on_a_goal_left_open_to_a_model_every_price_of_shift_r_says_one_call():
+def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
     s = session()
-    s.on_check_done(Checked(datetime.now(), None, None, None, False, None, False, model_needed=True))
-    assert "no full run yet -- shift+r runs one (1 model call)" in standing(s)
-    assert "shift+r run (1 model call)" in hints(s)
+    s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=True))
+    assert "not checked yet -- shift+c checks (1 model call)" in standing(s)
+    assert "shift+c check (1 model call)" in hints(s)
     assert not any("no model call" in line for line in priced(s))
 
 
@@ -2814,17 +2846,17 @@ def test_until_the_rule_has_an_answer_the_window_states_the_call():
     # Never a lower price than the run may pay.
     s = session()
     assert s.model_needed is None
-    assert "shift+r run (1 model call)" in hints(s) and hints(s).endswith(HINTS)
+    assert "shift+c check (1 model call)" in hints(s) and hints(s).endswith(HINTS)
 
 
 def test_after_a_run_the_header_counts_the_calls_it_made_and_prices_the_next(planted: Path):
     s = session(root=planted)
-    s.on_run_done(judged(planted))  # a run that called no model
-    assert "1 full run, 0 model calls" in header_right(s)
-    assert "shift+r run (no model call)" in hints(s)
-    s.on_run_done(paid(judged(planted)))
-    assert "2 full runs, 1 model call" in header_right(s)
-    assert "shift+r run (1 model call)" in hints(s)
+    s.on_check_done(judged(planted))  # a run that called no model
+    assert "1 check this session (0 model calls)" in header_right(s)
+    assert "shift+c check (no model call)" in hints(s)
+    s.on_check_done(paid(judged(planted)))
+    assert "2 checks this session (1 model call)" in header_right(s)
+    assert "shift+c check (1 model call)" in hints(s)
 
 
 def test_the_screens_before_a_run_carry_the_same_price(planted: Path):
@@ -2836,7 +2868,133 @@ def test_the_screens_before_a_run_carry_the_same_price(planted: Path):
     assert distance(None, inputs, 80, price)[0][0][0] == no_run(price)
     assert state(None, None, inputs, price=price)[0][0][0][0] == no_run(price)
     assert contradictions(None, inputs, price)[0][0][0][0] == no_run(price)
-    assert build_tree(take(planted), None, price).legend[0].endswith("shift+r runs one (no model call)")
+    assert build_tree(take(planted), None, price).legend[0].endswith("shift+c checks (no model call)")
+
+
+# --- check and look again: one word, one meaning --------------------------------------
+#
+# the plan, step 0c. `samt check` is the paid run's name, so
+# in the window "check" means that run, on `shift+c`, and nothing else; the
+# free tier is "look again", on `shift+l`. `shift+r`, the check's key before,
+# starts nothing and says where the check went.
+
+CHECK_WORD = re.compile(r"\bre-?check|\bcheck(?:s|ed|ing)?\b", re.IGNORECASE)
+
+
+def free_lines(planted: Path) -> list[str]:
+    """Every line the window writes about the free tier: the status line
+    while it runs, before a check and after one; the header's time before a
+    check; the watcher's note; Balanced mode's free half, with and without
+    the test commands; the detail a replayed command carries; the state tab's
+    note when the Done section moved; and the hints' entry for its key."""
+    s = session(root=planted)
+    s.on_started(Tier.LOOK)
+    lines = [status(s)[0].split("  ")[0]]
+    s.after(Tier.LOOK)
+    lines.append(header_right(s)[-1])
+    run = judged(planted)
+    s.on_check_done(run)
+    s.on_started(Tier.LOOK)
+    lines.append(status(s)[0].split("  ")[0])
+    observer = FakeObserver(fail=OSError(28, "inotify watch limit reached"))
+    lines.append(Watcher(planted, lambda: None, observer_factory=lambda: observer).start())
+    lines.append(mode_line(session()).split(";")[0])
+    lines.append(mode_line(session(run_tests=True)).split(";")[0])
+    lines += [samt.cli.ReplayRunner.NOT_RERUN, samt.vault.NOT_RERUN]
+    done = (planted / PROJECT_STATE).read_text(encoding="utf-8").replace("## Done\n", "## Done\n- one more line\n")
+    write(planted, PROJECT_STATE, done)
+    header_lines, _ = state(run.report, run.inputs, load(planted))
+    lines += [line for line in text(header_lines) if "changed since these verdicts" in line]
+    lines.append(next(part for part in HINTS.split("  ") if part.startswith("shift+l")))
+    return lines
+
+
+def window_lines(planted: Path) -> list[str]:
+    """The window's own lines that name a key or a tier, in every mode, before
+    and after a check, busy and idle."""
+    lines: list[str] = []
+    for consent in (Consent(mode="manual"), BALANCED, Consent(mode="automatic", daily_limit_usd=1.0)):
+        for run_tests in (False, True):
+            s = session(root=planted, consent=consent, run_tests=run_tests)
+            for step in ("before", "after"):
+                if step == "after":
+                    s.on_check_done(judged(planted))
+                for tier in (None, Tier.LOOK, Tier.CHECK):
+                    s.busy = tier
+                    s.goal_changed = step == "after"
+                    lines += [*header_right(s), *standing(s), *alerts(s), *status(s), hints(s), hints(s, menu=True)]
+    return lines
+
+
+def test_no_window_line_uses_check_for_the_free_tier(planted: Path):
+    free = free_lines(planted)
+    assert len(free) == 10 and all(free)
+    for line in free:
+        assert not CHECK_WORD.search(line), line
+    assert free[:3] == ["reading the files...", "files read --:--:--", "looking again..."]
+    assert free[-1] == "shift+l look again"
+    # Every key the window names is said beside its own word: `shift+l` never
+    # beside "check", `shift+c` never beside "look", and no line says "re-check".
+    for line in window_lines(planted):
+        assert not re.search(r"shift\+l (?:re-?)?check", line), line
+        assert not re.search(r"shift\+c look", line), line
+        assert not re.search(r"\bre-?check", line), line
+    # The paid tier is the check, as `samt check` is.
+    s = session(root=planted)
+    s.on_started(Tier.CHECK)
+    assert status(s)[0].startswith("checking (1 model call)...")
+    s.after(Tier.CHECK)
+    s.on_check_done(judged(planted), datetime(2026, 10, 29, 9, 30))
+    assert header_right(s)[1:] == ["1 check this session (0 model calls)", "checked 09:30:00"]
+    assert Tier.LOOK.value == "look again" and Tier.CHECK.value == "check"
+
+
+@pytest.mark.parametrize("name, price", [("planted", MODEL_CALL), ("hollow", NO_MODEL_CALL)])
+def test_shift_c_on_the_hints_is_priced_by_run_price_on_a_golden(tmp_path: Path, name: str, price: str):
+    # `planted` leaves prose to the model; code checks `hollow`'s goal end to end.
+    root = tmp_path / name
+    shutil.copytree(GOLDENS / name, root)
+    s = session(root=root)
+    s.on_look_done(look(View(None, None, None), root, run_tests=False, timeout=5, recheck=never))
+    assert run_price(s) == price
+    for line in (hints(s), hints(s, menu=True)):
+        assert f"shift+c check ({run_price(s)})" in line
+    assert no_run(run_price(s)) in standing(s)
+
+
+def test_shift_r_is_retired_it_says_where_the_check_went_and_starts_nothing():
+    s = session()
+    assert s.on_retired() is None
+    assert s.said == RETIRED == "shift+r is now shift+c: check"
+    assert status(s)[0].startswith(RETIRED)
+    assert s.busy is None and not s.dirty and not s.run_pending and s.note is None
+    # Said once: the next pane, tab or anything that starts clears it.
+    s.on_open("phases")
+    assert s.said is None
+    s.on_retired()
+    s.on_tab("distance")
+    assert s.said is None
+    s.on_retired()
+    s.on_started(Tier.LOOK)
+    assert s.said is None and RETIRED not in status(s)[0]
+
+
+@pytest.mark.anyio
+async def test_shift_r_starts_nothing_and_spends_nothing(planted: Path):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        project, config = tree(planted), tree(config_dir())
+        for pane in ("H", "P", "F", "A"):
+            await pilot.press(pane, "R")
+            await settle(app, pilot, lambda: app.session.said == RETIRED)
+            assert RETIRED in str(app.query_one("#askrow").border_subtitle)
+        assert calls == [] and app.session.runs == 0 and app.finished == [Tier.LOOK]
+        assert tree(planted) == project and tree(config_dir()) == config  # no ledger line, no history
+        # The check is `shift+c`, and starting it clears the word.
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        assert calls == [planted] and app.session.said is None
 
 
 # --- the frame: a header line, a sidebar, the panes, the bottom block --------------
@@ -2952,7 +3110,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         # what qualifies a verdict under it; the state file, the move and the
         # mode on Home; the mode on Settings too.
         assert shown(app, "#header") == header(app.session)
-        assert "1 full run, 0 model calls" in shown(app, "#right")
+        assert "1 check this session (0 model calls)" in shown(app, "#right")
         app.session.goal_changed = True
         app.session.notes = ("a launch note",)
         app.session.problem = "FINAL_RESULT.md is missing"
@@ -2961,7 +3119,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         app._render()
         await pilot.pause()
         assert shown(app, "#alerts").split("\n") == [
-            "goal changed since the last run -- the verdicts below are against the old goal; press r",
+            "goal changed since the last run -- the verdicts below are against the old goal; shift+c checks against the new goal",
             "paused -- nothing runs on its own; samt resume",
             "note: a launch note",
             "cannot read the project: FINAL_RESULT.md is missing",
@@ -2983,13 +3141,18 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         await pilot.pause()
         assert shown(app, "#agents") == app.session.findings[0]
         assert "pane-agents" in ancestors(app.query_one("#agents"))
-        # shift+r and shift+c: unchanged by this step (step 0c renames them),
-        # from any pane.
-        await pilot.press("H", "R")
+        # shift+c check (today's shift+r), shift+l look again (today's
+        # shift+c), from any pane; shift+r says where the check went and
+        # starts nothing.
+        await pilot.press("H", "C")
         await settle(app, pilot, lambda: app.session.runs == 2)
-        await pilot.press("C")
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 2)
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         assert calls == [planted, planted]
+        await pilot.press("R")
+        await settle(app, pilot, lambda: app.session.said == RETIRED)
+        assert RETIRED in str(app.query_one("#askrow").border_subtitle) and app.session.runs == 2
+        assert calls == [planted, planted] and finished(app, Tier.LOOK) == 2
         # shift+t: the Files pane. shift+d, shift+s, !: Phases on that tab.
         for key, pane, screen in (
             ("T", "files", "tree"),
@@ -3048,7 +3211,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
 async def test_moving_the_highlight_opens_nothing_and_enter_opens_the_pane_and_focuses_it(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(120, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         sidebar = app.query_one("#sidebar", ListView)
         assert sidebar.has_focus and sidebar.index == 0
         home = shown(app, "#home")
@@ -3097,7 +3260,7 @@ async def test_moving_the_highlight_opens_nothing_and_enter_opens_the_pane_and_f
 async def test_the_tab_row_moves_between_tabs_with_the_arrows(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(120, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("P", "shift+tab")
         await pilot.pause()
         tabs = app.query_one("#tabs")
@@ -3118,7 +3281,7 @@ async def test_the_tab_row_moves_between_tabs_with_the_arrows(planted: Path):
 async def test_the_sidebar_is_full_at_120_a_rail_at_80_and_hidden_at_50_until_tab(planted: Path):
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(120, 40)) as pilot:
-        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         side = app.query_one("#side")
         assert app.screen.has_class("-wide") and side.region.width == 15
         text, _ = frame(app)

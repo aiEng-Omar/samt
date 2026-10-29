@@ -322,7 +322,7 @@ def build(
 ) -> Built:
     """The tree: the snapshot's files and directories, the report's marks on
     them, and every marked path the walk did not find. `price` is what
-    `shift+r` costs, said on the legend before any run. `casefold` is the
+    `shift+c` costs, said on the legend before any check. `casefold` is the
     disk's answer (`loader.casefolds`): where it folds case, a mark whose
     path is spelled in another case than the walk's lands on the walked file,
     as the verifier's check did, and never on a ghost beside it."""
@@ -409,7 +409,7 @@ def _sorted(nodes):
 def _legend(snapshot: Snapshot | None, report: Report | None, unplaced: int, price: str) -> tuple[str, ...]:
     lines: list[str] = []
     if report is None:
-        lines.append(f"no full run yet -- every file is {UNEXAMINED}; shift+r runs one ({price})")
+        lines.append(f"not checked yet -- every file is {UNEXAMINED}; shift+c checks ({price})")
     else:
         lines.append(
             "a file's marks are the report's verdicts on the claims naming it; "

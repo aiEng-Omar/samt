@@ -389,7 +389,7 @@ RunFn = Callable[[tuple[str, ...], Path, Mapping[str, str]], Any]
 environment, once more if it fails; return a `verifier.Run`. `cli.py` passes
 `verifier.run_with_retry`."""
 
-NOT_RERUN = "not re-run on save (balanced mode); shift+c or shift+r re-runs it"
+NOT_RERUN = "not re-run on save (balanced mode); shift+l or shift+c re-runs it"
 
 
 class Runner:
@@ -473,7 +473,7 @@ class Runner:
 
 class Replay:
     """A sealed runner that runs nothing: it answers each test with what the
-    last look found (Balanced mode's check after a save must not run code),
+    last look found (Balanced mode's look after a save must not run code),
     and anything else as not re-run."""
 
     def __init__(self, previous: Sequence[tuple[str, Any]]) -> None:

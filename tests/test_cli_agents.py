@@ -665,14 +665,14 @@ def test_the_window_reads_the_newest_result_through_the_cli_and_history_has_its_
 
 
 def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path):
-    from samt.watch import Checked, Session, View, agents_section, check
+    from samt.watch import Looked, Session, View, agents_section, look
     from test_watch import never, session
 
-    checked = check(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, findings=lambda root: ("agents' findings, x", "scope raised drift on a.py c"))
-    assert checked.findings == ("agents' findings, x", "scope raised drift on a.py c")
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, findings=lambda root: ("agents' findings, x", "scope raised drift on a.py c"))
+    assert looked.findings == ("agents' findings, x", "scope raised drift on a.py c")
     s = session(root=planted)
     assert agents_section(s) == []
-    s.on_check_done(checked)
+    s.on_look_done(looked)
     assert agents_section(s) == ["agents' findings, x", "scope raised drift on a.py c"]
     # A pane of its own: the findings are on the Agents pane and on no other.
     from samt.watch import pane_lines
@@ -680,7 +680,7 @@ def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path
     assert pane_lines(s, "agents") == ["agents' findings, x", "scope raised drift on a.py c"]
     for pane in ("home", "next", "history", "settings"):
         assert not set(s.findings) & set(pane_lines(s, pane)), pane
-    assert Checked(checked.at, None, "x", None, False, None, False).findings == ()
+    assert Looked(looked.at, None, "x", None, False, None, False).findings == ()
     assert Session(root=planted, run_tests=False).findings == ()
 
 

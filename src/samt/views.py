@@ -161,14 +161,14 @@ does."""
 
 MODEL_CALL = "1 model call"
 NO_MODEL_CALL = "no model call"
-"""What `shift+r` costs, as the window says it: a full run calls the model
+"""What `shift+c` costs, as the window says it: a check calls the model
 once, or -- on a goal code checks end to end (`cli.needs_a_model`) -- not at
 all."""
 
 
 def no_run(price: str = MODEL_CALL) -> str:
-    """The line every screen shows before the first full run, with its price."""
-    return f"no full run yet -- shift+r runs one ({price})"
+    """The line every screen shows before the first check, with its price."""
+    return f"not checked yet -- shift+c checks ({price})"
 
 
 NO_RUN = no_run()
@@ -1033,7 +1033,7 @@ def state(
             (
                 (
                     "PROJECT_STATE.md's Done section changed since these verdicts "
-                    f"({len(now.state.done)} lines on disk now); C re-checks",
+                    f"({len(now.state.done)} lines on disk now); shift+l looks again",
                     "note",
                 ),
             )
