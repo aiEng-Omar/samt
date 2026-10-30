@@ -1035,3 +1035,15 @@ def test_the_state_file_alone_missing_beside_a_scaffold_names_that_file():
     assert create.words == "create PROJECT_STATE.md (free; nothing that exists is changed)"
     assert draft.more == ("creates PROJECT_STATE.md first (free; nothing that exists is changed)",)
     assert setup.opens == "setup"
+
+
+def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path):
+    inputs = load(planted)
+    none = home_views.yours_to_do(home_views.Facts(inputs, None))
+    assert none == []  # nothing wanted
+    [any_file] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=()))
+    assert (any_file.words, any_file.runs, any_file.where) == (home_views.NOTE_ANY_WORDS, "note", "enter: add it")
+    [two] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=("CLAUDE.md", "AGENTS.md")))
+    assert two.words == "CLAUDE.md, AGENTS.md have no note for your coding agent: samt adds one (free; asks first)"
+    # A folder with no goal: Home's first steps, and the note is inside init's flow.
+    assert home_views.needs_you(home_views.Facts(None, None, missing=("FINAL_RESULT.md",), no_note=())) == []

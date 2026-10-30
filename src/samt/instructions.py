@@ -961,8 +961,11 @@ def request(model: str, picture_text: str, facts: str) -> dict[str, Any]:
 def read_paragraph(ask: Callable[[str], str]) -> str:
     """The user's edit: lines until an empty one or end of input, joined --
     `screen.paragraph`, the draft's reader too, so a pasted paragraph
-    arrives whole."""
-    return screen.paragraph(ask)
+    arrives whole. Stopped partway, nothing was typed."""
+    try:
+        return screen.paragraph(ask)
+    except screen.Cancelled:
+        return ""
 
 
 # --- the store --------------------------------------------------------------------------

@@ -3503,9 +3503,11 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         assert isinstance(items[0], samt.watch.TitleItem) and items[0].disabled
         assert todo.highlighted_child is items[1]
         # The first row is the setup this folder never answered; the check's
-        # row is the key's own, and Enter on it starts nothing.
+        # row is the key's own, and Enter on it starts nothing. The last is the
+        # note this folder's coding agent has not been given, under "Needs you".
         rows = [item.todo for item in items if isinstance(item, samt.watch.TodoItem)]
-        assert [row.key for row in rows] == ["", "shift+c", "shift+a"]
+        assert [row.key for row in rows] == ["", "shift+c", "shift+a", ""]
+        assert rows[-1].runs == "note"
         await pilot.press("down", "enter")
         await settle(app, pilot, only_quiet)
         assert calls == [] and app.session.runs == 0 and app.session.screen == "home"
@@ -3868,7 +3870,7 @@ async def test_sync_from_home_runs_the_command_s_body_and_shows_its_lines(plante
         # It wrote what the command writes; the look that followed read it.
         assert not stale(planted)
         assert not app.session.behind
-        assert not [item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.runs]
+        assert not [item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.runs == "sync"]
         assert calls == [planted]  # the check, and nothing else called
 
 
@@ -4056,8 +4058,9 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     rows = [*samt.views.setup_rows(False), *samt.views.setup_rows(True)]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, behind=True))
     rows += samt.views.start_here(samt.views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md")))[:2]
+    rows += samt.views.yours_to_do(samt.views.Facts(None, None, no_note=()))
     assert {row.runs for row in rows} == set(samt.watch.COMMANDS) == {
-        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft",
+        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note",
     }
     assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
     assert [row.runs for row in samt.views.setup_rows(True)] == ["setup", "resume", "resume-all"]
@@ -4068,7 +4071,7 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     # Each is typed as the command line types it; the body is `cli`'s.
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
         "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
-        "samt init --write", "samt init --write --draft",
+        "samt init --write", "samt init --write --draft", "samt init --write",
     ]
 
 
@@ -4709,10 +4712,12 @@ async def test_enter_alone_at_the_draft_s_offer_spends_nothing_and_says_so(tmp_p
 @pytest.mark.anyio
 @pytest.mark.parametrize("escaped", range(4))
 async def test_escape_at_any_question_of_the_draft_writes_nothing(tmp_path: Path, first_minute, escaped: int):
-    """The offer, the description, its next line, the review: Escape is never
-    a yes to the file. At the next line it ends the paragraph, as end of input
-    does at a terminal (`screen.paragraph`), so what was typed is sent, under
-    the yes the offer already had."""
+    from samt import ledger
+
+    """The offer, the description, its next line, the review: Escape is never a
+    yes. While typing it cancels, with what was typed not sent, and no second
+    chance asked for: Escape is a person stopping, not one who did not know what
+    to type."""
     root = scaffold_folder(tmp_path / "notes")
     goal = (root / "FINAL_RESULT.md").read_bytes()
     answers: list[str | None] = [*["y", "a todo app", ""][:escaped], None, None, None, None]
@@ -4721,9 +4726,15 @@ async def test_escape_at_any_question_of_the_draft_writes_nothing(tmp_path: Path
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
         await answer_setup(app, pilot, answers, screen="home")
-        assert app.session.talks["home"].code == 0
+        talked = app.session.talks["home"]
+        assert talked.code == 0
     assert (root / "FINAL_RESULT.md").read_bytes() == goal
-    assert len(first_minute.calls) == (1 if escaped >= 2 else 0)  # sent only once something was typed
+    # The review alone comes after the call: the description was finished.
+    assert len(first_minute.calls) == (1 if escaped == 3 else 0)
+    assert [each.kind for each in ledger.read(root)[0]] == (["draft"] if escaped == 3 else [])
+    if escaped in (1, 2):
+        assert "samt: not run; nothing spent" in talked.lines
+        assert samt.draft.AGAIN[0] not in talked.lines and samt.draft.NOTHING_TYPED not in talked.lines
 
 
 @pytest.mark.anyio
@@ -5043,4 +5054,200 @@ def test_the_words_of_home_s_new_rows_keep_to_the_screen_rules():
     from samt.screen import banned
 
     for line in (samt.views.DRAFT_WORDS, samt.views.SETUP_FIRST_WORDS, samt.views.NEEDS_KEY, samt.views.UNCHANGED, samt.watch.ANSWER_HINTS):
+        assert banned(line) == [], line
+
+
+@pytest.mark.anyio
+async def test_escape_at_the_model_s_question_stops_the_draft_and_sends_nothing_more(tmp_path: Path, monkeypatch):
+    """The answer to `samt asks:` is the same reader. Its Escape must not read
+    as "draft now", which is one more paid call: the one already made stays in
+    the ledger, and no other is sent."""
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_draft import drafted, question
+
+    from samt import ledger
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    client = ScriptedClient(question(), drafted())
+    use_client(monkeypatch, client)
+    root = scaffold_folder(tmp_path / "notes")
+    goal = (root / "FINAL_RESULT.md").read_bytes()
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, ["y", "a todo app", "", "web only", None, "none"], screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0 and "Not written; the scaffold stays." in talked.lines
+    assert [each.kind for each in ledger.read(root)[0]] == ["draft"]
+    assert (root / "FINAL_RESULT.md").read_bytes() == goal
+
+
+@pytest.mark.anyio
+async def test_closing_the_window_while_the_description_is_typed_sends_nothing(tmp_path: Path, first_minute):
+    from samt import ledger
+
+    root = scaffold_folder(tmp_path / "notes")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, ["y", "half a thought"], screen="home", end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == samt.screen.CONTINUE)
+        # `shift+q`, and yes to its question, as a person quits.
+        app.action_quit()
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
+        await pilot.press("y", "enter")
+    assert first_minute.calls == [] and ledger.read(root)[0] == []
+
+
+async def start_note(app, pilot) -> None:
+    await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+    await start_on_home(app, pilot, "note")
+
+
+def goal_and_state(root: Path) -> Path:
+    """`bare_folder` with a goal a person wrote, and the state file."""
+    from samt.sync import plan, write
+
+    bare_folder(root)
+    (root / "FINAL_RESULT.md").write_text("# g\n\n## Phase 1 -- One\n- `src/app.py` exists\n", encoding="utf-8")
+    write(plan(root))
+    return root
+
+
+def note_row(app):
+    return [row for row in samt.views.yours_to_do(samt.watch.home_facts(app.session)) if row.runs == "note"]
+
+
+@pytest.mark.anyio
+async def test_the_note_row_adds_the_note_to_the_file_here_through_init_s_own_step(tmp_path: Path, monkeypatch, first_minute):
+    """A goal, a CLAUDE.md with no note: the row, the command's question, and
+    the same bytes `samt init --write` writes at a terminal; then no row."""
+    twin = goal_and_state(tmp_path / "a" / "notes")
+    (twin / "CLAUDE.md").write_bytes(b"# rules\r\nkeep\r\n")
+    terminal, code = init_at_a_terminal(twin, [""], monkeypatch)
+    assert code == 0, terminal
+
+    root = goal_and_state(tmp_path / "b" / "notes")
+    (root / "CLAUDE.md").write_bytes(b"# rules\r\nkeep\r\n")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await start_note(app, pilot)
+        assert note_row(app)[0].words == "CLAUDE.md has no note for your coding agent: samt adds one (free; asks first)"
+        await answer_setup(app, pilot, [""], screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0
+        # The terminal's lines, less the two that say both files have nothing
+        # to do, which is not what this row was for.
+        said = [line for line in terminal if "nothing to do" not in line and "both exist" not in line]
+        assert len(said) == len(terminal) - 2 and list(talked.lines) == said
+        await reached(app, pilot, lambda: app.session.no_note is None)
+        assert not note_row(app)
+    assert (root / "CLAUDE.md").read_bytes() == (twin / "CLAUDE.md").read_bytes()
+    assert first_minute.calls == []
+
+
+@pytest.mark.anyio
+async def test_the_note_row_with_no_rules_file_asks_which_agent_and_escape_writes_nothing(tmp_path: Path, first_minute):
+    root = goal_and_state(tmp_path / "notes")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await start_note(app, pilot)
+        assert note_row(app)[0].words == samt.views.NOTE_ANY_WORDS
+        await answer_setup(app, pilot, [None], screen="home")
+        assert app.session.talks["home"].code == 0
+        assert not (root / "CLAUDE.md").exists() and note_row(app)  # still offered
+        await start_on_home(app, pilot, "note")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        await answer_setup(app, pilot, ["1"], screen="home")
+        await reached(app, pilot, lambda: app.session.no_note is None)
+    assert "samt:agent" in (root / "CLAUDE.md").read_text(encoding="utf-8")
+
+
+def test_a_look_says_where_the_note_is_wanted(tmp_path: Path):
+    from samt import notes
+
+    root = goal_and_state(tmp_path / "notes")
+    wanted = lambda: look(View(None, None, None), root, run_tests=False, timeout=5, recheck=never).no_note  # noqa: E731
+    assert wanted() == ()  # none of the three here: which agent is the question
+    (root / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+    assert wanted() == ("AGENTS.md",)
+    (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
+    assert wanted() == ("CLAUDE.md", "AGENTS.md")
+    notes.install(root, "CLAUDE.md")
+    assert wanted() == ("AGENTS.md",)  # the first-match trap: still wanted there
+    notes.install(root, "AGENTS.md")
+    assert wanted() is None
+    # A block a person edited is theirs: nothing to offer.
+    text = (root / "CLAUDE.md").read_text(encoding="utf-8")
+    (root / "CLAUDE.md").write_text(text.replace("Done", "DONE", 1), encoding="utf-8")
+    assert wanted() is None
+    # A folder with no goal: Home's own rows; not read.
+    (root / "FINAL_RESULT.md").unlink()
+    looked = look(View(None, None, None), root, run_tests=False, timeout=5, recheck=never)
+    assert looked.no_note is None and looked.missing == ("FINAL_RESULT.md",)
+
+
+def test_a_folder_with_no_goal_has_no_alert_and_a_goal_gone_from_under_verdicts_does(planted: Path):
+    s = session(root=planted)
+    s.run = judged(planted)
+    problem = "FINAL_RESULT.md is missing"
+    missing = Looked(datetime.now(), None, problem, None, False, None, False, missing=("FINAL_RESULT.md",))
+    # Verdicts on screen: gone from under them, it qualifies each one.
+    s.on_look_done(missing)
+    assert f"cannot read the project: {problem}" in alerts(s)
+    # Nothing on screen: Home says there is no goal; no alarm over it.
+    fresh = session(root=planted)
+    fresh.on_look_done(missing)
+    assert alerts(fresh) == [] and home_lines(fresh)[0].startswith("This folder has no goal yet.")
+    # A goal file that is there and cannot be read is still a problem.
+    broken = session(root=planted)
+    broken.on_look_done(Looked(datetime.now(), None, "FINAL_RESULT.md: no phases", None, False, None, False))
+    assert alerts(broken) == ["cannot read the project: FINAL_RESULT.md: no phases"]
+
+
+def test_a_line_samt_wrapped_is_broken_once_at_the_pane_s_width():
+    from samt import draft, screen
+
+    rendered = draft.offer_screen(
+        "openai/gpt-6-luna (the measured default) on OpenRouter (https://openrouter.ai/api/v1); the one key exported, OPENROUTER_API_KEY",
+        "priced by the provider (no listed price to estimate with); today $0.00 so far",
+        question=False,
+    ).render().splitlines()
+    broken = samt.watch.reflowed(rendered, 72)
+    # Every word, in order; no line longer than the pane; and each item broken
+    # once: every line of it but its last is as full as the pane lets it be.
+    assert " ".join(broken).split() == " ".join(rendered).split()
+    assert all(len(line) <= 72 for line in broken)
+    for this, following in zip(broken, broken[1:]):
+        if following.startswith(" " * screen.COLUMN) and following.strip():
+            assert len(this) + 1 + len(following.split()[0]) > 72, (this, following)
+    # Today's words at 80 columns, each once whole.
+    assert not any(line.strip() in ("draft;", "file contents", "so far") for line in broken)
+    assert len(broken) < len(rendered) + 4
+
+
+def test_lines_a_wrap_did_not_break_stay_apart():
+    full = "  Does:   " + "word " * 13 + "x"
+    assert len(full) > 60
+    # Another row of its own, under a label to the left of the column.
+    assert samt.watch.reflowed([full, "  Model:  y"], 60)[-1] == "  Model:  y"
+    # Under the column, but its first word would have fit at 80: the command's own line.
+    short = "  Does:   " + "word " * 11 + "x"
+    assert samt.watch.reflowed([short, "          y"], 60)[-1] == "          y"
+    # What fits the pane is not touched, whatever follows.
+    assert samt.watch.reflowed(["a" * 40, "b" * 40], 60) == ["a" * 40, "b" * 40]
+    # An empty line is never the rest of one.
+    assert samt.watch.reflowed(["  Does:   " + "word " * 14 + "x", ""], 60)[-1] == ""
+
+
+def test_the_note_s_words_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for line in (samt.views.NOTE_ANY_WORDS, samt.views.NOTE_FILE_WORDS.format(files="CLAUDE.md", verb="has")):
         assert banned(line) == [], line

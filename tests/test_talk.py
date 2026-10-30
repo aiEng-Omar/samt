@@ -279,3 +279,28 @@ def test_the_window_talk_never_looks_at_the_console_for_a_line_waiting(monkeypat
     assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE]
     # At a terminal the look is `screen.paragraph`'s own, as it was.
     assert samt.cli.at_terminal().waiting is None
+
+
+def test_escape_while_a_paragraph_is_typed_is_not_an_answer_and_end_of_input_still_is():
+    """`Cancelled` is an `EOFError`, so every other question reads it as one;
+    only a paragraph tells them apart. A terminal's end of input still finishes
+    what was typed, as a pipe relies on."""
+    from samt import instructions, screen
+
+    def typed(*lines, then):
+        source = iter(lines)
+
+        def ask(prompt: str) -> str:
+            try:
+                return next(source)
+            except StopIteration:
+                raise then from None
+
+        return ask
+
+    assert issubclass(screen.Cancelled, EOFError)
+    assert screen.paragraph(typed("a todo app", then=EOFError())) == "a todo app"
+    with pytest.raises(screen.Cancelled):
+        screen.paragraph(typed("a todo app", then=screen.Cancelled()))
+    # `samt next`'s edit, stopped partway: nothing typed.
+    assert instructions.read_paragraph(typed("half", then=screen.Cancelled())) == ""

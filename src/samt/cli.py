@@ -2839,11 +2839,7 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         talk.say(f"samt: {screen.said('nothing_to_do', file=f'{FINAL_RESULT} and {PROJECT_STATE}')}", file=sys.stderr)
         talk.say(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
         # The two files are done; the note for the agent may not be.
-        note_rows, said = _agent_notes(root, notes, write=write, talk=talk)
-        for line in said:
-            talk.say("\n".join(screen.wrap(line)), file=sys.stderr)
-        if note_rows:
-            talk.say(screen.Section("Created", tuple(note_rows)).render(), file=sys.stderr)
+        _note_step(root, notes, write=write, talk=talk)
         raise typer.Exit(code=EXIT_OK)
     # A skip is a row of the screen; with --draft the goal file is not left
     # as it is: the draft replaces the scaffold on a yes.
@@ -3173,6 +3169,27 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
         else:
             said.append(f"{note.name} has no note for your coding agent; samt init --write at a terminal offers one")
     return rows, said
+
+
+def _note_step(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool, talk: Talk) -> None:
+    """The note, on its own, and what it did: where init has nothing else to do."""
+    note_rows, said = _agent_notes(root, notes, write=write, talk=talk)
+    for line in said:
+        talk.say("\n".join(screen.wrap(line)), file=sys.stderr)
+    if note_rows:
+        talk.say(screen.Section("Created", tuple(note_rows)).render(), file=sys.stderr)
+
+
+def note_body(root: Path, *, talk: Talk) -> None:
+    """The note from Home's row: `samt init --write`'s step, with its questions,
+    once both files are here (the window's "Yours to do")."""
+    _note_step(root, notes_module.plan(root), write=True, talk=talk)
+
+
+def note_wanted(root: Path) -> tuple[str, ...] | None:
+    """For Home's row, through `cli` as the window reads every store: what
+    `notes.without` says of the three files as they stand."""
+    return notes_module.without(notes_module.plan(root))
 
 
 def _install_note(root: Path, name: str, talk: Talk) -> list[screen.Row]:

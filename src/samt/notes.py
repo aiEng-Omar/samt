@@ -166,6 +166,18 @@ def plan(root: Path) -> tuple[Note, ...]:
     return tuple(inspect(root, name) for name in NAMES)
 
 
+def without(found: Sequence[Note]) -> tuple[str, ...] | None:
+    """Where a note is wanted and `samt init --write` would ask for it: the
+    rules files here that hold no block, in `NAMES` order; an empty tuple when
+    none of the three is here, so which agent is the question; None when there
+    is nothing to ask. A block a person edited, or a marker without its partner,
+    is theirs and asks nothing."""
+    present = [note for note in found if note.exists]
+    if not present:
+        return ()
+    return tuple(note.name for note in present if note.status == "none") or None
+
+
 def installed(root: Path) -> list[Note]:
     """Every file that holds a block, whatever its state: what `samt doctor`
     reports as the note being there."""

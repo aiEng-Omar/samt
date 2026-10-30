@@ -199,6 +199,8 @@ from samt.cli import (
     converse,
     has_key,
     init_body,
+    note_body,
+    note_wanted,
     pause_or_resume,
     setup_body,
     sync_body,
@@ -227,6 +229,7 @@ from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
+from samt.screen import WIDTH, Cancelled
 from samt.report import (
     BANNER,
     COMMAND_NOT_CLAIMED,
@@ -406,6 +409,7 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
     "setup": ("samt setup", lambda root, talk: setup_body(root, Answers(), store=None, talk=talk)),
     "init": ("samt init --write", lambda root, talk: init_body(root, write=True, draft=False, details=False, talk=talk, home=True)),
     "draft": ("samt init --write --draft", lambda root, talk: init_body(root, write=True, draft=True, details=False, talk=talk, home=True)),
+    "note": ("samt init --write", lambda root, talk: note_body(root, talk=talk)),
 }
 """What a row of a pane starts (`views.Todo.runs`): the command as it would
 be typed, and its body in `cli` -- the one the command line runs, with a
@@ -536,6 +540,10 @@ class Looked:
     Home shows that row: elsewhere a look never touches the credential store,
     so it never meets a keychain dialog."""
 
+    no_note: tuple[str, ...] | None = None
+    """Where the note for the coding agent is wanted (`cli.note_wanted`), for
+    Home's "Yours to do"; asked once both files are here."""
+
     on_record: tuple[str, str] | None = None
     """The newest history entry's moment and summary line (`cli.on_record`),
     for Home before the session's first check. Display, never an input."""
@@ -597,6 +605,7 @@ class Session:
     missing: tuple[str, ...] = ()
     scaffold: bool = False
     keyed: bool = True
+    no_note: tuple[str, ...] | None = None
     on_record: tuple[str, str] | None = None
     """What Home reads beside the report, as the last look found it (`Looked`)."""
 
@@ -958,6 +967,7 @@ class Session:
         self.missing = looked.missing
         self.scaffold = looked.scaffold
         self.keyed = looked.keyed
+        self.no_note = looked.no_note
         self.on_record = looked.on_record
         if looked.run is not None:
             self.run = looked.run
@@ -1054,6 +1064,7 @@ def look(
     agents: Callable[[Path], Agents | None] = agents_summary,
     on_record: Callable[[Path], tuple[str, str] | None] = on_record,
     keyed: Callable[[], bool] = has_key,
+    no_note: Callable[[Path], tuple[str, ...] | None] = note_wanted,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
@@ -1083,12 +1094,13 @@ def look(
         )
     behind = stale(root)
     moved = staleness(root)
+    wanted = no_note(root)
     try:
         snapshot = take(root)
     except SnapshotError as exc:
         return Looked(
             at, inputs, str(exc), None, behind, None, False, moved,
-            findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, on_record=recorded,
+            findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
         )
     model_needed = needs_a_model(
         root,
@@ -1112,7 +1124,7 @@ def look(
                 goal_changed = True
     return Looked(
         at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
-        findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, on_record=recorded,
+        findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
     )
 
 
@@ -1454,7 +1466,9 @@ def alerts(session: Session) -> list[str]:
         lines.append(mode_line(session))
     for note in session.notes:
         lines.append(f"note: {note}")
-    if session.problem:
+    # A folder with no goal is not a failure, and Home says so; with verdicts
+    # still on screen, a goal file gone from under them qualifies each one.
+    if session.problem and (not session.missing or session.report is not None):
         lines.append(f"cannot read the project: {session.problem}")
     if session.note:
         lines.append(session.note)
@@ -1528,6 +1542,7 @@ def home_facts(session: Session) -> Facts:
         behind=session.behind,
         mode=mode_words(session),
         named=session.named,
+        no_note=session.no_note,
     )
 
 
@@ -1631,15 +1646,32 @@ _GAP = re.compile(r"\S( {2,})(?=\S)")
 """Two spaces or more between words: where a command's line starts a column."""
 
 
+def _broken_off(line: str, following: str, indent: int) -> bool:
+    """Whether `following` is the rest of `line`, as `screen.wrap` left it: under
+    the same column, and starting with a word that would not have fit on `line`
+    at `screen.WIDTH`, which is the only reason wrapping ends a line. A row of its
+    own has a label to the left of that column, or a word that would have fit."""
+    words = following.split()
+    if not words or len(following) - len(following.lstrip(" ")) != indent:
+        return False
+    return len(line) + 1 + len(words[0]) > WIDTH
+
+
 def reflowed(lines: Iterable[str], width: int) -> list[str]:
     """A command's lines broken at the pane's `width` between words, each
     continuation under its own line's column -- after the last run of two
     spaces in the first half of the line (`  ok    key         ...`), else
     under its indent. A path or a model id longer than the width stays
     whole. The words are the command's and none is rewritten; only where a
-    line breaks is the pane's (screens rule 10, at the pane's width)."""
+    line breaks is the pane's (screens rule 10, at the pane's width). A line
+    the command itself broke at `screen.WIDTH` is put back together first
+    (`_broken_off`), so a narrower pane breaks a sentence once, not twice."""
     out: list[str] = []
-    for line in lines:
+    waiting = list(lines)
+    at = 0
+    while at < len(waiting):
+        line = waiting[at]
+        at += 1
         if width <= 0 or len(line) <= width:
             out.append(line)
             continue
@@ -1647,6 +1679,11 @@ def reflowed(lines: Iterable[str], width: int) -> list[str]:
         columns = [gap.end(1) for gap in _GAP.finditer(line) if gap.end(1) <= width // 2]
         if columns:
             indent = columns[-1]
+        physical = line
+        while at < len(waiting) and _broken_off(physical, waiting[at], indent):
+            physical = waiting[at]
+            line += " " + physical.strip()
+            at += 1
         out.extend(
             textwrap.wrap(
                 line,
@@ -2268,8 +2305,9 @@ class Bridge:
     every line it prints and every question it asks cross to the app's loop
     through `call_from_thread`, in order, and the thread waits on its queue
     for the line typed in the pane's field -- or for end of input, which it
-    raises as `EOFError`, as `input` does. When the window is gone there is
-    nobody to answer: a question then is end of input too."""
+    raises as `screen.Cancelled`, an `EOFError`, as `input` raises one. When
+    the window is gone there is nobody to answer: a question then is end of
+    input too."""
 
     def __init__(self, app: "WatchApp") -> None:
         self._app = app
@@ -2297,10 +2335,10 @@ class Bridge:
         try:
             self._app.call_from_thread(self._app._asked, prompt, secret)
         except RuntimeError:
-            raise EOFError from None
+            raise Cancelled from None
         answer = self._answers.get()
         if answer is None:
-            raise EOFError
+            raise Cancelled
         return answer
 
     def answer(self, line: str | None) -> None:

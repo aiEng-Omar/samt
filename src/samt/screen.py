@@ -262,6 +262,13 @@ FINISH = f"{INDENT}(an empty line finishes)"
 """Said once per paragraph, before its second line's mark."""
 
 
+class Cancelled(EOFError):
+    """Escape at a question in the window, or the window closing on one: end
+    of input, so every question that reads `EOFError` as a non-answer reads
+    this one the same; and a person who stopped, which is the one thing a
+    paragraph must tell apart from a terminal's end of input."""
+
+
 def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
     """Lines until an empty one or end of input, joined: the draft's answers
     and `samt next`'s edit. A pasted paragraph arrives as several lines, and
@@ -269,7 +276,8 @@ def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = No
     prompt; so they are read here, each after the first with `CONTINUE`,
     the first mark after `FINISH`. A line already waiting (`waiting`:
     the rest of a paste, at a terminal) is read with no prompt, so a paste
-    is not followed by a row of marks."""
+    is not followed by a row of marks. `Cancelled` is raised through: what
+    was typed before it is not an answer, and would be sent as one."""
     waiting = waiting or typed_ahead
     lines: list[str] = []
     told = False
@@ -283,6 +291,8 @@ def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = No
             told = True
         try:
             line = ask(prompt)
+        except Cancelled:
+            raise
         except EOFError:
             break
         if not line.strip():

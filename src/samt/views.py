@@ -1336,6 +1336,11 @@ class Facts:
     named: int = 0
     """How many instructions `samt next` could write now (`cli.next_named`)."""
 
+    no_note: tuple[str, ...] | None = None
+    """Where the note for the coding agent is wanted (`notes.without`): the
+    rules files here with none; empty when none of the three is here; None when
+    nothing is wanted."""
+
 
 @dataclass(frozen=True)
 class Todo:
@@ -1396,6 +1401,9 @@ TYPED = "{command}, in a terminal"
 """Where a row's command goes until the window can start it."""
 
 SYNC_WORDS = "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)"
+
+NOTE_ANY_WORDS = "no note for your coding agent here: samt adds one to the file it reads (free; asks which)"
+NOTE_FILE_WORDS = "{files} {verb} no note for your coding agent: samt adds one (free; asks first)"
 
 SETUP_FIRST_WORDS = "choose where model calls go and store the key (free)"
 DRAFT_WORDS = "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)"
@@ -1595,8 +1603,9 @@ def from_the_agents(agents: Agents | None) -> list[Todo]:
 
 
 def yours_to_do(facts: Facts) -> list[Todo]:
-    """The person's own: the state file behind the disk, and the
-    instructions `samt next` could already write."""
+    """The person's own: the state file behind the disk, the instructions
+    `samt next` could already write, and the note for the coding agent where
+    it is wanted (`needs_you` leaves all of it out until both files are here)."""
     rows: list[Todo] = []
     if facts.behind:
         rows.append(Todo(number="", words=SYNC_WORDS, where="enter: sync", runs="sync"))
@@ -1610,6 +1619,14 @@ def yours_to_do(facts: Facts) -> list[Todo]:
                 opens="next",
             )
         )
+    if facts.no_note is not None:
+        names = facts.no_note
+        words = (
+            NOTE_FILE_WORDS.format(files=", ".join(names), verb="has" if len(names) == 1 else "have")
+            if names
+            else NOTE_ANY_WORDS
+        )
+        rows.append(Todo(number="", words=words, where="enter: add it", runs="note"))
     return rows
 
 

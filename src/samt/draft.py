@@ -1113,7 +1113,13 @@ def run(
     snapshot_text = render_snapshot(take(root))
     name = root.resolve().name or "project"
 
-    description = describe(ask, say, waiting)
+    # Stopped while typing (`screen.Cancelled`: Escape in the window): nothing
+    # was asked of the model, and what was typed is not an answer.
+    try:
+        description = describe(ask, say, waiting)
+    except screen.Cancelled:
+        say(f"samt: {screen.said('not_run')}")
+        return None
     if not description:
         say(NOTHING_TYPED)
         return None
@@ -1142,7 +1148,11 @@ def run(
             say(f"samt asks: {reply.turn.text}")
             for line in ANSWER:
                 say(line)
-            answer = _paragraph(ask, waiting)
+            try:
+                answer = _paragraph(ask, waiting)
+            except screen.Cancelled:
+                say("Not written; the scaffold stays.")
+                return None
             if not answer:
                 answer = DRAFT_NOW
                 questions = MAX_QUESTIONS

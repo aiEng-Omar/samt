@@ -127,6 +127,7 @@ SCREEN_NOTES = {
         "mode -- then Start here, or Needs you in three groups: the report's "
         "contradictions and broken guards, the agents' findings (opinions, never a "
         "verdict), and what is the person's to do, where Enter may run samt sync --write "
+        "or add the note for the coding agent "
         "and what it printed stays beneath; a folder with no goal gets one paragraph and "
         "its first steps, where Enter may run samt init --write or the goal assistant, "
         "each asking before it writes or spends, and what they printed stays beneath too"
