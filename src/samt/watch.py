@@ -80,16 +80,20 @@ pane's width under its own column (`reflowed`). What the window cannot start
 yet, a line names the command to type. Agents and Next say what they hold.
 
 A command the window starts (`COMMANDS`: `samt sync --write` from Home,
-`samt pause` and `samt resume` from Settings' Setup tab, so far) runs as a
-conversation (the plan, "The conversation"): the command's
-own body in `cli`, on the worker, with a pane's `Talk` (`Bridge`) in place
-of the terminal's -- every line it prints shown in its pane in order, every
-question answered in the pane's own field under it (`AnswerField`; a key in
-`HiddenField`, which draws nothing), Escape as end of input, never a yes.
-One at a time, holding the worker as a check does (`Tier.COMMAND`); its lines
-stay in the pane until the next one starts there; a free look follows it.
-While it waits, another pane says so under the header and the sidebar puts a
-dot beside its pane, and `shift+q` asks before it stops it (`QUIT_ASK`).
+`samt setup`, `samt pause` and `samt resume` from Settings' Setup tab, so
+far) runs as a conversation (the plan, "The
+conversation"): the command's own body in `cli`, on the worker, with a
+pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
+shown in its pane in order, every question answered in the pane's own field
+under it (`AnswerField`; a key in `HiddenField`, which draws nothing),
+Escape as end of input, never a yes. One at a time, holding the worker as a
+check does (`Tier.COMMAND`); its lines stay in the pane until the next one
+starts there; a free look follows it. While it waits, another pane says so
+under the header and the sidebar puts a dot beside its pane, and `shift+q`
+asks before it stops it (`QUIT_ASK`). Once a conversation ends the window
+reads the answers again, and what `samt setup` answered holds from then on:
+the model a question goes to, and -- beside what was typed at launch --
+whether the test commands run and how long each may take (`answers_said`).
 
 `shift+t` opens the file tree (`tree.py`), the Files pane: the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
@@ -194,6 +198,7 @@ from samt.cli import (
     Talk,
     converse,
     pause_or_resume,
+    setup_body,
     sync_body,
     full_run,
     needs_a_model,
@@ -240,6 +245,7 @@ from samt.report import (
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, stale
 from samt.tree import Built, Dir, Part
+from samt.setup import Answers, timeout_for
 from samt.trust import DEFAULT, Consent
 from samt.trust import load as load_trust
 from samt.tree import build as build_tree
@@ -385,7 +391,8 @@ class Tier(Enum):
 
     COMMAND = "command"
     """A command run in a pane as a conversation (`COMMANDS`): its own body,
-    its own price -- the ones the window starts so far are free."""
+    its own price -- free, or asked for inside it, as the command line asks
+    (setup's probe: its four items, then `[y/N]`)."""
 
 
 COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
@@ -394,11 +401,15 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
     "pause-all": ("samt pause --all", lambda root, talk: pause_or_resume(root, True, paused=True, talk=talk)),
     "resume": ("samt resume", lambda root, talk: pause_or_resume(root, False, paused=False, talk=talk)),
     "resume-all": ("samt resume --all", lambda root, talk: pause_or_resume(root, True, paused=False, talk=talk)),
+    "setup": ("samt setup", lambda root, talk: setup_body(root, Answers(), store=None, talk=talk)),
 }
 """What a row of a pane starts (`views.Todo.runs`): the command as it would
 be typed, and its body in `cli` -- the one the command line runs, with a
 pane's `Talk` in place of the terminal's. Step 4 of the plan
-starts the free ones: sync from Home, pause and resume from Settings."""
+starts the free ones: sync from Home, pause and resume from Settings. Step 5
+starts `samt setup` from Settings, typed with no flag: its five questions, the
+key in the hidden field, the price where the provider sends none, and the
+probe's own question, each answer recorded by setup's own functions."""
 
 
 @dataclass
@@ -431,7 +442,12 @@ class Talked:
         self.lines += tuple(done)
 
     def asked(self, prompt: str, secret: bool) -> None:
-        self.asking, self.secret, self.partial = self.partial + prompt, secret, ""
+        """A question: its last line waits for the answer; a prompt of more
+        lines than one (setup's probe: its four items, then `Send it?`) puts
+        the lines before it in the pane, as a terminal shows them."""
+        *done, last = (self.partial + prompt).split("\n")
+        self.lines += tuple(done)
+        self.asking, self.secret, self.partial = last, secret, ""
 
     def answered(self, answer: str | None) -> None:
         """The line a terminal leaves: the prompt and what was typed after it
@@ -526,7 +542,8 @@ class Session:
     """The project's `samt setup` answers as last read: the mode decides what
     a file change may start, and pause stops all of it. Refreshed by the
     window before every automatic action; `run_tests` above stays as captured
-    at launch."""
+    at launch until a conversation ends with other answers (`samt setup`
+    run in the window), and follows them from then on."""
 
     today: ledger.Day | None = None
     """What the ledger says today has cost, as last read; the header shows it."""
@@ -1521,11 +1538,6 @@ CRITERION_ASK = (
     "each run that said something new about it."
 )
 
-SETUP_TO_CHANGE = (
-    "",
-    "To change",
-    "  `samt setup` in a terminal asks the five questions again",
-)
 HEALTH_TO_CHANGE = (
     "",
     "The probe",
@@ -1549,7 +1561,7 @@ MCP = (
 """What each tab of Settings adds under its command's lines while the window
 cannot yet start the command: the command to type."""
 
-_AFTER = {"setup": SETUP_TO_CHANGE, "health": HEALTH_TO_CHANGE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
+_AFTER = {"health": HEALTH_TO_CHANGE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
 
 
 def tab_lines(session: Session, tab: str) -> list[str]:
@@ -1910,6 +1922,40 @@ def pane_title(pane: str, narrow: bool) -> Text:
 
 ASK_PLACEHOLDER = "ask about the project or this screen"
 """Inside the field; the price is on its frame."""
+
+
+TALK_ROWS = 20
+"""The most lines of a conversation's transcript shown at once."""
+
+TALK_SHARE = 0.6
+"""The most of its pane a conversation takes (`Conversation`'s `max-height`)."""
+
+
+def talk_rows(pane: int, asking: bool) -> int:
+    """How many lines of a conversation's transcript a pane `pane` rows high
+    shows: `TALK_ROWS`, or fewer where the conversation's share of the pane,
+    less its rule and the question's row, is smaller -- so the transcript is
+    never taller than what is drawn of it, and its last line is never cut
+    off beneath the frame. One line rounds the share down."""
+    room = int(pane * TALK_SHARE) - 1 - (1 if asking else 0) - 1
+    return max(1, min(TALK_ROWS, room))
+
+
+ANSWERS_SAID = "samt setup's answers hold now: {what}"
+
+
+def answers_said(before: tuple[bool, float], now: tuple[bool, float]) -> str | None:
+    """What the status line says when a conversation leaves the window with
+    other answers than it had (`WatchApp._follow_answers`): whether the
+    goal's test commands run, and how long each may take. None when
+    neither changed."""
+    (tests_then, limit_then), (tests, limit) = before, now
+    parts = []
+    if tests != tests_then:
+        parts.append("tests run" if tests else "tests do not run")
+    if limit != limit_then:
+        parts.append(f"{limit:g}s per test command")
+    return ANSWERS_SAID.format(what="; ".join(parts)) if parts else None
 
 
 def ask_title(model: str) -> str:
@@ -2564,7 +2610,7 @@ class WatchApp(App[None]):
     Conversation { height: auto; max-height: 60%; display: none; padding: 0 1;
                    border-top: solid #8B7B63; }
     Conversation.-shown { display: block; }
-    Conversation .said { height: auto; max-height: 20; }
+    Conversation .said { height: auto; max-height: 20; }  /* and `talk_rows` */
     Conversation .question { height: 1; display: none; dock: bottom; }
     Conversation .question.-shown { display: block; }
     Conversation .prompt { width: auto; height: 1; color: #FBFAF7; }
@@ -2650,6 +2696,8 @@ class WatchApp(App[None]):
         named: Callable[..., int] = next_named,
         read: Callable[..., object] = read_tab,
         health: Callable[[Path], tuple[str, ...]] = health_lines,
+        typed_run_tests: bool = False,
+        typed_timeout: float | None = None,
     ) -> None:
         super().__init__()
         self.session = Session(
@@ -2660,6 +2708,11 @@ class WatchApp(App[None]):
             consent=consent,
         )
         self._timeout = timeout
+        self._typed_run_tests = typed_run_tests
+        self._typed_timeout = typed_timeout
+        """`--run-tests` and `--timeout` as typed at launch: `run_tests` and
+        `timeout` above are what they made with the answers then, and what a
+        conversation's answers make with them later (`_follow_answers`)."""
         self._debounce_delay = debounce
         self._full_run = full_run
         self._recheck = recheck
@@ -2951,6 +3004,10 @@ class WatchApp(App[None]):
         screen = self.session.screen
         if screen not in READ_TABS or (screen == "criterion" and not self.session.criterion):
             return
+        if screen == "setup":
+            # The rows under the answers follow the trust file the lines are
+            # read from, which another terminal's `samt setup` may have changed.
+            self._refresh_consent()
         work = partial(self._read, self.session.root, screen, self.session.criterion)
         self.run_worker(work, name=screen, group="display", thread=True, exclusive=True, exit_on_error=False)
 
@@ -3367,6 +3424,7 @@ class WatchApp(App[None]):
         if event.worker.group != "pipeline":
             return
         tier = Tier(event.worker.name)
+        said: str | None = None
         if event.state is WorkerState.SUCCESS:
             if tier is Tier.LOOK:
                 self.session.on_look_done(event.worker.result)
@@ -3378,7 +3436,7 @@ class WatchApp(App[None]):
                 self._spend_chat(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
             elif tier is Tier.COMMAND:
-                self._talk_done(event.worker.result)
+                said = self._talk_done(event.worker.result)
             else:
                 self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
@@ -3390,26 +3448,52 @@ class WatchApp(App[None]):
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
             if tier is Tier.COMMAND:
-                self._talk_done(None)
+                said = self._talk_done(None)
         elif event.state is not WorkerState.CANCELLED:
             return  # pending, running
         following = self.session.after(tier)
         self._render()
         self._start(following)
+        if said is not None:
+            # After the look that follows has started: a start clears the
+            # status line's word, and this one answers the conversation.
+            self.session.said = said
+            self._render()
 
-    def _talk_done(self, code: int | None) -> None:
+    def _talk_done(self, code: int | None) -> str | None:
         """A conversation ended -- its exit code, or None for a bug, which
         `on_error` kept. What it may have written is read again: the trust
-        file's answers now, and the open tab of History or Settings; the look
-        that follows (`Session.on_talk_done`) reads the rest."""
+        file's answers now, which hold from here on (`_follow_answers`), and
+        the open tab of History or Settings; the look that follows
+        (`Session.on_talk_done`) reads the rest. Returns what the status
+        line says of the answers that changed, if any did."""
         if self.session.talking is not None:
             self.session.on_talk_done(code)
         self._bridge = None
         self._refresh_consent()
+        said = self._follow_answers()
         if self.session.pane in ("history", "settings"):
             self._read_shown()
         if isinstance(self.focused, AnswerField) or self.focused is None:
             self.call_after_refresh(self._focus_screen)
+        return said
+
+    def _follow_answers(self) -> str | None:
+        """`samt setup`'s answers as just read, from now on: whether the test
+        commands run and how long each may take -- beside `--run-tests` and
+        `--timeout` as typed at launch, which a later answer never lowers,
+        as `cli.consent_for` and `setup.timeout_for` decide at launch -- and
+        the model a question goes to, on the ask field's frame before it is
+        paid. Returns the status line's word for what changed."""
+        consent = self.session.consent
+        now = (self._typed_run_tests or consent.run_tests, timeout_for(consent, self._typed_timeout))
+        said = answers_said((self.session.run_tests, self._timeout), now)
+        self.session.run_tests, self._timeout = now
+        model = resolve_model(root=self.session.root)
+        if model != self.model:
+            self.model = model
+            self.query_one("#askrow").border_title = ask_title(model)
+        return said
 
     def _read_done(self, event: Worker.StateChanged) -> None:
         """A tab's read came back: its lines replace what the tab showed. A
@@ -3554,7 +3638,15 @@ class WatchApp(App[None]):
                 text.append("\n")
                 text.append(Text(line))
             widget.query_one(".transcript", Static).update(text)
-            widget.query_one(".said", VerticalScroll).scroll_end(animate=False)
+            said = widget.query_one(".said", VerticalScroll)
+            # No taller than the pane lets the conversation be, so the lines it
+            # scrolls to are the lines on screen: the four items above a
+            # question, the result section's last line once it ends.
+            said.styles.max_height = talk_rows(widget.parent.size.height if widget.parent else 0, asking is not None)
+            # Anchored, not scrolled once: the last line stays in view through
+            # what moves after -- the question's row going, the rows above
+            # rebuilt.
+            said.anchor()
             widget.query_one(".question").set_class(asking is not None, "-shown")
             widget.query_one(".prompt", Static).update(Text(asking or ""))
             widget.query_one(".answer").set_class(talked.secret, "-off")
@@ -3565,7 +3657,7 @@ class WatchApp(App[None]):
         rebuilt only when they changed; shown on that tab alone."""
         widget = self.query_one("#setup-rows", ListView)
         widget.set_class(self.session.screen == "setup", "-shown")
-        rows = setup_rows(self.session.consent.paused)
+        rows = setup_rows(self.session.consent.paused, self.session.consent.set_up)
         if rows == self._setup_rows:
             return
         self._setup_rows = rows
@@ -3708,7 +3800,8 @@ class WatchApp(App[None]):
         else:
             lines = pane_lines(session, screen)
             if screen == "setup":
-                lines += [line for row in setup_rows(session.consent.paused) for line in row.lines()]
+                rows = setup_rows(session.consent.paused, session.consent.set_up)
+                lines += [line for row in rows for line in row.lines()]
         # The command run here, as the pane shows it: a hidden answer is in
         # no line of it.
         talk = talk_lines(session, screen)

@@ -39,6 +39,7 @@ from textual.widgets import Input, Static, Tree
 from typer.testing import CliRunner
 
 import samt.cli
+import samt.setup
 import samt.vault
 import samt.watch
 from samt import history
@@ -691,10 +692,12 @@ def make_app(root: Path, full_run=None, **overrides):
         "watcher_factory", lambda r, n: Watcher(r, n, observer_factory=lambda: observer)
     )
     consent = overrides.pop("consent", BALANCED)
-    # On disk too, where the window re-reads it before every automatic action.
+    # On disk too, where the window re-reads it before every automatic action;
+    # `saved=False` is a folder never set up, with no entry at all.
     from samt.trust import save
 
-    save(root, consent)
+    if overrides.pop("saved", True):
+        save(root, consent)
     app = WatchApp(
         root,
         run_tests=overrides.pop("run_tests", False),
@@ -1316,7 +1319,7 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
             await reached(app, pilot, lambda: app.screen_text() != samt.watch.READING)
             assert app.session.chat_view(5, app.screen_text()).screen == screen
             # Setup's rows that start a command are on its screen too.
-            rows = [line for row in samt.views.setup_rows(False) for line in row.lines()] if screen == "setup" else []
+            rows = [line for row in samt.views.setup_rows(False, True) for line in row.lines()] if screen == "setup" else []
             assert app.screen_text() == "\n".join([*pane_lines(app.session, pane), *rows])
         assert app.screen_text().startswith(f"{planted.resolve()}: set up")
 
@@ -3184,7 +3187,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         assert f"Mode        {mode_words(app.session)}" in home
         # The mode on Settings too: its Setup tab, `samt setup --show`'s lines.
         await pilot.press("O")
-        setup_shown = [*setup_lines(planted), *samt.watch.SETUP_TO_CHANGE]
+        setup_shown = list(setup_lines(planted))
         await reached(
             app, pilot,
             lambda: shown(app, "#settings").splitlines() == samt.watch.reflowed(setup_shown, app._text_width()),
@@ -3565,7 +3568,7 @@ def test_a_tab_says_reading_until_its_read_comes_back_and_never_no_run():
     s.on_read("runs", None)
     assert samt.watch.tab_lines(s, "runs") == [NO_HISTORY]
     s.on_read("setup", ("a", "b"))
-    assert samt.watch.tab_lines(s, "setup") == ["a", "b", *samt.watch.SETUP_TO_CHANGE]
+    assert samt.watch.tab_lines(s, "setup") == ["a", "b"]  # the rows under them start setup
 
 
 def test_a_run_opened_shows_its_report_and_its_own_keys(planted: Path):
@@ -3631,6 +3634,10 @@ async def test_history_shows_the_runs_opens_one_and_reads_each_tab(planted: Path
         assert calls == [planted]
 
 
+SETUP_ROWS = (samt.views.SETUP_WORDS, samt.views.PAUSE_WORDS, samt.views.PAUSE_ALL_WORDS)
+"""The Setup tab's rows in a folder set up and not paused."""
+
+
 @pytest.mark.anyio
 async def test_settings_shows_each_command_s_lines_and_the_command_to_type(planted: Path):
     app, calls, _ = make_app(planted)
@@ -3639,7 +3646,7 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
         project, config = tree(planted), tree(config_dir())
         await pilot.press("O")
         expected = {
-            "setup": [*samt.cli.setup_lines(planted), *samt.watch.SETUP_TO_CHANGE],
+            "setup": list(samt.cli.setup_lines(planted)),
             "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_TO_CHANGE],
             "measure": [*samt.cli.measure_lines(planted), *samt.watch.MEASURE_TO_CHANGE],
             "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
@@ -3652,7 +3659,7 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
             # The command's lines, broken at the pane's width; whole for the chat.
             assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
             # Setup's rows that start a command are on the screen the chat is shown.
-            rows = [f"enter  {samt.views.PAUSE_WORDS}", f"enter  {samt.views.PAUSE_ALL_WORDS}"] if tab == "setup" else []
+            rows = [f"enter  {each}" for each in SETUP_ROWS] if tab == "setup" else []
             assert app.screen_text().splitlines() == [*lines, *rows]
             assert app.session.chat_view(5, app.screen_text()).screen == tab
         assert tree(planted) == project and tree(config_dir()) == config
@@ -3767,6 +3774,12 @@ def test_a_conversation_is_one_at_a_time_and_keeps_its_lines_in_order():
     s.on_answered("sk-or-a-key-typed")
     assert talked.lines[-1] == "Key: " and not talked.secret
     assert "sk-or-a-key-typed" not in repr(s.talks)
+    # A prompt of several lines: the lines before the last are the pane's,
+    # the last one waits, as on a terminal.
+    s.on_asked("Check the key\n  Does:   one call\nSend it? [y/N] ", secret=False)
+    assert talked.lines[-2:] == ("Check the key", "  Does:   one call") and talked.asking == "Send it? [y/N] "
+    s.on_answered("n")
+    assert talked.lines[-1] == "Send it? [y/N] n"
     # End of input leaves the prompt alone on its line.
     s.on_asked("Again? [y/N] ", secret=False)
     s.on_answered(None)
@@ -3870,12 +3883,10 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         await reached(app, pilot, lambda: "setup" in app.session.read)
         rows = app.query_one("#setup-rows", ListView)
         assert app.focused is rows and rows.display
-        assert [item.todo.runs for item in rows.children] == ["pause", "pause-all"]
+        assert [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"]
         assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
-        assert app.screen_text().splitlines()[-2:] == [
-            f"enter  {samt.views.PAUSE_WORDS}",
-            f"enter  {samt.views.PAUSE_ALL_WORDS}",
-        ]
+        assert app.screen_text().splitlines()[-3:] == [f"enter  {each}" for each in SETUP_ROWS]
+        rows.index = 1
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.consent.paused and app.session.talks["setup"].code == 0)
         assert load_trust(planted)[0].paused
@@ -3885,9 +3896,9 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         ]
         # The tab read again; its rows follow the answer.
         await reached(app, pilot, lambda: any("paused" in line for line in app.session.read.get("setup", ())))
-        assert [item.todo.runs for item in rows.children] == ["resume", "resume-all"]
+        assert [item.todo.runs for item in rows.children] == ["setup", "resume", "resume-all"]
         assert mode_line(app.session) in alerts(app.session)
-        rows.index = 0
+        rows.index = 1
         rows.focus()
         await pilot.press("enter")
         await settle(app, pilot, lambda: not app.session.consent.paused and app.session.talks["setup"].code == 0)
@@ -4044,12 +4055,18 @@ async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sid
 def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli():
     rows = [*samt.views.setup_rows(False), *samt.views.setup_rows(True)]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, behind=True))
-    assert {row.runs for row in rows} == set(samt.watch.COMMANDS) == {"sync", "pause", "pause-all", "resume", "resume-all"}
-    assert [row.runs for row in samt.views.setup_rows(False)] == ["pause", "pause-all"]
-    assert [row.runs for row in samt.views.setup_rows(True)] == ["resume", "resume-all"]
+    assert {row.runs for row in rows} == set(samt.watch.COMMANDS) == {
+        "sync", "pause", "pause-all", "resume", "resume-all", "setup",
+    }
+    assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
+    assert [row.runs for row in samt.views.setup_rows(True)] == ["setup", "resume", "resume-all"]
+    # Never set up: setup's questions alone -- nothing runs on its own to pause.
+    [first] = samt.views.setup_rows(False, set_up=False)
+    assert first.runs == "setup" and first.words == samt.views.FIRST_SETUP_WORDS
+    assert [row.runs for row in samt.views.setup_rows(True, set_up=False)] == ["setup", "resume", "resume-all"]
     # Each is typed as the command line types it; the body is `cli`'s.
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
-        "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all",
+        "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
     ]
 
 
@@ -4061,8 +4078,363 @@ def test_no_word_banned_from_a_screen_is_in_a_conversation_s_own_words():
         samt.watch.QUIT_ASK,
         samt.watch.ANSWER_HINTS,
         samt.views.SYNC_WORDS,
-        *(line for paused in (False, True) for row in samt.views.setup_rows(paused) for line in row.lines()),
-        *samt.watch.SETUP_TO_CHANGE,
+        *(
+            line
+            for paused in (False, True)
+            for set_up in (False, True)
+            for row in samt.views.setup_rows(paused, set_up)
+            for line in row.lines()
+        ),
+        samt.watch.ANSWERS_SAID.format(what="tests run; 300s per test command"),
     ]
     for line in lines:
         assert banned(line) == [], line
+
+
+# --- setup in the window (step 5) ---------------------------------------------------
+#
+# Settings' Setup tab starts `samt setup` as a conversation: `cli.setup_body`
+# with the pane's `Talk`, typed with no flag. The pane must show what the
+# terminal shows for the same answers, question for question; what it records
+# -- the trust entry, its fingerprint, the destination, the key, the probe's
+# ledger line -- must be what the command records; and the key typed in the
+# hidden field must be nowhere a person or a model can read.
+
+SETUP_KEY = "sk-or-typed-in-the-window-0123"
+FIRST_SETUP: list[str | None] = ["", SETUP_KEY, "", "balanced", "y", "", "n", "y"]
+"""A first setup with no key anywhere: Enter keeps OpenRouter; the key,
+hidden; Enter keeps the measured default; balanced; the tests run; Enter
+keeps the default time; no hooks; the probe sent."""
+
+SETUP_SECRET = 1
+"""Which of `FIRST_SETUP`'s answers is typed in the hidden field."""
+
+KEY_PROMPT = "OpenRouter API key? Enter skips: "
+
+REAL_ASK_PROVIDER = samt.setup.ask_provider
+"""The provider question as it is, read as this file is collected: before
+conftest stands its stub in for every test."""
+
+
+def _secret_at_a_terminal(typed: list[str]):
+    """`setup.read_secret` as `getpass` leaves a terminal: the prompt, then a
+    new line, and nothing of what was typed."""
+
+    def read(prompt: str) -> str:
+        sys.stdout.write(prompt + "\n")
+        if not typed:
+            raise EOFError
+        return typed.pop(0)
+
+    return read
+
+
+@pytest.fixture
+def first_setup(monkeypatch):
+    """A person at a terminal with no key anywhere, the real provider
+    question, and a probe that answers: what `test_screens.setup_screens`
+    sets up for its first screen, with the key typed instead of stored.
+    Returns the client the probe reaches."""
+    import builtins
+
+    from test_cli import use_client
+    from test_doctor import probe_answer
+    from test_proposer import FakeClient
+    from test_screens import _echoing
+
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)  # the window only exists at one
+    monkeypatch.setattr(samt.setup, "ask_provider", REAL_ASK_PROVIDER)
+    monkeypatch.setattr(builtins, "input", _echoing)
+    client = FakeClient(probe_answer(cost=0.000021))
+    use_client(monkeypatch, client)
+    return client
+
+
+def setup_at_a_terminal(root: Path, answers: list[str | None], monkeypatch) -> tuple[list[str], int]:
+    """`samt setup ROOT` typed at a terminal with `answers`: the screen as a
+    person reads it -- both streams in order, each question one line with
+    its answer, a hidden one's line the prompt alone -- and the exit code."""
+    import samt.setup
+    from samt.cli import setup_app
+
+    monkeypatch.setattr(samt.setup, "read_secret", _secret_at_a_terminal([answers[SETUP_SECRET] or ""]))
+    lines = [answer or "" for at, answer in enumerate(answers) if at != SETUP_SECRET]
+    result = CliRunner().invoke(setup_app, [str(root)], input="".join(f"{line}\n" for line in lines))
+    return result.output.splitlines(), result.exit_code
+
+
+async def start_setup(app, pilot) -> None:
+    """Settings, then Enter on the Setup tab's first row: `samt setup`."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: "setup" in app.session.read)
+    rows = app.query_one("#setup-rows", ListView)
+    await reached(app, pilot, lambda: bool(rows.children) and rows.children[0].todo.runs == "setup")
+    rows.index = 0
+    rows.focus()
+    await pilot.press("enter")
+
+
+async def answer_setup(
+    app, pilot, answers: list[str | None], *, frames: list[str] | None = None, end: bool = True
+) -> None:
+    """Each answer typed in the pane's field and Enter -- None: Escape --
+    question after question, then (`end`) the conversation's end, which may
+    come before the answers do. The hidden field's answer is typed key by key,
+    and what is drawn meanwhile kept in `frames`."""
+    for answer in answers:
+        await reached(
+            app,
+            pilot,
+            lambda: app.session.talks["setup"].code is not None
+            or (app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField)),
+        )
+        if app.session.talks["setup"].code is not None:
+            break
+        talked, field = app.session.waiting, app.focused
+        count = len(talked.lines)
+        if answer is None:
+            await pilot.press("escape")
+        elif isinstance(field, samt.watch.HiddenField):
+            for character in answer:
+                await pilot.press("minus" if character == "-" else character)
+            if frames is not None:
+                frames += [frame(app)[0], app.screen_text(), shown(app, "#talk-settings .transcript")]
+            await pilot.press("enter")
+        else:
+            field.value = answer
+            await pilot.press("enter")
+        await reached(app, pilot, lambda: len(talked.lines) > count)
+    if end:
+        await settle(app, pilot, lambda: app.session.talks["setup"].code is not None and app.session.busy is None)
+
+
+def _moment_free(lines: list[str], root: Path) -> list[str]:
+    """A screen with its folder and the minute it was set up taken out: the
+    two runs compared are in two folders, seconds apart."""
+    text = "\n".join(lines).replace(str(root.resolve()), "<root>")
+    return re.sub(r"set up \d{4}-\d\d-\d\d \d\d:\d\d", "set up <when>", text).splitlines()
+
+
+@pytest.mark.anyio
+async def test_setup_in_the_window_is_the_command_s_screen_and_records_what_it_records(
+    tmp_path: Path, monkeypatch, first_setup
+):
+    from samt import keystore, ledger
+    from samt.trust import DEFAULT
+    from samt.trust import load as load_trust
+
+    # The command at a terminal, in a twin folder whose path is as long.
+    twin, _, _ = sample_project(tmp_path / "a")
+    terminal, code = setup_at_a_terminal(twin, FIRST_SETUP, monkeypatch)
+    assert code == 0, terminal
+    assert KEY_PROMPT in terminal
+    by_command, _ = load_trust(twin)
+    keystore.forget((KEY_ENV,))  # the window types it again: a first setup there too
+    probes = len(first_setup.calls)
+    assert probes == 1
+
+    # The same answers in the window, in a folder never set up.
+    root, _, _ = sample_project(tmp_path / "b")
+    app, calls, _ = make_app(root, consent=DEFAULT, saved=False)
+    drawn: list[str] = []
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_setup(app, pilot)
+        await answer_setup(app, pilot, FIRST_SETUP, frames=drawn)
+        talked = app.session.talks["setup"]
+        # The pane shows the command's screen, question for question.
+        assert talked.code == code == 0
+        assert talked.shown()[0] == "samt setup"
+        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(terminal, twin)
+        assert conversation_lines(app, "#talk-settings") == talked.shown()
+        # The key: nowhere a person or a model reads -- no frame, not the
+        # chat's screen text, not the transcript, no kept traceback.
+        assert KEY_PROMPT in talked.lines
+        for text in [*drawn, frame(app)[0], app.screen_text(), repr(app.session), *app.session.crashes]:
+            assert SETUP_KEY not in text
+        # The tab read again: the answers as they now stand, and the rows of
+        # a folder set up beneath them.
+        await reached(app, pilot, lambda: any(": set up " in line for line in app.session.read.get("setup", ())))
+        rows = app.query_one("#setup-rows", ListView)
+        await reached(app, pilot, lambda: [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"])
+        assert rows.children[0].todo.words == samt.views.SETUP_WORDS
+        # What it printed last -- the probe's answer -- stays in view after
+        # the rows above it were rebuilt.
+        last = samt.watch.reflowed([talked.lines[-1]], app._text_width() - 2)[-1]
+        await reached(app, pilot, lambda: last in frame(app)[0])
+        # Its answers hold from now, and the status line says what changed.
+        assert app.session.run_tests and app._timeout == 120
+        said = samt.watch.ANSWERS_SAID.format(what="tests run; 120s per test command")
+        assert status(app.session)[0].startswith(said)
+    # What it recorded is what the command records for the same answers,
+    # sealed with its fingerprint as setup seals.
+    by_window, note = load_trust(root)
+    assert note is None
+    assert by_window.model_copy(update={"set_at": None}) == by_command.model_copy(update={"set_at": None})
+    assert by_window.mode == "balanced" and by_window.run_tests and by_window.destination is not None
+    assert keystore.read(KEY_ENV).value == SETUP_KEY
+    # The probe: sent on the typed yes, once, its ledger line setup's.
+    assert len(first_setup.calls) == probes + 1
+    [line] = [each for each in ledger.read(root)[0] if each.kind == "probe"]
+    assert line.source == "setup" and line.cost == 0.000021
+    assert calls == []  # no check ran
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("escaped", range(len(FIRST_SETUP)))
+async def test_escape_at_any_question_of_setup_is_end_of_input_and_never_a_yes(
+    planted: Path, monkeypatch, first_setup, escaped: int
+):
+    """Escape at one question, and at every one after it: each is end of
+    input, which setup's own functions read -- a key skipped, the model
+    kept, no answer to the mode and nothing recorded -- and the probe is
+    never sent."""
+    from samt import keystore, ledger
+    from samt.trust import DEFAULT
+    from samt.trust import load as load_trust
+
+    answers: list[str | None] = [*FIRST_SETUP[:escaped], *[None] * (len(FIRST_SETUP) - escaped)]
+    app, _, _ = make_app(planted, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_setup(app, pilot)
+        await answer_setup(app, pilot, answers)
+        talked = app.session.talks["setup"]
+    assert first_setup.calls == [] and not [each for each in ledger.read(planted)[0] if each.kind == "probe"]
+    consent, _ = load_trust(planted)
+    if escaped <= FIRST_SETUP.index("balanced"):
+        # No answer to the mode: setup's refusal, and nothing recorded.
+        assert talked.code == EXIT_NO_REPORT and not consent.set_up
+        assert "samt: no answer (end of input); nothing recorded" in talked.lines
+    if escaped <= SETUP_SECRET:
+        assert keystore.held().get(KEY_ENV) is None  # a key skipped is no key
+    if escaped == len(FIRST_SETUP) - 1:
+        # Everything answered but the probe: recorded, and nothing sent.
+        assert talked.code == 0 and consent.set_up
+        assert talked.lines[-1] == "Send it? Enter is no [y/N] "
+        assert talked.lines[-6] == samt.setup.PROBE_TITLE  # its four items above it, each a line
+
+
+def test_the_answers_that_changed_are_said_in_one_line_and_none_when_none_did():
+    said = samt.watch.answers_said
+    assert said((False, 5.0), (False, 5.0)) is None
+    assert said((False, 5.0), (True, 120.0)) == "samt setup's answers hold now: tests run; 120s per test command"
+    assert said((True, 120.0), (False, 120.0)) == "samt setup's answers hold now: tests do not run"
+    assert said((True, 120.0), (True, 600.0)) == "samt setup's answers hold now: 600s per test command"
+
+
+@pytest.mark.anyio
+async def test_after_setup_in_the_window_its_answers_hold_and_the_status_line_says_so(planted: Path):
+    """What `samt setup` answered in the window holds from that moment: the
+    test commands and their time, beside what was typed at launch, and the
+    model on the ask field's frame before a question pays for it."""
+    from samt.trust import Destination, save
+
+    other = Destination(provider="openrouter", model="openai/gpt-4.1", base_url="https://openrouter.ai/api/v1")
+
+    def answered(root: Path, talk: samt.cli.Talk) -> None:
+        # What `samt setup` records, without its questions: a model chosen,
+        # the tests run, a longer time for each.
+        save(root, Consent(mode="balanced", run_tests=True, timeout=300, destination=other))
+        talk.say("samt: recorded", file=sys.stderr)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(samt.watch.COMMANDS, "answered", ("samt setup", answered))
+        app, calls, _ = make_app(planted)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+            before = app.model
+            assert not app.session.run_tests and app._timeout == 5
+            await pilot.press("O")
+            await reached(app, pilot, lambda: "setup" in app.session.read)
+            app._converse("answered")
+            await settle(app, pilot, lambda: app.session.talks["setup"].code == 0 and app.session.busy is None)
+            assert app.session.run_tests and app._timeout == 300
+            said = samt.watch.ANSWERS_SAID.format(what="tests run; 300s per test command")
+            assert status(app.session)[0].startswith(said)
+            assert said in str(app.query_one("#askrow").border_subtitle)
+            # The status line's standing words follow too, as if typed at launch.
+            assert "--run-tests: shift+c and shift+l run the goal's test commands; a save does not" in status(app.session)[0]
+            assert app.model == "openai/gpt-4.1" != before
+            assert app.query_one("#askrow").border_title == samt.watch.ask_title("openai/gpt-4.1")
+            # Said once: the next pane clears it, the answers stay.
+            await pilot.press("H")
+            await pilot.pause()
+            assert said not in status(app.session)[0] and app.session.run_tests
+        assert calls == []
+
+
+@pytest.mark.anyio
+async def test_a_flag_typed_at_launch_is_never_lowered_by_an_answer(planted: Path):
+    def lowered(root: Path, talk: samt.cli.Talk) -> None:
+        from samt.trust import save
+
+        save(root, Consent(mode="balanced", run_tests=False, timeout=60))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(samt.watch.COMMANDS, "lowered", ("samt setup", lowered))
+        app, _, _ = make_app(planted, run_tests=True, typed_run_tests=True, typed_timeout=5)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+            await pilot.press("O")
+            await reached(app, pilot, lambda: "setup" in app.session.read)
+            app._converse("lowered")
+            await settle(app, pilot, lambda: app.session.talks["setup"].code == 0 and app.session.busy is None)
+            # `--run-tests` and `--timeout 5` as typed still hold; nothing changed, nothing said.
+            assert app.session.run_tests and app._timeout == 5
+            assert not status(app.session)[0].startswith("samt setup's answers")
+
+
+@pytest.mark.anyio
+async def test_a_folder_never_set_up_offers_setup_s_questions_alone(planted: Path):
+    from samt.trust import DEFAULT
+
+    app, _, _ = make_app(planted, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("O")
+        await reached(app, pilot, lambda: "setup" in app.session.read)
+        rows = app.query_one("#setup-rows", ListView)
+        await reached(app, pilot, lambda: len(rows.children) == 1)
+        assert rows.children[0].todo.runs == "setup"
+        lines = app.screen_text().splitlines()
+        assert lines[:2] == [f"{planted.resolve()}: never set up", "  manual until `samt setup` is run here"]
+        assert lines[-1] == f"enter  {samt.views.FIRST_SETUP_WORDS}"
+        # No line says to go to a terminal for it any more.
+        assert not any("in a terminal" in line for line in lines)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(100, 36), (80, 24)])
+async def test_setup_s_probe_shows_its_four_items_above_its_question_and_enter_alone_sends_nothing(
+    planted: Path, first_setup, size
+):
+    """A paid question is asked with its price on screen: the probe's four
+    items stand above `Send it?` at every size -- a transcript taller than
+    its pane let them fall below the frame -- and Enter alone is no."""
+    from samt import ledger
+    from samt.trust import DEFAULT
+
+    app, _, _ = make_app(planted, consent=DEFAULT, saved=False)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_setup(app, pilot)
+        await answer_setup(app, pilot, FIRST_SETUP[:-1], end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith("Send it?"))
+        await pilot.pause()
+        text = frame(app)[0]
+        rows = [row.strip(" │") for row in text.splitlines()]
+        at = next(index for index, row in enumerate(rows) if row.startswith("Send it? Enter is no [y/N]"))
+        title = next(index for index, row in enumerate(rows) if row == samt.setup.PROBE_TITLE)
+        labels = [row.split()[0] for row in rows[title + 1 : at] if row.split()[0].endswith(":")]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"]  # a long one wrapped under itself
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["setup"].code is not None and app.session.busy is None)
+        assert app.session.talks["setup"].code == 0
+    assert first_setup.calls == [] and not [each for each in ledger.read(planted)[0] if each.kind == "probe"]
+
+
+def test_a_transcript_is_never_taller_than_its_pane_lets_it_be_drawn():
+    assert samt.watch.talk_rows(60, asking=True) == samt.watch.TALK_ROWS
+    assert samt.watch.talk_rows(25, asking=True) == 12 and samt.watch.talk_rows(25, asking=False) == 13
+    assert samt.watch.talk_rows(0, asking=True) == 1  # before the first layout

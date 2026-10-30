@@ -152,9 +152,10 @@ SCREEN_NOTES = {
     "setup": (
         "the Settings pane's Setup tab: the answers samt setup recorded for this folder "
         "-- the mode, the model automatic work goes to, whether tests run, the hooks, "
-        "the spend limit, the price, where the key comes from (never the key) -- the "
-        "command that changes them, lines Enter starts to pause or resume what runs on its "
-        "own, and what the last of those printed here"
+        "the spend limit, the price, where the key comes from (never the key) -- a line "
+        "Enter starts to answer samt setup's five questions here, lines Enter starts to "
+        "pause or resume what runs on its own, and what the last of those printed here "
+        "(a key typed into it is never shown)"
     ),
     "health": (
         "the Settings pane's Health tab: samt doctor --offline's checks, whether samt "

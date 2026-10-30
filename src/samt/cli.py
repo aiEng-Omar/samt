@@ -3825,7 +3825,7 @@ def watch(
     # the problem also becomes a note on screen. What it set is the Health
     # tab's `.env` line, as `samt doctor` reads it at its start.
     applied, env_problem = apply_env_file(root)
-    consent, run_tests = consent_for(root, run_tests)
+    consent, commands = consent_for(root, run_tests)
     # The same for why the answers read lower than the trust file says.
     _, trust_note = load_trust(root)
     # Lazy on purpose: `samt .` never loads Textual or watchdog.
@@ -3833,12 +3833,15 @@ def watch(
 
     window = WatchApp(
         root,
-        run_tests=run_tests,
+        run_tests=commands,
         timeout=timeout_for(consent, timeout),
         run_at_launch=run,
         notes=tuple(note for note in (env_problem, trust_note) if note),
         consent=consent,
         health=lambda where: health_lines(where, applied=tuple(applied), env_problem=env_problem),
+        # What was typed, so `samt setup` answered in the window holds beside it.
+        typed_run_tests=run_tests,
+        typed_timeout=timeout,
     )
     try:
         window.run()

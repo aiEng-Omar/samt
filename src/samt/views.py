@@ -1397,17 +1397,22 @@ PAUSE_WORDS = "pause: nothing automatic runs here until resume (free)"
 PAUSE_ALL_WORDS = "pause every project on this machine (free)"
 RESUME_WORDS = "resume: what the mode runs on its own starts again here (free)"
 RESUME_ALL_WORDS = "resume every project on this machine (free)"
+SETUP_WORDS = "change these answers: samt setup's five questions (free; the probe at the end asks before its call)"
+FIRST_SETUP_WORDS = "answer samt setup's five questions (free; the probe at the end asks before its call)"
 
 
-def setup_rows(paused: bool) -> list[Todo]:
+def setup_rows(paused: bool, set_up: bool = True) -> list[Todo]:
     """The rows under the Setup tab's answers that start a command: `samt
-    pause` and `samt pause --all`, or -- paused -- `samt resume` and
-    `samt resume --all`. Each free; each writes the trust file's flag
-    through the command's own body."""
+    setup`'s questions, then `samt pause` and `samt pause --all`, or --
+    paused -- `samt resume` and `samt resume --all`. In a folder never set
+    up, setup's questions alone: nothing runs on its own there to pause.
+    Setup is free and its probe asks before its call; pause and resume
+    write the trust file's flag. Each through the command's own body."""
+    rows = [(SETUP_WORDS if set_up else FIRST_SETUP_WORDS, "setup")]
     if paused:
-        rows = [(RESUME_WORDS, "resume"), (RESUME_ALL_WORDS, "resume-all")]
-    else:
-        rows = [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
+        rows += [(RESUME_WORDS, "resume"), (RESUME_ALL_WORDS, "resume-all")]
+    elif set_up:
+        rows += [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
     return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
 
 
