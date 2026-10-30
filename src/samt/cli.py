@@ -658,7 +658,7 @@ def permit_call(root: Path, consent: Consent) -> None:
         raise Held(why)
 
 
-def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
+def consent_for(root: Path, run_tests_flag: bool, *, say: Callable[..., None] = print) -> tuple[Consent, bool]:
     """The project's `samt setup` answers, read once at launch, and whether
     commands may run: the typed flag, or the standing yes the answers hold.
 
@@ -668,11 +668,13 @@ def consent_for(root: Path, run_tests_flag: bool) -> tuple[Consent, bool]:
     """
     consent, note = load_trust(root)
     if note is not None:
-        print(f"samt: warning: {note}", file=sys.stderr)
+        say(f"samt: warning: {note}", file=sys.stderr)
     return consent, run_tests_flag or consent.run_tests
 
 
-def unanswered(root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *, model: str | None = None) -> None:
+def unanswered(
+    root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *, model: str | None = None, say: Callable[..., None] = print
+) -> None:
     """The ledger line for a call no attempt answered: no count, no price --
     the provider may have billed any attempt, so the day's total is a floor
     -- with the attempts beyond the first and the seconds waited. Written
@@ -693,7 +695,7 @@ def unanswered(root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *
         ),
     )
     if written:
-        _warn(written)
+        _warn(written, say=say)
 
 
 def retried_line(model: str, retries: int) -> str:
@@ -2250,15 +2252,84 @@ def warning_lines(proposed: Proposed) -> list[str]:
     return ordered
 
 
-def _warn(line: str) -> None:
-    print(f"samt: warning: {line}", file=sys.stderr)
+def _warn(line: str, *, say: Callable[..., None] = print) -> None:
+    say(f"samt: warning: {line}", file=sys.stderr)
 
 
-def _tell(line: str) -> None:
+def _tell(line: str, *, say: Callable[..., None] = print) -> None:
     """A line that is neither a warning nor an outcome: what is about to
     happen and what it will cost in time. Flushed, so it is on screen before
     the wait it announces."""
-    print(f"samt: {line}", file=sys.stderr, flush=True)
+    say(f"samt: {line}", file=sys.stderr, flush=True)
+
+
+# --- a command's questions and lines: the terminal's, or a pane's ------------------
+
+
+@dataclass(frozen=True)
+class Talk:
+    """Where a command's questions are read and its lines printed (step 4 of
+    the plan, "The conversation"): the terminal on the
+    command line (`at_terminal`), a pane in the window. Each interactive
+    command's body takes one, so the window runs the same body the command
+    line runs and only where a question is read and a line is printed
+    differs.
+
+    `say` takes what `print` takes, so on the command line every line keeps
+    its stream and its bytes; a pane shows both streams, in order. `ask` and
+    `ask_secret` return the line typed without its ending and raise
+    `EOFError` at end of input, as `setup.read_line` does, and each body
+    already decides what a non-answer means; `ask_secret` draws nothing of
+    what is typed. `tty` is the body's answer to `setup.interactive()`:
+    true in the window, which only exists at a terminal. Protection 8
+    (`setup.terminal`) is not a field: it is asked of stdin where a call is
+    permitted, wherever the body runs.
+
+    The methods are the line shapes the commands print with (`_warn`,
+    `_tell`, ...), said through `say`."""
+
+    ask: Callable[[str], str]
+    say: Callable[..., None]
+    ask_secret: Callable[[str], str]
+    tty: bool
+
+    def warn(self, line: str) -> None:
+        _warn(line, say=self.say)
+
+    def tell(self, line: str) -> None:
+        _tell(line, say=self.say)
+
+    def running(self, text: str) -> None:
+        _running(text, say=self.say)
+
+    def rounds(self, line: str) -> None:
+        _rounds(line, say=self.say)
+
+    def lines(self, lines: Sequence[str]) -> None:
+        _say(lines, say=self.say)
+
+    def body(self, text: str) -> None:
+        _say_body(text, say=self.say)
+
+    def text(self, text: str, *, source: str) -> None:
+        _say_text(text, source=source, say=self.say)
+
+
+def at_terminal() -> Talk:
+    """The command line's `Talk`: `setup.read_line`, `print`,
+    `setup.read_secret`, and whether a person is at the terminal now."""
+    return Talk(ask=read_line, say=print, ask_secret=setup_module.read_secret, tty=setup_module.interactive())
+
+
+def converse(body: Callable[[Talk], None], talk: Talk) -> int:
+    """A command's body run with `talk`, for the window: its exit code, the
+    one `typer.Exit` carries or 0 when it returns. Anything else it raises
+    is raised: a bug, which the window keeps for stderr."""
+    try:
+        body(talk)
+    except typer.Exit as exc:
+        return exc.exit_code
+    return EXIT_OK
 
 
 def _tell_wrapped(text: str) -> None:
@@ -2365,40 +2436,46 @@ def sync(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    sync_body(root, write=write, details=details, talk=at_terminal())
+
+
+def sync_body(root: Path, *, write: bool, details: bool, talk: Talk) -> None:
+    """`samt sync`'s body, after its flags: the command line runs it with the
+    terminal's `Talk`, the window's Home with a pane's (`--write`)."""
     try:
         planned = plan_sync(root)
     except (LoaderError, SnapshotError, SyncError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     name = planned.path.name
     if not planned.changed:
-        print(f"samt: {screen.said('nothing_to_do', file=name)}", file=sys.stderr)
-        print(f"  {KEPT} is up to date", file=sys.stderr)
+        talk.say(f"samt: {screen.said('nothing_to_do', file=name)}", file=sys.stderr)
+        talk.say(f"  {KEPT} is up to date", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     if write:
         try:
             write_sync(planned)
         except SyncError as exc:
-            print(f"samt: {exc}", file=sys.stderr)
+            talk.say(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         if planned.before is None:
-            print(f"samt: {name}: created; {STATE_WORDS}", file=sys.stderr)
+            talk.say(f"samt: {name}: created; {STATE_WORDS}", file=sys.stderr)
         else:
-            print(f"samt: {name}: samt's part written", file=sys.stderr)
+            talk.say(f"samt: {name}: samt's part written", file=sys.stderr)
         if planned.retired:
-            print(f"samt: {RETIRED}", file=sys.stderr)
+            talk.say(f"samt: {RETIRED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     # The screen in place of the diff (the plan, step 3): what
     # would change, in the block's own numbers; the diff behind --details,
     # on stdout as it always was, so a pipe sees what it saw.
     if details:
-        print(planned.diff)
-    print(sync_screen(planned, name, details).render(), file=sys.stderr)
+        talk.say(planned.diff)
+    talk.say(sync_screen(planned, name, details).render(), file=sys.stderr)
     raise typer.Exit(code=EXIT_WOULD_CHANGE)
 
 
@@ -2796,7 +2873,7 @@ def init(
         if note is not None and not trust_unconfirmed(note):
             print(f"samt: warning: {note}", file=sys.stderr)
         try:
-            set_up = _setup_answers(root, current, Answers(), tty=True, store="auto", opened=True)
+            set_up = _setup_answers(root, current, Answers(), talk=replace(at_terminal(), tty=True), store="auto", opened=True)
         finally:
             pick(None)
     elif note is not None:
@@ -3274,14 +3351,6 @@ def setup(
         apply_env_file(root)
         print(render_setup(root, current, note, key_line(root), expert=True), end="")
         raise typer.Exit(code=EXIT_OK)
-    tty = setup_module.interactive()
-    if store is not None and not tty:
-        print(f"samt: {STORE_NEEDS_TERMINAL}", file=sys.stderr)
-        raise typer.Exit(code=EXIT_NO_REPORT)
-    if note is not None and not trust_unconfirmed(note):
-        # Setup is about to write a fresh entry and its fingerprint: the note
-        # about the one it replaces is not a warning, --show still says it.
-        print(screen.warning(note), file=sys.stderr)
     given = Answers(  # type: ignore[arg-type]
         mode=mode,
         run_tests=run_tests,
@@ -3291,35 +3360,52 @@ def setup(
         price_out=price_out,
         timeout=timeout,
     )
+    setup_body(root, given, store=store, talk=at_terminal())
+
+
+def setup_body(root: Path, given: Answers, *, store: str | None, talk: Talk) -> None:
+    """`samt setup`'s body, after its flags are read and checked: the
+    questions at a terminal, or what the flags lower off one, then what is
+    recorded. The command line runs it with the terminal's `Talk`; the
+    window's Settings will with a pane's, the key in its hidden field."""
+    current, note = load_trust(root)
+    if store is not None and not talk.tty:
+        talk.say(f"samt: {STORE_NEEDS_TERMINAL}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    if note is not None and not trust_unconfirmed(note):
+        # Setup is about to write a fresh entry and its fingerprint: the note
+        # about the one it replaces is not a warning, --show still says it.
+        talk.say(screen.warning(note), file=sys.stderr)
     # The price is for the provider and model a call would go to now: the
     # project's .env read as every run reads it, then the one selection rule.
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(screen.warning(env_problem), file=sys.stderr)
+        talk.say(screen.warning(env_problem), file=sys.stderr)
     try:
-        recorded = _setup_answers(root, current, given, tty=tty, store=store or "auto")
+        recorded = _setup_answers(root, current, given, talk=talk, store=store or "auto")
     finally:
         pick(None)  # the provider picked here is recorded, or nothing is
     raise typer.Exit(code=EXIT_OK if recorded else EXIT_NO_REPORT)
 
 
-def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, store: str, opened: bool = False) -> bool:
+def _setup_answers(root: Path, current: Consent, given: Answers, *, talk: Talk, store: str, opened: bool = False) -> bool:
     """Setup's questions and what they record, after the flags are read:
     at a terminal the opening (`setup.OPENING`, unless `opened`: `samt init
     --write` showed it as its offer), the provider and the key first, then
     `setup.resolve`'s questions, then the summary, then the probe's offer.
     Returns whether the answers were recorded; a refusal is said here. The
     one flow `samt setup` and `samt init --write` both run."""
+    tty = talk.tty
     typed_key = False
     if tty:
         if not opened:
-            print(setup_module.OPENING.render())
+            talk.say(setup_module.OPENING.render())
         # Where calls go and what key they carry, first: the model's list
         # needs the key.
         try:
-            typed_key = provider_and_key(root, store)
+            typed_key = provider_and_key(root, store, talk)
         except SetupError as exc:
-            print(f"samt: {exc}", file=sys.stderr)
+            talk.say(f"samt: {exc}", file=sys.stderr)
             return False
     selection = selected(root)
     provider = None if selection.problem else selection.provider
@@ -3339,13 +3425,15 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
             try:
                 bound = keystore.digest(provider.key_env, in_use.value, create=True)
             except keystore.KeystoreError as exc:
-                print(f"samt: {exc}", file=sys.stderr)
+                talk.say(f"samt: {exc}", file=sys.stderr)
                 return False
     try:
         consent = resolve_setup(
             current,
             given,
             tty=tty,
+            ask=talk.ask,
+            say=talk.say,
             provider=provider,
             model=model_name,
             base_url=None if provider is None else selection.base_url,
@@ -3356,20 +3444,20 @@ def _setup_answers(root: Path, current: Consent, given: Answers, *, tty: bool, s
         )
         applied = apply_setup(root, consent)
     except SetupError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         if typed_key:
-            print(f"samt: {KEY_STAYS}", file=sys.stderr)
+            talk.say(f"samt: {KEY_STAYS}", file=sys.stderr)
         return False
     except Exception:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     # The summary says what the hooks answer did and where the answers are
     # recorded, once, on its last line; the install lines are `samt hooks`'.
     recorded, _ = load_trust(root)
-    print(render_setup(root, recorded, None, key_line(root), applied), end="")
+    talk.say(render_setup(root, recorded, None, key_line(root), applied), end="")
     if tty and recorded.destination is not None:
-        offer_probe(root, recorded)
+        offer_probe(root, recorded, talk)
     return True
 
 
@@ -3396,7 +3484,7 @@ PROBE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
 """What to do after a probe at setup that failed, by what the failure said."""
 
 
-def offer_probe(root: Path, consent: Consent) -> None:
+def offer_probe(root: Path, consent: Consent, talk: Talk) -> None:
     """Setup's last question, at a terminal, once a destination is recorded:
     one fixed probe to it -- the doctor's own (`doctor.live`), no project
     content -- priced before it is asked (`setup.probe_question`), sent only
@@ -3429,12 +3517,12 @@ def offer_probe(root: Path, consent: Consent) -> None:
         priced=ledger.price_words(wire(root), consent),
         spent=ledger.today(root).spent,
     )
-    if not setup_module.ask_probe(read_line, question):
+    if not setup_module.ask_probe(talk.ask, question):
         return
     try:
         permit_call(root, consent)
     except Held as exc:
-        print(f"samt: no probe: {exc}", file=sys.stderr)
+        talk.say(f"samt: no probe: {exc}", file=sys.stderr)
         return
     checked = doctor.live(model, selection=selection)
     # Setup's own words for the answer; the doctor's provider line, with the
@@ -3444,9 +3532,9 @@ def offer_probe(root: Path, consent: Consent) -> None:
     for line in setup_module.probe_lines(
         model, ok=not failed, detail=checked.detail, tokens=checked.tokens, cost=checked.cost, hint=hint
     ):
-        print(line, flush=True)
+        talk.say(line, flush=True)
     if checked.retries:
-        print(f"samt: {retried_line(model, checked.retries)}", file=sys.stderr)
+        talk.say(f"samt: {retried_line(model, checked.retries)}", file=sys.stderr)
     note = ledger.append(
         root,
         ledger.call(
@@ -3461,7 +3549,7 @@ def offer_probe(root: Path, consent: Consent) -> None:
         ),
     )
     if note:
-        print(screen.warning(note), file=sys.stderr)
+        talk.say(screen.warning(note), file=sys.stderr)
 
 
 STORE_NEEDS_TERMINAL = "--store chooses where a key typed at the key question goes; run samt setup at a terminal"
@@ -3525,7 +3613,7 @@ def provider_rows() -> list[setup_module.RowFacts]:
     return rows
 
 
-def provider_and_key(root: Path, store: str) -> bool:
+def provider_and_key(root: Path, store: str, talk: Talk) -> bool:
     """Setup's first two questions, at a terminal: the provider (skipped
     when SAMT_PROVIDER names one, and said), and -- for a row that reads a
     key -- the key, or for the local row its address. The row picked is
@@ -3540,8 +3628,8 @@ def provider_and_key(root: Path, store: str) -> bool:
     named = (os.environ.get(providers.PROVIDER_ENV) or "").strip()
     if named:
         where = env_origin(providers.PROVIDER_ENV)
-        print(setup_module.mark(1, "Where model calls go"))
-        print(
+        talk.say(setup_module.mark(1, "Where model calls go"))
+        talk.say(
             setup_module.wrap(
                 f"{providers.PROVIDER_ENV} names {selection.provider.name} in {where or 'the shell'}, so this is not asked."
             )
@@ -3556,8 +3644,8 @@ def provider_and_key(root: Path, store: str) -> bool:
             if row.key_env and row.key_env in os.environ and row is not selection.provider
         ]
         provider = setup_module.ask_provider(
-            read_line,
-            print,
+            talk.ask,
+            talk.say,
             provider_rows(),
             selection.provider.name,
             reason=setup_module.default_reason(selection.source),
@@ -3567,8 +3655,8 @@ def provider_and_key(root: Path, store: str) -> bool:
         if base_url is None:
             url = (os.environ.get(providers.BASE_URL_ENV) or "").strip()
             if url:
-                print(setup_module.mark(1, "Key"))
-                print(
+                talk.say(setup_module.mark(1, "Key"))
+                talk.say(
                     setup_module.wrap(
                         f"None needed for a server you run. {providers.BASE_URL_ENV} names its address, {url}, "
                         "so this is not asked."
@@ -3577,14 +3665,14 @@ def provider_and_key(root: Path, store: str) -> bool:
                 base_url = url
             else:
                 start = selection.base_url if selection.provider is provider and selection.base_url else setup_module.LOCAL_ADDRESS
-                base_url = setup_module.ask_address(read_line, print, start)
+                base_url = setup_module.ask_address(talk.ask, talk.say, start)
         pick(providers.Chosen(provider.name, base_url or ""))
         selection = selected(root)
     name = provider.key_env
     if name is None:
         if named:
-            print(setup_module.mark(1, "Key"))
-            print("  None needed for a server you run.")
+            talk.say(setup_module.mark(1, "Key"))
+            talk.say("  None needed for a server you run.")
         return False
     found = credential(selection)
     held = keystore.held().get(name)
@@ -3603,15 +3691,15 @@ def provider_and_key(root: Path, store: str) -> bool:
             raise SetupError(str(exc)) from None
         return written.place, written.where, written.fell_back
 
-    outcome = setup_module.ask_key(read_line, print, setup_module.read_secret, state, keep)
+    outcome = setup_module.ask_key(talk.ask, talk.say, talk.ask_secret, state, keep)
     typed = outcome == "stored"
     if outcome in ("stored", "kept") and provider.name != providers.DEFAULT:
         # OpenRouter's list is public, so a key is checked there by the
         # probe; every other row's list is read with the key.
         forget_listings()
         _, why = listing_once(selection)
-        if why == refused_key(selection) and setup_module.ask_again(read_line, print, selection.label):
-            typed = setup_module.ask_key(read_line, print, setup_module.read_secret, state, keep, again=True) == "stored" or typed
+        if why == refused_key(selection) and setup_module.ask_again(talk.ask, talk.say, selection.label):
+            typed = setup_module.ask_key(talk.ask, talk.say, talk.ask_secret, state, keep, again=True) == "stored" or typed
             forget_listings()
     return typed
 
@@ -3632,7 +3720,7 @@ def pause(root: RootArgument = Path("."), everything: EveryProjectOption = False
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    _pause_or_resume(root, everything, paused=True)
+    pause_or_resume(root, everything, paused=True, talk=at_terminal())
 
 
 @resume_app.command()
@@ -3640,32 +3728,34 @@ def resume(root: RootArgument = Path("."), everything: EveryProjectOption = Fals
     """Undo `samt pause` for ROOT, or with --all for every project."""
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    _pause_or_resume(root, everything, paused=False)
+    pause_or_resume(root, everything, paused=False, talk=at_terminal())
 
 
-def _pause_or_resume(root: Path, everything: bool, *, paused: bool) -> None:
-    if not paused and not setup_module.interactive():
+def pause_or_resume(root: Path, everything: bool, *, paused: bool, talk: Talk) -> None:
+    """`samt pause` and `samt resume`'s one body: the command line runs it
+    with the terminal's `Talk`, the window's Settings with a pane's."""
+    if not paused and not talk.tty:
         # Resume raises consent, and off a terminal consent may only be
         # lowered; pause is the lowering and works from anywhere.
-        print(
+        talk.say(
             "samt: resume needs a terminal: it raises consent, and a process with no terminal "
             "may only lower it (samt pause works from anywhere)",
             file=sys.stderr,
         )
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not everything and not Path(root).is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        talk.say(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         (pause_trust if paused else resume_trust)(None if everything else root, everything=everything)
     except TrustError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     what = "every project" if everything else str(Path(root).resolve())
     if paused:
-        print(f"samt: paused {what}: nothing automatic until `samt resume`", file=sys.stderr)
+        talk.say(f"samt: paused {what}: nothing automatic until `samt resume`", file=sys.stderr)
     else:
-        print(f"samt: resumed {what}", file=sys.stderr)
+        talk.say(f"samt: resumed {what}", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -4135,17 +4225,17 @@ def progress_line(layer: str, run: str, number: int, total: int, name: str, spen
     return line + ("  (reused)" if reused else "")
 
 
-def _running(text: str) -> None:
+def _running(text: str, *, say: Callable[..., None] = print) -> None:
     """A line under `Running` that is not a project's own: a reply that
     failed, a difference, a retry -- indented under the project above it."""
     for line in screen.wrap(text, indent=screen.INDENT * 3, first=screen.INDENT * 2):
-        print(line, file=sys.stderr, flush=True)
+        say(line, file=sys.stderr, flush=True)
 
 
-def _rounds(line: str) -> None:
+def _rounds(line: str, *, say: Callable[..., None] = print) -> None:
     """Under `--details`: an agent's round or its one line, as `samt agents`
     says them, indented under the project (`agents:` is the section's)."""
-    _running(line.removeprefix("agents: "))
+    _running(line.removeprefix("agents: "), say=say)
 
 
 def measure_result(said: Sequence[measure_module.Said], *, calls: int, costs: Sequence[float | None], reused: int, details: bool) -> screen.Section:
@@ -4245,33 +4335,60 @@ def measure_command(
     if (judge_model is not None or judge_provider is not None) and not agents:
         print(f"samt: {JUDGE_FOR_AGENTS}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    measure_body(
+        root,
+        layers,
+        runs=runs,
+        timeout=timeout,
+        judge_model=judge_model,
+        judge_provider=judge_provider,
+        details=details,
+        talk=at_terminal(),
+    )
+
+
+def measure_body(
+    root: Path,
+    layers: tuple[str, ...],
+    *,
+    runs: int,
+    timeout: float | None,
+    judge_model: str | None,
+    judge_provider: str | None,
+    details: bool,
+    talk: Talk,
+) -> None:
+    """`samt measure`'s body, after its flags are checked: the command line
+    runs it with the terminal's `Talk`; the window's Settings will with a
+    pane's."""
+    agents = measure_module.AGENTS_LAYER in layers
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, _ = consent_for(root, False)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, _ = consent_for(root, False, say=talk.say)
     # The sample projects' commands, not ROOT's: the answer `samt setup`
     # recorded is for ROOT's tests, so the limit here is the flag or the default.
     if timeout is None:
         timeout = COMMAND_TIMEOUT
-    if not setup_module.interactive():
-        print(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
+    if not talk.tty:
+        talk.say(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        print(f"samt: {MEASURE_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {MEASURE_PAUSED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     selection = selected(root)
     if selection.problem:
-        print(f"samt: {selection.problem}", file=sys.stderr)
+        talk.say(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # The model before the key, as `samt .` orders them (`_resolved`): a
     # folder with neither gets the one not-set-up message everywhere.
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
-        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        talk.say(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not has_key():
-        print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
+        talk.say(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     secrets = transcript_secrets(selection)
@@ -4282,7 +4399,7 @@ def measure_command(
         try:
             judging = judge_wire(root, consent, judge_model, judge_provider, specialists=model)
         except ProposerError as exc:
-            print(f"samt: {exc}", file=sys.stderr)
+            talk.say(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         if judging.own:
             secrets = [*secrets, *transcript_secrets(judging.selection)]
@@ -4341,7 +4458,7 @@ def measure_command(
 
         existing, note = measure_module.load(where)
         if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
         goldens = measure_module.digest()
         agents_goldens = measure_module.agents_digest()
         goldens_of = {"plain": goldens, "observe": goldens, measure_module.AGENTS_LAYER: agents_goldens}
@@ -4350,7 +4467,7 @@ def measure_command(
         if judging is not None:
             existing_pair, note = measure_module.load_pair(where, judging.destination)
             if note is not None:
-                print(f"samt: warning: {note}", file=sys.stderr)
+                talk.say(f"samt: warning: {note}", file=sys.stderr)
             pair = existing_pair or measure_module.Pair(specialists=where, judge=judging.destination, goldens=agents_goldens)
         run_names = measure_module.run_names(runs)
         # The resume: a transcript recorded here for this destination on
@@ -4400,7 +4517,7 @@ def measure_command(
             counted.append(line)
             for (layer_, why), count in unreused.items():
                 if layer_ == each:
-                    _warn(measure_module.unreused_words(measure_module.LAYER_WORDS[each], count, why, per_call[each]))
+                    talk.warn(measure_module.unreused_words(measure_module.LAYER_WORDS[each], count, why, per_call[each]))
         typical_usd: float | None = None
         most_usd: float | None = None
         priced_known = True
@@ -4504,22 +4621,22 @@ def measure_command(
             priced_known=priced_known,
             details=tuple(counted) if details else (),
         )
-        print(does_screen.render(), file=sys.stderr, flush=True)
+        talk.say(does_screen.render(), file=sys.stderr, flush=True)
         try:
-            answer = read_line(MEASURE_QUESTION).strip().lower()
+            answer = talk.ask(MEASURE_QUESTION).strip().lower()
         except EOFError:
             answer = ""
         if answer not in ("y", "yes"):
-            _tell(MEASURE_NOT_RUN)
+            talk.tell(MEASURE_NOT_RUN)
             raise typer.Exit(code=EXIT_OK)
-        print("Running", file=sys.stderr, flush=True)
+        talk.say("Running", file=sys.stderr, flush=True)
         made_calls = 0
         made_costs: list[float | None] = []
         made_reused = 0
 
         def paid(usage: dict[str, int] | None, cost: float | None, seconds: float | None = None, retries: int = 0) -> None:
             if retries:
-                _running(retried_line(model, retries))
+                talk.running(retried_line(model, retries))
             written = ledger.append(
                 root,
                 ledger.call(
@@ -4535,7 +4652,7 @@ def measure_command(
                 ),
             )
             if written:
-                _warn(written)
+                talk.warn(written)
 
         def looked(result: deep_module.reads.Result) -> None:
             written = ledger.append(
@@ -4543,7 +4660,7 @@ def measure_command(
                 ledger.call(root, "read", source="cli", tool=result.tool, target=result.target, size=result.size, refused=result.refused),
             )
             if written:
-                _warn(written)
+                talk.warn(written)
 
         def paid_role(role: str, wire_: JudgeWire | None, client_: Any) -> agents_module.Paid:
             """The agents layer's ledger hook for one role: a `measure` line
@@ -4556,14 +4673,14 @@ def measure_command(
 
             def paid_(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
                 if retries:
-                    _running(retried_line(name_, retries))
+                    talk.running(retried_line(name_, retries))
                 seconds = client_.seconds[-1] if getattr(client_, "seconds", None) else None
                 written = ledger.append(
                     root,
                     ledger.call(root, "measure", source="cli", model=name_, tokens=usage, cost=cost, seconds=seconds, retries=retries, price=price, role=role),
                 )
                 if written:
-                    _warn(written)
+                    talk.warn(written)
 
             return paid_
 
@@ -4592,7 +4709,7 @@ def measure_command(
                 for number, name in enumerate(names_of[each], start=1):
                     held = hold_reason(root)
                     if held:
-                        _tell(MEASURE_STOPPED.format(why=held))
+                        talk.tell(MEASURE_STOPPED.format(why=held))
                         raise typer.Exit(code=EXIT_NO_REPORT)
                     copy = copies[name]
                     transcript = kept.get((each, run_name, name))
@@ -4608,7 +4725,7 @@ def measure_command(
                     run_tests = name in measure_module.RUN_TESTS
                     # One line a project, today's spend on it before the call:
                     # the model and where it goes are the screen's `Model:`.
-                    print(
+                    talk.say(
                         progress_line(each, run_name, number, len(names_of[each]), name, ledger.today(root).spent, reused=not live),
                         file=sys.stderr,
                         flush=True,
@@ -4636,26 +4753,26 @@ def measure_command(
                                 paid_for=(lambda role, wire_: paid_role(role, wire_, judge_client if wire_ is not None else client)) if live else (lambda role, wire_: ignore_paid),
                                 paid_checks=(lambda completion: paid_here(usage_of(completion), cost_of(completion), retries_of(completion))) if live else (lambda completion: None),
                                 looked=looked if live else ignore_looked,
-                                tell=_rounds if details else (lambda line: None),
-                                timed_out=lambda exc, judge_model_: unanswered(root, consent, "measure", exc, model=judge_model_ or model),
+                                tell=talk.rounds if details else (lambda line: None),
+                                timed_out=lambda exc, judge_model_: unanswered(root, consent, "measure", exc, model=judge_model_ or model, say=talk.say),
                             )
                         finally:
                             left = agents_remove(staged)
                             if left:
-                                _warn(left)
+                                talk.warn(left)
                         # A pause typed during the golden made a role fail with
                         # the hold as its reason: the run stops here, and the
                         # cut-short transcript is not written.
                         held = hold_reason(root)
                         if held:
-                            _tell(MEASURE_STOPPED.format(why=held))
+                            talk.tell(MEASURE_STOPPED.format(why=held))
                             raise typer.Exit(code=EXIT_NO_REPORT)
                         if live:
                             calls_made += measured.calls
                             costs.append(measured.cost)
                         if measured.failed:
                             failures[name] = measured.failed
-                            _running(f"{name}: {measured.failed}")
+                            talk.running(f"{name}: {measured.failed}")
                         approved[name] = measured.approved
                         gated_by[name] = measured.outcome.gated
                         if measured.outcome.judgement.failed is None:
@@ -4678,7 +4795,7 @@ def measure_command(
                                 roles=measured.roles,
                             )
                             if refused:
-                                _warn(refused)
+                                talk.warn(refused)
                         continue
                     if each == "plain":
                         try:
@@ -4696,7 +4813,7 @@ def measure_command(
                             if isinstance(exc, TimedOut):
                                 calls_made += 1
                                 costs.append(None)
-                                unanswered(root, consent, "measure", exc, model=model)
+                                unanswered(root, consent, "measure", exc, model=model, say=talk.say)
                             elif not client.seen:
                                 raise
                             elif live:
@@ -4704,14 +4821,14 @@ def measure_command(
                                 costs.append(cost_of(client.seen[-1]))
                                 paid_here(usage_of(client.seen[-1]), costs[-1], retries_of(client.seen[-1]))
                             differences[name] = f"{measure_module.NO_REPORT}{exc}"
-                            _running(f"{name}: {differences[name]}")
+                            talk.running(f"{name}: {differences[name]}")
                         else:
                             if completed.proposed.model is not None and live:
                                 calls_made += 1
                                 costs.append(completed.proposed.cost)
                                 paid_here(completed.proposed.usage, completed.proposed.cost, completed.proposed.retries)
                             for line in spend_commands(root, completed.commands, source="cli"):
-                                _warn(line)
+                                talk.warn(line)
                             differences[name] = measure_module.difference(measure_module.accused(completed.report), name)
                     else:
                         try:
@@ -4734,24 +4851,24 @@ def measure_command(
                             # project, no observations, the run goes on.
                             calls_made += 1
                             costs.append(None)
-                            unanswered(root, consent, "measure", exc, model=model)
+                            unanswered(root, consent, "measure", exc, model=model, say=talk.say)
                             failures[name] = str(exc)
                             observed[name] = []
-                            _running(f"{name}: {exc}")
+                            talk.running(f"{name}: {exc}")
                         else:
                             if live:
                                 calls_made += found.calls
                                 costs.append(found.proposed.cost)
                             if found.failed:
                                 failures[name] = found.failed
-                                _running(f"{name}: {found.failed}")
+                                talk.running(f"{name}: {found.failed}")
                             observed[name] = found.proposed.observations
                     if live and client.kept:
                         refused = measure_module.write_transcript(
                             directory, name, where, client.kept, secrets, goldens=goldens, seconds=client.seconds
                         )
                         if refused:
-                            _warn(refused)
+                            talk.warn(refused)
                 cost = sum(c for c in costs if c is not None) if costs and all(c is not None for c in costs) else None
                 made_calls += calls_made
                 made_costs.extend(costs)
@@ -4807,19 +4924,19 @@ def measure_command(
             *([measure_module.summary(entry, where)] if set(layers) & {"plain", "observe"} else []),
             *([measure_module.pair_summary(pair)] if pair is not None else []),
         ]
-        print(measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=details).render())
+        talk.say(measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=details).render())
         raise typer.Exit(code=EXIT_OK)
     except Held as exc:
-        print(f"samt: no model call: {exc}", file=sys.stderr)
+        talk.say(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except (replica.ReplicaError, LoaderError, SnapshotError, ProposerError, TrustError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     finally:
         for copy in copies.values():
             left = replica.remove(copy)
             if left:
-                print(f"samt: warning: {left}", file=sys.stderr)
+                talk.say(f"samt: warning: {left}", file=sys.stderr)
 
 
 # --- samt seal ----------------------------------------------------------------
@@ -4898,12 +5015,39 @@ def seal_command(
     if len(actions) > 1:
         print(f"samt: {' and '.join(actions)} cannot be combined", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    seal_body(
+        root,
+        criterion,
+        list_flag=list_flag,
+        show=show,
+        run_flag=run_flag,
+        remove=remove,
+        timeout=timeout,
+        talk=at_terminal(),
+    )
+
+
+def seal_body(
+    root: Path,
+    criterion: str | None,
+    *,
+    list_flag: bool,
+    show: bool,
+    run_flag: bool,
+    remove: bool,
+    timeout: float | None,
+    talk: Talk,
+) -> None:
+    """`samt seal`'s body, after its flags are checked: the command line
+    runs it with the terminal's `Talk`; the window's `Sealed` tab will with
+    a pane's."""
+    actions = [name for name, on in (("--list", list_flag), ("--show", show), ("--run", run_flag), ("--remove", remove)) if on]
     if not Path(root).is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        talk.say(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     index, problem = vault.read(root)
     if problem is not None:
-        print(f"samt: {problem}", file=sys.stderr)
+        talk.say(f"samt: {problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # The limit a sealed test's run gets: the project's recorded answer,
     # unless typed for this run. The note about an entry samt cannot
@@ -4917,51 +5061,51 @@ def seal_command(
     matched, orphans = vault.for_goal(index, inputs.phases) if inputs is not None else ([], list(index.tests))
 
     if list_flag or (criterion is None and not actions):
-        _seal_list(root, matched, orphans)
+        _seal_list(root, matched, orphans, talk)
         raise typer.Exit(code=EXIT_OK)
 
     what = actions[0] if actions else "sealing a test"
-    if not setup_module.interactive():
-        print(SEAL_NEEDS_TERMINAL.format(what=what), file=sys.stderr)
+    if not talk.tty:
+        talk.say(SEAL_NEEDS_TERMINAL.format(what=what), file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     if run_flag and criterion is None:
         chosen = [(f"{p}.{c}", sealed) for p, c, sealed in matched]
         if not chosen:
-            print("samt: no sealed test matches a criterion in the goal; nothing to run", file=sys.stderr)
+            talk.say("samt: no sealed test matches a criterion in the goal; nothing to run", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
-        raise typer.Exit(code=_seal_run(root, index, chosen, timeout))
+        raise typer.Exit(code=_seal_run(root, index, chosen, timeout, talk))
 
     if inputs is None:
-        print(f"samt: {goal_problem}", file=sys.stderr)
+        talk.say(f"samt: {goal_problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     assert criterion is not None
     if actions:
         found = _sealed_named(criterion, matched, orphans)
         if found is None:
-            print(f"samt: no sealed test for {criterion}; `samt seal {root} --list` shows what is sealed", file=sys.stderr)
+            talk.say(f"samt: no sealed test for {criterion}; `samt seal {root} --list` shows what is sealed", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
         label, sealed = found
         if show:
-            _seal_show(root, label, sealed)
+            _seal_show(root, label, sealed, talk)
             raise typer.Exit(code=EXIT_OK)
         if run_flag:
-            raise typer.Exit(code=_seal_run(root, index, [(label, sealed)], timeout))
-        _seal_remove(root, label, sealed)
+            raise typer.Exit(code=_seal_run(root, index, [(label, sealed)], timeout, talk))
+        _seal_remove(root, label, sealed, talk)
         raise typer.Exit(code=EXIT_OK)
 
     pair = _criterion_pair(criterion)
     if pair is None or pair[0] > len(inputs.phases) or pair[1] > len(inputs.phases[pair[0] - 1].criteria):
-        print(
+        talk.say(
             f"samt: {criterion!r} is not a criterion of this goal; give its number as the report prints it (3.1)",
             file=sys.stderr,
         )
         raise typer.Exit(code=EXIT_NO_REPORT)
     text = inputs.phases[pair[0] - 1].criteria[pair[1] - 1]
     if placeholder(text):
-        print(f"samt: {criterion} is still a TODO; write the criterion first", file=sys.stderr)
+        talk.say(f"samt: {criterion} is still a TODO; write the criterion first", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    _seal_draft(root, f"{pair[0]}.{pair[1]}", text, timeout)
+    _seal_draft(root, f"{pair[0]}.{pair[1]}", text, timeout, talk)
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -4980,51 +5124,51 @@ def _sealed_named(
     return None
 
 
-def _seal_list(root: Path, matched: list[tuple[int, int, vault.Sealed]], orphans: list[vault.Sealed]) -> None:
+def _seal_list(root: Path, matched: list[tuple[int, int, vault.Sealed]], orphans: list[vault.Sealed], talk: Talk) -> None:
     """Which criteria carry a sealed test. Off a terminal: numbers and dates,
     nothing a test's reader could use. At one: what each checks, in the
     sentences the person approved -- never the code, which is `--show`'s."""
     if not matched and not orphans:
-        print(f"no sealed tests for {Path(root).resolve()}")
+        talk.say(f"no sealed tests for {Path(root).resolve()}")
         return
-    plain = setup_module.interactive()
+    plain = talk.tty
     for p, c, sealed in matched:
         unmarked = "" if sealed.canary else "  (no canary: sealed before them; seal it again to add one)"
-        print(
+        talk.say(
             f"{p}.{c}  sealed {sealed.sealed_at[:10]}  "
             f"{len(sealed.checks)} check{'s' if len(sealed.checks) != 1 else ''}{unmarked}"
         )
         if plain:
             for check in sealed.checks:
-                print(f"      - {check.sentence}")
+                talk.say(f"      - {check.sentence}")
     for sealed in orphans:
-        print(f"-    sealed {sealed.sealed_at[:10]}  no longer matches a criterion in the goal, so it is not run (id {sealed.id})")
+        talk.say(f"-    sealed {sealed.sealed_at[:10]}  no longer matches a criterion in the goal, so it is not run (id {sealed.id})")
         if plain:
-            print(f"      it was sealed for: {sealed.criterion}")
-    print("(sealed tests run on a copy of the project, on every full run with --run-tests)")
+            talk.say(f"      it was sealed for: {sealed.criterion}")
+    talk.say("(sealed tests run on a copy of the project, on every full run with --run-tests)")
 
 
-def _seal_show(root: Path, label: str, sealed: vault.Sealed) -> None:
+def _seal_show(root: Path, label: str, sealed: vault.Sealed, talk: Talk) -> None:
     """What the test checks, then the code: the order it was approved in."""
     try:
         source = vault.code(root, sealed)
     except vault.VaultError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    print(f"The sealed test for {label}, sealed {sealed.sealed_at[:10]}:")
-    print(f"  {sealed.criterion}")
-    print()
-    print("It checks:")
+    talk.say(f"The sealed test for {label}, sealed {sealed.sealed_at[:10]}:")
+    talk.say(f"  {sealed.criterion}")
+    talk.say()
+    talk.say("It checks:")
     for check in sealed.checks:
-        print(f"  - {check.sentence}")
-        print(f'      from the criterion: "{check.quote}"')
-    print()
-    print("The code:")
+        talk.say(f"  - {check.sentence}")
+        talk.say(f'      from the criterion: "{check.quote}"')
+    talk.say()
+    talk.say("The code:")
     for line in source.decode("utf-8", errors="replace").splitlines():
-        print(f"    {line}")
+        talk.say(f"    {line}")
 
 
-def _seal_run(root: Path, index: vault.Index, chosen: list[tuple[str, vault.Sealed]], timeout: float) -> int:
+def _seal_run(root: Path, index: vault.Index, chosen: list[tuple[str, vault.Sealed]], timeout: float, talk: Talk) -> int:
     """Run sealed tests on a copy now, and show a person the output -- the one
     place it is shown. 0 when every one passed, 1 when one failed, 2 when one
     could not be run."""
@@ -5037,41 +5181,41 @@ def _seal_run(root: Path, index: vault.Index, chosen: list[tuple[str, vault.Seal
             attempt = runner.run(sealed.id)
             last = attempt if getattr(attempt, "retry", None) is None else attempt.retry
             if attempt.problem is not None:
-                print(f"{label}  not run: {attempt.problem}")
+                talk.say(f"{label}  not run: {attempt.problem}")
                 worst = EXIT_NO_REPORT
             elif attempt.exit_code == 0:
-                print(f"{label}  passed on a copy of the project")
+                talk.say(f"{label}  passed on a copy of the project")
             elif last.exit_code == 0:
-                print(f"{label}  failed once, then passed: a flaky test")
+                talk.say(f"{label}  failed once, then passed: a flaky test")
             else:
-                print(f"{label}  failed on a copy of the project (exited {last.exit_code})")
-                print()
+                talk.say(f"{label}  failed on a copy of the project (exited {last.exit_code})")
+                talk.say()
                 for line in (last.output or "").rstrip().splitlines():
-                    print(f"    {line}")
-                print()
+                    talk.say(f"    {line}")
+                talk.say()
                 worst = max(worst, EXIT_CONTRADICTED) if worst != EXIT_NO_REPORT else worst
     finally:
         for note in runner.close():
-            print(f"samt: {note}", file=sys.stderr)
+            talk.say(f"samt: {note}", file=sys.stderr)
         for note in spend_sealed(root, runner.ran, source="cli"):
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
     return worst
 
 
-def _seal_remove(root: Path, label: str, sealed: vault.Sealed) -> None:
+def _seal_remove(root: Path, label: str, sealed: vault.Sealed, talk: Talk) -> None:
     try:
-        answer = read_line(f"Remove the sealed test for {label}? It cannot be brought back. [y/N] ").strip().lower()
+        answer = talk.ask(f"Remove the sealed test for {label}? It cannot be brought back. [y/N] ").strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
-        print("samt: not removed", file=sys.stderr)
+        talk.say("samt: not removed", file=sys.stderr)
         return
     try:
         vault.remove(root, sealed.id)
     except vault.VaultError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    print(f"samt: the sealed test for {label} is removed", file=sys.stderr)
+    talk.say(f"samt: the sealed test for {label} is removed", file=sys.stderr)
 
 
 def seal_screen(
@@ -5108,22 +5252,22 @@ def seal_screen(
     )
 
 
-def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
+def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk) -> None:
     """One sealing session: every model call announced before it is sent and
     recorded as `seal` the moment it returns, every command the pre-run makes
     recorded as a command. A typed action, so it runs in every mode."""
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, run_tests = consent_for(root, False)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, False, say=talk.say)
     # The model before the key, as `samt .` orders them (`_resolved`).
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
-        print(f"samt: {no_model(found, selected(root), root)}", file=sys.stderr)
+        talk.say(f"samt: {no_model(found, selected(root), root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not has_key():
-        print(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
+        talk.say(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     identifier = vault.sealed_id(text)
     calls = 0
@@ -5134,11 +5278,11 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
         nonlocal calls
         calls += 1
         if calls > 1:
-            _tell(session_call(root, consent, model, request, calls, seal_module.MAX_CALLS))
+            talk.tell(session_call(root, consent, model, request, calls, seal_module.MAX_CALLS))
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
-            _tell(retried_line(model, retries))
+            talk.tell(retried_line(model, retries))
         note = ledger.append(
             root,
             ledger.call(
@@ -5146,21 +5290,21 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
             ),
         )
         if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
 
     def ran(runs: tuple[tuple[str, CommandRun], ...]) -> None:
         for note in spend_sealed(root, tuple((identifier, each) for _, each in runs), source="cli"):
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
 
     try:
         subjects, first = seal_module.opening(root, text, model)
-        print(seal_screen(root, consent, model, label, text, subjects, first).render(), file=sys.stderr, flush=True)
+        talk.say(seal_screen(root, consent, model, label, text, subjects, first).render(), file=sys.stderr, flush=True)
         sealed = seal_module.run(
             root,
             label,
             text,
-            ask=read_line,
-            say=print,
+            ask=talk.ask,
+            say=talk.say,
             announce=announce,
             record=record,
             execute=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
@@ -5168,19 +5312,19 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float) -> None:
             model=model,
         )
     except (seal_module.SealError, ProposerError, vault.VaultError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
-        print("samt: nothing was sealed", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
+        talk.say("samt: nothing was sealed", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if sealed is None:
         return
     count = len(sealed.checks)
-    print(
+    talk.say(
         f"samt: sealed for {label}: {count} check{'s' if count != 1 else ''}, kept outside the project. "
         "It runs on a copy on every full run that may run commands.",
         file=sys.stderr,
     )
     if not run_tests:
-        print(
+        talk.say(
             f"samt: commands may not run here yet, so {label} will read [not run: pass --run-tests] "
             "until you pass --run-tests or answer yes to tests in samt setup",
             file=sys.stderr,
@@ -5739,41 +5883,66 @@ def agents_command(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    agents_body(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        judge_model=judge_model,
+        judge_provider=judge_provider,
+        no_git=no_git,
+        details=details,
+        talk=at_terminal(),
+    )
+
+
+def agents_body(
+    root: Path,
+    *,
+    run_tests: bool,
+    timeout: float | None,
+    judge_model: str | None,
+    judge_provider: str | None,
+    no_git: bool,
+    details: bool,
+    talk: Talk,
+) -> None:
+    """`samt agents`' body: the command line runs it with the terminal's
+    `Talk`; the window's Agents pane will with a pane's."""
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, run_tests = consent_for(root, run_tests)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, run_tests, say=talk.say)
     timeout = timeout_for(consent, timeout)
     # Refusals before anything is spent, cheapest first.
-    if not setup_module.interactive():
-        print(f"samt: {AGENTS_NEEDS_TERMINAL}", file=sys.stderr)
+    if not talk.tty:
+        talk.say(f"samt: {AGENTS_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        print(f"samt: {AGENTS_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {AGENTS_PAUSED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         inputs = load(root)
     except LoaderError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     selection = selected(root)
     if selection.problem:
-        print(f"samt: {selection.problem}", file=sys.stderr)
+        talk.say(f"samt: {selection.problem}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # The model before the key, as `samt .` orders them (`_resolved`).
     found = resolution(None, root)
     model = found.model
     if model == UNNAMED:
-        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        talk.say(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if not has_key():
-        print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
+        talk.say(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root)
     try:
         judging = judge_wire(root, consent, judge_model, judge_provider, specialists=model)
     except ProposerError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     # No judge typed: the judge that cleared with these specialists when one
     # is measured and its key is here, else the same model with one line
@@ -5789,20 +5958,20 @@ def agents_command(
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     listed = [entry.path for entry in snapshot.files]
     commit = history.head(root)
     # The baseline: read, or taken now -- the first run has no change to show.
     found_baseline, note = baseline.read(root)
     if note:
-        _warn(note)
+        talk.warn(note)
     taken = None
     if found_baseline is None:
         try:
             taken = baseline.take(root, snapshot, commit=commit)
         except baseline.BaselineError as exc:
-            print(f"samt: {exc}", file=sys.stderr)
+            talk.say(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
         found_baseline = taken.baseline
     changes = None if taken is not None else baseline.diff(root, snapshot, found_baseline)
@@ -5869,19 +6038,19 @@ def agents_command(
     try:
         permit_call(root, consent)
     except Held as exc:
-        print(f"samt: no model call: {exc}", file=sys.stderr)
+        talk.say(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    print(before.render(), file=sys.stderr, flush=True)
+    talk.say(before.render(), file=sys.stderr, flush=True)
     # One question covers both destinations when the judge is on another row.
     question = f"Send this to {selection.label}? [y/N] "
     if judging.own and judging.selection.label != selection.label:
         question = f"Send this to {selection.label}, and the judge's calls to {judging.selection.label}? [y/N] "
     try:
-        answer = read_line(question).strip().lower()
+        answer = talk.ask(question).strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
-        print(f"samt: {AGENTS_NOT_RUN}", file=sys.stderr)
+        talk.say(f"samt: {AGENTS_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
 
     # The checks, as samt . would run them: one line in the result, every problem
@@ -5891,15 +6060,15 @@ def agents_command(
     kept_record: Recorded | None = None
     record_lines: tuple[str, ...] = ()
     checks_why: str | None = None
-    more: Callable[[str], None] = _tell if details else (lambda line: None)
+    more: Callable[[str], None] = talk.tell if details else (lambda line: None)
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=more)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
     except Held as exc:
         checks_why = str(exc)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         checks_why = str(exc)
         if isinstance(exc, TimedOut):
-            unanswered(root, consent, "propose", exc)
+            unanswered(root, consent, "propose", exc, say=talk.say)
     if checks_why is not None:
         checks_line = CHECKS_FAILED.format(why=checks_why)
     else:
@@ -5908,11 +6077,11 @@ def agents_command(
         record_lines = kept_record.lines()  # the judge's view reads the notices from these, as before
         checks_line = report_module.summary_line(report)
         if details:
-            print(render_text(report, details=True), end="", flush=True)
+            talk.say(render_text(report, details=True), end="", flush=True)
 
     def written(problem: str | None) -> None:
         if problem:
-            _warn(problem)
+            talk.warn(problem)
 
     def paid_for(role: str, wire_: JudgeWire | None) -> agents_module.Paid:
         name = wire_.model if wire_ is not None else model
@@ -5922,7 +6091,7 @@ def agents_command(
 
         def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
             if retries:
-                _tell(retried_line(name, retries))
+                talk.tell(retried_line(name, retries))
             written(
                 ledger.append(
                     root,
@@ -5944,23 +6113,20 @@ def agents_command(
         return hold_reason(root, wire_=judging.wire) if judging.own else hold_reason(root)
 
     def timed_out(exc: TimedOut, judge_model_: str | None) -> None:
-        unanswered(root, consent, "investigate", exc, model=judge_model_)
-
-    def say(lines: Sequence[str]) -> None:
-        print("\n".join(lines), file=sys.stderr, flush=True)
+        unanswered(root, consent, "investigate", exc, model=judge_model_, say=talk.say)
 
     def rounds(line: str) -> None:
         # Each round, under --details, beneath the role it belongs to.
         if details:
-            say(screen.wrap(line.removeprefix("agents: "), indent=screen.INDENT * 3))
+            talk.lines(screen.wrap(line.removeprefix("agents: "), indent=screen.INDENT * 3))
 
     def finished(outcome: agents_module.Outcome) -> None:
-        say(agents_module.role_line(outcome.role, agents_module.role_words(outcome)))
+        talk.lines(agents_module.role_line(outcome.role, agents_module.role_words(outcome)))
         if excluded and outcome.role == roles[-1]:
-            say(agents_module.role_line("scope", "does not run on this goal (said above)"))
+            talk.lines(agents_module.role_line("scope", "does not run on this goal (said above)"))
 
     # The agents: one line per role as each finishes (rule 4).
-    print("The agents", file=sys.stderr, flush=True)
+    talk.say("The agents", file=sys.stderr, flush=True)
     agented = run_agents(
         root,
         inputs,
@@ -5981,13 +6147,13 @@ def agents_command(
         paid_for=paid_for,
         looked=looked,
         tell=rounds,
-        warn=_warn,
+        warn=talk.warn,
         timed_out=timed_out,
         finished=finished,
     )
     outcomes, judgement, kept, ids = agented.outcomes, agented.judgement, agented.kept, agented.ids
     failed = agented.failed
-    say(agents_module.role_line(agents_module.JUDGE, agents_module.judge_words(judgement, len(ids))))
+    talk.lines(agents_module.role_line(agents_module.JUDGE, agents_module.judge_words(judgement, len(ids))))
 
     # The result, stored outside the repo, then said.
     dropped = agented.dropped
@@ -6010,12 +6176,12 @@ def agents_command(
         findings.write(root, result)
     except OSError as exc:
         stored = False
-        _warn(f"the agents' result could not be stored: {exc.strerror or exc}")
+        talk.warn(f"the agents' result could not be stored: {exc.strerror or exc}")
     delivered = stored and bool(kept) and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED
     withheld = sum(1 for path in listed if deep_module.reads.withheld(path) == deep_module.reads.CREDENTIALS)
     refused = sum(1 for state in found_baseline.files if state.why and not state.text and deep_module.reads.withheld(state.path) is None)
     opened = agents_module.opened_files(outcomes)
-    say(
+    talk.lines(
         agents_result(
             kept,
             judgement=judgement,
@@ -6659,21 +6825,21 @@ def _agents_models(result: findings.Result) -> str:
     )
 
 
-def _say(lines: Sequence[str]) -> None:
-    print("\n".join(lines), file=sys.stderr, flush=True)
+def _say(lines: Sequence[str], *, say: Callable[..., None] = print) -> None:
+    say("\n".join(lines), file=sys.stderr, flush=True)
 
 
-def _say_body(text: str) -> None:
+def _say_body(text: str, *, say: Callable[..., None] = print) -> None:
     """One body line of the section on screen, indented and wrapped."""
-    _say(screen.wrap(text))
+    _say(screen.wrap(text), say=say)
 
 
-def _say_text(text: str, *, source: str) -> None:
+def _say_text(text: str, *, source: str, say: Callable[..., None] = print) -> None:
     """An instruction's text, whole, on stderr between two marker lines."""
-    print(NEXT_TEXT_BEGIN.format(source=source), file=sys.stderr)
+    say(NEXT_TEXT_BEGIN.format(source=source), file=sys.stderr)
     for line in text.splitlines():
-        print(line, file=sys.stderr)
-    print(NEXT_TEXT_END, file=sys.stderr, flush=True)
+        say(line, file=sys.stderr)
+    say(NEXT_TEXT_END, file=sys.stderr, flush=True)
 
 
 def write_instruction(
@@ -6690,13 +6856,16 @@ def write_instruction(
     paid: Callable[[dict[str, int] | None, float | None, int], None],
     number: int = 1,
     most: int = 1,
+    talk: Talk | None = None,
 ) -> tuple[str, bool, str | None]:
     """One instruction's body: the model's text when it passes code's checks,
     else the template with one line saying which failed. Returns (body,
     whether it is the template, that line or None). `hold_reason` first, the
     call's price line (`session_call`: call `number` of at most `most`), one
     call through `proposer.complete`, the ledger through `paid`; a text that
-    fails `instructions.check` is never shown."""
+    fails `instructions.check` is never shown. The price line is said
+    through `talk`, the terminal's when none is given."""
+    talk = talk or at_terminal()
     fixed = instructions_module.template(candidate)
     if template or model is None:
         return fixed, True, None
@@ -6704,12 +6873,12 @@ def write_instruction(
     if held is not None:
         return fixed, True, f"no model call: {held}; the template is shown"
     request = instructions_module.request(model, picture_text, instructions_module.facts_text(candidate))
-    _say_body(session_call(root, consent, model, request, number, most))
+    talk.body(session_call(root, consent, model, request, number, most))
     try:
         completion = proposer_module.complete(proposer_module.chat_completion_body(request))
     except ProposerError as exc:
         if isinstance(exc, TimedOut):
-            unanswered(root, consent, "next", exc, model=model)
+            unanswered(root, consent, "next", exc, model=model, say=talk.say)
         return fixed, True, f"the model's call failed: {exc}; the template is shown"
     paid(usage_of(completion), cost_of(completion), retries_of(completion))
     try:
@@ -6765,27 +6934,33 @@ def next_command(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    next_body(root, run_tests=run_tests, timeout=timeout, template=template, details=details, talk=at_terminal())
+
+
+def next_body(root: Path, *, run_tests: bool, timeout: float | None, template: bool, details: bool, talk: Talk) -> None:
+    """`samt next`'s body: the command line runs it with the terminal's
+    `Talk`; the window's Next pane will with a pane's."""
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, run_tests = consent_for(root, run_tests)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, run_tests, say=talk.say)
     timeout = timeout_for(consent, timeout)
     # Refusals before anything is spent, cheapest first.
-    if not setup_module.interactive():
-        print(f"samt: {NEXT_NEEDS_TERMINAL}", file=sys.stderr)
+    if not talk.tty:
+        talk.say(f"samt: {NEXT_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        print(f"samt: {NEXT_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {NEXT_PAUSED}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         inputs = load(root)
     except LoaderError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     try:
         snapshot = take(root)
     except SnapshotError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     listed = [entry.path for entry in snapshot.files]
     casefold = casefolds(root)
@@ -6798,23 +6973,23 @@ def next_command(
         # makes the writer free; the checks still call one where the goal is
         # not anchored end to end.
         if selection.problem:
-            print(f"samt: {selection.problem}", file=sys.stderr)
+            talk.say(f"samt: {selection.problem}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
         # The model before the key, as `samt .` orders them (`_resolved`).
         found = resolution(None, root)
         model = found.model
         if model == UNNAMED:
-            print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+            talk.say(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
         if not has_key():
-            print(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
+            talk.say(f"samt: {missing_key(selection, root=root)}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
     where = destination(root) if model is not None else None
 
     # What is stored: the instructions, and the newest complete agents run.
     entries, store_notes = instructions_module.read(root)
     for line in store_notes:
-        _warn(line)
+        talk.warn(line)
     newest = findings.newest(root)
     result: findings.Result | None = None
     incomplete_run: str | None = None
@@ -6909,15 +7084,15 @@ def next_command(
         try:
             permit_call(root, consent)
         except Held as exc:
-            print(f"samt: no model call: {exc}", file=sys.stderr)
+            talk.say(f"samt: no model call: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
-    print(before.render(), file=sys.stderr, flush=True)
+    talk.say(before.render(), file=sys.stderr, flush=True)
     try:
-        answer = read_line(NEXT_QUESTION).strip().lower()
+        answer = talk.ask(NEXT_QUESTION).strip().lower()
     except EOFError:
         answer = ""
     if answer not in ("y", "yes"):
-        print(f"samt: {NEXT_NOT_RUN}", file=sys.stderr)
+        talk.say(f"samt: {NEXT_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
 
     # The checks, as samt . would run them: one line in the result, every problem
@@ -6927,15 +7102,15 @@ def next_command(
     kept_record: Recorded | None = None
     checks_why: str | None = None
     walked: Sequence[str] = listed
-    more: Callable[[str], None] = _tell if details else (lambda line: None)
+    more: Callable[[str], None] = talk.tell if details else (lambda line: None)
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, tell=more)
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
     except Held as exc:
         checks_why = str(exc)
     except (LoaderError, SnapshotError, ProposerError) as exc:
         checks_why = str(exc)
         if isinstance(exc, TimedOut):
-            unanswered(root, consent, "propose", exc)
+            unanswered(root, consent, "propose", exc, say=talk.say)
     report_at = instructions_module.now_at()
     if checks_why is not None:
         checks_line = NEXT_CHECKS_FAILED.format(why=checks_why)
@@ -6945,24 +7120,24 @@ def next_command(
         kept_record = recorded(root, completed, source="cli", run_tests=run_tests)
         checks_line = report_module.summary_line(report)
         if details:
-            print(render_text(report, details=True), end="", flush=True)
+            talk.say(render_text(report, details=True), end="", flush=True)
 
     # The facts, no model: the candidates by kind, the bounds of each.
     untouched: list[tuple[int, int]] = []
     baseline_at: str | None = None
     found_baseline, note = baseline.read(root)
     if note:
-        _warn(note)
+        talk.warn(note)
     if found_baseline is not None:
         baseline_at = found_baseline.at[:10]
         runs, record_note = baseline.record(root)
         if record_note:
-            _warn(record_note)
+            talk.warn(record_note)
         try:
             changes = baseline.diff(root, snapshot, found_baseline)
             untouched = baseline.untouched(found_baseline, runs, inputs.phases, changes.paths, casefold=casefold)
         except Exception as exc:  # a courtesy on a next step's facts, never a failed run
-            _warn(f"the untouched candidates could not be read: {exc!r}")
+            talk.warn(f"the untouched candidates could not be read: {exc!r}")
     cands, aside = instructions_module.candidates(
         inputs,
         report,
@@ -6980,7 +7155,7 @@ def next_command(
             try:
                 instructions_module.rewrite(root, path, stored.model_copy(update={"reported": True}))
             except OSError as exc:
-                _warn(f"the store could not be updated: {exc.strerror or exc}")
+                talk.warn(f"the store could not be updated: {exc.strerror or exc}")
     pending_ids = {stored.id for _, stored in entries if stored.state == "pending"}
     deleted_ids = {stored.id for _, stored in entries if stored.state == "deleted"}
     kept = [candidate for candidate in cands if candidate.id not in pending_ids and candidate.id not in deleted_ids]
@@ -7023,7 +7198,7 @@ def next_command(
             said.append(f"{count}, {each}, {most}; the first is written now.")
             if details:
                 said.append(_next_cost_line(calls=len(kept), picture_chars=len(picture_text), facts_chars=facts_chars, checks=None, price=price, source=source))
-    _say(["To write", *to_write, *screen.body_lines(tuple(said))])
+    talk.lines(["To write", *to_write, *screen.body_lines(tuple(said))])
 
     # One instruction at a time: its title, the writer, code's checks, the text, the question.
     shelf = deep_module.reads.shelf(root, snapshot)
@@ -7037,13 +7212,13 @@ def next_command(
 
     def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries and model is not None:
-            _tell(retried_line(model, retries))
+            talk.tell(retried_line(model, retries))
         problem = ledger.append(
             root,
             ledger.call(root, "next", source="cli", retries=retries, model=model, tokens=usage, cost=cost, price=typed_price(consent, model, root)),
         )
         if problem:
-            _warn(problem)
+            talk.warn(problem)
 
     by_model = by_template = approved = deleted = 0
     edited_model = edited_template = 0
@@ -7052,11 +7227,11 @@ def next_command(
     for number, candidate in enumerate(kept, start=1):
         also = instructions_module.also_words(kept, number - 1)
         title = f"[{number} of {len(kept)}]  {instructions_module.screen_kind(candidate.fact.kind)}, {candidate.fact.where}" + (f"; {also}" if also else "")
-        _say([title])
+        talk.lines([title])
         if candidate.fact.warning:
-            _say_body(NEXT_FROM_BELOW.format(standing=NEXT_STANDING[standing]))
+            talk.body(NEXT_FROM_BELOW.format(standing=NEXT_STANDING[standing]))
         body_text, is_template, why = write_instruction(
-            root, consent, model, candidate, picture_text, listed, inputs, casefold=casefold, template=template, paid=paid, number=number, most=len(kept)
+            root, consent, model, candidate, picture_text, listed, inputs, casefold=casefold, template=template, paid=paid, number=number, most=len(kept), talk=talk
         )
         if is_template:
             by_template += 1
@@ -7065,18 +7240,18 @@ def next_command(
         else:
             by_model += 1
         if why:
-            _say_body(why)
+            talk.body(why)
         source_words = "the template" if is_template else "the model's text"
         from_template = is_template
         again = False
         while True:
             if again:
-                _say([title])
+                talk.lines([title])
             again = True
             text = instructions_module.whole(body_text, candidate)
-            _say_text(text, source=source_words)
+            talk.text(text, source=source_words)
             try:
-                answer = read_line(NEXT_ANSWER).strip().lower()
+                answer = talk.ask(NEXT_ANSWER).strip().lower()
             except EOFError:
                 answer = ""
             if answer in ("a", "approve", "y", "yes"):
@@ -7100,16 +7275,16 @@ def next_command(
                 try:
                     instructions_module.write(root, instruction)
                 except OSError as exc:
-                    _warn(f"the instruction could not be stored ({exc.strerror or exc}); nothing is delivered, and the text is below to copy by hand")
+                    talk.warn(f"the instruction could not be stored ({exc.strerror or exc}); nothing is delivered, and the text is below to copy by hand")
                 else:
                     approved += 1
-                    _say_body(NEXT_APPROVED if hooked else NEXT_APPROVED_NO_HOOK)
+                    talk.body(NEXT_APPROVED if hooked else NEXT_APPROVED_NO_HOOK)
                     if details:
-                        _say_body(f"stored in {instructions_module.directory(root)}")
-                print(NEXT_COPY_BEGIN, file=sys.stderr)
+                        talk.body(f"stored in {instructions_module.directory(root)}")
+                talk.say(NEXT_COPY_BEGIN, file=sys.stderr)
                 for line in text.splitlines():
-                    print(line, file=sys.stderr)
-                print(NEXT_COPY_END, file=sys.stderr, flush=True)
+                    talk.say(line, file=sys.stderr)
+                talk.say(NEXT_COPY_END, file=sys.stderr, flush=True)
                 break
             if answer in ("d", "delete"):
                 record_ = instructions_module.Instruction(
@@ -7130,22 +7305,22 @@ def next_command(
                 try:
                     instructions_module.write(root, record_)
                 except OSError as exc:
-                    _warn(f"deleted; it could not be remembered ({exc.strerror or exc}), so it is proposed again next time")
+                    talk.warn(f"deleted; it could not be remembered ({exc.strerror or exc}), so it is proposed again next time")
                 else:
-                    _say_body(NEXT_DELETED)
+                    talk.body(NEXT_DELETED)
                 deleted += 1
                 break
             if answer in ("e", "edit"):
-                _say_body(NEXT_EDIT)
-                edited = instructions_module.read_paragraph(read_line)
+                talk.body(NEXT_EDIT)
+                edited = instructions_module.read_paragraph(talk.ask)
                 if not edited:
                     continue
                 checked = instructions_module.check(edited, candidate, listed, inputs, casefold=casefold)
                 if checked.outside:
                     added = tuple(path for path in checked.outside if path not in candidate.bounds)
-                    _say_body(f"bounds: {instructions_module.files_words(candidate.bounds)}, and now {instructions_module.files_words(added)}")
+                    talk.body(f"bounds: {instructions_module.files_words(candidate.bounds)}, and now {instructions_module.files_words(added)}")
                     try:
-                        confirm = read_line(NEXT_CONFIRM_BOUNDS).strip().lower()
+                        confirm = talk.ask(NEXT_CONFIRM_BOUNDS).strip().lower()
                     except EOFError:
                         confirm = ""
                     if confirm not in ("y", "yes"):
@@ -7153,14 +7328,14 @@ def next_command(
                     candidate = candidate.model_copy(update={"bounds": (*candidate.bounds, *added)})
                     checked = instructions_module.check(edited, candidate, listed, inputs, casefold=casefold)
                 if checked.problem is not None:
-                    _say_body(f"the edit failed: {checked.problem}; type it again")
+                    talk.body(f"the edit failed: {checked.problem}; type it again")
                     continue
                 body_text = checked.text
                 is_template = False
                 source_words = "your text"
                 continue
             stopped = True
-            _say_body(NEXT_STOPPED)
+            talk.body(NEXT_STOPPED)
             break
         if source_words == "your text":
             if from_template:
@@ -7173,7 +7348,7 @@ def next_command(
     # The result, last (rule 2): what was written and what became of it, the
     # notices and the ledger's lines, where the checks were recorded, and the
     # checks' line again.
-    _say(next_result(
+    talk.lines(next_result(
         kept=len(kept),
         by_model=by_model,
         by_template=by_template,

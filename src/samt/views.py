@@ -1338,8 +1338,9 @@ class Todo:
     """One row of Start here or of "Needs you": a number or a kind, the key
     that does it from anywhere, its words, the lines beneath them, and on the
     right where Enter goes -- or, for a command the window cannot start yet,
-    what to type. `opens` is the pane or Phases tab Enter opens; None, and
-    Enter opens nothing."""
+    what to type. `opens` is the pane or Phases tab Enter opens; `runs`, the
+    command Enter starts in the pane, by its name in the window's table
+    (`watch.COMMANDS`); neither, and Enter does nothing."""
 
     number: str
     words: str
@@ -1347,6 +1348,7 @@ class Todo:
     more: tuple[str, ...] = ()
     where: str = ""
     opens: str | None = None
+    runs: str | None = None
 
     def lines(self) -> list[str]:
         head = "  ".join(part for part in (self.number, self.key, self.words, self.where) if part)
@@ -1388,6 +1390,25 @@ check: display, never an input (the history boundary)."""
 
 TYPED = "{command}, in a terminal"
 """Where a row's command goes until the window can start it."""
+
+SYNC_WORDS = "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)"
+
+PAUSE_WORDS = "pause: nothing automatic runs here until resume (free)"
+PAUSE_ALL_WORDS = "pause every project on this machine (free)"
+RESUME_WORDS = "resume: what the mode runs on its own starts again here (free)"
+RESUME_ALL_WORDS = "resume every project on this machine (free)"
+
+
+def setup_rows(paused: bool) -> list[Todo]:
+    """The rows under the Setup tab's answers that start a command: `samt
+    pause` and `samt pause --all`, or -- paused -- `samt resume` and
+    `samt resume --all`. Each free; each writes the trust file's flag
+    through the command's own body."""
+    if paused:
+        rows = [(RESUME_WORDS, "resume"), (RESUME_ALL_WORDS, "resume-all")]
+    else:
+        rows = [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
+    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
 
 
 def no_goal_words(missing: Iterable[str]) -> list[str]:
@@ -1543,13 +1564,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
     instructions `samt next` could already write."""
     rows: list[Todo] = []
     if facts.behind:
-        rows.append(
-            Todo(
-                number="",
-                words="PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
-                where=TYPED.format(command="samt sync --write"),
-            )
-        )
+        rows.append(Todo(number="", words=SYNC_WORDS, where="enter: sync", runs="sync"))
     if facts.named:
         plural = "" if facts.named == 1 else "s"
         rows.append(

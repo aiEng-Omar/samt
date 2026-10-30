@@ -126,8 +126,9 @@ SCREEN_NOTES = {
         "the agents' newest result, whether PROJECT_STATE.md is behind the disk, the "
         "mode -- then Start here, or Needs you in three groups: the report's "
         "contradictions and broken guards, the agents' findings (opinions, never a "
-        "verdict), and what is the person's to do; a folder with no goal gets one "
-        "paragraph and its first steps"
+        "verdict), and what is the person's to do, where Enter may run samt sync --write "
+        "and what it printed stays beneath; a folder with no goal gets one paragraph and "
+        "its first steps"
     ),
     "agents": (
         "the Agents pane: the newest stored result of samt agents, the agents' "
@@ -151,8 +152,9 @@ SCREEN_NOTES = {
     "setup": (
         "the Settings pane's Setup tab: the answers samt setup recorded for this folder "
         "-- the mode, the model automatic work goes to, whether tests run, the hooks, "
-        "the spend limit, the price, where the key comes from (never the key) -- and the "
-        "commands that change them"
+        "the spend limit, the price, where the key comes from (never the key) -- the "
+        "command that changes them, lines Enter starts to pause or resume what runs on its "
+        "own, and what the last of those printed here"
     ),
     "health": (
         "the Settings pane's Health tab: samt doctor --offline's checks, whether samt "

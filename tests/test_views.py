@@ -965,13 +965,16 @@ def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(plante
         "Yours to do",
     ]
     yours = dict(home_views.needs_you(facts))["Yours to do"]
-    assert [(row.words, row.where, row.opens) for row in yours] == [
+    # The state file's row starts `samt sync --write` in the window; the
+    # instructions' row opens Next.
+    assert [(row.words, row.where, row.opens, row.runs) for row in yours] == [
         (
             "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
-            "samt sync --write, in a terminal",
+            "enter: sync",
             None,
+            "sync",
         ),
-        ("samt can write 2 instructions for your coding agent", "enter: Next", "next"),
+        ("samt can write 2 instructions for your coding agent", "enter: Next", "next", None),
     ]
     lines = home_views.home_text(facts)
     at = lines.index("Needs you")

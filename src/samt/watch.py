@@ -39,10 +39,11 @@ Three tiers, each with its price stated:
 
 What this module never does: it computes no verdict, no tag and no "met" —
 every line of report content is `report.py`'s, turned into styled text by
-pattern; it writes nothing but the `.samt/history/` entry a completed check
-leaves behind (`cli.record`, on the worker thread — a look again, a question
-and a failed check write nothing, and no verdict on screen ever comes from
-there); it reads `--run-tests` from the launch command line only, captured
+pattern; it writes nothing of its own -- the `.samt/history/` entry a completed
+check leaves behind is `cli.record`'s, on the worker thread (a look again, a
+question and a failed check write nothing, and no verdict on screen ever comes
+from there), and a command a person starts from a row writes what that
+command writes, through its own body; it reads `--run-tests` from the launch command line only, captured
 once like `server.py` does. The pipeline stays
 synchronous: one thread worker at a time runs it, and file-system events cross
 into the app only through `call_from_thread`. A watcher that cannot start
@@ -66,8 +67,8 @@ letters, and under `RAIL_COLUMNS` it is hidden until Tab opens it over the
 pane. Home is what opens (`views.home`): where the project stands, then
 Start here before the session's first check, and "Needs you" in three groups
 -- the report's contradictions and broken guards, the agents' findings, what
-is the person's to do; Enter on a row opens the pane or tab it names and
-starts nothing. Phases holds the report screen and its three derived views as
+is the person's to do; Enter on a row opens the pane or tab it names, or
+starts the command it names. Phases holds the report screen and its three derived views as
 tabs (`TABS`); Files holds the tree. History and Settings show commands'
 own lines under tab rows of their own (`HISTORY_TABS`, `SETTINGS_TABS`):
 `samt history` (its runs, Enter opening one to its report as recorded; one
@@ -77,6 +78,18 @@ the command's own function through `cli` when its tab opens, on a worker of
 its own (`read_tab`), never a model, never a write, and each broken at the
 pane's width under its own column (`reflowed`). What the window cannot start
 yet, a line names the command to type. Agents and Next say what they hold.
+
+A command the window starts (`COMMANDS`: `samt sync --write` from Home,
+`samt pause` and `samt resume` from Settings' Setup tab, so far) runs as a
+conversation (the plan, "The conversation"): the command's
+own body in `cli`, on the worker, with a pane's `Talk` (`Bridge`) in place
+of the terminal's -- every line it prints shown in its pane in order, every
+question answered in the pane's own field under it (`AnswerField`; a key in
+`HiddenField`, which draws nothing), Escape as end of input, never a yes.
+One at a time, holding the worker as a check does (`Tier.COMMAND`); its lines
+stay in the pane until the next one starts there; a free look follows it.
+While it waits, another pane says so under the header and the sidebar puts a
+dot beside its pane, and `shift+q` asks before it stops it (`QUIT_ASK`).
 
 `shift+t` opens the file tree (`tree.py`), the Files pane: the snapshot's files with
 the report's verdicts placed beside the ones the claims' evidence names,
@@ -135,6 +148,7 @@ from __future__ import annotations
 
 import io
 import os
+import queue
 import re
 import textwrap
 import traceback
@@ -177,6 +191,10 @@ from samt import ledger
 from samt.cli import (
     GoalChanged,
     Run,
+    Talk,
+    converse,
+    pause_or_resume,
+    sync_body,
     full_run,
     needs_a_model,
     recheck,
@@ -245,6 +263,7 @@ from samt.views import (
     Title,
     Todo,
     contradictions,
+    setup_rows,
     recorded_lines,
     distance,
     home,
@@ -363,6 +382,78 @@ class Tier(Enum):
 
     CHAT = "chat"
     """One question answered: at least one model call, at most `chat.MAX_CALLS`."""
+
+    COMMAND = "command"
+    """A command run in a pane as a conversation (`COMMANDS`): its own body,
+    its own price -- the ones the window starts so far are free."""
+
+
+COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
+    "sync": ("samt sync --write", lambda root, talk: sync_body(root, write=True, details=False, talk=talk)),
+    "pause": ("samt pause", lambda root, talk: pause_or_resume(root, False, paused=True, talk=talk)),
+    "pause-all": ("samt pause --all", lambda root, talk: pause_or_resume(root, True, paused=True, talk=talk)),
+    "resume": ("samt resume", lambda root, talk: pause_or_resume(root, False, paused=False, talk=talk)),
+    "resume-all": ("samt resume --all", lambda root, talk: pause_or_resume(root, True, paused=False, talk=talk)),
+}
+"""What a row of a pane starts (`views.Todo.runs`): the command as it would
+be typed, and its body in `cli` -- the one the command line runs, with a
+pane's `Talk` in place of the terminal's. Step 4 of the plan
+starts the free ones: sync from Home, pause and resume from Settings."""
+
+
+@dataclass
+class Talked:
+    """A command run in a pane as a conversation (the plan,
+    "The conversation"): what it printed, as lines, on either stream; the
+    question it waits on; and how it ended. A hidden question's answer is
+    never kept, not even its length: its line is the prompt alone, as
+    `getpass` leaves the terminal."""
+
+    command: str
+    lines: tuple[str, ...] = ()
+    partial: str = ""
+    """What was printed after the last line ending: the start of the next line."""
+
+    asking: str | None = None
+    """The question waiting for its answer, as its line shows it; None when none waits."""
+
+    secret: bool = False
+    """The question waiting is answered in the hidden field."""
+
+    code: int | None = None
+    """The command's exit code once it ended; None while it runs."""
+
+    failed: bool = False
+    """It ended in a bug, kept for stderr after q."""
+
+    def said(self, text: str) -> None:
+        *done, self.partial = (self.partial + text).split("\n")
+        self.lines += tuple(done)
+
+    def asked(self, prompt: str, secret: bool) -> None:
+        self.asking, self.secret, self.partial = self.partial + prompt, secret, ""
+
+    def answered(self, answer: str | None) -> None:
+        """The line a terminal leaves: the prompt and what was typed after it
+        -- nothing after a hidden one, nothing at end of input."""
+        assert self.asking is not None
+        shown = "" if answer is None or self.secret else answer
+        self.lines += (self.asking + shown,)
+        self.asking, self.secret = None, False
+
+    def ended(self, code: int | None) -> None:
+        if self.partial:
+            self.lines += (self.partial,)
+            self.partial = ""
+        self.asking, self.secret = None, False
+        self.code = code
+        self.failed = code is None
+
+    def shown(self) -> list[str]:
+        """The conversation as the pane shows it: the command, what it printed,
+        the line being printed, and the question last."""
+        tail = [self.partial] if self.partial else []
+        return [self.command, *self.lines, *tail, *([self.asking] if self.asking is not None else [])]
 
 
 # --- the session: plain state, plain transitions --------------------------------
@@ -556,6 +647,18 @@ class Session:
     by the tab's id: each command's own lines. Display only -- no tier reads
     it, and nothing a verdict depends on does."""
 
+    talks: dict[str, Talked] = field(default_factory=dict)
+    """Each screen's last conversation, by the screen it was started on (Home,
+    a tab of Settings): kept until the next one starts there, so its result
+    can be read after it ended."""
+
+    talking: str | None = None
+    """The screen whose conversation holds the worker; None when none does."""
+
+    quitting: bool = False
+    """`shift+q` was pressed while a conversation waited for an answer: the
+    window asks before it stops it."""
+
     @property
     def screen(self) -> str:
         """What is in front of the reader, in the words a chat turn is told
@@ -652,9 +755,69 @@ class Session:
         anything is already in flight, then nothing. Never a second concurrent check, and never a
         queued one."""
         if self.busy is not None:
-            self.note = f"busy ({self.busy.value}); press shift+c again when it is done"
+            self.note = f"busy ({self.busy_words()}); press shift+c again when it is done"
             return None
         return Tier.CHECK
+
+    def busy_words(self) -> str:
+        """What is in flight, in a note's words: the tier, or the command a
+        conversation runs."""
+        talked = self.talked
+        if self.busy is Tier.COMMAND and talked is not None:
+            return talked.command
+        return "nothing" if self.busy is None else self.busy.value
+
+    @property
+    def talked(self) -> Talked | None:
+        """The conversation that holds the worker, if one does."""
+        return None if self.talking is None else self.talks.get(self.talking)
+
+    @property
+    def waiting(self) -> Talked | None:
+        """The conversation that waits for an answer, if one does."""
+        talked = self.talked
+        return talked if talked is not None and talked.asking is not None else None
+
+    def on_talk(self, screen: str, command: str) -> Tier | None:
+        """Enter on a row that starts a command: its conversation on this
+        screen, the last one here replaced -- unless anything is in flight;
+        then nothing, and a note. One conversation at a time, as one worker
+        runs everything."""
+        if self.busy is not None:
+            self.note = f"busy ({self.busy_words()}); press enter again when it is done"
+            return None
+        self.talks[screen] = Talked(command=command)
+        self.talking = screen
+        self.note = None
+        return Tier.COMMAND
+
+    def on_said(self, text: str) -> None:
+        talked = self.talked
+        if talked is not None:
+            talked.said(text)
+
+    def on_asked(self, prompt: str, secret: bool) -> None:
+        talked = self.talked
+        if talked is not None:
+            talked.asked(prompt, secret)
+
+    def on_answered(self, answer: str | None) -> None:
+        """An answer typed, or end of input (None: Escape, or the window
+        stopping it). A hidden answer is handed to the body and kept nowhere."""
+        talked = self.waiting
+        if talked is not None:
+            talked.answered(answer)
+        self.quitting = False
+
+    def on_talk_done(self, code: int | None) -> None:
+        """The command ended, with its exit code -- None for a bug. What it
+        wrote is read again: a look follows, free, as after a change."""
+        talked = self.talked
+        if talked is not None:
+            talked.ended(code)
+        self.talking = None
+        self.quitting = False
+        self.dirty = True
 
     def on_retired(self) -> None:
         """`shift+r` outside the ask field: the check's key before it was named
@@ -819,11 +982,16 @@ class Session:
             # pending question must not re-fire it forever from `after`.
             self.chat_pending = None
             self.chat_call_now = 0
+        what = self.busy_words() if tier is Tier.COMMAND else tier.value
+        if tier is Tier.COMMAND:
+            # A body says its own outcomes and ends in an exit code
+            # (`cli.converse`): anything it raises is a bug.
+            self.on_talk_done(None)
         if isinstance(error, (LoaderError, SnapshotError, ProposerError, GoalChanged)):
-            self.note = f"{tier.value}: {error}"
+            self.note = f"{what}: {error}"
         else:
             self.crashes.append("".join(traceback.format_exception(error)))
-            self.note = f"{tier.value}: internal error, this is a bug in Samt (details on stderr after q)"
+            self.note = f"{what}: internal error, this is a bug in Samt (details on stderr after q)"
 
     def after(self, tier: Tier) -> Tier | None:
         """What follows a finished tier: the launch check, a look the busy
@@ -1256,7 +1424,48 @@ def alerts(session: Session) -> list[str]:
         lines.append(f"cannot read the project: {session.problem}")
     if session.note:
         lines.append(session.note)
+    waiting = session.waiting
+    if waiting is not None and session.talking != session.screen:
+        lines.append(WAITING.format(command=waiting.command, where=screen_words(session.talking or "")))
     return lines
+
+
+WAITING = "{command} is waiting for your answer: {where}"
+"""Under the header on every other pane while a conversation waits, so a
+person who opened another pane can find it."""
+
+QUIT_ASK = "quit and stop it? [y/N]"
+"""`shift+q` while a conversation waits for an answer: asked first (question
+14 of the plan); Enter alone, or Escape, is no."""
+
+
+def screen_words(screen: str) -> str:
+    """A screen by the names on the sidebar and the tab rows: `Home`,
+    `Settings, Setup`."""
+    for pane, name, _ in PANES:
+        if pane == screen:
+            return name
+        for tab, tab_name, _ in PANE_TABS.get(pane, ()):
+            if tab == screen:
+                return f"{name}, {tab_name}"
+    return screen
+
+
+def pane_of(screen: str) -> str:
+    """The pane a screen is in: itself, or the pane whose tab it is."""
+    if screen == "tree":
+        return "files"
+    for pane, tabs in PANE_TABS.items():
+        if screen in (tab for tab, _, _ in tabs):
+            return pane
+    return screen
+
+
+def talk_lines(session: Session, screen: str) -> list[str]:
+    """The conversation a screen holds, as its pane shows it (`Talked.shown`);
+    none when it holds none."""
+    talked = session.talks.get(screen)
+    return [] if talked is None else talked.shown()
 
 
 def home_facts(session: Session) -> Facts:
@@ -1316,7 +1525,6 @@ SETUP_TO_CHANGE = (
     "",
     "To change",
     "  `samt setup` in a terminal asks the five questions again",
-    "  `samt pause` in a terminal stops everything automatic here; `samt resume` starts it again",
 )
 HEALTH_TO_CHANGE = (
     "",
@@ -1552,6 +1760,12 @@ def status(session: Session) -> list[str]:
         parts.append("reading the files..." if session.run is None else "looking again...")
     elif session.busy is Tier.CHAT:
         parts.append(f"answering (model call {session.chat_call_now or 1})...")
+    elif session.busy is Tier.COMMAND:
+        waiting = session.waiting
+        if waiting is not None:
+            parts.append(f"{waiting.command}: waiting for your answer")
+        else:
+            parts.append(f"{session.busy_words()}...")
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
         parts.append("question queued")
     parts.append("watching" if session.watching is None else session.watching)
@@ -1622,7 +1836,7 @@ _SCREEN_HINTS = {
     "runs": "↑↓ move  enter open the run  esc menu",
     "criterion": "type a number, enter shows it  esc menu",
     "spend": "↑↓ scroll  esc menu",
-    "setup": "↑↓ scroll  esc menu",
+    "setup": "↑↓ move  enter start  esc menu",
     "health": "↑↓ scroll  esc menu",
     "measure": "↑↓ scroll  esc menu",
     "hooks": "↑↓ scroll  esc menu",
@@ -1630,10 +1844,17 @@ _SCREEN_HINTS = {
 
 OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
 
+ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field"
+"""While a command's answer field has focus: every key types in it but
+Enter, Escape -- end of input, which the command reads as it reads one at a
+terminal -- and Tab."""
 
-def hints(session: Session, menu: bool = False) -> str:
-    """What the keys do here -- in the sidebar, or in the pane that is open --
-    then the keys that work everywhere."""
+
+def hints(session: Session, menu: bool = False, answering: bool = False) -> str:
+    """What the keys do here -- in the sidebar, in a command's answer field,
+    or in the pane that is open -- then the keys that work everywhere."""
+    if answering:
+        return ANSWER_HINTS
     if menu:
         here = MENU_HINTS
     elif session.screen == "runs" and session.opened_run is not None:
@@ -1826,11 +2047,24 @@ class SideItem(ListItem):
     def __init__(self, pane: str, name: str, key: str) -> None:
         self.pane = pane
         self.full = None
+        self._words = (name, key)
+        self._waiting = False
         super().__init__(
             Static(f" {name:<10}{key}", classes="name", markup=False),
             Static(key, classes="letter", markup=False),
             id=f"side-{pane}",
         )
+
+    def waiting(self, waiting: bool) -> None:
+        """A dot beside the item while a command in its pane waits for an
+        answer, on the full sidebar and on the rail alike."""
+        if waiting == self._waiting:
+            return
+        self._waiting = waiting
+        name, key = self._words
+        dot = "•" if waiting else ""
+        self.query_one(".name", Static).update(f" {name:<10}{key}{dot}")
+        self.query_one(".letter", Static).update(f"{key}{dot}")
 
 
 class TabRow(Static, can_focus=True):
@@ -1937,6 +2171,115 @@ class AskField(Input):
         scroll_x, _ = self.scroll_offset
         strip = strip.crop(scroll_x, scroll_x + width + 1).extend_cell_length(width + 1)
         return strip.apply_style(self.rich_style)
+
+
+# --- the conversation: a command's questions inside a pane ----------------------------
+
+
+class Bridge:
+    """A conversation's two sides (the plan, "The
+    conversation"). The worker thread runs a command's body with `talk()`;
+    every line it prints and every question it asks cross to the app's loop
+    through `call_from_thread`, in order, and the thread waits on its queue
+    for the line typed in the pane's field -- or for end of input, which it
+    raises as `EOFError`, as `input` does. When the window is gone there is
+    nobody to answer: a question then is end of input too."""
+
+    def __init__(self, app: "WatchApp") -> None:
+        self._app = app
+        self._answers: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+
+    def talk(self) -> Talk:
+        """The body's `Talk`: this bridge's three callables, and a person at a
+        terminal -- the window only exists at one."""
+        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True)
+
+    def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
+        """`print`'s signature: both streams reach the pane, in order."""
+        text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
+        self._app.call_from_thread(self._app._said, text)
+
+    def ask(self, prompt: str) -> str:
+        return self._wait(prompt, secret=False)
+
+    def ask_secret(self, prompt: str) -> str:
+        return self._wait(prompt, secret=True)
+
+    def _wait(self, prompt: str, *, secret: bool) -> str:
+        try:
+            self._app.call_from_thread(self._app._asked, prompt, secret)
+        except RuntimeError:
+            raise EOFError from None
+        answer = self._answers.get()
+        if answer is None:
+            raise EOFError
+        return answer
+
+    def answer(self, line: str | None) -> None:
+        """From the app's loop: the line typed, or None for end of input."""
+        self._answers.put(line)
+
+
+class AnswerField(Input):
+    """A command's answer field, under its question: every key types in it but
+    Enter, which hands the line to the command, and Escape, which is end of
+    input -- never a yes, even where Enter alone is. Its cursor stays still:
+    the ask field's is the one thing on screen that blinks."""
+
+    BINDINGS = [Binding("escape", "app.end_input", "No answer", show=False)]
+
+    def on_mount(self) -> None:
+        self.cursor_blink = False
+
+
+class HiddenField(AnswerField):
+    """The answer field for a key (`Talk.ask_secret`): it draws no character of
+    what is typed, not even how many -- as `getpass` shows nothing -- only the
+    cursor where the first would be. The value is handed to the command and
+    cleared at Enter; nothing keeps it."""
+
+    def __init__(self, **kwargs) -> None:
+        # `password` keeps Textual's word-wise moves from reading the value.
+        super().__init__(password=True, **kwargs)
+
+    def render_line(self, y: int) -> Strip:
+        width = self.scrollable_content_region.width
+        if y != 0:
+            return Strip.blank(self.size.width, self.rich_style)
+        cell = Text(" ", end="")
+        if self.has_focus and self._cursor_visible:
+            cell.stylize(self.get_component_rich_style("input--cursor"), 0, 1)
+        strip = Strip(self.app.console.render(cell, self.app.console_options.update_width(width + 1)))
+        return strip.extend_cell_length(width + 1).apply_style(self.rich_style)
+
+
+class QuitField(Input):
+    """The answer to `QUIT_ASK`: a typed y quits and stops the conversation;
+    anything else, Enter alone or Escape keeps both."""
+
+    BINDINGS = [Binding("escape", "app.keep_window", "Keep", show=False)]
+
+    def on_mount(self) -> None:
+        self.cursor_blink = False
+
+
+class Conversation(Vertical):
+    """A command's conversation in its pane: what it printed, scrolling, then
+    its question's line pinned beneath -- the prompt, and the answer field
+    beside it, or the hidden field for a key -- so the question is always on
+    screen. Shown while the pane holds a conversation (`Session.talks`)."""
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(classes="said"):
+            yield Static(classes="transcript", markup=False)
+        with Horizontal(classes="question"):
+            yield Static(classes="prompt", markup=False)
+            yield AnswerField(classes="answer")
+            yield HiddenField(classes="hidden")
+
+    def field(self, secret: bool) -> AnswerField:
+        """The field the question waiting is answered in."""
+        return self.query_one(".hidden" if secret else ".answer", AnswerField)
 
 
 class Outline(Tree):
@@ -2217,6 +2560,22 @@ class WatchApp(App[None]):
     ListView > ListItem.-highlight { background: ansi_default; border-left: thick #8B7B63; }
     ListView:focus > ListItem.-highlight { background: ansi_default; border-left: thick #FBFAF7; }
 
+    /* A command run in a pane: its lines above, its question pinned under them. */
+    Conversation { height: auto; max-height: 60%; display: none; padding: 0 1;
+                   border-top: solid #8B7B63; }
+    Conversation.-shown { display: block; }
+    Conversation .said { height: auto; max-height: 20; }
+    Conversation .question { height: 1; display: none; dock: bottom; }
+    Conversation .question.-shown { display: block; }
+    Conversation .prompt { width: auto; height: 1; color: #FBFAF7; }
+    AnswerField, QuitField { width: 1fr; border: none; height: 1; padding: 0; }
+    AnswerField.-off { display: none; }
+    #setup-rows { height: auto; display: none; }
+    #setup-rows.-shown { display: block; }
+    #quitrow { height: 1; padding: 0 1; display: none; }
+    #quitrow.-shown { display: block; }
+    #quit-ask { width: auto; color: #FBFAF7; }
+
     #peek { height: auto; max-height: 3; padding: 0 1; display: none; }
     #peek.-shown { display: block; }
 
@@ -2314,6 +2673,12 @@ class WatchApp(App[None]):
         """The Runs tab's runs as last built into rows, so a render that changes none rebuilds none."""
         self._home: list[Title | Todo] | None = None
         """Home's rows as last built, so a render that changes none rebuilds none."""
+        self._setup_rows: list[Todo] | None = None
+        """The Setup tab's rows as last built, likewise."""
+        self._bridge: Bridge | None = None
+        """The running conversation's bridge (`Bridge`); None when none runs."""
+        self._talk_work: Callable[[], int] | None = None
+        """The body the next `Tier.COMMAND` worker runs, set by `_converse`."""
         self._watcher = watcher_factory(Path(root), self._changed_from_thread)
         self._debounce: Timer | None = None
         self._built: Built | None = None
@@ -2353,6 +2718,8 @@ class WatchApp(App[None]):
                         # "Needs you": rows Enter opens.
                         yield Static(id="home", classes="words")
                         yield ListView(id="todo")
+                        # A command started from a row: its lines, its question.
+                        yield Conversation(id="talk-home")
                     with Vertical(id="pane-phases", classes="pane"):
                         yield TabRow(classes="title", id="tabs")
                         # The Report tab: the overview and its rule, then the
@@ -2399,6 +2766,9 @@ class WatchApp(App[None]):
                         yield TabRow("settings", classes="title", id="tabs-settings")
                         with Scroller(id="settings-scroll"):
                             yield Static(id="settings", classes="words", markup=False)
+                        # The Setup tab's rows that start a command, then its conversation.
+                        yield ListView(id="setup-rows")
+                        yield Conversation(id="talk-settings")
                 # The peek: the highlighted line in full, when its row trimmed it.
                 yield Static(id="peek")
                 # The bottom block: a rule, the chat above the ask row, the hints beneath.
@@ -2415,6 +2785,10 @@ class WatchApp(App[None]):
                     with Horizontal(id="askrow"):
                         yield Static("❯ ", id="prompt", markup=False)
                         yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
+                    # `shift+q` while a command waits for an answer: asked first.
+                    with Horizontal(id="quitrow"):
+                        yield Static(f"{QUIT_ASK} ", id="quit-ask", markup=False)
+                        yield QuitField(id="quit")
                     yield Static(id="hints", markup=False)
 
     def on_mount(self) -> None:
@@ -2437,8 +2811,18 @@ class WatchApp(App[None]):
         self._start(Tier.LOOK)
 
     def close(self) -> None:
-        """Stop the watcher; safe to call twice, and before mount."""
+        """Stop the watcher, and end a conversation's waiting -- end of input,
+        so its thread finishes and the process can exit; safe to call twice,
+        and before mount."""
         self._watcher.stop()
+        if self._bridge is not None:
+            self._bridge.answer(None)
+
+    def on_unmount(self) -> None:
+        """However the window ends, a body waiting at a question reads end of
+        input, so its thread finishes and the process can exit."""
+        if self._bridge is not None:
+            self._bridge.answer(None)
 
     # -- events in --
 
@@ -2640,10 +3024,22 @@ class WatchApp(App[None]):
         self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
-        """Focus into the open pane, on what its keys move."""
+        """Focus into the open pane, on what its keys move -- or, where a
+        command waits for an answer, on its field."""
         self._peek(None)
         self._close_menu()
         screen = self.session.screen
+        waiting = self.session.waiting
+        talk = self._conversation(screen)
+        if waiting is not None and self.session.talking == screen and talk is not None:
+            talk.field(waiting.secret).focus()
+            return
+        if self.session.quitting:
+            self.query_one("#quit", QuitField).focus()
+            return
+        if screen == "setup":
+            self.query_one("#setup-rows", ListView).focus()
+            return
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
         elif screen == "distance":
@@ -2671,13 +3067,33 @@ class WatchApp(App[None]):
         return session.history_tab == "runs" and session.history is not None and session.opened_run is None
 
     def on_descendant_focus(self) -> None:
-        """The hints say what the keys do where focus is: the sidebar's, or the pane's."""
-        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused()))
+        """The hints say what the keys do where focus is: the sidebar's, a
+        command's answer field's, or the pane's."""
+        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused(), self._answering()))
+
+    def _answering(self) -> bool:
+        return isinstance(self.focused, AnswerField)
 
     def _menu_focused(self) -> bool:
         return self.focused is self.query_one("#sidebar")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        if isinstance(event.input, AnswerField):
+            # Cleared before anything else: a hidden answer is handed to the
+            # command and kept by no widget.
+            line = event.value
+            event.input.value = ""
+            self._answer(line)
+            return
+        if isinstance(event.input, QuitField):
+            yes = event.value.strip().lower() in ("y", "yes")
+            event.input.value = ""
+            if yes:
+                self.close()
+                self.exit()
+            else:
+                self.action_keep_window()
+            return
         if event.input.id == "criterion":
             # The number stays in the field; its timeline is read beneath it.
             self.session.criterion = event.value.strip()
@@ -2692,8 +3108,71 @@ class WatchApp(App[None]):
         self._render()
 
     def action_quit(self) -> None:
+        """`shift+q`: quit -- asked first while a command waits for an
+        answer (`QUIT_ASK`), since quitting ends it at that question."""
+        if self.session.waiting is not None and not self.session.quitting:
+            self.session.quitting = True
+            self._render()
+            self.query_one("#quit", QuitField).focus()
+            return
         self.close()
         self.exit()
+
+    def action_keep_window(self) -> None:
+        """No to `QUIT_ASK`: the window and the conversation stay."""
+        self.session.quitting = False
+        self._render()
+        self._focus_screen()
+
+    # -- a conversation: a command's body, a pane's lines and questions --
+
+    def _converse(self, name: str) -> None:
+        """Enter on a row that starts a command (`COMMANDS`): its body on the
+        worker with this screen's `Talk`, one conversation at a time."""
+        command, body = COMMANDS[name]
+        tier = self.session.on_talk(self.session.screen, command)
+        if tier is None:
+            self._render()
+            return
+        bridge = Bridge(self)
+        self._bridge = bridge
+        self._talk_work = partial(converse, partial(body, self.session.root), bridge.talk())
+        self._start(tier)
+
+    def _said(self, text: str) -> None:
+        """On the loop: what the command printed."""
+        self.session.on_said(text)
+        self._render_talks()
+
+    def _asked(self, prompt: str, secret: bool) -> None:
+        """On the loop: the command's question, last in its pane, the field
+        under it focused when that pane is open."""
+        self.session.on_asked(prompt, secret)
+        self._render()
+        if self.session.talking == self.session.screen:
+            self.call_after_refresh(self._focus_screen)
+
+    def _answer(self, line: str | None) -> None:
+        """The line typed at the question, or None -- end of input -- handed
+        to the waiting body."""
+        if self.session.waiting is None or self._bridge is None:
+            return
+        self.session.on_answered(line)
+        self._bridge.answer(line)
+        self._render()
+        self.call_after_refresh(self._focus_screen)
+
+    def action_end_input(self) -> None:
+        """Escape at a command's question: end of input, never a yes."""
+        self._answer(None)
+
+    def _conversation(self, screen: str) -> "Conversation | None":
+        """The widget a screen's conversation is drawn in."""
+        if screen == "home":
+            return self.query_one("#talk-home", Conversation)
+        if screen in tab_ids("settings"):
+            return self.query_one("#talk-settings", Conversation)
+        return None
 
     # -- the peek: the highlighted line in full, when its row trimmed it --
 
@@ -2739,8 +3218,12 @@ class WatchApp(App[None]):
             self.session.on_open(item.pane)
             self._opened_pane()
             return
+        if isinstance(item, TodoItem) and item.todo.runs is not None:
+            # A row that starts a command: its conversation in this pane.
+            self._converse(item.todo.runs)
+            return
         if isinstance(item, TodoItem):
-            # A row of Home opens where it says; it starts nothing.
+            # A row of Home opens where it says.
             opens = item.todo.opens
             if opens in TAB_IDS:
                 self.session.on_tab(opens)
@@ -2786,6 +3269,9 @@ class WatchApp(App[None]):
                 rerun_commands=self.session.look_typed or self.session.rerun_commands_on_save,
             )
             self.session.look_typed = False
+        elif tier is Tier.COMMAND:
+            assert self._talk_work is not None
+            work, self._talk_work = self._talk_work, None
         elif tier is Tier.CHAT:
             work = partial(
                 self._ask,
@@ -2891,6 +3377,8 @@ class WatchApp(App[None]):
                 self.session.on_chat_done(event.worker.result)
                 self._spend_chat(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
+            elif tier is Tier.COMMAND:
+                self._talk_done(event.worker.result)
             else:
                 self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
@@ -2901,11 +3389,27 @@ class WatchApp(App[None]):
                     self._read_shown()
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
+            if tier is Tier.COMMAND:
+                self._talk_done(None)
         elif event.state is not WorkerState.CANCELLED:
             return  # pending, running
         following = self.session.after(tier)
         self._render()
         self._start(following)
+
+    def _talk_done(self, code: int | None) -> None:
+        """A conversation ended -- its exit code, or None for a bug, which
+        `on_error` kept. What it may have written is read again: the trust
+        file's answers now, and the open tab of History or Settings; the look
+        that follows (`Session.on_talk_done`) reads the rest."""
+        if self.session.talking is not None:
+            self.session.on_talk_done(code)
+        self._bridge = None
+        self._refresh_consent()
+        if self.session.pane in ("history", "settings"):
+            self._read_shown()
+        if isinstance(self.focused, AnswerField) or self.focused is None:
+            self.call_after_refresh(self._focus_screen)
 
     def _read_done(self, event: Worker.StateChanged) -> None:
         """A tab's read came back: its lines replace what the tab showed. A
@@ -2967,7 +3471,13 @@ class WatchApp(App[None]):
         self.query_one("#transcript", Static).update(transcript_text(session))
         chat.scroll_end(animate=False)
         self.query_one("#askrow").border_subtitle = status(session)[0]
-        self.query_one("#hints", Static).update(hints(session, self._menu_focused()))
+        self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
+        self._render_talks()
+        self._render_setup_rows()
+        self.query_one("#quitrow").set_class(session.quitting, "-shown")
+        waiting_in = pane_of(session.talking) if session.waiting is not None and session.talking else None
+        for item in self.query(SideItem):
+            item.waiting(item.pane == waiting_in)
         self.query_one("#body").set_class(not main, "-hidden")
         self.query_one("#derived").set_class(screen in DERIVED, "-shown")
         if screen == "tree":
@@ -3021,6 +3531,48 @@ class WatchApp(App[None]):
         )
         last = len(runs.rows) - 1
         widget.index = last if index is None else min(index, last)
+
+    def _render_talks(self) -> None:
+        """Each conversation widget: the conversation its screen holds -- Home,
+        or the Settings tab open -- its lines, and the question pinned under
+        them with its field when one waits."""
+        session = self.session
+        for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab)):
+            widget = self.query_one(widget_id, Conversation)
+            talked = session.talks.get(screen)
+            widget.set_class(talked is not None, "-shown")
+            if talked is None:
+                continue
+            asking = talked.asking if session.talking == screen else None
+            shown = talked.shown()
+            if asking is not None:
+                shown = shown[:-1]
+            # Broken at the pane's width under each line's own column (`reflowed`).
+            fits = self._text_width() - 2
+            text = Text(shown[0], style=SECONDARY)
+            for line in reflowed(shown[1:], fits):
+                text.append("\n")
+                text.append(Text(line))
+            widget.query_one(".transcript", Static).update(text)
+            widget.query_one(".said", VerticalScroll).scroll_end(animate=False)
+            widget.query_one(".question").set_class(asking is not None, "-shown")
+            widget.query_one(".prompt", Static).update(Text(asking or ""))
+            widget.query_one(".answer").set_class(talked.secret, "-off")
+            widget.query_one(".hidden").set_class(not talked.secret, "-off")
+
+    def _render_setup_rows(self) -> None:
+        """The Setup tab's rows that start a command (`views.setup_rows`),
+        rebuilt only when they changed; shown on that tab alone."""
+        widget = self.query_one("#setup-rows", ListView)
+        widget.set_class(self.session.screen == "setup", "-shown")
+        rows = setup_rows(self.session.consent.paused)
+        if rows == self._setup_rows:
+            return
+        self._setup_rows = rows
+        index = widget.index
+        widget.clear()
+        widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
+        widget.index = min(index or 0, len(rows) - 1)
 
     def _render_home(self) -> None:
         """Home: the status over its rows (`views.home`). The rows are rebuilt
@@ -3155,6 +3707,13 @@ class WatchApp(App[None]):
             lines = rows_text(head, rows)
         else:
             lines = pane_lines(session, screen)
+            if screen == "setup":
+                lines += [line for row in setup_rows(session.consent.paused) for line in row.lines()]
+        # The command run here, as the pane shows it: a hidden answer is in
+        # no line of it.
+        talk = talk_lines(session, screen)
+        if talk:
+            lines = [*lines, "", *talk]
         return "\n".join(lines)
 
     # -- the report body: the outline --
