@@ -35,8 +35,10 @@ import samt.measure
 import samt.setup
 from samt import vault
 from samt.cli import (
+    EXIT_NO_REPORT,
     EXIT_OK,
     Talk,
+    init_app,
     measure_app,
     pause_app,
     resume_app,
@@ -200,9 +202,80 @@ def test_next_asks_and_says_through_talk(recorded: Recorder, tmp_path: Path, mon
     said_through_talk(result, recorded)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "code"),
+    [([], 1), (["--details"], 1), (["--write"], EXIT_OK), (["--draft"], EXIT_NO_REPORT), (["--write", "--draft"], EXIT_NO_REPORT)],
+)
+def test_init_off_a_terminal_says_through_talk(recorded: Recorder, project: Path, arguments: list[str], code: int):
+    (project / "FINAL_RESULT.md").unlink()
+    (project / "PROJECT_STATE.md").unlink()
+    result = runner.invoke(init_app, [str(project), *arguments])
+    assert result.exit_code == code, result.stderr
+    said_through_talk(result, recorded)
+
+
+def test_init_with_nothing_to_create_says_through_talk(recorded: Recorder, project: Path, tty):
+    (project / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
+    result = runner.invoke(init_app, [str(project), "--write"], input="\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "samt:agent" in (project / "CLAUDE.md").read_text(encoding="utf-8")
+    said_through_talk(result, recorded)
+
+
+def test_init_at_a_terminal_asks_and_says_through_talk(recorded: Recorder, tmp_path: Path, tty, keyed):
+    # No to setup, no to the draft, which agent: the note to paste, and CLAUDE.md.
+    result = runner.invoke(init_app, [str(tmp_path), "--write"], input="n\nn\n1 4\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (tmp_path / "CLAUDE.md").is_file()
+    said_through_talk(result, recorded)
+
+
+def test_init_runs_setup_through_the_talk_it_was_given(recorded: Recorder, tmp_path: Path, tty, keyed):
+    # Yes to setup, whose questions end here: every line of them through it too.
+    result = runner.invoke(init_app, [str(tmp_path), "--write"], input="\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    said_through_talk(result, recorded)
+
+
+@pytest.mark.parametrize("arguments", [["--write"], ["--write", "--draft"]])
+def test_the_draft_asks_and_says_through_talk(recorded: Recorder, tmp_path: Path, monkeypatch, tty, keyed, arguments: list[str]):
+    from test_draft import drafted, question
+
+    use_client(monkeypatch, ScriptedClient(question(), drafted()))
+    # No to setup; yes to the offer where one is made; the description, an
+    # answer to its question, the review's yes; no note.
+    offer = "y\n" if arguments == ["--write"] else ""
+    result = runner.invoke(init_app, [str(tmp_path), *arguments], input=f"n\n{offer}a todo app\n\nweb only\n\ny\nnone\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Drafted by" in (tmp_path / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    said_through_talk(result, recorded)
+
+
 def test_the_window_talk_is_a_person_at_a_terminal():
     """The window only exists at a terminal: its `Talk` says so, as the
     plan's split bodies take `tty=True` from the window."""
     from samt.watch import Bridge
 
     assert Bridge(app=None).talk().tty is True  # type: ignore[arg-type]
+
+
+def test_the_window_talk_never_looks_at_the_console_for_a_line_waiting(monkeypatch):
+    """`screen.paragraph` looks at the terminal's buffer for the rest of a
+    paste. In the window that buffer is keys for the window: looked at, a key
+    pressed there would take the mark off the next line."""
+    from samt import screen
+    from samt.watch import Bridge
+
+    monkeypatch.setattr(screen, "typed_ahead", lambda: True)
+    prompts: list[str] = []
+    typed = iter(["first", "second", ""])
+
+    def ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(typed)
+
+    talk = Bridge(app=None).talk()  # type: ignore[arg-type]
+    assert screen.paragraph(ask, talk.waiting) == "first\nsecond"
+    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE]
+    # At a terminal the look is `screen.paragraph`'s own, as it was.
+    assert samt.cli.at_terminal().waiting is None

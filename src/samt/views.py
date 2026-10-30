@@ -77,7 +77,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from samt.models import (
@@ -1313,6 +1313,10 @@ class Facts:
     set_up: bool = True
     """`samt setup` has been answered for this folder."""
 
+    keyed: bool = True
+    """A key for the provider a call would go to is there (`proposer.has_key`).
+    Read where the draft's row is on Home, and only there."""
+
     checked: str | None = None
     """When the verdicts on screen were made, in the header's words."""
 
@@ -1338,8 +1342,8 @@ class Todo:
     """One row of Start here or of "Needs you": a number or a kind, the key
     that does it from anywhere, its words, the lines beneath them, and on the
     right where Enter goes -- or, for a command the window cannot start yet,
-    what to type. `opens` is the pane or Phases tab Enter opens; `runs`, the
-    command Enter starts in the pane, by its name in the window's table
+    what to type. `opens` is the pane or tab Enter opens; `runs`, the command
+    Enter starts in the pane, by its name in the window's table
     (`watch.COMMANDS`); neither, and Enter does nothing."""
 
     number: str
@@ -1392,6 +1396,13 @@ TYPED = "{command}, in a terminal"
 """Where a row's command goes until the window can start it."""
 
 SYNC_WORDS = "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)"
+
+SETUP_FIRST_WORDS = "choose where model calls go and store the key (free)"
+DRAFT_WORDS = "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)"
+NEEDS_KEY = "needs a key: choose where model calls go first"
+UNCHANGED = "free; nothing that exists is changed"
+"""Start here's rows for `samt init --write`, the draft and setup. A row that
+cannot run yet says why on its own line, and Enter goes to what it needs."""
 
 PAUSE_WORDS = "pause: nothing automatic runs here until resume (free)"
 PAUSE_ALL_WORDS = "pause every project on this machine (free)"
@@ -1478,36 +1489,55 @@ def home_status(facts: Facts) -> list[tuple[str, tuple[str, ...]]]:
     return rows
 
 
+def draft_row(facts: Facts) -> Todo | None:
+    """The goal assistant's row, while the goal is missing or still the
+    scaffold -- the draft replaces only a scaffold. Without a key it says what
+    it needs, and Enter goes there; a goal file that does not exist is created
+    first, as `samt init --write --draft` creates it, and the row says so."""
+    if "FINAL_RESULT.md" not in facts.missing and not facts.scaffold:
+        return None
+    if not facts.keyed:
+        return Todo(number="", words=DRAFT_WORDS, more=(NEEDS_KEY,), where="enter: Settings", opens="setup")
+    more = (f"creates {_files(facts.missing)} first ({UNCHANGED})",) if facts.missing else ()
+    return Todo(number="", words=DRAFT_WORDS, key="enter", more=more, runs="draft")
+
+
+def _files(missing: tuple[str, ...]) -> str:
+    return "the two files" if len(missing) == 2 else missing[0]
+
+
 def start_here(facts: Facts) -> list[Todo]:
     """What to do first: in a folder with no goal, the two files, the draft
     and setup; before this session's first check, setup when it was never
-    answered, the draft over a scaffold, the check, and the agents when they
-    never ran here. After a check, nothing: "Needs you" says what is next."""
-    rows: list[tuple[str, str, str, str | None]] = []
-    setup = ("choose where model calls go and store the key (free)", "", "enter: Settings", "settings")
-    draft = (
-        "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)",
-        "",
-        TYPED.format(command="samt init --draft"),
-        None,
-    )
+    answered, the draft over a scaffold -- which stays while the goal is
+    still the scaffold, checked or not -- the check, and the agents when they
+    never ran here. After a check, nothing else: "Needs you" says what is next."""
+    setup = Todo(number="", words=SETUP_FIRST_WORDS, where="enter: Settings", opens="setup")
+    draft = draft_row(facts)
+    rows: list[Todo] = []
     if facts.missing:
-        files = "the two files" if len(facts.missing) == 2 else facts.missing[0]
-        rows.append((f"create {files} (free; nothing that exists is changed)", "", TYPED.format(command="samt init --write"), None))
-        rows.append(draft)
-        rows.append(setup)
-    elif facts.report is None:
-        if not facts.set_up:
-            rows.append(setup)
-        if facts.scaffold:
+        rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", key="enter", runs="init"))
+        if draft is not None:
             rows.append(draft)
-        rows.append((f"check the project against the goal ({facts.price})", "shift+c", "", None))
-        if facts.agents is None:
-            rows.append(("the agents read the code against the goal (paid)", "shift+a", TYPED.format(command="samt agents"), "agents"))
-    return [
-        Todo(number=str(number), words=words, key=key, where=where, opens=opens)
-        for number, (words, key, where, opens) in enumerate(rows, start=1)
-    ]
+        rows.append(setup)
+    else:
+        if facts.report is None and not facts.set_up:
+            rows.append(setup)
+        if draft is not None:
+            rows.append(draft)
+        if facts.report is None:
+            rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", key="shift+c"))
+            if facts.agents is None:
+                rows.append(
+                    Todo(
+                        number="",
+                        words="the agents read the code against the goal (paid)",
+                        key="shift+a",
+                        where=TYPED.format(command="samt agents"),
+                        opens="agents",
+                    )
+                )
+    return [replace(row, number=str(number)) for number, row in enumerate(rows, start=1)]
 
 
 def from_the_checks(report: Report | None) -> list[Todo]:

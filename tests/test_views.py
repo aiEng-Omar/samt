@@ -856,13 +856,13 @@ def test_a_folder_with_no_goal_says_so_and_offers_the_first_steps():
     assert rows[0].words == "create the two files (free; nothing that exists is changed)"
     assert rows[1].words.startswith("describe what you are building; samt drafts the goal (paid;")
     assert rows[2].words == "choose where model calls go and store the key (free)"
-    # Nothing on Home starts a command yet: the two commands are named, and
-    # the one row that goes somewhere opens Settings.
-    assert [(row.where, row.opens) for row in rows] == [
-        ("samt init --write, in a terminal", None),
-        ("samt init --draft, in a terminal", None),
-        ("enter: Settings", "settings"),
+    # The first two start their commands here; setup's opens Settings on its tab.
+    assert [(row.key, row.where, row.opens, row.runs) for row in rows] == [
+        ("enter", "", None, "init"),
+        ("enter", "", None, "draft"),
+        ("", "enter: Settings", "setup", None),
     ]
+    assert rows[1].more == ("creates the two files first (free; nothing that exists is changed)",)
     one = home_views.Facts(None, None, missing=("PROJECT_STATE.md",))
     assert home_views.no_goal_words(one.missing)[0].startswith("This folder has a goal but no PROJECT_STATE.md yet.")
     assert home_views.start_here(one)[0].words == "create PROJECT_STATE.md (free; nothing that exists is changed)"
@@ -998,3 +998,40 @@ def test_the_problems_have_samt_nexts_names():
 
 
 NO_MODEL_CALL_PRICE = "no model call"
+
+
+def test_the_draft_row_is_there_while_the_goal_is_missing_or_still_the_scaffold(planted: Path):
+    inputs = load(planted)
+    draft = home_views.DRAFT_WORDS
+    wording = lambda facts: [row.words for row in home_views.start_here(facts)]  # noqa: E731
+    # Missing, or the scaffold: there.
+    assert draft in wording(home_views.Facts(None, None, missing=("FINAL_RESULT.md",)))
+    assert draft in wording(home_views.Facts(None, None, missing=("PROJECT_STATE.md",), scaffold=True))
+    assert draft in wording(home_views.Facts(inputs, None, scaffold=True, agents=AGENTS))
+    # A goal a person wrote, beside no state file or a state file: not there,
+    # as `samt init --write --draft` refuses it.
+    assert draft not in wording(home_views.Facts(None, None, missing=("PROJECT_STATE.md",)))
+    assert draft not in wording(home_views.Facts(inputs, None, agents=AGENTS))
+    # A check on the scaffold leaves it there: it is still the way to a goal.
+    report = judged(planted).report
+    assert wording(home_views.Facts(inputs, report, scaffold=True, agents=AGENTS)) == [draft]
+    assert wording(home_views.Facts(inputs, report, agents=AGENTS)) == []
+
+
+def test_a_draft_row_without_a_key_says_why_on_its_own_line_and_goes_to_what_it_needs(planted: Path):
+    for facts in (
+        home_views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md"), keyed=False),
+        home_views.Facts(load(planted), None, scaffold=True, keyed=False),
+    ):
+        [row] = [row for row in home_views.start_here(facts) if row.words == home_views.DRAFT_WORDS]
+        assert row.more == (home_views.NEEDS_KEY,) == ("needs a key: choose where model calls go first",)
+        assert (row.runs, row.opens, row.where, row.key) == (None, "setup", "enter: Settings", "")
+        assert home_views.NEEDS_KEY in home_views.home_text(facts)[-5:] or any(home_views.NEEDS_KEY in line for line in home_views.home_text(facts))
+
+
+def test_the_state_file_alone_missing_beside_a_scaffold_names_that_file():
+    facts = home_views.Facts(None, None, missing=("PROJECT_STATE.md",), scaffold=True)
+    [create, draft, setup] = home_views.start_here(facts)
+    assert create.words == "create PROJECT_STATE.md (free; nothing that exists is changed)"
+    assert draft.more == ("creates PROJECT_STATE.md first (free; nothing that exists is changed)",)
+    assert setup.opens == "setup"

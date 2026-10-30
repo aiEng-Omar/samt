@@ -3406,7 +3406,7 @@ def test_a_look_names_the_missing_files_and_home_says_there_is_no_goal(planted: 
     s.on_look_done(looked)
     lines = home_lines(s)
     assert lines[0].startswith("This folder has no goal yet.")
-    assert "1  create FINAL_RESULT.md (free; nothing that exists is changed)  samt init --write, in a terminal" in lines
+    assert "1  enter  create FINAL_RESULT.md (free; nothing that exists is changed)" in lines
     # A goal that reads is not a folder with no goal.
     write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` exists\n")
     s.on_look_done(look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never))
@@ -4055,8 +4055,9 @@ async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sid
 def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli():
     rows = [*samt.views.setup_rows(False), *samt.views.setup_rows(True)]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, behind=True))
+    rows += samt.views.start_here(samt.views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md")))[:2]
     assert {row.runs for row in rows} == set(samt.watch.COMMANDS) == {
-        "sync", "pause", "pause-all", "resume", "resume-all", "setup",
+        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft",
     }
     assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
     assert [row.runs for row in samt.views.setup_rows(True)] == ["setup", "resume", "resume-all"]
@@ -4067,6 +4068,7 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     # Each is typed as the command line types it; the body is `cli`'s.
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
         "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
+        "samt init --write", "samt init --write --draft",
     ]
 
 
@@ -4175,7 +4177,7 @@ async def start_setup(app, pilot) -> None:
 
 
 async def answer_setup(
-    app, pilot, answers: list[str | None], *, frames: list[str] | None = None, end: bool = True
+    app, pilot, answers: list[str | None], *, frames: list[str] | None = None, end: bool = True, screen: str = "setup"
 ) -> None:
     """Each answer typed in the pane's field and Enter -- None: Escape --
     question after question, then (`end`) the conversation's end, which may
@@ -4185,10 +4187,10 @@ async def answer_setup(
         await reached(
             app,
             pilot,
-            lambda: app.session.talks["setup"].code is not None
+            lambda: app.session.talks[screen].code is not None
             or (app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField)),
         )
-        if app.session.talks["setup"].code is not None:
+        if app.session.talks[screen].code is not None:
             break
         talked, field = app.session.waiting, app.focused
         count = len(talked.lines)
@@ -4198,14 +4200,14 @@ async def answer_setup(
             for character in answer:
                 await pilot.press("minus" if character == "-" else character)
             if frames is not None:
-                frames += [frame(app)[0], app.screen_text(), shown(app, "#talk-settings .transcript")]
+                frames += [frame(app)[0], app.screen_text(), shown(app, f"#talk-{'home' if screen == 'home' else 'settings'} .transcript")]
             await pilot.press("enter")
         else:
             field.value = answer
             await pilot.press("enter")
         await reached(app, pilot, lambda: len(talked.lines) > count)
     if end:
-        await settle(app, pilot, lambda: app.session.talks["setup"].code is not None and app.session.busy is None)
+        await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
 
 
 def _moment_free(lines: list[str], root: Path) -> list[str]:
@@ -4438,3 +4440,607 @@ def test_a_transcript_is_never_taller_than_its_pane_lets_it_be_drawn():
     assert samt.watch.talk_rows(60, asking=True) == samt.watch.TALK_ROWS
     assert samt.watch.talk_rows(25, asking=True) == 12 and samt.watch.talk_rows(25, asking=False) == 13
     assert samt.watch.talk_rows(0, asking=True) == 1  # before the first layout
+
+
+# --- init, the note and the draft from Home (step 6 of the plan) ---
+
+
+@pytest.fixture
+def first_minute(monkeypatch, first_setup):
+    """`first_setup`'s person at a terminal, with a key exported, no model
+    named, and a client that drafts: a folder's first minute. Returns the client."""
+    from test_cli import use_client
+    from test_draft import drafted
+    from test_proposer import FakeClient
+
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    client = FakeClient(drafted())
+    use_client(monkeypatch, client)
+    return client
+
+
+def bare_folder(root: Path) -> Path:
+    """A project with a file and neither of samt's two: the first minute."""
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "app.py").write_text("class Store:\n    def save(self):\n        pass\n", encoding="utf-8")
+    return root
+
+
+def scaffold_folder(root: Path) -> Path:
+    """`bare_folder` after `samt init --write` off a terminal."""
+    import samt.setup
+    from samt.cli import init_app
+
+    bare_folder(root)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(samt.setup, "interactive", lambda: False)
+        assert CliRunner().invoke(init_app, [str(root), "--write"]).exit_code == 0
+    return root
+
+
+def init_at_a_terminal(root: Path, answers: list[str | None], monkeypatch, secret: str = "") -> tuple[list[str], int]:
+    """`samt init ROOT --write` typed at a terminal with `answers`: the screen
+    as a person reads it, each question one line with its answer."""
+    import samt.setup
+    from samt.cli import init_app
+
+    monkeypatch.setattr(samt.setup, "read_secret", _secret_at_a_terminal([secret]))
+    typed = "".join(f"{answer or ''}\n" for answer in answers)
+    result = CliRunner().invoke(init_app, [str(root), "--write"], input=typed)
+    return result.output.splitlines(), result.exit_code
+
+
+async def start_on_home(app, pilot, runs: str) -> None:
+    """Enter on the row of Home that starts `runs`."""
+    rows = app.query_one("#todo", ListView)
+    with_row = lambda: [at for at, item in enumerate(rows.children) if getattr(getattr(item, "todo", None), "runs", None) == runs]  # noqa: E731
+    await reached(app, pilot, lambda: bool(with_row()))
+    rows.index = with_row()[0]
+    rows.focus()
+    await pilot.press("enter")
+
+
+def up_to_the_closing_steps(lines: list[str]) -> list[str]:
+    """A terminal's screen without the section the window leaves to Home."""
+    return lines[: lines.index("Next")] if "Next" in lines else lines
+
+
+@pytest.mark.anyio
+async def test_init_from_home_is_the_command_s_screen_question_for_question(tmp_path: Path, monkeypatch, first_minute):
+    """No to setup, no to the draft, CLAUDE.md for the note: the pane shows
+    what the terminal shows, but for the closing steps, which are Home's --
+    and writes what the command writes, byte for byte."""
+    from samt import ledger
+    from samt.trust import DEFAULT
+
+    answers = ["n", "n", "1"]
+    twin = bare_folder(tmp_path / "a" / "notes")
+    terminal, code = init_at_a_terminal(twin, answers, monkeypatch)
+    assert code == 0, terminal
+
+    root = bare_folder(tmp_path / "b" / "notes")
+    app, calls, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, answers, screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == code == 0
+        assert talked.shown()[0] == "samt init --write"
+        assert list(talked.shown()[1:]) == up_to_the_closing_steps(terminal)
+        assert conversation_lines(app, "#talk-home") == talked.shown()
+        # Each question in init's order: setup's, then the draft's, then the note's.
+        lines = list(talked.lines)
+        at = [next(i for i, line in enumerate(lines) if line.startswith(q)) for q in (samt.setup.OFFER, "Draft FINAL_RESULT.md now?", "Agent?")]
+        assert at == sorted(at)
+        # Home shows the goal now, from the look that followed; no row to create.
+        await reached(app, pilot, lambda: app.session.missing == () and app.session.scaffold)
+        await pilot.pause()
+        home = app.screen_text()
+        assert home.startswith("Goal ") and "1 phase, 1 criterion" in home
+        assert "create the two files" not in home and samt.views.DRAFT_WORDS in home
+        assert "samt watch" not in "\n".join(lines)  # Home, in place of naming a command to type
+        assert frame(app)[1] <= PALETTE
+    for name in ("FINAL_RESULT.md", "PROJECT_STATE.md", "CLAUDE.md"):
+        assert (root / name).is_file() and (twin / name).is_file()
+    assert (root / "CLAUDE.md").read_bytes() == (twin / "CLAUDE.md").read_bytes()
+    assert first_minute.calls == [] and ledger.read(root)[0] == [] and calls == []
+
+
+@pytest.mark.anyio
+async def test_init_from_home_runs_setup_where_init_offers_it_and_records_what_it_records(
+    tmp_path: Path, monkeypatch, first_setup
+):
+    """Yes to setup, in init's flow: its five questions and its probe, then
+    the draft's offer with the key it just stored, as the command's order has
+    it; the entry the same as the command's."""
+    from samt import keystore
+    from samt.trust import DEFAULT
+    from samt.trust import load as load_trust
+
+    answers = ["", *FIRST_SETUP, "", "none"]
+    twin = bare_folder(tmp_path / "a" / "notes")
+    terminal, code = init_at_a_terminal(twin, [a for at, a in enumerate(answers) if at != SETUP_SECRET + 1], monkeypatch, SETUP_KEY)
+    assert code == 0, terminal
+    by_command, _ = load_trust(twin)
+    keystore.forget((KEY_ENV,))
+
+    root = bare_folder(tmp_path / "b" / "notes")
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    drawn: list[str] = []
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, answers, frames=drawn, screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0
+        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(up_to_the_closing_steps(terminal), twin)
+        lines = list(talked.lines)
+        assert lines.index(KEY_PROMPT) < next(i for i, line in enumerate(lines) if line.startswith("Draft FINAL_RESULT.md now?"))
+        for text in [*drawn, frame(app)[0], app.screen_text(), repr(app.session), *app.session.crashes]:
+            assert SETUP_KEY not in text
+        # The answers hold from now, as after setup from Settings.
+        assert app.session.run_tests and app._timeout == 120
+    by_window, note = load_trust(root)
+    assert note is None
+    assert by_window.model_copy(update={"set_at": None}) == by_command.model_copy(update={"set_at": None})
+    assert keystore.read(KEY_ENV).value == SETUP_KEY
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("escaped", range(3))
+async def test_escape_at_any_question_of_init_is_end_of_input_and_never_a_yes(tmp_path: Path, first_minute, escaped: int):
+    """Setup's offer is Enter-is-yes and the note's too; Escape is no at each,
+    and it spends nothing and adds no note."""
+    from samt import ledger
+    from samt.trust import DEFAULT
+    from samt.trust import load as load_trust
+
+    answers: list[str | None] = [*["n", "n", "none"][:escaped], None, None, None]
+    root = bare_folder(tmp_path / "notes")
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, answers, screen="home")
+        assert app.session.talks["home"].code == 0
+    assert first_minute.calls == [] and ledger.read(root)[0] == []
+    assert not load_trust(root)[0].set_up
+    assert not (root / "CLAUDE.md").exists()
+    assert "TODO" in (root / "FINAL_RESULT.md").read_text(encoding="utf-8")  # the files stay, the scaffold stays
+
+
+DRAFT_ROW = ["y", "a todo app", "", "y", "none"]
+"""The draft's row, all the way: yes to the offer, a description and the empty
+line that ends it, yes at the review, no note."""
+
+
+@pytest.mark.anyio
+async def test_the_draft_from_home_is_the_command_s_screen_and_writes_what_it_writes(tmp_path: Path, monkeypatch, first_minute):
+    from samt import ledger
+    from samt.draft import OFFER_TITLE
+    from samt.trust import DEFAULT
+
+    # The command offers the draft where it created the scaffold; the row is
+    # the same offer over a scaffold already here. From the offer to what each
+    # made (`Created`), the same lines.
+    twin = bare_folder(tmp_path / "a" / "notes")
+    terminal, code = init_at_a_terminal(twin, ["n", *DRAFT_ROW], monkeypatch)
+    assert code == 0, terminal
+
+    root = scaffold_folder(tmp_path / "b" / "notes")
+    app, calls, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, DRAFT_ROW, screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0
+        # Reached directly: setup is not offered, and the offer is the
+        # first line in the pane.
+        assert not any(line.startswith(samt.setup.OFFER) for line in talked.lines)
+        assert talked.lines[0] == OFFER_TITLE
+        from_offer = terminal[terminal.index(OFFER_TITLE) : terminal.index("Created")]
+        assert list(talked.lines[: talked.lines.index("Created")]) == from_offer
+        # Four items, then the question, before the one call.
+        rows = list(talked.lines)
+        at = rows.index(OFFER_TITLE)
+        labels = [row.split()[0] for row in rows[at + 1 :] if row.split() and row.split()[0].endswith(":")][:4]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
+        # Home shows the goal the draft wrote, and offers no draft over it.
+        await reached(app, pilot, lambda: not app.session.scaffold)
+        await pilot.pause()
+        assert samt.views.DRAFT_WORDS not in app.screen_text()
+        assert "1 phase, 1 criterion" in app.screen_text()  # no runner here, so no command line
+    assert (root / "FINAL_RESULT.md").read_bytes() == (twin / "FINAL_RESULT.md").read_bytes()
+    assert len(first_minute.calls) == 2  # one for the twin, one here
+    [line] = ledger.read(root)[0]
+    assert line.kind == "draft" and line.source == "cli"
+    assert calls == []  # no check ran
+
+
+@pytest.mark.anyio
+async def test_the_draft_row_in_a_folder_with_no_goal_creates_the_files_then_offers_it(tmp_path: Path, monkeypatch, first_minute):
+    from samt.draft import OFFER_TITLE
+    from samt.trust import DEFAULT
+
+    twin = bare_folder(tmp_path / "a" / "notes")
+    terminal, code = init_at_a_terminal(twin, ["n", *DRAFT_ROW], monkeypatch)
+    assert code == 0, terminal
+    root = bare_folder(tmp_path / "b" / "notes")
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        assert "creates the two files first" in app.screen_text()
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, DRAFT_ROW, screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0
+        # Here the two runs made the same files: the same lines to the closing steps.
+        assert list(talked.lines) == up_to_the_closing_steps(terminal[terminal.index(OFFER_TITLE) :])
+    assert (root / "FINAL_RESULT.md").read_bytes() == (twin / "FINAL_RESULT.md").read_bytes()
+    assert (root / "PROJECT_STATE.md").is_file()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", "n", None])
+async def test_enter_alone_at_the_draft_s_offer_spends_nothing_and_says_so(tmp_path: Path, first_minute, answer):
+    """Enter alone, a typed no and Escape are each no: no call, no ledger line,
+    the scaffold as it was, and `not run; nothing spent` said -- the note's
+    question still follows, as in the command's own order."""
+    from samt import ledger
+
+    root = scaffold_folder(tmp_path / "notes")
+    goal = (root / "FINAL_RESULT.md").read_bytes()
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, [answer, "none"], screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0 and "samt: not run; nothing spent" in talked.lines
+    assert first_minute.calls == [] and ledger.read(root)[0] == []
+    assert (root / "FINAL_RESULT.md").read_bytes() == goal
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("escaped", range(4))
+async def test_escape_at_any_question_of_the_draft_writes_nothing(tmp_path: Path, first_minute, escaped: int):
+    """The offer, the description, its next line, the review: Escape is never
+    a yes to the file. At the next line it ends the paragraph, as end of input
+    does at a terminal (`screen.paragraph`), so what was typed is sent, under
+    the yes the offer already had."""
+    root = scaffold_folder(tmp_path / "notes")
+    goal = (root / "FINAL_RESULT.md").read_bytes()
+    answers: list[str | None] = [*["y", "a todo app", ""][:escaped], None, None, None, None]
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, answers, screen="home")
+        assert app.session.talks["home"].code == 0
+    assert (root / "FINAL_RESULT.md").read_bytes() == goal
+    assert len(first_minute.calls) == (1 if escaped >= 2 else 0)  # sent only once something was typed
+
+
+@pytest.mark.anyio
+async def test_a_folder_with_a_key_but_no_model_gets_the_one_message_and_no_description_is_asked(tmp_path: Path, monkeypatch):
+    """The offer's refusal: the row is there (a key is), and what it says when
+    no model resolves is what every paid door says."""
+    from test_proposer import FakeClient
+
+    from test_cli import use_client
+    from samt.proposer import MODEL_ENV
+    from samt.trust import DEFAULT
+
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    client = FakeClient()
+    use_client(monkeypatch, client)
+    root = scaffold_folder(tmp_path / "notes")
+    goal = (root / "FINAL_RESULT.md").read_bytes()
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await settle(app, pilot, lambda: app.session.talks["home"].code is not None and app.session.busy is None)
+        talked = app.session.talks["home"]
+        assert talked.code == EXIT_NO_REPORT and not talked.failed
+        assert any("this folder is not set up for samt" in line for line in talked.lines)
+    assert (root / "FINAL_RESULT.md").read_bytes() == goal and client.calls == []
+
+
+@pytest.mark.anyio
+async def test_a_draft_row_with_no_key_says_why_and_enter_opens_settings_on_setup(tmp_path: Path, monkeypatch):
+    from samt.trust import DEFAULT
+
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    root = bare_folder(tmp_path / "notes")
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        assert app.session.keyed is False
+        rows = app.query_one("#todo", ListView)
+        await reached(app, pilot, lambda: any(getattr(item, "todo", None) is not None for item in rows.children))
+        at = next(i for i, item in enumerate(rows.children) if getattr(getattr(item, "todo", None), "words", "") == samt.views.DRAFT_WORDS)
+        assert samt.views.NEEDS_KEY in app.screen_text() and samt.views.NEEDS_KEY in frame(app)[0]
+        # Settings left on another tab: the row still goes to Setup.
+        app.session.settings_tab = "health"
+        rows.index = at
+        rows.focus()
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.session.pane == "settings" and app.session.settings_tab == "setup")
+        assert "home" not in app.session.talks and not (root / "FINAL_RESULT.md").exists()
+        # A key there -- setup stored it -- and the next look makes the row run.
+        monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+        await pilot.press("L")
+        await settle(app, pilot, lambda: app.session.keyed is True)
+        facts = samt.watch.home_facts(app.session)
+        [row] = [row for row in samt.views.start_here(facts) if row.words == samt.views.DRAFT_WORDS]
+        assert row.runs == "draft" and row.more == ("creates the two files first (free; nothing that exists is changed)",)
+
+
+def test_a_look_asks_for_a_key_only_where_the_draft_s_row_is(planted: Path):
+    """A key may sit behind a keychain dialog: a look over a goal a person wrote
+    never goes near it, on every save."""
+    from datetime import date
+
+    from samt.init import goal_text
+
+    def asked() -> bool:
+        raise AssertionError("looked for a key")
+
+    # A goal a person wrote: never; nor beside no state file.
+    assert look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, keyed=asked).keyed is True
+    state = (planted / "PROJECT_STATE.md").read_bytes()
+    (planted / "PROJECT_STATE.md").unlink()
+    assert look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, keyed=asked).keyed is True
+    # A scaffold beside no state file: it is read, and it is a scaffold.
+    write(planted, "FINAL_RESULT.md", goal_text("app", None, date(2026, 10, 29)))
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, keyed=lambda: False)
+    assert looked.scaffold is True and looked.keyed is False and looked.missing == ("PROJECT_STATE.md",)
+    # A scaffold, both files.
+    (planted / "PROJECT_STATE.md").write_bytes(state)
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, keyed=lambda: False)
+    assert looked.scaffold is True and looked.keyed is False and looked.missing == ()
+    # No goal file.
+    (planted / "FINAL_RESULT.md").unlink()
+    looked = look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never, keyed=lambda: False)
+    assert looked.keyed is False and looked.missing == ("FINAL_RESULT.md",)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("answer", "added"), [("", True), ("n", False), (None, False)])
+async def test_the_note_from_home_is_the_command_s_question_on_the_file_that_is_there(tmp_path: Path, first_minute, answer, added: bool):
+    """A rules file here: `Add it? Enter is yes [Y/n]`, one block appended,
+    every other byte kept; a no and Escape leave the file as it was."""
+    root = bare_folder(tmp_path / "notes")
+    rules = b"# my rules\r\nkeep this\r\n"
+    (root / "CLAUDE.md").write_bytes(rules)
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, ["n", "n", answer], screen="home")
+        talked = app.session.talks["home"]
+        assert talked.code == 0
+        assert "Add it? Enter is yes [Y/n] " + (answer or "") in talked.lines
+    after = (root / "CLAUDE.md").read_bytes()
+    assert after.startswith(rules) and (b"samt:agent" in after) is added
+    assert after == rules or added
+
+
+@pytest.mark.anyio
+async def test_a_note_edited_by_hand_is_said_where_the_closing_steps_were(tmp_path: Path, first_minute):
+    """The closing steps are Home's; what was left alone is still said, under
+    the heading it has on the command line."""
+    from samt import notes
+
+    root = bare_folder(tmp_path / "notes")
+    (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
+    notes.install(root, "CLAUDE.md")
+    text = (root / "CLAUDE.md").read_text(encoding="utf-8")
+    (root / "CLAUDE.md").write_text(text.replace("Done", "DONE", 1), encoding="utf-8")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, ["n", "n"], screen="home")
+        lines = list(app.session.talks["home"].lines)
+    assert lines[lines.index("Next") + 1] == "  CLAUDE.md: the note was edited by hand; left as yours"
+    assert not any(line.lstrip().startswith("1.") for line in lines[lines.index("Next") :])
+
+
+@pytest.mark.anyio
+async def test_a_paragraph_pasted_at_the_description_arrives_whole(tmp_path: Path, first_minute):
+    """`Input` keeps a paste's first line; the description is a paragraph, and
+    a person pastes one. Joined in the field, nothing answered by it."""
+    from textual.events import Paste
+
+    root = scaffold_folder(tmp_path / "notes")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, ["y"], screen="home", end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "> ")
+        field = app.focused
+        count = len(app.session.talks["home"].lines)
+        field.post_message(Paste("a todo app\r\n\r\nthat keeps items\nacross restarts\n"))
+        await reached(app, pilot, lambda: field.value == "a todo app that keeps items across restarts")
+        # It answered nothing: the same question waits, until Enter.
+        assert app.session.waiting.asking == "> " and len(app.session.talks["home"].lines) == count
+        await pilot.press("enter")
+        await answer_setup(app, pilot, ["", "n", "none"], screen="home")
+        assert app.session.talks["home"].code == 0
+    [call] = first_minute.calls
+    assert "a todo app that keeps items across restarts" in str(call)
+
+
+@pytest.mark.anyio
+async def test_a_key_pasted_in_the_hidden_field_keeps_its_first_line(tmp_path: Path):
+    """A key is not a paragraph: a line ending after it is no part of it."""
+    from textual.events import Paste
+
+    root = bare_folder(tmp_path / "notes")
+    app, _, _ = make_app(root)
+
+    def asks(root_: Path, talk: samt.cli.Talk) -> None:
+        talk.say(f"read {len(talk.ask_secret('key: '))}")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(samt.watch.COMMANDS, "asks", ("asks", asks))
+        async with app.run_test(size=(100, 36)) as pilot:
+            await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+            app._converse("asks")
+            await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.HiddenField))
+            app.focused.post_message(Paste("abc\nnext"))
+            await reached(app, pilot, lambda: app.focused.value == "abc")
+            await pilot.press("enter")
+            await settle(app, pilot, lambda: app.session.talks["home"].code == 0 and app.session.busy is None)
+            assert "read 3" in app.session.talks["home"].lines
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(100, 36), (80, 24)])
+async def test_a_draft_longer_than_the_pane_can_be_read_back_before_it_is_approved(tmp_path: Path, monkeypatch, size):
+    """What is approved must be readable: at the review the top of a long draft
+    is above the pane. PageUp moves the transcript, the question and the focus
+    stay, a redraw with no new line leaves it there, and PageDown brings it back."""
+    from test_cli import use_client
+    from test_draft import drafted
+    from test_proposer import FakeClient
+
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    phases = [
+        {"title": f"Stage {n}", "criteria": [{"outcome": f"thing {n}.{m} works", "anchor": {"kind": "file_exists", "path": f"src/t{n}{m}.py"}} for m in range(4)]}
+        for n in range(1, 4)
+    ]
+    use_client(monkeypatch, FakeClient(drafted(*phases)))
+    root = scaffold_folder(tmp_path / "notes")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await answer_setup(app, pilot, ["y", "a big app", ""], screen="home", end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and "Enter is no [y/N]" in app.session.waiting.asking)
+        await pilot.pause()
+        field = app.focused
+        assert isinstance(field, samt.watch.AnswerField)
+        assert "Stage 1" not in frame(app)[0]  # the draft's top, above the pane
+        question = app.session.waiting.asking
+        seen = False
+        for _ in range(12):
+            await pilot.press("pageup")
+            await pilot.pause()
+            text = frame(app)[0]
+            assert app.focused is field and question.strip() in text
+            if "Stage 1" in text:
+                seen = True
+                break
+        assert seen, text
+        # A redraw with no new line: a file saved, the clock. It stays.
+        app._render()
+        await pilot.pause()
+        assert "Stage 1" in frame(app)[0]
+        # Keys for the transcript type nothing.
+        assert field.value == ""
+        for _ in range(12):
+            await pilot.press("pagedown")
+        await pilot.pause()
+        assert "Stage 1" not in frame(app)[0]
+        # The answer goes where it always went; new lines hold at the bottom.
+        await answer_setup(app, pilot, ["n", "none"], screen="home")
+        assert app.session.talks["home"].code == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(120, 40), (100, 36), (80, 24)])
+async def test_the_draft_s_four_items_are_all_on_screen_above_its_question(tmp_path: Path, first_minute, size):
+    """Rule 5: where the call goes and what it costs are on the screen the
+    person is looking at when asked. At 80 by 24 Home's rows pushed `Does:` and
+    `Model:` off the top, so a conversation running on Home has the pane; its
+    rows come back when it ends."""
+    from samt.draft import OFFER_TITLE
+    from samt.trust import DEFAULT
+
+    root = bare_folder(tmp_path / "notes")  # the alert under the header takes a row here too
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith("Draft FINAL_RESULT.md now?"))
+        await pilot.pause()
+        rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]  # beside the sidebar
+        at = next(index for index, row in enumerate(rows) if row.startswith("Draft FINAL_RESULT.md now?"))
+        labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
+        if size != (80, 24):  # with the title; at 80 by 24 the items fill the pane
+            assert OFFER_TITLE in rows
+        assert not app.query_one("#todo").display and isinstance(app.focused, samt.watch.AnswerField)
+        await pilot.press("enter")
+        await answer_setup(app, pilot, ["none"], screen="home")
+        assert app.query_one("#todo").display and app.focused is app.query_one("#todo")
+        assert not app.query_one("#talk-home").has_class("-whole")
+
+
+@pytest.mark.anyio
+async def test_a_question_too_wide_for_its_row_leaves_room_to_type_the_answer(tmp_path: Path, first_minute):
+    """The note's question is 77 columns and a pane at 80 is narrower: the
+    field beside it fell off the row, and what was typed could not be seen."""
+    from samt import notes
+    from samt.trust import DEFAULT
+
+    root = bare_folder(tmp_path / "notes")
+    app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "init")
+        await answer_setup(app, pilot, ["n", "n"], screen="home", end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == notes.CHOOSE)
+        await pilot.pause()
+        await pilot.press("1", "space", "3")
+        await pilot.pause()
+        rows = frame(app)[0].splitlines()
+        row = next(row for row in rows if "skips the note:" in row)
+        assert "1 3" in row  # what is typed, beside the end of the question
+        assert any("Agent? one or more numbers" in each for each in rows)
+        # The command's own line is untouched: only where the pane breaks it.
+        assert app.session.waiting.asking == notes.CHOOSE
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["home"].code == 0 and app.session.busy is None)
+        assert notes.CHOOSE + "1 3" in app.session.talks["home"].lines
+    assert (root / "CLAUDE.md").is_file() and (root / "GEMINI.md").is_file()
+
+
+def test_a_question_breaks_only_where_it_would_leave_the_field_no_room():
+    lines = samt.watch.prompt_lines
+    assert lines("Draft now? Enter is no [y/N] ", 72) == ["Draft now? Enter is no [y/N] "]
+    room = 72 - samt.watch.ANSWER_ROOM
+    broken = lines("Agent? one or more numbers, for example 1 3; Enter or `none` skips the note: ", 72)
+    assert len(broken) == 2 and all(len(each) <= room + 1 for each in broken)
+    assert " ".join(each.strip() for each in broken) + " " == "Agent? one or more numbers, for example 1 3; Enter or `none` skips the note: "
+    assert broken[-1].endswith(": ")  # the typed answer stands off it, as at a terminal
+    assert lines("anything at all", 0) == ["anything at all"]  # before the first layout
+
+
+def test_a_conversation_with_the_whole_pane_is_sized_to_it():
+    assert samt.watch.talk_rows(30, asking=True, whole=True) == 27
+    assert samt.watch.talk_rows(30, asking=False, whole=True) == 28
+    assert samt.watch.talk_rows(0, asking=True, whole=True) == 1  # before the first layout
+
+
+def test_the_words_of_home_s_new_rows_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for line in (samt.views.DRAFT_WORDS, samt.views.SETUP_FIRST_WORDS, samt.views.NEEDS_KEY, samt.views.UNCHANGED, samt.watch.ANSWER_HINTS):
+        assert banned(line) == [], line

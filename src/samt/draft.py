@@ -1095,6 +1095,7 @@ def run(
     client: Any = None,
     model: str | None = None,
     today: date | None = None,
+    waiting: Callable[[], bool] | None = None,
 ) -> Approved | None:
     """One drafting session at a terminal: the description, at most
     `MAX_QUESTIONS` questions, a draft shown in full with what the gate
@@ -1102,8 +1103,9 @@ def run(
     None with the reason already said. `announce(model, request)` is called before
     every call and `record(usage, cost, retries)` the moment each returns, so the
     price is on screen first and the ledger holds every call even if the
-    session dies. Raises `ProposerError` for what the provider or the model
-    did, and nothing else; the caller writes the file."""
+    session dies. `waiting` is `screen.paragraph`'s, for the window's pane.
+    Raises `ProposerError` for what the provider or the model did, and
+    nothing else; the caller writes the file."""
     root = Path(root)
     model = resolve_model(model)
     today = today or date.today()
@@ -1111,7 +1113,7 @@ def run(
     snapshot_text = render_snapshot(take(root))
     name = root.resolve().name or "project"
 
-    description = describe(ask, say)
+    description = describe(ask, say, waiting)
     if not description:
         say(NOTHING_TYPED)
         return None
@@ -1140,7 +1142,7 @@ def run(
             say(f"samt asks: {reply.turn.text}")
             for line in ANSWER:
                 say(line)
-            answer = _paragraph(ask)
+            answer = _paragraph(ask, waiting)
             if not answer:
                 answer = DRAFT_NOW
                 questions = MAX_QUESTIONS
@@ -1210,7 +1212,7 @@ def run(
         exchanges.append((told or f"({NOTHING_SURVIVED.lower().rstrip('.')})", feedback))
 
 
-def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
+def describe(ask: Callable[[str], str], say: Callable[[str], None], waiting: Callable[[], bool] | None = None) -> str:
     """`DESCRIBE`, then the description as a paragraph; an empty first line
     is said (`AGAIN`) and asked once more before it ends the draft -- an
     empty line is most often a person who did not know what to type. The
@@ -1218,18 +1220,18 @@ def describe(ask: Callable[[str], str], say: Callable[[str], None]) -> str:
     nothing twice has answered."""
     for line in DESCRIBE:
         say(line)
-    description = _paragraph(ask)
+    description = _paragraph(ask, waiting)
     if not description:
         for line in AGAIN:
             say(line)
-        description = _paragraph(ask)
+        description = _paragraph(ask, waiting)
     return description
 
 
-def _paragraph(ask: Callable[[str], str]) -> str:
+def _paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
     """Lines until an empty one or end of input, joined (`screen.paragraph`,
     which `samt next`'s edit reads with too)."""
-    return screen.paragraph(ask)
+    return screen.paragraph(ask, waiting)
 
 
 def _line(ask: Callable[[str], str], prompt: str) -> str:

@@ -79,9 +79,9 @@ its own (`read_tab`), never a model, never a write, and each broken at the
 pane's width under its own column (`reflowed`). What the window cannot start
 yet, a line names the command to type. Agents and Next say what they hold.
 
-A command the window starts (`COMMANDS`: `samt sync --write` from Home,
-`samt setup`, `samt pause` and `samt resume` from Settings' Setup tab, so
-far) runs as a conversation (the plan, "The
+A command the window starts (`COMMANDS`: `samt sync --write` and `samt init
+--write`, with its draft and its note, from Home; `samt setup`, `samt pause`
+and `samt resume` from Settings' Setup tab, so far) runs as a conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
 shown in its pane in order, every question answered in the pane's own field
@@ -172,7 +172,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.events import Resize
+from textual.events import Paste, Resize
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.timer import Timer
@@ -197,6 +197,8 @@ from samt.cli import (
     Run,
     Talk,
     converse,
+    has_key,
+    init_body,
     pause_or_resume,
     setup_body,
     sync_body,
@@ -402,6 +404,8 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
     "resume": ("samt resume", lambda root, talk: pause_or_resume(root, False, paused=False, talk=talk)),
     "resume-all": ("samt resume --all", lambda root, talk: pause_or_resume(root, True, paused=False, talk=talk)),
     "setup": ("samt setup", lambda root, talk: setup_body(root, Answers(), store=None, talk=talk)),
+    "init": ("samt init --write", lambda root, talk: init_body(root, write=True, draft=False, details=False, talk=talk, home=True)),
+    "draft": ("samt init --write --draft", lambda root, talk: init_body(root, write=True, draft=True, details=False, talk=talk, home=True)),
 }
 """What a row of a pane starts (`views.Todo.runs`): the command as it would
 be typed, and its body in `cli` -- the one the command line runs, with a
@@ -409,7 +413,10 @@ pane's `Talk` in place of the terminal's. Step 4 of the plan
 starts the free ones: sync from Home, pause and resume from Settings. Step 5
 starts `samt setup` from Settings, typed with no flag: its five questions, the
 key in the hidden field, the price where the provider sends none, and the
-probe's own question, each answer recorded by setup's own functions."""
+probe's own question, each answer recorded by setup's own functions. Step 6
+starts `samt init --write` from Home, with init's offers in init's order and
+its closing steps left to Home itself, and the draft's own row: its offer,
+the four items and `[y/N]`, reached directly (`cli.init_body`'s `home`)."""
 
 
 @dataclass
@@ -524,6 +531,11 @@ class Looked:
     scaffold: bool = False
     """FINAL_RESULT.md is still what `samt init` wrote (`init.is_scaffold`)."""
 
+    keyed: bool = True
+    """A key is there for the draft's row (`cli.has_key`). Asked only where
+    Home shows that row: elsewhere a look never touches the credential store,
+    so it never meets a keychain dialog."""
+
     on_record: tuple[str, str] | None = None
     """The newest history entry's moment and summary line (`cli.on_record`),
     for Home before the session's first check. Display, never an input."""
@@ -584,6 +596,7 @@ class Session:
     agents: Agents | None = None
     missing: tuple[str, ...] = ()
     scaffold: bool = False
+    keyed: bool = True
     on_record: tuple[str, str] | None = None
     """What Home reads beside the report, as the last look found it (`Looked`)."""
 
@@ -944,6 +957,7 @@ class Session:
         self.agents = looked.agents
         self.missing = looked.missing
         self.scaffold = looked.scaffold
+        self.keyed = looked.keyed
         self.on_record = looked.on_record
         if looked.run is not None:
             self.run = looked.run
@@ -1039,6 +1053,7 @@ def look(
     findings: Callable[[Path], tuple[str, ...]] = agents_lines,
     agents: Callable[[Path], Agents | None] = agents_summary,
     on_record: Callable[[Path], tuple[str, str] | None] = on_record,
+    keyed: Callable[[], bool] = has_key,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
@@ -1052,18 +1067,20 @@ def look(
     found = findings(root)
     summary = agents(root)
     recorded = on_record(root)
+    # Before the load: a scaffold beside no state file is still a scaffold.
+    try:
+        scaffold = is_scaffold((root / FINAL_RESULT).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        scaffold = False
     try:
         inputs = load(root)
     except LoaderError as exc:
         missing = tuple(name for name in (FINAL_RESULT, PROJECT_STATE) if not (root / name).is_file())
         return Looked(
             at, None, str(exc), None, False, None, False,
-            findings=found, agents=summary, missing=missing, on_record=recorded,
+            findings=found, agents=summary, missing=missing, scaffold=scaffold,
+            keyed=keyed() if FINAL_RESULT in missing or scaffold else True, on_record=recorded,
         )
-    try:
-        scaffold = is_scaffold((root / FINAL_RESULT).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
-        scaffold = False
     behind = stale(root)
     moved = staleness(root)
     try:
@@ -1071,7 +1088,7 @@ def look(
     except SnapshotError as exc:
         return Looked(
             at, inputs, str(exc), None, behind, None, False, moved,
-            findings=found, agents=summary, scaffold=scaffold, on_record=recorded,
+            findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, on_record=recorded,
         )
     model_needed = needs_a_model(
         root,
@@ -1095,7 +1112,7 @@ def look(
                 goal_changed = True
     return Looked(
         at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
-        findings=found, agents=summary, scaffold=scaffold, on_record=recorded,
+        findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, on_record=recorded,
     )
 
 
@@ -1503,6 +1520,7 @@ def home_facts(session: Session) -> Facts:
         missing=session.missing,
         scaffold=session.scaffold,
         set_up=session.consent.set_up,
+        keyed=session.keyed,
         checked=checked,
         on_record=session.on_record,
         moved=session.moved,
@@ -1856,10 +1874,11 @@ _SCREEN_HINTS = {
 
 OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
 
-ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field"
+ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field  pgup pgdn read back"
 """While a command's answer field has focus: every key types in it but
 Enter, Escape -- end of input, which the command reads as it reads one at a
-terminal -- and Tab."""
+terminal -- Tab, and PageUp and PageDown, which move what it printed: a draft
+is read before it is approved, and it is longer than the pane."""
 
 
 def hints(session: Session, menu: bool = False, answering: bool = False) -> str:
@@ -1931,14 +1950,35 @@ TALK_SHARE = 0.6
 """The most of its pane a conversation takes (`Conversation`'s `max-height`)."""
 
 
-def talk_rows(pane: int, asking: bool) -> int:
+def talk_rows(pane: int, asking: bool, whole: bool = False) -> int:
     """How many lines of a conversation's transcript a pane `pane` rows high
     shows: `TALK_ROWS`, or fewer where the conversation's share of the pane,
     less its rule and the question's row, is smaller -- so the transcript is
     never taller than what is drawn of it, and its last line is never cut
-    off beneath the frame. One line rounds the share down."""
-    room = int(pane * TALK_SHARE) - 1 - (1 if asking else 0) - 1
-    return max(1, min(TALK_ROWS, room))
+    off beneath the frame. One line rounds the share down. With `whole` the
+    conversation has the pane, less its title and rule and the question's row."""
+    question = 1 if asking else 0
+    if whole:
+        return max(1, pane - 2 - question)
+    return max(1, min(TALK_ROWS, int(pane * TALK_SHARE) - 1 - question - 1))
+
+
+ANSWER_ROOM = 20
+"""The cells a question leaves beside itself for what is typed."""
+
+
+def prompt_lines(prompt: str, width: int) -> list[str]:
+    """A question as its pane draws it: all of it on the row with the answer
+    field, or -- where that would leave the field no room (the note's question
+    is 77 columns, and a pane at 80 is 72) -- its first lines above and the end
+    of it on the row. Where it breaks is the pane's; the words are the
+    command's."""
+    room = width - ANSWER_ROOM
+    if room <= 0 or len(prompt) <= room:
+        return [prompt]
+    lines = textwrap.wrap(prompt, width=room, break_long_words=False, break_on_hyphens=False) or [prompt]
+    lines[-1] += " "
+    return lines
 
 
 ANSWERS_SAID = "samt setup's answers hold now: {what}"
@@ -2236,9 +2276,11 @@ class Bridge:
         self._answers: queue.SimpleQueue[str | None] = queue.SimpleQueue()
 
     def talk(self) -> Talk:
-        """The body's `Talk`: this bridge's three callables, and a person at a
-        terminal -- the window only exists at one."""
-        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True)
+        """The body's `Talk`: this bridge's three callables, a person at a
+        terminal -- the window only exists at one -- and no line ever waiting
+        unread: a field hands over one line at a time, and what the console
+        holds is keys for the window."""
+        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False)
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
@@ -2272,10 +2314,23 @@ class AnswerField(Input):
     input -- never a yes, even where Enter alone is. Its cursor stays still:
     the ask field's is the one thing on screen that blinks."""
 
-    BINDINGS = [Binding("escape", "app.end_input", "No answer", show=False)]
+    BINDINGS = [
+        Binding("escape", "app.end_input", "No answer", show=False),
+        Binding("pageup", "app.read_back(-1)", "Read back", show=False),
+        Binding("pagedown", "app.read_back(1)", "Read on", show=False),
+    ]
 
     def on_mount(self) -> None:
         self.cursor_blink = False
+
+    def _on_paste(self, event: Paste) -> None:
+        """A paragraph pasted arrives whole (screens rule 9): the field holds
+        one line and `Input` would keep the first, so its lines are joined
+        with a space. Never split into answers, as a terminal's buffer would
+        split them: a line of a paste must not answer a question not yet on
+        screen. A key is not a paragraph, and keeps `Input`'s rule."""
+        if not self.password:
+            event.text = " ".join(line.strip() for line in event.text.splitlines() if line.strip())
 
 
 class HiddenField(AnswerField):
@@ -2314,6 +2369,10 @@ class Conversation(Vertical):
     its question's line pinned beneath -- the prompt, and the answer field
     beside it, or the hidden field for a key -- so the question is always on
     screen. Shown while the pane holds a conversation (`Session.talks`)."""
+
+    drawn: tuple[object, ...] | None = None
+    """What the transcript last drew: the window redraws on any change, and
+    only new lines may move a person reading back."""
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(classes="said"):
@@ -2463,8 +2522,8 @@ class TitleItem(ListItem):
 class TodoItem(ListItem):
     """One row of Start here or of "Needs you" (`views.Todo`), its number and
     key in columns as wide as its group's widest, so the words line up; what
-    Enter does on the right. Enter opens the pane or tab the row names, when
-    it names one; nothing on Home starts a command. An agent's finding is in
+    Enter does on the right. Enter opens the pane or tab the row names, or
+    starts the command it names, when it names one. An agent's finding is in
     the secondary tone, as on the Agents pane: an opinion, never a verdict."""
 
     def __init__(self, todo: Todo, indent: int, number_width: int, key_width: int, opinion: bool) -> None:
@@ -2610,6 +2669,8 @@ class WatchApp(App[None]):
     Conversation { height: auto; max-height: 60%; display: none; padding: 0 1;
                    border-top: solid #8B7B63; }
     Conversation.-shown { display: block; }
+    Conversation.-whole { max-height: 100%; }
+    #pane-home.-talking #home, #pane-home.-talking #todo { display: none; }
     Conversation .said { height: auto; max-height: 20; }  /* and `talk_rows` */
     Conversation .question { height: 1; display: none; dock: bottom; }
     Conversation .question.-shown { display: block; }
@@ -3223,6 +3284,19 @@ class WatchApp(App[None]):
         """Escape at a command's question: end of input, never a yes."""
         self._answer(None)
 
+    def action_read_back(self, direction: int) -> None:
+        """PageUp and PageDown in the answer field: what the command printed
+        moves, focus and the question stay. Back at the bottom, the last line
+        holds again as new lines come (`Widget.anchor`)."""
+        talk = self._conversation(self.session.screen)
+        if talk is None:
+            return
+        said = talk.query_one(".said", VerticalScroll)
+        if direction < 0:
+            said.scroll_page_up(animate=False)
+        else:
+            said.scroll_page_down(animate=False)
+
     def _conversation(self, screen: str) -> "Conversation | None":
         """The widget a screen's conversation is drawn in."""
         if screen == "home":
@@ -3282,11 +3356,11 @@ class WatchApp(App[None]):
         if isinstance(item, TodoItem):
             # A row of Home opens where it says.
             opens = item.todo.opens
-            if opens in TAB_IDS:
-                self.session.on_tab(opens)
-                self._opened_pane()
-            elif opens is not None:
-                self.session.on_open(opens)
+            if opens is not None:
+                if pane_of(opens) == opens:
+                    self.session.on_open(opens)
+                else:
+                    self.session.on_pane_tab(pane_of(opens), opens)
                 self._opened_pane()
             return
         if isinstance(item, RunItem):
@@ -3619,8 +3693,14 @@ class WatchApp(App[None]):
     def _render_talks(self) -> None:
         """Each conversation widget: the conversation its screen holds -- Home,
         or the Settings tab open -- its lines, and the question pinned under
-        them with its field when one waits."""
+        them with its field when one waits. While one runs on Home it has the
+        pane: init's and the draft's screens are the longest, and a paid
+        question's four items are all on screen above it, where Home's rows,
+        which do nothing meanwhile, would push them off at 80 by 24."""
         session = self.session
+        whole = session.talking == "home"
+        self.query_one("#pane-home").set_class(whole, "-talking")
+        self.query_one("#talk-home", Conversation).set_class(whole, "-whole")
         for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab)):
             widget = self.query_one(widget_id, Conversation)
             talked = session.talks.get(screen)
@@ -3629,24 +3709,32 @@ class WatchApp(App[None]):
                 continue
             asking = talked.asking if session.talking == screen else None
             shown = talked.shown()
-            if asking is not None:
-                shown = shown[:-1]
             # Broken at the pane's width under each line's own column (`reflowed`).
             fits = self._text_width() - 2
-            text = Text(shown[0], style=SECONDARY)
-            for line in reflowed(shown[1:], fits):
-                text.append("\n")
-                text.append(Text(line))
-            widget.query_one(".transcript", Static).update(text)
+            if asking is not None:
+                *above, asking = prompt_lines(asking, fits)
+                shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
+            whole_here = whole and screen == "home"
+            drawn = (tuple(shown), fits, asking, whole_here)
+            changed = drawn != widget.drawn
+            if changed:
+                widget.drawn = drawn
+                text = Text(shown[0], style=SECONDARY)
+                for line in reflowed(shown[1:], fits):
+                    text.append("\n")
+                    text.append(Text(line))
+                widget.query_one(".transcript", Static).update(text)
             # No taller than the pane lets the conversation be, so the lines it
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.
-            said.styles.max_height = talk_rows(widget.parent.size.height if widget.parent else 0, asking is not None)
+            said.styles.max_height = talk_rows(widget.parent.size.height if widget.parent else 0, asking is not None, whole_here)
             # Anchored, not scrolled once: the last line stays in view through
             # what moves after -- the question's row going, the rows above
-            # rebuilt.
-            said.anchor()
+            # rebuilt. Only for new lines: a redraw with none leaves a person
+            # reading back where they are.
+            if changed:
+                said.anchor()
             widget.query_one(".question").set_class(asking is not None, "-shown")
             widget.query_one(".prompt", Static).update(Text(asking or ""))
             widget.query_one(".answer").set_class(talked.secret, "-off")

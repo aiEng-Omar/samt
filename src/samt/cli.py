@@ -2292,6 +2292,10 @@ class Talk:
     say: Callable[..., None]
     ask_secret: Callable[[str], str]
     tty: bool
+    waiting: Callable[[], bool] | None = None
+    """Whether the rest of a paste is already waiting to be read, for
+    `screen.paragraph`; None is its own look at the terminal's buffer. A pane
+    has no such buffer, and what a console holds there is keys for the window."""
 
     def warn(self, line: str) -> None:
         _warn(line, say=self.say)
@@ -2778,12 +2782,25 @@ def init(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    init_body(root, write=write, draft=draft, details=details, talk=at_terminal())
+
+
+def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk, home: bool = False) -> None:
+    """`samt init`'s body, after its flags: the command line runs it with the
+    terminal's `Talk`, the window's Home with a pane's.
+
+    With `home` it is started from a row of Home, and two things follow from
+    that: the closing steps, which name the command to type next, are Home
+    itself; and `draft` is the draft's own row, the offer reached directly --
+    no setup offered first (setup is a row of its own), and the offer's
+    question asked as it is at the end of `--write`, since a row is not a
+    typed flag (the plan, Home)."""
     # Every refusal --draft can meet comes before anything is written.
     if draft and not write:
-        print(f"samt: --draft writes {FINAL_RESULT} on your approval; pass --write with it", file=sys.stderr)
+        talk.say(f"samt: --draft writes {FINAL_RESULT} on your approval; pass --write with it", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    if draft and not setup_module.interactive():
-        print("samt: --draft is a conversation; run it at a terminal", file=sys.stderr)
+    if draft and not talk.tty:
+        talk.say("samt: --draft is a conversation; run it at a terminal", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         planned = plan_init(root)
@@ -2791,17 +2808,17 @@ def init(
         # and the setup hint need it either way.
         runner = detect_runner(root)
     except (SnapshotError, SyncError, InitError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     existing = (root / FINAL_RESULT).read_bytes() if planned.goal is None else None
     scaffold = existing is None or is_scaffold(existing.decode("utf-8", "replace"))
     if draft and not scaffold:
-        print(
+        talk.say(
             f"samt: {FINAL_RESULT} has criteria you wrote; refining an existing goal is a "
             "later step -- edit it by hand",
             file=sys.stderr,
@@ -2811,22 +2828,22 @@ def init(
     # a problem is a warning, never a reason to refuse the scaffold.
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
     keyed = has_key()
     if draft and not keyed:
-        print(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
+        talk.say(f"samt: {missing_key(selected(root), root=root)}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     notes = notes_module.plan(root)
     if not planned.changed and not draft:
-        print(f"samt: {screen.said('nothing_to_do', file=f'{FINAL_RESULT} and {PROJECT_STATE}')}", file=sys.stderr)
-        print(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
+        talk.say(f"samt: {screen.said('nothing_to_do', file=f'{FINAL_RESULT} and {PROJECT_STATE}')}", file=sys.stderr)
+        talk.say(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
         # The two files are done; the note for the agent may not be.
-        note_rows, said = _agent_notes(root, notes, write=write)
+        note_rows, said = _agent_notes(root, notes, write=write, talk=talk)
         for line in said:
-            print("\n".join(screen.wrap(line)), file=sys.stderr)
+            talk.say("\n".join(screen.wrap(line)), file=sys.stderr)
         if note_rows:
-            print(screen.Section("Created", tuple(note_rows)).render(), file=sys.stderr)
+            talk.say(screen.Section("Created", tuple(note_rows)).render(), file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
     # A skip is a row of the screen; with --draft the goal file is not left
     # as it is: the draft replaces the scaffold on a yes.
@@ -2836,9 +2853,9 @@ def init(
         # row per file saying what it would hold; the full text behind
         # --details, on stdout as it always was.
         if details:
-            print(planned.diff)
-        _, said = _agent_notes(root, notes, write=False)
-        print(init_screen(planned, skips, said, details).render(), file=sys.stderr)
+            talk.say(planned.diff)
+        _, said = _agent_notes(root, notes, write=False, talk=talk)
+        talk.say(init_screen(planned, skips, said, details).render(), file=sys.stderr)
         raise typer.Exit(code=EXIT_WOULD_CHANGE)
 
     created: tuple[str, ...] = ()
@@ -2846,7 +2863,7 @@ def init(
         try:
             created = write_init(planned)
         except (SyncError, InitError) as exc:
-            print(f"samt: {exc}", file=sys.stderr)
+            talk.say(f"samt: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
     # What the run made and what to do next are two sections printed after
     # the questions (the plan's `Created` and `Next`), so the result is the
@@ -2867,17 +2884,17 @@ def init(
     # now; where the wizard runs, it replaces the entry, and a warning about
     # the thing being fixed is noise on a folder seconds old.
     current, note = load_trust(root)
-    interactive = setup_module.interactive()
+    interactive = talk.tty
     set_up = False
-    if interactive and setup_module.offer():
+    if interactive and not (home and draft) and setup_module.offer(talk.ask, talk.say):
         if note is not None and not trust_unconfirmed(note):
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
         try:
-            set_up = _setup_answers(root, current, Answers(), talk=replace(at_terminal(), tty=True), store="auto", opened=True)
+            set_up = _setup_answers(root, current, Answers(), talk=replace(talk, tty=True), store="auto", opened=True)
         finally:
             pick(None)
     elif note is not None:
-        print(f"samt: warning: {note}", file=sys.stderr)
+        talk.say(f"samt: warning: {note}", file=sys.stderr)
 
     # The goal: at a terminal with a key -- the one setup may just have
     # stored -- offer the draft (a paid action, so the default is no); with
@@ -2890,6 +2907,8 @@ def init(
         scaffold=scaffold,
         expected=planned.goal if FINAL_RESULT in created else existing,
         details=details,
+        talk=talk,
+        home=home,
     )
     if drafted.row is not None:
         # One row for the goal file, whatever happened to it: created and
@@ -2900,14 +2919,14 @@ def init(
     # The agent: the files exist now, and the one who will write to them has
     # to be told. At a terminal, offer the note for each rules file that is
     # here; anywhere else, one line under Next says what a terminal would offer.
-    note_rows, said = _agent_notes(root, notes, write=True)
+    note_rows, said = _agent_notes(root, notes, write=True, talk=talk)
     rows.extend(note_rows)
 
     if rows:
         body: list[str | screen.Row] = list(rows)
         if PROJECT_STATE in created:
             body.append(DONE_EMPTY)
-        print(screen.Section("Created", tuple(body)).render(), file=sys.stderr)
+        talk.say(screen.Section("Created", tuple(body)).render(), file=sys.stderr)
     # A setup on record -- this run's, or an earlier one's (`current` is
     # `load`'s lowered view, so an entry Samt cannot confirm does not
     # count) -- is not asked for again: the next command is `samt watch`.
@@ -2928,9 +2947,14 @@ def init(
     notes_after.extend(said)
     if drafted.note is not None:
         notes_after.append(drafted.note)
-    next_body: list[str | screen.Row] = [screen.Row(f"{number}.", step) for number, step in enumerate(steps, start=1)]
-    next_body.extend(notes_after)
-    print(screen.Section("Next", tuple(next_body)).render(), file=sys.stderr)
+    if home:
+        # Home is what comes next: the steps are its rows (and a draft with no
+        # key its row's own line). What was left alone is still said.
+        steps, notes_after = [], said
+    next_lines: list[str | screen.Row] = [screen.Row(f"{number}.", step) for number, step in enumerate(steps, start=1)]
+    next_lines.extend(notes_after)
+    if next_lines:
+        talk.say(screen.Section("Next", tuple(next_lines)).render(), file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -2938,6 +2962,7 @@ GOAL_CREATED = "1 phase; every TODO is yours to replace"
 DONE_EMPTY = "Done is empty on purpose: only a Done line you write can be checked."
 SETUP_BY_FLAGS = "samt setup takes every answer as a flag when no one is at the keyboard"
 NO_KEY_NO_DRAFT = "no key, so no draft; samt setup stores one, then samt init --write --draft"
+DRAFT_NOT_RUN = screen.said("not_run")
 
 
 def init_screen(planned: init_module.Plan, skips: list[screen.Row], said: list[str], details: bool) -> screen.Screen:
@@ -2968,10 +2993,14 @@ class Drafted:
     note: str | None = None
 
 
-def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None, details: bool = False) -> Drafted:
+def _draft_goal(
+    root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expected: bytes | None, details: bool = False, talk: Talk, home: bool = False
+) -> Drafted:
     """The goal assistant at the end of `samt init --write`: offered at a
-    terminal with a key (default no -- it is paid), run outright with --draft.
-    Returns what the closing screen says about it (`Drafted`).
+    terminal with a key (default no -- it is paid), run outright with --draft;
+    from its own row in the window (`home`) `wanted` and still asked, and a no
+    said, since the draft is all that row was for. Returns what the closing
+    screen says about it (`Drafted`).
 
     Every call is announced on stderr before it is sent (its screen's `Cost:`, `session_call`)
     and lands in the ledger the moment it returns, as `kind="draft"`; the
@@ -2980,7 +3009,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     left in place; a no, an end of input or an empty description is not.
     """
     if not wanted:
-        if not setup_module.interactive() or not scaffold:
+        if not talk.tty or not scaffold:
             return Drafted()
         if not keyed:
             return Drafted(note=NO_KEY_NO_DRAFT)
@@ -2995,19 +3024,19 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         # Before the offer: a model that does not resolve is the one message,
         # with nothing asked (the plan, Part 3). Typed, exit 2
         # as any model failure; offered, nothing was promised.
-        print(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
+        talk.say(f"samt: {no_model(found, selection, root)}", file=sys.stderr)
         if not wanted:
             return Drafted()
-        print(kept, file=sys.stderr)
+        talk.say(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         named, notes = model_item(root, consent, model, measured=False, why=True, details=details)
         first = draft_module.first_request(root, model)
     except (ProposerError, SnapshotError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         if not wanted:
             return Drafted()
-        print(kept, file=sys.stderr)
+        talk.say(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     cost = cost_words(
         wire(root),
@@ -3019,10 +3048,13 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     )
     # Offered: the screen is the question. Typed: the same screen opens the
     # session, before the description is asked, and asks nothing.
-    shown = draft_module.offer_screen(named, cost, notes, question=not wanted)
-    if wanted:
-        print(shown.render(), file=sys.stderr, flush=True)
-    elif not draft_module.offer(read_line, shown):
+    asked = home or not wanted
+    shown = draft_module.offer_screen(named, cost, notes, question=asked)
+    if not asked:
+        talk.say(shown.render(), file=sys.stderr, flush=True)
+    elif not draft_module.offer(talk.ask, shown):
+        if wanted:
+            talk.say(f"samt: {DRAFT_NOT_RUN}", file=sys.stderr)
         return Drafted()
     calls = 0
 
@@ -3032,38 +3064,38 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
         nonlocal calls
         calls += 1
         if calls > 1:
-            _tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
+            talk.tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
-            _tell(retried_line(model, retries))
+            talk.tell(retried_line(model, retries))
         entry = ledger.call(
             root, "draft", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model, root)
         )
         note = ledger.append(root, entry)
         if note is not None:
-            print(f"samt: warning: {note}", file=sys.stderr)
+            talk.say(f"samt: warning: {note}", file=sys.stderr)
 
     said: list[str] = []
 
     def say(line: str) -> None:
         said.append(line)
-        print(line)
+        talk.say(line)
 
     try:
         approved = draft_module.run(
-            root, ask=read_line, say=say, announce=announce, record=record, model=model
+            root, ask=talk.ask, say=say, announce=announce, record=record, model=model, waiting=talk.waiting
         )
     except (ProposerError, SnapshotError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
-        print(kept, file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
+        talk.say(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if approved is None:
         return Drafted(nothing_typed=draft_module.NOTHING_TYPED in said)
     try:
         draft_module.write(root, approved.text, expected)
     except DraftError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     guards = f"{approved.guards} guard{'s' if approved.guards != 1 else ''}, " if approved.guards else ""
     return Drafted(
@@ -3074,7 +3106,7 @@ def _draft_goal(root: Path, wanted: bool, *, keyed: bool, scaffold: bool, expect
     )
 
 
-def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool) -> tuple[list[screen.Row], list[str]]:
+def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: bool, talk: Talk) -> tuple[list[screen.Row], list[str]]:
     """The note for the user's coding agent, at the end of `samt init`.
 
     Writes only with --write at a terminal, and only where the user said yes
@@ -3090,22 +3122,22 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
     was left alone). Never moves the exit code.
     """
     present = [note for note in notes if note.exists]
-    asking = write and setup_module.interactive()
+    asking = write and talk.tty
     rows: list[screen.Row] = []
     said: list[str] = []
     if not present:
         if asking:
             # Which agent: a Claude Code user offered AGENTS.md alone said yes
             # and was never read (trial, 2026-10-08).
-            chosen = notes_module.choose(read_line, print)
+            chosen = notes_module.choose(talk.ask, talk.say)
             if notes_module.OTHER in chosen:
                 # An agent with its own rules file: the note to paste, and
                 # no file Samt does not know written.
                 for line in notes_module.paste_lines():
-                    print(line)
+                    talk.say(line)
             for name in chosen:
                 if name != notes_module.OTHER:
-                    rows.extend(_install_note(root, name))
+                    rows.extend(_install_note(root, name, talk))
         else:
             names = notes_module.NAMES
             said.append(f"samt init --write at a terminal offers to add samt's note to {', '.join(names[:-1])} or {names[-1]}")
@@ -3118,8 +3150,8 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             # The first-match trap: AGENTS.md without the note beside a
             # CLAUDE.md that holds it. Offered there, with the reason.
             if asking:
-                if notes_module.offer(read_line, note, trapped=True):
-                    rows.extend(_install_note(root, note.name))
+                if notes_module.offer(talk.ask, note, trapped=True):
+                    rows.extend(_install_note(root, note.name, talk))
             else:
                 said.append(
                     f"{note.name} has no note for your coding agent, and {notes_module.TRAP}; "
@@ -3132,23 +3164,23 @@ def _agent_notes(root: Path, notes: tuple[notes_module.Note, ...], *, write: boo
             said.append(f"{note.name}: a samt:agent marker without its partner; left as it is")
         elif note.status == "older":
             if asking:
-                rows.extend(_install_note(root, note.name))
+                rows.extend(_install_note(root, note.name, talk))
             else:
                 said.append(f"{note.name} holds an older Samt note; samt init --write at a terminal updates it")
         elif asking:
-            if notes_module.offer(read_line, note):
-                rows.extend(_install_note(root, note.name))
+            if notes_module.offer(talk.ask, note):
+                rows.extend(_install_note(root, note.name, talk))
         else:
             said.append(f"{note.name} has no note for your coding agent; samt init --write at a terminal offers one")
     return rows, said
 
 
-def _install_note(root: Path, name: str) -> list[screen.Row]:
+def _install_note(root: Path, name: str, talk: Talk) -> list[screen.Row]:
     """Write the note; the row for `Created`, or none with the refusal said."""
     try:
         done = notes_module.install(root, name)
     except notes_module.NotesError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         return []
     return [screen.Row(name, done.removeprefix(f"{name}: ").removeprefix(f"{name} "))]
 
