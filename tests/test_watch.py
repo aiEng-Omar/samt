@@ -680,6 +680,17 @@ def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price(planted:
 # --- the app, headless -------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _idle_after_a_shorter_sleep(monkeypatch):
+    """`pilot.press` and `pilot.pause` wait for Textual's idle test, which sleeps
+    20 ms and asks whether the process did any work meanwhile -- up to four times
+    a key, and on Windows each sleep is two ticks of a 15.6 ms clock. What they
+    wait for is not touched: `Pilot._wait_for_screen` still sees every queued
+    message handled, and the idle test still reads the CPU clock. Only its sleep
+    is shorter. A test that waits on a worker says so (`settle`, `reached`)."""
+    monkeypatch.setattr("textual._wait.SLEEP_GRANULARITY", 0.002)
+
+
 def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
@@ -1316,7 +1327,8 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
             ("A", "agents", "agents"), ("N", "next", "next"), ("Y", "history", "runs"), ("O", "settings", "setup"),
         ):
             await pilot.press(key)
-            await reached(app, pilot, lambda: app.screen_text() != samt.watch.READING)
+            # `startswith`: Setup's rows follow its lines, read yet or not.
+            await reached(app, pilot, lambda: not app.screen_text().startswith(samt.watch.READING))
             assert app.session.chat_view(5, app.screen_text()).screen == screen
             # Setup's rows that start a command are on its screen too.
             rows = [line for row in samt.views.setup_rows(False, True) for line in row.lines()] if screen == "setup" else []
@@ -3704,8 +3716,10 @@ async def test_no_colour_outside_the_palette_on_any_tab_of_history_or_settings(p
             await pilot.press(key)
             for at, tab in enumerate(samt.watch.tab_ids(pane)):
                 if at:
-                    app.query_one(f"#tabs-{pane}").focus()
-                    await pilot.press("right")
+                    # Directly: a read finishing moves focus off the tab row, so
+                    # a key sent there can land elsewhere. The keys have their
+                    # own tests; this one is about the colours on each tab.
+                    app.action_step_tab(1, pane)
                 await reached(app, pilot, lambda: app.session.screen == tab and read(tab))
                 seen[tab] = frame(app)[1]
         await pilot.press("Y")
@@ -3947,7 +3961,8 @@ async def test_a_question_is_answered_in_the_pane_escape_is_end_of_input_and_a_k
         # The question is on screen, under thirty lines, at every size.
         text, colours = frame(app)
         assert "Send it? [y/N]" in text and colours <= PALETTE
-        assert hints(app.session, answering=True) in shown(app, "#hints")
+        # The hints follow focus by a message of their own: waited for, not assumed.
+        await reached(app, pilot, lambda: hints(app.session, answering=True) in shown(app, "#hints"))
         # Every key types in the field -- the command keys and the pane keys too.
         await pilot.press("C", "Q", "H", "L")
         assert field.value == "CQHL" and app.session.busy is Tier.COMMAND and app.session.pane == "settings"
@@ -5251,3 +5266,20 @@ def test_the_note_s_words_keep_to_the_screen_rules():
 
     for line in (samt.views.NOTE_ANY_WORDS, samt.views.NOTE_FILE_WORDS.format(files="CLAUDE.md", verb="has")):
         assert banned(line) == [], line
+
+
+@pytest.mark.anyio
+async def test_nothing_draws_on_a_window_that_has_closed(planted: Path):
+    """A worker finishing or focus moving can land after the widgets are gone.
+    Found under load, as `NoMatches: #hints` and `#header`, a traceback at quit."""
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+    assert not app.is_running
+    app._render()
+    app.on_descendant_focus()
+    app._render_talks()
+    app._focus_screen()
+    app._refresh_peek()
+    app._start(Tier.LOOK)
+    assert app.session.busy is None  # started nothing either

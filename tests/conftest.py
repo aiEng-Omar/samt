@@ -29,6 +29,12 @@ Secret Service under dbus-run-session on Linux, a temporary keychain on
 macOS, the runner's Credential Manager on Windows), under a throwaway
 service name.
 
+`tmp_path` and the two per-test directories are made by `fresh_dir`, not by
+pytest's numbered `mktemp`: the same names, without listing the whole session's
+temporary directory for each one (found 2026-10-30, the suite at 17 minutes: an
+empty test's setup cost more than most tests, and it grew with the square of
+the number of tests).
+
 One option lives here too: `--runslow`. A test marked `slow` (the runner parity
 test, which runs this repo's own Phase 12 suite twice over) is skipped without
 it, so a local run stays short; CI passes it. A flag, not an environment
@@ -38,7 +44,9 @@ variable: CI refuses any `SAMT_*` in its environment, and the goal file's own
 
 import hashlib
 import os
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -99,6 +107,34 @@ def _the_real_config_directory_is_never_touched():
         )
 
 
+_NUMBERS: Counter[str] = Counter()
+"""The next number of each prefix `fresh_dir` was given, this session."""
+
+
+def fresh_dir(factory: pytest.TempPathFactory, prefix: str) -> Path:
+    """A new directory named as `factory.mktemp(prefix)` names one -- `trust0`,
+    `trust1` -- for what `mktemp` costs on every call: it lists the session's
+    whole temporary directory to find the highest number, and then tries a
+    `current` symlink, which fails on Windows without the privilege. Three times
+    per test, over a directory that ends the session with some 14,000 entries.
+    Kept by the name's own rule: a directory `mktemp` took meanwhile is skipped."""
+    while True:
+        number = _NUMBERS[prefix]
+        _NUMBERS[prefix] += 1
+        try:
+            return factory.mktemp(f"{prefix}{number}", numbered=False)
+        except FileExistsError:
+            continue
+
+
+@pytest.fixture
+def tmp_path(request, tmp_path_factory) -> Path:
+    """pytest's `tmp_path`, through `fresh_dir`: the test's name cut as pytest
+    cuts it, then its number. No retention setting is used here, so pytest's
+    fixture would remove nothing after the test either."""
+    return fresh_dir(tmp_path_factory, re.sub(r"[\W]", "_", request.node.name)[:30])
+
+
 @pytest.fixture(autouse=True)
 def _moments_in_utc(monkeypatch):
     """A screen shows a moment in this machine's time (`screen.ZONE`); the
@@ -111,7 +147,7 @@ def _moments_in_utc(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _trust_in_a_temporary_directory(tmp_path_factory, monkeypatch):
-    where = tmp_path_factory.mktemp("trust")
+    where = fresh_dir(tmp_path_factory, "trust")
     monkeypatch.setattr(trust, "config_dir", lambda: where)
     return where
 
@@ -124,7 +160,7 @@ def _one_agent_at_home(tmp_path_factory, monkeypatch):
     on who is logged in; a detection test points `hooks.home` elsewhere."""
     from samt import hooks
 
-    home = tmp_path_factory.mktemp("home")
+    home = fresh_dir(tmp_path_factory, "home")
     (home / ".claude").mkdir()
     monkeypatch.setattr(hooks, "home", lambda: home)
     # `Path.home` too: several import-guard tests evict `samt.*` modules and

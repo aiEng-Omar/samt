@@ -278,6 +278,39 @@ def difference(found: Sequence[str], name: str) -> str:
     return f"accused {got}; expected {want}"
 
 
+_HASHED: dict[str, tuple[object, str]] = {}
+"""The last hash of each digest, beside what `_stamps` found when it was made:
+every standing read asks (`load`, `ranked`, the price line), and the projects do
+not change under a run. Kept in memory; a file that moves is read and hashed
+again, so a digest still says what is on disk."""
+
+
+def _stamps(*trees: Path) -> tuple[tuple[str, int, int], ...]:
+    """Every file under `trees` as its path, size and modified time, caches left
+    out, in a stable order: far cheaper than reading them, and an edit moves it."""
+    found: list[tuple[str, int, int]] = []
+    waiting = [str(tree) for tree in trees]
+    while waiting:
+        try:
+            with os.scandir(waiting.pop()) as entries:
+                for entry in entries:
+                    if entry.is_dir():
+                        if entry.name != "__pycache__":
+                            waiting.append(entry.path)
+                        continue
+                    stat = entry.stat()
+                    found.append((entry.path, stat.st_size, stat.st_mtime_ns))
+        except OSError:
+            continue  # gone since the listing; the hash says what is there
+    found.sort()
+    return tuple(found)
+
+
+def _hashed(kind: str, stamped: object) -> str | None:
+    known = _HASHED.get(kind)
+    return known[1] if known is not None and known[0] == stamped else None
+
+
 def digest() -> str:
     """One sha256 over every file of the measured projects (`MEASURED_ON`) --
     its path and its bytes, in path order -- so a standing says which set
@@ -287,6 +320,10 @@ def digest() -> str:
     standing as "measured on an older set"); membership is part of the
     hash, because the paths are, so a project entering `MEASURED_ON` changes
     it, as it must. Caches are not files of the set."""
+    stamped = (tuple(MEASURED_ON), _stamps(GOLDENS))
+    known = _hashed("digest", stamped)
+    if known is not None:
+        return known
     found = hashlib.sha256()
     for path in sorted(GOLDENS.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts or path.suffix == ".pyc":
@@ -297,6 +334,7 @@ def digest() -> str:
         found.update(b"\0")
         found.update(path.read_bytes())
         found.update(b"\0")
+    _HASHED["digest"] = (stamped, found.hexdigest())
     return found.hexdigest()
 
 
@@ -1886,6 +1924,10 @@ def agents_digest() -> str:
     measured on another version of these projects reads as not measured,
     with the reason. Its own digest, because the set is its own: an agents
     golden that moves ages no plain or observe standing, and the reverse."""
+    stamped = (tuple(AGENTS), _stamps(*(base / name for base in (GOLDENS, AGENT_BASELINES) for name in AGENTS)))
+    known = _hashed("agents", stamped)
+    if known is not None:
+        return known
     found = hashlib.sha256()
     for base, label in ((GOLDENS, "goldens"), (AGENT_BASELINES, "agent_baselines")):
         for name in AGENTS:
@@ -1896,6 +1938,7 @@ def agents_digest() -> str:
                 found.update(b"\0")
                 found.update(path.read_bytes())
                 found.update(b"\0")
+    _HASHED["agents"] = (stamped, found.hexdigest())
     return found.hexdigest()
 
 

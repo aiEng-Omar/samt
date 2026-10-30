@@ -2209,3 +2209,77 @@ def test_another_judge_is_another_pair_with_its_own_transcripts(tmp_path: Path, 
     assert all(each.model == "vendor/other-judge" for each in entries if each.kind == "measure" and each.role == "judge")
     assert item(result.stderr, "Model").endswith("; judge vendor/other-judge there")
     assert f"{measure.AGENTS_LABEL} cleared the bar on one complete run" in flat(result.stdout)
+
+
+def test_a_digest_is_read_from_the_disk_only_when_a_file_there_moved(tmp_path: Path, monkeypatch):
+    """Every standing read asks for the digest, and hashing the projects each
+    time cost the suite a minute and every `samt` price line a fifth of a second.
+    What it says must not change: the same bytes hashed from scratch, and any
+    edit, of the same size too, is seen at once."""
+    import hashlib
+    import os
+    import shutil
+
+    copied = tmp_path / "goldens"
+    shutil.copytree(GOLDENS, copied, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(measure, "GOLDENS", copied)
+
+    def from_scratch() -> str:
+        found = hashlib.sha256()
+        for path in sorted(copied.rglob("*")):
+            if not path.is_file() or path.relative_to(copied).parts[0] not in measure.MEASURED_ON:
+                continue
+            found.update(path.relative_to(copied).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+        return found.hexdigest()
+
+    first = measure.digest()
+    assert first == from_scratch()
+
+    # Unchanged: asked again, not one file is read.
+    reads: list[Path] = []
+    original = Path.read_bytes
+
+    def counted(self: Path) -> bytes:
+        reads.append(self)
+        return original(self)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "read_bytes", counted)
+        assert measure.digest() == first
+    assert reads == []
+
+    # One byte, the same size: another digest, the right one.
+    target = copied / "planted" / "FINAL_RESULT.md"
+    raw = target.read_bytes()
+    target.write_bytes(raw[:-1] + (b"\n" if raw[-1:] != b"\n" else b" "))
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    assert measure.digest() == from_scratch() != first
+
+    # A file added, and a cache added, which is no file of the set.
+    changed = measure.digest()
+    (copied / "planted" / "__pycache__").mkdir()
+    (copied / "planted" / "__pycache__" / "x.pyc").write_bytes(b"cache")
+    assert measure.digest() == changed
+    (copied / "planted" / "new.md").write_text("new", encoding="utf-8")
+    assert measure.digest() != changed
+
+    # Another set of projects is another digest, on the same files.
+    monkeypatch.setattr(measure, "MEASURED_ON", tuple(name for name in measure.MEASURED_ON if name != "planted"))
+    assert measure.digest() == from_scratch()
+
+
+def test_the_agents_digest_follows_the_same_rule(tmp_path: Path, monkeypatch):
+    import shutil
+
+    first = measure.agents_digest()
+    assert measure.agents_digest() == first
+    goldens = tmp_path / "goldens"
+    baselines = tmp_path / "agent_baselines"
+    shutil.copytree(measure.GOLDENS, goldens, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(measure.AGENT_BASELINES, baselines, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(measure, "GOLDENS", goldens)
+    monkeypatch.setattr(measure, "AGENT_BASELINES", baselines)
+    assert measure.agents_digest() == first  # the same bytes under another folder
+    (baselines / measure.AGENTS[0] / "added.md").write_text("new", encoding="utf-8")
+    assert measure.agents_digest() != first

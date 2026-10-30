@@ -3182,6 +3182,8 @@ class WatchApp(App[None]):
     def _focus_screen(self) -> None:
         """Focus into the open pane, on what its keys move -- or, where a
         command waits for an answer, on its field."""
+        if not self.is_running:
+            return
         self._peek(None)
         self._close_menu()
         screen = self.session.screen
@@ -3225,6 +3227,8 @@ class WatchApp(App[None]):
     def on_descendant_focus(self) -> None:
         """The hints say what the keys do where focus is: the sidebar's, a
         command's answer field's, or the pane's."""
+        if not self.is_running:
+            return
         self.query_one("#hints", Static).update(hints(self.session, self._menu_focused(), self._answering()))
 
     def _answering(self) -> bool:
@@ -3354,6 +3358,8 @@ class WatchApp(App[None]):
         """The peek from the highlighted line of the screen that is showing,
         after layout — a label measured before the widget has a width would
         always look trimmed."""
+        if not self.is_running:
+            return
         screen = self.session.screen
         if screen in ("report", "tree"):
             tree = self.query_one("#lines" if screen == "report" else "#tree", Outline)
@@ -3423,7 +3429,7 @@ class WatchApp(App[None]):
     # -- one worker at a time --
 
     def _start(self, tier: Tier | None) -> None:
-        if tier is None:
+        if tier is None or not self.is_running:
             return
         self.session.on_started(tier)
         root = self.session.root
@@ -3632,6 +3638,11 @@ class WatchApp(App[None]):
     # -- the screen --
 
     def _render(self) -> None:
+        # A worker or a focus change can land while the window closes, its
+        # widgets already gone: what it brought is in the session, and there is
+        # nothing left to draw it on. Found under load: a traceback at quit.
+        if not self.is_running:
+            return
         session = self.session
         screen = session.screen
         main = screen == "report"
@@ -3735,6 +3746,8 @@ class WatchApp(App[None]):
         pane: init's and the draft's screens are the longest, and a paid
         question's four items are all on screen above it, where Home's rows,
         which do nothing meanwhile, would push them off at 80 by 24."""
+        if not self.is_running:
+            return
         session = self.session
         whole = session.talking == "home"
         self.query_one("#pane-home").set_class(whole, "-talking")
