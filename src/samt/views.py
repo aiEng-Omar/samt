@@ -76,7 +76,7 @@ kind, and lays a row's two sides side by side when it is wide enough.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
@@ -1346,8 +1346,7 @@ class Facts:
 class Todo:
     """One row of Start here or of "Needs you": a number or a kind, the key
     that does it from anywhere, its words, the lines beneath them, and on the
-    right where Enter goes -- or, for a command the window cannot start yet,
-    what to type. `opens` is the pane or tab Enter opens; `runs`, the command
+    right where Enter goes. `opens` is the pane or tab Enter opens; `runs`, the command
     Enter starts in the pane, by its name in the window's table
     (`watch.COMMANDS`); neither, and Enter does nothing."""
 
@@ -1397,9 +1396,6 @@ ON_RECORD = "on record, {moment} (issued then, against the disk as it was then)"
 """Above the newest history entry's summary, before this session's first
 check: display, never an input (the history boundary)."""
 
-TYPED = "{command}, in a terminal"
-"""Where a row's command goes until the window can start it."""
-
 SYNC_WORDS = "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)"
 
 NOTE_ANY_WORDS = "no note for your coding agent here: samt adds one to the file it reads (free; asks which)"
@@ -1433,6 +1429,32 @@ def setup_rows(paused: bool, set_up: bool = True) -> list[Todo]:
     elif set_up:
         rows += [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
     return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+
+
+AGENTS_START_WORDS = "the agents read the code against the goal (paid; asks first)"
+"""Start here's row before the agents ever ran here: it opens the Agents
+pane, whose own line starts them; it starts nothing."""
+
+AGENTS_ABOUT = (
+    "Three agents read the code against the goal: one checks the code does what each "
+    "criterion says, one reads the tests, one checks nothing was built that the goal and "
+    "its principles do not ask for. A judge reads what they found and keeps or drops each "
+    "finding. What they say is an opinion: it changes no verdict, tag or count."
+)
+"""The Agents pane before a result of `samt agents` is stored for the folder."""
+
+AGENTS_RUN_WORDS = "run the agents (paid; shows what it sends and costs, then asks)"
+AGENTS_AGAIN_WORDS = "run the agents again (paid; asks first)"
+
+
+def agents_pane(stored: Sequence[str]) -> list[str]:
+    """The Agents pane outside a conversation: the newest stored result of
+    `samt agents` in `findings.window_lines`' words (`stored`), or what the
+    agents are and `never run here`; then the line Enter starts them on. Its
+    `samt agents` asks before anything is spent, as the command does."""
+    if stored:
+        return [*stored, "", f"enter  {AGENTS_AGAIN_WORDS}"]
+    return [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
 
 
 HOOKS_INSTALL_WORDS = "install the hooks (free; says what it writes, then asks)"
@@ -1571,15 +1593,7 @@ def start_here(facts: Facts) -> list[Todo]:
         if facts.report is None:
             rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", key="shift+c"))
             if facts.agents is None:
-                rows.append(
-                    Todo(
-                        number="",
-                        words="the agents read the code against the goal (paid)",
-                        key="shift+a",
-                        where=TYPED.format(command="samt agents"),
-                        opens="agents",
-                    )
-                )
+                rows.append(Todo(number="", words=AGENTS_START_WORDS, key="shift+a", where="enter: Agents", opens="agents"))
     return [replace(row, number=str(number)) for number, row in enumerate(rows, start=1)]
 
 

@@ -3211,7 +3211,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
         app._render()
         await pilot.pause()
-        assert shown(app, "#agents") == app.session.findings[0]
+        assert shown(app, "#agents").splitlines() == [app.session.findings[0], "", f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]
         assert "pane-agents" in ancestors(app.query_one("#agents"))
         # shift+c check (today's shift+r), shift+l look again (today's
         # shift+c), from any pane; shift+r says where the check went and
@@ -3269,7 +3269,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         await pilot.press("A")
         await pilot.pause()
         assert app.session.chat_view(5, app.screen_text()).screen == "agents"
-        assert app.screen_text() == app.session.findings[0]
+        assert app.screen_text().splitlines() == [app.session.findings[0], "", f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]
         assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
             set(PANE_IDS) - {"phases", "files", "history", "settings"}
         ) | set(samt.watch.READ_TABS)
@@ -3296,7 +3296,7 @@ async def test_moving_the_highlight_opens_nothing_and_enter_opens_the_pane_and_f
         assert not app.query_one("#side-agents").has_class("-open")
         await pilot.press("enter")
         await pilot.pause()
-        assert app.session.pane == "agents" and app.query_one("#pane-agents").has_focus
+        assert app.session.pane == "agents" and app.query_one("#agents-scroll").has_focus
         assert app.query_one("#side-agents").has_class("-open")
         assert not app.query_one("#side-home").has_class("-open")
         await pilot.press("escape")
@@ -3879,7 +3879,7 @@ def behind_on_disk(root: Path) -> None:
 def conversation_lines(app, widget: str) -> list[str]:
     """A conversation's lines as the command printed them; the widget draws
     each broken at the pane's width under its own column (`reflowed`)."""
-    screen = "home" if widget == "#talk-home" else app.session.settings_tab
+    screen = {"#talk-home": "home", "#talk-agents": "agents"}.get(widget, app.session.settings_tab)
     lines = app.session.talks[screen].shown()
     drawn = [lines[0], *samt.watch.reflowed(lines[1:], app._text_width() - 2)]
     assert shown(app, f"{widget} .transcript").splitlines() == drawn
@@ -4255,7 +4255,7 @@ async def answer_setup(
             for character in answer:
                 await pilot.press("minus" if character == "-" else character)
             if frames is not None:
-                frames += [frame(app)[0], app.screen_text(), shown(app, f"#talk-{'home' if screen == 'home' else 'settings'} .transcript")]
+                frames += [frame(app)[0], app.screen_text(), shown(app, f"#talk-{screen if screen in ('home', 'agents') else 'settings'} .transcript")]
             await pilot.press("enter")
         else:
             field.value = answer
@@ -5614,5 +5614,220 @@ def test_the_hooks_tab_s_words_keep_to_the_screen_rules():
         samt.cli.HOOKS_REMOVE_TITLE,
         samt.cli.HOOKS_NOT_INSTALLED,
         samt.cli.HOOKS_NOT_REMOVED,
+    ):
+        assert not banned(words), words
+
+
+# --- the Agents pane's run (step 8 of the plan) -----------------------
+#
+# Enter on the Agents pane runs `cli.agents_body` as the pane's conversation:
+# the command's four items and its question, then the checks, the three
+# agents and the judge, offline here with the scripted replies
+# `tests/test_cli_agents.py` uses. A yes spends; Enter alone, no and Escape
+# spend nothing. The checks the agents ran are the Phases pane's report.
+
+
+@pytest.fixture
+def agents_keyed(monkeypatch):
+    """A key and a terminal, and no measured agents table: the judge is the
+    same model, as in `tests/test_cli_agents.py`."""
+    import samt.measure
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.setattr(samt.measure, "AGENTS_MEASURED", {})
+
+
+def agents_client(monkeypatch, *, answered: bool = True):
+    """The scripted replies: the checks' recorded proposal, then each
+    specialist and the judge -- or none at all, so any call fails the test."""
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_cli_agents import CONFORMANCE, JUDGE, SCOPE, TESTS, script
+
+    client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)) if answered else ScriptedClient()
+    use_client(monkeypatch, client)
+    return client
+
+
+async def run_agents_row(app, pilot) -> None:
+    """The Agents pane opened, and Enter on it."""
+    await pilot.press("A")
+    await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+    await pilot.press("enter")
+
+
+@pytest.mark.anyio
+async def test_the_agents_pane_says_what_the_agents_are_and_the_line_that_runs_them(planted: Path, agents_keyed):
+    from samt.views import AGENTS_ABOUT, AGENTS_RUN_WORDS, NEVER_RUN
+
+    app, calls, _ = make_app(planted, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("A")
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+        assert pane_lines(app.session, "agents") == [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
+        assert " ".join(shown(app, "#agents").split()) == " ".join(" ".join(pane_lines(app.session, "agents")).split())
+        assert hints(app.session).startswith("↑↓ scroll  enter run the agents  esc menu")
+        assert app.query_one("#title-agents").display and not app.query_one("#talk-agents").has_class("-shown")
+        assert "in a terminal" not in app.screen_text()
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_home_s_agents_row_opens_the_pane_on_its_line_and_starts_nothing(planted: Path, agents_keyed):
+    app, calls, _ = make_app(planted, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        rows = app.query_one("#todo", ListView)
+        [at] = [at for at, item in enumerate(rows.children) if getattr(getattr(item, "todo", None), "opens", None) == "agents"]
+        assert rows.children[at].todo.words == samt.views.AGENTS_START_WORDS
+        assert rows.children[at].todo.where == "enter: Agents"
+        rows.index = at
+        rows.focus()
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+        assert app.session.pane == "agents" and app.session.talks == {} and app.session.busy is None
+    assert calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(120, 40), (100, 30)])
+async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_what_it_stores(
+    tmp_path: Path, monkeypatch, agents_keyed, size
+):
+    from samt import findings, ledger
+    from samt.cli import agents_app
+    from samt.report import summary_line
+    from samt.trust import save as save_trust
+
+    # The command at a terminal, in a twin folder, with the same replies.
+    twin, _, _ = sample_project(tmp_path / "a")
+    save_trust(twin, BALANCED)
+    agents_client(monkeypatch)
+    typed = CliRunner().invoke(agents_app, [str(twin), "--timeout", "5"], input="y\n")
+    assert typed.exit_code == 0, typed.stderr
+
+    root, _, _ = sample_project(tmp_path / "b")
+    client = agents_client(monkeypatch)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await run_agents_row(app, pilot)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["agents"]
+        assert talked.command == "samt agents --timeout 5"
+        # The four items, then the question, before anything is spent; the
+        # conversation has the pane, its title and its rule too.
+        assert client.calls == [] and ledger.read(root)[0] == []
+        question = talked.asking
+        assert question == "Send this to OpenRouter? [y/N] "
+        await pilot.pause()
+        rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
+        at = next(index for index, row in enumerate(rows) if row.startswith(question.strip()))
+        labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
+        assert not app.query_one("#agents-scroll").display and not app.query_one("#title-agents").display
+        assert app.query_one("#talk-agents").has_class("-whole")
+        assert isinstance(app.focused, samt.watch.AnswerField)
+        colours = frame(app)[1]
+        await answer_setup(app, pilot, ["y"], screen="agents")
+        assert talked.code == 0
+        # Every line the command prints, question for question.
+        lines = list(talked.lines)
+        lines.remove(question + "y")
+        assert lines == typed.stderr.splitlines()
+        assert conversation_lines(app, "#talk-agents") == talked.shown()
+        # The checks they ran first are the Phases pane's, as after shift+c.
+        assert app.session.runs == 1 and calls == []
+        [entry], _ = history.read(root)
+        assert app.session.report == entry.report
+        assert " ".join(summary_line(entry.report).split()) in " ".join(" ".join(lines[-3:]).split())
+        # The result stored, and the pane shows it after the look that follows.
+        assert findings.latest(root) is not None
+        await reached(app, pilot, lambda: app.session.findings != ())
+        assert app.session.findings == samt.cli.agents_lines(root)
+        assert pane_lines(app.session, "agents")[-1] == f"enter  {samt.views.AGENTS_AGAIN_WORDS}"
+        assert app.query_one("#agents-scroll").display and app.query_one("#title-agents").display
+        assert app.focused is app.query_one("#agents-scroll")
+        colours |= frame(app)[1]
+        await pilot.press("P")
+        await pilot.pause()
+        assert app.session.screen == "report" and "CONTRADICTED" in app.screen_text()
+        colours |= frame(app)[1]
+    assert colours <= PALETTE, sorted(colours - PALETTE)
+    assert [line.role for line in ledger.read(root)[0] if line.kind == "investigate"] == [
+        line.role for line in ledger.read(twin)[0] if line.kind == "investigate"
+    ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_the_agents_question_spends_nothing(planted: Path, monkeypatch, agents_keyed, answer):
+    from samt import findings, ledger
+    from samt.cli import AGENTS_NOT_RUN
+
+    client = agents_client(monkeypatch, answered=False)
+    app, calls, _ = make_app(planted, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await run_agents_row(app, pilot)
+        await answer_setup(app, pilot, [answer], screen="agents")
+        talked = app.session.talks["agents"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {AGENTS_NOT_RUN}"
+        assert app.session.runs == 0 and app.session.report is None
+        # The pane's own lines come back, the line that runs them under them.
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+        assert pane_lines(app.session, "agents")[-1] == f"enter  {samt.views.AGENTS_RUN_WORDS}"
+    assert client.calls == [] and calls == []
+    assert ledger.read(planted)[0] == [] and findings.latest(planted) is None and history.read(planted)[0] == []
+
+
+@pytest.mark.anyio
+async def test_a_paused_folder_s_agents_are_refused_in_the_pane_and_nothing_is_asked(planted: Path, monkeypatch, agents_keyed):
+    from samt.cli import AGENTS_PAUSED
+
+    client = agents_client(monkeypatch, answered=False)
+    app, _, _ = make_app(planted, consent=Consent(mode="balanced", paused=True), typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await run_agents_row(app, pilot)
+        await settle(app, pilot, lambda: "agents" in app.session.talks and app.session.talks["agents"].code is not None)
+        talked = app.session.talks["agents"]
+        assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {AGENTS_PAUSED}"]
+        assert talked.asking is None
+    assert client.calls == []
+
+
+@pytest.mark.anyio
+async def test_enter_on_the_agents_pane_while_anything_runs_starts_nothing(planted: Path, monkeypatch, agents_keyed):
+    agents_client(monkeypatch, answered=False)
+    app, _, _ = make_app(planted, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app.session.busy = Tier.CHECK
+        await run_agents_row(app, pilot)
+        await pilot.pause()
+        assert "agents" not in app.session.talks
+        assert app.session.note == "busy (check); press enter again when it is done"
+        app.session.busy = None
+
+
+def test_the_agents_run_is_samt_agents_with_the_flags_the_window_was_started_with():
+    assert samt.watch.agents_run(False, None, print)[0] == "samt agents"
+    assert samt.watch.agents_run(True, 30.0, print)[0] == "samt agents --run-tests --timeout 30"
+
+
+def test_the_agents_pane_s_words_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for words in (
+        samt.views.AGENTS_ABOUT,
+        samt.views.AGENTS_RUN_WORDS,
+        samt.views.AGENTS_AGAIN_WORDS,
+        samt.views.AGENTS_START_WORDS,
+        samt.watch._SCREEN_HINTS["agents"],
     ):
         assert not banned(words), words

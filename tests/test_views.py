@@ -882,11 +882,13 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     rows = home_views.start_here(facts)
     assert [(row.number, row.key, row.words) for row in rows] == [
         ("1", "shift+c", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
-        ("2", "shift+a", "the agents read the code against the goal (paid)"),
+        ("2", "shift+a", "the agents read the code against the goal (paid; asks first)"),
     ]
     # The check row is the key's own row: Enter on it opens nothing. The
-    # agents' row opens their pane and starts nothing there either.
-    assert rows[0].opens is None and rows[1].opens == "agents"
+    # agents' row opens their pane, whose own line runs them (step 8), and
+    # starts nothing; it no longer names a command to type in a terminal.
+    assert rows[0].opens is None and rows[1].opens == "agents" and rows[1].runs is None
+    assert rows[1].where == "enter: Agents"
     assert home_views.needs_you(facts) == []
     # No principles: said, never a blank.
     assert dict(home_views.home_status(home_views.Facts(load(planted), None)))["Principles"] == ("none",)

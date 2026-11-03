@@ -6033,9 +6033,12 @@ def agents_body(
     no_git: bool,
     details: bool,
     talk: Talk,
+    checked: Callable[[Run], None] | None = None,
 ) -> None:
     """`samt agents`' body: the command line runs it with the terminal's
-    `Talk`; the window's Agents pane will with a pane's."""
+    `Talk`; the window's Agents pane with a pane's, and `checked`, which is
+    handed the checks' run once it is recorded, so the window's Phases pane
+    takes its report as after its own check. Nothing else differs."""
     _, env_problem = apply_env_file(root)
     if env_problem:
         talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
@@ -6203,6 +6206,8 @@ def agents_body(
         report = completed.report
         kept_record = recorded(root, completed, source="cli", run_tests=run_tests)
         record_lines = kept_record.lines()  # the judge's view reads the notices from these, as before
+        if checked is not None:
+            checked(completed)
         checks_line = report_module.summary_line(report)
         if details:
             talk.say(render_text(report, details=True), end="", flush=True)

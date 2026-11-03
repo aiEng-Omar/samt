@@ -77,13 +77,16 @@ criterion's timeline; the spend), `samt setup --show`, `samt doctor
 the command's own function through `cli` when its tab opens, on a worker of
 its own (`read_tab`), never a model, never a write, and each broken at the
 pane's width under its own column (`reflowed`). What the window cannot start
-yet, a line names the command to type. Agents and Next say what they hold.
+yet, a line names the command to type. Agents shows the newest stored
+result of `samt agents` and the line Enter runs them on; Next says what it holds.
 
 A command the window starts (`COMMANDS`: `samt sync --write` and `samt init
 --write`, with its draft and its note, from Home; `samt setup`, `samt pause`
 and `samt resume` from Settings' Setup tab; `samt hooks --install`, after a
 list of the coding agents to tick, and `--uninstall` from its Hooks tab, each
-listing the files it would change and asking first, so far) runs as a conversation (the plan, "The
+listing the files it would change and asking first; `samt agents` from the
+Agents pane, its checks' report then the Phases pane's, so far) runs as a
+conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
 shown in its pane in order, every question answered in the pane's own field
@@ -199,6 +202,7 @@ from samt.cli import (
     GoalChanged,
     Run,
     Talk,
+    agents_body,
     converse,
     has_key,
     hooks_agents,
@@ -280,6 +284,7 @@ from samt.views import (
     Todo,
     AGENTS_ASK,
     agent_lines,
+    agents_pane,
     contradictions,
     hooks_rows,
     setup_rows,
@@ -435,7 +440,9 @@ its closing steps left to Home itself, and the draft's own row: its offer,
 the four items and `[y/N]`, reached directly (`cli.init_body`'s `home`).
 Step 7 starts `samt hooks --uninstall` from Settings' Hooks tab, and the
 install beside it through `install_command`, each listing what it would
-change and asking before anything is written (`cli.hooks_body`'s `confirm`)."""
+change and asking before anything is written (`cli.hooks_body`'s `confirm`).
+Step 8 starts `samt agents` from the Agents pane through `agents_run`: its
+four items, then its question, before anything is spent."""
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -446,6 +453,28 @@ def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], 
     names = list(ticked) or [NO_AGENT]
     command = "samt hooks --install " + " ".join(f"--agent {name}" for name in names)
     return command, lambda root, talk: hooks_body(root, install=True, agent=names, talk=talk, confirm=True)
+
+
+def agents_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], None]) -> tuple[str, Callable[[Path, Talk], None]]:
+    """The Agents pane's run as `COMMANDS` holds a command: `samt agents` with
+    `--run-tests` and `--timeout` as the window was started with them -- the
+    answers `samt setup` recorded join them inside the body, as on the command
+    line -- and its body `cli.agents_body`: the same four items and question,
+    the same checks, the same three agents and judge (`cli.run_agents`), the
+    same store. `checked` is handed the checks' run once it is recorded, so
+    the Phases pane takes its report as after `shift+c`."""
+    command = "samt agents" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
+    return command, lambda root, talk: agents_body(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        judge_model=None,
+        judge_provider=None,
+        no_git=False,
+        details=False,
+        talk=talk,
+        checked=checked,
+    )
 
 
 @dataclass
@@ -546,10 +575,9 @@ class Looked:
     the model (`cli.needs_a_model`); None when they could not be read."""
 
     findings: tuple[str, ...] = ()
-    """The newest stored result of `samt agents`, as lines for the window's
-    own section (`cli.agents_lines`): the agents' opinions, shown apart from
-    every verdict pane. Display: no tier and no verdict reads them, and the
-    window has no key that runs the agents."""
+    """The newest stored result of `samt agents`, as lines for the Agents
+    pane (`cli.agents_lines`): the agents' opinions, shown apart from every
+    verdict pane. Display: no tier and no verdict reads them."""
 
     agents: Agents | None = None
     """The same result structured for Home's "Needs you" (`cli.agents_summary`)."""
@@ -624,7 +652,7 @@ class Session:
 
     findings: tuple[str, ...] = ()
     """`samt agents`' newest stored result as the last look read it, for the
-    section of its own under the body (`agents_section`)."""
+    Agents pane (`agents_section`)."""
 
     agents: Agents | None = None
     missing: tuple[str, ...] = ()
@@ -1603,11 +1631,6 @@ def home_lines(session: Session) -> list[str]:
     return home_text(home_facts(session))
 
 
-AGENTS_NONE = (
-    "No result of samt agents is stored for this folder. Three agents read the code against "
-    "the goal and a judge keeps or drops what they found; what they say is an opinion, "
-    "shown here apart from every verdict, and samt agents in a terminal runs them."
-)
 NEXT = (
     "samt next writes one instruction per problem the checks or the agents found, for your "
     "coding agent to read at its next stop, and sends nothing until you approve the text; "
@@ -1691,13 +1714,14 @@ def tab_lines(session: Session, tab: str) -> list[str]:
 
 def pane_lines(session: Session, pane: str) -> list[str]:
     """What a pane other than Phases and Files shows: Home (`home_lines`), the
-    agents' newest stored result (or what the agents are, when none is
-    stored), one sentence for Next, and History's and Settings' open tab
-    (`tab_lines`); a tab of either by its own name too."""
+    agents' newest stored result -- or what the agents are, when none is
+    stored -- and the line Enter runs them on (`views.agents_pane`), one
+    sentence for Next, and History's and Settings' open tab (`tab_lines`); a
+    tab of either by its own name too."""
     if pane == "home":
         return home_lines(session)
     if pane == "agents":
-        return agents_section(session) or [AGENTS_NONE]
+        return agents_pane(agents_section(session))
     if pane == "next":
         return [NEXT]
     if pane in ("history", "settings"):
@@ -1882,9 +1906,8 @@ def body(session: Session) -> list[str]:
 def agents_section(session: Session) -> list[str]:
     """`samt agents`' newest stored result, as the last look read it through
     `cli.agents_lines`: the agents' opinions in a pane of their own, apart
-    from every verdict. Empty when there is none. Display only: the window
-    has no key that runs the agents, and nothing a verdict depends on reads
-    these lines."""
+    from every verdict. Empty when there is none. Display only: nothing a
+    verdict depends on reads these lines."""
     return list(session.findings)
 
 
@@ -1967,7 +1990,7 @@ _SCREEN_HINTS = {
     "distance": "↑↓ scroll  shift+d report  esc menu",
     "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
     "contradictions": "↑↓ move  shift+! report  esc menu",
-    "agents": "↑↓ scroll  esc menu",
+    "agents": "↑↓ scroll  enter run the agents  esc menu",
     "next": "↑↓ scroll  esc menu",
     "runs": "↑↓ move  enter open the run  esc menu",
     "criterion": "type a number, enter shows it  esc menu",
@@ -2061,16 +2084,17 @@ TALK_SHARE = 0.6
 """The most of its pane a conversation takes (`Conversation`'s `max-height`)."""
 
 
-def talk_rows(pane: int, asking: bool, whole: bool = False) -> int:
+def talk_rows(pane: int, asking: bool, whole: bool = False, bare: bool = False) -> int:
     """How many lines of a conversation's transcript a pane `pane` rows high
     shows: `TALK_ROWS`, or fewer where the conversation's share of the pane,
     less its rule and the question's row, is smaller -- so the transcript is
     never taller than what is drawn of it, and its last line is never cut
     off beneath the frame. One line rounds the share down. With `whole` the
-    conversation has the pane, less its title and rule and the question's row."""
+    conversation has the pane, less its title and rule and the question's
+    row; `bare`, less the question's row alone (the Agents pane's)."""
     question = 1 if asking else 0
     if whole:
-        return max(1, pane - 2 - question)
+        return max(1, pane - (0 if bare else 2) - question)
     return max(1, min(TALK_ROWS, int(pane * TALK_SHARE) - 1 - question - 1))
 
 
@@ -2303,6 +2327,15 @@ class Scroller(VerticalScroll):
     report, Enter brings the table back."""
 
     BINDINGS = [Binding("enter", "app.close_run", "Back to the runs", show=False)]
+
+
+class AgentsScroll(VerticalScroll):
+    """The Agents pane's lines that scroll -- the newest stored result, or what
+    the agents are -- with the line Enter runs them on last among them: Enter
+    starts `samt agents`' body as the pane's conversation, which asks before
+    anything is spent."""
+
+    BINDINGS = [Binding("enter", "app.run_agents", "Run the agents", show=False)]
 
 
 class AskField(Input):
@@ -2819,6 +2852,12 @@ class WatchApp(App[None]):
     /* A conversation on the Hooks tab has the pane: the list of files above
        its question is all on screen at 80 by 24. */
     #pane-settings.-talking #settings-scroll, #pane-settings.-talking #hooks-rows { display: none; }
+    /* And one on the Agents pane, always, with its title and its rule too:
+       its four items are all on screen above its question at 80 by 24, and
+       the command's own line heads the transcript in the title's place. */
+    #agents-scroll { height: 1fr; }
+    #pane-agents.-talking #agents-scroll, #pane-agents.-talking #title-agents { display: none; }
+    #pane-agents.-talking #talk-agents { border-top: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
@@ -2990,10 +3029,13 @@ class WatchApp(App[None]):
                             with VerticalScroll(id="viewscroll"):
                                 yield Static(id="view")
                             yield ListView(id="rows")
-                    with VerticalScroll(id="pane-agents", classes="pane"):
+                    with Vertical(id="pane-agents", classes="pane"):
                         yield Static(classes="title", id="title-agents")
-                        # The agents' findings: a pane of their own, never beside a verdict.
-                        yield Static(id="agents", classes="words", markup=False)
+                        # The agents' findings: a pane of their own, never beside
+                        # a verdict; then the line Enter runs them on, and the run.
+                        with AgentsScroll(id="agents-scroll"):
+                            yield Static(id="agents", classes="words", markup=False)
+                        yield Conversation(id="talk-agents")
                     with VerticalScroll(id="pane-next", classes="pane"):
                         yield Static(classes="title", id="title-next")
                         yield Static(id="next", classes="words")
@@ -3310,6 +3352,9 @@ class WatchApp(App[None]):
         if screen == "hooks":
             self.query_one("#hooks-agents" if self.session.choosing is not None else "#hooks-rows", ListView).focus()
             return
+        if screen == "agents":
+            self.query_one("#agents-scroll").focus()
+            return
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
         elif screen == "distance":
@@ -3416,6 +3461,25 @@ class WatchApp(App[None]):
         self._start(tier)
         return True
 
+    def action_run_agents(self) -> None:
+        """Enter on the Agents pane: `samt agents`' body as its conversation,
+        with the flags the window was started with (`agents_run`). Its screen
+        says what it sends and costs, then asks; nothing is spent before a yes."""
+        self._command(*agents_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
+
+    def _checked_from_thread(self, run: Run) -> None:
+        """From the agents' worker: the checks they ran first, recorded."""
+        self.call_from_thread(self._checked, run)
+
+    def _checked(self, run: Run) -> None:
+        """On the loop: the agents' checks are a check, as `shift+c`'s is --
+        the Phases pane takes their report, Home its summary, the header its
+        count -- while the agents go on."""
+        self.session.on_check_done(run)
+        self.session.today = ledger.today(self.session.root)
+        self._count_instructions()
+        self._render()
+
     def action_tick(self) -> None:
         """Space on the install's list: the agent highlighted, ticked or not."""
         item = self.query_one("#hooks-agents", AgentList).highlighted_child
@@ -3473,6 +3537,8 @@ class WatchApp(App[None]):
         """The widget a screen's conversation is drawn in."""
         if screen == "home":
             return self.query_one("#talk-home", Conversation)
+        if screen == "agents":
+            return self.query_one("#talk-agents", Conversation)
         if screen in tab_ids("settings"):
             return self.query_one("#talk-settings", Conversation)
         return None
@@ -3892,7 +3958,8 @@ class WatchApp(App[None]):
         question's four items are all on screen above it, where Home's rows,
         which do nothing meanwhile, would push them off at 80 by 24. So does
         one on the Hooks tab, while that tab is open: the files an install
-        would write are listed above its question."""
+        would write are listed above its question. And so does one on the
+        Agents pane: its four items are the longest of a paid question."""
         if not self.is_running:
             return
         session = self.session
@@ -3902,7 +3969,10 @@ class WatchApp(App[None]):
         hooks = session.talking == "hooks" and session.settings_tab == "hooks"
         self.query_one("#pane-settings").set_class(hooks, "-talking")
         self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
-        for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab)):
+        agents = session.talking == "agents"
+        self.query_one("#pane-agents").set_class(agents, "-talking")
+        self.query_one("#talk-agents", Conversation).set_class(agents, "-whole")
+        for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab), ("#talk-agents", "agents")):
             widget = self.query_one(widget_id, Conversation)
             talked = session.talks.get(screen)
             widget.set_class(talked is not None, "-shown")
@@ -3916,7 +3986,7 @@ class WatchApp(App[None]):
                 *above, asking = prompt_lines(asking, fits)
                 shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
-            whole_here = (whole and screen == "home") or (hooks and screen == "hooks")
+            whole_here = (whole and screen == "home") or (hooks and screen == "hooks") or (agents and screen == "agents")
             drawn = (tuple(shown), fits, asking, whole_here)
             changed = drawn != widget.drawn
             if changed:
@@ -3929,7 +3999,9 @@ class WatchApp(App[None]):
             # No taller than the pane lets the conversation be, so the lines it
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.
-            said.styles.max_height = talk_rows(widget.parent.size.height if widget.parent else 0, asking is not None, whole_here)
+            said.styles.max_height = talk_rows(
+                widget.parent.size.height if widget.parent else 0, asking is not None, whole_here, bare=whole_here and screen == "agents"
+            )
             # Anchored, not scrolled once: the last line stays in view through
             # what moves after -- the question's row going, the rows above
             # rebuilt. Only for new lines: a redraw with none leaves a person

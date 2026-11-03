@@ -134,7 +134,10 @@ SCREEN_NOTES = {
     ),
     "agents": (
         "the Agents pane: the newest stored result of samt agents, the agents' "
-        "opinions, which change no verdict -- or one sentence when none is stored"
+        "opinions, which change no verdict -- or what the agents are when none is "
+        "stored -- and a line Enter starts to run samt agents here, which says what "
+        "it sends and costs and asks before anything is spent; what the last run "
+        "printed here stays beneath"
     ),
     "next": "the Next pane: one sentence on what samt next does",
     "runs": (

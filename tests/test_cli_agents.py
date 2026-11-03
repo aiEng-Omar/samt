@@ -698,7 +698,8 @@ def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path
     # A pane of its own: the findings are on the Agents pane and on no other.
     from samt.watch import pane_lines
 
-    assert pane_lines(s, "agents") == ["agents' findings, x", "scope raised drift on a.py c"]
+    assert pane_lines(s, "agents")[:2] == ["agents' findings, x", "scope raised drift on a.py c"]
+    assert pane_lines(s, "agents")[2:] == ["", "enter  run the agents again (paid; asks first)"]
     for pane in ("home", "next", "history", "settings"):
         assert not set(s.findings) & set(pane_lines(s, pane)), pane
     assert Looked(looked.at, None, "x", None, False, None, False).findings == ()
@@ -743,3 +744,38 @@ def test_the_withheld_count_is_the_credentials_and_never_the_goal_or_the_state_f
     result = agents_run(monkeypatch, planted, "--details")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "withheld by name: 1 file (credentials, by convention) was never read" in flat(block(result, "Result"))
+
+
+def test_the_window_is_handed_the_checks_run_once_it_is_recorded(monkeypatch, planted: Path):
+    """`agents_body`'s `checked` (step 8 of the plan): the
+    run of the checks the agents ran first, after its history entry is
+    written, so the window's Phases pane takes the report the command
+    recorded. Nothing else of the body differs; a no hands over nothing."""
+    from samt import history
+    from samt.cli import Talk, agents_body, converse
+
+    def body(answer: str, handed: list) -> tuple[int, list[str]]:
+        said: list[str] = []
+        talk = Talk(ask=lambda prompt: answer, say=lambda *parts, **_: said.append(" ".join(map(str, parts))), ask_secret=lambda prompt: "", tty=True)
+        code = converse(
+            lambda talk_: agents_body(
+                planted, run_tests=False, timeout=None, judge_model=None, judge_provider=None, no_git=False, details=False, talk=talk_, checked=handed.append
+            ),
+            talk,
+        )
+        return code, said
+
+    handed: list = []
+    use_client(monkeypatch, ScriptedClient())
+    code, said = body("n", handed)
+    assert code == EXIT_OK and said[-1] == f"samt: {AGENTS_NOT_RUN}" and handed == []
+    use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
+    code, said = body("y", handed)
+    assert code == EXIT_OK
+    [run] = handed
+    [entry], _ = history.read(planted)
+    assert run.report == entry.report
+    # The result's last words are that report's, as the command says them.
+    from samt.report import summary_line
+
+    assert " ".join(summary_line(run.report).split()) in " ".join(" ".join(said[-3:]).split())
