@@ -3523,10 +3523,12 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         await pilot.press("down", "enter")
         await settle(app, pilot, only_quiet)
         assert calls == [] and app.session.runs == 0 and app.session.screen == "home"
-        # The agents' row opens their pane, and runs nothing there.
+        # The agents' row opens their pane, and runs nothing there. Waited for
+        # the pane itself: opening it starts nothing, so "quiet" held before
+        # Enter's message reached the window -- failed so once under load.
         await pilot.press("down", "enter")
-        await settle(app, pilot, only_quiet)
-        assert app.session.screen == "agents" and calls == []
+        await settle(app, pilot, lambda: app.session.screen == "agents")
+        assert calls == []
         # After a check: "Needs you", the contradiction first; Enter opens
         # Phases on its Contradictions tab.
         await pilot.press("C")
