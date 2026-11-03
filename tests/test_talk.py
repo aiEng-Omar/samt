@@ -335,3 +335,32 @@ def test_escape_while_a_paragraph_is_typed_is_not_an_answer_and_end_of_input_sti
         screen.paragraph(typed("a todo app", then=screen.Cancelled()))
     # `samt next`'s edit, stopped partway: nothing typed.
     assert instructions.read_paragraph(typed("half", then=screen.Cancelled())) == ""
+
+
+def test_samt_next_s_edit_reads_the_pane_s_waiting_never_the_terminal_s_buffer(monkeypatch):
+    """Step 9 of the plan: in the window the console's
+    buffer holds keys for the window, so `samt next`'s edit asks the pane's
+    `Talk.waiting`, as the draft does -- each line after the first prompted,
+    the first with `FINISH` -- and the terminal keeps its own look."""
+    from samt import instructions, screen
+    from samt.watch import Bridge
+
+    monkeypatch.setattr(screen, "typed_ahead", lambda: True)
+    prompts: list[str] = []
+    typed = iter(["first", "second", ""])
+
+    def ask(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(typed)
+
+    talk = Bridge(app=None).talk()  # type: ignore[arg-type]
+    assert instructions.read_paragraph(ask, talk.waiting) == "first\nsecond"
+    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE]
+    # With no `waiting`, the terminal's look: the rest of a paste is read unprompted.
+    prompts.clear()
+    typed = iter(["first", "second", ""])
+    assert instructions.read_paragraph(ask) == "first\nsecond"
+    assert prompts == ["> ", "", ""]
+    # The body hands the edit its `Talk`'s.
+    source = Path(samt.cli.__file__).read_text(encoding="utf-8")
+    assert "read_paragraph(talk.ask, talk.waiting)" in source

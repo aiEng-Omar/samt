@@ -81,14 +81,18 @@ the command's own function through `cli` when its tab opens, on a worker of
 its own (`read_tab`), never a model, never a write, and each broken at the
 pane's width under its own column (`reflowed`). What the window cannot start
 yet, a line names the command to type. Agents shows the newest stored
-result of `samt agents` and the line Enter runs them on; Next says what it holds.
+result of `samt agents` and the line Enter runs them on; Next, `samt next`'s
+store read back -- the instructions approved and waiting, delivered,
+cancelled, how many deleted -- what it could name now, and the line Enter
+starts it on.
 
 A command the window starts (`COMMANDS`: `samt sync --write` and `samt init
 --write`, with its draft and its note, from Home; `samt setup`, `samt pause`
 and `samt resume` from Settings' Setup tab; `samt hooks --install`, after a
 list of the coding agents to tick, and `--uninstall` from its Hooks tab, each
 listing the files it would change and asking first; `samt agents` from the
-Agents pane, its checks' report then the Phases pane's, so far) runs as a
+Agents pane and `samt next` from the Next pane, each one's checks' report
+then the Phases pane's) runs as a
 conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
@@ -207,6 +211,9 @@ from samt.cli import (
     Talk,
     agents_body,
     converse,
+    next_body,
+    next_candidates,
+    next_store,
     has_key,
     hooks_agents,
     hooks_body,
@@ -231,7 +238,6 @@ from samt.cli import (
     history_spend,
     hooks_lines,
     measure_lines,
-    next_named,
     on_record,
     retried_line, typed_price,
     setup_lines,
@@ -276,6 +282,7 @@ from samt.views import (
     Entry,
     Facts,
     Fold,
+    NextStore,
     Heading,
     Item,
     Line,
@@ -288,6 +295,7 @@ from samt.views import (
     AGENTS_ASK,
     agent_lines,
     agents_pane,
+    next_pane,
     contradictions,
     hooks_rows,
     setup_rows,
@@ -445,7 +453,10 @@ Step 7 starts `samt hooks --uninstall` from Settings' Hooks tab, and the
 install beside it through `install_command`, each listing what it would
 change and asking before anything is written (`cli.hooks_body`'s `confirm`).
 Step 8 starts `samt agents` from the Agents pane through `agents_run`: its
-four items, then its question, before anything is spent."""
+four items, then its question, before anything is spent. Step 9 starts
+`samt next` from the Next pane through `next_run`: its four items and
+question, then each instruction's `[a/e/d]`, the edit read as a paragraph in
+the pane's field."""
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -477,6 +488,22 @@ def agents_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], 
         details=False,
         talk=talk,
         checked=checked,
+    )
+
+
+def next_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], None]) -> tuple[str, Callable[[Path, Talk], None]]:
+    """The Next pane's run as `COMMANDS` holds a command: `samt next` with
+    `--run-tests` and `--timeout` as the window was started with them -- the
+    answers `samt setup` recorded join them inside the body, as on the
+    command line -- and its body `cli.next_body`: the same four items and
+    `Run the checks and write? [y/N]`, the same checks, `To write`, each
+    instruction under its title with `[a/e/d]`, the same edit and the same
+    store, then the result. Never `--template`: a row is the command as a
+    person types it. `checked` is handed the checks' run once it is
+    recorded, so the Phases pane takes its report as after `shift+c`."""
+    command = "samt next" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
+    return command, lambda root, talk: next_body(
+        root, run_tests=run_tests, timeout=timeout, template=False, details=False, talk=talk, checked=checked
     )
 
 
@@ -585,6 +612,10 @@ class Looked:
     agents: Agents | None = None
     """The same result structured for Home's "Needs you" (`cli.agents_summary`)."""
 
+    stored: NextStore = NextStore()
+    """`samt next`'s store read back (`cli.next_store`), for the Next pane.
+    Display: no tier and no verdict reads it."""
+
     missing: tuple[str, ...] = ()
     """Which of the two input files are not on disk: a folder with no goal."""
 
@@ -666,8 +697,13 @@ class Session:
     """What Home reads beside the report, as the last look found it (`Looked`)."""
 
     named: int = 0
-    """How many instructions `samt next` could write now (`cli.next_named`),
-    as the window last counted them after a look or a check: Home's word."""
+    candidates: tuple[str, ...] = ()
+    """What `samt next` could write now (`cli.next_candidates`), and how
+    many, as the window last counted them after a look or a check: Home's
+    count, the Next pane's words."""
+
+    stored: NextStore = NextStore()
+    """`samt next`'s store as the last look read it, for the Next pane."""
 
     problem: str | None = None
     goal_changed: bool = False
@@ -1055,6 +1091,7 @@ class Session:
         self.goal_changed = looked.goal_changed
         self.findings = looked.findings
         self.agents = looked.agents
+        self.stored = looked.stored
         self.missing = looked.missing
         self.scaffold = looked.scaffold
         self.keyed = looked.keyed
@@ -1153,6 +1190,7 @@ def look(
     staleness: Callable[[Path], str | None] = staleness,
     findings: Callable[[Path], tuple[str, ...]] = agents_lines,
     agents: Callable[[Path], Agents | None] = agents_summary,
+    instructions: Callable[[Path], NextStore] = next_store,
     on_record: Callable[[Path], tuple[str, str] | None] = on_record,
     keyed: Callable[[], bool] = has_key,
     no_note: Callable[[Path], tuple[str, ...] | None] = note_wanted,
@@ -1163,11 +1201,13 @@ def look(
     has moved since the last full run on record -- and through `cli.py`, so
     this module still does not open the history; `findings` and `agents` the
     same way for `samt agents`' newest stored result (the Agents pane's lines,
-    Home's rows), so it opens no store either, and `on_record` for the newest
-    history entry Home shows before the session's first check."""
+    Home's rows), so it opens no store either, `instructions` for `samt
+    next`'s store (the Next pane's), and `on_record` for the newest history
+    entry Home shows before the session's first check."""
     at = datetime.now()
     found = findings(root)
     summary = agents(root)
+    kept = instructions(root)
     recorded = on_record(root)
     # Before the load: a scaffold beside no state file is still a scaffold.
     try:
@@ -1180,7 +1220,7 @@ def look(
         missing = tuple(name for name in (FINAL_RESULT, PROJECT_STATE) if not (root / name).is_file())
         return Looked(
             at, None, str(exc), None, False, None, False,
-            findings=found, agents=summary, missing=missing, scaffold=scaffold,
+            findings=found, agents=summary, stored=kept, missing=missing, scaffold=scaffold,
             keyed=keyed() if FINAL_RESULT in missing or scaffold else True, on_record=recorded,
         )
     behind = stale(root)
@@ -1191,7 +1231,7 @@ def look(
     except SnapshotError as exc:
         return Looked(
             at, inputs, str(exc), None, behind, None, False, moved,
-            findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
+            findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
         )
     model_needed = needs_a_model(
         root,
@@ -1215,7 +1255,7 @@ def look(
                 goal_changed = True
     return Looked(
         at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
-        findings=found, agents=summary, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
+        findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
     )
 
 
@@ -1642,11 +1682,6 @@ def home_lines(session: Session) -> list[str]:
     return home_text(home_facts(session))
 
 
-NEXT = (
-    "samt next writes one instruction per problem the checks or the agents found, for your "
-    "coding agent to read at its next stop, and sends nothing until you approve the text; "
-    "type it in a terminal."
-)
 READING = "reading..."
 """A tab of History or Settings before its first read has come back."""
 
@@ -1723,18 +1758,29 @@ def tab_lines(session: Session, tab: str) -> list[str]:
     return [*shown, *_AFTER.get(tab, ())]
 
 
+def next_lines(session: Session) -> list[str]:
+    """The Next pane outside a conversation (`views.next_pane`): `samt next`'s
+    store as the last look read it, what it could name now, and the line
+    Enter starts it on. "Checked" is a report in this session or one on
+    record, which is what `samt next` estimates from before it runs the
+    checks."""
+    checked = session.report is not None or session.on_record is not None
+    return next_pane(session.stored, session.candidates, checked)
+
+
 def pane_lines(session: Session, pane: str) -> list[str]:
     """What a pane other than Phases and Files shows: Home (`home_lines`), the
     agents' newest stored result -- or what the agents are, when none is
-    stored -- and the line Enter runs them on (`views.agents_pane`), one
-    sentence for Next, and History's and Settings' open tab (`tab_lines`); a
-    tab of either by its own name too."""
+    stored -- and the line Enter runs them on (`views.agents_pane`), `samt
+    next`'s store and the line Enter starts it on (`next_lines`), and
+    History's and Settings' open tab (`tab_lines`); a tab of either by its
+    own name too."""
     if pane == "home":
         return home_lines(session)
     if pane == "agents":
         return agents_pane(agents_section(session))
     if pane == "next":
-        return [NEXT]
+        return next_lines(session)
     if pane in ("history", "settings"):
         return tab_lines(session, session.tab_of(pane))
     if pane in READ_TABS:
@@ -2002,7 +2048,7 @@ _SCREEN_HINTS = {
     "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
     "contradictions": "↑↓ move  shift+! report  esc menu",
     "agents": "↑↓ scroll  enter run the agents  esc menu",
-    "next": "↑↓ scroll  esc menu",
+    "next": "↑↓ scroll  enter write instructions  esc menu",
     "runs": "↑↓ move  enter open the run  esc menu",
     "criterion": "type a number, enter shows it  esc menu",
     "spend": "↑↓ scroll  esc menu",
@@ -2347,6 +2393,15 @@ class AgentsScroll(VerticalScroll):
     anything is spent."""
 
     BINDINGS = [Binding("enter", "app.run_agents", "Run the agents", show=False)]
+
+
+class NextScroll(VerticalScroll):
+    """The Next pane's lines that scroll -- `samt next`'s store read back and
+    what it could name now -- with the line Enter starts it on last among
+    them: Enter starts `samt next`'s body as the pane's conversation, which
+    asks before anything is spent."""
+
+    BINDINGS = [Binding("enter", "app.write_next", "Write instructions", show=False)]
 
 
 class AskField(Input):
@@ -2869,6 +2924,11 @@ class WatchApp(App[None]):
     #agents-scroll { height: 1fr; }
     #pane-agents.-talking #agents-scroll, #pane-agents.-talking #title-agents { display: none; }
     #pane-agents.-talking #talk-agents { border-top: none; }
+    /* The Next pane's the same way: its four items, and each instruction's
+       text above its [a/e/d], are on screen above the question at 80 by 24. */
+    #next-scroll { height: 1fr; }
+    #pane-next.-talking #next-scroll, #pane-next.-talking #title-next { display: none; }
+    #pane-next.-talking #talk-next { border-top: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
@@ -2945,7 +3005,7 @@ class WatchApp(App[None]):
         record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
         consent: Consent = DEFAULT,
-        named: Callable[..., int] = next_named,
+        candidates: Callable[..., tuple[str, ...]] = next_candidates,
         read: Callable[..., object] = read_tab,
         health: Callable[[Path], tuple[str, ...]] = health_lines,
         typed_run_tests: bool = False,
@@ -2970,7 +3030,7 @@ class WatchApp(App[None]):
         self._recheck = recheck
         self._ask = ask
         self._record = record
-        self._named = named
+        self._candidates = candidates
         self._read = partial(read, health=health)
         """A tab of History or Settings read (`read_tab`); `health` is
         `cli.health_lines` bound to what the launch read of `.env` returned."""
@@ -3048,9 +3108,13 @@ class WatchApp(App[None]):
                         with AgentsScroll(id="agents-scroll"):
                             yield Static(id="agents", classes="words", markup=False)
                         yield Conversation(id="talk-agents")
-                    with VerticalScroll(id="pane-next", classes="pane"):
+                    with Vertical(id="pane-next", classes="pane"):
                         yield Static(classes="title", id="title-next")
-                        yield Static(id="next", classes="words")
+                        # The store read back and what samt next could name,
+                        # then the line Enter starts it on, and its run.
+                        with NextScroll(id="next-scroll"):
+                            yield Static(id="next", classes="words", markup=False)
+                        yield Conversation(id="talk-next")
                     with Vertical(id="pane-history", classes="pane"):
                         yield TabRow("history", classes="title", id="tabs-history")
                         # Runs: `samt history`'s table, its rows a list Enter
@@ -3339,6 +3403,7 @@ class WatchApp(App[None]):
         self._render_titles(event.size.width)
         self._render_history(event.size.width)
         self._render_settings(event.size.width)
+        self._render_next(event.size.width)
         self._render_hooks(event.size.width)
         self.call_after_refresh(self._refresh_peek)
 
@@ -3366,6 +3431,9 @@ class WatchApp(App[None]):
             return
         if screen == "agents":
             self.query_one("#agents-scroll").focus()
+            return
+        if screen == "next":
+            self.query_one("#next-scroll").focus()
             return
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
@@ -3479,14 +3547,21 @@ class WatchApp(App[None]):
         says what it sends and costs, then asks; nothing is spent before a yes."""
         self._command(*agents_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
 
+    def action_write_next(self) -> None:
+        """Enter on the Next pane: `samt next`'s body as its conversation, with
+        the flags the window was started with (`next_run`). Its screen says
+        what it sends and costs, then asks; nothing is spent before a yes."""
+        self._command(*next_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
+
     def _checked_from_thread(self, run: Run) -> None:
-        """From the agents' worker: the checks they ran first, recorded."""
+        """From the agents' or `samt next`'s worker: the checks they ran
+        first, recorded."""
         self.call_from_thread(self._checked, run)
 
     def _checked(self, run: Run) -> None:
-        """On the loop: the agents' checks are a check, as `shift+c`'s is --
-        the Phases pane takes their report, Home its summary, the header its
-        count -- while the agents go on."""
+        """On the loop: the checks the agents or `samt next` ran first are a
+        check, as `shift+c`'s is -- the Phases pane takes their report, Home
+        its summary, the header its count -- while the command goes on."""
         self.session.on_check_done(run)
         self.session.today = ledger.today(self.session.root)
         self._count_instructions()
@@ -3551,6 +3626,8 @@ class WatchApp(App[None]):
             return self.query_one("#talk-home", Conversation)
         if screen == "agents":
             return self.query_one("#talk-agents", Conversation)
+        if screen == "next":
+            return self.query_one("#talk-next", Conversation)
         if screen in tab_ids("settings"):
             return self.query_one("#talk-settings", Conversation)
         return None
@@ -3711,11 +3788,12 @@ class WatchApp(App[None]):
         return replace(run, warnings=(*run.warnings, *lines)) if lines else run
 
     def _count_instructions(self) -> None:
-        """Home's count of what `samt next` could write, after the goal or the
-        report changed: through `cli.next_named`, which reads the stores so
-        this module does not, and calls no model."""
+        """What `samt next` could write -- Home's count, the Next pane's words
+        -- after the goal or the report changed: through `cli.next_candidates`,
+        which reads the stores so this module does not, and calls no model."""
         session = self.session
-        session.named = self._named(session.root, session.inputs, session.report)
+        session.candidates = self._candidates(session.root, session.inputs, session.report)
+        session.named = len(session.candidates)
 
     def _spend_look(self, looked: Looked) -> None:
         """A second look that re-ran commands ran code: each command is a ledger
@@ -3881,7 +3959,7 @@ class WatchApp(App[None]):
         self.query_one("#panes", ContentSwitcher).current = f"pane-{session.pane}"
         self._render_titles()
         self._render_home()
-        self.query_one("#next", Static).update(painted(pane_lines(session, "next")))
+        self._render_next()
         self._render_history()
         self._render_settings()
         self.query_one("#agents", Static).update("\n".join(pane_lines(session, "agents")))
@@ -3927,6 +4005,12 @@ class WatchApp(App[None]):
         """The cells a tab's lines may use: the pane less its padding and a
         scrollbar's column."""
         return pane_width(self.size.width if width is None else width) - 1
+
+    def _render_next(self, width: int | None = None) -> None:
+        """Next: `samt next`'s store and what it could name (`next_lines`),
+        broken at the pane's width."""
+        lines = pane_lines(self.session, "next")
+        self.query_one("#next", Static).update(Text("\n".join(reflowed(lines, self._text_width(width)))))
 
     def _render_settings(self, width: int | None = None) -> None:
         """Settings: the open tab's lines (`tab_lines`), broken at the pane's width."""
@@ -3978,7 +4062,9 @@ class WatchApp(App[None]):
         which do nothing meanwhile, would push them off at 80 by 24. So does
         one on the Hooks tab, while that tab is open: the files an install
         would write are listed above its question. And so does one on the
-        Agents pane: its four items are the longest of a paid question."""
+        Agents pane: its four items are the longest of a paid question; and
+        one on the Next pane, whose instructions are shown whole above their
+        question."""
         if not self.is_running:
             return
         session = self.session
@@ -3991,7 +4077,16 @@ class WatchApp(App[None]):
         agents = session.talking == "agents"
         self.query_one("#pane-agents").set_class(agents, "-talking")
         self.query_one("#talk-agents", Conversation).set_class(agents, "-whole")
-        for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab), ("#talk-agents", "agents")):
+        writing = session.talking == "next"
+        self.query_one("#pane-next").set_class(writing, "-talking")
+        self.query_one("#talk-next", Conversation).set_class(writing, "-whole")
+        bare = ("agents", "next")
+        for widget_id, screen in (
+            ("#talk-home", "home"),
+            ("#talk-settings", session.settings_tab),
+            ("#talk-agents", "agents"),
+            ("#talk-next", "next"),
+        ):
             widget = self.query_one(widget_id, Conversation)
             talked = session.talks.get(screen)
             widget.set_class(talked is not None, "-shown")
@@ -4005,7 +4100,12 @@ class WatchApp(App[None]):
                 *above, asking = prompt_lines(asking, fits)
                 shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
-            whole_here = (whole and screen == "home") or (hooks and screen == "hooks") or (agents and screen == "agents")
+            whole_here = (
+                (whole and screen == "home")
+                or (hooks and screen == "hooks")
+                or (agents and screen == "agents")
+                or (writing and screen == "next")
+            )
             drawn = (tuple(shown), fits, asking, whole_here)
             changed = drawn != widget.drawn
             if changed:
@@ -4019,7 +4119,7 @@ class WatchApp(App[None]):
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.
             said.styles.max_height = talk_rows(
-                widget.parent.size.height if widget.parent else 0, asking is not None, whole_here, bare=whole_here and screen == "agents"
+                widget.parent.size.height if widget.parent else 0, asking is not None, whole_here, bare=whole_here and screen in bare
             )
             # Anchored, not scrolled once: the last line stays in view through
             # what moves after -- the question's row going, the rows above

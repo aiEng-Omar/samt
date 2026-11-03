@@ -259,7 +259,7 @@ from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.views import Agents as HomeAgents
-from samt.views import NO_HISTORY, Opinion, Runs
+from samt.views import NO_HISTORY, KeptInstruction, NextStore, Opinion, Runs
 from samt.views import Recorded as RecordedRun
 from samt.verifier import (
     COMMAND_TIMEOUT,
@@ -5933,15 +5933,22 @@ def on_record(root: Path) -> tuple[str, str] | None:
 
 
 def next_named(root: Path, inputs: Inputs | None, report: Report | None) -> int:
-    """How many instructions `samt next` could write now, by its own rules:
+    """How many instructions `samt next` could write now (`next_candidates`).
+    A count for the window's Home, never a verdict; never raises."""
+    return len(next_candidates(root, inputs, report))
+
+
+def next_candidates(root: Path, inputs: Inputs | None, report: Report | None) -> tuple[str, ...]:
+    """The instructions `samt next` could write now, by its own rules, each
+    as its `[1 of N]` title names it (`a Done line the disk disproves, 2.1`):
     the candidates from `report` -- the session's, else the newest recorded
     one, as `samt next` estimates before it runs the checks -- and the
     newest complete stored run of `samt agents`, less the ones already
-    pending or deleted in the store. A count for the window's Home, never a
-    verdict; never raises."""
+    pending or deleted in the store. For the window's Home and Next panes,
+    never a verdict; never raises."""
     try:
         if inputs is None:
-            return 0
+            return ()
         if report is None:
             entries, _ = history.read(root, last=1)
             report = entries[-1].report if entries else None
@@ -5952,9 +5959,39 @@ def next_named(root: Path, inputs: Inputs | None, report: Report | None) -> int:
             inputs, report, report_at=instructions_module.now_at(), result=result, warning=None, pair=None
         )
         known = {each.id for _, each in stored if each.state in ("pending", "deleted")}
-        return sum(1 for candidate in found if candidate.id not in known)
+        return tuple(
+            f"{instructions_module.screen_kind(candidate.fact.kind)}, {candidate.fact.where}"
+            for candidate in found
+            if candidate.id not in known
+        )
     except Exception:
-        return 0
+        return ()
+
+
+def next_store(root: Path) -> NextStore:
+    """`samt next`'s store read back for the window's Next pane, as `samt
+    next` reads it before it proposes (`instructions.read`): each
+    instruction's state, where it is, its kind in the screen's words, and
+    its moments; the notes for files skipped. Display: nothing in the
+    pipeline reads it, and it writes nothing -- not even the `reported`
+    flag, which is `samt next`'s to set when it has said a delivery. Here so
+    `watch.py` opens no store; never raises."""
+    try:
+        entries, notes = instructions_module.read(root)
+        kept = tuple(
+            KeptInstruction(
+                state=each.state,
+                where=each.where,
+                kind=instructions_module.screen_kind(each.kind),
+                at=screen.moment(each.at),
+                changed=screen.moment(each.changed_at) if each.changed_at else None,
+                reason=each.reason,
+            )
+            for _, each in entries
+        )
+        return NextStore(kept, tuple(notes))
+    except Exception as exc:
+        return NextStore((), (f"the instructions could not be read: {exc!r}",))
 
 
 @agents_app.command()
@@ -7070,9 +7107,21 @@ def next_command(
     next_body(root, run_tests=run_tests, timeout=timeout, template=template, details=details, talk=at_terminal())
 
 
-def next_body(root: Path, *, run_tests: bool, timeout: float | None, template: bool, details: bool, talk: Talk) -> None:
+def next_body(
+    root: Path,
+    *,
+    run_tests: bool,
+    timeout: float | None,
+    template: bool,
+    details: bool,
+    talk: Talk,
+    checked: Callable[[Run], None] | None = None,
+) -> None:
     """`samt next`'s body: the command line runs it with the terminal's
-    `Talk`; the window's Next pane will with a pane's."""
+    `Talk`; the window's Next pane with a pane's, and `checked`, which is
+    handed the checks' run once it is recorded, so the window's Phases pane
+    takes its report as after its own check (`agents_body`'s rule). Nothing
+    else differs."""
     _, env_problem = apply_env_file(root)
     if env_problem:
         talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
@@ -7251,6 +7300,8 @@ def next_body(root: Path, *, run_tests: bool, timeout: float | None, template: b
         report = completed.report
         walked = completed.walked or listed
         kept_record = recorded(root, completed, source="cli", run_tests=run_tests)
+        if checked is not None:
+            checked(completed)
         checks_line = report_module.summary_line(report)
         if details:
             talk.say(render_text(report, details=True), end="", flush=True)
@@ -7445,7 +7496,7 @@ def next_body(root: Path, *, run_tests: bool, timeout: float | None, template: b
                 break
             if answer in ("e", "edit"):
                 talk.body(NEXT_EDIT)
-                edited = instructions_module.read_paragraph(talk.ask)
+                edited = instructions_module.read_paragraph(talk.ask, talk.waiting)
                 if not edited:
                     continue
                 checked = instructions_module.check(edited, candidate, listed, inputs, casefold=casefold)

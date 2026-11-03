@@ -1457,6 +1457,97 @@ def agents_pane(stored: Sequence[str]) -> list[str]:
     return [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
 
 
+@dataclass(frozen=True)
+class KeptInstruction:
+    """One instruction in `samt next`'s store as the Next pane lists it
+    (`cli.next_store`): its state (`pending`, `delivered`, `cancelled`,
+    `deleted`), where it is on the goal, its kind in the screen's words
+    (`instructions.SCREEN_KINDS`), when it was approved or deleted, when it
+    was delivered or cancelled, and why a cancelled one was. Never a verdict."""
+
+    state: str
+    where: str
+    kind: str
+    at: str
+    changed: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class NextStore:
+    """`samt next`'s store read back (`cli.next_store`): the instructions in
+    the order they were approved, and a note per file skipped."""
+
+    kept: tuple[KeptInstruction, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+NEXT_ABOUT = (
+    "samt writes one instruction per problem the checks or the agents found, for your coding "
+    "agent to read at its next stop. Nothing is sent to your agent until you approve the text."
+)
+"""What the Next pane says first: what `samt next` does."""
+
+NEXT_RUN_WORDS = "write instructions (paid; shows what it sends and costs, then asks)"
+NEXT_NONE_STORED = "none approved, none delivered"
+NEXT_UNCHECKED = "samt names them from a check, and runs one first: none is recorded here yet"
+"""Before any check, in this session or on record: `samt next` runs the
+checks first, so what it could name is not known yet."""
+
+NEXT_GROUPS: tuple[tuple[str, str, str], ...] = (
+    ("pending", "approved, waiting for your coding agent's next stop", "approved"),
+    ("delivered", "delivered to your coding agent", "delivered"),
+    ("cancelled", "cancelled before delivery and returned to you: a file or its criterion changed", "cancelled"),
+)
+"""The store's states the Next pane lists row by row, in this order: each
+state, its heading, and the word before each row's moment. A deleted one is
+counted, not listed (`NEXT_DELETED`)."""
+
+NEXT_DELETED = "deleted: {count} (not proposed again while its fact stands)"
+
+
+def next_pane(store: NextStore, candidates: Sequence[str], checked: bool) -> list[str]:
+    """The Next pane outside a conversation: what `samt next` does; the store
+    read back, as `samt next` reads it before it proposes -- the approved
+    instructions waiting for the coding agent, the delivered, the cancelled
+    with why, and how many were deleted -- or that none is there; what it
+    could name now (`candidates`, `cli.next_candidates`' words), or, before
+    any check (`checked` false), that it names them from one; then the line
+    Enter starts it on. Display only: the store is code's, and nothing in
+    the pipeline reads it."""
+    more = "more " if store.kept else ""
+    if len(candidates) == 1:
+        named = [f"samt can name 1 {more}instruction now: {candidates[0]}"]
+    elif candidates:
+        named = [f"samt can name {len(candidates)} {more}instructions now:", *(f"  {each}" for each in candidates)]
+    elif checked:
+        named = [f"samt can name 0 {more}instructions now"]
+    else:
+        named = [NEXT_UNCHECKED]
+    enter = ["", f"enter  {NEXT_RUN_WORDS}"]
+    if not store.kept:
+        return [NEXT_ABOUT, "", *named, NEXT_NONE_STORED, *store.notes, *enter]
+    lines = [NEXT_ABOUT, ""]
+    listed = [each for each in store.kept if each.state != "deleted"]
+    width = max((len(each.where) for each in listed), default=0)
+    kind_width = max((len(each.kind) for each in listed), default=0)
+    for state, heading, word in NEXT_GROUPS:
+        rows = [each for each in listed if each.state == state]
+        if rows:
+            lines.append(heading)
+        for each in rows:
+            moment = each.at if state == "pending" else (each.changed or each.at)
+            lines.append(f"  {each.where.ljust(width)}  {each.kind.ljust(kind_width)}  {word} {moment}")
+            if state == "cancelled" and each.reason:
+                lines.append(f"  {' ' * width}  {each.reason}")
+    if not listed:
+        lines.append(NEXT_NONE_STORED)
+    deleted = sum(1 for each in store.kept if each.state == "deleted")
+    if deleted:
+        lines.append(NEXT_DELETED.format(count=deleted))
+    return [*lines, *store.notes, "", *named, *enter]
+
+
 HOOKS_INSTALL_WORDS = "install the hooks (free; says what it writes, then asks)"
 HOOKS_REMOVE_WORDS = "remove samt's hooks (free; says what it removes, then asks)"
 

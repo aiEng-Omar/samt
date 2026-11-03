@@ -139,7 +139,13 @@ SCREEN_NOTES = {
         "it sends and costs and asks before anything is spent; what the last run "
         "printed here stays beneath"
     ),
-    "next": "the Next pane: one sentence on what samt next does",
+    "next": (
+        "the Next pane: what samt next does, its store read back -- the instructions "
+        "the person approved and that wait for their coding agent, the delivered, the "
+        "cancelled and why, how many were deleted -- what it could name now, and a line "
+        "Enter starts to run samt next here, which says what it sends and costs and asks "
+        "before anything is spent; what the last run printed here stays beneath"
+    ),
     "runs": (
         "the History pane's Runs tab: samt history's table, one line per check recorded "
         "in .samt/history/, where each contradiction first appeared, and the agents' "

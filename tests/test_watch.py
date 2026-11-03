@@ -3501,6 +3501,50 @@ def test_next_named_counts_what_samt_next_would_write_less_what_was_deleted(plan
     # The newest recorded report stands in for a session that has not checked.
     samt.cli.record(planted, run, source="cli", run_tests=False)
     assert samt.cli.next_named(planted, run.inputs, None) == len(found) - 1
+    # The Next pane's words for them: each as its `[1 of N]` title names it.
+    assert samt.cli.next_candidates(planted, run.inputs, run.report) == tuple(
+        f"{instructions.screen_kind(each.fact.kind)}, {each.fact.where}" for each in found[1:]
+    )
+
+
+def test_next_store_reads_samt_next_s_store_back_and_writes_nothing(planted: Path):
+    from samt import instructions
+    from samt.screen import moment
+    from samt.trust import key
+    from samt.views import KeptInstruction, NextStore
+
+    assert samt.cli.next_store(planted) == NextStore()
+    run = judged(planted)
+    first, second = instructions.candidates(
+        run.inputs, run.report, report_at=instructions.now_at(), result=None, warning=None, pair=None
+    )[0][:2]
+
+    def stored(candidate, state: str) -> Path:
+        return instructions.write(
+            planted,
+            instructions.Instruction(
+                project=key(planted), id=candidate.id, kind=candidate.fact.kind, phase=candidate.fact.phase,
+                criterion=candidate.fact.criterion, bounds=candidate.bounds, fact=candidate.fact,
+                version=candidate.version, text="the text", template=True, state=state, at="2026-10-28T14:09:00Z",
+            ),
+        )
+
+    path = stored(first, "pending")
+    stored(second, "deleted")
+    marked = instructions.mark(planted, path, instructions.read(planted)[0][0][1], state="cancelled", at="2026-10-28T14:30:00Z", reason="it changed")
+    before = sorted((each.name, each.read_bytes()) for each in instructions.directory(planted).iterdir())
+    store = samt.cli.next_store(planted)
+    assert store == NextStore(
+        (
+            KeptInstruction("cancelled", marked.where, instructions.screen_kind(first.fact.kind), moment("2026-10-28T14:09:00Z"), moment("2026-10-28T14:30:00Z"), "it changed"),
+            KeptInstruction("deleted", second.fact.where, instructions.screen_kind(second.fact.kind), moment("2026-10-28T14:09:00Z")),
+        )
+    )
+    # Read only: not even the `reported` flag, which is `samt next`'s to set.
+    assert sorted((each.name, each.read_bytes()) for each in instructions.directory(planted).iterdir()) == before
+    # A file samt did not write is a note, as `samt next` says it.
+    (instructions.directory(planted) / "zz.json").write_text("{}", encoding="utf-8")
+    assert any("skipped" in note for note in samt.cli.next_store(planted).notes)
 
 
 @pytest.mark.anyio
@@ -3879,7 +3923,7 @@ def behind_on_disk(root: Path) -> None:
 def conversation_lines(app, widget: str) -> list[str]:
     """A conversation's lines as the command printed them; the widget draws
     each broken at the pane's width under its own column (`reflowed`)."""
-    screen = {"#talk-home": "home", "#talk-agents": "agents"}.get(widget, app.session.settings_tab)
+    screen = {"#talk-home": "home", "#talk-agents": "agents", "#talk-next": "next"}.get(widget, app.session.settings_tab)
     lines = app.session.talks[screen].shown()
     drawn = [lines[0], *samt.watch.reflowed(lines[1:], app._text_width() - 2)]
     assert shown(app, f"{widget} .transcript").splitlines() == drawn
@@ -4255,7 +4299,7 @@ async def answer_setup(
             for character in answer:
                 await pilot.press("minus" if character == "-" else character)
             if frames is not None:
-                frames += [frame(app)[0], app.screen_text(), shown(app, f"#talk-{screen if screen in ('home', 'agents') else 'settings'} .transcript")]
+                frames += [frame(app)[0], app.screen_text(), shown(app, f"#talk-{screen if screen in ('home', 'agents', 'next') else 'settings'} .transcript")]
             await pilot.press("enter")
         else:
             field.value = answer
@@ -5840,10 +5884,11 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
 # shown the ask row and the chat above it step aside (`Session.asked_here`),
 # and come back once it is answered.
 
-PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift"]
+PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next"]
 """Every question in the window that a paid call follows: setup's probe on
 the Setup tab, the draft on Home, `samt agents` on the Agents pane -- on the
-sample project, and on the drift golden, whose `Sent:` is the longest."""
+sample project, and on the drift golden, whose `Sent:` is the longest -- and
+`samt next`'s on the Next pane."""
 
 
 @pytest.mark.anyio
@@ -5873,6 +5918,14 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
         root, _, _ = sample_project(tmp_path / "agents")
         app, _, _ = make_app(root, typed_timeout=5)
         where, asking = "agents", "Send this to OpenRouter? [y/N]"
+    elif question == "next":
+        from test_cli_next import planted_like
+
+        request.getfixturevalue("agents_keyed")
+        next_client(monkeypatch, answered=False)
+        root = planted_like(tmp_path / "next")
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = "next", samt.cli.NEXT_QUESTION.strip()
     else:
         from test_cli import use_client
         from test_screens import DRIFT_RUN, LISTED
@@ -5897,6 +5950,8 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
                 await answer_setup(app, pilot, FIRST_SETUP[:-1], end=False)
             elif where == "home":
                 await start_on_home(app, pilot, "draft")
+            elif where == "next":
+                await write_next_row(app, pilot)
             else:
                 await run_agents_row(app, pilot)
             await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith(asking))
@@ -5936,3 +5991,281 @@ def test_the_ask_row_steps_aside_only_for_a_question_on_the_screen_shown():
     s.on_open("agents")
     s.on_answered("n")
     assert not s.asked_here
+
+
+# --- the Next pane's flow (step 9 of the plan) -------------------------
+#
+# Enter on the Next pane runs `cli.next_body` as the pane's conversation: the
+# command's four items and `Run the checks and write? [y/N]`, then the checks,
+# `To write`, each instruction under its title with `[a/e/d]` -- the edit read
+# as a paragraph in the pane's field, with the pane's `waiting` -- and the
+# result, offline here with the replies `tests/test_cli_next.py` scripts.
+# Enter alone, no and Escape at the first question spend nothing; Escape
+# while an edit is typed is nothing typed. The checks it ran first are the
+# Phases pane's report; the store it wrote is the pane's once the look reads it.
+
+EDITED = "Criterion 2.1: write src/app/report.py with def render, or correct the Done line."
+"""An edit the writer's checks pass: the criterion, its file and the Done line."""
+
+
+def next_client(monkeypatch, *, answered: bool = True):
+    """The scripted replies: the checks' recorded proposal, then one writer
+    reply per instruction -- or none at all, so any call fails the test."""
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_cli_next import CONTRADICTED_2_1, NEXT_2_2, written
+    from test_proposer import recorded
+
+    client = ScriptedClient(recorded(), written(CONTRADICTED_2_1), written(NEXT_2_2)) if answered else ScriptedClient()
+    use_client(monkeypatch, client)
+    return client
+
+
+async def write_next_row(app, pilot) -> None:
+    """The Next pane opened, and Enter on it."""
+    await pilot.press("N")
+    await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
+    await pilot.press("enter")
+
+
+def _minute_free(lines) -> list[str]:
+    """The two runs compared are in two folders, seconds apart: the minute a
+    report was issued, as an instruction's `rests on` line names it, taken out."""
+    return [re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\dZ", "<when>", line) for line in lines]
+
+
+@pytest.mark.anyio
+async def test_the_next_pane_says_what_samt_next_does_what_it_could_name_and_the_line_that_starts_it(
+    tmp_path: Path, agents_keyed
+):
+    from test_cli_next import planted_like
+
+    from samt.views import NEXT_ABOUT, NEXT_NONE_STORED, NEXT_RUN_WORDS, NEXT_UNCHECKED
+
+    root = planted_like(tmp_path / "one")
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("N")
+        await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
+        # No check in the session and none on record: named from the one it runs first.
+        assert pane_lines(app.session, "next") == [NEXT_ABOUT, "", NEXT_UNCHECKED, NEXT_NONE_STORED, "", f"enter  {NEXT_RUN_WORDS}"]
+        assert " ".join(shown(app, "#next").split()) == " ".join(" ".join(pane_lines(app.session, "next")).split())
+        assert hints(app.session).startswith("↑↓ scroll  enter write instructions  esc menu")
+        assert app.query_one("#title-next").display and not app.query_one("#talk-next").has_class("-shown")
+        assert "in a terminal" not in app.screen_text()
+        # After a check: what samt next could write, each as its title names it.
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        assert pane_lines(app.session, "next")[2:5] == [
+            "samt can name 2 instructions now:",
+            "  a Done line the disk disproves, 2.1",
+            "  next step, 2.2",
+        ]
+        assert app.session.named == 2
+        assert app.session.chat_view(5, app.screen_text()).screen == "next"
+        assert "what samt next does" in samt.chat.SCREEN_NOTES["next"]
+    assert calls == [root]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(120, 40), (80, 24)])
+async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_it_stores(
+    tmp_path: Path, monkeypatch, agents_keyed, size
+):
+    from test_cli_next import CONTRADICTED_2_1, planted_like
+
+    from samt import instructions, ledger, screen
+    from samt.cli import NEXT_ANSWER, NEXT_QUESTION, next_app
+    from samt.report import summary_line
+    from samt.trust import save as save_trust
+
+    answers = ["y", "e", EDITED, "", "a", "d"]
+    # The command at a terminal, in a twin folder, with the same replies and answers.
+    twin = planted_like(tmp_path / "a")
+    save_trust(twin, BALANCED)
+    next_client(monkeypatch)
+    typed = CliRunner().invoke(next_app, [str(twin), "--timeout", "5"], input="".join(f"{each}\n" for each in answers))
+    assert typed.exit_code == 0, typed.stderr
+
+    root = planted_like(tmp_path / "b")
+    client = next_client(monkeypatch)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await write_next_row(app, pilot)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["next"]
+        assert talked.command == "samt next --timeout 5"
+        # The four items, then the question, before anything is spent; the
+        # conversation has the pane, its title and its rule too.
+        assert client.calls == [] and ledger.read(root)[0] == []
+        assert talked.asking == NEXT_QUESTION
+        await pilot.pause()
+        rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
+        at = next(index for index, row in enumerate(rows) if row.startswith(NEXT_QUESTION.strip()))
+        labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
+        assert not app.query_one("#next-scroll").display and not app.query_one("#title-next").display
+        assert app.query_one("#talk-next").has_class("-whole")
+        colours = frame(app)[1]
+        asked: list[str] = []
+        for answer in answers:
+            await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
+            if talked.asking == NEXT_ANSWER:
+                # Each instruction's text is whole on screen above its question.
+                await pilot.pause()
+                drawn = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
+                assert any(row.startswith(NEXT_ANSWER.strip()) for row in drawn)
+                assert any(row.startswith("-- change only") for row in drawn), "\n".join(drawn)
+                colours |= frame(app)[1]
+            asked.append(talked.asking + answer)
+            await answer_setup(app, pilot, [answer], end=False, screen="next")
+        await settle(app, pilot, lambda: talked.code is not None and app.session.busy is None)
+        assert talked.code == 0
+        # The edit's prompts are a paragraph's, from the pane's `waiting`:
+        # its first line, then the continuation under `FINISH`.
+        assert asked[2:4] == [f"> {EDITED}", screen.CONTINUE]
+        # Every line the command prints, question for question; the prompts
+        # are the terminal's stdout, the rest its stderr.
+        lines = list(talked.lines)
+        for line in asked:
+            lines.remove(line)
+        lines.remove(screen.FINISH)
+        assert _minute_free(lines) == _minute_free(typed.stderr.splitlines())
+        assert conversation_lines(app, "#talk-next") == talked.shown()
+        # The store: the edited text approved, the next step deleted -- as the command stores them.
+        here = [each for _, each in instructions.read(root)[0]]
+        there = [each for _, each in instructions.read(twin)[0]]
+        assert [(each.state, each.where) for each in here] == [(each.state, each.where) for each in there] == [
+            ("pending", "2.1"),
+            ("deleted", "2.2"),
+        ]
+        assert here[0].text.startswith(EDITED) and CONTRADICTED_2_1 not in here[0].text
+        # The checks it ran first are the Phases pane's, as after shift+c.
+        assert app.session.runs == 1 and calls == []
+        [entry], _ = history.read(root)
+        assert app.session.report == entry.report
+        assert " ".join(summary_line(entry.report).split()) in " ".join(" ".join(lines[-3:]).split())
+        # The pane shows the store once the look that follows has read it.
+        await reached(app, pilot, lambda: app.session.stored.kept != ())
+        assert app.session.stored == samt.cli.next_store(root)
+        shown_lines = pane_lines(app.session, "next")
+        assert "approved, waiting for your coding agent's next stop" in shown_lines
+        assert "deleted: 1 (not proposed again while its fact stands)" in shown_lines
+        assert "samt can name 0 more instructions now" in shown_lines
+        assert shown_lines[-1] == f"enter  {samt.views.NEXT_RUN_WORDS}"
+        assert app.query_one("#next-scroll").display and app.query_one("#title-next").display
+        assert app.focused is app.query_one("#next-scroll")
+        colours |= frame(app)[1]
+        await pilot.press("P")
+        await pilot.pause()
+        assert app.session.screen == "report" and "CONTRADICTED" in app.screen_text()
+        colours |= frame(app)[1]
+    assert colours <= PALETTE, sorted(colours - PALETTE)
+    assert [line.kind for line in ledger.read(root)[0]] == [line.kind for line in ledger.read(twin)[0]] == ["propose", "next", "next"]
+
+
+@pytest.mark.anyio
+async def test_escape_while_an_edit_is_typed_in_the_pane_is_nothing_typed_and_nothing_of_it_is_stored(
+    tmp_path: Path, monkeypatch, agents_keyed
+):
+    from test_cli_next import CONTRADICTED_2_1, planted_like
+
+    from samt import instructions, screen
+    from samt.cli import NEXT_ANSWER
+
+    root = planted_like(tmp_path / "one")
+    next_client(monkeypatch)
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await write_next_row(app, pilot)
+        # y, e, a first line typed, then Escape at the continuation.
+        await answer_setup(app, pilot, ["y", "e", "half of a new text"], end=False, screen="next")
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == screen.CONTINUE)
+        talked = app.session.talks["next"]
+        await answer_setup(app, pilot, [None], end=False, screen="next")
+        # The instruction is shown again, the model's text, and asked again.
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == NEXT_ANSWER)
+        assert talked.lines.count("[1 of 2]  a Done line the disk disproves, 2.1") == 2
+        assert talked.lines[-1] == "----" and "your text" not in "\n".join(talked.lines)
+        # Approved: the model's text, not what was half typed; Escape at the
+        # second instruction stops, as Enter would.
+        await answer_setup(app, pilot, ["a", None], screen="next")
+        assert talked.code == 0
+        assert samt.cli.NEXT_STOPPED in " ".join(" ".join(talked.lines).split())
+    [kept] = [each for _, each in instructions.read(root)[0]]
+    assert kept.state == "pending" and CONTRADICTED_2_1 in kept.text and "half of a new text" not in kept.text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_samt_next_s_question_spends_nothing(tmp_path: Path, monkeypatch, agents_keyed, answer):
+    from test_cli_next import planted_like
+
+    from samt import instructions, ledger
+    from samt.cli import NEXT_NOT_RUN
+
+    root = planted_like(tmp_path / "one")
+    client = next_client(monkeypatch, answered=False)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await write_next_row(app, pilot)
+        await answer_setup(app, pilot, [answer], screen="next")
+        talked = app.session.talks["next"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {NEXT_NOT_RUN}"
+        assert app.session.runs == 0 and app.session.report is None
+        await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
+        assert pane_lines(app.session, "next")[-1] == f"enter  {samt.views.NEXT_RUN_WORDS}"
+    assert client.calls == [] and calls == []
+    assert ledger.read(root)[0] == [] and instructions.read(root)[0] == [] and history.read(root)[0] == []
+
+
+@pytest.mark.anyio
+async def test_a_paused_folder_s_samt_next_is_refused_in_the_pane_and_nothing_is_asked(tmp_path: Path, monkeypatch, agents_keyed):
+    from test_cli_next import planted_like
+
+    from samt.cli import NEXT_PAUSED
+
+    root = planted_like(tmp_path / "one")
+    client = next_client(monkeypatch, answered=False)
+    app, _, _ = make_app(root, consent=Consent(mode="balanced", paused=True), typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await write_next_row(app, pilot)
+        await settle(app, pilot, lambda: "next" in app.session.talks and app.session.talks["next"].code is not None)
+        talked = app.session.talks["next"]
+        assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {NEXT_PAUSED}"]
+        assert talked.asking is None
+    assert client.calls == []
+
+
+@pytest.mark.anyio
+async def test_enter_on_the_next_pane_while_anything_runs_starts_nothing(tmp_path: Path, monkeypatch, agents_keyed):
+    from test_cli_next import planted_like
+
+    next_client(monkeypatch, answered=False)
+    app, _, _ = make_app(planted_like(tmp_path / "one"), typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app.session.busy = Tier.CHECK
+        await write_next_row(app, pilot)
+        await pilot.pause()
+        assert "next" not in app.session.talks
+        assert app.session.note == "busy (check); press enter again when it is done"
+        app.session.busy = None
+
+
+def test_the_next_run_is_samt_next_with_the_flags_the_window_was_started_with_and_never_template():
+    assert samt.watch.next_run(False, None, print)[0] == "samt next"
+    assert samt.watch.next_run(True, 30.0, print)[0] == "samt next --run-tests --timeout 30"
+    assert "template=False" in inspect.getsource(samt.watch.next_run)
+
+
+def test_the_next_pane_s_words_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for words in (samt.watch._SCREEN_HINTS["next"], samt.chat.SCREEN_NOTES["next"]):
+        assert not banned(words), words

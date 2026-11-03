@@ -958,12 +958,15 @@ def request(model: str, picture_text: str, facts: str) -> dict[str, Any]:
     }
 
 
-def read_paragraph(ask: Callable[[str], str]) -> str:
+def read_paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
     """The user's edit: lines until an empty one or end of input, joined --
     `screen.paragraph`, the draft's reader too, so a pasted paragraph
-    arrives whole. Stopped partway, nothing was typed."""
+    arrives whole. `waiting` is `screen.paragraph`'s: None at a terminal,
+    the pane's own in the window (`Talk.waiting`), where the terminal's
+    buffer holds keys for the window. Stopped partway (Escape in the
+    window), nothing was typed."""
     try:
-        return screen.paragraph(ask)
+        return screen.paragraph(ask, waiting)
     except screen.Cancelled:
         return ""
 

@@ -993,6 +993,74 @@ def test_a_guard_that_broke_is_in_the_checks_group_under_its_number():
     ]
 
 
+def test_the_next_pane_before_anything_is_stored_names_what_samt_next_could_write():
+    from samt.views import NEXT_ABOUT, NEXT_NONE_STORED, NEXT_RUN_WORDS, NEXT_UNCHECKED, NextStore, next_pane
+
+    enter = ["", f"enter  {NEXT_RUN_WORDS}"]
+    one = ("a Done line the disk disproves, 2.1",)
+    assert next_pane(NextStore(), one, True) == [
+        NEXT_ABOUT, "", "samt can name 1 instruction now: a Done line the disk disproves, 2.1", NEXT_NONE_STORED, *enter
+    ]
+    assert next_pane(NextStore(), (*one, "next step, 2.2"), True)[2:5] == [
+        "samt can name 2 instructions now:", "  a Done line the disk disproves, 2.1", "  next step, 2.2"
+    ]
+    # Checked and nothing to name; and before any check, in the session or on
+    # record: samt next names them from the check it runs first.
+    assert next_pane(NextStore(), (), True)[2] == "samt can name 0 instructions now"
+    assert next_pane(NextStore(), (), False)[2] == NEXT_UNCHECKED
+    # A note for a file the store skipped is said, never dropped.
+    assert "x is not an instruction samt can confirm it wrote; skipped" in next_pane(
+        NextStore(notes=("x is not an instruction samt can confirm it wrote; skipped",)), (), True
+    )
+
+
+def test_the_next_pane_after_runs_lists_the_store_by_state_and_counts_the_deleted():
+    from samt.views import NEXT_ABOUT, NEXT_RUN_WORDS, KeptInstruction, NextStore, next_pane
+
+    store = NextStore(
+        (
+            KeptInstruction("delivered", "1.1", "next step", "2026-10-27 18:31", changed="2026-10-27 19:02"),
+            KeptInstruction("pending", "2.1", "a Done line the disk disproves", "2026-10-28 14:09"),
+            KeptInstruction("deleted", "2.2", "next step", "2026-10-28 14:10"),
+            KeptInstruction(
+                "cancelled", "2.2", "next step", "2026-10-27 18:40", changed="2026-10-27 18:55",
+                reason="README.md changed between approval (2026-10-27 18:40Z) and the stop (18:55Z)",
+            ),
+        )
+    )
+    assert next_pane(store, (), True) == [
+        NEXT_ABOUT,
+        "",
+        "approved, waiting for your coding agent's next stop",
+        "  2.1  a Done line the disk disproves  approved 2026-10-28 14:09",
+        "delivered to your coding agent",
+        "  1.1  next step                       delivered 2026-10-27 19:02",
+        "cancelled before delivery and returned to you: a file or its criterion changed",
+        "  2.2  next step                       cancelled 2026-10-27 18:55",
+        "       README.md changed between approval (2026-10-27 18:40Z) and the stop (18:55Z)",
+        "deleted: 1 (not proposed again while its fact stands)",
+        "",
+        "samt can name 0 more instructions now",
+        "",
+        f"enter  {NEXT_RUN_WORDS}",
+    ]
+    # Only deleted ones: none approved, none delivered, and the count.
+    only = NextStore((KeptInstruction("deleted", "2.2", "next step", "2026-10-28 14:10"),))
+    assert next_pane(only, ("next step, 2.1",), True)[2:7] == [
+        "none approved, none delivered",
+        "deleted: 1 (not proposed again while its fact stands)",
+        "",
+        "samt can name 1 more instruction now: next step, 2.1",
+        "",
+    ]
+    # Display: no verdict word on the pane, and the screen rules' words.
+    from samt.screen import banned
+
+    assert not any(VERDICT_WORD.search(line) for line in next_pane(store, (), True))
+    for words in (home_views.NEXT_ABOUT, home_views.NEXT_RUN_WORDS, home_views.NEXT_UNCHECKED, *(h for _, h, _ in home_views.NEXT_GROUPS)):
+        assert not banned(words), words
+
+
 def test_the_problems_have_samt_nexts_names():
     # One problem, one name, on every screen.
     assert home_views.CONTRADICTED_WORDS == SCREEN_KINDS["contradicted"]
