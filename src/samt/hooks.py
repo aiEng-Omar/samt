@@ -352,6 +352,12 @@ class Artifact:
     executable: bool = False
     """chmod 0o755 after writing — the pre-commit script only."""
 
+    would: str = ""
+    """What the action does to this file, said before anything is written
+    and without its path: the window lists it above `Install these?` and
+    `Remove these?` (step 7 of the plan). Empty where the
+    file does not change."""
+
     @property
     def changed(self) -> bool:
         return self.before != self.after
@@ -663,9 +669,17 @@ def plan_install(root: Path = Path("."), agents: Sequence[str] | None = None) ->
         return Plan((), (), (problem,))
     which = baked()
     _plan_git_install(root, artifacts, skips, refusals, which)
+    found = chosen if agents is None else detect(root, home(), os.environ)
     for agent in AGENTS:
         if agent in chosen:
             _plan_agent_install(agent, root, artifacts, refusals, which)
+        elif agent in found:
+            # Found, and left out by name: the window's unticked box, or an
+            # `--agent` list without it. "No ... found" would be untrue.
+            skips.append(
+                f"{agent.title} is here but was not chosen; its stop hook skipped -- "
+                f"`samt hooks --install --agent {agent.name}` adds it"
+            )
         else:
             skips.append(
                 f"no {agent.title} found ({agent.absent()}); its stop hook skipped -- "
@@ -688,7 +702,7 @@ def plan_uninstall(root: Path = Path(".")) -> Plan:
     if before is None:
         skips.append("no pre-commit hook installed; nothing to remove")
     elif _ours(before):
-        artifacts.append(Artifact(path, before, None, f"{PRE_COMMIT}: removed"))
+        artifacts.append(Artifact(path, before, None, f"{PRE_COMMIT}: removed", would=WOULD_DELETE_PRE_COMMIT))
     else:
         # Refusing to delete someone else's file is success, unlike refusing
         # to overwrite it: uninstall's promise is "ours is gone", and it is.
@@ -733,7 +747,9 @@ def _plan_git_install(
         "check; a model only for a project in Automatic mode)"
     )
     if before is None:
-        artifacts.append(Artifact(path, before, after, f"{PRE_COMMIT}: {what}", executable=True))
+        artifacts.append(
+            Artifact(path, before, after, f"{PRE_COMMIT}: {what}", executable=True, would=WOULD_PRE_COMMIT)
+        )
     elif not _ours(before):
         refusals.append(
             f"{PRE_COMMIT} exists and was not written by samt. Move it aside, or "
@@ -744,7 +760,12 @@ def _plan_git_install(
     else:
         artifacts.append(
             Artifact(
-                path, before, after, f"{PRE_COMMIT}: rewritten (updated to the current script)", executable=True
+                path,
+                before,
+                after,
+                f"{PRE_COMMIT}: rewritten (updated to the current script)",
+                executable=True,
+                would=WOULD_REWRITE_PRE_COMMIT,
             )
         )
 
@@ -850,6 +871,8 @@ def _plan_agent_install(agent: Agent, root: Path, artifacts: list[Artifact], ref
     ours = [entry for entry in entries if _recognised(entry, agent.flat)]
     current = agent.fields(which)
     what = "Stop hook already installed, unchanged"
+    would: list[str] = []
+    updated = False
     if ours:
         # An entry Samt itself wrote earlier -- the bare `samt` of the first
         # Samt, the baked interpreter of the second, or a current line for
@@ -865,19 +888,30 @@ def _plan_agent_install(agent: Agent, root: Path, artifacts: list[Artifact], ref
             hook.update(current)
         if behind:
             what = "Stop hook rewritten (updated to the current command)"
+            updated = True
             changed = True
     else:
         entries.append(agent.entry(which))
         what = "Stop hook installed (runs the free sync check; never a model)"
+        would.append(WOULD_STOP.format(title=agent.title))
         changed = True
     if agent.name == "claude" and _deny_sealed(data, permissions):
         # The file rule for the sealed directory goes in with Claude Code's
         # Stop entry and comes out with it: one more thing of Samt's in the
         # same file, and Claude Code's permission syntax alone.
         what += ("; " if what.endswith("unchanged") else " and ") + "the file rule added"
+        would.append(WOULD_FILE_RULE)
         changed = True
     artifacts.append(
-        Artifact(path, before, _dump_settings(data) if changed else before, f"{agent.file}: {what}")
+        Artifact(
+            path,
+            before,
+            _dump_settings(data) if changed else before,
+            f"{agent.file}: {what}",
+            would=", and ".join(
+                part for part in (WOULD_REWRITE_STOP if updated else "", _joined(would, kept=before is not None)) if part
+            ),
+        )
     )
 
 
@@ -993,13 +1027,24 @@ def _plan_agent_uninstall(
         # Nothing but our entry (and the version a new file needs): deleting
         # the file reverses install exactly.
         artifacts.append(
-            Artifact(path, before, None, f"{agent.file}: removed (held nothing but Samt's entry)")
+            Artifact(
+                path,
+                before,
+                None,
+                f"{agent.file}: removed (held nothing but Samt's entry)",
+                would=WOULD_DELETE_FILE,
+            )
         )
     else:
         what = "Stop hook removed" if hooked else "the file rule removed"
         if hooked and denied:
             what += " and the file rule removed"
-        artifacts.append(Artifact(path, before, _dump_settings(data), f"{agent.file}: {what}"))
+        out = " and ".join(part for part, there in (("samt's stop hook", hooked), ("its file rule", denied)) if there)
+        artifacts.append(
+            Artifact(
+                path, before, _dump_settings(data), f"{agent.file}: {what}", would=WOULD_TAKE_OUT.format(what=out)
+            )
+        )
 
 
 # --- the exclude block ----------------------------------------------------------
@@ -1046,7 +1091,15 @@ def _plan_exclude_install(root: Path, files: list[Path], artifacts: list[Artifac
     if before == after:
         artifacts.append(Artifact(path, before, before, f"{EXCLUDE}: already keeps {names} out of git, unchanged"))
     else:
-        artifacts.append(Artifact(path, before, after, f"{EXCLUDE}: keeps {names} out of git (personal, never committed)"))
+        artifacts.append(
+            Artifact(
+                path,
+                before,
+                after,
+                f"{EXCLUDE}: keeps {names} out of git (personal, never committed)",
+                would=_joined([WOULD_EXCLUDE.format(names=names)], kept=before is not None),
+            )
+        )
 
 
 def _plan_exclude_uninstall(root: Path, artifacts: list[Artifact]) -> None:
@@ -1058,9 +1111,19 @@ def _plan_exclude_uninstall(root: Path, artifacts: list[Artifact]) -> None:
     if not listed and EXCLUDE_BEGIN not in before.decode("utf-8", errors="replace"):
         return
     if rest.strip():
-        artifacts.append(Artifact(path, before, (rest.rstrip("\n") + "\n").encode("utf-8"), f"{EXCLUDE}: samt's block removed"))
+        artifacts.append(
+            Artifact(
+                path,
+                before,
+                (rest.rstrip("\n") + "\n").encode("utf-8"),
+                f"{EXCLUDE}: samt's block removed",
+                would=WOULD_TAKE_OUT.format(what="samt's block"),
+            )
+        )
     else:
-        artifacts.append(Artifact(path, before, None, f"{EXCLUDE}: removed (held nothing but samt's block)"))
+        artifacts.append(
+            Artifact(path, before, None, f"{EXCLUDE}: removed (held nothing but samt's block)", would=WOULD_DELETE_BLOCK)
+        )
 
 
 # --- applying -------------------------------------------------------------------
@@ -1087,10 +1150,11 @@ def apply(planned: Plan) -> None:
 # --- status ---------------------------------------------------------------------
 
 
-def status(root: Path = Path(".")) -> str:
+def status(root: Path = Path("."), *, footer: bool = True) -> str:
     """The bare command's stdout: one line per hook naming the samt it would
     run and whether it is the one printing, one per agent, and how to change
-    it."""
+    it -- the commands to type, left out (`footer`) where the window's rows
+    start them instead."""
     root = Path(root)
     rows: list[tuple[str, str]] = []
     raw = _read(root / PRE_COMMIT)
@@ -1126,7 +1190,9 @@ def status(root: Path = Path(".")) -> str:
         whole = _QUOTED.sub(lambda quoted: quoted.group(0).replace(" ", "\x00"), words)
         wrapped = screen.wrap(whole, indent=" " * STATUS_COLUMN, first=f"{label} ".ljust(STATUS_COLUMN))
         lines.extend(line.replace("\x00", " ") for line in wrapped)
-    lines += ["", screen.Section("To change", TO_CHANGE).render(), ""]
+    if footer:
+        lines += ["", screen.Section("To change", TO_CHANGE).render()]
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -1143,6 +1209,30 @@ docs/boundaries/screens.md; "sealed read rule" until 2026-10-25)."""
 FILE_RULE_WORDS = "keeps Claude Code's file tools out of samt's sealed tests"
 """What the file rule does, said exactly as `sealed_rules` says it is worth:
 no more than a lock on the door a well-behaved Claude Code would use."""
+
+WOULD_PRE_COMMIT = "new: the free state check before each commit; a model only in Automatic mode"
+WOULD_REWRITE_PRE_COMMIT = "samt's script brought up to date"
+WOULD_DELETE_PRE_COMMIT = "deleted: samt wrote it"
+WOULD_STOP = "a stop hook, the free sync check when {title} says its work is done"
+WOULD_REWRITE_STOP = "samt's stop hook brought up to date"
+WOULD_FILE_RULE = f"the file rule, which {FILE_RULE_WORDS}"
+WOULD_EXCLUDE = "samt's block, which keeps {names} out of git"
+WOULD_DELETE_FILE = "deleted: it holds nothing but samt's entry"
+WOULD_DELETE_BLOCK = "deleted: it holds nothing but samt's block"
+WOULD_TAKE_OUT = "{what} taken out; the rest of the file stays as it is"
+"""`Artifact.would`: what an install or a removal does to each file, said
+before anything is written -- the window's list above `Install these?` and
+`Remove these?`. The notes say what was done; these say what will be."""
+
+
+def _joined(parts: Sequence[str], kept: bool) -> str:
+    """An agent's file or the exclude file as the list says it: what it
+    gains, after `adds` where the file is there and `new:` where it is not.
+    Empty when nothing changes."""
+    if not parts:
+        return ""
+    words = ", and ".join(parts)
+    return f"adds {words}" if kept else f"new: {words}"
 
 TO_CHANGE: tuple[str, ...] = (
     "`samt hooks --install` writes the pre-commit and a stop hook per agent here",

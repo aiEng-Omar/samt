@@ -155,7 +155,12 @@ from samt import screen
 from samt.env import ENV_FILE
 from samt.env import apply as _apply_env
 from samt.env import origin as env_origin
+from samt.hooks import AGENTS as HOOK_AGENTS
+from samt.hooks import NO_AGENT
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
+from samt.hooks import Plan as HooksPlan
+from samt.hooks import detect as detect_agents
+from samt.hooks import home as hooks_home
 from samt.hooks import apply as apply_hooks
 from samt.hooks import detect as detect_agents
 from samt.hooks import home as agents_home
@@ -2618,29 +2623,90 @@ def hooks(
     if not install and not uninstall:
         print(hooks_status(root), end="")
         raise typer.Exit(code=EXIT_OK)
+    hooks_body(root, install=install, agent=agent, talk=at_terminal())
 
+
+HOOKS_INSTALL_TITLE = "samt hooks --install: what it would write"
+HOOKS_REMOVE_TITLE = "samt hooks --uninstall: what it would remove"
+HOOKS_INSTALL_ASK = "Install these? [y/N] "
+HOOKS_REMOVE_ASK = "Remove these? [y/N] "
+HOOKS_NOT_INSTALLED = "not installed; nothing was written"
+HOOKS_NOT_REMOVED = "not removed; nothing was written"
+"""The window's confirmation (step 7 of the plan): a row
+is not a typed flag, so before anything is written the window lists each
+file the plan changes, with what it does to it, and asks. The command line
+asks neither: typing the flag is its consent."""
+
+
+def hooks_body(root: Path, *, install: bool, agent: Sequence[str] | None, talk: Talk, confirm: bool = False) -> None:
+    """`samt hooks --install` (with `--agent`) and `--uninstall`, every line
+    through `talk`. Planned in full first: a refusal anywhere is said and
+    nothing at all is written. With `confirm` -- the window -- the files the
+    plan would change are listed with what each gets or loses (`hooks.Artifact.would`)
+    and a yes is asked before any is written; where none would change there
+    is nothing to ask, and the command's own lines say so."""
     try:
         planned = plan_install(root, agents=agent) if install else plan_uninstall(root)
         if planned.refusals:
             for refusal in planned.refusals:
-                print(f"samt: {refusal}", file=sys.stderr)
+                talk.say(f"samt: {refusal}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
+        if confirm and not _hooks_confirmed(root, planned, install, talk):
+            raise typer.Exit(code=EXIT_OK)
         apply_hooks(planned)
     except typer.Exit:
         raise
     except HooksError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     for line in (*planned.skips, *(artifact.note for artifact in planned.artifacts)):
-        print(f"samt: {line}", file=sys.stderr)
+        talk.say(f"samt: {line}", file=sys.stderr)
     if install and _sync_would_change(root):
-        print("samt: note: the next commit will ask for `samt sync --write`", file=sys.stderr)
+        talk.say("samt: note: the next commit will ask for `samt sync --write`", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
+
+
+def hooks_screen(root: Path, planned: HooksPlan, install: bool) -> screen.Screen:
+    """What the window shows before `Install these?` or `Remove these?`: one
+    row per file the plan changes, its path from the root as the command's
+    own lines print it, and what it gets or loses; then, for an install, why the pre-commit is not among them
+    (no git, a worktree, core.hooksPath) -- an agent left out was the
+    person's own choice a moment ago -- and, for a removal, what is left
+    alone: a pre-commit samt did not write, a file with no entry of samt's."""
+    rows = tuple(
+        screen.Row(str(artifact.path.relative_to(root)), artifact.would)
+        for artifact in planned.artifacts
+        if artifact.changed
+    )
+    skips = tuple(skip for skip in planned.skips if not install or "stop hook skipped" not in skip)
+    return screen.Screen(
+        HOOKS_INSTALL_TITLE if install else HOOKS_REMOVE_TITLE,
+        body=(*rows, *skips),
+        question=HOOKS_INSTALL_ASK if install else HOOKS_REMOVE_ASK,
+    )
+
+
+def _hooks_confirmed(root: Path, planned: HooksPlan, install: bool, talk: Talk) -> bool:
+    """The window's question before a plan is applied: the list, then `[y/N]`,
+    Enter alone and end of input a no. True where nothing would change: the
+    command's own lines then say so, and there is nothing to agree to."""
+    if not any(artifact.changed for artifact in planned.artifacts):
+        return True
+    shown = hooks_screen(root, planned, install)
+    talk.say("\n".join(shown.lines()[:-1]), file=sys.stderr, flush=True)
+    try:
+        answer = talk.ask(shown.question or "").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer in ("y", "yes"):
+        return True
+    talk.say(f"samt: {HOOKS_NOT_INSTALLED if install else HOOKS_NOT_REMOVED}", file=sys.stderr)
+    return False
 
 
 def _pre_commit_run(root: Path) -> Callable[[], int] | None:
@@ -4140,9 +4206,19 @@ def measure_lines(root: Path) -> tuple[str, ...]:
 
 
 def hooks_lines(root: Path) -> tuple[str, ...]:
-    """Bare `samt hooks` for the Settings pane's Hooks tab: what is
-    installed here and how to change it (`hooks.status`); writes nothing."""
-    return tuple(hooks_status(root).splitlines())
+    """Bare `samt hooks` for the Settings pane's Hooks tab: what is installed
+    here (`hooks.status`), without the commands to type -- the tab's rows
+    start them (step 7 of the plan); writes nothing."""
+    return tuple(hooks_status(root, footer=False).splitlines())
+
+
+def hooks_agents(root: Path) -> tuple[tuple[str, str, bool], ...]:
+    """Every coding agent `samt hooks --install` can write a stop hook for,
+    in the status's order: its `--agent` name, its title, and whether it is
+    found here (`hooks.detect`, as a bare `--install` decides). The window's
+    list of them, the found ones ticked, is its form of `--agent`."""
+    found = detect_agents(root, hooks_home(), os.environ)
+    return tuple((agent.name, agent.title, agent in found) for agent in HOOK_AGENTS)
 
 
 # --- samt measure ---------------------------------------------------------------

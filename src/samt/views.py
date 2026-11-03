@@ -1435,6 +1435,41 @@ def setup_rows(paused: bool, set_up: bool = True) -> list[Todo]:
     return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
 
 
+HOOKS_INSTALL_WORDS = "install the hooks (free; says what it writes, then asks)"
+HOOKS_REMOVE_WORDS = "remove samt's hooks (free; says what it removes, then asks)"
+
+
+def hooks_rows() -> list[Todo]:
+    """The rows under the Hooks tab's status that start a command: `samt
+    hooks --install`, through the list of coding agents first (`AGENTS_ASK`),
+    and `samt hooks --uninstall`. Each lists what it would change and asks
+    before anything is written, where the command line, whose flag is its
+    consent, asks nothing."""
+    rows = [(HOOKS_INSTALL_WORDS, "hooks-install"), (HOOKS_REMOVE_WORDS, "hooks-remove")]
+    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+
+
+AGENTS_ASK = (
+    "Which coding agents get a stop hook, a check when the agent says its work is done? "
+    "The ones found here are ticked. With none ticked, the pre-commit alone."
+)
+FOUND_HERE = "found here"
+NOT_FOUND_HERE = "not found here"
+
+
+def agent_lines(choices: Iterable[tuple[str, str, bool]], ticked: Iterable[str]) -> list[str]:
+    """The install's list of coding agents (`cli.hooks_agents`), one line
+    each: its box, ticked or not, its title, and whether it is found here.
+    The window's form of `--agent`."""
+    choices = tuple(choices)
+    ticked = set(ticked)
+    width = max((len(title) for _, title, _ in choices), default=0)
+    return [
+        f"[{'x' if name in ticked else ' '}] {title.ljust(width)}   {FOUND_HERE if found else NOT_FOUND_HERE}"
+        for name, title, found in choices
+    ]
+
+
 def no_goal_words(missing: Iterable[str]) -> list[str]:
     """What Home says in a folder without its two files."""
     missing = tuple(missing)

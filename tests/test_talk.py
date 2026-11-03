@@ -38,6 +38,7 @@ from samt.cli import (
     EXIT_NO_REPORT,
     EXIT_OK,
     Talk,
+    hooks_app,
     init_app,
     measure_app,
     pause_app,
@@ -124,6 +125,36 @@ def test_sync_write_says_through_talk(recorded: Recorder, project: Path):
 def test_pause_says_through_talk(recorded: Recorder, project: Path):
     result = runner.invoke(pause_app, [str(project)])
     assert result.exit_code == EXIT_OK
+    said_through_talk(result, recorded)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["--install"], ["--install", "--agent", "codex"], ["--install", "--agent", "none"], ["--uninstall"]],
+)
+def test_hooks_install_and_uninstall_say_through_talk(recorded: Recorder, project: Path, arguments: list[str]):
+    """Step 7 split `samt hooks --install` and `--uninstall` around a `Talk`;
+    the command line asks nothing, as before."""
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    if arguments == ["--uninstall"]:
+        assert runner.invoke(hooks_app, [str(project), "--install"]).exit_code == EXIT_OK
+        recorded.out, recorded.err = io.StringIO(), io.StringIO()
+    result = runner.invoke(hooks_app, [str(project), *arguments])
+    assert result.exit_code == EXIT_OK
+    said_through_talk(result, recorded)
+    assert "?" not in recorded.out.getvalue()
+
+
+def test_a_hooks_refusal_says_through_talk(recorded: Recorder, project: Path):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / ".git" / "hooks").mkdir(exist_ok=True)
+    (project / ".git" / "hooks" / "pre-commit").write_bytes(b"#!/bin/sh\necho mine\n")
+    result = runner.invoke(hooks_app, [str(project), "--install"])
+    assert result.exit_code == EXIT_NO_REPORT
     said_through_talk(result, recorded)
 
 

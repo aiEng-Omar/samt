@@ -1047,3 +1047,21 @@ def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path
     assert two.words == "CLAUDE.md, AGENTS.md have no note for your coding agent: samt adds one (free; asks first)"
     # A folder with no goal: Home's first steps, and the note is inside init's flow.
     assert home_views.needs_you(home_views.Facts(None, None, missing=("FINAL_RESULT.md",), no_note=())) == []
+
+
+def test_the_hooks_tab_s_rows_start_the_install_and_the_removal():
+    rows = home_views.hooks_rows()
+    assert [(row.key, row.words, row.runs) for row in rows] == [
+        ("enter", home_views.HOOKS_INSTALL_WORDS, "hooks-install"),
+        ("enter", home_views.HOOKS_REMOVE_WORDS, "hooks-remove"),
+    ]
+    # Each says it is free and that it asks before it writes.
+    assert all("free" in row.words and "then asks" in row.words for row in rows)
+
+
+def test_the_agents_list_is_a_box_a_title_and_whether_it_is_found_here_in_one_column():
+    choices = (("claude", "Claude Code", True), ("copilot", "GitHub Copilot CLI", False))
+    assert home_views.agent_lines(choices, ("copilot",)) == [
+        "[ ] Claude Code          found here",
+        "[x] GitHub Copilot CLI   not found here",
+    ]

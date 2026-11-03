@@ -114,9 +114,15 @@ def test_the_health_tab_is_samt_doctor_offline(planted: Path):  # noqa: F811
     assert cli.health_lines(planted) == tuple(shown.stdout.splitlines())
 
 
-def test_the_hooks_tab_is_bare_samt_hooks(planted: Path):  # noqa: F811
-    shown = runner.invoke(hooks_app, [str(planted)])
-    assert cli.hooks_lines(planted) == tuple(shown.stdout.splitlines())
+def test_the_hooks_tab_is_bare_samt_hooks_without_the_commands_to_type(planted: Path):  # noqa: F811
+    """Step 7: the tab's rows start what the status's "To change" names, so
+    the tab shows every row of the status and not that footer."""
+    from samt.hooks import TO_CHANGE
+
+    shown = tuple(runner.invoke(hooks_app, [str(planted)]).stdout.splitlines())
+    footer = ("", "To change", *(f"  {line}" for line in TO_CHANGE))
+    assert shown[-len(footer) :] == footer
+    assert cli.hooks_lines(planted) == shown[: -len(footer)]
 
 
 def test_the_measure_tab_is_the_measure_s_own_rows_for_the_destination(planted: Path):  # noqa: F811

@@ -1482,6 +1482,81 @@ def test_agent_none_installs_the_pre_commit_alone_and_an_unknown_name_refuses(tm
     assert without.exit_code == EXIT_NO_REPORT and "takes --install" in without.stderr
 
 
+def test_an_agent_found_here_and_left_out_by_name_is_said_so_never_not_found(tmp_path):
+    """Regression (step 7 of the plan): with `--agent` naming
+    others, a found agent's skip line said "no Claude Code found" -- untrue,
+    and the window's unticked box makes the case common."""
+    root = project(tmp_path)  # the suite's home holds ~/.claude
+    result = runner.invoke(hooks_app, [str(root), "--install", "--agent", "codex"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        "samt: Claude Code is here but was not chosen; its stop hook skipped -- "
+        "`samt hooks --install --agent claude` adds it"
+    ) in result.stderr
+    assert "no Claude Code found" not in result.stderr
+    # An agent found nowhere keeps its line.
+    assert "no Gemini CLI found (no ~/.gemini and no .gemini/ here)" in result.stderr
+    assert not (root / ".claude").exists()
+
+
+def test_every_file_a_plan_changes_says_what_it_would_do_before_it_is_done(tmp_path):
+    """`Artifact.would`: the window lists it above its question. Every file
+    an install or a removal changes has one; a file left unchanged has none."""
+    root = project(tmp_path)
+    installed = hooks.plan_install(root, ["claude", "codex"])
+    would = {artifact.path.relative_to(root).as_posix(): artifact.would for artifact in installed.artifacts}
+    assert would == {
+        ".git/hooks/pre-commit": hooks.WOULD_PRE_COMMIT,
+        ".claude/settings.local.json": (
+            "new: a stop hook, the free sync check when Claude Code says its work is done, "
+            f"and the file rule, which {hooks.FILE_RULE_WORDS}"
+        ),
+        ".codex/hooks.json": "new: a stop hook, the free sync check when Codex CLI says its work is done",
+        ".git/info/exclude": "new: samt's block, which keeps .codex/hooks.json out of git",
+    }
+    # A file that is there gains what is added, after `adds`.
+    (root / hooks.EXCLUDE).parent.mkdir()
+    (root / hooks.EXCLUDE).write_text("*.log\n", encoding="utf-8")
+    [exclude] = [each for each in hooks.plan_install(root, ["codex"]).artifacts if each.path == root / hooks.EXCLUDE]
+    assert exclude.would == "adds samt's block, which keeps .codex/hooks.json out of git"
+    (root / hooks.EXCLUDE).unlink()
+    hooks.apply(installed)
+    again = hooks.plan_install(root, ["claude", "codex"])
+    assert all(not artifact.changed and artifact.would == "" for artifact in again.artifacts)
+    # A file of the user's beside ours: what comes out, and that the rest stays.
+    settings = root / hooks.SETTINGS
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    data["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": "echo mine"}]})
+    settings.write_text(json.dumps(data), encoding="utf-8")
+    removed = hooks.plan_uninstall(root)
+    would = {artifact.path.relative_to(root).as_posix(): artifact.would for artifact in removed.artifacts}
+    assert would == {
+        ".git/hooks/pre-commit": hooks.WOULD_DELETE_PRE_COMMIT,
+        ".claude/settings.local.json": (
+            "samt's stop hook and its file rule taken out; the rest of the file stays as it is"
+        ),
+        ".codex/hooks.json": hooks.WOULD_DELETE_FILE,
+        ".git/info/exclude": hooks.WOULD_DELETE_BLOCK,
+    }
+
+
+def test_an_entry_brought_up_to_date_says_so_and_never_adds(tmp_path):
+    root = project(tmp_path)
+    hooks.apply(hooks.plan_install(root, ["claude"]))
+    settings = root / hooks.SETTINGS
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    data["hooks"]["Stop"][0]["hooks"][0]["command"] = "samt hooks --stop-hook"  # the first samt's bare line
+    settings.write_text(json.dumps(data), encoding="utf-8")
+    [artifact] = [each for each in hooks.plan_install(root, ["claude"]).artifacts if each.path == settings]
+    assert artifact.changed and artifact.would == hooks.WOULD_REWRITE_STOP
+
+
+def test_the_status_without_its_footer_is_every_row_and_nothing_else(tmp_path):
+    root = project(tmp_path)
+    whole = hooks.status(root).splitlines()
+    assert hooks.status(root, footer=False).splitlines() == whole[: whole.index("To change") - 1]
+
+
 def test_status_has_one_line_per_agent_and_says_the_sealed_rule_is_claude_code_only(tmp_path):
     root = project(tmp_path)
     assert runner.invoke(hooks_app, [str(root), "--install", "--agent", "claude", "--agent", "copilot"]).exit_code == EXIT_OK

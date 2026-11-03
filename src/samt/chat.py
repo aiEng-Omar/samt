@@ -171,8 +171,11 @@ SCREEN_NOTES = {
     ),
     "hooks": (
         "the Settings pane's Hooks tab: which of samt's hooks are installed here (the "
-        "git pre-commit, a stop hook per coding agent, Claude Code's file rule), how to "
-        "change them, and how another program starts samt's MCP server"
+        "git pre-commit, a stop hook per coding agent, Claude Code's file rule), a line "
+        "Enter starts to install them -- a list of coding agents to tick first, then the "
+        "files it would write and a question -- and one to remove them, which lists what "
+        "it would remove and asks; what the last of those printed here; and how another "
+        "program starts samt's MCP server"
     ),
 }
 """One sentence per screen, so the model knows what the lines it is shown are:

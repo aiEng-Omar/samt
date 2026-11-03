@@ -16,12 +16,14 @@ missed seam fails on `OPENROUTER_API_KEY` being absent, never by dialling out.
 import asyncio
 import inspect
 import io
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import threading
+import textwrap
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -3653,6 +3655,9 @@ async def test_history_shows_the_runs_opens_one_and_reads_each_tab(planted: Path
 SETUP_ROWS = (samt.views.SETUP_WORDS, samt.views.PAUSE_WORDS, samt.views.PAUSE_ALL_WORDS)
 """The Setup tab's rows in a folder set up and not paused."""
 
+HOOKS_ROWS = (samt.views.HOOKS_INSTALL_WORDS, samt.views.HOOKS_REMOVE_WORDS)
+"""The Hooks tab's rows."""
+
 
 @pytest.mark.anyio
 async def test_settings_shows_each_command_s_lines_and_the_command_to_type(planted: Path):
@@ -3674,8 +3679,9 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
             await reached(app, pilot, lambda: app.session.screen == tab and tab in app.session.read)
             # The command's lines, broken at the pane's width; whole for the chat.
             assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
-            # Setup's rows that start a command are on the screen the chat is shown.
-            rows = [f"enter  {each}" for each in SETUP_ROWS] if tab == "setup" else []
+            # The rows that start a command are on the screen the chat is shown.
+            rows = {"setup": [f"enter  {each}" for each in SETUP_ROWS], "hooks": [f"enter  {each}" for each in HOOKS_ROWS]}
+            rows = rows.get(tab, [])
             assert app.screen_text().splitlines() == [*lines, *rows]
             assert app.session.chat_view(5, app.screen_text()).screen == tab
         assert tree(planted) == project and tree(config_dir()) == config
@@ -3752,6 +3758,30 @@ def test_a_command_s_line_breaks_at_the_pane_under_its_own_column_and_keeps_its_
     assert " ".join(" ".join(broken).split()) == " ".join(" ".join([doctor_line, prose, "short"]).split())
     # A word longer than the pane stays whole.
     assert samt.watch.reflowed(["  key  " + "C:/" + "x" * 80], 40)[-1].endswith("x" * 80)
+
+
+def test_a_line_wider_than_the_command_s_width_is_never_joined_to_the_next():
+    """Regression (step 7): `reflowed` rejoins a line `screen.wrap` broke, and
+    took the hooks' notes -- each printed whole, wider than 80 -- for broken
+    ones, so after an install every `samt:` line ran into one paragraph."""
+    notes = [
+        "samt: .git/hooks/pre-commit: pre-commit hook installed (runs `samt hooks --pre-commit`: the free state check)",
+        "samt: .claude/settings.local.json: Stop hook installed (runs the free sync check; never a model)",
+        "samt: note: the next commit will ask for `samt sync --write`",
+    ]
+    drawn = samt.watch.reflowed(notes, 76)
+    # Each note starts a line of its own, and no word is lost or moved.
+    assert [line for line in drawn if line.startswith("samt: ")] == [
+        next(line for line in drawn if note.startswith(line)) for note in notes
+    ]
+    assert len([line for line in drawn if line.startswith("samt: ")]) == 3
+    assert " ".join(" ".join(drawn).split()) == " ".join(" ".join(notes).split())
+    # A line `screen.wrap` broke at 80 is still put back together before a
+    # narrower pane breaks it: one paragraph, broken once.
+    wrapped = samt.screen.wrap("word " * 30)
+    assert len(wrapped) == 2
+    whole = "  " + " ".join(["word"] * 30)
+    assert samt.watch.reflowed(wrapped, 60) == textwrap.wrap(whole, 60, subsequent_indent="  ")
 
 
 # --- the conversation: a command's body run in a pane (step 4) -----------------------
@@ -4076,8 +4106,12 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, behind=True))
     rows += samt.views.start_here(samt.views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md")))[:2]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, no_note=()))
-    assert {row.runs for row in rows} == set(samt.watch.COMMANDS) == {
-        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note",
+    rows += samt.views.hooks_rows()
+    # The install's row opens its list of agents first; Enter there starts
+    # `install_command`'s, `samt hooks --install` with an `--agent` per tick.
+    assert {row.runs for row in rows} == {*samt.watch.COMMANDS, "hooks-install"}
+    assert set(samt.watch.COMMANDS) == {
+        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note", "hooks-remove",
     }
     assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
     assert [row.runs for row in samt.views.setup_rows(True)] == ["setup", "resume", "resume-all"]
@@ -4088,8 +4122,9 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     # Each is typed as the command line types it; the body is `cli`'s.
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
         "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
-        "samt init --write", "samt init --write --draft", "samt init --write",
+        "samt init --write", "samt init --write --draft", "samt init --write", "samt hooks --uninstall",
     ]
+    assert samt.watch.install_command(["claude"])[0] == "samt hooks --install --agent claude"
 
 
 def test_no_word_banned_from_a_screen_is_in_a_conversation_s_own_words():
@@ -5285,3 +5320,299 @@ async def test_nothing_draws_on_a_window_that_has_closed(planted: Path):
     app._refresh_peek()
     app._start(Tier.LOOK)
     assert app.session.busy is None  # started nothing either
+
+
+# --- the hooks from the Settings pane's Hooks tab (step 7) -------------------------
+#
+# Two rows under bare `samt hooks`' lines: install, through a list of the
+# coding agents first (the window's `--agent`), and remove. Each runs
+# `cli.hooks_body` -- `samt hooks --install`'s and `--uninstall`'s own body --
+# with the window's confirmation: the files the plan would change, what each
+# gets or loses, then `[y/N]`. A row is not a typed flag, so it asks; the
+# command line asks nothing.
+
+
+def git_project(tmp_path: Path, name: str) -> Path:
+    root, _, _ = sample_project(tmp_path / name)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+async def open_hooks(app, pilot) -> None:
+    """Settings, then its Hooks tab, read."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: "setup" in app.session.read)
+    app.action_step_tab(3, "settings")
+    await reached(app, pilot, lambda: app.session.screen == "hooks" and "hooks" in app.session.read)
+
+
+async def hooks_row(app, pilot, index: int) -> None:
+    """Enter on the Hooks tab's row: 0 install, 1 remove."""
+    rows = app.query_one("#hooks-rows", ListView)
+    await reached(app, pilot, lambda: len(rows.children) == 2)
+    rows.index = index
+    rows.focus()
+    await pilot.press("enter")
+
+
+def files_of(root: Path, names) -> dict[str, bytes | None]:
+    return {name: (root / name).read_bytes() if (root / name).exists() else None for name in names}
+
+
+HOOK_FILES = (".git/hooks/pre-commit", ".claude/settings.local.json", ".codex/hooks.json", ".git/info/exclude")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(100, 36), (80, 24)])
+async def test_install_from_the_hooks_tab_asks_first_and_writes_what_the_command_writes(tmp_path: Path, monkeypatch, size):
+    from samt.cli import HOOKS_INSTALL_ASK, hooks_app, hooks_screen
+    from samt.hooks import plan_install
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    # The command at a terminal, in a twin folder: the same agents by flag.
+    twin = git_project(tmp_path, "a")
+    typed = CliRunner().invoke(hooks_app, [str(twin), "--install", "--agent", "claude", "--agent", "codex"])
+    assert typed.exit_code == 0, typed.stderr
+
+    root = git_project(tmp_path, "b")
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        before = tree(root)
+        await hooks_row(app, pilot, 0)
+        # First the agents, the ones found here ticked: the suite's home holds ~/.claude.
+        await reached(app, pilot, lambda: app.session.choosing is not None)
+        agents = app.query_one("#hooks-agents", ListView)
+        await reached(app, pilot, lambda: app.focused is agents and len(agents.children) == 4)
+        assert app.session.ticked == ("claude",)
+        assert hints(app.session).startswith(samt.watch.CHOOSING_HINTS)
+        assert app.screen_text().splitlines()[-5:] == [
+            samt.views.AGENTS_ASK,
+            *samt.views.agent_lines(samt.cli.hooks_agents(root), ("claude",)),
+        ]
+        assert "[x] Claude Code" in frame(app)[0] and "[ ] Codex CLI" in frame(app)[0]
+        colours = frame(app)[1]
+        # Space ticks the one highlighted; Enter goes on.
+        await pilot.press("down", "space")
+        assert app.session.ticked == ("claude", "codex")
+        await reached(app, pilot, lambda: "[x] Codex CLI" in frame(app)[0])
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["hooks"]
+        assert talked.command == "samt hooks --install --agent claude --agent codex"
+        assert app.session.choosing is None
+        # Nothing is written before the yes, and the list is the plan's.
+        assert tree(root) == before
+        listed = hooks_screen(root, plan_install(root, ["claude", "codex"]), True).lines()
+        assert talked.shown()[1:] == list(listed)
+        assert talked.asking == HOOKS_INSTALL_ASK
+        # All of it on screen above the question, at 80 by 24 too: the
+        # conversation has the pane while it runs.
+        await pilot.pause()
+        drawn = frame(app)[0]
+        for name in HOOK_FILES:
+            assert str(Path(name)) in drawn, (name, drawn)
+        assert listed[0] in drawn and HOOKS_INSTALL_ASK.strip() in drawn
+        colours |= frame(app)[1]
+        await answer_setup(app, pilot, ["y"], screen="hooks")
+        assert talked.code == 0
+        # After the yes, the command's own lines, as the command line prints them.
+        answered = talked.lines.index(HOOKS_INSTALL_ASK + "y")
+        assert list(talked.lines[answered + 1 :]) == typed.stderr.splitlines()
+        assert conversation_lines(app, "#talk-settings") == talked.shown()
+        # The tab read again shows them installed; the rows are back.
+        await reached(app, pilot, lambda: "installed;" in "\n".join(app.session.read.get("hooks", ())))
+        assert app.query_one("#hooks-rows").display
+        colours |= frame(app)[1]
+    assert files_of(root, HOOK_FILES) == files_of(twin, HOOK_FILES)
+    assert all(files_of(root, HOOK_FILES).values())
+    assert calls == []
+    assert colours <= PALETTE, sorted(colours - PALETTE)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_the_install_s_question_writes_nothing(tmp_path: Path, answer):
+    from samt.cli import HOOKS_NOT_INSTALLED
+
+    root = git_project(tmp_path, "p")
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        before = tree(root)
+        await hooks_row(app, pilot, 0)
+        await reached(app, pilot, lambda: app.session.choosing is not None and len(app.query_one("#hooks-agents").children) == 4)
+        await pilot.press("enter")
+        await answer_setup(app, pilot, [answer], screen="hooks")
+        talked = app.session.talks["hooks"]
+        assert talked.code == 0
+        assert talked.lines[-1] == f"samt: {HOOKS_NOT_INSTALLED}"
+        assert tree(root) == before
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_escape_on_the_agents_list_closes_it_and_none_ticked_is_the_pre_commit_alone(tmp_path: Path):
+    root = git_project(tmp_path, "p")
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        before = tree(root)
+        await hooks_row(app, pilot, 0)
+        agents = app.query_one("#hooks-agents", ListView)
+        await reached(app, pilot, lambda: app.focused is agents and len(agents.children) == 4)
+        # Escape: the list closes, nothing is written, the rows have focus again.
+        await pilot.press("escape")
+        await reached(app, pilot, lambda: app.focused is app.query_one("#hooks-rows"))
+        assert app.session.choosing is None and "hooks" not in app.session.talks
+        assert not agents.display and app.query_one("#hooks-rows").display
+        assert tree(root) == before
+        # Again, Claude Code unticked: none ticked is `--agent none`.
+        await hooks_row(app, pilot, 0)
+        await reached(app, pilot, lambda: app.focused is agents and len(agents.children) == 4)
+        agents.index = 0
+        await pilot.press("space")
+        assert app.session.ticked == ()
+        await pilot.press("enter")
+        await answer_setup(app, pilot, ["yes"], screen="hooks")
+        talked = app.session.talks["hooks"]
+        assert talked.command == "samt hooks --install --agent none" and talked.code == 0
+        assert talked.shown()[2].startswith(f"  {Path('.git/hooks/pre-commit')} ")
+        assert len([line for line in talked.lines if line.startswith("  .")]) == 1
+    assert (root / ".git" / "hooks" / "pre-commit").is_file()
+    assert not (root / ".claude").exists()
+
+
+@pytest.mark.anyio
+async def test_remove_from_the_hooks_tab_names_what_stays_asks_and_removes_what_the_command_removes(tmp_path: Path):
+    from samt.cli import HOOKS_NOT_REMOVED, HOOKS_REMOVE_ASK, hooks_app
+
+    def prepared(name: str) -> Path:
+        # samt's hooks, beside an entry of the user's own in the same file.
+        root = git_project(tmp_path, name)
+        assert CliRunner().invoke(hooks_app, [str(root), "--install"]).exit_code == 0
+        settings = root / ".claude" / "settings.local.json"
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": "echo mine"}]})
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        return root
+
+    twin = prepared("a")
+    typed = CliRunner().invoke(hooks_app, [str(twin), "--uninstall"])
+    assert typed.exit_code == 0, typed.stderr
+    root = prepared("b")
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        # Enter alone: no.
+        before = tree(root)
+        await hooks_row(app, pilot, 1)
+        await answer_setup(app, pilot, [""], screen="hooks")
+        talked = app.session.talks["hooks"]
+        assert talked.command == "samt hooks --uninstall"
+        assert talked.lines[-1] == f"samt: {HOOKS_NOT_REMOVED}" and tree(root) == before
+        # Then yes.
+        await hooks_row(app, pilot, 1)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["hooks"]
+        assert talked.asking == HOOKS_REMOVE_ASK
+        listed = talked.shown()[1:-1]
+        assert listed[0] == samt.cli.HOOKS_REMOVE_TITLE
+        assert "the rest of the file stays as it is" in " ".join(" ".join(listed).split())
+        await answer_setup(app, pilot, ["y"], screen="hooks")
+        answered = talked.lines.index(HOOKS_REMOVE_ASK + "y")
+        assert list(talked.lines[answered + 1 :]) == typed.stderr.splitlines()
+    assert files_of(root, HOOK_FILES) == files_of(twin, HOOK_FILES)
+    # The user's own entry stayed.
+    assert "echo mine" in (root / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.anyio
+async def test_a_pre_commit_samt_did_not_write_is_left_alone_named_on_removal_and_refused_on_install(tmp_path: Path):
+    from samt.cli import HOOKS_REMOVE_ASK, hooks_app
+
+    root = git_project(tmp_path, "p")
+    assert CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"]).exit_code == 0
+    (root / ".git" / "hooks" / "pre-commit").write_bytes(b"#!/bin/sh\necho mine\n")
+    refused = CliRunner().invoke(hooks_app, [str(root), "--install"])
+    assert refused.exit_code == EXIT_NO_REPORT
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        before = tree(root)
+        # Install: the command's own refusal, no question, nothing written.
+        await hooks_row(app, pilot, 0)
+        await reached(app, pilot, lambda: app.session.choosing is not None and len(app.query_one("#hooks-agents").children) == 4)
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["hooks"].code is not None)
+        talked = app.session.talks["hooks"]
+        assert talked.code == EXIT_NO_REPORT and talked.asking is None
+        assert list(talked.lines) == refused.stderr.splitlines()
+        assert tree(root) == before
+        # Remove: the foreign pre-commit is named as left alone above the question.
+        await hooks_row(app, pilot, 1)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["hooks"]
+        assert talked.asking == HOOKS_REMOVE_ASK
+        assert f"  {Path('.git/hooks/pre-commit')} was not written by samt; left alone" in talked.lines
+        await answer_setup(app, pilot, [None], screen="hooks")
+        assert tree(root) == before
+
+
+@pytest.mark.anyio
+async def test_an_install_with_nothing_to_change_asks_nothing(tmp_path: Path):
+    from samt.cli import hooks_app
+
+    root = git_project(tmp_path, "p")
+    assert CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"]).exit_code == 0
+    again = CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"])
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await open_hooks(app, pilot)
+        before = tree(root)
+        await hooks_row(app, pilot, 0)
+        await reached(app, pilot, lambda: app.session.choosing is not None and len(app.query_one("#hooks-agents").children) == 4)
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["hooks"].code is not None)
+        talked = app.session.talks["hooks"]
+        assert talked.code == 0 and list(talked.lines) == again.stderr.splitlines()
+        assert all("?" not in line for line in talked.lines)
+        assert tree(root) == before
+
+
+def test_the_agents_list_ticks_in_its_own_order_and_closes():
+    s = session()
+    s.on_choose((("claude", "Claude Code", True), ("codex", "Codex CLI", False), ("gemini", "Gemini CLI", True)))
+    assert s.ticked == ("claude", "gemini")
+    s.on_tick("codex")
+    assert s.ticked == ("claude", "codex", "gemini")
+    s.on_tick("claude")
+    assert s.ticked == ("codex", "gemini")
+    assert samt.watch.install_command(s.ticked)[0] == "samt hooks --install --agent codex --agent gemini"
+    assert samt.watch.install_command(())[0] == "samt hooks --install --agent none"
+    s.on_unchoose()
+    assert s.choosing is None and s.ticked == ()
+    s.on_tick("codex")  # nothing open: nothing ticked
+    assert s.ticked == ()
+
+
+def test_the_hooks_tab_s_words_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for words in (
+        samt.views.HOOKS_INSTALL_WORDS,
+        samt.views.HOOKS_REMOVE_WORDS,
+        samt.views.AGENTS_ASK,
+        samt.watch.CHOOSING_HINTS,
+        samt.cli.HOOKS_INSTALL_TITLE,
+        samt.cli.HOOKS_REMOVE_TITLE,
+        samt.cli.HOOKS_NOT_INSTALLED,
+        samt.cli.HOOKS_NOT_REMOVED,
+    ):
+        assert not banned(words), words

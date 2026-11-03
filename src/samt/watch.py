@@ -81,7 +81,9 @@ yet, a line names the command to type. Agents and Next say what they hold.
 
 A command the window starts (`COMMANDS`: `samt sync --write` and `samt init
 --write`, with its draft and its note, from Home; `samt setup`, `samt pause`
-and `samt resume` from Settings' Setup tab, so far) runs as a conversation (the plan, "The
+and `samt resume` from Settings' Setup tab; `samt hooks --install`, after a
+list of the coding agents to tick, and `--uninstall` from its Hooks tab, each
+listing the files it would change and asking first, so far) runs as a conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
 shown in its pane in order, every question answered in the pane's own field
@@ -193,11 +195,14 @@ from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
 from samt import ledger
 from samt.cli import (
+    NO_AGENT,
     GoalChanged,
     Run,
     Talk,
     converse,
     has_key,
+    hooks_agents,
+    hooks_body,
     init_body,
     note_body,
     note_wanted,
@@ -273,7 +278,10 @@ from samt.views import (
     Runs,
     Title,
     Todo,
+    AGENTS_ASK,
+    agent_lines,
     contradictions,
+    hooks_rows,
     setup_rows,
     recorded_lines,
     distance,
@@ -410,6 +418,10 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
     "init": ("samt init --write", lambda root, talk: init_body(root, write=True, draft=False, details=False, talk=talk, home=True)),
     "draft": ("samt init --write --draft", lambda root, talk: init_body(root, write=True, draft=True, details=False, talk=talk, home=True)),
     "note": ("samt init --write", lambda root, talk: note_body(root, talk=talk)),
+    "hooks-remove": (
+        "samt hooks --uninstall",
+        lambda root, talk: hooks_body(root, install=False, agent=None, talk=talk, confirm=True),
+    ),
 }
 """What a row of a pane starts (`views.Todo.runs`): the command as it would
 be typed, and its body in `cli` -- the one the command line runs, with a
@@ -420,7 +432,20 @@ key in the hidden field, the price where the provider sends none, and the
 probe's own question, each answer recorded by setup's own functions. Step 6
 starts `samt init --write` from Home, with init's offers in init's order and
 its closing steps left to Home itself, and the draft's own row: its offer,
-the four items and `[y/N]`, reached directly (`cli.init_body`'s `home`)."""
+the four items and `[y/N]`, reached directly (`cli.init_body`'s `home`).
+Step 7 starts `samt hooks --uninstall` from Settings' Hooks tab, and the
+install beside it through `install_command`, each listing what it would
+change and asking before anything is written (`cli.hooks_body`'s `confirm`)."""
+
+
+def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
+    """The Hooks tab's install as `COMMANDS` holds a command: `samt hooks
+    --install` with an `--agent` per agent ticked, in the status's order, or
+    `--agent none` -- the pre-commit alone -- with none ticked; its body
+    `cli.hooks_body` with those names and the window's confirmation."""
+    names = list(ticked) or [NO_AGENT]
+    command = "samt hooks --install " + " ".join(f"--agent {name}" for name in names)
+    return command, lambda root, talk: hooks_body(root, install=True, agent=names, talk=talk, confirm=True)
 
 
 @dataclass
@@ -698,6 +723,15 @@ class Session:
     """`shift+q` was pressed while a conversation waited for an answer: the
     window asks before it stops it."""
 
+    choosing: tuple[tuple[str, str, bool], ...] | None = None
+    """The Hooks tab's list of coding agents, open between Enter on the
+    install's row and Enter on the list (`cli.hooks_agents`: each agent's
+    name, title, and whether it is found here); None while it is closed."""
+
+    ticked: tuple[str, ...] = ()
+    """The agents ticked on that list, in its order: the `--agent` names the
+    install is started with."""
+
     @property
     def screen(self) -> str:
         """What is in front of the reader, in the words a chat turn is told
@@ -816,6 +850,24 @@ class Session:
         """The conversation that waits for an answer, if one does."""
         talked = self.talked
         return talked if talked is not None and talked.asking is not None else None
+
+    def on_choose(self, choices: Iterable[tuple[str, str, bool]]) -> None:
+        """Enter on the install's row: the list of coding agents opens, the
+        ones found here ticked, as a bare `--install` would choose them."""
+        self.choosing = tuple(choices)
+        self.ticked = tuple(name for name, _, found in self.choosing if found)
+
+    def on_tick(self, name: str) -> None:
+        """Space on an agent: ticked, or no longer."""
+        if self.choosing is None:
+            return
+        wanted = set(self.ticked) ^ {name}
+        self.ticked = tuple(each for each, _, _ in self.choosing if each in wanted)
+
+    def on_unchoose(self) -> None:
+        """Escape on the list, or the install started: the list closes."""
+        self.choosing = None
+        self.ticked = ()
 
     def on_talk(self, screen: str, command: str) -> Tier | None:
         """Enter on a row that starts a command: its conversation on this
@@ -1592,9 +1644,22 @@ MCP = (
     'README, "MCP server".',
 )
 """What each tab of Settings adds under its command's lines while the window
-cannot yet start the command: the command to type."""
+cannot yet start the command: the command to type. Under the Hooks tab's
+status, how another program starts samt's MCP server, which neither the
+window nor any command does for it."""
 
 _AFTER = {"health": HEALTH_TO_CHANGE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
+
+
+def hooks_below(session: Session) -> list[str]:
+    """What the Hooks tab shows under its lines (`tab_lines`): the rows that
+    install and remove the hooks (`views.hooks_rows`) -- or, while the
+    install's first step is open, its question and the list of coding agents
+    (`views.agent_lines`). Under the lines, not among them, so a short
+    window scrolls the status and never the rows."""
+    if session.choosing is not None:
+        return ["", AGENTS_ASK, *agent_lines(session.choosing, session.ticked)]
+    return [line for row in hooks_rows() for line in row.lines()]
 
 
 def tab_lines(session: Session, tab: str) -> list[str]:
@@ -1653,6 +1718,10 @@ def _broken_off(line: str, following: str, indent: int) -> bool:
     own has a label to the left of that column, or a word that would have fit."""
     words = following.split()
     if not words or len(following) - len(following.lstrip(" ")) != indent:
+        return False
+    if len(line) > WIDTH:
+        # Wider than wrapping leaves a line: the command printed it whole
+        # (the hooks' notes), so the next line is a line of its own.
         return False
     return len(line) + 1 + len(words[0]) > WIDTH
 
@@ -1906,8 +1975,11 @@ _SCREEN_HINTS = {
     "setup": "↑↓ move  enter start  esc menu",
     "health": "↑↓ scroll  esc menu",
     "measure": "↑↓ scroll  esc menu",
-    "hooks": "↑↓ scroll  esc menu",
+    "hooks": "↑↓ move  enter start  esc menu",
 }
+
+CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing written"
+"""While the Hooks tab's list of coding agents is open."""
 
 OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
 
@@ -1927,6 +1999,8 @@ def hints(session: Session, menu: bool = False, answering: bool = False) -> str:
         here = MENU_HINTS
     elif session.screen == "runs" and session.opened_run is not None:
         here = OPENED_RUN_HINTS
+    elif session.screen == "hooks" and session.choosing is not None:
+        here = CHOOSING_HINTS
     else:
         here = _SCREEN_HINTS[session.screen]
     return f"{here}   {keys(run_price(session))}"
@@ -2585,6 +2659,29 @@ class TodoItem(ListItem):
         super().__init__(Static(Padding(table, (0, 0, 0, indent))))
 
 
+class AgentItem(ListItem):
+    """One coding agent on the Hooks tab's install list (`views.agent_lines`):
+    its box, its title, and whether it is found here. Space ticks it."""
+
+    def __init__(self, agent: str, line: str) -> None:
+        self.agent = agent
+        super().__init__(Static(Padding(Text(line, style=PRIMARY), (0, 0, 0, 2))))
+
+    def show(self, line: str) -> None:
+        self.query_one(Static).update(Padding(Text(line, style=PRIMARY), (0, 0, 0, 2)))
+
+
+class AgentList(ListView):
+    """The install's first step: which coding agents get a stop hook. Space
+    ticks one, Enter goes on to the files it would write, Escape closes the
+    list with nothing written."""
+
+    BINDINGS = [
+        Binding("space", "app.tick", "Tick", show=False),
+        Binding("escape", "app.unchoose", "Back", show=False),
+    ]
+
+
 def home_items(items: Iterable[Title | Todo]) -> list[ListItem]:
     """Home's rows as list items: a title, then its rows indented under it,
     each group's columns sized to the group."""
@@ -2717,6 +2814,11 @@ class WatchApp(App[None]):
     AnswerField.-off { display: none; }
     #setup-rows { height: auto; display: none; }
     #setup-rows.-shown { display: block; }
+    #agents-ask, #hooks-agents, #hooks-rows { height: auto; display: none; }
+    #agents-ask.-shown, #hooks-agents.-shown, #hooks-rows.-shown { display: block; }
+    /* A conversation on the Hooks tab has the pane: the list of files above
+       its question is all on screen at 80 by 24. */
+    #pane-settings.-talking #settings-scroll, #pane-settings.-talking #hooks-rows { display: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
@@ -2826,6 +2928,7 @@ class WatchApp(App[None]):
         self._home: list[Title | Todo] | None = None
         """Home's rows as last built, so a render that changes none rebuilds none."""
         self._setup_rows: list[Todo] | None = None
+        self._hooks_rows = False
         """The Setup tab's rows as last built, likewise."""
         self._bridge: Bridge | None = None
         """The running conversation's bridge (`Bridge`); None when none runs."""
@@ -2920,6 +3023,11 @@ class WatchApp(App[None]):
                             yield Static(id="settings", classes="words", markup=False)
                         # The Setup tab's rows that start a command, then its conversation.
                         yield ListView(id="setup-rows")
+                        # The Hooks tab's rows, and the install's list of agents
+                        # in their place while it is open.
+                        yield Static(id="agents-ask", classes="words", markup=False)
+                        yield AgentList(id="hooks-agents")
+                        yield ListView(id="hooks-rows")
                         yield Conversation(id="talk-settings")
                 # The peek: the highlighted line in full, when its row trimmed it.
                 yield Static(id="peek")
@@ -3177,6 +3285,7 @@ class WatchApp(App[None]):
         self._render_titles(event.size.width)
         self._render_history(event.size.width)
         self._render_settings(event.size.width)
+        self._render_hooks(event.size.width)
         self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
@@ -3197,6 +3306,9 @@ class WatchApp(App[None]):
             return
         if screen == "setup":
             self.query_one("#setup-rows", ListView).focus()
+            return
+        if screen == "hooks":
+            self.query_one("#hooks-agents" if self.session.choosing is not None else "#hooks-rows", ListView).focus()
             return
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
@@ -3289,15 +3401,33 @@ class WatchApp(App[None]):
     def _converse(self, name: str) -> None:
         """Enter on a row that starts a command (`COMMANDS`): its body on the
         worker with this screen's `Talk`, one conversation at a time."""
-        command, body = COMMANDS[name]
+        self._command(*COMMANDS[name])
+
+    def _command(self, command: str, body: Callable[[Path, Talk], None]) -> bool:
+        """`command`'s body as this screen's conversation; False, and a note,
+        while anything is in flight."""
         tier = self.session.on_talk(self.session.screen, command)
         if tier is None:
             self._render()
-            return
+            return False
         bridge = Bridge(self)
         self._bridge = bridge
         self._talk_work = partial(converse, partial(body, self.session.root), bridge.talk())
         self._start(tier)
+        return True
+
+    def action_tick(self) -> None:
+        """Space on the install's list: the agent highlighted, ticked or not."""
+        item = self.query_one("#hooks-agents", AgentList).highlighted_child
+        if isinstance(item, AgentItem):
+            self.session.on_tick(item.agent)
+            self._render()
+
+    def action_unchoose(self) -> None:
+        """Escape on the install's list: it closes, nothing written."""
+        self.session.on_unchoose()
+        self._render()
+        self.call_after_refresh(self._focus_screen)
 
     def _said(self, text: str) -> None:
         """On the loop: what the command printed."""
@@ -3393,9 +3523,23 @@ class WatchApp(App[None]):
             self.session.on_open(item.pane)
             self._opened_pane()
             return
+        if isinstance(item, TodoItem) and item.todo.runs == "hooks-install":
+            # The install's first step: which coding agents, the found ones ticked.
+            self.session.on_choose(hooks_agents(self.session.root))
+            self._render()
+            self.query_one("#hooks-agents", AgentList).index = 0
+            self.call_after_refresh(self._focus_screen)
+            return
         if isinstance(item, TodoItem) and item.todo.runs is not None:
             # A row that starts a command: its conversation in this pane.
             self._converse(item.todo.runs)
+            return
+        if isinstance(item, AgentItem):
+            # Enter on the list: the install with the agents ticked, which
+            # lists what it would write and asks before writing any of it.
+            if self._command(*install_command(self.session.ticked)):
+                self.session.on_unchoose()
+                self._render()
             return
         if isinstance(item, TodoItem):
             # A row of Home opens where it says.
@@ -3681,6 +3825,7 @@ class WatchApp(App[None]):
         self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
         self._render_talks()
         self._render_setup_rows()
+        self._render_hooks()
         self.query_one("#quitrow").set_class(session.quitting, "-shown")
         waiting_in = pane_of(session.talking) if session.waiting is not None and session.talking else None
         for item in self.query(SideItem):
@@ -3745,13 +3890,18 @@ class WatchApp(App[None]):
         them with its field when one waits. While one runs on Home it has the
         pane: init's and the draft's screens are the longest, and a paid
         question's four items are all on screen above it, where Home's rows,
-        which do nothing meanwhile, would push them off at 80 by 24."""
+        which do nothing meanwhile, would push them off at 80 by 24. So does
+        one on the Hooks tab, while that tab is open: the files an install
+        would write are listed above its question."""
         if not self.is_running:
             return
         session = self.session
         whole = session.talking == "home"
         self.query_one("#pane-home").set_class(whole, "-talking")
         self.query_one("#talk-home", Conversation).set_class(whole, "-whole")
+        hooks = session.talking == "hooks" and session.settings_tab == "hooks"
+        self.query_one("#pane-settings").set_class(hooks, "-talking")
+        self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
         for widget_id, screen in (("#talk-home", "home"), ("#talk-settings", session.settings_tab)):
             widget = self.query_one(widget_id, Conversation)
             talked = session.talks.get(screen)
@@ -3766,7 +3916,7 @@ class WatchApp(App[None]):
                 *above, asking = prompt_lines(asking, fits)
                 shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
-            whole_here = whole and screen == "home"
+            whole_here = (whole and screen == "home") or (hooks and screen == "hooks")
             drawn = (tuple(shown), fits, asking, whole_here)
             changed = drawn != widget.drawn
             if changed:
@@ -3804,6 +3954,38 @@ class WatchApp(App[None]):
         widget.clear()
         widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+
+    def _render_hooks(self, width: int | None = None) -> None:
+        """The Hooks tab under bare `samt hooks`' lines (`hooks_below`): the
+        rows that install and remove the hooks, or the install's list of
+        coding agents in their place while it is open; on that tab alone."""
+        session = self.session
+        here = session.screen == "hooks"
+        choosing = session.choosing is not None
+        fits = self._text_width(width)
+        self.query_one("#hooks-rows").set_class(here and not choosing, "-shown")
+        self.query_one("#agents-ask").set_class(here and choosing, "-shown")
+        self.query_one("#hooks-agents").set_class(here and choosing, "-shown")
+        rows = self.query_one("#hooks-rows", ListView)
+        if not self._hooks_rows:
+            built = hooks_rows()
+            self._hooks_rows = True
+            rows.extend(TodoItem(row, 2, 0, max(len(each.key) for each in built), opinion=False) for row in built)
+            rows.index = 0
+        if session.choosing is None:
+            return
+        self.query_one("#agents-ask", Static).update(Text("\n".join(reflowed(["", AGENTS_ASK], fits))))
+        agents = self.query_one("#hooks-agents", AgentList)
+        names = [name for name, _, _ in session.choosing]
+        lines = agent_lines(session.choosing, session.ticked)
+        items = [item for item in agents.children if isinstance(item, AgentItem)]
+        if [item.agent for item in items] != names:
+            agents.clear()
+            agents.extend(AgentItem(name, line) for name, line in zip(names, lines))
+            agents.index = 0
+            return
+        for item, line in zip(items, lines):
+            item.show(line)
 
     def _render_home(self) -> None:
         """Home: the status over its rows (`views.home`). The rows are rebuilt
@@ -3941,6 +4123,8 @@ class WatchApp(App[None]):
             if screen == "setup":
                 rows = setup_rows(session.consent.paused, session.consent.set_up)
                 lines += [line for row in rows for line in row.lines()]
+            elif screen == "hooks":
+                lines += hooks_below(session)
         # The command run here, as the pane shows it: a hidden answer is in
         # no line of it.
         talk = talk_lines(session, screen)
