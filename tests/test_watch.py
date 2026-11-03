@@ -5831,3 +5831,108 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
         samt.watch._SCREEN_HINTS["agents"],
     ):
         assert not banned(words), words
+
+
+# --- every paid question at 80 by 24 -------------------------------------------------
+#
+# Rule 5 on the smallest window the plan draws: where a paid question waits,
+# its four items are on screen above it. While a question waits on the screen
+# shown the ask row and the chat above it step aside (`Session.asked_here`),
+# and come back once it is answered.
+
+PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift"]
+"""Every question in the window that a paid call follows: setup's probe on
+the Setup tab, the draft on Home, `samt agents` on the Agents pane -- on the
+sample project, and on the drift golden, whose `Sent:` is the longest."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("question", PAID_QUESTIONS)
+async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
+    tmp_path: Path, monkeypatch, request, question: str
+):
+    import json
+
+    from samt.cli import agents_copy, agents_remove
+    from samt.trust import DEFAULT
+
+    removed: Path | None = None
+    if question == "probe":
+        request.getfixturevalue("first_setup")
+        root, _, _ = sample_project(tmp_path / "probe")
+        app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+        where, asking = "setup", "Send it? Enter is no [y/N]"
+    elif question == "draft":
+        request.getfixturevalue("first_minute")
+        root = bare_folder(tmp_path / "notes")
+        app, _, _ = make_app(root, consent=DEFAULT, saved=False)
+        where, asking = "home", "Draft FINAL_RESULT.md now?"
+    elif question == "agents":
+        request.getfixturevalue("agents_keyed")
+        agents_client(monkeypatch, answered=False)
+        root, _, _ = sample_project(tmp_path / "agents")
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = "agents", "Send this to OpenRouter? [y/N]"
+    else:
+        from test_cli import use_client
+        from test_screens import DRIFT_RUN, LISTED
+
+        from samt.proposer import MODEL_ENV, Replaying
+
+        recorded = json.loads(DRIFT_RUN.read_text(encoding="utf-8"))
+        monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+        monkeypatch.setenv(MODEL_ENV, recorded["model"])
+        monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+        monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+        use_client(monkeypatch, Replaying([]))
+        root = removed = agents_copy("drift_module")
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = "agents", "Send this to OpenRouter? [y/N]"
+    try:
+        async with app.run_test(size=(80, 24)) as pilot:
+            await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+            assert app.query_one("#askrow").display
+            if where == "setup":
+                await start_setup(app, pilot)
+                await answer_setup(app, pilot, FIRST_SETUP[:-1], end=False)
+            elif where == "home":
+                await start_on_home(app, pilot, "draft")
+            else:
+                await run_agents_row(app, pilot)
+            await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith(asking))
+            await pilot.pause()
+            await pilot.pause()
+            assert app.session.asked_here
+            assert not app.query_one("#askrow").display and not app.query_one("#chat").display
+            rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]  # beside the sidebar
+            at = next((index for index, row in enumerate(rows) if row.startswith(asking)), None)
+            assert at is not None, "\n".join(rows)
+            labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+            assert labels == ["Does:", "Model:", "Sent:", "Cost:"], "\n".join(rows)
+            assert isinstance(app.focused, samt.watch.AnswerField)
+            # Answered -- no, as Escape is -- the ask row is back.
+            await answer_setup(app, pilot, [None] * 4, screen=where)
+            assert not app.session.asked_here
+            await pilot.pause()
+            assert app.query_one("#askrow").display
+    finally:
+        if removed is not None:
+            agents_remove(removed)
+
+
+def test_the_ask_row_steps_aside_only_for_a_question_on_the_screen_shown():
+    """A question waiting on another pane leaves the ask row where it is: the
+    status line on its frame is what says the question waits."""
+    s = session()
+    s.on_open("agents")
+    assert not s.asked_here
+    assert s.on_talk("agents", "samt agents") is Tier.COMMAND
+    s.on_started(Tier.COMMAND)
+    assert not s.asked_here  # running, nothing asked yet
+    s.on_asked("Send this to OpenRouter? [y/N] ", False)
+    assert s.asked_here
+    s.on_open("home")
+    assert not s.asked_here and "samt agents: waiting for your answer" in status(s)[0]
+    s.on_open("agents")
+    s.on_answered("n")
+    assert not s.asked_here

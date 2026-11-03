@@ -60,7 +60,10 @@ top, with the alerts that qualify every verdict beneath it; a sidebar on the
 left naming the seven panes (`PANES`) -- Home, Phases, Agents, Next, History,
 Files, Settings -- each opened by Enter on its item or by its Shift + letter
 from anywhere outside the ask field; the pane chosen; and under it the bottom
-block: the peek, the chat, the ask field, the hints. Moving the sidebar's
+block: the peek, the chat, the ask field, the hints -- the chat and the ask
+field stepping aside while a command's question waits on the pane shown
+(`Session.asked_here`), so a paid question's four items have the rows at 80
+by 24. Moving the sidebar's
 highlight changes no pane; Enter does, and moves focus into it; Escape brings
 focus back to the sidebar. Under `WIDE_COLUMNS` the sidebar is a rail of
 letters, and under `RAIL_COLUMNS` it is hidden until Tab opens it over the
@@ -878,6 +881,14 @@ class Session:
         """The conversation that waits for an answer, if one does."""
         talked = self.talked
         return talked if talked is not None and talked.asking is not None else None
+
+    @property
+    def asked_here(self) -> bool:
+        """Does a question wait on the screen shown? Then the ask row and the
+        chat above it step aside until it is answered: a paid question's four
+        items take every row there is at 80 by 24, and the question itself
+        says what the status line would."""
+        return self.waiting is not None and self.talking == self.screen
 
     def on_choose(self, choices: Iterable[tuple[str, str, bool]]) -> None:
         """Enter on the install's row: the list of coding agents opens, the
@@ -2871,6 +2882,7 @@ class WatchApp(App[None]):
     #askrow { height: 3; border: round #8B7B63; padding: 0 1;
               border-title-color: #8B7B63; border-subtitle-color: #8B7B63; }
     #askrow:focus-within { border: round #FBFAF7; border-title-color: #E3D9C9; }
+    #askrow.-off { display: none; }
     #prompt { width: 2; height: 1; color: #FBFAF7; }
     #ask { width: 1fr; border: none; height: 1; padding: 0; }
     Input:focus { background-tint: transparent; }
@@ -3883,11 +3895,18 @@ class WatchApp(App[None]):
         banner_widget.set_class(bool(shout), "-shown")
         banner_widget.update(painted(shout))
         self._render_body()
+        asked_here = session.asked_here
         chat = self.query_one("#chat", VerticalScroll)
-        chat.set_class(bool(session.transcript), "-shown")
+        chat.set_class(bool(session.transcript) and not asked_here, "-shown")
         self.query_one("#transcript", Static).update(transcript_text(session))
         chat.scroll_end(animate=False)
-        self.query_one("#askrow").border_subtitle = status(session)[0]
+        askrow = self.query_one("#askrow")
+        if askrow.has_class("-off") != asked_here:
+            askrow.set_class(asked_here, "-off")
+            # The pane grows or shrinks by the ask row once the layout has
+            # moved: the conversation's rows are counted again then.
+            self.call_after_refresh(self._render_talks)
+        askrow.border_subtitle = status(session)[0]
         self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
         self._render_talks()
         self._render_setup_rows()

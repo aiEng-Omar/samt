@@ -16,6 +16,20 @@ second copy of the module -- unpatched -- and 43 entries for pytest's temporary
 folders landed in the real file. The per-test redirect could not see that; this
 guard does.
 
+`pytest_runtest_setup` and `pytest_runtest_teardown`, around every fixture
+of every test, name the test that wrote there, which the session's guard
+could not: found 2026-11-03, the second time a test wrote
+there -- a scratch test's `monkeypatch.undo()` took the redirect away and a
+window's run added an entry to the real trust.json; the session's guard named
+the last test of the run. Two layers, for every test. An audit hook
+(`sys.addaudithook`) sees every open for writing, rename, removal, new
+directory, chmod, utime and rmtree this process makes, from any thread and
+through any copy of any module, and refuses one under the real directory
+before it happens (`PermissionError`), keeping the stack that made it. And
+the directory's files are stat-ed before and after each test, for what no
+hook in this process sees: a child interpreter, a path through a link. Either
+fails the test at its teardown, by name.
+
 `isolated_env` is for tests that start a second interpreter: an environment
 whose platform config variables all point at a temporary directory, so even an
 accidental write in the child lands there.
@@ -105,6 +119,192 @@ def _the_real_config_directory_is_never_touched():
             "Every test must go through the redirected trust.config_dir; find the path that did not.",
             pytrace=False,
         )
+
+
+GUARDED: list[str] = [os.path.normcase(os.path.abspath(REAL_CONFIG_DIR))]
+"""The directories no test may write under, as `_inside` compares them: the
+real config directory, and a temporary one while `guarding` holds it."""
+
+REFUSED: list[tuple[str, str, str]] = []
+"""The writes the audit hook refused since the test began: (event, path, the
+stack that made it)."""
+
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+
+_PATH_EVENTS = {
+    # event -> which of its arguments are paths that the event writes
+    "os.remove": (0,),
+    "os.rmdir": (0,),
+    "os.mkdir": (0,),
+    "os.chmod": (0,),
+    "os.chown": (0,),
+    "os.utime": (0,),
+    "os.truncate": (0,),
+    "os.rename": (0, 1),
+    "os.link": (1,),
+    "os.symlink": (1,),
+    "shutil.rmtree": (0,),
+    "shutil.copyfile": (1,),
+    "shutil.copytree": (1,),
+    "shutil.move": (0, 1),
+}
+"""The audit events that change the file system by path (`os.replace` raises
+`os.rename`; `Path.write_text`, `touch` and `tempfile` raise `open`)."""
+
+
+def _inside(path: object) -> str | None:
+    """The path, normalized, when it is under a guarded directory; else None.
+    A file descriptor names no path, and is not looked at."""
+    if isinstance(path, int) or path is None:
+        return None
+    try:
+        name = os.path.normcase(os.path.abspath(os.fsdecode(os.fspath(path))))
+    except (TypeError, ValueError):
+        return None
+    for root in GUARDED:
+        if name == root or name.startswith(root + os.sep):
+            return name
+    return None
+
+
+def _written(event: str, args: tuple) -> list[object]:
+    """The paths an audit event writes: an open for writing, or one of
+    `_PATH_EVENTS`."""
+    if event == "open":
+        path, mode, flags = (tuple(args) + (None, None, None))[:3]
+        writing = (isinstance(mode, str) and any(letter in mode for letter in "wax+")) or bool((flags or 0) & _WRITE_FLAGS)
+        return [path] if writing else []
+    at = _PATH_EVENTS.get(event)
+    if at is None:
+        return []
+    return [args[index] for index in at if index < len(args)]
+
+
+def _refuse_writes_under_the_guarded(event: str, args: tuple) -> None:
+    """The audit hook: a write under a guarded directory is refused before it
+    happens, and kept with its stack for the test's teardown to name."""
+    if event != "open" and event not in _PATH_EVENTS:
+        return
+    for path in _written(event, args):
+        name = _inside(path)
+        if name is not None:
+            import traceback
+
+            frames = [
+                frame
+                for frame in traceback.extract_stack()[:-1]
+                if not any(part in frame.filename for part in ("pluggy", "_pytest", "conftest.py"))
+            ]
+            REFUSED.append((event, name, "".join(traceback.format_list(frames[-12:]))))
+            raise PermissionError(f"a test may not write under {name}: refused by tests/conftest.py")
+
+
+sys.addaudithook(_refuse_writes_under_the_guarded)
+
+
+def _stamps(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `root` with its size and modification time, read from
+    the directory listing: cheap enough to take around every test."""
+    stamps: dict[str, tuple[int, int]] = {}
+    pending = [str(root)]
+    while pending:
+        directory = pending.pop()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        else:
+                            stat = entry.stat(follow_symlinks=False)
+                            stamps[entry.path] = (stat.st_size, stat.st_mtime_ns)
+                    except OSError:
+                        stamps[entry.path] = (-1, -1)
+        except FileNotFoundError:
+            continue
+    return stamps
+
+
+_STAMPED: dict[str, dict[str, tuple[int, int]]] = {}
+"""The real directory's `_stamps` as each running test found it."""
+
+
+def written_by(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
+    """The files added, removed or changed between two `_stamps`."""
+    return sorted(set(before) ^ set(after) | {name for name in before if name in after and before[name] != after[name]})
+
+
+def no_write_said(refused: list[tuple[str, str, str]], changed: list[str]) -> str | None:
+    """What fails a test that wrote under the real directory; None when it did not."""
+    if not refused and not changed:
+        return None
+    said = [f"this test wrote under the real Samt config directory {REAL_CONFIG_DIR}"]
+    said += [f"refused {event} {name}, from:\n{stack}" for event, name, stack in refused]
+    if changed:
+        said.append(f"changed there (by a child process, or a path the audit hook does not see): {changed}")
+    said.append("Every test must go through the redirected trust.config_dir; find the path that did not.")
+    return "\n".join(said)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    """Before any fixture of the test is set up: the real directory's stamps,
+    and no refusal carried over."""
+    _STAMPED[item.nodeid] = _stamps(REAL_CONFIG_DIR)
+    REFUSED.clear()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    """After every fixture of the test is torn down: the test that wrote under
+    the real config directory -- refused by the audit hook, or done where it
+    cannot see -- fails here, by name. A fixture's teardown is its test's."""
+    raised: BaseException | None = None
+    try:
+        result = yield
+    except BaseException as error:  # a fixture's teardown failed: still checked
+        raised, result = error, None
+    refused = list(REFUSED)
+    REFUSED.clear()
+    before = _STAMPED.pop(item.nodeid, None)
+    changed = [] if before is None else written_by(before, _stamps(REAL_CONFIG_DIR))
+    said = no_write_said(refused, changed)
+    if said is not None:
+        pytest.fail(said, pytrace=False)
+    if raised is not None:
+        raise raised
+    return result
+
+
+class guarding:
+    """`GUARDED` with `root` in it too, for the guard's own tests: the writes
+    refused under it are this object's `refused`, and leave `REFUSED` when it
+    closes, so the test that made them on purpose is not failed for them."""
+
+    def __init__(self, root: Path):
+        self.root = os.path.normcase(os.path.abspath(root))
+        self._kept: list[tuple[str, str]] | None = None
+
+    def _mine(self) -> list[tuple[str, str, str]]:
+        return [each for each in REFUSED if each[1] == self.root or each[1].startswith(self.root + os.sep)]
+
+    @property
+    def refused(self) -> list[tuple[str, str]]:
+        """(event, path) of each write refused under `root`."""
+        if self._kept is not None:
+            return self._kept
+        return [(event, name) for event, name, _ in self._mine()]
+
+    def __enter__(self) -> "guarding":
+        GUARDED.append(self.root)
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        GUARDED.remove(self.root)
+        self._kept = self.refused
+        for each in self._mine():
+            REFUSED.remove(each)
 
 
 _NUMBERS: Counter[str] = Counter()
