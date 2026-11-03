@@ -193,10 +193,25 @@ SCREEN_NOTES = {
         "it would remove and asks; what the last of those printed here; and how another "
         "program starts samt's MCP server"
     ),
+    "sealed": (
+        "the Phases pane's Sealed tab: the tests the person sealed for this goal with "
+        "samt seal -- checks the coding agent never sees -- and lines that show, run, "
+        "remove or draft one. What it shows is withheld from you, so that nothing of a "
+        "sealed test reaches a model: say you cannot see it, and never guess what a "
+        "sealed test checks"
+    ),
 }
 """One sentence per screen, so the model knows what the lines it is shown are:
 the Phases pane's tabs and the Files pane by today's five names, each tab of
-History and Settings by its own, and each other pane of the window by its own."""
+History and Settings by its own, and each other pane of the window by its own.
+A screen in `WITHHELD` is named and never shown."""
+
+WITHHELD = frozenset({"sealed"})
+"""The screens whose text no chat turn is handed (step 11 of
+the plan; docs/boundaries/sealed.md): the Phases pane's
+`Sealed` tab, whose sentences, code and run output belong to sealed tests,
+which are never in a prompt after their own approval. A turn typed there is
+told where the person is and that it cannot see it."""
 
 
 @dataclass(frozen=True)
@@ -478,7 +493,9 @@ def system_prompt(view: ChatView) -> str:
         "disk disproves: say so plainly and quote the line.",
         seen,
         *(
-            [
+            [f"The user is looking at {SCREEN_NOTES[view.screen]}."]
+            if view.screen in WITHHELD
+            else [
                 f"The user is looking at {SCREEN_NOTES.get(view.screen, view.screen)}. "
                 "A question about \"this file\", \"this line\" or \"this phase\" is about "
                 f"what is on it. It shows, as they see it:\n\n{view.screen_text}"

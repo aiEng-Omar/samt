@@ -79,6 +79,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
+from typing import Protocol
 
 from samt.models import (
     Claim,
@@ -1581,6 +1582,64 @@ def report_rows(price: str, model_needed: bool | None) -> list[Todo]:
         Todo(number="", key="shift+c", words=f"check ({price})"),
         Todo(number="", key="enter", words=deep, runs="investigate"),
     ]
+
+
+SEALED_ABOUT = (
+    "Sealed tests are tests your coding agent never sees and cannot edit: samt keeps them "
+    "outside this project and runs them on a copy of it on every check that may run "
+    "commands. Nothing on this tab is shown to the chat's model."
+)
+"""The Phases pane's `Sealed` tab, above `samt seal --list`'s lines."""
+
+SEAL_SHOW_WORDS = "show what it checks, then its code"
+SEAL_RUN_WORDS = "run it on a copy of the project and show the output"
+SEAL_REMOVE_WORDS = "remove it (asks first; it cannot be brought back)"
+SEAL_DRAFT_WORDS = "seal a test (paid; shows what it sends and costs, then asks)"
+SEAL_CANNOT_WORDS = "cannot be sealed: {why}"
+SEAL_ORPHAN_SHOW_WORDS = "show the test sealed for a criterion since rewritten (id {id})"
+SEAL_ORPHAN_REMOVE_WORDS = "remove the test sealed for a criterion since rewritten (id {id}; asks first)"
+SEAL_RUN_ALL_WORDS = "run every sealed test on a copy of the project and show the output"
+
+
+class Sealable(Protocol):
+    """One criterion on the `Sealed` tab as `cli.sealed_tab` reads it
+    (`cli.SealRow`), handed in as data so this module imports no store."""
+
+    label: str
+    sealed: bool
+    orphan: bool
+    why: str | None
+
+
+def sealed_rows(rows: Iterable[Sealable]) -> list[Todo]:
+    """The `Sealed` tab's rows (step 11 of the plan), each
+    `samt seal` as a person would type it, by its arguments after the root:
+    per criterion with a sealed test, `--show`, `--run` and `--remove`; per
+    criterion without one, the draft -- or why none can be drafted, in
+    `seal.target`'s words, a row Enter does nothing on; per test whose
+    criterion was rewritten, `--show` and `--remove` by its id; and last,
+    while one is sealed, `--run` for every one."""
+    todos: list[Todo] = []
+    runnable = False
+    for row in rows:
+        if row.orphan:
+            todos += [
+                Todo(number="-", key="enter", words=SEAL_ORPHAN_SHOW_WORDS.format(id=row.label), runs=f"seal {row.label} --show"),
+                Todo(number="-", key="enter", words=SEAL_ORPHAN_REMOVE_WORDS.format(id=row.label), runs=f"seal {row.label} --remove"),
+            ]
+        elif row.sealed:
+            runnable = True
+            todos += [
+                Todo(number=row.label, key="enter", words=words, runs=f"seal {row.label}{flag}")
+                for words, flag in ((SEAL_SHOW_WORDS, " --show"), (SEAL_RUN_WORDS, " --run"), (SEAL_REMOVE_WORDS, " --remove"))
+            ]
+        elif row.why is not None:
+            todos.append(Todo(number=row.label, words=SEAL_CANNOT_WORDS.format(why=row.why)))
+        else:
+            todos.append(Todo(number=row.label, key="enter", words=SEAL_DRAFT_WORDS, runs=f"seal {row.label}"))
+    if runnable:
+        todos.append(Todo(number="", key="enter", words=SEAL_RUN_ALL_WORDS, runs="seal --run"))
+    return todos
 
 
 PROBE_WORDS = (

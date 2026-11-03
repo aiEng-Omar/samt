@@ -251,13 +251,29 @@ def test_the_system_prompt_names_the_screen_and_shows_what_is_on_it(planted: Pat
     assert "The user is looking at" not in system_prompt(view(planted))
     # Today's five, the Phases pane's tabs and the Files pane by their old
     # names, so the prompt a turn on them is shown is unchanged; one sentence
-    # for each tab of History and Settings; and one for each other pane.
+    # for each tab of History and Settings; one for each other pane; and one
+    # for the Sealed tab, which is named and never shown.
     assert set(SCREEN_NOTES) == {
-        "report", "tree", "distance", "state", "contradictions",
+        "report", "tree", "distance", "state", "contradictions", "sealed",
         "home", "agents", "next",
         "runs", "criterion", "spend",
         "setup", "health", "measure", "hooks",
     }
+
+
+def test_a_turn_on_the_sealed_tab_is_told_where_the_person_is_and_shown_nothing_of_it(planted: Path):
+    """Step 11 of the plan: the Sealed tab's text never
+    reaches a chat turn. The window hands none (`WatchApp.screen_text`,
+    `Session.chat_view`); should any arrive, the prompt still shows none."""
+    from samt.chat import WITHHELD
+
+    assert WITHHELD == {"sealed"}
+    leaked = "class SealedPricing(unittest.TestCase):"
+    prompt = system_prompt(view(planted, screen="sealed", screen_text=leaked))
+    assert leaked not in prompt
+    assert "The user is looking at the Phases pane's Sealed tab" in prompt
+    assert "What it shows is withheld from you" in prompt and "never guess what a sealed test checks" in prompt
+    assert "It shows, as they see it" not in prompt
 
 
 def test_the_system_prompt_states_the_mode_and_the_missing_run(planted: Path):

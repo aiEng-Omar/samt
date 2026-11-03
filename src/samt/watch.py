@@ -204,15 +204,18 @@ from watchdog.events import (
 )
 from watchdog.observers import Observer
 
-from samt.chat import MAX_CALLS, ChatView, Turn, exchanges
+from samt.chat import MAX_CALLS, WITHHELD, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
 from samt import ledger
 from samt.cli import (
     NO_AGENT,
     GoalChanged,
     Run,
+    SealedTab,
     Talk,
     agents_body,
+    seal_body,
+    sealed_tab,
     check_body,
     converse,
     doctor_body,
@@ -303,6 +306,8 @@ from samt.views import (
     agents_pane,
     next_pane,
     report_rows,
+    sealed_rows,
+    SEALED_ABOUT,
     PROBE_WORDS,
     contradictions,
     hooks_rows,
@@ -351,9 +356,11 @@ TABS: tuple[tuple[str, str, str], ...] = (
     ("distance", "Distance", "shift+d"),
     ("state", "State", "shift+s"),
     ("contradictions", "Contradictions", "!"),
+    ("sealed", "Sealed", ""),
 )
 """The Phases pane's tabs: the report screen and the three derived views, each
-with the key that opens it from anywhere."""
+with the key that opens it from anywhere, and the sealed tests (`samt seal`),
+whose text no chat turn is handed (`chat.WITHHELD`)."""
 
 TAB_IDS = tuple(tab for tab, _, _ in TABS)
 
@@ -380,9 +387,11 @@ PANE_TABS: dict[str, tuple[tuple[str, str, str], ...]] = {
 }
 """Every pane with a tab row, and its tabs in order."""
 
-READ_TABS = ("runs", "criterion", "spend", "setup", "health", "measure", "hooks")
+READ_TABS = ("runs", "criterion", "spend", "setup", "health", "measure", "hooks", "sealed")
 """The tabs whose lines a command's own function reads off the disk when the
-tab opens (`read_tab`), on a worker of its own: never a model, never a write."""
+tab opens (`read_tab`), on a worker of its own: never a model, never a write.
+The `Sealed` tab is read again after every look and check while it is open:
+a sealing, a removal or a rewritten goal changes what it lists."""
 
 
 def tab_ids(pane: str) -> tuple[str, ...]:
@@ -467,7 +476,10 @@ question, then each instruction's `[a/e/d]`, the edit read as a paragraph in
 the pane's field. Step 10 starts `samt check --deep` from the Report tab
 through `investigate_run` and `samt doctor`'s probe from the Health tab
 through `probe_run`: each one's four items, then `Run it? [y/N]`, which the
-command line does not ask (question 11)."""
+command line does not ask (question 11). Step 11 starts `samt seal` from the
+`Sealed` tab through `seal_run`: show, run, remove, run every one, or a draft
+-- its four items and `Run it? [y/N]` before its first call, then the
+session's own questions."""
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -556,6 +568,36 @@ def probe_run(
     yes are the command's, handed to `checked` so the tab shows them."""
     return "samt doctor", lambda root, talk: doctor_body(
         root, offline=False, json_output=False, verbose=False, talk=talk, env=env, ask_first=True, checked=checked
+    )
+
+
+def seal_run(runs: str, timeout: float | None) -> tuple[str, Callable[[Path, Talk], None]]:
+    """A row of the `Sealed` tab as `COMMANDS` holds a command (step 11 of
+    the plan): `views.sealed_rows`' `runs`, `samt seal`'s
+    arguments after the root -- `P.C` alone to draft, or `--show`, `--run`,
+    `--remove` -- as typed in the project's folder, with `--timeout` where a
+    test runs and the window was started with one; and its body
+    `cli.seal_body`, the command's own. A draft asks `Run it? [y/N]` after
+    its screen and before its first call (`ask_first`, question 11); a
+    removal asks the command's own typed yes."""
+    words = runs.split()
+    assert words[0] == "seal", runs
+    flags = [word for word in words[1:] if word.startswith("--")]
+    named = [word for word in words[1:] if not word.startswith("--")]
+    criterion = named[0] if named else None
+    runs_tests = "--run" in flags or not flags
+    timed = f" --timeout {timeout:g}" if timeout is not None and runs_tests else ""
+    command = "samt seal ." + "".join(f" {word}" for word in words[1:]) + timed
+    return command, lambda root, talk: seal_body(
+        root,
+        criterion,
+        list_flag=False,
+        show="--show" in flags,
+        run_flag="--run" in flags,
+        remove="--remove" in flags,
+        timeout=timeout,
+        talk=talk,
+        ask_first=True,
     )
 
 
@@ -834,6 +876,12 @@ class Session:
     by the tab's id: each command's own lines. Display only -- no tier reads
     it, and nothing a verdict depends on does."""
 
+    sealed: SealedTab | None = None
+    """The `Sealed` tab as last read (`cli.sealed_tab`): `samt seal --list`'s
+    lines and what each criterion's rows can start; None before the first
+    read and after a read that failed. Display only, and never handed to a
+    chat turn (`chat.WITHHELD`)."""
+
     talks: dict[str, Talked] = field(default_factory=dict)
     """Each screen's last conversation, by the screen it was started on (Home,
     a tab of Settings): kept until the next one starts there, so its result
@@ -883,7 +931,11 @@ class Session:
         live session. `run_tests` is the launch flag, captured here as it was
         for the pipeline — nothing typed in the chat can change it.
         `screen_text` is what the screen the question was typed on shows, as
-        the window rendered it (`WatchApp.screen_text`)."""
+        the window rendered it (`WatchApp.screen_text`) -- nothing on a
+        screen whose text no turn is handed (`chat.WITHHELD`: the `Sealed`
+        tab), whatever the caller passed."""
+        if self.screen in WITHHELD:
+            screen_text = ""
         return ChatView(
             root=self.root,
             run_tests=self.run_tests,
@@ -1101,6 +1153,9 @@ class Session:
             self.read.pop("runs", None)
             if self.history is None or (self.opened_run is not None and self.opened_run >= len(self.history.rows)):
                 self.opened_run = None
+        elif tab == "sealed":
+            self.sealed = shown  # type: ignore[assignment]
+            self.read.pop("sealed", None)
         else:
             self.read[tab] = tuple(shown)  # type: ignore[arg-type]
 
@@ -1834,6 +1889,22 @@ def tab_lines(session: Session, tab: str) -> list[str]:
     return [*shown, *_AFTER.get(tab, ())]
 
 
+def sealed_lines(session: Session) -> list[str]:
+    """The `Sealed` tab above its rows: what a sealed test is, then `samt seal
+    --list`'s lines as a person at a terminal sees them (`cli.sealed_tab`),
+    or that they are being read, or that the read failed."""
+    if "sealed" in session.read:
+        return [SEALED_ABOUT, "", *session.read["sealed"]]
+    if session.sealed is None:
+        return [SEALED_ABOUT, "", READING]
+    return [SEALED_ABOUT, "", *session.sealed.lines]
+
+
+def sealed_todos(session: Session) -> list[Todo]:
+    """The `Sealed` tab's rows (`views.sealed_rows`), none before its read."""
+    return [] if session.sealed is None or "sealed" in session.read else sealed_rows(session.sealed.rows)
+
+
 def next_lines(session: Session) -> list[str]:
     """The Next pane outside a conversation (`views.next_pane`): `samt next`'s
     store as the last look read it, what it could name now, and the line
@@ -1965,6 +2036,8 @@ def read_tab(
         return history_runs(root)
     if tab == "criterion":
         return history_criterion(root, criterion)
+    if tab == "sealed":
+        return sealed_tab(root)
     readers: dict[str, Callable[[Path], tuple[str, ...]]] = {
         "spend": history_spend,
         "setup": setup_lines,
@@ -2120,6 +2193,8 @@ def status(session: Session) -> list[str]:
             parts.append("--run-tests: a save, shift+l and shift+c run the goal's test commands")
         else:
             parts.append("--run-tests: shift+c and shift+l run the goal's test commands; a save does not")
+    if session.screen in WITHHELD:
+        parts.insert(0, WITHHELD_WORDS)
     if session.said:
         parts.insert(0, session.said)
     return ["  ".join(parts)]
@@ -2142,6 +2217,11 @@ def transcript_text(session: Session) -> Text:
         lines.append(line)
     return Text("\n").join(lines)
 
+
+WITHHELD_WORDS = "this tab is not shown to the chat"
+"""First on the ask field's frame while a screen the chat is handed nothing
+of is open (`chat.WITHHELD`): a question typed there is about the project,
+never about what the tab shows."""
 
 RETIRED = "shift+r is now shift+c: check"
 """What `shift+r` says outside the ask field: the check's key before it was
@@ -2169,6 +2249,7 @@ _SCREEN_HINTS = {
     "distance": "↑↓ scroll  shift+d report  esc menu",
     "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
     "contradictions": "↑↓ move  shift+! report  esc menu",
+    "sealed": "↑↓ move  enter start  esc menu",
     "agents": "↑↓ scroll  enter run the agents  esc menu",
     "next": "↑↓ scroll  enter write instructions  esc menu",
     "runs": "↑↓ move  enter open the run  esc menu",
@@ -2212,7 +2293,10 @@ def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False, *
     """A pane's title line when it has tabs (`PANE_TABS`): its name, then
     each tab with its key, the open one marked -- the mark bright while the
     row has focus -- and, while the sidebar is hidden, the key that opens
-    it. When the row does not fit `width`, the open tab alone and `←→ more`."""
+    it. When the row does not fit `width`, every tab without the pane's
+    name, which the sidebar shows beside it (Phases' five tabs at 80
+    columns, since the `Sealed` tab); when that does not fit either, the
+    open tab alone and `←→ more`."""
     tabs = PANE_TABS[pane]
     pane_name = next(name for pane_id, name, _ in PANES if pane_id == pane)
     menu = Text("   tab: menu" if narrow else "", style=SECONDARY)
@@ -2226,14 +2310,15 @@ def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False, *
         return mark
 
     title = Text(f"{pane_name}   ", style=f"bold {BRIGHT}")
-    row = title.copy()
+    every = Text()
     for at, (tab_id, name, key) in enumerate(tabs):
         if at:
-            row.append("  ")
-        row.append_text(cell(name, key, tab_id == tab))
-    row.append_text(menu)
-    if row.cell_len <= width:
-        return row
+            every.append("  ")
+        every.append_text(cell(name, key, tab_id == tab))
+    every.append_text(menu)
+    for row in (title + every, every):
+        if row.cell_len <= width:
+            return row
     (name, key) = next((name, key) for tab_id, name, key in tabs if tab_id == tab)
     short = title.copy()
     short.append_text(cell(name, key, True))
@@ -2254,6 +2339,10 @@ def pane_title(pane: str, narrow: bool) -> Text:
 
 ASK_PLACEHOLDER = "ask about the project or this screen"
 """Inside the field; the price is on its frame."""
+
+ASK_WITHHELD_PLACEHOLDER = "ask about the project"
+"""Inside the field on a screen no chat turn is handed (`chat.WITHHELD`),
+whose frame says so (`WITHHELD_WORDS`)."""
 
 
 TALK_ROWS = 20
@@ -3060,6 +3149,11 @@ class WatchApp(App[None]):
     #derived.-rows #view { }
     #rows { display: none; height: 1fr; }
     #derived.-rows #rows { display: block; }
+    #sealed { display: none; height: 1fr; min-height: 1; }
+    #sealed.-shown { display: block; }
+    #sealed-scroll { height: auto; max-height: 50%; padding: 0 1; }
+    #sealed-text { height: auto; }
+    #sealed-rows { height: 1fr; }
     ListView { background: ansi_default; overflow-x: hidden; scrollbar-size-horizontal: 0; }
     ListView:focus { background-tint: transparent; }
     ListItem { background: ansi_default; padding: 0; border-left: blank #8B7B63; }
@@ -3113,9 +3207,12 @@ class WatchApp(App[None]):
     #pane-next.-talking #next-scroll, #pane-next.-talking #title-next { display: none; }
     #pane-next.-talking #talk-next { border-top: none; }
     /* And `samt check --deep` on the Report tab, with the tab row too: its
-       four items, the observations' line and its question at 80 by 24. */
+       four items, the observations' line and its question at 80 by 24; and
+       `samt seal` on the Sealed tab the same way: a draft's four items, a
+       test's sentences and code above its question. */
     #pane-phases.-talking #tabs, #pane-phases.-talking #overview,
-    #pane-phases.-talking #rule-overview, #pane-phases.-talking #body { display: none; }
+    #pane-phases.-talking #rule-overview, #pane-phases.-talking #body,
+    #pane-phases.-talking #sealed { display: none; }
     #pane-phases.-talking #talk-report { border-top: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
@@ -3236,6 +3333,8 @@ class WatchApp(App[None]):
         """The Setup tab's rows as last built, likewise."""
         self._report_rows: list[Todo] | None = None
         """The Report tab's run rows as last built, likewise."""
+        self._sealed_rows: list[Todo] | None = None
+        """The Sealed tab's rows as last built, likewise."""
         self._bridge: Bridge | None = None
         """The running conversation's bridge (`Bridge`); None when none runs."""
         self._talk_work: Callable[[], int] | None = None
@@ -3301,7 +3400,14 @@ class WatchApp(App[None]):
                             with VerticalScroll(id="viewscroll"):
                                 yield Static(id="view")
                             yield ListView(id="rows")
-                        # `samt check --deep` started from its row: its lines, its question.
+                        # The Sealed tab: what a sealed test is and `samt seal
+                        # --list`'s lines, then the rows that start `samt seal`.
+                        with Vertical(id="sealed"):
+                            with VerticalScroll(id="sealed-scroll"):
+                                yield Static(id="sealed-text", markup=False)
+                            yield ListView(id="sealed-rows")
+                        # `samt check --deep` started from its row, or `samt seal`
+                        # from the Sealed tab's: its lines, its question.
                         yield Conversation(id="talk-report")
                     with Vertical(id="pane-agents", classes="pane"):
                         yield Static(classes="title", id="title-agents")
@@ -3606,6 +3712,7 @@ class WatchApp(App[None]):
         self._render_history(event.size.width)
         self._render_settings(event.size.width)
         self._render_next(event.size.width)
+        self._render_sealed(event.size.width)
         self._render_hooks(event.size.width)
         self._render_observations(event.size.width)
         self.call_after_refresh(self._refresh_peek)
@@ -3637,6 +3744,9 @@ class WatchApp(App[None]):
             return
         if screen == "next":
             self.query_one("#next-scroll").focus()
+            return
+        if screen == "sealed":
+            self.query_one("#sealed-rows", ListView).focus()
             return
         if screen == "tree":
             self.query_one("#tree", Outline).focus()
@@ -3860,7 +3970,7 @@ class WatchApp(App[None]):
         """The widget a screen's conversation is drawn in."""
         if screen == "home":
             return self.query_one("#talk-home", Conversation)
-        if screen == "report":
+        if screen in ("report", "sealed"):
             return self.query_one("#talk-report", Conversation)
         if screen == "agents":
             return self.query_one("#talk-agents", Conversation)
@@ -3926,6 +4036,10 @@ class WatchApp(App[None]):
         if isinstance(item, TodoItem) and item.todo.runs == "investigate":
             # The Report tab's row: `samt check --deep`, which asks first.
             self.action_investigate()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs is not None and item.todo.runs.split()[0] == "seal":
+            # A row of the Sealed tab: `samt seal` with the row's arguments.
+            self._command(*seal_run(item.todo.runs, self._typed_timeout))
             return
         if isinstance(item, TodoItem) and item.todo.runs is not None:
             # A row that starts a command: its conversation in this pane.
@@ -4091,6 +4205,10 @@ class WatchApp(App[None]):
                 self._spend_look(event.worker.result)
                 self._count_instructions()
                 self._maybe_auto_run()
+                # A sealing, a removal or a rewritten goal: the open Sealed
+                # tab lists what is sealed now.
+                if self.session.screen == "sealed":
+                    self._read_shown()
             elif tier is Tier.CHAT:
                 self.session.on_chat_done(event.worker.result)
                 self._spend_chat(event.worker.result)
@@ -4102,8 +4220,9 @@ class WatchApp(App[None]):
                 self.session.today = ledger.today(self.session.root)
                 self._count_instructions()
                 # The check left a history entry and ledger lines: an open
-                # History tab reads them again.
-                if self.session.pane == "history":
+                # History tab reads them again; an open Sealed tab, the goal
+                # the check read.
+                if self.session.pane == "history" or self.session.screen == "sealed":
                     self._read_shown()
         elif event.state is WorkerState.ERROR:
             self.session.on_error(tier, event.worker.error)
@@ -4171,6 +4290,8 @@ class WatchApp(App[None]):
             self.session.read[tab] = (READ_FAILED,)
             if tab == "runs":
                 self.session.history, self.session.history_read, self.session.opened_run = None, True, None
+            if tab == "sealed":
+                self.session.sealed = None
         else:
             return  # pending, running, or replaced by a newer read
         # A read can come back while the window closes, its screens already
@@ -4227,6 +4348,7 @@ class WatchApp(App[None]):
         self._render_body()
         self._render_observations()
         self._render_report_rows()
+        self._render_sealed()
         asked_here = session.asked_here
         chat = self.query_one("#chat", VerticalScroll)
         chat.set_class(bool(session.transcript) and not asked_here, "-shown")
@@ -4239,6 +4361,7 @@ class WatchApp(App[None]):
             # moved: the conversation's rows are counted again then.
             self.call_after_refresh(self._render_talks)
         askrow.border_subtitle = status(session)[0]
+        self.query_one("#ask", Input).placeholder = ASK_WITHHELD_PLACEHOLDER if screen in WITHHELD else ASK_PLACEHOLDER
         self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
         self._render_talks()
         self._render_setup_rows()
@@ -4283,6 +4406,28 @@ class WatchApp(App[None]):
         if not rows:
             return
         widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
+        widget.index = min(index or 0, len(rows) - 1)
+
+    def _render_sealed(self, width: int | None = None) -> None:
+        """The Sealed tab: its lines (`sealed_lines`) broken at the pane's
+        width, then its rows (`sealed_todos`), rebuilt only when they changed,
+        the highlight kept where it was; shown on that tab alone."""
+        session = self.session
+        self.query_one("#sealed").set_class(session.screen == "sealed", "-shown")
+        lines = reflowed(sealed_lines(session), self._text_width(width))
+        self.query_one("#sealed-text", Static).update(Text("\n".join(lines)))
+        rows = sealed_todos(session)
+        if rows == self._sealed_rows:
+            return
+        self._sealed_rows = rows
+        widget = self.query_one("#sealed-rows", ListView)
+        index = widget.index
+        widget.clear()
+        if not rows:
+            return
+        number = max(len(row.number) for row in rows)
+        key = max(len(row.key) for row in rows)
+        widget.extend(TodoItem(row, 2, number, key, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
 
     def _render_next(self, width: int | None = None) -> None:
@@ -4360,10 +4505,10 @@ class WatchApp(App[None]):
         writing = session.talking == "next"
         self.query_one("#pane-next").set_class(writing, "-talking")
         self.query_one("#talk-next", Conversation).set_class(writing, "-whole")
-        investigating = session.talking == "report" and session.tab == "report"
+        investigating = session.talking in ("report", "sealed") and session.tab == session.talking
         self.query_one("#pane-phases").set_class(investigating, "-talking")
         self.query_one("#talk-report", Conversation).set_class(investigating, "-whole")
-        bare = ("agents", "next", "report")
+        bare = ("agents", "next", "report", "sealed")
         for widget_id, screen in (
             ("#talk-home", "home"),
             ("#talk-report", session.tab),
@@ -4389,7 +4534,7 @@ class WatchApp(App[None]):
                 or (hooks and screen == session.talking)
                 or (agents and screen == "agents")
                 or (writing and screen == "next")
-                or (investigating and screen == "report")
+                or (investigating and screen == session.talking)
             )
             drawn = (tuple(shown), fits, asking, whole_here)
             changed = drawn != widget.drawn
@@ -4578,9 +4723,13 @@ class WatchApp(App[None]):
         stays folded, the trimmed is given whole. Handed to a chat turn so a
         question about "this file" or "this phase" is about what is in front
         of them. Read from the widgets the screen already holds; nothing is
-        recomputed and nothing is judged."""
+        recomputed and nothing is judged. Nothing at all on a screen no chat
+        turn is handed (`chat.WITHHELD`): the Sealed tab's sentences, a
+        sealed test's code and its run's output never reach a model."""
         session = self.session
         screen = session.screen
+        if screen in WITHHELD:
+            return ""
         if screen == "report":
             lines = summary(session) + banner(session)
             lines += _visible(self.query_one("#lines", Outline))

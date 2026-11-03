@@ -1590,7 +1590,7 @@ def test_every_door_takes_the_recorded_timeout_and_a_typed_one_wins_for_one_run(
     monkeypatch.setattr(samt.server, "serve", lambda root_, *, run_tests, timeout: seen.append(("mcp", timeout)))
     monkeypatch.setattr(samt.watch, "WatchApp", Window)
     monkeypatch.setattr(samt.setup, "interactive", lambda: True)
-    monkeypatch.setattr(samt.cli, "_seal_draft", lambda root_, label, text, timeout, talk: seen.append(("seal", timeout)))
+    monkeypatch.setattr(samt.cli, "_seal_draft", lambda root_, label, text, timeout, talk, **_: seen.append(("seal", timeout)))
     for flags in ([], ["--timeout", "30"]):
         runner.invoke(app, [str(root), *flags])
         runner.invoke(samt.cli.mcp_app, [str(root), *flags])

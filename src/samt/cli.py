@@ -5280,10 +5280,14 @@ def seal_body(
     remove: bool,
     timeout: float | None,
     talk: Talk,
+    ask_first: bool = False,
 ) -> None:
     """`samt seal`'s body, after its flags are checked: the command line
-    runs it with the terminal's `Talk`; the window's `Sealed` tab will with
-    a pane's."""
+    runs it with the terminal's `Talk`; the window's `Sealed` tab with a
+    pane's (step 11 of the plan). With `ask_first` a
+    draft asks `ASK_FIRST` after its screen and before its first call,
+    where the command line asks nothing (question 11), and a no ends the
+    body with nothing spent. Nothing else differs."""
     actions = [name for name, on in (("--list", list_flag), ("--show", show), ("--run", run_flag), ("--remove", remove)) if on]
     if not Path(root).is_dir():
         talk.say(f"samt: {root} is not a directory", file=sys.stderr)
@@ -5346,9 +5350,9 @@ def seal_body(
         raise typer.Exit(code=EXIT_NO_REPORT)
     text = inputs.phases[pair[0] - 1].criteria[pair[1] - 1]
     if placeholder(text):
-        talk.say(f"samt: {criterion} is still a TODO; write the criterion first", file=sys.stderr)
+        talk.say(f"samt: {criterion} is {TODO_WORDS}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
-    _seal_draft(root, f"{pair[0]}.{pair[1]}", text, timeout, talk)
+    _seal_draft(root, f"{pair[0]}.{pair[1]}", text, timeout, talk, ask_first=ask_first)
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -5461,6 +5465,80 @@ def _seal_remove(root: Path, label: str, sealed: vault.Sealed, talk: Talk) -> No
     talk.say(f"samt: the sealed test for {label} is removed", file=sys.stderr)
 
 
+@dataclass(frozen=True)
+class SealRow:
+    """One criterion of the goal on the window's `Sealed` tab, or one sealed
+    test whose criterion was rewritten (`orphan`, by its id): whether a test
+    is sealed for it, and -- where none is and none can be -- why, in
+    `seal.target`'s words."""
+
+    label: str
+    sealed: bool = False
+    orphan: bool = False
+    why: str | None = None
+
+
+@dataclass(frozen=True)
+class SealedTab:
+    """The window's `Sealed` tab as read (`sealed_tab`): `samt seal --list`'s
+    lines as a person at a terminal sees them -- numbers, dates and the
+    sentences each test was approved with, never its code -- and what can be
+    done for each criterion."""
+
+    lines: tuple[str, ...]
+    rows: tuple[SealRow, ...] = ()
+
+
+TODO_WORDS = "still a TODO; write the criterion first"
+
+
+def sealed_tab(root: Path) -> SealedTab:
+    """The `Sealed` tab's read (step 11 of the plan), on the
+    window's worker: the vault and the goal as `samt seal` reads them, the
+    list through `_seal_list` at a terminal, and per criterion whether it has
+    a sealed test or why one cannot be drafted (`seal.target`, which reads
+    the signatures it would send and sends nothing). The window reaches the
+    vault through this function alone. No model, no process, no write."""
+    index, problem = vault.read(root)
+    if problem is not None:
+        return SealedTab((f"samt: {problem}",))
+    try:
+        inputs: Inputs | None = load(root)
+    except LoaderError as exc:
+        inputs, goal_problem = None, str(exc)
+    matched, orphans = vault.for_goal(index, inputs.phases) if inputs is not None else ([], list(index.tests))
+    said: list[str] = []
+
+    def collect(*objects: object, **_: object) -> None:
+        said.extend(" ".join(str(each) for each in objects).splitlines() or [""])
+
+    def no_answer(prompt: str) -> str:
+        raise EOFError
+
+    _seal_list(root, matched, orphans, Talk(ask=no_answer, say=collect, ask_secret=no_answer, tty=True))
+    if inputs is None:
+        said.append(f"samt: {goal_problem}")
+    sealed = {(p, c) for p, c, _ in matched}
+    rows: list[SealRow] = []
+    for p, phase in enumerate(inputs.phases if inputs is not None else (), start=1):
+        for c, text in enumerate(phase.criteria, start=1):
+            label = f"{p}.{c}"
+            if (p, c) in sealed:
+                rows.append(SealRow(label, sealed=True))
+                continue
+            why: str | None = None
+            if placeholder(text):
+                why = TODO_WORDS
+            else:
+                try:
+                    seal_module.target(root, text)
+                except seal_module.SealError as exc:
+                    why = str(exc)
+            rows.append(SealRow(label, why=why))
+    rows += [SealRow(each.id, sealed=True, orphan=True) for each in orphans]
+    return SealedTab(tuple(said), tuple(rows))
+
+
 def seal_screen(
     root: Path, consent: Consent, model: str, label: str, text: str, subjects: Sequence[str], first: Mapping[str, Any]
 ) -> screen.Screen:
@@ -5495,10 +5573,12 @@ def seal_screen(
     )
 
 
-def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk) -> None:
+def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk, *, ask_first: bool = False) -> None:
     """One sealing session: every model call announced before it is sent and
     recorded as `seal` the moment it returns, every command the pre-run makes
-    recorded as a command. A typed action, so it runs in every mode."""
+    recorded as a command. A typed action, so it runs in every mode. With
+    `ask_first` (the window) the screen is followed by `ASK_FIRST`, and
+    anything but a yes is not run, nothing spent."""
     _, env_problem = apply_env_file(root)
     if env_problem:
         talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
@@ -5542,6 +5622,14 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk) -
     try:
         subjects, first = seal_module.opening(root, text, model)
         talk.say(seal_screen(root, consent, model, label, text, subjects, first).render(), file=sys.stderr, flush=True)
+        if ask_first:
+            try:
+                answer = talk.ask(ASK_FIRST).strip().lower()
+            except EOFError:
+                answer = ""
+            if answer not in ("y", "yes"):
+                talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
+                return
         sealed = seal_module.run(
             root,
             label,

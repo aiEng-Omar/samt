@@ -3102,7 +3102,7 @@ def test_the_sidebar_names_seven_panes_in_order_each_with_its_capital():
 
 def test_the_tab_row_marks_the_open_tab_and_shortens_when_it_does_not_fit():
     row = tab_row("state", 200)
-    assert row.plain == "Phases    Report   Distance  shift+d  ▌State  shift+s   Contradictions  !"
+    assert row.plain == "Phases    Report   Distance  shift+d  ▌State  shift+s   Contradictions  !   Sealed"
     short = tab_row("state", 40)
     assert short.plain == "Phases   ▌State  shift+s   ←→ more" and short.cell_len <= 40
     assert tab_row("report", 40, narrow=True).plain.endswith("tab: menu")
@@ -3339,11 +3339,11 @@ async def test_the_tab_row_moves_between_tabs_with_the_arrows(planted: Path):
         await pilot.pause()
         tabs = app.query_one("#tabs")
         assert tabs.has_focus and "▌Report" in shown(app, "#tabs")
-        for screen in ("distance", "state", "contradictions", "contradictions"):
+        for screen in ("distance", "state", "contradictions", "sealed", "sealed"):
             await pilot.press("right")
             await pilot.pause()
             assert app.session.screen == screen and tabs.has_focus
-        for screen in ("state", "distance", "report", "report"):
+        for screen in ("contradictions", "state", "distance", "report", "report"):
             await pilot.press("left")
             await pilot.pause()
             assert app.session.screen == screen
@@ -5905,12 +5905,13 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
 # shown the ask row and the chat above it step aside (`Session.asked_here`),
 # and come back once it is answered.
 
-PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next", "investigate", "doctor"]
+PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next", "investigate", "doctor", "seal"]
 """Every question in the window that a paid call follows: setup's probe on
 the Setup tab, the draft on Home, `samt agents` on the Agents pane -- on the
 sample project, and on the drift golden, whose `Sent:` is the longest --
-`samt next`'s on the Next pane, `samt check --deep`'s on the Report tab and
-`samt doctor`'s probe on the Health tab."""
+`samt next`'s on the Next pane, `samt check --deep`'s on the Report tab,
+`samt doctor`'s probe on the Health tab and `samt seal`'s draft on the
+Sealed tab."""
 
 
 @pytest.mark.anyio
@@ -5957,6 +5958,15 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
         root, _, _ = sample_project(tmp_path / question)
         app, _, _ = make_app(root, typed_timeout=5)
         where, asking = ("report" if question == "investigate" else "health"), samt.cli.ASK_FIRST.strip()
+    elif question == "seal":
+        from test_chat import ScriptedClient
+        from test_cli import use_client
+
+        monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+        use_client(monkeypatch, ScriptedClient())  # any call fails the test
+        root = sealing_shop(tmp_path / "seal", sealed=False)
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = "sealed", samt.cli.ASK_FIRST.strip()
     else:
         from test_cli import use_client
         from test_screens import DRIFT_RUN, LISTED
@@ -5987,6 +5997,9 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
                 await investigate_row(app, pilot)
             elif where == "health":
                 await probe_line(app, pilot)
+            elif where == "sealed":
+                await sealed_tab_opened(app, pilot)
+                await sealed_row(app, pilot, "seal 1.1")
             else:
                 await run_agents_row(app, pilot)
             await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith(asking))
@@ -6682,5 +6695,376 @@ def test_the_words_of_step_10_keep_to_the_screen_rules():
         samt.views.PROBE_WORDS,
         samt.cli.DOCTOR_PROBE_TITLE,
         *samt.cli.OBSERVE_FLIP.values(),
+    ):
+        assert not banned(words), words
+
+
+# --- step 11: the Sealed tab, the chat withheld on it ----------------------------------
+#
+# The Phases pane's fifth tab: what a sealed test is, `samt seal --list`'s lines
+# as a person at a terminal sees them, and rows that start `samt seal` -- show,
+# run, remove, run every one, or a draft, which asks `Run it? [y/N]` after its
+# screen and before its first call (question 11). Nothing on it is handed to a
+# chat turn. The vault is under the redirected `trust.config_dir`, as in every
+# test; the sealing session's model is the scripted client `tests/test_seal.py`
+# uses.
+
+
+def sealing_shop(root: Path, *, sealed: bool = True) -> Path:
+    """`tests/test_seal.py`'s project: 1.1 a criterion a test can be sealed
+    for -- sealed here unless `sealed` is false -- and 1.2 one that names no
+    file yet."""
+    from test_seal import GOAL, PRICING, STATE, plant
+
+    write(root, "shop/__init__.py", "")
+    write(root, "shop/pricing.py", PRICING)
+    write(root, "FINAL_RESULT.md", GOAL)
+    write(root, "PROJECT_STATE.md", STATE)
+    if sealed:
+        plant(root)
+    return root
+
+
+async def sealed_tab_opened(app, pilot) -> None:
+    """The Phases pane opened on its Sealed tab, through the tab row, and its read back."""
+    await pilot.press("P")
+    await reached(app, pilot, lambda: app.session.pane == "phases")
+    app.query_one("#tabs").focus()
+    await pilot.press(*["right"] * (len(TAB_IDS) - TAB_IDS.index(app.session.tab) - 1))
+    await reached(app, pilot, lambda: app.session.screen == "sealed" and app.session.sealed is not None)
+    await reached(
+        app, pilot, lambda: len(app.query_one("#sealed-rows", ListView).children) == len(samt.watch.sealed_todos(app.session))
+    )
+
+
+async def sealed_row(app, pilot, runs: str) -> None:
+    """Enter on the Sealed tab's row that starts `runs`."""
+    rows = app.query_one("#sealed-rows", ListView)
+    rows.index = [item.todo.runs for item in rows.children].index(runs)
+    rows.focus()
+    await pilot.press("enter")
+
+
+def test_the_sealed_tab_is_phases_fifth_and_its_rows_are_samt_seal_as_typed(tmp_path: Path):
+    from samt.cli import TODO_WORDS, SealRow
+    from samt.views import (
+        SEAL_CANNOT_WORDS,
+        SEAL_DRAFT_WORDS,
+        SEAL_ORPHAN_REMOVE_WORDS,
+        SEAL_ORPHAN_SHOW_WORDS,
+        SEAL_REMOVE_WORDS,
+        SEAL_RUN_ALL_WORDS,
+        SEAL_RUN_WORDS,
+        SEAL_SHOW_WORDS,
+        sealed_rows,
+    )
+
+    assert TAB_IDS == ("report", "distance", "state", "contradictions", "sealed")
+    assert samt.watch.screen_words("sealed") == "Phases, Sealed" and samt.watch.pane_of("sealed") == "phases"
+    rows = sealed_rows(
+        [
+            SealRow("1.1", sealed=True),
+            SealRow("1.2", why="it names no file"),
+            SealRow("2.1"),
+            SealRow("abcdef0123456789", sealed=True, orphan=True),
+        ]
+    )
+    assert [(row.number, row.key, row.words, row.runs) for row in rows] == [
+        ("1.1", "enter", SEAL_SHOW_WORDS, "seal 1.1 --show"),
+        ("1.1", "enter", SEAL_RUN_WORDS, "seal 1.1 --run"),
+        ("1.1", "enter", SEAL_REMOVE_WORDS, "seal 1.1 --remove"),
+        ("1.2", "", SEAL_CANNOT_WORDS.format(why="it names no file"), None),
+        ("2.1", "enter", SEAL_DRAFT_WORDS, "seal 2.1"),
+        ("-", "enter", SEAL_ORPHAN_SHOW_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --show"),
+        ("-", "enter", SEAL_ORPHAN_REMOVE_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --remove"),
+        ("", "enter", SEAL_RUN_ALL_WORDS, "seal --run"),
+    ]
+    # Run every one only while one is sealed for the goal.
+    assert [row.runs for row in sealed_rows([SealRow("1.1")])] == ["seal 1.1"]
+    # The commands as typed in the project's folder; a timeout where a test runs.
+    commands = {
+        runs: samt.watch.seal_run(runs, 5)[0]
+        for runs in ("seal 1.1", "seal 1.1 --show", "seal 1.1 --run", "seal 1.1 --remove", "seal --run")
+    }
+    assert commands == {
+        "seal 1.1": "samt seal . 1.1 --timeout 5",
+        "seal 1.1 --show": "samt seal . 1.1 --show",
+        "seal 1.1 --run": "samt seal . 1.1 --run --timeout 5",
+        "seal 1.1 --remove": "samt seal . 1.1 --remove",
+        "seal --run": "samt seal . --run --timeout 5",
+    }
+    assert samt.watch.seal_run("seal 1.1", None)[0] == "samt seal . 1.1"
+    # The read: the list as `samt seal --list` says it at a terminal, then
+    # per criterion what can be done -- why not in `seal.target`'s words, a
+    # TODO in the command's.
+    root = sealing_shop(tmp_path / "shop")
+    write(root, "FINAL_RESULT.md", (root / "FINAL_RESULT.md").read_text(encoding="utf-8") + "\n## Phase 2 -- Later\n- TODO\n")
+    read = samt.cli.sealed_tab(root)
+    with pytest.raises(samt.seal.SealError) as why:
+        samt.seal.target(root, "`shop/cart.py` exists")
+    assert read.rows == (SealRow("1.1", sealed=True), SealRow("1.2", why=str(why.value)), SealRow("2.1", why=TODO_WORDS))
+    assert "      - Two items priced 5 and 7 come to 12." in read.lines
+    assert not any("SealedPricing" in line or "assert" in line for line in read.lines)
+
+
+def test_the_sealed_tab_s_list_is_samt_seal_list_s_at_a_terminal(tmp_path: Path, monkeypatch):
+    from test_seal import CRITERION, plant
+
+    from samt.cli import seal_app
+
+    root = sealing_shop(tmp_path / "shop")
+    plant(root, CRITERION + " exactly")  # an orphan: its criterion was rewritten
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    typed = CliRunner().invoke(seal_app, [str(root), "--list"])
+    assert typed.exit_code == 0
+    assert list(samt.cli.sealed_tab(root).lines) == typed.stdout.splitlines()
+    s = session(root=root)
+    s.on_tab("sealed")
+    assert samt.watch.sealed_lines(s) == [samt.views.SEALED_ABOUT, "", samt.watch.READING]
+    assert samt.watch.sealed_todos(s) == []
+    s.on_read("sealed", samt.cli.sealed_tab(root))
+    assert samt.watch.sealed_lines(s) == [samt.views.SEALED_ABOUT, "", *typed.stdout.splitlines()]
+
+
+def test_a_chat_turn_is_handed_nothing_of_the_sealed_tab():
+    """The session's own rule, whatever the window renders: on the Sealed tab
+    a turn's `ChatView.screen_text` is empty and its screen is named."""
+    s = session()
+    s.on_tab("sealed")
+    view = s.chat_view(5, "class SealedPricing(unittest.TestCase):")
+    assert view.screen == "sealed" and view.screen_text == ""
+    s.on_tab("report")
+    assert s.chat_view(5, "the outline").screen_text == "the outline"
+    assert status(showing(session(), "sealed"))[0].startswith(samt.watch.WITHHELD_WORDS)
+    assert not status(showing(session(), "report"))[0].startswith(samt.watch.WITHHELD_WORDS)
+
+
+@pytest.mark.anyio
+async def test_with_the_sealed_tab_open_no_request_carries_what_it_shows(tmp_path: Path):
+    """Plan step 11's test: with the tab open, a chat turn's `ChatView.screen_text`
+    is empty, and the code the tab showed -- `--show`, a person's choice --
+    appears in no request the recorded chat client received; nor do the
+    sentences its list shows. On another tab the conversation is not there."""
+    import json
+
+    from test_chat import ScriptedClient, prose
+
+    from samt.chat import ask as real_ask
+
+    root = sealing_shop(tmp_path / "shop")
+    client = ScriptedClient(prose("I cannot see that tab."), prose("Phase 1."))
+    views: list = []
+
+    def asking(question, history, view, *, progress=lambda n: None, **kwargs):
+        views.append(view)
+        return real_ask(question, history, view, client=client, model="vendor/model", progress=progress)
+
+    app, _, _ = make_app(root, ask=asking)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await sealed_tab_opened(app, pilot)
+        await sealed_row(app, pilot, "seal 1.1 --show")
+        await settle(app, pilot, lambda: "sealed" in app.session.talks and app.session.talks["sealed"].code == 0)
+        talked = app.session.talks["sealed"]
+        assert "    class SealedPricing(unittest.TestCase):" in talked.lines
+        assert "class SealedPricing(unittest.TestCase):" in shown(app, "#talk-report .transcript")
+        assert "Two items priced 5 and 7 come to 12." in shown(app, "#sealed-text")
+        # The frame says so, the field asks about the project, and the window hands nothing.
+        assert samt.watch.WITHHELD_WORDS in app.query_one("#askrow").border_subtitle
+        assert app.query_one("#ask", Input).placeholder == samt.watch.ASK_WITHHELD_PLACEHOLDER
+        assert app.screen_text() == ""
+        await pilot.press("slash")
+        app.query_one("#ask", Input).value = "what does this test check?"
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.chat_calls == 1)
+        # On the Report tab the question is about the report, and nothing of
+        # the Sealed tab's conversation is on it.
+        await pilot.press("escape")
+        app.query_one("#tabs").focus()
+        await pilot.press(*["left"] * 4)
+        await reached(app, pilot, lambda: app.session.screen == "report")
+        assert "SealedPricing" not in app.screen_text() and app.screen_text()
+        assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
+        await pilot.press("slash")
+        app.query_one("#ask", Input).value = "why?"
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.chat_calls == 2)
+    assert [view.screen for view in views] == ["sealed", "report"]
+    assert views[0].screen_text == "" and views[1].screen_text
+    sent = json.dumps(client.calls)
+    for secret in ("SealedPricing", "assertAlmostEqual", "test_ten_percent_off", "Two items priced", "same order comes to 10.8"):
+        assert secret not in sent, secret
+    assert "Sealed tab" in json.dumps(client.calls[0]) and "withheld from you" in json.dumps(client.calls[0])
+
+
+@pytest.mark.anyio
+async def test_show_run_and_remove_from_the_sealed_tab_are_the_command_s_lines(tmp_path: Path, monkeypatch):
+    from samt import ledger, vault
+    from samt.cli import seal_app
+
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    twin = sealing_shop(tmp_path / "a")
+    shown_ = CliRunner().invoke(seal_app, [str(twin), "1.1", "--show"])
+    ran = CliRunner().invoke(seal_app, [str(twin), "1.1", "--run", "--timeout", "30"])
+    assert shown_.exit_code == 0 and ran.exit_code == 0, ran.stderr
+
+    root = sealing_shop(tmp_path / "b")
+    app, calls, _ = make_app(root, typed_timeout=30)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await sealed_tab_opened(app, pilot)
+        assert hints(app.session).startswith(samt.watch._SCREEN_HINTS["sealed"])
+        await sealed_row(app, pilot, "seal 1.1 --show")
+        await settle(app, pilot, lambda: app.session.talks["sealed"].code is not None)
+        talked = app.session.talks["sealed"]
+        assert talked.command == "samt seal . 1.1 --show" and talked.code == 0
+        assert list(talked.lines) == shown_.stdout.splitlines()
+        await sealed_row(app, pilot, "seal 1.1 --run")
+        await settle(app, pilot, lambda: app.session.talks["sealed"].code is not None)
+        talked = app.session.talks["sealed"]
+        assert talked.command == "samt seal . 1.1 --run --timeout 30" and talked.code == 0
+        assert sorted(talked.lines) == sorted([*ran.stdout.splitlines(), *ran.stderr.splitlines()])
+        assert [(line.kind, line.sealed is not None) for line in ledger.read(root)[0]] == [("command", True)]
+        # Remove: the command's own typed yes; Enter alone keeps it.
+        await sealed_row(app, pilot, "seal 1.1 --remove")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["sealed"]
+        assert talked.asking == "Remove the sealed test for 1.1? It cannot be brought back. [y/N] "
+        await answer_setup(app, pilot, [""], screen="sealed")
+        assert talked.lines[-1] == "samt: not removed" and len(vault.read(root)[0].tests) == 1
+        await sealed_row(app, pilot, "seal 1.1 --remove")
+        await answer_setup(app, pilot, ["y"], screen="sealed")
+        talked = app.session.talks["sealed"]
+        assert talked.lines[-1] == "samt: the sealed test for 1.1 is removed" and vault.read(root)[0].tests == ()
+        # The tab reads the vault again: 1.1 now offers a draft, and run every one is gone.
+        await reached(app, pilot, lambda: [row.runs for row in samt.watch.sealed_todos(app.session)] == ["seal 1.1", None])
+        assert app.session.sealed.lines == (f"no sealed tests for {root.resolve()}",)
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_sealing_from_the_sealed_tab_asks_first_then_is_the_command_s_session(tmp_path: Path, monkeypatch):
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_seal import drafted
+
+    from samt import ledger, seal, vault
+    from samt.cli import ASK_FIRST, seal_app
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    twin = sealing_shop(tmp_path / "a", sealed=False)
+    there = ScriptedClient(drafted())
+    use_client(monkeypatch, there)
+    monkeypatch.setitem(seal.run.__globals__, "complete", lambda body, client_=None: there.create(**body))
+    typed = CliRunner().invoke(seal_app, [str(twin), "1.1", "--timeout", "30"], input="y\ny\n")
+    assert typed.exit_code == 0, typed.stderr
+
+    root = sealing_shop(tmp_path / "b", sealed=False)
+    client = ScriptedClient(drafted())
+    use_client(monkeypatch, client)
+    monkeypatch.setitem(seal.run.__globals__, "complete", lambda body, client_=None: client.create(**body))
+    app, _, _ = make_app(root, typed_timeout=30)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await sealed_tab_opened(app, pilot)
+        await sealed_row(app, pilot, "seal 1.1")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["sealed"]
+        # The command's screen, then the window's question: nothing sent yet.
+        assert talked.command == "samt seal . 1.1 --timeout 30" and talked.asking == ASK_FIRST
+        assert talked.lines[0] == "samt seal: drafts a sealed test for 1.1"
+        assert client.calls == [] and ledger.read(root)[0] == []
+        # The conversation has the pane, the tab row too.
+        await pilot.pause()
+        assert app.query_one("#talk-report").has_class("-whole") and not app.query_one("#sealed").display
+        assert not app.query_one("#tabs").display
+        asked: list[str] = []
+        for answer in ("y", "y", "y"):
+            await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
+            asked.append(talked.asking + answer)
+            await answer_setup(app, pilot, [answer], end=False, screen="sealed")
+        await settle(app, pilot, lambda: talked.code is not None and app.session.busy is None)
+        assert talked.code == 0 and len(client.calls) == 1
+        # What the command prints, both streams, the window's question aside.
+        assert asked[0] == f"{ASK_FIRST}y"
+        lines = list(talked.lines)
+        for line in asked:
+            lines.remove(line)
+        prompts = [line[: -len("y")] for line in asked[1:]]
+        out = typed.stdout
+        for prompt in prompts:
+            out = out.replace(prompt, prompt + "\n", 1)
+        expected = [*typed.stderr.splitlines(), *(line for line in out.splitlines() if line not in prompts)]
+        unmarked = lambda found: _digit_free(sorted(re.sub(r"samt-canary-[0-9a-f]+", "<canary>", line) for line in found))  # noqa: E731
+        assert unmarked(lines) == unmarked(expected)
+        # Sealed as the command seals, and the tab says so once read again.
+        [here] = vault.read(root)[0].tests
+        [twins] = vault.read(twin)[0].tests
+        assert here.checks == twins.checks and here.criterion == twins.criterion
+        kinds = [line.kind for line in ledger.read(root)[0]]
+        assert kinds == [line.kind for line in ledger.read(twin)[0]] == ["seal", "command", "command"]
+        await reached(app, pilot, lambda: "seal 1.1 --show" in [row.runs for row in samt.watch.sealed_todos(app.session)])
+        assert not app.query_one("#talk-report").has_class("-whole") and app.query_one("#sealed").display
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_before_a_seal_s_first_call_spends_nothing(tmp_path: Path, monkeypatch, answer):
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+
+    from samt import ledger, vault
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    root = sealing_shop(tmp_path / "shop", sealed=False)
+    client = ScriptedClient()
+    use_client(monkeypatch, client)
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await sealed_tab_opened(app, pilot)
+        await sealed_row(app, pilot, "seal 1.1")
+        await answer_setup(app, pilot, [answer], screen="sealed")
+        talked = app.session.talks["sealed"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {samt.cli.screen.said('not_run')}"
+        # Nothing handed over: what it said stays beneath the tab.
+        await pilot.pause()
+        assert app.query_one("#talk-report").has_class("-shown") and app.query_one("#sealed").display
+    assert client.calls == [] and ledger.read(root)[0] == [] and vault.read(root)[0].tests == ()
+
+
+def test_phases_five_tabs_drop_the_pane_s_name_before_they_drop_a_tab():
+    """At 80 columns the five tabs fit without "Phases", which the sidebar
+    shows beside them; narrower, the open tab alone and `←→ more`."""
+    from samt.watch import pane_width
+
+    wide = tab_row("sealed", pane_width(100)).plain
+    assert wide.startswith("Phases   ") and wide.rstrip().endswith("▌Sealed")
+    at_80 = tab_row("report", pane_width(80)).plain
+    assert at_80.startswith("▌Report") and "Sealed" in at_80 and "shift+d" in at_80 and len(at_80) <= pane_width(80)
+    assert tab_row("report", pane_width(50), narrow=True).plain == "Phases   ▌Report   ←→ more   tab: menu"
+    # History's and Settings' rows keep their name at 80.
+    assert tab_row("setup", pane_width(80), pane="settings").plain.startswith("Settings   ")
+
+
+def test_the_words_of_step_11_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for words in (
+        samt.watch._SCREEN_HINTS["sealed"],
+        samt.watch.WITHHELD_WORDS,
+        samt.watch.ASK_WITHHELD_PLACEHOLDER,
+        samt.chat.SCREEN_NOTES["sealed"],
+        samt.views.SEALED_ABOUT,
+        samt.views.SEAL_SHOW_WORDS,
+        samt.views.SEAL_RUN_WORDS,
+        samt.views.SEAL_REMOVE_WORDS,
+        samt.views.SEAL_DRAFT_WORDS,
+        samt.views.SEAL_CANNOT_WORDS,
+        samt.views.SEAL_ORPHAN_SHOW_WORDS,
+        samt.views.SEAL_ORPHAN_REMOVE_WORDS,
+        samt.views.SEAL_RUN_ALL_WORDS,
+        samt.cli.TODO_WORDS,
     ):
         assert not banned(words), words
