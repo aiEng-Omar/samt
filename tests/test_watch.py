@@ -5366,6 +5366,25 @@ async def test_nothing_draws_on_a_window_that_has_closed(planted: Path):
     assert app.session.busy is None  # started nothing either
 
 
+@pytest.mark.anyio
+async def test_a_tab_s_read_that_comes_back_after_the_window_closed_is_kept_and_draws_nothing(planted: Path):
+    """A History or Settings tab's read finishing as the window closes. Found
+    under load, 2026-11-03: `_read_done` read `self.focused` with no screen
+    left, and `ScreenStackError` failed the palette test at its exit."""
+    from types import SimpleNamespace
+
+    from textual.worker import WorkerState
+
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+    assert not app.is_running
+    app._read_done(SimpleNamespace(state=WorkerState.SUCCESS, worker=SimpleNamespace(name="setup", result=("mode  manual",))))
+    assert app.session.read["setup"] == ("mode  manual",)
+    app._read_done(SimpleNamespace(state=WorkerState.ERROR, worker=SimpleNamespace(name="hooks", error=RuntimeError("bug"))))
+    assert app.session.read["hooks"] == (samt.watch.READ_FAILED,) and "RuntimeError: bug" in app.session.crashes[-1]
+
+
 # --- the hooks from the Settings pane's Hooks tab (step 7) -------------------------
 #
 # Two rows under bare `samt hooks`' lines: install, through a list of the

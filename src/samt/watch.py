@@ -3927,6 +3927,12 @@ class WatchApp(App[None]):
                 self.session.history, self.session.history_read, self.session.opened_run = None, True, None
         else:
             return  # pending, running, or replaced by a newer read
+        # A read can come back while the window closes, its screens already
+        # gone: what it brought is in the session, and there is no focus to
+        # read and nothing to draw it on (`_render`'s rule). Found under load:
+        # `ScreenStackError` at a test's exit.
+        if not self.is_running:
+            return
         focused = self.focused
         self._render()
         # Focus was in the tab's lines while they said "reading...": it
