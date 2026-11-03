@@ -298,9 +298,30 @@ def test_nothing_but_the_typed_flag_turns_it_on(monkeypatch, planted: Path):
 
 def test_no_other_entry_point_knows_the_word():
     src = Path(samt.cli.__file__).resolve().parent
-    for name in ("server.py", "watch.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py"):
+    for name in ("server.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py"):
         source = (src / name).read_text(encoding="utf-8")
         assert "investigator(" not in source and "deep_module" not in source and "--deep" not in source, name
+
+
+def test_the_window_starts_it_only_from_its_row_and_asks_first():
+    """Step 10 of the plan (the investigation boundary's
+    "typed, and only typed", sentence 3 of the plan): in the window a person
+    chooses it, on the Report tab's row, behind its screen and `Run it?
+    [y/N]` -- never a key of its own, a setup answer or an automatic run.
+    `watch.py` reaches it through `cli.check_body` in one place, which asks
+    first, and never builds an investigator itself."""
+    import inspect
+
+    import samt.watch
+
+    source = Path(samt.watch.__file__).read_text(encoding="utf-8")
+    assert "investigator(" not in source and "deep_module" not in source
+    assert source.count("deep=True") == 1
+    started = inspect.getsource(samt.watch.investigate_run)
+    assert "deep=True" in started and "ask_first=True" in started and "observe=None" in started
+    # Its one caller is Enter on the row; Automatic mode's check is `full_run` with no investigator.
+    assert source.count("investigate_run(") == 2  # the definition, and `action_investigate`
+    assert "investigate=" not in source
 
 
 # --- the gate, before every call ----------------------------------------------------------------
@@ -731,12 +752,19 @@ def test_the_observe_flags_are_on_the_one_command_and_nowhere_else():
     assert "--observe" not in declared_options(mcp_app) and "--no-observe" not in declared_options(mcp_app)
     src = Path(samt.cli.__file__).resolve().parent
     for name in (
-        "server.py", "watch.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py",
+        "server.py", "hooks.py", "chat.py", "setup.py", "trust.py", "env.py", "doctor.py",
         "history.py", "report.py", "verifier.py", "sync.py", "init.py", "draft.py", "seal.py",
     ):
         source = (src / name).read_text(encoding="utf-8")
         assert "--observe" not in source and "observation_lines" not in source, name
         assert "import Observation" not in source and "Observation(" not in source and ".observations" not in source, name
+    # The window (step 10 of the plan): no flag of its own,
+    # the measured default deciding until `o` is answered, and the kept ones
+    # shown only through the command's own lines, in a section apart.
+    window = (src / "watch.py").read_text(encoding="utf-8")
+    assert "observe=True" not in window and "observe=False" not in window
+    assert "import Observation" not in window and "Observation(" not in window and ".observations" not in window
+    assert window.count("observation_lines(") == 1
     # The doctor boundary says neither flag is in doctor.py's source; its
     # measured line's failure words come from `measure` (2026-10-10).
     assert "--deep" not in (src / "doctor.py").read_text(encoding="utf-8")

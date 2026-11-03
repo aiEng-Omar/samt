@@ -1135,3 +1135,21 @@ def test_the_agents_list_is_a_box_a_title_and_whether_it_is_found_here_in_one_co
         "[ ] Claude Code          found here",
         "[x] GitHub Copilot CLI   not found here",
     ]
+
+
+def test_the_report_tab_s_rows_are_the_check_priced_and_the_investigator_which_enter_starts():
+    """Step 10 of the plan: under the outline, `shift+c`
+    priced as everywhere -- Enter does not start it, the key does, as on
+    Home -- and the investigator's row, which Enter starts and which asks
+    first. On a goal code checks end to end `--deep` changes nothing, and
+    the row says so with the check's price."""
+    check, deep = home_views.report_rows("1 model call", None)
+    assert (check.key, check.words, check.runs, check.opens) == ("shift+c", "check (1 model call)", None, None)
+    assert (deep.key, deep.words, deep.runs) == ("enter", home_views.INVESTIGATOR_WORDS, "investigate")
+    assert "paid" in deep.words and "asks first" in deep.words and len(f"enter    {deep.words}") <= 61
+    _, free = home_views.report_rows("no model call", False)
+    assert free.runs == "investigate" and free.words.endswith("(no model call here)") and "paid" not in free.words
+    assert home_views.report_rows("1 model call", True)[1].words == home_views.INVESTIGATOR_WORDS
+    # The probe's words on the Health tab: its price and that it asks first.
+    assert "1 model call" in home_views.PROBE_WORDS and "no project content" in home_views.PROBE_WORDS
+    assert "asks `Run it? [y/N]` first" in home_views.PROBE_WORDS

@@ -1562,6 +1562,33 @@ def hooks_rows() -> list[Todo]:
     return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
 
 
+INVESTIGATOR_WORDS = "check with the investigator (paid; asks first)"
+INVESTIGATOR_FREE_WORDS = "check with the investigator ({price} here)"
+"""The Report tab's row for `samt check --deep`: paid, or -- on a goal code
+checks end to end, where `--deep` changes nothing -- what the check costs.
+One line at 80 columns: what the investigator does, what it sends and what it
+costs are its screen's four items, said before its question."""
+
+
+def report_rows(price: str, model_needed: bool | None) -> list[Todo]:
+    """The Report tab's two run rows, under the outline (step 10 of
+    the plan): `shift+c`, the check, priced as every place
+    in the window prices it, which Enter does not start -- the key does, as
+    on Home -- and the investigator's, which Enter starts as the pane's
+    conversation, asking before anything is spent."""
+    deep = INVESTIGATOR_FREE_WORDS.format(price=price) if model_needed is False else INVESTIGATOR_WORDS
+    return [
+        Todo(number="", key="shift+c", words=f"check ({price})"),
+        Todo(number="", key="enter", words=deep, runs="investigate"),
+    ]
+
+
+PROBE_WORDS = (
+    "run the probe (1 model call, a few hundred tokens, no project content; asks `Run it? [y/N]` first)"
+)
+"""The Health tab's last line: `samt doctor`'s probe, which Enter starts."""
+
+
 AGENTS_ASK = (
     "Which coding agents get a stop hook, a check when the agent says its work is done? "
     "The ones found here are ticked. With none ticked, the pre-commit alone."

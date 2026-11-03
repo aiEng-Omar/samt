@@ -99,7 +99,11 @@ SCREEN_NOTES = {
     "report": (
         "the report screen: the report's summary, any contradiction, and the phases "
         "as an outline with the current phase open and the others folded to their "
-        "heading"
+        "heading; under it, after a check with the investigator, its observations "
+        "under their own title -- the investigator's opinions, which no verdict, tag "
+        "or count depends on -- then a line saying shift+c checks and a line Enter "
+        "starts to check with the investigator here, which says what it sends and "
+        "costs and asks before anything is spent"
     ),
     "tree": (
         "the file tree: the project's files, each with the verdicts of the claims "
@@ -171,7 +175,10 @@ SCREEN_NOTES = {
     "health": (
         "the Settings pane's Health tab: samt doctor --offline's checks, whether samt "
         "can run here (the key's source, the model, the two files, the outline); the "
-        "probe is not run"
+        "probe is not run there, and a line Enter starts to run samt doctor with its "
+        "probe here, which says what it sends and costs and asks before the call; once "
+        "it ran, the tab shows that run's checks, the probe's among them, until the tab "
+        "is opened again"
     ),
     "measure": (
         "the Settings pane's Measure tab: how the model a call would go to did on samt's "

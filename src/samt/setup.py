@@ -1301,6 +1301,7 @@ def ask_key(
 
 
 PROBE_TITLE = "Check the key and the model now"
+PROBE_QUESTION = "Send it? Enter is no [y/N] "
 
 
 def probe_question(
@@ -1314,6 +1315,8 @@ def probe_question(
     price_source: str,
     priced: str,
     spent: float,
+    title: str = PROBE_TITLE,
+    question: str = PROBE_QUESTION,
 ) -> str:
     """Setup's last question, the probe priced before it is sent (the agent
     layer's rule 5), in the four items of every paid question
@@ -1323,7 +1326,9 @@ def probe_question(
     project; what it may cost at most and at which price where one is
     known -- `under a cent` below half a cent -- else how it is priced
     (`priced`, the price line's words); and today so far. One string, so
-    `ask_probe` prints it as the prompt."""
+    `ask_probe` prints it as the prompt. `title` and `question` are setup's
+    unless the window's Health tab asks them for `samt doctor`'s probe, the
+    same call (`cli.DOCTOR_PROBE_TITLE`, `cli.ASK_FIRST`)."""
     if price is None:
         cost = f"{priced}; today {screen.money(spent)} so far"
     else:
@@ -1331,14 +1336,14 @@ def probe_question(
         amount = "under a cent" if most < 0.005 else f"at most ${most:.2f}"
         cost = f"{amount} at {price_source} ({price_words(price)} per million tokens); today {screen.money(spent)} so far"
     shown = screen.Screen(
-        PROBE_TITLE,
+        title,
         items=(
             screen.Item("Does", f"one short call, at most {tokens_out} tokens back"),
             screen.Item("Model", f"{model} on {label} ({base_url})"),
             screen.Item("Sent", "a fixed message; nothing from this project"),
             screen.Item("Cost", cost),
         ),
-        question="Send it? Enter is no [y/N] ",
+        question=question,
     )
     return shown.render()
 

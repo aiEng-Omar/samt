@@ -450,19 +450,70 @@ def run(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
-    aside = check_folder(ctx)
-    shown: list[str] = []
     if observe is not None and not deep:
         # Before anything is read or spent: neither flag has a meaning alone.
         print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    check_body(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        deep=deep,
+        observe=observe,
+        details=details,
+        json_output=json_output,
+        talk=at_terminal(),
+        aside=check_folder(ctx),
+    )
+
+
+class NotRun(Exception):
+    """No to a question the window asks before a check's first model call
+    (`investigator`'s `ask`): nothing was sent, nothing is recorded."""
+
+
+ASK_FIRST = "Run it? [y/N] "
+"""What the window asks where the command line asks nothing before a call
+(question 11 of the plan): `samt check --deep`'s first
+call, and `samt doctor`'s probe."""
+
+OBSERVE_FLIP = {True: "o: turn off", False: "o: turn on"}
+"""The one line the window adds beneath `samt check --deep`'s screen, by
+whether the run observes: answering `o` flips it, and the screen is said
+again with the cost the other answer makes."""
+
+
+def check_body(
+    root: Path,
+    *,
+    run_tests: bool,
+    timeout: float | None,
+    deep: bool,
+    observe: bool | None,
+    details: bool,
+    json_output: bool,
+    talk: "Talk",
+    aside: tuple[str, ...] = (),
+    checked: "Callable[[Run], None] | None" = None,
+    ask_first: bool = False,
+) -> None:
+    """`samt check`'s body: the command line runs it with the terminal's
+    `Talk`; the window's Phases pane runs `samt check --deep` with a pane's
+    (step 10 of the plan). With `checked` -- the window --
+    the run is handed over once it is recorded, and the report and the
+    observations are the Phases pane's to show, under the outline and apart
+    from it, so neither is said here; the screen, the warnings and the result
+    section are. With `ask_first` the investigator asks `ASK_FIRST` after its
+    screen, before its first call, and `o` flips the observations. Nothing
+    else differs."""
+    shown: list[str] = []
     # Before anything reads a credential, and outside the try: a `.env` that is
     # missing, unreadable or full of variables Samt does not know is never a
     # reason to fail a run.
     _, env_problem = apply_env_file(root)
     if env_problem:
-        print(f"samt: warning: {env_problem}", file=sys.stderr)
-    consent, run_tests = consent_for(root, run_tests)
+        talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
+    consent, run_tests = consent_for(root, run_tests, say=talk.say)
     timeout = timeout_for(consent, timeout)
 
     def announce(before: Before) -> None:
@@ -472,66 +523,85 @@ def run(
         # measured on the sample projects among them -- a fact about the
         # model, and nothing a verdict rests on.
         permit_call(root, consent)
-        print(beneath(check_screen(root, consent, before, details=details), aside).render(), file=sys.stderr, flush=True)
+        talk.say(beneath(check_screen(root, consent, before, details=details), aside).render(), file=sys.stderr, flush=True)
         shown.extend(aside)
 
     def free(inputs: Inputs, checks_commands: bool) -> None:
-        print(beneath(free_screen(inputs, checks_commands), aside).render(), file=sys.stderr, flush=True)
+        talk.say(beneath(free_screen(inputs, checks_commands), aside).render(), file=sys.stderr, flush=True)
         shown.extend(aside)
 
     def unsaid() -> None:
         # A run refused before its screen still says where the goal is: a
         # folder with none of its own is the likeliest reason it was refused.
         for line in aside if not shown else ():
-            print(f"samt: {line}", file=sys.stderr)
+            talk.say(f"samt: {line}", file=sys.stderr)
 
     used: list[str] = []
+    calls: list[int] = []
     try:
         completed = full_run(
             root,
             run_tests=run_tests,
             timeout=timeout,
-            warn=_warn,
+            warn=talk.warn,
             announce=announce,
-            tell=_tell,
+            tell=talk.tell,
             investigate=(
                 investigator(
-                    root, consent, run_tests=run_tests, observe=observe, details=details, done=used.append, aside=aside, shown=shown
+                    root,
+                    consent,
+                    run_tests=run_tests,
+                    observe=observe,
+                    tell=talk.tell,
+                    warn=talk.warn,
+                    details=details,
+                    done=used.append,
+                    aside=aside,
+                    shown=shown,
+                    say=talk.say,
+                    ask=talk.ask if ask_first else None,
+                    counted=calls.append,
                 )
                 if deep
                 else None
             ),
             free=free,
-            details=_tell if details else lambda line: None,
+            details=talk.tell if details else lambda line: None,
         )
+    except NotRun:
+        talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK) from None
     except Held as exc:
-        print(f"samt: no model call: {exc}", file=sys.stderr)
+        talk.say(f"samt: no model call: {exc}", file=sys.stderr)
         unsaid()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except (LoaderError, SnapshotError, ProposerError) as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         if isinstance(exc, TimedOut):
-            unanswered(root, consent, "propose", exc)
+            unanswered(root, consent, "propose", exc, say=talk.say)
         unsaid()
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
         # A bug, not an outcome. Still exit 2 — a hook must never mistake a
         # crash for a contradiction — and hide nothing: the traceback follows.
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
     report = completed.report
     kept = recorded(root, completed, source="cli", run_tests=run_tests)
-    print(render_json(report) if json_output else render_text(report, details), end="")
+    if checked is not None:
+        checked(replace(completed, calls=sum(calls)) if calls else completed)
+    else:
+        talk.say(render_json(report) if json_output else render_text(report, details), end="", flush=True)
     # The report first, then what follows it on stderr, in that order on a
     # terminal that shows both: the result section last but for the
     # observations, which say they are apart from it (rule 2).
-    sys.stdout.flush()
     for line in result_section(report, kept, used, details=details):
-        print(line, file=sys.stderr)
-    for line in observation_lines(completed):
-        print(line, file=sys.stderr)
+        talk.say(line, file=sys.stderr)
+    if checked is None:
+        for line in observation_lines(completed):
+            talk.say(line, file=sys.stderr)
     raise typer.Exit(code=EXIT_CONTRADICTED if report.contradicted else EXIT_OK)
 
 
@@ -592,6 +662,10 @@ class Run:
     """The proposal came from an investigation (`samt . --deep`), whose model
     calls were put in the ledger one by one as they returned -- so `spend`
     writes no line for the proposal a second time."""
+
+    calls: int | None = None
+    """How many model calls the investigation made, for the window's header
+    count; None for every other run, whose one call `proposed.model` names."""
 
 
 class GoalChanged(ValueError):
@@ -912,6 +986,9 @@ def investigator(
     done: Callable[[str], None] | None = None,
     aside: tuple[str, ...] = (),
     shown: list[str] | None = None,
+    say: Callable[..., None] = print,
+    ask: Callable[[str], str] | None = None,
+    counted: Callable[[int], None] | None = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
     the consent boundary asks of a paid call wired around it. `observe` is
@@ -936,19 +1013,43 @@ def investigator(
     typed, the rest are the agent's. Each model call is a ledger line the
     moment it returns, each tool call a `read` line; a ledger that cannot be
     written is a warning and never stops the run.
+
+    `say` prints the screen (`print` on the command line, a pane's in the
+    window). With `ask` -- the window, where a row is not a typed flag
+    (question 11 of the plan) -- the screen is followed by
+    `OBSERVE_FLIP` and `ASK_FIRST`: `y` goes on, `o` turns the observations
+    the other way and says the screen again, its cost for that answer, and
+    anything else, Enter alone or end of input is `NotRun`, before anything
+    is sent. Off is `--no-observe`, on is `--observe`. `counted` is handed
+    how many model calls the investigation made, once it ends.
     """
-    say = tell or _tell
+    told = tell or _tell
     note = warn or _warn
-    rounds = say if details else lambda line: None
+    rounds = told if details else lambda line: None
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model(root=root)
-        observing = deep_module.observing(destination(root), observe)
+        flag = observe
         permit_call(root, consent)
-        opening = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
-        print(beneath(opening, aside).render(), file=sys.stderr, flush=True)
-        if shown is not None:
-            shown.extend(aside)
+        while True:
+            observing = deep_module.observing(destination(root), flag)
+            opening = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
+            say(beneath(opening, aside).render(), file=sys.stderr, flush=True)
+            if shown is not None:
+                shown.extend(aside)
+            if ask is None:
+                break
+            say(f"{screen.INDENT}{OBSERVE_FLIP[observing.on]}", file=sys.stderr)
+            try:
+                answer = ask(ASK_FIRST).strip().lower()
+            except EOFError:
+                answer = ""
+            if answer == "o":
+                flag = not observing.on
+                continue
+            if answer in ("y", "yes"):
+                break
+            raise NotRun
 
         def written(problem: str | None) -> None:
             if problem:
@@ -959,7 +1060,7 @@ def investigator(
 
         def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
             if retries:
-                say(retried_line(model, retries))
+                told(retried_line(model, retries))
             written(
                 ledger.append(
                     root,
@@ -1005,7 +1106,9 @@ def investigator(
             looked=looked,
             tell=rounds,
         )
-        (done or say)(deep_module.summary_line(found))
+        (done or told)(deep_module.summary_line(found))
+        if counted is not None:
+            counted(found.calls)
         return found.proposed
 
     return investigate
@@ -3599,6 +3702,31 @@ PROBE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
 """What to do after a probe at setup that failed, by what the failure said."""
 
 
+def probe_question(root: Path, consent: Consent, selection: Selection, model: str, **words: str) -> str:
+    """The fixed probe's four items and its question (`setup.probe_question`),
+    priced before it is sent: setup's last question, and -- with the window's
+    `title` and `question` -- `samt doctor`'s probe from the Health tab. The
+    provider's listed price where it sends one, else the price typed at
+    setup; today's spend so far."""
+    provider = selection.provider
+    if provider.priced:
+        price, source = listed_price(model, provider), f"{provider.label}'s listed price"
+    else:
+        price, source = ledger.typed(consent, provider.name, model, selection.base_url), "the price you typed"
+    return setup_module.probe_question(
+        model,
+        selection.label,
+        selection.base_url or "",
+        tokens_in=measure_module.tokens_of(len(json.dumps(probe_request(model)))),
+        tokens_out=PROBE_MAX_TOKENS,
+        price=price,
+        price_source=source,
+        priced=ledger.price_words(wire(root), consent),
+        spent=ledger.today(root).spent,
+        **words,
+    )
+
+
 def offer_probe(root: Path, consent: Consent, talk: Talk) -> None:
     """Setup's last question, at a terminal, once a destination is recorded:
     one fixed probe to it -- the doctor's own (`doctor.live`), no project
@@ -3617,21 +3745,7 @@ def offer_probe(root: Path, consent: Consent, talk: Talk) -> None:
     model = destination.model
     if why == refused_key(selection) or (listing is not None and not listing.shows(model)):
         return
-    if provider.priced:
-        price, source = listed_price(model, provider), f"{provider.label}'s listed price"
-    else:
-        price, source = ledger.typed(consent, provider.name, model, selection.base_url), "the price you typed"
-    question = setup_module.probe_question(
-        model,
-        selection.label,
-        selection.base_url or "",
-        tokens_in=measure_module.tokens_of(len(json.dumps(probe_request(model)))),
-        tokens_out=PROBE_MAX_TOKENS,
-        price=price,
-        price_source=source,
-        priced=ledger.price_words(wire(root), consent),
-        spent=ledger.today(root).spent,
-    )
+    question = probe_question(root, consent, selection, model)
     if not setup_module.ask_probe(talk.ask, question):
         return
     try:
@@ -3954,6 +4068,7 @@ def watch(
         notes=tuple(note for note in (env_problem, trust_note) if note),
         consent=consent,
         health=lambda where: health_lines(where, applied=tuple(applied), env_problem=env_problem),
+        env=(tuple(applied), env_problem),
         # What was typed, so `samt setup` answered in the window holds beside it.
         typed_run_tests=run_tests,
         typed_timeout=timeout,
@@ -5511,39 +5626,88 @@ def doctor_command(
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
+    doctor_body(root, offline=offline, json_output=json_output, verbose=verbose, talk=at_terminal())
+
+
+DOCTOR_PROBE_TITLE = "samt doctor: one short call checks the key and the model"
+"""The title of the probe's four items where the window asks before it
+(question 11 of the plan); the command line asks nothing,
+and its calling line is the one line before the call."""
+
+
+def doctor_body(
+    root: Path,
+    *,
+    offline: bool,
+    json_output: bool,
+    verbose: bool,
+    talk: Talk,
+    env: tuple[Sequence[str], str | None] | None = None,
+    ask_first: bool = False,
+    checked: Callable[[tuple[str, ...]], None] | None = None,
+) -> None:
+    """`samt doctor`'s body: the command line runs it with the terminal's
+    `Talk`; the window's Settings, Health tab runs it online with a pane's
+    (step 10 of the plan). `env` is what the window's launch
+    read of `ROOT/.env` set, the key line's provenance, which a second read
+    would not see; the names read now join it. With `ask_first` the probe's
+    four items and `ASK_FIRST` come before its call, and a no ends the body
+    with nothing spent. `checked` is handed the checks' lines once they are
+    printed, so the Health tab shows this run's in place of its offline
+    read. Nothing else differs."""
     if not root.is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        talk.say(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # Same order as `run`: `.env` first, outside the try. Kept, not discarded:
     # which names it set is the provenance the key line reports.
     applied, env_problem = apply_env_file(root)
+    if env is not None:
+        applied, env_problem = list(dict.fromkeys((*env[0], *applied))), env_problem or env[1]
     try:
-        checks = doctor_checks(root, offline=offline, applied=applied, env_problem=env_problem)
+        checks = doctor_checks(
+            root, offline=offline, applied=applied, env_problem=env_problem, say=talk.say, ask=talk.ask if ask_first else None
+        )
+    except NotRun:
+        talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
+        raise typer.Exit(code=EXIT_OK) from None
     except SnapshotError as exc:
-        print(f"samt: {exc}", file=sys.stderr)
+        talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     except Exception:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
-        traceback.print_exc()
+        talk.say("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     if json_output:
-        print(doctor.render_json(checks, version=history.version(), offline=offline))
+        talk.say(doctor.render_json(checks, version=history.version(), offline=offline))
     else:
-        print(doctor.render_text(checks, verbose))
+        talk.say(doctor.render_text(checks, verbose))
+        if checked is not None:
+            checked(tuple(doctor.render_text(checks, verbose).splitlines()))
     raise typer.Exit(code=doctor.exit_code(checks))
 
 
-def doctor_checks(root: Path, *, offline: bool, applied: Sequence[str], env_problem: str | None) -> list[doctor.Check]:
+def doctor_checks(
+    root: Path,
+    *,
+    offline: bool,
+    applied: Sequence[str],
+    env_problem: str | None,
+    say: Callable[..., None] = print,
+    ask: Callable[[str], str] | None = None,
+) -> list[doctor.Check]:
     """`samt doctor`'s checks, in its order: the command's body, and the
     window's Settings, Health tab, which asks it `offline` -- one path, so
     the tab says what the command says. `applied` and `env_problem` are what
     `apply_env_file` returned when the process read `ROOT/.env`. Offline,
     nothing reaches the network and nothing is written; online, the probe's
     calling line is said on stderr before the call and its ledger line is
-    written after. Raises `SnapshotError` when the outline cannot walk ROOT."""
+    written after. `say` prints those lines; with `ask` -- the window's Health
+    tab -- the probe's four items (`probe_question`) and `ASK_FIRST` come
+    first, and anything but a yes is `NotRun`, before anything is sent.
+    Raises `SnapshotError` when the outline cannot walk ROOT."""
     checks: list[doctor.Check] = []
 
-    def say(check: doctor.Check) -> None:
+    def kept(check: doctor.Check) -> None:
         # Kept, and printed once every check is in, the summary first (step 8
         # of the plan; decided 2026-10-25): the one line said
         # before anything is sent is the calling line, on stderr, before the
@@ -5551,8 +5715,8 @@ def doctor_checks(root: Path, *, offline: bool, applied: Sequence[str], env_prob
         checks.append(check)
 
     for check in doctor.connection(root, env_applied=applied, env_problem=env_problem):
-        say(check)
-    consent, _ = consent_for(root, False)
+        kept(check)
+    consent, _ = consent_for(root, False, say=say)
     # The gate is asked on the model as the rank names it, before any
     # list is read: a process the gate refuses touches nothing.
     permitted, held = ledger.permit(
@@ -5578,21 +5742,25 @@ def doctor_checks(root: Path, *, offline: bool, applied: Sequence[str], env_prob
     listing, why = listing_once(selection) if not_probing is None else (None, not_probing)
     found = resolution(None, root, listing=not_probing is None)
     model = found.model
-    say(doctor.model_line(found, applied, root))
+    kept(doctor.model_line(found, applied, root))
     on_list = doctor.listed(model, listing, why, selection)
-    say(on_list)
+    kept(on_list)
     if not_probing is not None:
-        say(doctor.skipped(not_probing))
+        kept(doctor.skipped(not_probing))
     elif model == UNNAMED:
-        say(doctor.skipped("no model"))
+        kept(doctor.skipped("no model"))
     elif on_list.status is doctor.Status.FAIL:
-        say(doctor.skipped("listed failed"))
+        kept(doctor.skipped("listed failed"))
     else:
-        print(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
+        if ask is not None and not setup_module.ask_probe(
+            ask, probe_question(root, consent, selection, model, title=DOCTOR_PROBE_TITLE, question=ASK_FIRST)
+        ):
+            raise NotRun
+        say(f"samt: {doctor.calling_line(model, selection.wire)}", file=sys.stderr, flush=True)
         probed = doctor.live(model)
-        say(probed)
+        kept(probed)
         if probed.retries:
-            print(f"samt: {retried_line(model, probed.retries)}", file=sys.stderr, flush=True)
+            say(f"samt: {retried_line(model, probed.retries)}", file=sys.stderr, flush=True)
         # The one call doctor makes is a model call like any other: in the
         # ledger (protection 6), outside the project -- doctor still writes
         # nothing in it and appends no history entry.
@@ -5610,12 +5778,12 @@ def doctor_checks(root: Path, *, offline: bool, applied: Sequence[str], env_prob
             ),
         )
         if note:
-            print(f"samt: warning: {note}", file=sys.stderr)
-    say(doctor.measured(selection, model))
+            say(f"samt: warning: {note}", file=sys.stderr)
+    kept(doctor.measured(selection, model))
     for check in doctor.inputs(root):
-        say(check)
+        kept(check)
     for check in doctor.outline(root):
-        say(check)
+        kept(check)
     return checks
 
 

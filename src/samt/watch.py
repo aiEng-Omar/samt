@@ -92,7 +92,10 @@ and `samt resume` from Settings' Setup tab; `samt hooks --install`, after a
 list of the coding agents to tick, and `--uninstall` from its Hooks tab, each
 listing the files it would change and asking first; `samt agents` from the
 Agents pane and `samt next` from the Next pane, each one's checks' report
-then the Phases pane's) runs as a
+then the Phases pane's; `samt check --deep` from the Report tab's row, its
+report the Phases pane's and its observations a section of their own under
+the outline; `samt doctor`'s probe from the Health tab -- the last two asking
+`Run it? [y/N]` where the command line asks nothing) runs as a
 conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
@@ -210,7 +213,9 @@ from samt.cli import (
     Run,
     Talk,
     agents_body,
+    check_body,
     converse,
+    doctor_body,
     next_body,
     next_candidates,
     next_store,
@@ -238,6 +243,7 @@ from samt.cli import (
     history_spend,
     hooks_lines,
     measure_lines,
+    observation_lines,
     on_record,
     retried_line, typed_price,
     setup_lines,
@@ -296,6 +302,8 @@ from samt.views import (
     agent_lines,
     agents_pane,
     next_pane,
+    report_rows,
+    PROBE_WORDS,
     contradictions,
     hooks_rows,
     setup_rows,
@@ -456,7 +464,10 @@ Step 8 starts `samt agents` from the Agents pane through `agents_run`: its
 four items, then its question, before anything is spent. Step 9 starts
 `samt next` from the Next pane through `next_run`: its four items and
 question, then each instruction's `[a/e/d]`, the edit read as a paragraph in
-the pane's field."""
+the pane's field. Step 10 starts `samt check --deep` from the Report tab
+through `investigate_run` and `samt doctor`'s probe from the Health tab
+through `probe_run`: each one's four items, then `Run it? [y/N]`, which the
+command line does not ask (question 11)."""
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -507,6 +518,47 @@ def next_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], No
     )
 
 
+def investigate_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], None]) -> tuple[str, Callable[[Path, Talk], None]]:
+    """The Report tab's row as `COMMANDS` holds a command (step 10 of
+    the plan): `samt check --deep` with `--run-tests` and
+    `--timeout` as the window was started with them, and its body
+    `cli.check_body` -- the same screen, the same gate, the same
+    investigation, the same history entry and ledger lines -- with two
+    differences a row makes: it asks `Run it? [y/N]` after the screen,
+    where `o` turns the observations the other way first (`ask_first`,
+    question 11), and the run is handed to `checked` once recorded, so the
+    Phases pane shows its report and its observations as after `shift+c`.
+    Never `--observe` or `--no-observe` at the start: the measured default
+    decides, as on the command line, until `o` is answered."""
+    command = "samt check --deep" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
+    return command, lambda root, talk: check_body(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        deep=True,
+        observe=None,
+        details=False,
+        json_output=False,
+        talk=talk,
+        checked=checked,
+        ask_first=True,
+    )
+
+
+def probe_run(
+    env: tuple[tuple[str, ...], str | None], checked: Callable[[tuple[str, ...]], None]
+) -> tuple[str, Callable[[Path, Talk], None]]:
+    """The Health tab's line as `COMMANDS` holds a command: `samt doctor`,
+    online, its body `cli.doctor_body` with what the window's launch read of
+    `ROOT/.env` set (`env`, the key line's provenance) and the probe's four
+    items and `Run it? [y/N]` before its call, where the command line asks
+    nothing (question 11). A no spends nothing; the checks it prints after a
+    yes are the command's, handed to `checked` so the tab shows them."""
+    return "samt doctor", lambda root, talk: doctor_body(
+        root, offline=False, json_output=False, verbose=False, talk=talk, env=env, ask_first=True, checked=checked
+    )
+
+
 @dataclass
 class Talked:
     """A command run in a pane as a conversation (the plan,
@@ -531,6 +583,10 @@ class Talked:
 
     failed: bool = False
     """It ended in a bug, kept for stderr after q."""
+
+    handed: bool = False
+    """The command handed the window its result -- a check's run, the
+    doctor's checks -- which its screen then shows (`STEPS_ASIDE`)."""
 
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
@@ -1107,7 +1163,8 @@ class Session:
         # The run just made on these inputs is the rule's own answer for the
         # next one: it called the model exactly when `full_run` decided to.
         called = run.proposed.model is not None
-        self.run_calls += called
+        # An investigation makes up to five calls, and says how many it made.
+        self.run_calls += run.calls if run.calls is not None else called
         self.model_needed = called
         if self.auto_pending:
             self.auto_runs += 1
@@ -1121,6 +1178,11 @@ class Session:
         self.problem = None
         self.note = None
         self.notes = ()
+        # The Report tab's last conversation -- `samt check --deep`'s screen
+        # and result section -- was about the report this check replaces:
+        # it goes with it, unless it is the conversation this run is from.
+        if self.talking != "report":
+            self.talks.pop("report", None)
         self._report_updated(self.run_at)
 
     def _report_updated(self, at: datetime | None) -> None:
@@ -1640,10 +1702,27 @@ def pane_of(screen: str) -> str:
     return screen
 
 
-def talk_lines(session: Session, screen: str) -> list[str]:
-    """The conversation a screen holds, as its pane shows it (`Talked.shown`);
-    none when it holds none."""
+STEPS_ASIDE = ("report", "health")
+"""The screens whose conversation, once it ended and handed the window its
+result, steps aside for that result: the Report tab shows the investigator's
+report and observations, as after `shift+c`, and the Health tab the doctor's
+checks with the probe. One that ended with nothing handed -- not run, a
+refusal -- stays beneath, as every other screen's does."""
+
+
+def talk_shown(session: Session, screen: str) -> Talked | None:
+    """The conversation a screen shows: its last one (`Session.talks`), unless
+    it is one of `STEPS_ASIDE`'s that ended and handed over its result."""
     talked = session.talks.get(screen)
+    if talked is None or (screen in STEPS_ASIDE and talked.handed and session.talking != screen):
+        return None
+    return talked
+
+
+def talk_lines(session: Session, screen: str) -> list[str]:
+    """The conversation a screen shows, as its pane shows it (`Talked.shown`);
+    none when it shows none."""
+    talked = talk_shown(session, screen)
     return [] if talked is None else talked.shown()
 
 
@@ -1692,12 +1771,9 @@ CRITERION_ASK = (
     "each run that said something new about it."
 )
 
-HEALTH_TO_CHANGE = (
-    "",
-    "The probe",
-    "  `samt doctor` in a terminal adds it: 1 model call, a fixed probe of a few hundred tokens, "
-    "no project content",
-)
+HEALTH_PROBE = ("", f"enter  {PROBE_WORDS}")
+"""Under the Health tab's checks: the line Enter starts `samt doctor`'s
+probe on (`probe_run`), which asks before its call."""
 MEASURE_TO_CHANGE = (
     "",
     "To measure",
@@ -1712,12 +1788,12 @@ MCP = (
     "this folder itself, from its own configuration, which samt does not write. See the "
     'README, "MCP server".',
 )
-"""What each tab of Settings adds under its command's lines while the window
-cannot yet start the command: the command to type. Under the Hooks tab's
-status, how another program starts samt's MCP server, which neither the
-window nor any command does for it."""
+"""What each tab of Settings adds under its command's lines: the line Enter
+starts the command on, or -- while the window cannot yet start it -- the
+command to type. Under the Hooks tab's status, how another program starts
+samt's MCP server, which neither the window nor any command does for it."""
 
-_AFTER = {"health": HEALTH_TO_CHANGE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
+_AFTER = {"health": HEALTH_PROBE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
 
 
 def hooks_below(session: Session) -> list[str]:
@@ -1847,6 +1923,34 @@ def reflowed(lines: Iterable[str], width: int) -> list[str]:
     return out
 
 
+_CITED = re.compile(r"^ +-- .*?: \|")
+"""An observation's cited line (`cli.observation_lines`): the file's own
+text behind `|`, never wrapped."""
+
+
+def observations_text(lines: Iterable[str], width: int) -> Group:
+    """The observations as the Report tab draws them: each concern broken at
+    the pane's `width` under its own column (`reflowed`), and each cited line
+    whole on one row -- the file's own text, which the command never wraps
+    either -- cut with an ellipsis where the row ends. Plain `Text`, so
+    nothing the model wrote is read as markup."""
+    parts: list[Text] = []
+    pending: list[str] = []
+
+    def flush() -> None:
+        parts.extend(Text(line) for line in reflowed(pending, width))
+        pending.clear()
+
+    for line in lines:
+        if _CITED.match(line):
+            flush()
+            parts.append(Text(line, no_wrap=True, overflow="ellipsis"))
+        else:
+            pending.append(line)
+    flush()
+    return Group(*parts)
+
+
 def read_tab(
     root: Path,
     tab: str,
@@ -1960,6 +2064,24 @@ def body(session: Session) -> list[str]:
     return []
 
 
+def observed(session: Session) -> list[str]:
+    """The investigator's observations the run on screen kept, as `samt
+    check --deep` prints them on stderr (`cli.observation_lines`): their own
+    title, the line that says nothing in the report depends on them, each
+    concern and the line it cites. On the Report tab they are a section of
+    their own under the outline, never on a verdict's line (the observation
+    boundary, in the window). Empty without them; display only -- no tier,
+    tag, count or verdict reads them."""
+    return [] if session.run is None else list(observation_lines(session.run))
+
+
+def run_rows(session: Session) -> list[Todo]:
+    """The Report tab's two run rows under the outline (`views.report_rows`):
+    `shift+c` priced as everywhere, and the investigator's, which Enter
+    starts. None where there is no goal to check."""
+    return [] if session.inputs is None else report_rows(run_price(session), session.model_needed)
+
+
 def agents_section(session: Session) -> list[str]:
     """`samt agents`' newest stored result, as the last look read it through
     `cli.agents_lines`: the agents' opinions in a pane of their own, apart
@@ -2053,7 +2175,7 @@ _SCREEN_HINTS = {
     "criterion": "type a number, enter shows it  esc menu",
     "spend": "↑↓ scroll  esc menu",
     "setup": "↑↓ move  enter start  esc menu",
-    "health": "↑↓ scroll  esc menu",
+    "health": "↑↓ scroll  enter run the probe  esc menu",
     "measure": "↑↓ scroll  esc menu",
     "hooks": "↑↓ move  enter start  esc menu",
 }
@@ -2404,6 +2526,50 @@ class NextScroll(VerticalScroll):
     BINDINGS = [Binding("enter", "app.write_next", "Write instructions", show=False)]
 
 
+class SettingsScroll(VerticalScroll):
+    """The lines of Settings' open tab, which scroll. On the Health tab, Enter
+    starts `samt doctor`'s probe as the tab's conversation (`probe_run`),
+    which asks before its call; on the others it does nothing."""
+
+    BINDINGS = [Binding("enter", "app.probe", "Run the probe", show=False)]
+
+
+def _below_outline(app: App, *, up: bool, after: str) -> bool:
+    """Focus the next shown part of the Report tab's column -- the outline,
+    the observations, the run rows -- going `up` or down from `after`.
+    False where there is none to go to."""
+    order = [part for part in ("#lines", "#observations", "#report-rows") if part == "#lines" or app.query_one(part).has_class("-shown")]
+    at = order.index(after) + (-1 if up else 1)
+    if not 0 <= at < len(order):
+        return False
+    app.query_one(order[at]).focus()
+    return True
+
+
+class ObservationsScroll(VerticalScroll):
+    """The investigator's observations under the outline, which scroll: ↑ at
+    their top goes up into the outline, ↓ at their end down to the run rows."""
+
+    def action_scroll_up(self) -> None:
+        if self.scroll_y > 0 or not _below_outline(self.app, up=True, after="#observations"):
+            super().action_scroll_up()
+
+    def action_scroll_down(self) -> None:
+        if self.scroll_y < self.max_scroll_y or not _below_outline(self.app, up=False, after="#observations"):
+            super().action_scroll_down()
+
+
+class ReportRows(ListView):
+    """The Report tab's run rows under the outline (`run_rows`): ↑ on the
+    first goes back up -- to the observations when there are any, else into
+    the outline -- as ↓ at their end comes down to them."""
+
+    def action_cursor_up(self) -> None:
+        if not self.index and _below_outline(self.app, up=True, after="#report-rows"):
+            return
+        super().action_cursor_up()
+
+
 class AskField(Input):
     """The ask field: an `Input` that types every printable key but the
     command keys, which stay the app's whether it has focus or not, and whose
@@ -2620,6 +2786,16 @@ class Outline(Tree):
 
     def is_trimmed(self, node: TreeNode) -> bool:
         return node.label.cell_len > self.room(node)
+
+
+class ReportOutline(Outline):
+    """The report body behind `#lines`: ↓ on its last line moves down to what
+    is under it -- the observations, then the run rows -- when shown."""
+
+    def action_cursor_down(self) -> None:
+        if self.cursor_line >= self.last_line and _below_outline(self.app, up=False, after="#lines"):
+            return
+        super().action_cursor_down()
 
 
 class RowItem(ListItem):
@@ -2860,6 +3036,13 @@ class WatchApp(App[None]):
               text-wrap: nowrap; text-overflow: ellipsis; }
     #banner.-shown { display: block; }
     #lines { height: 1fr; padding: 0 1; overflow-x: hidden; scrollbar-size-horizontal: 0; }
+    /* Under the outline: the investigator's observations, a section of
+       their own in the tone of every opinion, then the two run rows. */
+    #observations { height: auto; max-height: 40%; padding: 0 1; display: none; color: #8B7B63; }
+    #observations.-shown { display: block; }
+    #observations-text { height: auto; }
+    #report-rows { height: auto; display: none; }
+    #report-rows.-shown { display: block; }
 
     #treeview { height: 1fr; min-height: 1; padding: 0 1; }
     #legend { height: auto; color: #8B7B63; }
@@ -2929,6 +3112,11 @@ class WatchApp(App[None]):
     #next-scroll { height: 1fr; }
     #pane-next.-talking #next-scroll, #pane-next.-talking #title-next { display: none; }
     #pane-next.-talking #talk-next { border-top: none; }
+    /* And `samt check --deep` on the Report tab, with the tab row too: its
+       four items, the observations' line and its question at 80 by 24. */
+    #pane-phases.-talking #tabs, #pane-phases.-talking #overview,
+    #pane-phases.-talking #rule-overview, #pane-phases.-talking #body { display: none; }
+    #pane-phases.-talking #talk-report { border-top: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
@@ -3010,8 +3198,13 @@ class WatchApp(App[None]):
         health: Callable[[Path], tuple[str, ...]] = health_lines,
         typed_run_tests: bool = False,
         typed_timeout: float | None = None,
+        env: tuple[tuple[str, ...], str | None] = ((), None),
     ) -> None:
         super().__init__()
+        self._env = env
+        """What the launch read of `ROOT/.env` set and what went wrong with
+        it: the key line's provenance for `samt doctor`'s probe (`probe_run`),
+        as `health` has it for the Health tab's offline read."""
         self.session = Session(
             root=Path(root),
             run_tests=run_tests,
@@ -3041,6 +3234,8 @@ class WatchApp(App[None]):
         self._setup_rows: list[Todo] | None = None
         self._hooks_rows = False
         """The Setup tab's rows as last built, likewise."""
+        self._report_rows: list[Todo] | None = None
+        """The Report tab's run rows as last built, likewise."""
         self._bridge: Bridge | None = None
         """The running conversation's bridge (`Bridge`); None when none runs."""
         self._talk_work: Callable[[], int] | None = None
@@ -3095,12 +3290,19 @@ class WatchApp(App[None]):
                         with Vertical(id="body"):
                             yield Static(id="summary")
                             yield Static(id="banner")
-                            yield Outline("", id="lines")
+                            yield ReportOutline("", id="lines")
+                            # Opinions apart from every verdict, then the rows
+                            # that check: `shift+c`, and the investigator's.
+                            with ObservationsScroll(id="observations"):
+                                yield Static(id="observations-text")
+                            yield ReportRows(id="report-rows")
                         # The derived tabs: the distance lines, or a header above rows.
                         with Vertical(id="derived"):
                             with VerticalScroll(id="viewscroll"):
                                 yield Static(id="view")
                             yield ListView(id="rows")
+                        # `samt check --deep` started from its row: its lines, its question.
+                        yield Conversation(id="talk-report")
                     with Vertical(id="pane-agents", classes="pane"):
                         yield Static(classes="title", id="title-agents")
                         # The agents' findings: a pane of their own, never beside
@@ -3137,7 +3339,7 @@ class WatchApp(App[None]):
                             yield Outline("", id="tree")
                     with Vertical(id="pane-settings", classes="pane"):
                         yield TabRow("settings", classes="title", id="tabs-settings")
-                        with Scroller(id="settings-scroll"):
+                        with SettingsScroll(id="settings-scroll"):
                             yield Static(id="settings", classes="words", markup=False)
                         # The Setup tab's rows that start a command, then its conversation.
                         yield ListView(id="setup-rows")
@@ -3405,6 +3607,7 @@ class WatchApp(App[None]):
         self._render_settings(event.size.width)
         self._render_next(event.size.width)
         self._render_hooks(event.size.width)
+        self._render_observations(event.size.width)
         self.call_after_refresh(self._refresh_peek)
 
     def _focus_screen(self) -> None:
@@ -3553,15 +3756,48 @@ class WatchApp(App[None]):
         what it sends and costs, then asks; nothing is spent before a yes."""
         self._command(*next_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
 
+    def action_investigate(self) -> None:
+        """Enter on the Report tab's investigator row: `samt check --deep`'s
+        body as the tab's conversation, with the flags the window was started
+        with (`investigate_run`). Its screen says what it sends and costs,
+        then asks; nothing is spent before a yes."""
+        self._command(*investigate_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
+
+    def action_probe(self) -> None:
+        """Enter on the Health tab: `samt doctor`'s body, online, as the tab's
+        conversation (`probe_run`): the probe's four items and `Run it?
+        [y/N]` before its call. Nothing on Settings' other tabs."""
+        if self.session.screen == "health":
+            self._command(*probe_run(self._env, self._probed_from_thread))
+
+    def _probed_from_thread(self, lines: tuple[str, ...]) -> None:
+        """From the probe's worker: the doctor's checks, as it printed them."""
+        self.call_from_thread(self._probed, lines)
+
+    def _probed(self, lines: tuple[str, ...]) -> None:
+        """On the loop: the Health tab shows this run's checks, the probe's
+        among them, in place of its offline read -- until it is read again
+        as it opens -- and the conversation steps aside for them once it
+        ends (`STEPS_ASIDE`)."""
+        self.session.on_read("health", lines)
+        talked = self.session.talked
+        if talked is not None:
+            talked.handed = True
+        self._render()
+
     def _checked_from_thread(self, run: Run) -> None:
-        """From the agents' or `samt next`'s worker: the checks they ran
-        first, recorded."""
+        """From the worker of a command that checks: the investigator's run,
+        or the checks the agents or `samt next` ran first, recorded."""
         self.call_from_thread(self._checked, run)
 
     def _checked(self, run: Run) -> None:
-        """On the loop: the checks the agents or `samt next` ran first are a
-        check, as `shift+c`'s is -- the Phases pane takes their report, Home
-        its summary, the header its count -- while the command goes on."""
+        """On the loop: the investigator's run, or the checks the agents or
+        `samt next` ran first, is a check, as `shift+c`'s is -- the Phases
+        pane takes its report, Home its summary, the header its count --
+        while the command goes on."""
+        talked = self.session.talked
+        if talked is not None:
+            talked.handed = True
         self.session.on_check_done(run)
         self.session.today = ledger.today(self.session.root)
         self._count_instructions()
@@ -3624,6 +3860,8 @@ class WatchApp(App[None]):
         """The widget a screen's conversation is drawn in."""
         if screen == "home":
             return self.query_one("#talk-home", Conversation)
+        if screen == "report":
+            return self.query_one("#talk-report", Conversation)
         if screen == "agents":
             return self.query_one("#talk-agents", Conversation)
         if screen == "next":
@@ -3684,6 +3922,10 @@ class WatchApp(App[None]):
             self._render()
             self.query_one("#hooks-agents", AgentList).index = 0
             self.call_after_refresh(self._focus_screen)
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == "investigate":
+            # The Report tab's row: `samt check --deep`, which asks first.
+            self.action_investigate()
             return
         if isinstance(item, TodoItem) and item.todo.runs is not None:
             # A row that starts a command: its conversation in this pane.
@@ -3884,13 +4126,17 @@ class WatchApp(App[None]):
         file's answers now, which hold from here on (`_follow_answers`), and
         the open tab of History or Settings; the look that follows
         (`Session.on_talk_done`) reads the rest. Returns what the status
-        line says of the answers that changed, if any did."""
+        line says of the answers that changed, if any did. A Health tab the
+        probe's run handed its checks keeps them: read again, it would show
+        the offline ones instead."""
+        talked, where = self.session.talked, self.session.talking
         if self.session.talking is not None:
             self.session.on_talk_done(code)
         self._bridge = None
         self._refresh_consent()
         said = self._follow_answers()
-        if self.session.pane in ("history", "settings"):
+        kept = where == "health" and talked is not None and talked.handed
+        if self.session.pane in ("history", "settings") and not (kept and self.session.screen == "health"):
             self._read_shown()
         if isinstance(self.focused, AnswerField) or self.focused is None:
             self.call_after_refresh(self._focus_screen)
@@ -3979,6 +4225,8 @@ class WatchApp(App[None]):
         banner_widget.set_class(bool(shout), "-shown")
         banner_widget.update(painted(shout))
         self._render_body()
+        self._render_observations()
+        self._render_report_rows()
         asked_here = session.asked_here
         chat = self.query_one("#chat", VerticalScroll)
         chat.set_class(bool(session.transcript) and not asked_here, "-shown")
@@ -4011,6 +4259,31 @@ class WatchApp(App[None]):
         """The cells a tab's lines may use: the pane less its padding and a
         scrollbar's column."""
         return pane_width(self.size.width if width is None else width) - 1
+
+    def _render_observations(self, width: int | None = None) -> None:
+        """The Report tab's section of the investigator's observations
+        (`observed`), under the outline in its own widget: broken at the
+        pane's width, the line each cites kept whole (`observations_text`)."""
+        lines = observed(self.session) if self.session.screen == "report" else []
+        self.query_one("#observations").set_class(bool(lines), "-shown")
+        self.query_one("#observations-text", Static).update(observations_text(lines, self._text_width(width)))
+
+    def _render_report_rows(self) -> None:
+        """The Report tab's run rows (`run_rows`), rebuilt only when they
+        changed -- the price of `shift+c` moves with the goal -- the highlight
+        kept where it was."""
+        rows = run_rows(self.session)
+        widget = self.query_one("#report-rows", ReportRows)
+        widget.set_class(bool(rows) and self.session.screen == "report", "-shown")
+        if rows == self._report_rows:
+            return
+        self._report_rows = rows
+        index = widget.index
+        widget.clear()
+        if not rows:
+            return
+        widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
+        widget.index = min(index or 0, len(rows) - 1)
 
     def _render_next(self, width: int | None = None) -> None:
         """Next: `samt next`'s store and what it could name (`next_lines`),
@@ -4068,16 +4341,17 @@ class WatchApp(App[None]):
         which do nothing meanwhile, would push them off at 80 by 24. So does
         one on the Hooks tab, while that tab is open: the files an install
         would write are listed above its question. And so does one on the
-        Agents pane: its four items are the longest of a paid question; and
-        one on the Next pane, whose instructions are shown whole above their
-        question."""
+        Agents pane: its four items are the longest of a paid question; one
+        on the Next pane, whose instructions are shown whole above their
+        question; one on the Report tab, `samt check --deep`'s, with the tab
+        row too; and the probe's on the Health tab."""
         if not self.is_running:
             return
         session = self.session
         whole = session.talking == "home"
         self.query_one("#pane-home").set_class(whole, "-talking")
         self.query_one("#talk-home", Conversation).set_class(whole, "-whole")
-        hooks = session.talking == "hooks" and session.settings_tab == "hooks"
+        hooks = session.talking in ("hooks", "health") and session.settings_tab == session.talking
         self.query_one("#pane-settings").set_class(hooks, "-talking")
         self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
         agents = session.talking == "agents"
@@ -4086,15 +4360,19 @@ class WatchApp(App[None]):
         writing = session.talking == "next"
         self.query_one("#pane-next").set_class(writing, "-talking")
         self.query_one("#talk-next", Conversation).set_class(writing, "-whole")
-        bare = ("agents", "next")
+        investigating = session.talking == "report" and session.tab == "report"
+        self.query_one("#pane-phases").set_class(investigating, "-talking")
+        self.query_one("#talk-report", Conversation).set_class(investigating, "-whole")
+        bare = ("agents", "next", "report")
         for widget_id, screen in (
             ("#talk-home", "home"),
+            ("#talk-report", session.tab),
             ("#talk-settings", session.settings_tab),
             ("#talk-agents", "agents"),
             ("#talk-next", "next"),
         ):
             widget = self.query_one(widget_id, Conversation)
-            talked = session.talks.get(screen)
+            talked = talk_shown(session, screen)
             widget.set_class(talked is not None, "-shown")
             if talked is None:
                 continue
@@ -4108,9 +4386,10 @@ class WatchApp(App[None]):
             said = widget.query_one(".said", VerticalScroll)
             whole_here = (
                 (whole and screen == "home")
-                or (hooks and screen == "hooks")
+                or (hooks and screen == session.talking)
                 or (agents and screen == "agents")
                 or (writing and screen == "next")
+                or (investigating and screen == "report")
             )
             drawn = (tuple(shown), fits, asking, whole_here)
             changed = drawn != widget.drawn
@@ -4305,6 +4584,11 @@ class WatchApp(App[None]):
         if screen == "report":
             lines = summary(session) + banner(session)
             lines += _visible(self.query_one("#lines", Outline))
+            # The observations apart, under their own title, then the rows.
+            seen = observed(session)
+            lines += ["", *seen] if seen else []
+            rows = run_rows(session)
+            lines += ["", *(line for row in rows for line in row.lines())] if rows else []
         elif screen == "tree":
             lines = list(self._built.legend) if self._built is not None else []
             lines += _visible(self.query_one("#tree", Outline))

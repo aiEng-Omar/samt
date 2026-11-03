@@ -92,6 +92,8 @@ from samt.verifier import verify
 from samt.trust import Consent, config_dir
 from samt.watch import (
     AUTO_INTERVAL,
+    Talked,
+    tab_lines,
     _ALARM,
     _PART_STYLE,
     _STYLES,
@@ -3712,7 +3714,7 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
         await pilot.press("O")
         expected = {
             "setup": list(samt.cli.setup_lines(planted)),
-            "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_TO_CHANGE],
+            "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_PROBE],
             "measure": [*samt.cli.measure_lines(planted), *samt.watch.MEASURE_TO_CHANGE],
             "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
         }
@@ -5903,11 +5905,12 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
 # shown the ask row and the chat above it step aside (`Session.asked_here`),
 # and come back once it is answered.
 
-PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next"]
+PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next", "investigate", "doctor"]
 """Every question in the window that a paid call follows: setup's probe on
 the Setup tab, the draft on Home, `samt agents` on the Agents pane -- on the
-sample project, and on the drift golden, whose `Sent:` is the longest -- and
-`samt next`'s on the Next pane."""
+sample project, and on the drift golden, whose `Sent:` is the longest --
+`samt next`'s on the Next pane, `samt check --deep`'s on the Report tab and
+`samt doctor`'s probe on the Health tab."""
 
 
 @pytest.mark.anyio
@@ -5945,6 +5948,15 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
         root = planted_like(tmp_path / "next")
         app, _, _ = make_app(root, typed_timeout=5)
         where, asking = "next", samt.cli.NEXT_QUESTION.strip()
+    elif question in ("investigate", "doctor"):
+        from test_chat import ScriptedClient
+        from test_cli import use_client
+
+        monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+        use_client(monkeypatch, ScriptedClient())  # any call fails the test
+        root, _, _ = sample_project(tmp_path / question)
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = ("report" if question == "investigate" else "health"), samt.cli.ASK_FIRST.strip()
     else:
         from test_cli import use_client
         from test_screens import DRIFT_RUN, LISTED
@@ -5971,6 +5983,10 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
                 await start_on_home(app, pilot, "draft")
             elif where == "next":
                 await write_next_row(app, pilot)
+            elif where == "report":
+                await investigate_row(app, pilot)
+            elif where == "health":
+                await probe_line(app, pilot)
             else:
                 await run_agents_row(app, pilot)
             await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith(asking))
@@ -6287,4 +6303,384 @@ def test_the_next_pane_s_words_keep_to_the_screen_rules():
     from samt.screen import banned
 
     for words in (samt.watch._SCREEN_HINTS["next"], samt.chat.SCREEN_NOTES["next"]):
+        assert not banned(words), words
+
+
+# --- the investigator in Phases, the probe in Health (step 10 of the plan) ---
+#
+# The Report tab ends on two run rows: `shift+c`, and the investigator's,
+# whose Enter runs `cli.check_body` with `--deep` as the tab's conversation --
+# its screen, then `o: turn off` or `on`, then `Run it? [y/N]`, which the
+# command line does not ask (question 11); `o` says the screen again the
+# other way. Its report is the Phases pane's, its observations a section of
+# their own under the outline. The Health tab ends on the probe's line, whose
+# Enter runs `cli.doctor_body` online: the probe's four items and `Run it?
+# [y/N]`, then the command's checks. Offline, with the replies
+# `tests/test_cli_deep.py` and `tests/test_doctor.py` script.
+
+
+async def investigate_row(app, pilot) -> None:
+    """The Report tab opened, and Enter on its investigator row."""
+    await pilot.press("P")
+    await reached(app, pilot, lambda: app.focused is app.query_one("#lines"))
+    rows = app.query_one("#report-rows", ListView)
+    await reached(app, pilot, lambda: len(rows.children) == 2)
+    rows.index = 1
+    rows.focus()
+    await pilot.press("enter")
+
+
+async def probe_line(app, pilot) -> None:
+    """Settings' Health tab opened, and Enter on it."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: app.session.screen == "setup")
+    app.query_one("#tabs-settings").focus()
+    await pilot.press("right")
+    await reached(app, pilot, lambda: app.session.screen == "health" and "health" in app.session.read)
+    app.query_one("#settings-scroll").focus()
+    await pilot.press("enter")
+
+
+def _digit_free(lines) -> list[str]:
+    """Two runs in two folders, seconds apart: every digit taken out of what
+    names a moment or a history file."""
+    return [re.sub("[0-9]", "0", line) for line in lines]
+
+
+def test_a_check_drops_the_report_tab_s_last_conversation_unless_it_is_that_conversation_s(planted: Path):
+    s = session()
+    s.on_tab("report")
+    assert s.on_talk("report", "samt check --deep") is Tier.COMMAND
+    s.on_started(Tier.COMMAND)
+    # The investigator's own run, handed over while its conversation holds the worker.
+    s.on_check_done(judged(planted))
+    assert "report" in s.talks
+    s.on_talk_done(1)
+    s.after(Tier.COMMAND)
+    # A later check replaces the report that result section was about; any
+    # other screen's conversation stays.
+    s.talks["agents"] = Talked(command="samt agents")
+    s.on_check_done(judged(planted))
+    assert "report" not in s.talks and "agents" in s.talks
+
+
+def test_the_investigator_s_and_the_probe_s_runs_are_the_commands_with_the_window_s_flags():
+    assert samt.watch.investigate_run(False, None, print)[0] == "samt check --deep"
+    assert samt.watch.investigate_run(True, 30.0, print)[0] == "samt check --deep --run-tests --timeout 30"
+    started = inspect.getsource(samt.watch.investigate_run)
+    assert "ask_first=True" in started and "observe=None" in started and "details=False" in started
+    assert samt.watch.probe_run(((), None), print)[0] == "samt doctor"
+    probed = inspect.getsource(samt.watch.probe_run)
+    assert "offline=False" in probed and "ask_first=True" in probed and "env=env" in probed and "checked=checked" in probed
+
+
+@pytest.mark.anyio
+async def test_the_report_tab_ends_on_its_two_run_rows_and_down_from_the_outline_reaches_them(planted: Path):
+    from samt.views import INVESTIGATOR_WORDS
+
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("P")
+        await reached(app, pilot, lambda: app.focused is app.query_one("#lines"))
+        rows = app.query_one("#report-rows", ListView)
+        assert rows.has_class("-shown") and [item.todo.words for item in rows.children] == [
+            "check (1 model call)",
+            INVESTIGATOR_WORDS,
+        ]
+        drawn = frame(app)[0]
+        assert "shift+c  check (1 model call)" in drawn and "check with the investigator" in drawn
+        # After the outline's last line, ↓ comes down to the rows, ↑ goes back.
+        outline = app.query_one("#lines", Tree)
+        outline.cursor_line = outline.last_line
+        await pilot.press("down")
+        assert app.focused is rows and rows.index == 0
+        await pilot.press("down")
+        assert rows.index == 1
+        await pilot.press("up", "up")
+        assert app.focused is outline
+        # The chat is shown the rows too; Enter on the check's row starts nothing.
+        assert f"enter  {INVESTIGATOR_WORDS}" in app.screen_text()
+        rows.index = 0
+        rows.focus()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.session.busy is None and "report" not in app.session.talks
+        # Elsewhere in Phases, none of it.
+        await pilot.press("D")
+        await pilot.pause()
+        assert not rows.has_class("-shown") and not app.query_one("#observations").has_class("-shown")
+    assert calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(120, 40), (80, 24)])
+async def test_the_investigator_from_its_row_is_the_command_s_screen_and_records_what_it_records(
+    tmp_path: Path, monkeypatch, size
+):
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_cli_deep import OBSERVING
+
+    from samt import deep, ledger
+    from samt.cli import ASK_FIRST, CHECK_TITLE, app as check_app
+    from samt.trust import save as save_trust
+
+    # The command at a terminal, in a twin folder, `--observe` where the window answers `o`.
+    twin, _, _ = sample_project(tmp_path / "a")
+    save_trust(twin, BALANCED)
+    use_client(monkeypatch, ScriptedClient(*OBSERVING))
+    typed = CliRunner().invoke(check_app, [str(twin), "--deep", "--observe", "--timeout", "5"])
+    assert typed.exit_code == 1, typed.stderr
+
+    root, _, _ = sample_project(tmp_path / "b")
+    client = ScriptedClient(*OBSERVING)
+    use_client(monkeypatch, client)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await investigate_row(app, pilot)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["report"]
+        assert talked.command == "samt check --deep --timeout 5"
+        # The screen, the window's one line, then the question: nothing spent yet.
+        assert talked.asking == ASK_FIRST and client.calls == [] and ledger.read(root)[0] == []
+        assert talked.lines[0] == CHECK_TITLE and talked.lines[-1] == "  o: turn on"
+        off = deep.observing(samt.cli.destination(root), None).line
+        assert off in " ".join(" ".join(talked.lines).split())
+        await pilot.pause()
+        rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
+        at = next(index for index, row in enumerate(rows) if row.startswith(ASK_FIRST.strip()))
+        labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+        assert labels == ["Does:", "Model:", "Sent:", "Cost:"], "\n".join(rows)
+        assert rows[at - 1] == "o: turn on"
+        # The conversation has the pane, the tab row too.
+        assert not app.query_one("#tabs").display and not app.query_one("#body").display
+        assert app.query_one("#talk-report").has_class("-whole")
+        colours = frame(app)[1]
+        # `o`: the screen again, observing now, its cost for that answer, and the question again.
+        await answer_setup(app, pilot, ["o"], end=False, screen="report")
+        await reached(app, pilot, lambda: app.session.waiting is not None and talked.lines[-1] == "  o: turn off")
+        assert talked.lines.count(CHECK_TITLE) == 2 and client.calls == []
+        assert deep.ON in " ".join(" ".join(talked.lines[talked.lines.index(f"{ASK_FIRST}o") :]).split())
+        await answer_setup(app, pilot, ["y"], screen="report")
+        assert talked.code == 1  # the planted lie: CONTRADICTED, as on the command line
+        # Every line the command prints from its screen on, but the report and
+        # the observations, which are the Phases pane's; the window's two lines added.
+        last = len(talked.lines) - 1 - talked.lines[::-1].index(CHECK_TITLE)
+        lines = [line for line in talked.lines[last:] if line not in ("  o: turn off", f"{ASK_FIRST}y")]
+        stderr = typed.stderr.splitlines()
+        assert _digit_free(lines) == _digit_free(stderr[: stderr.index(next(l for l in stderr if l.startswith("Observations (")))])
+        # The report and the history entry are the command's; the Phases pane
+        # shows them, and the header counts the investigation's two calls.
+        assert app.session.runs == 1 and calls == []
+        assert samt.watch.runs_line(app.session) == "1 check this session (2 model calls)"
+        [entry], _ = history.read(root)
+        [there], _ = history.read(twin)
+        assert app.session.report == entry.report and entry.report == there.report
+        assert [line.kind for line in ledger.read(root)[0]] == [line.kind for line in ledger.read(twin)[0]]
+        # The observations: a section of their own under the outline, the command's lines.
+        observed = samt.cli.observation_lines(app.session.run)
+        assert observed and list(observed) == stderr[stderr.index(observed[0]) :]
+        await reached(app, pilot, lambda: not app.query_one("#talk-report").has_class("-whole"))
+        # The conversation steps aside for what it handed over: the report and
+        # the observations are the tab's, as after shift+c; its lines are kept.
+        assert talked.handed and not app.query_one("#talk-report").has_class("-shown")
+        assert app.query_one("#tabs").display and app.query_one("#body").display
+        assert app.query_one("#observations").has_class("-shown")
+        assert observed[0] in shown_renderable(app, "#observations-text")
+        # For the chat too: apart, under their own title, after the outline and before the rows.
+        text = app.screen_text().splitlines()
+        assert text[text.index(observed[0]) - 1] == ""
+        assert text.index(observed[-1]) < text.index(f"enter  {samt.views.INVESTIGATOR_WORDS}")
+        assert ASK_FIRST.strip() not in app.screen_text()
+        colours |= frame(app)[1]
+        # ↓ from the outline's last line: the observations, then the rows; ↑ back.
+        outline = app.query_one("#lines", Tree)
+        outline.focus()
+        outline.cursor_line = outline.last_line
+        await pilot.press("down")
+        assert app.focused is app.query_one("#observations")
+        await pilot.press(*["down"] * 30)
+        assert app.focused is app.query_one("#report-rows")
+        await pilot.press("up", "up")
+        assert app.focused is app.query_one("#observations")
+        await pilot.press(*["up"] * 30)
+        assert app.focused is outline
+    assert colours <= PALETTE, sorted(colours - PALETTE)
+
+
+def shown_renderable(app, selector: str) -> str:
+    """A Static holding a Rich renderable, rendered wide enough that no line wraps."""
+    content = app.query_one(selector, Static).content
+    console = Console(width=400, file=io.StringIO(), force_terminal=False, legacy_windows=False)
+    with console.capture() as captured:
+        console.print(content)
+    return captured.get()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_the_investigator_s_question_spends_nothing(tmp_path: Path, monkeypatch, answer):
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+
+    from samt import ledger
+
+    root, _, _ = sample_project(tmp_path / "one")
+    client = ScriptedClient()
+    use_client(monkeypatch, client)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await investigate_row(app, pilot)
+        await answer_setup(app, pilot, [answer], screen="report")
+        talked = app.session.talks["report"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {samt.cli.screen.said('not_run')}"
+        assert app.session.runs == 0 and app.session.report is None
+        # Nothing handed over: what it said stays beneath, as on every screen.
+        assert not talked.handed and app.query_one("#talk-report").has_class("-shown")
+    assert client.calls == [] and calls == []
+    assert ledger.read(root)[0] == [] and history.read(root)[0] == []
+
+
+@pytest.mark.anyio
+async def test_a_goal_code_checks_end_to_end_asks_nothing_from_the_investigator_s_row(tmp_path: Path, monkeypatch):
+    """`--deep` changes nothing where no criterion is open: no model, no
+    question, the one line before the run -- and the row said so first."""
+    from test_cli import _Untouchable, anchored_project, use_client
+
+    from samt import ledger
+    from samt.views import INVESTIGATOR_FREE_WORDS, NO_MODEL_CALL
+
+    root = anchored_project(tmp_path / "anchored")
+    use_client(monkeypatch, _Untouchable())
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1 and app.session.model_needed is False)
+        assert samt.watch.run_rows(app.session)[1].words == INVESTIGATOR_FREE_WORDS.format(price=NO_MODEL_CALL)
+        await investigate_row(app, pilot)
+        await settle(app, pilot, lambda: "report" in app.session.talks and app.session.talks["report"].code is not None)
+        talked = app.session.talks["report"]
+        assert talked.asking is None and samt.cli.ASK_FIRST not in "\n".join(talked.lines)
+        assert "no model call" in talked.lines[0] and app.session.runs == 1
+    assert [line.kind for line in ledger.read(root)[0] if line.kind in ("propose", "investigate")] == []
+
+
+@pytest.mark.anyio
+async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_after_its_question(
+    tmp_path: Path, monkeypatch
+):
+    from test_cli import use_client
+    from test_doctor import probe_answer
+    from test_proposer import FakeClient
+
+    from samt import ledger
+    from samt.cli import ASK_FIRST, DOCTOR_PROBE_TITLE, doctor_app
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    twin, _, _ = sample_project(tmp_path / "a")
+    samt.trust.save(twin, BALANCED)
+    use_client(monkeypatch, FakeClient(probe_answer()))
+    typed = CliRunner().invoke(doctor_app, [str(twin)])
+    assert typed.exit_code == 0, typed.stderr
+
+    root, _, _ = sample_project(tmp_path / "b")
+    client = FakeClient(probe_answer())
+    use_client(monkeypatch, client)
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await probe_line(app, pilot)
+        assert tab_lines(app.session, "health")[-2:] == list(samt.watch.HEALTH_PROBE)
+        assert hints(app.session).startswith("↑↓ scroll  enter run the probe  esc menu")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["health"]
+        assert talked.command == "samt doctor" and talked.asking == ASK_FIRST
+        assert talked.lines[0] == DOCTOR_PROBE_TITLE
+        items = [line.split()[0] for line in talked.lines if line.strip().split(" ", 1)[0] in ("Does:", "Model:", "Sent:", "Cost:")]
+        assert items == ["Does:", "Model:", "Sent:", "Cost:"]
+        assert "a fixed message; nothing from this project" in " ".join(talked.lines)
+        # Nothing sent before the answer.
+        assert client.calls == [] and ledger.read(root)[0] == []
+        assert app.query_one("#talk-settings").has_class("-whole") and not app.query_one("#settings-scroll").display
+        await answer_setup(app, pilot, ["y"], screen="health")
+        assert talked.code == 0
+        # After the question, the command's lines: the calling line, then the checks.
+        after = list(talked.lines[talked.lines.index(f"{ASK_FIRST}y") + 1 :])
+        assert _digit_free(after) == _digit_free(typed.output.splitlines())
+        assert [line.kind for line in ledger.read(root)[0]] == [line.kind for line in ledger.read(twin)[0]] == ["probe"]
+        assert len(client.calls) == 1
+        # The tab shows this run's checks, the probe's among them, summary
+        # first, in place of its offline read; the conversation steps aside.
+        await reached(app, pilot, lambda: app.query_one("#settings-scroll").display)
+        checks = after[1:]
+        assert tab_lines(app.session, "health") == [*checks, *samt.watch.HEALTH_PROBE]
+        assert talked.handed and not app.query_one("#talk-settings").has_class("-shown")
+        assert shown(app, "#settings").splitlines()[0] == checks[0]
+        # Opened again, the tab reads its offline checks, as it does every time.
+        await pilot.press("H")
+        await probe_line_opened(app, pilot)
+        await reached(app, pilot, lambda: tab_lines(app.session, "health")[:-2] == list(samt.cli.health_lines(root)))
+        assert len(client.calls) == 1
+
+
+async def probe_line_opened(app, pilot) -> None:
+    """Settings' Health tab opened again, from another pane."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: app.session.screen == "health")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_the_probe_s_question_spends_nothing(tmp_path: Path, monkeypatch, answer):
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+
+    from samt import ledger
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    root, _, _ = sample_project(tmp_path / "one")
+    client = ScriptedClient()
+    use_client(monkeypatch, client)
+    app, _, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await probe_line(app, pilot)
+        await answer_setup(app, pilot, [answer], screen="health")
+        talked = app.session.talks["health"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {samt.cli.screen.said('not_run')}"
+        assert not talked.handed and app.query_one("#talk-settings").has_class("-shown")
+        # The tab's lines are still its offline read.
+        await reached(app, pilot, lambda: tab_lines(app.session, "health")[:-2] == list(samt.cli.health_lines(root)))
+    assert client.calls == [] and ledger.read(root)[0] == []
+
+
+def test_the_probe_in_the_window_has_setup_s_four_items_under_its_own_title_and_question(planted: Path, monkeypatch):
+    """One fixed probe, one set of four items: setup's question and the
+    Health tab's differ in their title and their question alone."""
+    from samt.cli import ASK_FIRST, DOCTOR_PROBE_TITLE, probe_question, selected
+    from samt.setup import PROBE_QUESTION, PROBE_TITLE
+
+    selection = selected(planted)
+    setup_said = probe_question(planted, BALANCED, selection, "vendor/model")
+    window_said = probe_question(planted, BALANCED, selection, "vendor/model", title=DOCTOR_PROBE_TITLE, question=ASK_FIRST)
+    assert setup_said.startswith(PROBE_TITLE) and setup_said.endswith(PROBE_QUESTION)
+    assert window_said.startswith(DOCTOR_PROBE_TITLE) and window_said.endswith(ASK_FIRST)
+    assert setup_said.splitlines()[1:-1] == window_said.splitlines()[1:-1]
+
+
+def test_the_words_of_step_10_keep_to_the_screen_rules():
+    from samt.screen import banned
+
+    for words in (
+        samt.watch._SCREEN_HINTS["health"],
+        samt.chat.SCREEN_NOTES["report"],
+        samt.chat.SCREEN_NOTES["health"],
+        samt.views.INVESTIGATOR_WORDS,
+        samt.views.INVESTIGATOR_FREE_WORDS,
+        samt.views.PROBE_WORDS,
+        samt.cli.DOCTOR_PROBE_TITLE,
+        *samt.cli.OBSERVE_FLIP.values(),
+    ):
         assert not banned(words), words
