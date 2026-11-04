@@ -3316,7 +3316,11 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         app.session.findings = ("2026-10-27 18:40  2 findings kept (the agents' opinions)",)
         app._render()
         await pilot.pause()
-        assert shown(app, "#agents").splitlines() == [app.session.findings[0], "", f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]
+        # A result stored before this window opened: what --details adds to it
+        # was not kept, and the pane says so (step 16).
+        assert " ".join(shown(app, "#agents").split()) == " ".join(
+            " ".join([app.session.findings[0], samt.views.DETAILS_NOT_KEPT, f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]).split()
+        )
         assert "pane-agents" in ancestors(app.query_one("#agents"))
         # shift+c check (today's shift+r), shift+l look again (today's
         # shift+c), from any pane; shift+r says where the check went and
@@ -3374,7 +3378,13 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         await pilot.press("A")
         await pilot.pause()
         assert app.session.chat_view(5, app.screen_text()).screen == "agents"
-        assert app.screen_text().splitlines() == [app.session.findings[0], "", f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]
+        assert app.screen_text().splitlines() == [
+            app.session.findings[0],
+            "",
+            samt.views.DETAILS_NOT_KEPT,
+            "",
+            f"enter  {samt.views.AGENTS_AGAIN_WORDS}",
+        ]
         assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
             set(PANE_IDS) - {"phases", "files", "history", "settings"}
         ) | set(samt.watch.READ_TABS)
@@ -4039,8 +4049,21 @@ def conversation_lines(app, widget: str) -> list[str]:
     talked = app.session.talks[screen]
     lines = talked.shown()
     # Broken again only where the command's own `screen.wrap` broke (step 14).
-    drawn = [lines[0], *samt.watch.reflowed(lines[1:], app._text_width() - 2, talked.breaks)]
-    assert shown(app, f"{widget} .transcript").splitlines() == drawn
+    width = app._text_width() - 2
+    drawn = [lines[0], *samt.watch.reflowed(lines[1:], width, talked.breaks)]
+    # Once it ended, a count line carries its mark in its first column (step
+    # 16): the rows drawn, and with every mark taken back off, the lines.
+    rows = samt.watch.conversation_rows(talked, width)
+    assert shown(app, f"{widget} .transcript").splitlines() == [row.text for row in rows]
+    unmarked = [row for row in rows if not row.kept]
+    assert len(unmarked) == len(drawn)
+    for row, line in zip(unmarked, drawn):
+        if row.count is None:
+            assert row.text == line
+        else:
+            # The mark in an indented line's first column, else before it.
+            assert row.text[0] in samt.watch.FOLD_MARK.values()
+            assert line in (" " + row.text[1:], row.text[2:])
     return lines
 
 
@@ -5217,7 +5240,11 @@ async def test_the_draft_s_four_items_are_all_on_screen_above_its_question(tmp_p
         assert not app.query_one("#todo").display and isinstance(app.focused, samt.watch.AnswerField)
         await pilot.press("enter")
         await answer_setup(app, pilot, ["none"], screen="home")
-        assert app.query_one("#todo").display and app.focused is app.query_one("#todo")
+        # Focus on the result's count lines where it kept what --details adds
+        # there (step 16), else on Home's rows.
+        kept = app.session.talks["home"].result_counts()
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.Transcript) if kept else app.focused is app.query_one("#todo"))
+        assert app.query_one("#todo").display
         assert not app.query_one("#talk-home").has_class("-whole")
 
 
@@ -6092,7 +6119,9 @@ async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_wha
         assert app.session.findings == samt.cli.agents_lines(root)
         assert pane_lines(app.session, "agents")[-1] == f"enter  {samt.views.AGENTS_AGAIN_WORDS}"
         assert app.query_one("#agents-scroll").display and app.query_one("#title-agents").display
-        assert app.focused is app.query_one("#agents-scroll")
+        # Focus on the result's count lines, which --details would print
+        # more under (step 16); opening the pane again goes to its own lines.
+        assert isinstance(app.focused, samt.watch.Transcript) and app.session.talks["agents"].count_lines()
         colours |= frame(app)[1]
         await pilot.press("P")
         await pilot.pause()
@@ -6487,7 +6516,9 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
         assert "samt can name 0 more instructions now" in shown_lines
         assert shown_lines[-1] == f"enter  {samt.views.NEXT_RUN_WORDS}"
         assert app.query_one("#next-scroll").display and app.query_one("#title-next").display
-        assert app.focused is app.query_one("#next-scroll")
+        # Focus on the result's count lines, which --details would print
+        # more under (step 16); opening the pane again goes to its own lines.
+        assert isinstance(app.focused, samt.watch.Transcript) and app.session.talks["next"].count_lines()
         colours |= frame(app)[1]
         await pilot.press("P")
         await pilot.pause()
@@ -6799,7 +6830,9 @@ async def test_the_investigator_from_its_row_is_the_command_s_screen_and_records
         assert app.focused is app.query_one("#observations")
         await pilot.press(*["down"] * 30)
         assert app.focused is app.query_one("#report-rows")
-        await pilot.press("up", "up")
+        # The rows, one up each -- three since step 16, the third opening what
+        # --details would have printed of this run -- then the observations.
+        await pilot.press(*["up"] * len(app.query_one("#report-rows").children))
         assert app.focused is app.query_one("#observations")
         await pilot.press(*["up"] * 30)
         assert app.focused is outline

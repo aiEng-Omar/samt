@@ -76,12 +76,13 @@ kind, and lays a row's two sides side by side when it is wide enough.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import Protocol
 
 from samt.models import (
+    checked_words,
     Claim,
     ClaimResult,
     AnyEvidence,
@@ -104,6 +105,7 @@ from samt.report import (
     GUARD_BROKEN,
     GUARD_HOLDS,
     MET,
+    MODEL_WROTE,
     NOT_MET,
     NOT_PROPOSED,
     NOT_RUN,
@@ -533,19 +535,23 @@ class Node:
     what the reader opened or closed by hand."""
 
 
-def outline(report: Report | None, inputs: Inputs | None) -> list[Node]:
+def outline(report: Report | None, inputs: Inputs | None, wrote: Collection[tuple] = ()) -> list[Node]:
     """The report body as phases with their criteria, claims and details
     nested by `report.py`'s own indentation grammar (`CRITERION_INDENT`,
     `CLAIM_INDENT`, `DETAIL_INDENT`). After a run the current phase is open
     and every other phase starts folded to its heading; before a run, the
     goal as written, every phase open. `flat` gives the lines back in order,
-    exactly as `phase_lines` / `goal_lines` printed them."""
+    exactly as `phase_lines` / `goal_lines` printed them -- with `details`'
+    `the model wrote:` line beneath each claim whose key is in `wrote`, and
+    only there (step 16 of the plan: Enter on a claim's
+    verdict line opens what `--details` adds to it)."""
     if report is not None:
         return [
             _nest(
-                phase_lines(phase, phase.number == report.current_phase),
+                phase_lines(phase, phase.number == report.current_phase, details=bool(wrote)),
                 phase.number,
                 phase.number == report.current_phase,
+                wrote,
             )
             for phase in report.phases
         ]
@@ -563,7 +569,22 @@ def outline(report: Report | None, inputs: Inputs | None) -> list[Node]:
     return nodes
 
 
-def _nest(lines: list[str], number: int, open: bool) -> Node:
+def wrote_keys(report: Report | None) -> frozenset[tuple]:
+    """The outline's claims that `--details` gives a line of their own --
+    the model's sentence, where it is not code's words (`report.MODEL_WROTE`)
+    -- by the key `_nest` gives each: the claims Enter opens on."""
+    if report is None:
+        return frozenset()
+    keys = set()
+    for phase in report.phases:
+        for c, criterion in enumerate(phase.criteria, start=1):
+            for k, result in enumerate(criterion.results):
+                if result.claim.statement != checked_words(result.claim):
+                    keys.add(("claim", phase.number, c, k))
+    return frozenset(keys)
+
+
+def _nest(lines: list[str], number: int, open: bool, wrote: Collection[tuple] = ()) -> Node:
     criteria: list[tuple[str, list[tuple[str, list[str]]]]] = []
     for line in lines[1:]:
         indent = len(line) - len(line.lstrip(" "))
@@ -572,6 +593,10 @@ def _nest(lines: list[str], number: int, open: bool) -> Node:
         elif indent == CLAIM_INDENT:
             criteria[-1][1].append((line, []))
         elif indent == DETAIL_INDENT:
+            if line.lstrip(" ").startswith(MODEL_WROTE):
+                # `--details`' line: only beneath a claim opened for it.
+                if ("claim", number, len(criteria), len(criteria[-1][1]) - 1) not in wrote:
+                    continue
             criteria[-1][1][-1][1].append(line)
         else:
             raise ValueError(f"not a line of phase_lines: {line!r}")
@@ -1448,13 +1473,25 @@ AGENTS_RUN_WORDS = "run the agents (paid; shows what it sends and costs, then as
 AGENTS_AGAIN_WORDS = "run the agents again (paid; asks first)"
 
 
-def agents_pane(stored: Sequence[str]) -> list[str]:
+DETAILS_NOT_KEPT = (
+    "What --details adds to a run (each agent's rounds, the drops, the files no agent "
+    "read) is kept only for a run started in this window, while it stays open."
+)
+"""Beneath a stored result no run in this window made (step 16 of
+the plan): the store keeps none of it, so nothing here opens it."""
+
+
+def agents_pane(stored: Sequence[str], ran_here: bool = False) -> list[str]:
     """The Agents pane outside a conversation: the newest stored result of
     `samt agents` in `findings.window_lines`' words (`stored`), or what the
     agents are and `never run here`; then the line Enter starts them on. Its
-    `samt agents` asks before anything is spent, as the command does."""
+    `samt agents` asks before anything is spent, as the command does. A
+    stored result from before this window opened (`ran_here` false) says
+    that what `--details` adds to it was not kept (`DETAILS_NOT_KEPT`); one
+    this window ran has it beneath its count lines, in the run's lines."""
     if stored:
-        return [*stored, "", f"enter  {AGENTS_AGAIN_WORDS}"]
+        gone = [DETAILS_NOT_KEPT, ""] if not ran_here else []
+        return [*stored, "", *gone, f"enter  {AGENTS_AGAIN_WORDS}"]
     return [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
 
 
@@ -1595,6 +1632,25 @@ def report_rows(price: str, model_needed: bool | None) -> list[Todo]:
         Todo(number="", key="shift+c", words=f"check ({price})"),
         Todo(number="", key="enter", words=deep, runs="investigate"),
     ]
+
+
+KEPT_RUNS = "details"
+"""`Todo.runs` of the Report tab's row that opens what `--details` would
+have shown of the investigator's run: the window starts nothing on it."""
+
+KEPT_WORDS = "the investigator's run as --details shows it ({count})"
+
+
+def kept_row(lines: Sequence[str], open: bool) -> Todo:
+    """The Report tab's third row, after an investigator's run in this window
+    (step 16 of the plan): its conversation steps aside for
+    the report once it ends, so what `--details` would have printed of it --
+    the screen's notes, the probes' line, each round, the record of work --
+    is kept behind this row, the count line it expands. `▸` closed, `▾` open,
+    the lines beneath it open; Enter on it starts nothing."""
+    mark = FOLD_GLYPH[open]
+    words = f"{mark} " + KEPT_WORDS.format(count=f"{len(lines)} line{'s' if len(lines) != 1 else ''}")
+    return Todo(number="", key="enter", words=words, more=tuple(lines) if open else (), runs=KEPT_RUNS)
 
 
 SEALED_ABOUT = (

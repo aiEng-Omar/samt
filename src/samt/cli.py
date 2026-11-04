@@ -536,7 +536,13 @@ def check_body(
         # measured on the sample projects among them -- a fact about the
         # model, and nothing a verdict rests on.
         permit_call(root, consent)
-        talk.say(beneath(check_screen(root, consent, before, details=details), aside).render(), file=sys.stderr, flush=True)
+        talk.either(
+            details,
+            beneath(check_screen(root, consent, before), aside).render(),
+            beneath(check_screen(root, consent, before, details=True), aside).render(),
+            file=sys.stderr,
+            flush=True,
+        )
         shown.extend(aside)
 
     def free(inputs: Inputs, checks_commands: bool) -> None:
@@ -574,12 +580,13 @@ def check_body(
                     say=talk.say,
                     ask=talk.ask if ask_first else None,
                     counted=calls.append,
+                    talk=talk,
                 )
                 if deep
                 else None
             ),
             free=free,
-            details=talk.tell if details else lambda line: None,
+            details=talk.more(details).tell,
         )
     except NotRun:
         talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
@@ -610,8 +617,13 @@ def check_body(
     # The report first, then what follows it on stderr, in that order on a
     # terminal that shows both: the result section last but for the
     # observations, which say they are apart from it (rule 2).
-    for line in result_section(report, kept, used, details=details):
-        talk.say(line, file=sys.stderr)
+    talk.either(
+        details,
+        "\n".join(result_section(report, kept, used)),
+        "\n".join(result_section(report, kept, used, details=True)),
+        kept="\n".join(result_section(report, kept, used, details=True, beneath=True)),
+        file=sys.stderr,
+    )
     if checked is None:
         for line in observation_lines(completed):
             talk.say(line, file=sys.stderr)
@@ -1002,6 +1014,7 @@ def investigator(
     say: Callable[..., None] = print,
     ask: Callable[[str], str] | None = None,
     counted: Callable[[int], None] | None = None,
+    talk: "Talk | None" = None,
 ) -> Investigate:
     """The investigation `samt . --deep` hands `full_run`, with everything
     the consent boundary asks of a paid call wired around it. `observe` is
@@ -1034,11 +1047,13 @@ def investigator(
     the other way and says the screen again, its cost for that answer, and
     anything else, Enter alone or end of input is `NotRun`, before anything
     is sent. Off is `--no-observe`, on is `--observe`. `counted` is handed
-    how many model calls the investigation made, once it ends.
+    how many model calls the investigation made, once it ends. With `talk`
+    (`samt check`'s body) the screen and the rounds go through it, so the
+    window keeps what `--details` adds (`Talk.either`, `Talk.more`).
     """
     told = tell or _tell
     note = warn or _warn
-    rounds = told if details else lambda line: None
+    rounds = talk.more(details).tell if talk is not None else told if details else lambda line: None
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model(root=root)
@@ -1046,8 +1061,15 @@ def investigator(
         permit_call(root, consent)
         while True:
             observing = deep_module.observing(destination(root), flag)
-            opening = deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=details)
-            say(beneath(opening, aside).render(), file=sys.stderr, flush=True)
+            def opening(full: bool) -> str:
+                return beneath(
+                    deep_screen(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests, details=full), aside
+                ).render()
+
+            if talk is not None:
+                talk.either(details, opening(False), opening(True), file=sys.stderr, flush=True)
+            else:
+                say(opening(details), file=sys.stderr, flush=True)
             if shown is not None:
                 shown.extend(aside)
             if ask is None:
@@ -1209,7 +1231,7 @@ NOTICE = "notice: "
 """The word a notice keeps in the result section (the plan, `samt .`)."""
 
 
-def result_section(report: Report, kept: "Recorded", used: Sequence[str] = (), *, details: bool = False) -> tuple[str, ...]:
+def result_section(report: Report, kept: "Recorded", used: Sequence[str] = (), *, details: bool = False, beneath: bool = False) -> tuple[str, ...]:
     """`samt .`'s result section, on stderr after the report (rule 2 of
     docs/boundaries/screens.md): the report in one line, every problem
     named (`report.summary_line`); the criteria met on files and symbols
@@ -1217,14 +1239,14 @@ def result_section(report: Report, kept: "Recorded", used: Sequence[str] = (), *
     word first, a long one wrapped under its text, so a reader or a script
     finds where each starts; what the investigator used (`used`); what the
     ledger or the history had to say; with `details`, the record of work's
-    lines; and last where the run was recorded. What `record`'s `samt:`
+    lines; and last where the run was recorded -- the record of work beneath
+    it with `beneath`, as the window keeps it. What `record`'s `samt:`
     lines said before 2026-10-24, the first-run `history: ... created` line
     folded into the last one."""
     found = report_module.found_line(report)
     body: list[str] = [report_module.summary_line(report), *([found] if found else []), *kept.notices, *used, *kept.spent]
-    if details:
-        body.extend(kept.work)
-    body.extend(kept.recorded_lines())
+    work = list(kept.work) if details else []
+    body.extend([*kept.recorded_lines(), *work] if beneath else [*work, *kept.recorded_lines()])
     lines = ["Result"]
     for line in body:
         hanging = len(screen.INDENT) + len(NOTICE) if line.startswith(NOTICE) else len(screen.INDENT)
@@ -2421,6 +2443,53 @@ class Talk:
     """Where a command that runs for minutes is now, in a few words, for the
     window's status line (`samt measure`: which sample project); None at a
     terminal, where its progress lines are the screen itself."""
+    keep: Callable[[str, str], None] | None = None
+    """The window's (step 16 of the plan): what a body run
+    without `--details` prints -- the first text, which the pane shows --
+    beside what `--details` would have printed in its place, which the pane
+    keeps folded beneath the lines it belongs under for the run that just
+    ended. None at a terminal: the flag decides there, and nothing is kept."""
+
+    def more(self, details: bool) -> "Talk":
+        """The `Talk` a line only `--details` prints goes through: this one
+        under the flag; without it, one that prints nothing and hands the
+        window what it would have printed, beneath the line said last."""
+        if details:
+            return self
+        return replace(self, say=self._kept)
+
+    def either(self, details: bool, plain: str, full: str, *, kept: str | None = None, **printed: Any) -> None:
+        """`plain`, or `full` under `--details`, said as `print` takes them;
+        without the flag the window keeps `full` beside `plain`, so what
+        `--details` adds or puts in a line's place opens beneath it. `kept`
+        is `full` with each added block moved beneath its own count line
+        where `--details` prints the blocks together (the drops beneath how
+        many were dropped, the record of work beneath where it was recorded)."""
+        if details:
+            self.say(full, **printed)
+            return
+        self.say(plain, **printed)
+        if self.keep is not None:
+            end = printed.get("end", "\n")
+            self.keep(plain + end, (full if kept is None else kept) + end)
+
+    def ask_either(self, details: bool, plain: str, full: str) -> str:
+        """`ask` with a screen for its prompt (the draft's offer): `plain`,
+        or `full` under `--details`. In the window the screen's lines are
+        said, what `--details` adds to them kept, and the question asked on
+        its own line -- the pane shows what `ask(plain)` shows."""
+        if details:
+            return self.ask(full)
+        if self.keep is None or "\n" not in plain:
+            return self.ask(plain)
+        head, _, question = plain.rpartition("\n")
+        self.either(False, head, full.rpartition("\n")[0], file=sys.stderr, flush=True)
+        return self.ask(question)
+
+    def _kept(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
+        if self.keep is not None:
+            text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
+            self.keep("", text)
 
     def went(self, words: str) -> None:
         """Where the command is now, to the window's status line; nothing at a terminal."""
@@ -3223,7 +3292,8 @@ def _draft_goal(
         talk.say(kept, file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
-        named, notes = model_item(root, consent, model, measured=False, why=True, details=details)
+        named, notes = model_item(root, consent, model, measured=False, why=True)
+        full_notes = model_item(root, consent, model, measured=False, why=True, details=True)[1]
         first = draft_module.first_request(root, model)
     except (ProposerError, SnapshotError) as exc:
         talk.say(f"samt: {exc}", file=sys.stderr)
@@ -3243,9 +3313,10 @@ def _draft_goal(
     # session, before the description is asked, and asks nothing.
     asked = home or not wanted
     shown = draft_module.offer_screen(named, cost, notes, question=asked)
+    full = draft_module.offer_screen(named, cost, full_notes, question=asked).render()
     if not asked:
-        talk.say(shown.render(), file=sys.stderr, flush=True)
-    elif not draft_module.offer(talk.ask, shown):
+        talk.either(details, shown.render(), full, file=sys.stderr, flush=True)
+    elif not draft_module.offer(lambda prompt: talk.ask_either(details, prompt, full), shown):
         if wanted:
             talk.say(f"samt: {DRAFT_NOT_RUN}", file=sys.stderr)
         return Drafted()
@@ -4918,24 +4989,28 @@ def measure_body(
             transcripts_at_words = str(transcripts_at)
         counted.append(f"the result goes to {measure_module.path()}; the transcripts to {transcripts_at_words}")
         permit_call(root, consent)
-        does_screen = measure_screen(
-            root,
-            consent,
-            model,
-            layers=layers,
-            projects=len(names),
-            agents_projects=len(agents_names),
-            runs=runs,
-            most=most,
-            reused=reused_total,
-            judging=judging,
-            where=where,
-            typical=typical_usd,
-            most_usd=most_usd,
-            priced_known=priced_known,
-            details=tuple(counted) if details else (),
-        )
-        talk.say(does_screen.render(), file=sys.stderr, flush=True)
+
+        def opening(full: bool) -> str:
+            # The screen as it is said, and as `--details` says it (`Talk.either`).
+            return measure_screen(
+                root,
+                consent,
+                model,
+                layers=layers,
+                projects=len(names),
+                agents_projects=len(agents_names),
+                runs=runs,
+                most=most,
+                reused=reused_total,
+                judging=judging,
+                where=where,
+                typical=typical_usd,
+                most_usd=most_usd,
+                priced_known=priced_known,
+                details=tuple(counted) if full else (),
+            ).render()
+
+        talk.either(details, opening(False), opening(True), file=sys.stderr, flush=True)
         try:
             answer = talk.ask(MEASURE_QUESTION).strip().lower()
         except EOFError:
@@ -5068,7 +5143,7 @@ def measure_body(
                                 paid_for=(lambda role, wire_: paid_role(role, wire_, judge_client if wire_ is not None else client)) if live else (lambda role, wire_: ignore_paid),
                                 paid_checks=(lambda completion: paid_here(usage_of(completion), cost_of(completion), retries_of(completion))) if live else (lambda completion: None),
                                 looked=looked if live else ignore_looked,
-                                tell=talk.rounds if details else (lambda line: None),
+                                tell=talk.more(details).rounds,
                                 timed_out=lambda exc, judge_model_: unanswered(root, consent, "measure", exc, model=judge_model_ or model, say=talk.say),
                             )
                         finally:
@@ -5239,7 +5314,11 @@ def measure_body(
             *([measure_module.summary(entry, where)] if set(layers) & {"plain", "observe"} else []),
             *([measure_module.pair_summary(pair)] if pair is not None else []),
         ]
-        talk.say(measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=details).render())
+        talk.either(
+            details,
+            measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=False).render(),
+            measure_result(said, calls=made_calls, costs=made_costs, reused=made_reused, details=True).render(),
+        )
         raise typer.Exit(code=EXIT_OK)
     except Held as exc:
         talk.say(f"samt: no model call: {exc}", file=sys.stderr)
@@ -6482,61 +6561,64 @@ def agents_body(
     )
     checks_words += _probes_words(probes_ahead(inputs, run_tests))
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
-    named, notes = model_item(root, consent, model, measured=False, details=details)
-    if judging.destination == where:
-        named += "; judge the same model" + (f"; {JUDGE_OWN_AHEAD}" if own_line else "")
-    else:
-        same_row = judging.destination.provider.lower() == where.provider.lower() and judging.destination.base_url == where.base_url
-        there = "there" if same_row else f"on {judging.selection.provider.label} ({judging.selection.base_url or 'no base URL'})"
-        named += f"; judge {judging.model} {there}" + (f", {JUDGE_CHOSEN}" if judging.chosen else "")
     cost, cost_details = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
-    body: list[str] = [*notes]
-    if taken is not None:
-        body.append(baseline.taken_line(taken))
-    if excluded:
-        body.append(f"scope does not run: {excluded}")
-    if details:
-        files = f"{len(listed)} file{'s' if len(listed) != 1 else ''} listed"
-        if snapshot.truncated and snapshot.notes:
-            files += f" ({'; '.join(snapshot.notes)})"
-        if changes is not None:
-            files += f"; {baseline.changed_words(changes)}"
-        body.extend([files, *cost_details])
-    before = screen.Screen(
-        agents_module.title(roles),
-        items=(
-            screen.Item(
-                "Does",
-                agents_module.does_words(
-                    roles,
-                    calls=calls + (1 if checks_model else 0),
-                    checks=checks_words,
-                    principles=len(inputs.principles),
-                    first_run=taken is not None,
+
+    def opening(full: bool) -> screen.Screen:
+        # The screen as it is said, and as `--details` says it (`Talk.either`).
+        named, notes = model_item(root, consent, model, measured=False, details=full)
+        if judging.destination == where:
+            named += "; judge the same model" + (f"; {JUDGE_OWN_AHEAD}" if own_line else "")
+        else:
+            same_row = judging.destination.provider.lower() == where.provider.lower() and judging.destination.base_url == where.base_url
+            there = "there" if same_row else f"on {judging.selection.provider.label} ({judging.selection.base_url or 'no base URL'})"
+            named += f"; judge {judging.model} {there}" + (f", {JUDGE_CHOSEN}" if judging.chosen else "")
+        body: list[str] = [*notes]
+        if taken is not None:
+            body.append(baseline.taken_line(taken))
+        if excluded:
+            body.append(f"scope does not run: {excluded}")
+        if full:
+            files = f"{len(listed)} file{'s' if len(listed) != 1 else ''} listed"
+            if snapshot.truncated and snapshot.notes:
+                files += f" ({'; '.join(snapshot.notes)})"
+            if changes is not None:
+                files += f"; {baseline.changed_words(changes)}"
+            body.extend([files, *cost_details])
+        return screen.Screen(
+            agents_module.title(roles),
+            items=(
+                screen.Item(
+                    "Does",
+                    agents_module.does_words(
+                        roles,
+                        calls=calls + (1 if checks_model else 0),
+                        checks=checks_words,
+                        principles=len(inputs.principles),
+                        first_run=taken is not None,
+                    ),
                 ),
-            ),
-            screen.Item("Model", named),
-            screen.Item(
-                "Sent",
-                agents_module.sent_words(
-                    agents_module.DEFAULT.bytes * (calls // agents_module.DEFAULT.calls),
-                    changed=baseline.changed_words(changes) if changes is not None and changes.files else None,
-                    log=log,
-                    log_bytes=len(log_text.encode("utf-8")),
-                    since=found_baseline.commit,
-                    off=no_git,
+                screen.Item("Model", named),
+                screen.Item(
+                    "Sent",
+                    agents_module.sent_words(
+                        agents_module.DEFAULT.bytes * (calls // agents_module.DEFAULT.calls),
+                        changed=baseline.changed_words(changes) if changes is not None and changes.files else None,
+                        log=log,
+                        log_bytes=len(log_text.encode("utf-8")),
+                        since=found_baseline.commit,
+                        off=no_git,
+                    ),
                 ),
+                screen.Item("Cost", cost),
             ),
-            screen.Item("Cost", cost),
-        ),
-        body=tuple(body),
-    )
+            body=tuple(body),
+        )
     try:
         permit_call(root, consent)
     except Held as exc:
         talk.say(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
-    talk.say(before.render(), file=sys.stderr, flush=True)
+    talk.either(details, opening(False).render(), opening(True).render(), file=sys.stderr, flush=True)
     # One question covers both destinations when the judge is on another row.
     question = f"Send this to {selection.label}? [y/N] "
     if judging.own and judging.selection.label != selection.label:
@@ -6556,7 +6638,7 @@ def agents_body(
     kept_record: Recorded | None = None
     record_lines: tuple[str, ...] = ()
     checks_why: str | None = None
-    more: Callable[[str], None] = talk.tell if details else (lambda line: None)
+    more: Callable[[str], None] = talk.more(details).tell
     try:
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
     except Held as exc:
@@ -6613,13 +6695,25 @@ def agents_body(
     def timed_out(exc: TimedOut, judge_model_: str | None) -> None:
         unanswered(root, consent, "investigate", exc, model=judge_model_, say=talk.say)
 
+    # Each round, under --details, as it happens. Without the flag the window
+    # keeps a role's rounds beneath its line, said once the role ends.
+    pending: list[str] = []
+
     def rounds(line: str) -> None:
-        # Each round, under --details, beneath the role it belongs to.
+        wrapped = screen.wrap(line.removeprefix("agents: "), indent=screen.INDENT * 3)
         if details:
-            talk.lines(screen.wrap(line.removeprefix("agents: "), indent=screen.INDENT * 3))
+            talk.lines(wrapped)
+        else:
+            pending.extend(wrapped)
+
+    def unfold() -> None:
+        if pending:
+            talk.more(details).lines(list(pending))
+            pending.clear()
 
     def finished(outcome: agents_module.Outcome) -> None:
         talk.lines(agents_module.role_line(outcome.role, agents_module.role_words(outcome)))
+        unfold()
         if excluded and outcome.role == roles[-1]:
             talk.lines(agents_module.role_line("scope", "does not run on this goal (said above)"))
 
@@ -6652,6 +6746,7 @@ def agents_body(
     outcomes, judgement, kept, ids = agented.outcomes, agented.judgement, agented.kept, agented.ids
     failed = agented.failed
     talk.lines(agents_module.role_line(agents_module.JUDGE, agents_module.judge_words(judgement, len(ids))))
+    unfold()
 
     # The result, stored outside the repo, then said.
     dropped = agented.dropped
@@ -6679,34 +6774,43 @@ def agents_body(
     withheld = sum(1 for path in listed if deep_module.reads.withheld(path) == deep_module.reads.CREDENTIALS)
     refused = sum(1 for state in found_baseline.files if state.why and not state.text and deep_module.reads.withheld(state.path) is None)
     opened = agents_module.opened_files(outcomes)
-    talk.lines(
-        agents_result(
-            kept,
-            judgement=judgement,
-            judged=len(ids),
-            failed=failed,
-            code_dropped=sum(len(outcome.dropped) for outcome in outcomes) + len(agented.code_dropped),
-            delivered=delivered,
-            own_line=own_line,
-            unread=agents_module.unread_words(listed, opened),
-            more=(
-                [agents_module.dropped_line(line) for line in dropped]
-                + agents_module.unread_lines(
-                    listed,
-                    opened,
-                    changes.paths if changes is not None else [],
-                    notes=snapshot.notes,
-                    withheld=withheld,
-                    refused=refused,
-                )
-                if details
-                else []
-            ),
-            kept_record=kept_record,
-            details=details,
-            checks_line=checks_line,
+
+    def section(full: bool, beneath: bool = False) -> str:
+        return "\n".join(
+            agents_result(
+                kept,
+                judgement=judgement,
+                judged=len(ids),
+                failed=failed,
+                code_dropped=sum(len(outcome.dropped) for outcome in outcomes) + len(agented.code_dropped),
+                delivered=delivered,
+                own_line=own_line,
+                unread=agents_module.unread_words(listed, opened),
+                drops=[agents_module.dropped_line(line) for line in dropped] if full else [],
+                not_read=(
+                    agents_module.unread_lines(
+                        listed,
+                        opened,
+                        changes.paths if changes is not None else [],
+                        notes=snapshot.notes,
+                        withheld=withheld,
+                        refused=refused,
+                    )
+                    if full
+                    else []
+                ),
+                kept_record=kept_record,
+                details=full,
+                checks_line=checks_line,
+                beneath=beneath,
+            )
         )
-    )
+
+    talk.either(details, section(False), section(True), kept=section(True, beneath=True), file=sys.stderr, flush=True)
+    if report is not None and not details:
+        # The report `--details` printed after the checks: in the window,
+        # kept beneath the checks' one line, the result's last.
+        talk.more(details).say(render_text(report, details=True), end="")
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -6803,22 +6907,27 @@ def agents_result(
     delivered: bool,
     own_line: str | None,
     unread: str,
-    more: Sequence[str],
+    drops: Sequence[str],
+    not_read: Sequence[str],
     kept_record: "Recorded | None",
     details: bool,
     checks_line: str,
+    beneath: bool = False,
 ) -> tuple[str, ...]:
     """`samt agents`' result section, the last thing on stderr (rule 2 of
     docs/boundaries/screens.md): the findings first, a drift before the
     rest (`agents.shown_order`), each with its cited line; that they are
     opinions; whether they reach the coding agent; how
-    many were dropped and how many files no agent read (`more`, under
-    `--details`, names them); the notices and the ledger's lines; where the
-    checks were recorded; and last the checks in one line, every problem
-    named -- the one place it is said (decided 2026-10-25: once is
-    enough). Until 2026-10-24 the findings came under a header that said
-    "nothing above depends on them", after the report and before the
-    unread block and the drops, each drop a warning."""
+    many were dropped and how many files no agent read (`drops` and
+    `not_read`, under `--details`, name them -- after both counts, or with
+    `beneath`, as the window keeps them, each beneath its own); the notices
+    and the ledger's lines; where the checks were recorded (the record of
+    work's lines before it under `--details`, beneath it with `beneath`);
+    and last the checks in one line, every problem named -- the one place
+    it is said (decided 2026-10-25: once is enough). Until 2026-10-24 the
+    findings came under a header that said "nothing above depends on them",
+    after the report and before the unread block and the drops, each drop
+    a warning."""
     lines = ["Result"]
     for finding in agents_module.shown_order(kept):
         lines.extend(agents_module.result_lines(finding))
@@ -6842,20 +6951,30 @@ def agents_result(
         sentences.append(DELIVERY_AHEAD.format(they="It" if len(kept) == 1 else "They"))
     if own_line:
         sentences.append(own_line)
-    drops = agents_module.dropped_words(len(judgement.dropped), code_dropped)
-    sentences.extend([drops] if drops else [])
+    dropped = agents_module.dropped_words(len(judgement.dropped), code_dropped)
+    sentences.extend([dropped] if dropped else [])
+    if beneath:
+        sentences.extend(drops)
     sentences.append(unread)
-    sentences.extend(more)
+    sentences.extend(not_read if beneath else [*drops, *not_read])
     if kept_record is not None:
-        sentences.extend([*kept_record.notices, *kept_record.spent])
-        if details:
-            sentences.extend(kept_record.work)
-        sentences.extend(kept_record.recorded_lines())
+        sentences.extend(_recorded_sentences(kept_record, details=details, beneath=beneath))
     sentences.append(checks_line)
     for line in sentences:
         hanging = len(screen.INDENT) + len(NOTICE) if line.startswith(NOTICE) else len(screen.INDENT)
         lines.extend(screen.wrap(line, indent=" " * hanging, first=screen.INDENT))
     return tuple(lines)
+
+
+def _recorded_sentences(kept_record: "Recorded", *, details: bool, beneath: bool = False) -> list[str]:
+    """A result section's record lines: the notices, the ledger's lines,
+    then where the checks were recorded -- the record of work's lines before
+    it under `--details`, or, with `beneath`, as the window keeps them,
+    beneath it."""
+    work = list(kept_record.work) if details else []
+    if beneath:
+        return [*kept_record.notices, *kept_record.spent, *kept_record.recorded_lines(), *work]
+    return [*kept_record.notices, *kept_record.spent, *work, *kept_record.recorded_lines()]
 
 
 @dataclass(frozen=True)
@@ -7545,10 +7664,12 @@ def next_body(
         writes = "then one model call per instruction the checks find, each priced first"
     does = f"the checks first ({checks_words}), {writes}; you approve, edit or delete each"
     notes: tuple[str, ...] = ()
+    full_notes: tuple[str, ...] = ()
     if model is None:
         named = "none: the checks call no model, and --template writes every instruction from samt's fixed text"
     else:
-        named, notes = model_item(root, consent, model, measured=False, details=details)
+        named, notes = model_item(root, consent, model, measured=False)
+        full_notes = model_item(root, consent, model, measured=False, details=True)[1]
         if template:
             named += "; for the checks only (--template)"
     size = baseline.size_words(len(guess.encode("utf-8")))
@@ -7573,30 +7694,33 @@ def next_body(
     else:
         cost = f"nothing: no model call; today {screen.money(day.spent)} so far"
     hooked = stop_hook_installed(root)
-    body: list[str] = [*notes]
-    if details:
-        size_note = (
-            "the newest recorded report's size; this run's may differ"
-            if last_report is not None
-            else "the goal's alone: no run is recorded yet, so the report's size is unknown until the checks run"
+
+    def opening(full: bool) -> screen.Screen:
+        # The screen as it is said, and as `--details` says it (`Talk.either`).
+        body: list[str] = [*(full_notes if full else notes)]
+        if full:
+            size_note = (
+                "the newest recorded report's size; this run's may differ"
+                if last_report is not None
+                else "the goal's alone: no run is recorded yet, so the report's size is unknown until the checks run"
+            )
+            if model is not None and not template:
+                body.append(f"the picture the writer is shown: about {measure_module.tokens_of(picture_chars):,} tokens ({size_note})")
+                body.append(f"{early} instruction{'s' if early != 1 else ''} known so far: the stored findings, and the criteria the last recorded run has as not met")
+            if model is not None:
+                body.append(_next_cost_line(calls=total, picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * early, checks=checks_size, price=price, source=source))
+        return screen.Screen(
+            NEXT_TITLE,
+            items=(screen.Item("Does", does), screen.Item("Model", named), screen.Item("Sent", sent), screen.Item("Cost", cost)),
+            body=tuple(body),
         )
-        if model is not None and not template:
-            body.append(f"the picture the writer is shown: about {measure_module.tokens_of(picture_chars):,} tokens ({size_note})")
-            body.append(f"{early} instruction{'s' if early != 1 else ''} known so far: the stored findings, and the criteria the last recorded run has as not met")
-        if model is not None:
-            body.append(_next_cost_line(calls=total, picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * early, checks=checks_size, price=price, source=source))
-    before = screen.Screen(
-        NEXT_TITLE,
-        items=(screen.Item("Does", does), screen.Item("Model", named), screen.Item("Sent", sent), screen.Item("Cost", cost)),
-        body=tuple(body),
-    )
     if total and model is not None:
         try:
             permit_call(root, consent)
         except Held as exc:
             talk.say(f"samt: no model call: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
-    talk.say(before.render(), file=sys.stderr, flush=True)
+    talk.either(details, opening(False).render(), opening(True).render(), file=sys.stderr, flush=True)
     try:
         answer = talk.ask(NEXT_QUESTION).strip().lower()
     except EOFError:
@@ -7612,7 +7736,7 @@ def next_body(
     kept_record: Recorded | None = None
     checks_why: str | None = None
     walked: Sequence[str] = listed
-    more: Callable[[str], None] = talk.tell if details else (lambda line: None)
+    more: Callable[[str], None] = talk.more(details).tell
     try:
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
     except Held as exc:
@@ -7686,31 +7810,44 @@ def next_body(
     # the most the calls can cost now that the count is known; the writing
     # starts at once (decided 2026-10-21, question 4: no second question).
     to_write: list[str] = instructions_module.to_write_rows(kept)
+    # What `--details` adds goes in `full` alone (`Talk.either`).
     said: list[str] = [] if kept else [instructions_module.NOTHING_TO_WRITE]
+    full: list[str] = list(said)
+
+    def both(line: str) -> None:
+        said.append(line)
+        full.append(line)
+
     if result is not None and any(candidate.fact.kind in instructions_module.RAISED or candidate.fact.kind == "drift" for candidate in kept):
-        said.append(_agents_source(result))
-        if details:
-            said.append(_agents_models(result))
+        both(_agents_source(result))
+        full.append(_agents_models(result))
     if incomplete_run:
-        said.append(incomplete_run)
-    said.extend(instructions_module.state_lines(entries))
-    said.extend(f"set aside: {line}" for line in aside)
+        both(incomplete_run)
+    for line in instructions_module.state_lines(entries):
+        both(line)
+    for line in aside:
+        both(f"set aside: {line}")
     if skipped_deleted:
-        said.append(f"{skipped_deleted} candidate{'s' if skipped_deleted != 1 else ''} you deleted earlier stand{'s' if skipped_deleted == 1 else ''} unchanged and {'is' if skipped_deleted == 1 else 'are'} not proposed again")
+        both(f"{skipped_deleted} candidate{'s' if skipped_deleted != 1 else ''} you deleted earlier stand{'s' if skipped_deleted == 1 else ''} unchanged and {'is' if skipped_deleted == 1 else 'are'} not proposed again")
     if kept:
         count = screen.plural(len(kept), "instruction")
         if template or model is None:
-            said.append(f"{count}, each samt's fixed text (--template); the first is shown now.")
+            both(f"{count}, each samt's fixed text (--template); the first is shown now.")
         else:
             facts_chars = [len(instructions_module.facts_text(candidate)) for candidate in kept]
             tokens_in, tokens_out, _ = _next_ceiling(picture_chars=len(picture_text), facts_chars=facts_chars, checks=None)
             dollars = ledger.dollars_for(ledger.Usage(1, tokens_in, tokens_out), price)
             most = f"at most {screen.ceiling(dollars)} more" if dollars is not None else "no price to estimate the cost with"
             each = "one model call each" if len(kept) != 1 else "one model call"
-            said.append(f"{count}, {each}, {most}; the first is written now.")
-            if details:
-                said.append(_next_cost_line(calls=len(kept), picture_chars=len(picture_text), facts_chars=facts_chars, checks=None, price=price, source=source))
-    talk.lines(["To write", *to_write, *screen.body_lines(tuple(said))])
+            both(f"{count}, {each}, {most}; the first is written now.")
+            full.append(_next_cost_line(calls=len(kept), picture_chars=len(picture_text), facts_chars=facts_chars, checks=None, price=price, source=source))
+    talk.either(
+        details,
+        "\n".join(["To write", *to_write, *screen.body_lines(tuple(said))]),
+        "\n".join(["To write", *to_write, *screen.body_lines(tuple(full))]),
+        file=sys.stderr,
+        flush=True,
+    )
 
     # One instruction at a time: its title, the writer, code's checks, the text, the question.
     shelf = deep_module.reads.shelf(root, snapshot)
@@ -7791,8 +7928,7 @@ def next_body(
                 else:
                     approved += 1
                     talk.body(NEXT_APPROVED if hooked else NEXT_APPROVED_NO_HOOK)
-                    if details:
-                        talk.body(f"stored in {instructions_module.directory(root)}")
+                    talk.more(details).body(f"stored in {instructions_module.directory(root)}")
                 talk.say(NEXT_COPY_BEGIN, file=sys.stderr)
                 for line in text.splitlines():
                     talk.say(line, file=sys.stderr)
@@ -7860,20 +7996,30 @@ def next_body(
     # The result, last (rule 2): what was written and what became of it, the
     # notices and the ledger's lines, where the checks were recorded, and the
     # checks' line again.
-    talk.lines(next_result(
-        kept=len(kept),
-        by_model=by_model,
-        by_template=by_template,
-        edited_model=edited_model,
-        edited_template=edited_template,
-        fallbacks=fallbacks,
-        template=template or model is None,
-        approved=approved,
-        deleted=deleted,
-        kept_record=kept_record,
-        details=details,
-        checks_line=checks_line,
-    ))
+    def section(full: bool, beneath: bool = False) -> str:
+        return "\n".join(
+            next_result(
+                kept=len(kept),
+                by_model=by_model,
+                by_template=by_template,
+                edited_model=edited_model,
+                edited_template=edited_template,
+                fallbacks=fallbacks,
+                template=template or model is None,
+                approved=approved,
+                deleted=deleted,
+                kept_record=kept_record,
+                details=full,
+                checks_line=checks_line,
+                beneath=beneath,
+            )
+        )
+
+    talk.either(details, section(False), section(True), kept=section(True, beneath=True), file=sys.stderr, flush=True)
+    if report is not None and not details:
+        # The report `--details` printed after the checks: in the window,
+        # kept beneath the checks' one line, the result's last.
+        talk.more(details).say(render_text(report, details=True), end="")
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -7891,6 +8037,7 @@ def next_result(
     kept_record: "Recorded | None",
     details: bool,
     checks_line: str,
+    beneath: bool = False,
 ) -> tuple[str, ...]:
     """`samt next`'s result section, the last thing on stderr (rule 2 of
     docs/boundaries/screens.md): how many instructions the model wrote and
@@ -7914,10 +8061,7 @@ def next_result(
         done = f"{approved} approved, {deleted} deleted" + (f", {left} not reached" if left else "")
         sentences.append(f"{', '.join(written)}; {done}" if written else done)
     if kept_record is not None:
-        sentences.extend([*kept_record.notices, *kept_record.spent])
-        if details:
-            sentences.extend(kept_record.work)
-        sentences.extend(kept_record.recorded_lines())
+        sentences.extend(_recorded_sentences(kept_record, details=details, beneath=beneath))
     sentences.append(checks_line)
     lines = ["Result"]
     for line in sentences:

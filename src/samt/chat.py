@@ -103,7 +103,10 @@ SCREEN_NOTES = {
         "under their own title -- the investigator's opinions, which no verdict, tag "
         "or count depends on -- then a line saying shift+c checks and a line Enter "
         "starts to check with the investigator here, which says what it sends and "
-        "costs and asks before anything is spent"
+        "costs and asks before anything is spent; Enter on a claim's verdict line opens "
+        "the model's own sentence beneath it, which samt check --details prints, and "
+        "after a check with the investigator a third line opens what --details would "
+        "have printed of that run"
     ),
     "tree": (
         "the file tree: the project's files, each with the verdicts of the claims "
@@ -141,14 +144,16 @@ SCREEN_NOTES = {
         "opinions, which change no verdict -- or what the agents are when none is "
         "stored -- and a line Enter starts to run samt agents here, which says what "
         "it sends and costs and asks before anything is spent; what the last run "
-        "printed here stays beneath"
+        "printed here stays beneath, a line marked with a triangle opening what "
+        "--details would have printed there"
     ),
     "next": (
         "the Next pane: what samt next does, its store read back -- the instructions "
         "the person approved and that wait for their coding agent, the delivered, the "
         "cancelled and why, how many were deleted -- what it could name now, and a line "
         "Enter starts to run samt next here, which says what it sends and costs and asks "
-        "before anything is spent; what the last run printed here stays beneath"
+        "before anything is spent; what the last run printed here stays beneath, a line "
+        "marked with a triangle opening what --details would have printed there"
     ),
     "runs": (
         "the History pane's Runs tab: samt history's table, one line per check recorded "
@@ -186,7 +191,8 @@ SCREEN_NOTES = {
         "the agents -- measured by code; a line Enter starts to measure the checks and "
         "the observations and one to measure the agents, each paid, saying what it sends "
         "and costs and asking before its first call; and what the last of those printed "
-        "here, one line a sample project, then its result"
+        "here, one line a sample project, then its result, a line marked with a triangle "
+        "opening what --details would have printed there"
     ),
     "hooks": (
         "the Settings pane's Hooks tab: which of samt's hooks are installed here (the "

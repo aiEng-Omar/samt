@@ -699,7 +699,10 @@ def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path
     from samt.watch import pane_lines
 
     assert pane_lines(s, "agents")[:2] == ["agents' findings, x", "scope raised drift on a.py c"]
-    assert pane_lines(s, "agents")[2:] == ["", "enter  run the agents again (paid; asks first)"]
+    # Stored before this window ran them: what --details adds was not kept (step 16).
+    from samt.views import DETAILS_NOT_KEPT
+
+    assert pane_lines(s, "agents")[2:] == ["", DETAILS_NOT_KEPT, "", "enter  run the agents again (paid; asks first)"]
     for pane in ("home", "next", "history", "settings"):
         assert not set(s.findings) & set(pane_lines(s, pane)), pane
     assert Looked(looked.at, None, "x", None, False, None, False).findings == ()

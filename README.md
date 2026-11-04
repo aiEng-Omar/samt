@@ -175,6 +175,15 @@ started from the window runs the same body the command line runs, with the
 same questions, and writes only what that command writes. No verdict is the
 window's: each is the verifier's, shown as issued.
 
+There is no `--details` to type in the window. Once a command started there
+ends, each line `--details` would have printed more under is marked `▸`, and
+focus is on the last of them when its result has one. ↑↓ go from one marked line to the next, and Enter
+opens what is kept under it (`▾`) or closes it. For example, how many files no
+agent read opens to which ones, and the checks' one line opens to the report.
+On the Report tab, Enter on a claim's verdict line opens the model's own
+sentence under it. What is kept belongs to the run that just ended and stays
+only while the window is open.
+
 ## Configuration
 
 One key, for whichever provider you use: `samt setup` asks for it at a

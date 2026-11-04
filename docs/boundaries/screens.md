@@ -173,8 +173,23 @@ old screen stands; the ratchets below make sure it gets no worse.
    go; under `Running`, each agent's rounds and its line for the agents
    layer; in the result, each run against the bar with its diagnostics and
    where the transcripts are. The differences and the failed replies stay
-   without it.
-   *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`.
+   without it. In the window the flag is never typed (step 16 of
+   the plan, 2026-11-04): a command run in a pane prints
+   what it prints without it, and hands the window beside it what `--details`
+   would have printed in its place (`cli.Talk.keep`, through `Talk.either`,
+   `Talk.ask_either` and `Talk.more`); once the run ends, each line that has
+   something kept beneath it is a count line marked `▸`, and Enter opens
+   what is kept, `▾`, or closes it. Kept beneath the line it follows at the
+   terminal, or the line it stands in place of -- and, where `--details`
+   prints two blocks together, each beneath its own count (the drops beneath
+   how many were dropped, the unread block beneath how many files no agent
+   read, the record of work beneath where the checks were recorded, the
+   report beneath the checks' one line, each role's rounds beneath its line).
+   For the run that just ended only, and nowhere but in memory: after a
+   restart nothing opens, and the Agents pane says so beneath a stored
+   result. The terminal's bytes do not change, with or without the flag.
+   *Test:* `test_details_is_one_visible_flag_on_the_six_commands_and_nowhere_else`;
+   in the window, `test_watch.py`'s count-line tests.
 5. **The report is the model.** New sections copy its habits: a label, two
    spaces, the words; counts as `2 of 3`; a quoted line behind the gutter
    `|`; a path before a symbol. No boxes, no rules of dashes except the two

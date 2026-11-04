@@ -175,6 +175,7 @@ import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from difflib import SequenceMatcher
 from enum import Enum
 from functools import partial
 from pathlib import Path
@@ -189,6 +190,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Paste, Resize
+from textual.geometry import Region
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.timer import Timer
@@ -308,6 +310,8 @@ from samt.views import (
     agent_lines,
     agents_pane,
     next_pane,
+    KEPT_RUNS,
+    kept_row,
     report_rows,
     sealed_rows,
     SEALED_ABOUT,
@@ -322,6 +326,7 @@ from samt.views import (
     home_text,
     no_goal_phases,
     outline,
+    wrote_keys,
     overview,
     rows_text,
     state,
@@ -649,9 +654,89 @@ class Talked:
     on its worker (`noting`), so `reflowed` puts back together only what
     the command broke and never two of its sentences."""
 
+    folds: dict[int, tuple[str, ...]] = field(default_factory=dict)
+    """What `--details` would have printed, for the run in this pane (step
+    16 of the plan): by the index in `lines` of the line
+    it opens beneath -- a count line -- or -1, the command's own line, for
+    what came before any. Kept only here, for as long as the window is open."""
+
+    opened: set[int] = field(default_factory=set)
+    """The count lines opened by Enter: their folds are shown beneath them."""
+
+    selected: int | None = None
+    """The count line Enter opens, once the conversation ended: the last one
+    -- the result's, nearest where the pane is scrolled to -- until ↑↓ move it."""
+
+    answered_at: int = -1
+    """The index in `lines` of the last question answered; -1 before any."""
+
+    all_open: bool = False
+    """The Report tab's row (`views.kept_row`) open: everything kept, once
+    the investigator's conversation stepped aside for the report."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
+
+    def kept(self, plain: str, full: str) -> None:
+        """`Talk.keep`: `plain` is the text just said, and so the last lines
+        here; `full` what `--details` would have printed in its place. Each
+        line `full` adds is kept beneath the line of `plain` before it; each
+        run of lines it has in place of some of `plain`'s, beneath the last
+        of those. With nothing said (`plain` empty) it is beneath the line
+        said last. Only whole lines are matched: a line still being printed
+        is not a count line yet."""
+        shown = plain.split("\n")[:-1]
+        added = full.split("\n")
+        if added and added[-1] == "":
+            added.pop()
+        start = len(self.lines) - len(shown)
+        if start < 0 or tuple(self.lines[start:]) != tuple(shown):
+            # Not the tail: said out of order, which a body never does. Kept
+            # beneath the last line, so nothing --details adds is lost.
+            start, shown = len(self.lines), []
+        matcher = SequenceMatcher(a=shown, b=added, autojunk=False)
+        for tag, first, last, begin, end in matcher.get_opcodes():
+            if tag == "insert":
+                under = start + first - 1
+            elif tag == "replace":
+                under = start + last - 1
+            else:
+                continue
+            self.folds[under] = (*self.folds.get(under, ()), *added[begin:end])
+
+    def count_lines(self) -> list[int]:
+        """The lines Enter opens on, in order: each one something is kept beneath."""
+        return sorted(at for at, lines in self.folds.items() if lines)
+
+    def result_counts(self) -> list[int]:
+        """The count lines after the last question answered: the result's. A
+        command answered no has only its screen's, and focus stays where it was."""
+        return [at for at in self.count_lines() if at > self.answered_at]
+
+    def kept_lines(self) -> list[str]:
+        """Everything kept, in the order it would have been printed, each
+        sentence whole -- the lines the command's `wrap` broke joined -- and
+        each once: what the Report tab's row opens once the investigator's
+        run stepped aside, where a screen said again (`o`) kept its lines
+        again."""
+        sentences: list[str] = []
+        for at in self.count_lines():
+            before: str | None = None
+            for line in self.folds[at]:
+                if before is not None and sentences and self.breaks.joins(before, line):
+                    sentences[-1] += " " + line.strip()
+                else:
+                    sentences.append(line.strip())
+                before = line
+        return list(dict.fromkeys(sentence for sentence in sentences if sentence))
+
+    def toggled(self, at: int) -> None:
+        """Enter on a count line: what is kept beneath it shown, or hidden again."""
+        if at in self.opened:
+            self.opened.discard(at)
+        elif at in self.folds:
+            self.opened.add(at)
 
     def asked(self, prompt: str, secret: bool) -> None:
         """A question: its last line waits for the answer; a prompt of more
@@ -668,6 +753,7 @@ class Talked:
         shown = "" if answer is None or self.secret else answer
         self.lines += (self.asking + shown,)
         self.asking, self.secret = None, False
+        self.answered_at = len(self.lines) - 1
 
     def ended(self, code: int | None) -> None:
         if self.partial:
@@ -676,12 +762,25 @@ class Talked:
         self.asking, self.secret = None, False
         self.code = code
         self.failed = code is None
+        counts = self.count_lines()
+        self.selected = counts[-1] if counts else None
 
     def shown(self) -> list[str]:
         """The conversation as the pane shows it: the command, what it printed,
         the line being printed, and the question last."""
         tail = [self.partial] if self.partial else []
         return [self.command, *self.lines, *tail, *([self.asking] if self.asking is not None else [])]
+
+    def seen(self) -> list[str]:
+        """`shown`, with what is kept beneath each count line opened: what the
+        pane shows, for the chat (`talk_lines`)."""
+        head, *body = self.shown()
+        lines = [head, *(self.folds.get(-1, ()) if -1 in self.opened else ())]
+        for at, line in enumerate(body):
+            lines.append(line)
+            if at in self.opened:
+                lines.extend(self.folds.get(at, ()))
+        return lines
 
 
 # --- the session: plain state, plain transitions --------------------------------
@@ -1111,6 +1210,12 @@ class Session:
         talked = self.talked
         if talked is not None:
             talked.said(text)
+
+    def on_kept(self, plain: str, full: str) -> None:
+        """What `--details` would have printed, kept beside what was said."""
+        talked = self.talked
+        if talked is not None:
+            talked.kept(plain, full)
 
     def on_asked(self, prompt: str, secret: bool) -> None:
         talked = self.talked
@@ -1832,7 +1937,7 @@ def talk_lines(session: Session, screen: str) -> list[str]:
     """The conversation a screen shows, as its pane shows it (`Talked.shown`);
     none when it shows none."""
     talked = talk_shown(session, screen)
-    return [] if talked is None else talked.shown()
+    return [] if talked is None else talked.seen()
 
 
 def home_facts(session: Session) -> Facts:
@@ -1985,7 +2090,7 @@ def pane_lines(session: Session, pane: str) -> list[str]:
     if pane == "home":
         return home_lines(session)
     if pane == "agents":
-        return agents_pane(agents_section(session))
+        return agents_pane(agents_section(session), ran_here="agents" in session.talks)
     if pane == "next":
         return next_lines(session)
     if pane in ("history", "settings"):
@@ -2046,6 +2151,11 @@ def _noted[T](breaks: Breaks, work: Callable[[], T]) -> T:
 
 
 def reflowed(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> list[str]:
+    """`_units` flattened: the lines as the pane draws them."""
+    return [row for _, _, rows in _units(lines, width, breaks) for row in rows]
+
+
+def _units(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> list[tuple[int, int, list[str]]]:
     """A command's lines broken at the pane's `width` between words, each
     continuation under its own line's column -- after the last run of two
     spaces in the first half of the line (`  ok    key         ...`), else
@@ -2057,15 +2167,18 @@ def reflowed(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> 
     A conversation hands `breaks`, where the command's `screen.wrap` broke
     its lines: what it noted is the answer, and the text's shape only for
     lines `wrap` never made. A broken-off line it noted keeps the command's
-    own hanging column."""
-    out: list[str] = []
+    own hanging column. Each unit is the rows one line, or one line and the
+    lines broken off it, make: the index of its first line and its last
+    among `lines`, then its rows."""
+    out: list[tuple[int, int, list[str]]] = []
     waiting = list(lines)
     at = 0
     while at < len(waiting):
+        first = at
         line = waiting[at]
         at += 1
         if width <= 0 or len(line) <= width:
-            out.append(line)
+            out.append((first, first, [line]))
             continue
         indent = len(line) - len(line.lstrip(" "))
         columns = [gap.end(1) for gap in _GAP.finditer(line) if gap.end(1) <= width // 2]
@@ -2084,7 +2197,7 @@ def reflowed(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> 
         # A backtick-quoted command is one word, as the command keeps it
         # (`hooks.status`): it is typed whole, so it is read whole.
         whole = _QUOTED.sub(lambda quoted: quoted.group(0).replace(" ", "\x00"), line)
-        out.extend(
+        rows = [
             each.replace("\x00", " ")
             for each in textwrap.wrap(
                 whole,
@@ -2094,8 +2207,84 @@ def reflowed(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> 
                 break_on_hyphens=False,
             )
             or [line]
-        )
+        ]
+        out.append((first, at - 1, rows))
     return out
+
+
+FOLD_MARK = {False: "▸", True: "▾"}
+"""Beside a count line of a conversation that ended: what `--details` would
+have printed is kept beneath it, closed or open (`views.FOLD_GLYPH`'s two)."""
+
+
+@dataclass(frozen=True)
+class TalkRow:
+    """One row of a conversation as its pane draws it: the text; the count
+    line it marks (`Talked.folds`' index), when it carries the mark; whether
+    it is kept text, opened beneath its count line; and the count line it
+    belongs to -- its own sentence's rows and what opened beneath it -- so
+    the view can be brought to all of them at once."""
+
+    text: str
+    count: int | None = None
+    kept: bool = False
+    of: int | None = None
+
+
+def _sentence_start(lines: list[str], at: int, breaks: Breaks) -> int:
+    """The first line of the sentence the line `at` ends: back over each line
+    the command's `wrap` broke off the one before it, so the mark goes where
+    the count begins (`The checks: ...`, not `phase 2 of 2`)."""
+    while at > 0:
+        before, line = lines[at - 1], lines[at]
+        noted = breaks.joins(before, line)
+        indent = len(line) - len(line.lstrip(" "))
+        if not (noted if noted is not None else _broken_off(before, line, indent)):
+            break
+        at -= 1
+    return at
+
+
+def _marked(text: str, open: bool) -> str:
+    """A count line with its mark in its first column, its words where they were."""
+    mark = FOLD_MARK[open]
+    return f"{mark}{text[1:]}" if text.startswith(" ") else f"{mark} {text}"
+
+
+def conversation_rows(talked: "Talked", width: int) -> list[TalkRow]:
+    """A conversation as its pane draws it at `width` (`reflowed`): the
+    command's line, then what it printed and its question; once it has
+    ended, each count line marked and what is kept beneath an open one
+    drawn under it -- the window's `--details` (step 16 of
+    the plan). While it runs nothing is marked: the
+    question is where a person is."""
+    shown = talked.shown()
+    head, body = shown[0], shown[1:]
+    counts = talked.count_lines() if talked.code is not None else []
+    rows: list[TalkRow] = []
+    if -1 in counts:
+        rows.append(TalkRow(_marked(head, -1 in talked.opened), count=-1, of=-1))
+        if -1 in talked.opened:
+            rows.extend(TalkRow(line, kept=True, of=-1) for line in reflowed(talked.folds[-1], width, talked.breaks))
+    else:
+        rows.append(TalkRow(head))
+    starts = {_sentence_start(body, at, talked.breaks): at for at in counts if 0 <= at < len(body)}
+    inside: int | None = None  # the count line whose sentence the rows are in
+    for first, last, unit in _units(body, width, talked.breaks):
+        marked = next((starts[at] for at in range(first, last + 1) if at in starts), None)
+        if marked is not None:
+            inside = marked
+        for number, text in enumerate(unit):
+            if number == 0 and marked is not None:
+                rows.append(TalkRow(_marked(text, marked in talked.opened), count=marked, of=marked))
+            else:
+                rows.append(TalkRow(text, of=inside))
+        for at in range(first, last + 1):
+            if at in counts and at in talked.opened:
+                rows.extend(TalkRow(line, kept=True, of=at) for line in reflowed(talked.folds[at], width, talked.breaks))
+            if at == inside:
+                inside = None
+    return rows
 
 
 _QUOTED = re.compile(r"`[^`\n]*`")
@@ -2271,8 +2460,27 @@ def observed(session: Session) -> list[str]:
 def run_rows(session: Session) -> list[Todo]:
     """The Report tab's two run rows under the outline (`views.report_rows`):
     `shift+c` priced as everywhere, and the investigator's, which Enter
-    starts. None where there is no goal to check."""
-    return [] if session.inputs is None else report_rows(run_price(session), session.model_needed)
+    starts -- then, after the investigator's run in this window, the row
+    that opens what `--details` would have shown of it (`views.kept_row`).
+    None where there is no goal to check."""
+    if session.inputs is None:
+        return []
+    rows = report_rows(run_price(session), session.model_needed)
+    kept = investigated(session)
+    if kept is not None:
+        rows.append(kept_row(kept.kept_lines(), kept.all_open))
+    return rows
+
+
+def investigated(session: Session) -> "Talked | None":
+    """The investigator's run on the Report tab, ended and stepped aside for
+    the report, when it kept what `--details` would have printed; else None.
+    A check since drops it (`Session.on_check_done`): its lines are then of
+    a run no longer on screen."""
+    talked = session.talks.get("report")
+    if talked is None or talked.code is None or not talked.handed or session.talking == "report":
+        return None
+    return talked if talked.kept_lines() else None
 
 
 def agents_section(session: Session) -> list[str]:
@@ -2341,6 +2549,22 @@ def transcript_text(session: Session) -> Text:
     return Text("\n").join(lines)
 
 
+def transcript_rows(rows: list[TalkRow], selected: int | None) -> Text:
+    """A finished conversation as styled rows (`conversation_rows`): the
+    command's line dim, the count line Enter opens bright, what is kept
+    beneath an open one dim -- `Text(str)` parts only, never markup."""
+    lines: list[Text] = []
+    for number, row in enumerate(rows):
+        if row.count is not None:
+            style = f"bold {BRIGHT}" if row.count == selected else ""
+        elif row.kept or number == 0:
+            style = SECONDARY
+        else:
+            style = ""
+        lines.append(Text(row.text, style=style))
+    return Text("\n").join(lines)
+
+
 WITHHELD_WORDS = "this tab is not shown to the chat"
 """First on the ask field's frame while a screen the chat is handed nothing
 of is open (`chat.WITHHELD`): a question typed there is about the project,
@@ -2396,12 +2620,19 @@ terminal -- Tab, and PageUp and PageDown, which move what it printed: a draft
 is read before it is approved, and it is longer than the pane."""
 
 
-def hints(session: Session, menu: bool = False, answering: bool = False) -> str:
+COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  esc menu"
+"""In a conversation's lines once it ended with count lines (`Transcript`)."""
+
+
+def hints(session: Session, menu: bool = False, answering: bool = False, counting: bool = False) -> str:
     """What the keys do here -- in the sidebar, in a command's answer field,
-    or in the pane that is open -- then the keys that work everywhere."""
+    in a finished conversation's count lines, or in the pane that is open --
+    then the keys that work everywhere."""
     if answering:
         return ANSWER_HINTS
-    if menu:
+    if counting:
+        here = COUNT_HINTS
+    elif menu:
         here = MENU_HINTS
     elif session.screen == "runs" and session.opened_run is not None:
         here = OPENED_RUN_HINTS
@@ -2869,7 +3100,9 @@ class Bridge:
         terminal -- the window only exists at one -- and no line ever waiting
         unread: a field hands over one line at a time, and what the console
         holds is keys for the window."""
-        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False, progress=self.went)
+        return Talk(
+            ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False, progress=self.went, keep=self.keep
+        )
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
@@ -2879,6 +3112,11 @@ class Bridge:
     def went(self, words: str) -> None:
         """Where the command is now (`Talk.went`), for the status line."""
         self._app.call_from_thread(self._app._went, words)
+
+    def keep(self, plain: str, full: str) -> None:
+        """What `--details` would have printed in place of what was just said
+        (`Talk.keep`), after it, in order."""
+        self._app.call_from_thread(self._app._kept, plain, full)
 
     def ask(self, prompt: str) -> str:
         return self._wait(prompt, secret=False)
@@ -2957,6 +3195,43 @@ class QuitField(Input):
         self.cursor_blink = False
 
 
+class Transcript(VerticalScroll):
+    """What a conversation printed, which scrolls. Once it has ended with
+    lines kept beneath its count lines (`Talked.folds`, the window's
+    `--details`), ↑↓ go from one count line to the next -- and scroll on
+    past the first and the last -- and Enter opens what is kept beneath the
+    one marked, or closes it (step 16 of the plan)."""
+
+    BINDINGS = [Binding("enter", "app.open_count", "Open what --details adds", show=False)]
+
+    pending: tuple[Region, bool] | None = None
+    """The count line to bring into view, with what opened beneath it, and
+    whether to put it at the top: kept until the lines are laid out at
+    their new length, which a fold opened at the end needs first."""
+
+    def scroll_pending(self) -> None:
+        if self.pending is None:
+            return
+        region, top = self.pending
+        if region.bottom > self.virtual_size.height:
+            return  # not laid out yet: the resize that follows brings it here
+        self.pending = None
+        self.scroll_to_region(region, animate=False, top=top, immediate=True)
+
+    def on_resize(self, event: Resize) -> None:
+        self.scroll_pending()
+
+    def action_scroll_up(self) -> None:
+        # Never animated: a scroll still moving would carry the view away
+        # from a count line opened while it moves.
+        if not self.app._step_count(self, -1):  # type: ignore[attr-defined]
+            self.scroll_up(animate=False)
+
+    def action_scroll_down(self) -> None:
+        if not self.app._step_count(self, 1):  # type: ignore[attr-defined]
+            self.scroll_down(animate=False)
+
+
 class Conversation(Vertical):
     """A command's conversation in its pane: what it printed, scrolling, then
     its question's line pinned beneath -- the prompt, and the answer field
@@ -2967,8 +3242,12 @@ class Conversation(Vertical):
     """What the transcript last drew: the window redraws on any change, and
     only new lines may move a person reading back."""
 
+    folded: tuple[object, ...] | None = None
+    """Its count lines as last drawn, open or not, and the one marked: a
+    change there moves the view to that line, never to the end."""
+
     def compose(self) -> ComposeResult:
-        with VerticalScroll(classes="said"):
+        with Transcript(classes="said"):
             yield Static(classes="transcript", markup=False)
         with Horizontal(classes="question"):
             yield Static(classes="prompt", markup=False)
@@ -3006,12 +3285,22 @@ class Outline(Tree):
 
 class ReportOutline(Outline):
     """The report body behind `#lines`: ↓ on its last line moves down to what
-    is under it -- the observations, then the run rows -- when shown."""
+    is under it -- the observations, then the run rows -- when shown. Enter
+    on a claim's verdict line whose sentence is the model's, not code's
+    words, opens that sentence beneath it, or closes it: what `--details`
+    adds to the report (step 16 of the plan); on every
+    other line Enter folds and unfolds, as before."""
 
     def action_cursor_down(self) -> None:
         if self.cursor_line >= self.last_line and _below_outline(self.app, up=False, after="#lines"):
             return
         super().action_cursor_down()
+
+    def action_select_cursor(self) -> None:
+        node = self.cursor_node
+        if node is not None and self.app._toggle_wrote(node.data):  # type: ignore[attr-defined]
+            return
+        super().action_select_cursor()
 
 
 class RowItem(ListItem):
@@ -3477,6 +3766,11 @@ class WatchApp(App[None]):
         """The file tree as last built, so a render that changes nothing rebuilds nothing."""
         self._outline: list[Node] | None = None
         """The report outline as last built, likewise."""
+        self._wrote: set[tuple] = set()
+        """The claims of the Report tab opened by Enter on their verdict line,
+        showing the model's sentence beneath it as `--details` does; for the
+        report they were opened on (`_wrote_for`), and no other."""
+        self._wrote_for: object | None = None
         self._opened: set[OpenKey] = set()
         """What the reader opened on the state screen: a fold, by the index of
         the first Done line behind it, or a row, by its line's index."""
@@ -3916,10 +4210,58 @@ class WatchApp(App[None]):
         command's answer field's, or the pane's."""
         if not self.is_running:
             return
-        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused(), self._answering()))
+        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused(), self._answering(), self._counting()))
 
     def _answering(self) -> bool:
         return isinstance(self.focused, AnswerField)
+
+    def _counting(self) -> bool:
+        """Is focus in a finished conversation's lines that have count lines?"""
+        focused = self.focused
+        if not isinstance(focused, Transcript):
+            return False
+        talked = self._talked_in(focused)
+        return talked is not None and talked.code is not None and bool(talked.count_lines())
+
+    def _talked_in(self, transcript: Transcript) -> "Talked | None":
+        """The conversation a transcript widget draws (`_render_talks`' table)."""
+        conversation = transcript.parent
+        screen = {
+            "talk-home": "home",
+            "talk-report": self.session.tab,
+            "talk-settings": self.session.settings_tab,
+            "talk-agents": "agents",
+            "talk-next": "next",
+        }.get(conversation.id if conversation is not None else "")
+        return None if screen is None else talk_shown(self.session, screen)
+
+    def _step_count(self, transcript: Transcript, step: int) -> bool:
+        """↑ or ↓ in a finished conversation: the count line before or after
+        the one marked. False where there is none, so the lines scroll."""
+        talked = self._talked_in(transcript)
+        if talked is None or talked.code is None:
+            return False
+        counts = talked.count_lines()
+        if talked.selected not in counts:
+            return False
+        at = counts.index(talked.selected) + step
+        if not 0 <= at < len(counts):
+            return False
+        talked.selected = counts[at]
+        self._render_talks()
+        return True
+
+    def action_open_count(self) -> None:
+        """Enter on a count line: what `--details` would have printed beneath
+        it, opened or closed. Nothing anywhere else in the lines."""
+        focused = self.focused
+        if not isinstance(focused, Transcript):
+            return
+        talked = self._talked_in(focused)
+        if talked is None or talked.code is None or talked.selected is None:
+            return
+        talked.toggled(talked.selected)
+        self._render_talks()
 
     def _menu_focused(self) -> bool:
         return self.focused is self.query_one("#sidebar")
@@ -4069,6 +4411,12 @@ class WatchApp(App[None]):
         self.session.on_said(text)
         self._render_talks()
 
+    def _kept(self, plain: str, full: str) -> None:
+        """On the loop: what `--details` would have printed, kept beneath its
+        count line; the pane marks the line once the conversation ends."""
+        self.session.on_kept(plain, full)
+        self._render_talks()
+
     def _went(self, words: str) -> None:
         """On the loop: where the command running is now, on the status line,
         which is all it changes."""
@@ -4181,6 +4529,13 @@ class WatchApp(App[None]):
         if isinstance(item, TodoItem) and item.todo.runs == "investigate":
             # The Report tab's row: `samt check --deep`, which asks first.
             self.action_investigate()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == KEPT_RUNS:
+            # The investigator's run as --details shows it: opened or closed.
+            kept = investigated(self.session)
+            if kept is not None:
+                kept.all_open = not kept.all_open
+                self._render()
             return
         if isinstance(item, TodoItem) and item.todo.runs is not None and item.todo.runs.split()[0] == "seal":
             # A row of the Sealed tab: `samt seal` with the row's arguments.
@@ -4402,9 +4757,55 @@ class WatchApp(App[None]):
         kept = where == "health" and talked is not None and talked.handed
         if self.session.pane in ("history", "settings") and not (kept and self.session.screen == "health"):
             self._read_shown()
-        if isinstance(self.focused, AnswerField) or self.focused is None:
+        counted = (
+            where == self.session.screen
+            and talked is not None
+            and talk_shown(self.session, where) is talked
+            and bool(talked.result_counts())
+        )
+        if counted and not isinstance(self.focused, (AskField, QuitField)) and not self._menu_focused():
+            # Its result has count lines on screen: focus on them, the last
+            # marked, so Enter opens what `--details` would have shown.
+            self.call_after_refresh(self._focus_counts, where)
+        elif isinstance(self.focused, AnswerField) or self.focused is None:
             self.call_after_refresh(self._focus_screen)
         return said
+
+    def _toggle_wrote(self, key: object) -> bool:
+        """Enter on the Report tab's line `key`: when it is a claim the model's
+        sentence belongs to (`views.wrote_keys`), that sentence beneath it,
+        opened or closed, and True; else False, and Enter folds as before."""
+        if not isinstance(key, tuple) or key not in wrote_keys(self.session.report):
+            return False
+        if key in self._wrote:
+            self._wrote.discard(key)
+        else:
+            self._wrote.add(key)
+        # Rebuilt; the cursor back on the claim once the tree has its lines,
+        # and the sentence opened beneath it scrolled into view.
+        self._render_body()
+        self.call_after_refresh(self._show_wrote, key)
+        return True
+
+    def _show_wrote(self, key: tuple) -> None:
+        if not self.is_running:
+            return
+        widget = self.query_one("#lines", Outline)
+        node = next((each for each in _walk_tree(widget.root) if each.data == key), None)
+        if node is None:
+            return
+        widget.move_cursor(node)
+        if key in self._wrote and node.children:
+            widget.scroll_to_node(node.children[-1], animate=False)
+
+    def _focus_counts(self, screen: str) -> None:
+        if not self.is_running or self.session.screen != screen:
+            return
+        talk = self._conversation(screen)
+        if talk is None:
+            self._focus_screen()
+            return
+        talk.query_one(".said", Transcript).focus()
 
     def _follow_answers(self) -> str | None:
         """`samt setup`'s answers as just read, from now on: whether the test
@@ -4507,7 +4908,7 @@ class WatchApp(App[None]):
             self.call_after_refresh(self._render_talks)
         askrow.border_subtitle = status(session)[0]
         self.query_one("#ask", Input).placeholder = ASK_WITHHELD_PLACEHOLDER if screen in WITHHELD else ASK_PLACEHOLDER
-        self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
+        self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering(), self._counting()))
         self._render_talks()
         self._render_setup_rows()
         self._render_measure_rows()
@@ -4682,15 +5083,16 @@ class WatchApp(App[None]):
                 or (writing and screen == "next")
                 or (investigating and screen == session.talking)
             )
+            # Once it ended, its count lines are marked and what is kept
+            # beneath an open one is drawn under it (`conversation_rows`).
+            rows = conversation_rows(talked, fits) if asking is None else None
             drawn = (tuple(shown), fits, asking, whole_here)
+            folded = (tuple(rows or ()), talked.selected)
             changed = drawn != widget.drawn
-            if changed:
-                widget.drawn = drawn
-                text = Text(shown[0], style=SECONDARY)
-                for line in reflowed(shown[1:], fits, talked.breaks):
-                    text.append("\n")
-                    text.append(Text(line))
-                widget.query_one(".transcript", Static).update(text)
+            moved = folded != widget.folded
+            if changed or moved:
+                widget.drawn, widget.folded = drawn, folded
+                widget.query_one(".transcript", Static).update(transcript_rows(rows, talked.selected) if rows is not None else self._plain_talk(shown, fits, talked))
             # No taller than the pane lets the conversation be, so the lines it
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.
@@ -4703,10 +5105,37 @@ class WatchApp(App[None]):
             # reading back where they are.
             if changed:
                 said.anchor()
+            elif moved and rows is not None:
+                # A count line opened, closed or moved to: it stays in view,
+                # where the last line held before.
+                said.anchor(False)
+                at = next((y for y, row in enumerate(rows) if row.count is not None and row.count == talked.selected), None)
+                if at is not None:
+                    beneath = 0
+                    while at + 1 + beneath < len(rows) and rows[at + 1 + beneath].of == talked.selected:
+                        beneath += 1
+                    opened = any(row.kept for row in rows[at + 1 : at + 1 + beneath])
+                    # The line and what opened beneath it, the line first
+                    # where both do not fit.
+                    region = Region(0, at, 1, 1 + beneath)
+                    # After the lines' own layout, so a fold opened at the
+                    # end has the room to be scrolled to.
+                    assert isinstance(said, Transcript)
+                    said.pending = (region, opened)
+                    said.call_after_refresh(said.scroll_pending)
             widget.query_one(".question").set_class(asking is not None, "-shown")
             widget.query_one(".prompt", Static).update(Text(asking or ""))
             widget.query_one(".answer").set_class(talked.secret, "-off")
             widget.query_one(".hidden").set_class(not talked.secret, "-off")
+
+    @staticmethod
+    def _plain_talk(shown: list[str], fits: int, talked: "Talked") -> Text:
+        """A conversation's lines with nothing marked: while it runs, or asks."""
+        text = Text(shown[0], style=SECONDARY)
+        for line in reflowed(shown[1:], fits, talked.breaks):
+            text.append("\n")
+            text.append(Text(line))
+        return text
 
     def _render_setup_rows(self) -> None:
         """The Setup tab's rows that start a command (`views.setup_rows`),
@@ -4940,7 +5369,11 @@ class WatchApp(App[None]):
     # by hand carried over.
 
     def _render_body(self) -> None:
-        nodes = outline(self.session.report, self.session.inputs)
+        report = self.session.report
+        if report is not self._wrote_for:
+            # A claim's place in another report is another claim.
+            self._wrote, self._wrote_for = set(), report
+        nodes = outline(report, self.session.inputs, frozenset(self._wrote))
         if nodes == self._outline:
             return
         widget = self.query_one("#lines", Outline)
@@ -5021,6 +5454,13 @@ def _walk(nodes: Iterable[Node]) -> Iterable[Node]:
     for node in nodes:
         yield node
         yield from _walk(node.children)
+
+
+def _walk_tree(node: TreeNode) -> Iterable[TreeNode]:
+    """Every node of a widget's tree under `node`, in order."""
+    for child in node.children:
+        yield child
+        yield from _walk_tree(child)
 
 
 def _visible(tree: Outline) -> list[str]:

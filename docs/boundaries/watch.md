@@ -199,6 +199,16 @@ becoming a second judge or a quiet spender:
   `paint(line).plain == line` still holds); before a run the state screen's
   rows fold a long run of same-tag Done lines behind one line
   (`views.fold_rows`) and a line with a claim beside it is never folded.
+  What `--details` adds is behind Enter, never on by default (step 16 of
+  the plan): on the Report tab, Enter on a claim's verdict
+  line opens the line `report.py` prints beneath it under `--details`, the
+  model's sentence (`views.outline`'s `wrote`), and nothing else changes in
+  the outline; a command run in a pane keeps what `--details` would have
+  printed beneath the line it belongs under, marked `▸` once the run ends
+  (`Talked.folds`, `conversation_rows`), the investigator's on a third row of
+  the Report tab since its lines step aside for the report (`views.kept_row`).
+  Kept for the run that just ended, in memory only; a check since drops the
+  investigator's.
   Every command is one key scheme: Shift + letter. Seven keys mean the same
   thing whether the ask field has focus or not (`watch.COMMAND_KEYS`,
   declined by `AskField.check_consume_key` so Textual does not hand them to
