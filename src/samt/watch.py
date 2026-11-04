@@ -79,8 +79,7 @@ criterion's timeline; the spend), `samt setup --show`, `samt doctor
 --offline`, what `samt measure` recorded, bare `samt hooks` -- each read by
 the command's own function through `cli` when its tab opens, on a worker of
 its own (`read_tab`), never a model, never a write, and each broken at the
-pane's width under its own column (`reflowed`). What the window cannot start
-yet, a line names the command to type. Agents shows the newest stored
+pane's width under its own column (`reflowed`). Agents shows the newest stored
 result of `samt agents` and the line Enter runs them on; Next, `samt next`'s
 store read back -- the instructions approved and waiting, delivered,
 cancelled, how many deleted -- what it could name now, and the line Enter
@@ -95,7 +94,9 @@ Agents pane and `samt next` from the Next pane, each one's checks' report
 then the Phases pane's; `samt check --deep` from the Report tab's row, its
 report the Phases pane's and its observations a section of their own under
 the outline; `samt doctor`'s probe from the Health tab -- the last two asking
-`Run it? [y/N]` where the command line asks nothing) runs as a
+`Run it? [y/N]` where the command line asks nothing; `samt seal` from the
+Sealed tab; `samt measure` and its agents layer from the Measure tab, the
+sample project it is on said on the status line while it runs) runs as a
 conversation (the plan, "The
 conversation"): the command's own body in `cli`, on the worker, with a
 pane's `Talk` (`Bridge`) in place of the terminal's -- every line it prints
@@ -246,6 +247,7 @@ from samt.cli import (
     history_spend,
     hooks_lines,
     measure_lines,
+    measure_row,
     observation_lines,
     on_record,
     retried_line, typed_price,
@@ -311,6 +313,7 @@ from samt.views import (
     PROBE_WORDS,
     contradictions,
     hooks_rows,
+    measure_rows,
     setup_rows,
     recorded_lines,
     distance,
@@ -455,6 +458,8 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
         "samt hooks --uninstall",
         lambda root, talk: hooks_body(root, install=False, agent=None, talk=talk, confirm=True),
     ),
+    "measure": ("samt measure", lambda root, talk: measure_row(root, agents=False, talk=talk)),
+    "measure-agents": ("samt measure --layer agents", lambda root, talk: measure_row(root, agents=True, talk=talk)),
 }
 """What a row of a pane starts (`views.Todo.runs`): the command as it would
 be typed, and its body in `cli` -- the one the command line runs, with a
@@ -479,7 +484,10 @@ through `probe_run`: each one's four items, then `Run it? [y/N]`, which the
 command line does not ask (question 11). Step 11 starts `samt seal` from the
 `Sealed` tab through `seal_run`: show, run, remove, run every one, or a draft
 -- its four items and `Run it? [y/N]` before its first call, then the
-session's own questions."""
+session's own questions. Step 12 starts `samt measure` and `samt measure
+--layer agents` from Settings' Measure tab (`cli.measure_row`): the
+command's four items and `Run it? [y/N]`, one line a sample project under
+`Running`, the project it is on said on the status line, and the result."""
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -629,6 +637,10 @@ class Talked:
     handed: bool = False
     """The command handed the window its result -- a check's run, the
     doctor's checks -- which its screen then shows (`STEPS_ASIDE`)."""
+
+    progress: str | None = None
+    """Where a command that runs for minutes says it is now (`Talk.went`:
+    `samt measure`'s sample project), for the status line while it runs."""
 
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
@@ -1074,6 +1086,12 @@ class Session:
         talked = self.talked
         if talked is not None:
             talked.asked(prompt, secret)
+
+    def on_went(self, words: str) -> None:
+        """Where the command running says it is now, for the status line."""
+        talked = self.talked
+        if talked is not None:
+            talked.progress = words
 
     def on_answered(self, answer: str | None) -> None:
         """An answer typed, or end of input (None: Escape, or the window
@@ -1829,13 +1847,6 @@ CRITERION_ASK = (
 HEALTH_PROBE = ("", f"enter  {PROBE_WORDS}")
 """Under the Health tab's checks: the line Enter starts `samt doctor`'s
 probe on (`probe_run`), which asks before its call."""
-MEASURE_TO_CHANGE = (
-    "",
-    "To measure",
-    "  `samt measure` in a terminal: the checks and the observations (paid; it says what it "
-    "sends and costs, then asks)",
-    "  `samt measure --layer agents` in a terminal: the agents (paid; it asks first)",
-)
 MCP = (
     "",
     "MCP",
@@ -1843,12 +1854,14 @@ MCP = (
     "this folder itself, from its own configuration, which samt does not write. See the "
     'README, "MCP server".',
 )
-"""What each tab of Settings adds under its command's lines: the line Enter
-starts the command on, or -- while the window cannot yet start it -- the
-command to type. Under the Hooks tab's status, how another program starts
-samt's MCP server, which neither the window nor any command does for it."""
+"""What a tab of Settings adds under its command's lines: on the Health tab,
+the line Enter starts the probe on; under the Hooks tab's status, how
+another program starts samt's MCP server, which neither the window nor any
+command does for it. The Setup, Measure and Hooks tabs' rows that start a
+command are a list of their own beneath (`views.setup_rows`, `measure_rows`,
+`hooks_rows`)."""
 
-_AFTER = {"health": HEALTH_PROBE, "measure": MEASURE_TO_CHANGE, "hooks": MCP}
+_AFTER = {"health": HEALTH_PROBE, "hooks": MCP}
 
 
 def hooks_below(session: Session) -> list[str]:
@@ -1866,8 +1879,7 @@ def tab_lines(session: Session, tab: str) -> list[str]:
     """What a tab of History or Settings shows: Runs, the command's table or
     a run opened to its report, as recorded; Criterion, the question and the
     timeline last asked for; every other, its command's lines as last read,
-    and under a Settings tab the command to type for what the window does
-    not start yet."""
+    and what a Settings tab adds under them (`_AFTER`)."""
     if tab == "runs":
         if "runs" in session.read:
             return list(session.read["runs"])  # the read failed: said, never "no run"
@@ -2173,8 +2185,11 @@ def status(session: Session) -> list[str]:
         parts.append(f"answering (model call {session.chat_call_now or 1})...")
     elif session.busy is Tier.COMMAND:
         waiting = session.waiting
+        talked = session.talked
         if waiting is not None:
             parts.append(f"{waiting.command}: waiting for your answer")
+        elif talked is not None and talked.progress is not None:
+            parts.append(f"{talked.command}: {talked.progress}...")
         else:
             parts.append(f"{session.busy_words()}...")
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
@@ -2257,7 +2272,7 @@ _SCREEN_HINTS = {
     "spend": "↑↓ scroll  esc menu",
     "setup": "↑↓ move  enter start  esc menu",
     "health": "↑↓ scroll  enter run the probe  esc menu",
-    "measure": "↑↓ scroll  esc menu",
+    "measure": "↑↓ move  enter start  esc menu",
     "hooks": "↑↓ move  enter start  esc menu",
 }
 
@@ -2746,12 +2761,16 @@ class Bridge:
         terminal -- the window only exists at one -- and no line ever waiting
         unread: a field hands over one line at a time, and what the console
         holds is keys for the window."""
-        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False)
+        return Talk(ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False, progress=self.went)
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
         text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
         self._app.call_from_thread(self._app._said, text)
+
+    def went(self, words: str) -> None:
+        """Where the command is now (`Talk.went`), for the status line."""
+        self._app.call_from_thread(self._app._went, words)
 
     def ask(self, prompt: str) -> str:
         return self._wait(prompt, secret=False)
@@ -3190,11 +3209,13 @@ class WatchApp(App[None]):
     AnswerField.-off { display: none; }
     #setup-rows { height: auto; display: none; }
     #setup-rows.-shown { display: block; }
-    #agents-ask, #hooks-agents, #hooks-rows { height: auto; display: none; }
-    #agents-ask.-shown, #hooks-agents.-shown, #hooks-rows.-shown { display: block; }
+    #agents-ask, #hooks-agents, #hooks-rows, #measure-rows { height: auto; display: none; }
+    #agents-ask.-shown, #hooks-agents.-shown, #hooks-rows.-shown, #measure-rows.-shown { display: block; }
     /* A conversation on the Hooks tab has the pane: the list of files above
-       its question is all on screen at 80 by 24. */
-    #pane-settings.-talking #settings-scroll, #pane-settings.-talking #hooks-rows { display: none; }
+       its question is all on screen at 80 by 24; so has the probe's on the
+       Health tab and the measure's on the Measure tab, its four items. */
+    #pane-settings.-talking #settings-scroll, #pane-settings.-talking #hooks-rows,
+    #pane-settings.-talking #measure-rows { display: none; }
     /* And one on the Agents pane, always, with its title and its rule too:
        its four items are all on screen above its question at 80 by 24, and
        the command's own line heads the transcript in the title's place. */
@@ -3330,6 +3351,7 @@ class WatchApp(App[None]):
         """Home's rows as last built, so a render that changes none rebuilds none."""
         self._setup_rows: list[Todo] | None = None
         self._hooks_rows = False
+        self._measure_rows = False
         """The Setup tab's rows as last built, likewise."""
         self._report_rows: list[Todo] | None = None
         """The Report tab's run rows as last built, likewise."""
@@ -3449,6 +3471,8 @@ class WatchApp(App[None]):
                             yield Static(id="settings", classes="words", markup=False)
                         # The Setup tab's rows that start a command, then its conversation.
                         yield ListView(id="setup-rows")
+                        # The Measure tab's rows: `samt measure`, and its agents layer.
+                        yield ListView(id="measure-rows")
                         # The Hooks tab's rows, and the install's list of agents
                         # in their place while it is open.
                         yield Static(id="agents-ask", classes="words", markup=False)
@@ -3739,6 +3763,9 @@ class WatchApp(App[None]):
         if screen == "hooks":
             self.query_one("#hooks-agents" if self.session.choosing is not None else "#hooks-rows", ListView).focus()
             return
+        if screen == "measure":
+            self.query_one("#measure-rows", ListView).focus()
+            return
         if screen == "agents":
             self.query_one("#agents-scroll").focus()
             return
@@ -3930,6 +3957,13 @@ class WatchApp(App[None]):
         """On the loop: what the command printed."""
         self.session.on_said(text)
         self._render_talks()
+
+    def _went(self, words: str) -> None:
+        """On the loop: where the command running is now, on the status line,
+        which is all it changes."""
+        self.session.on_went(words)
+        if self.is_running:
+            self.query_one("#askrow").border_subtitle = status(self.session)[0]
 
     def _asked(self, prompt: str, secret: bool) -> None:
         """On the loop: the command's question, last in its pane, the field
@@ -4365,6 +4399,7 @@ class WatchApp(App[None]):
         self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering()))
         self._render_talks()
         self._render_setup_rows()
+        self._render_measure_rows()
         self._render_hooks()
         self.query_one("#quitrow").set_class(session.quitting, "-shown")
         waiting_in = pane_of(session.talking) if session.waiting is not None and session.talking else None
@@ -4496,7 +4531,7 @@ class WatchApp(App[None]):
         whole = session.talking == "home"
         self.query_one("#pane-home").set_class(whole, "-talking")
         self.query_one("#talk-home", Conversation).set_class(whole, "-whole")
-        hooks = session.talking in ("hooks", "health") and session.settings_tab == session.talking
+        hooks = session.talking in ("hooks", "health", "measure") and session.settings_tab == session.talking
         self.query_one("#pane-settings").set_class(hooks, "-talking")
         self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
         agents = session.talking == "agents"
@@ -4575,6 +4610,17 @@ class WatchApp(App[None]):
         widget.clear()
         widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+
+    def _render_measure_rows(self) -> None:
+        """The Measure tab's rows that start `samt measure` (`views.measure_rows`),
+        built once; shown on that tab alone."""
+        widget = self.query_one("#measure-rows", ListView)
+        widget.set_class(self.session.screen == "measure", "-shown")
+        if not self._measure_rows:
+            built = measure_rows()
+            self._measure_rows = True
+            widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in built), opinion=False) for row in built)
+            widget.index = 0
 
     def _render_hooks(self, width: int | None = None) -> None:
         """The Hooks tab under bare `samt hooks`' lines (`hooks_below`): the
@@ -4753,6 +4799,8 @@ class WatchApp(App[None]):
             if screen == "setup":
                 rows = setup_rows(session.consent.paused, session.consent.set_up)
                 lines += [line for row in rows for line in row.lines()]
+            elif screen == "measure":
+                lines += [line for row in measure_rows() for line in row.lines()]
             elif screen == "hooks":
                 lines += hooks_below(session)
         # The command run here, as the pane shows it: a hidden answer is in

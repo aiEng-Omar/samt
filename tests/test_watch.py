@@ -3704,6 +3704,9 @@ SETUP_ROWS = (samt.views.SETUP_WORDS, samt.views.PAUSE_WORDS, samt.views.PAUSE_A
 HOOKS_ROWS = (samt.views.HOOKS_INSTALL_WORDS, samt.views.HOOKS_REMOVE_WORDS)
 """The Hooks tab's rows."""
 
+MEASURE_ROWS = (samt.views.MEASURE_WORDS, samt.views.MEASURE_AGENTS_WORDS)
+"""The Measure tab's rows."""
+
 
 @pytest.mark.anyio
 async def test_settings_shows_each_command_s_lines_and_the_command_to_type(planted: Path):
@@ -3715,7 +3718,7 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
         expected = {
             "setup": list(samt.cli.setup_lines(planted)),
             "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_PROBE],
-            "measure": [*samt.cli.measure_lines(planted), *samt.watch.MEASURE_TO_CHANGE],
+            "measure": list(samt.cli.measure_lines(planted)),
             "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
         }
         for at, (tab, lines) in enumerate(expected.items()):
@@ -3726,7 +3729,11 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
             # The command's lines, broken at the pane's width; whole for the chat.
             assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
             # The rows that start a command are on the screen the chat is shown.
-            rows = {"setup": [f"enter  {each}" for each in SETUP_ROWS], "hooks": [f"enter  {each}" for each in HOOKS_ROWS]}
+            rows = {
+                "setup": [f"enter  {each}" for each in SETUP_ROWS],
+                "measure": [f"enter  {each}" for each in MEASURE_ROWS],
+                "hooks": [f"enter  {each}" for each in HOOKS_ROWS],
+            }
             rows = rows.get(tab, [])
             assert app.screen_text().splitlines() == [*lines, *rows]
             assert app.session.chat_view(5, app.screen_text()).screen == tab
@@ -4153,11 +4160,13 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     rows += samt.views.start_here(samt.views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md")))[:2]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, no_note=()))
     rows += samt.views.hooks_rows()
+    rows += samt.views.measure_rows()
     # The install's row opens its list of agents first; Enter there starts
     # `install_command`'s, `samt hooks --install` with an `--agent` per tick.
     assert {row.runs for row in rows} == {*samt.watch.COMMANDS, "hooks-install"}
     assert set(samt.watch.COMMANDS) == {
         "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note", "hooks-remove",
+        "measure", "measure-agents",
     }
     assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
     assert [row.runs for row in samt.views.setup_rows(True)] == ["setup", "resume", "resume-all"]
@@ -4169,6 +4178,7 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
         "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
         "samt init --write", "samt init --write --draft", "samt init --write", "samt hooks --uninstall",
+        "samt measure", "samt measure --layer agents",
     ]
     assert samt.watch.install_command(["claude"])[0] == "samt hooks --install --agent claude"
 
@@ -5905,13 +5915,13 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
 # shown the ask row and the chat above it step aside (`Session.asked_here`),
 # and come back once it is answered.
 
-PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next", "investigate", "doctor", "seal"]
+PAID_QUESTIONS = ["probe", "draft", "agents", "agents-drift", "next", "investigate", "doctor", "seal", "measure", "measure-agents"]
 """Every question in the window that a paid call follows: setup's probe on
 the Setup tab, the draft on Home, `samt agents` on the Agents pane -- on the
 sample project, and on the drift golden, whose `Sent:` is the longest --
 `samt next`'s on the Next pane, `samt check --deep`'s on the Report tab,
-`samt doctor`'s probe on the Health tab and `samt seal`'s draft on the
-Sealed tab."""
+`samt doctor`'s probe on the Health tab, `samt seal`'s draft on the
+Sealed tab, and `samt measure`'s two rows on the Measure tab."""
 
 
 @pytest.mark.anyio
@@ -5967,6 +5977,11 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
         root = sealing_shop(tmp_path / "seal", sealed=False)
         app, _, _ = make_app(root, typed_timeout=5)
         where, asking = "sealed", samt.cli.ASK_FIRST.strip()
+    elif question.startswith("measure"):
+        measuring(monkeypatch)
+        root, _, _ = sample_project(tmp_path / "measure")
+        app, _, _ = make_app(root, typed_timeout=5)
+        where, asking = "measure", samt.cli.MEASURE_QUESTION.strip()
     else:
         from test_cli import use_client
         from test_screens import DRIFT_RUN, LISTED
@@ -6000,6 +6015,8 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
             elif where == "sealed":
                 await sealed_tab_opened(app, pilot)
                 await sealed_row(app, pilot, "seal 1.1")
+            elif where == "measure":
+                await measure_row(app, pilot, 1 if question == "measure-agents" else 0)
             else:
                 await run_agents_row(app, pilot)
             await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith(asking))
@@ -7068,3 +7085,221 @@ def test_the_words_of_step_11_keep_to_the_screen_rules():
         samt.cli.TODO_WORDS,
     ):
         assert not banned(words), words
+
+
+# --- the measure in Settings (step 12 of the plan) -----------------------
+#
+# The Measure tab ends on two rows: `samt measure` (the checks and the
+# observations) and `samt measure --layer agents`. Each runs the command's body
+# (`cli.measure_row`) as the tab's conversation: its four items and `Run it?
+# [y/N]`, one line a sample project under `Running`, the project it is on said
+# on the status line, and the result; then the tab reads its standing again.
+
+
+def measuring(monkeypatch) -> None:
+    """A key, the measured default, a terminal for the command line's twin,
+    and a client that answers the provider's list and nothing else: a measure
+    that is not confirmed calls no model."""
+    from test_cli import use_client
+    from test_measure import Listing
+
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    use_client(monkeypatch, Listing())
+
+
+async def measure_row(app, pilot, index: int) -> None:
+    """Settings' Measure tab opened and read, and Enter on its row: 0 the
+    checks and the observations, 1 the agents."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: "setup" in app.session.read)
+    app.action_step_tab(2, "settings")
+    await reached(app, pilot, lambda: app.session.screen == "measure" and "measure" in app.session.read)
+    rows = app.query_one("#measure-rows", ListView)
+    await reached(app, pilot, lambda: len(rows.children) == 2)
+    rows.index = index
+    rows.focus()
+    await pilot.press("enter")
+
+
+def test_the_measure_rows_are_samt_measure_as_typed_with_no_flag_or_with_layer_agents(monkeypatch):
+    from samt.cli import measure_app
+
+    assert samt.watch.COMMANDS["measure"][0] == "samt measure"
+    assert samt.watch.COMMANDS["measure-agents"][0] == "samt measure --layer agents"
+    assert [row.runs for row in samt.views.measure_rows()] == ["measure", "measure-agents"]
+    # The row's body is handed what the typed command hands it, flag for flag.
+    seen: list[tuple] = []
+    monkeypatch.setattr(samt.cli, "measure_body", lambda root, layers, **kw: seen.append((root, layers, {**kw, "talk": None})))
+    for flags, agents in (([], False), (["--layer", "agents"], True)):
+        assert CliRunner().invoke(samt.cli.measure_app, [".", *flags]).exit_code == 0
+        typed = seen.pop()
+        samt.cli.measure_row(Path("."), agents=agents, talk=None)
+        assert seen.pop() == typed
+    # At a terminal the progress lines are the screen: nothing else is told.
+    talk = samt.cli.at_terminal()
+    assert talk.progress is None
+    talk.went("the checks, run 1, complete (1 of 18)")
+    assert samt.cli.progress_words("observe", "run2", 3, 18, "flaky_tests") == "the observations, run 2, flaky_tests (3 of 18)"
+
+
+def test_the_words_of_step_12_keep_to_the_screen_rules_and_each_row_is_one_line_at_80_columns():
+    from samt.screen import banned
+
+    for words in (
+        samt.views.MEASURE_WORDS,
+        samt.views.MEASURE_AGENTS_WORDS,
+        samt.watch._SCREEN_HINTS["measure"],
+        samt.chat.SCREEN_NOTES["measure"],
+    ):
+        assert not banned(words), words
+    for row in samt.views.measure_rows():
+        assert len(row.lines()) == 1 and len(row.lines()[0]) + 3 <= pane_width(80), row
+    assert samt.watch._SCREEN_HINTS["measure"] == "↑↓ move  enter start  esc menu"
+
+
+def test_while_samt_measure_runs_a_change_and_shift_c_wait_and_the_status_line_names_the_project():
+    s = session()
+    s.on_pane_tab("settings", "measure")
+    assert s.on_talk("measure", "samt measure") is Tier.COMMAND
+    s.on_started(Tier.COMMAND)
+    assert status(s)[0].startswith("samt measure...")
+    s.on_went("the checks, run 1, complete (1 of 18)")
+    assert status(s)[0].startswith("samt measure: the checks, run 1, complete (1 of 18)...")
+    # The window's checks wait: a save is counted, shift+c says what runs.
+    assert s.on_change() is None and s.dirty
+    assert s.on_check_requested() is None and "samt measure" in (s.note or "")
+    # A question says it waits, in place of where the command is.
+    s.on_asked("Run it? [y/N] ", False)
+    assert status(s)[0].startswith("samt measure: waiting for your answer")
+    s.on_answered("y")
+    s.on_talk_done(0)
+    assert s.after(Tier.COMMAND) is Tier.LOOK
+    assert "samt measure" not in status(s)[0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("agents", [False, True])
+async def test_a_measure_row_shows_samt_measure_s_screen_and_question_word_for_word(tmp_path: Path, monkeypatch, agents):
+    from samt import ledger, measure
+    from samt.cli import MEASURE_QUESTION, measure_app
+
+    measuring(monkeypatch)
+    root, _, _ = sample_project(tmp_path / "shop")
+    # The command at a terminal first, answered no: it writes nothing.
+    flags = ["--layer", "agents"] if agents else []
+    typed = CliRunner().invoke(measure_app, [str(root), *flags], input="n\n")
+    assert typed.exit_code == 0, typed.stderr
+    assert typed.stdout == MEASURE_QUESTION
+    stderr = typed.stderr.splitlines()
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        before = ledger.read(root)[0]
+        await measure_row(app, pilot, 1 if agents else 0)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["measure"]
+        assert talked.command == "samt measure" + (" --layer agents" if agents else "")
+        assert list(talked.lines) == stderr[:-1] and talked.asking == MEASURE_QUESTION
+        # The conversation has the pane while it runs: the standing and the rows step aside.
+        await pilot.pause()
+        assert app.query_one("#talk-settings").has_class("-whole")
+        assert not app.query_one("#settings-scroll").display and not app.query_one("#measure-rows").display
+        await answer_setup(app, pilot, ["n"], screen="measure")
+        assert talked.code == 0
+        assert list(talked.lines) == [*stderr[:-1], MEASURE_QUESTION + "n", stderr[-1]]
+        assert stderr[-1] == f"samt: {samt.cli.MEASURE_NOT_RUN}"
+        assert conversation_lines(app, "#talk-settings") == talked.shown()
+        # The standing and the rows are back, the transcript beneath them.
+        await reached(app, pilot, lambda: app.query_one("#measure-rows").display)
+        assert app.query_one("#settings-scroll").display
+        assert app.screen_text().splitlines()[-len(talked.shown()) :] == talked.shown()
+        assert ledger.read(root)[0] == before and not measure.path().exists()
+    assert calls == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", ["", None, "n"])
+async def test_enter_alone_escape_or_no_at_the_measure_s_question_spends_nothing(tmp_path: Path, monkeypatch, answer):
+    from samt import ledger, measure
+
+    measuring(monkeypatch)
+    root, _, _ = sample_project(tmp_path / "shop")
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        before = ledger.read(root)[0]
+        await measure_row(app, pilot, 0)
+        await answer_setup(app, pilot, [answer], screen="measure")
+        talked = app.session.talks["measure"]
+        assert talked.code == 0 and talked.lines[-1] == f"samt: {samt.cli.MEASURE_NOT_RUN}"
+        assert "Running" not in talked.lines
+        assert ledger.read(root)[0] == before and not measure.path().exists()
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_a_yes_measures_in_the_pane_names_each_project_on_the_status_line_and_reads_the_standing_again(
+    tmp_path: Path, monkeypatch
+):
+    from golden.test_golden import completion_for
+    from test_chat import ScriptedClient
+    from test_cli import use_client
+    from test_measure import scripted_runs
+
+    from samt import ledger, measure
+    from samt.cli import MEASURE_QUESTION, progress_line, progress_words
+    from samt.proposer import MODEL_ENV
+
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.setenv(MODEL_ENV, "openai/gpt-4.1")
+    # One run of each layer, the recorded replies: the checks' on every open
+    # sample project, then the observations' recorded run.
+    monkeypatch.setattr(measure, "RUNS", 1)
+    names = [name for name in measure.goldens() if name not in measure.EXCLUDED | {"detached", "hollow", "lost", "sealed"}]
+    seen: list[str] = []
+
+    class Watching(ScriptedClient):
+        def create(self, **kwargs):
+            seen.append(status(app.session)[0])  # the status line as each call is made
+            return super().create(**kwargs)
+
+    client = Watching(*(completion_for(name) for name in names), *scripted_runs("run1"))
+    use_client(monkeypatch, client)
+    root, _, _ = sample_project(tmp_path / "shop")
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await measure_row(app, pilot, 0)
+        before = app.session.read["measure"]
+        await answer_setup(app, pilot, ["y"], screen="measure", end=False)
+        talked = app.session.talks["measure"]
+        await reached(app, pilot, lambda: talked.code is not None, timeout=600)
+        assert talked.code == 0, "\n".join(talked.lines)
+        assert client.script == []  # every recorded reply was asked for: the run was complete
+        # Each call was made with the status line naming its project.
+        first = len(names)
+        assert seen[0].startswith(f"samt measure: {progress_words('plain', 'run1', 1, first, names[0])}...")
+        assert seen[first - 1].startswith(f"samt measure: {progress_words('plain', 'run1', first, first, names[-1])}...")
+        assert seen[first].startswith(f"samt measure: {progress_words('observe', 'run1', 1, first, names[0])}...")
+        # The command's lines: the question answered, `Running` with one line a
+        # project, then the result.
+        lines = list(talked.lines)
+        assert lines[lines.index("Running") - 1] == MEASURE_QUESTION + "y"
+        assert lines[lines.index("Running") + 1] == progress_line("plain", "run1", 1, first, names[0], 0.0, reused=False)
+        assert "Result" in lines and lines.index("Result") > lines.index("Running")
+        assert f"recorded in {measure.path()}" in " ".join(" ".join(lines[lines.index("Result") :]).split())
+        entry, note = measure.load(measure.openrouter("openai/gpt-4.1"))
+        assert note is None and entry is not None and len(entry.plain) == len(entry.observe) == 1
+        measured = sum(1 for each in ledger.read(root)[0] if each.kind == "measure")
+        assert measured == entry.plain[0].calls + entry.observe[0].calls
+        # Ended: the status line is the window's again, and the tab reads the
+        # standing again, the run just made in it.
+        await settle(app, pilot, lambda: app.session.read.get("measure") == samt.cli.measure_lines(root))
+        assert app.session.read["measure"] != before
+        assert "samt measure" not in status(app.session)[0]
+        assert app.query_one("#measure-rows").display and app.query_one("#talk-settings").has_class("-shown")
+    assert calls == []

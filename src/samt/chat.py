@@ -183,7 +183,10 @@ SCREEN_NOTES = {
     "measure": (
         "the Settings pane's Measure tab: how the model a call would go to did on samt's "
         "sample projects, as samt measure recorded it -- the checks, the observations, "
-        "the agents -- measured by code"
+        "the agents -- measured by code; a line Enter starts to measure the checks and "
+        "the observations and one to measure the agents, each paid, saying what it sends "
+        "and costs and asking before its first call; and what the last of those printed "
+        "here, one line a sample project, then its result"
     ),
     "hooks": (
         "the Settings pane's Hooks tab: which of samt's hooks are installed here (the "

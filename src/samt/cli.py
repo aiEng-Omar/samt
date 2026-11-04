@@ -2404,6 +2404,15 @@ class Talk:
     """Whether the rest of a paste is already waiting to be read, for
     `screen.paragraph`; None is its own look at the terminal's buffer. A pane
     has no such buffer, and what a console holds there is keys for the window."""
+    progress: Callable[[str], None] | None = None
+    """Where a command that runs for minutes is now, in a few words, for the
+    window's status line (`samt measure`: which sample project); None at a
+    terminal, where its progress lines are the screen itself."""
+
+    def went(self, words: str) -> None:
+        """Where the command is now, to the window's status line; nothing at a terminal."""
+        if self.progress is not None:
+            self.progress(words)
 
     def warn(self, line: str) -> None:
         _warn(line, say=self.say)
@@ -4468,6 +4477,14 @@ def progress_line(layer: str, run: str, number: int, total: int, name: str, spen
     return line + ("  (reused)" if reused else "")
 
 
+def progress_words(layer: str, run: str, number: int, total: int, name: str) -> str:
+    """Which sample project `samt measure` is on, for the window's status line
+    while it runs (step 12 of the plan): the layer, the run,
+    and the project of how many -- a progress line's facts, without its
+    columns or today's spend, which the screen's lines say."""
+    return f"{measure_module.LAYER_WORDS[layer]}, {measure_module.run_words(run)}, {name} ({number} of {total})"
+
+
 def _running(text: str, *, say: Callable[..., None] = print) -> None:
     """A line under `Running` that is not a project's own: a reply that
     failed, a difference, a retry -- indented under the project above it."""
@@ -4590,6 +4607,26 @@ def measure_command(
     )
 
 
+def measure_row(root: Path, *, agents: bool, talk: Talk) -> None:
+    """`samt measure` as the Settings pane's Measure tab starts it (step 12
+    of the plan): typed with no flag -- the checks and the
+    observations -- or with `--layer agents` alone, every other flag at its
+    default as a person typing the command leaves it: `RUNS` runs, the sample
+    projects' own timeout, the specialists' own model as the judge (no
+    `--judge-model`), no `--details`. The body is the command's, so the screen, its question, the
+    lines under `Running` and the result are the command's too."""
+    measure_body(
+        root,
+        (measure_module.AGENTS_LAYER,) if agents else DEFAULT_LAYERS,
+        runs=measure_module.RUNS,
+        timeout=None,
+        judge_model=None,
+        judge_provider=None,
+        details=False,
+        talk=talk,
+    )
+
+
 def measure_body(
     root: Path,
     layers: tuple[str, ...],
@@ -4602,8 +4639,8 @@ def measure_body(
     talk: Talk,
 ) -> None:
     """`samt measure`'s body, after its flags are checked: the command line
-    runs it with the terminal's `Talk`; the window's Settings will with a
-    pane's."""
+    runs it with the terminal's `Talk`; the window's Measure tab with a
+    pane's (`measure_row`)."""
     agents = measure_module.AGENTS_LAYER in layers
     _, env_problem = apply_env_file(root)
     if env_problem:
@@ -4973,6 +5010,7 @@ def measure_body(
                         file=sys.stderr,
                         flush=True,
                     )
+                    talk.went(progress_words(each, run_name, number, len(names_of[each]), name))
                     if not live:
                         reused += 1
                     if each == measure_module.AGENTS_LAYER:

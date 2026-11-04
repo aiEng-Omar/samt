@@ -1563,6 +1563,19 @@ def hooks_rows() -> list[Todo]:
     return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
 
 
+MEASURE_WORDS = "measure the checks and the observations (paid; asks first)"
+MEASURE_AGENTS_WORDS = "measure the agents (paid; asks first)"
+
+
+def measure_rows() -> list[Todo]:
+    """The rows under the Measure tab's standing that start a command (step
+    12 of the plan): `samt measure`, the checks and the
+    observations, and `samt measure --layer agents`. Each is the command's
+    body: its four items and `Run it? [y/N]` before anything is spent."""
+    rows = [(MEASURE_WORDS, "measure"), (MEASURE_AGENTS_WORDS, "measure-agents")]
+    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+
+
 INVESTIGATOR_WORDS = "check with the investigator (paid; asks first)"
 INVESTIGATOR_FREE_WORDS = "check with the investigator ({price} here)"
 """The Report tab's row for `samt check --deep`: paid, or -- on a goal code
