@@ -1696,6 +1696,20 @@ def no_goal_words(missing: Iterable[str]) -> list[str]:
     ]
 
 
+def no_goal_phases(missing: Iterable[str]) -> list[str]:
+    """What every tab of Phases says in a folder without its two files:
+    Home's first sentence, and where the phases come from. Until 2026-11-04
+    the Report tab was blank there, Distance and State said "the project has
+    not been read yet" -- it had been read, and had no goal -- and
+    Contradictions offered a check that has nothing to check."""
+    missing = tuple(missing)
+    first = no_goal_words(missing)[0].split(". ", 1)[0] + "."
+    return [first, NO_GOAL_PHASES]
+
+
+NO_GOAL_PHASES = "The phases show here once both files are: Home creates them (shift+h)."
+
+
 def goal_words(inputs: Inputs, *, principles: bool) -> str:
     """`2 phases, 3 criteria`, with the guards counted apart when there are
     any and -- once the principles no longer have a row of their own -- how

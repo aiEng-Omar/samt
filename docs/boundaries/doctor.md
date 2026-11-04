@@ -50,11 +50,14 @@ run, never the project's progress, and four rules keep that structural:
   carries exactly the `strict`, forced `tool_choice` and, on OpenRouter's
   row alone, the `provider.require_parameters` a real run carries. Its tool
   is not `propose_claims`; the answer is checked for shape and dropped. Its
-  result is worded honestly, in two standings: `forced tool call honoured`
-  says what the wire showed — a tool call came back, not prose — and the
-  word for `strict` is the table's for that row (`providers.strict_words`:
-  enforced, ignored by this provider (documented), forwarded, unknown),
-  because a one-field schema cannot prove enforcement; arguments outside
+  result is worded honestly, in two standings: `answered in the shape samt
+  needs` says what the wire showed — a tool call came back, not prose — in
+  the words setup's probe uses for the same reply (until 2026-11-04,
+  `forced tool call honoured`), and what the provider does with `strict`
+  is the table's for that row, said in the same words
+  (`providers.strict_words`: holds each reply to that shape, does not
+  (documented), passes the shape on to the model's own provider, not
+  known), because a one-field schema cannot prove enforcement; arguments outside
   it are the one case that shows it absent, a `FAIL` from the probe. The
   line ends `unrecorded` until a probe on that provider has been recorded
   into Samt's tests (`providers.RECORDED`, pinned equal to

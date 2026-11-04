@@ -17,7 +17,7 @@ are and where you are heading.
 
 ```sh
 uvx samt init --write # the two files below; samt setup (five questions: the provider and its key, the model, ...); an offer to draft the goal; a note for your coding agent
-uvx samt watch        # the report on a full screen, kept current as you work
+uvx samt              # the window: the report on a full screen, kept current as you work
 ```
 
 That is the whole first minute. `samt init --write` creates the goal and state
@@ -28,11 +28,12 @@ then offers, at a terminal with a key, to draft the goal from your own
 description (see "Drafting the goal"), and to add a short note for your coding
 agent to the file it reads its rules from (see "Working with a coding agent")
 -- Enter keeps each default. Then
-`samt watch` opens the report beside your editor. Everything else is optional:
+`samt` opens the window beside your editor (see "The window"). Everything else
+is optional:
 
 ```sh
 uvx samt init         # see what Samt would scaffold, writing nothing
-uvx samt              # one report in the terminal; ../other to point it somewhere
+uvx samt .            # one report in the terminal; samt ../other points it somewhere
 uvx samt --json       # the same report as data
 uvx samt --deep       # let one agent read files before it proposes (see "Looking before proposing")
 uvx samt setup --show # the answers as they stand
@@ -138,6 +139,38 @@ criterion that names a command result reads `[not run: pass --run-tests]` until
 the command actually ran; no amount of file evidence marks it met. Answering
 "yes" to the tests question in `samt setup` is a standing `--run-tests` for that
 project, so you type it once.
+
+## The window
+
+`samt` with nothing after it, at a terminal, opens the window on the current
+folder; `samt watch [ROOT]` opens the same window and takes a folder and the
+flags (`--run-tests`, `--timeout`, `--run`). Anything after `samt`, or no
+terminal -- a script, a hook, CI -- prints the report instead, as it always
+did. The window calls no model as it opens.
+
+A sidebar of seven panes, each opened by its key from anywhere outside a field:
+
+| key | pane | what it holds |
+|---|---|---|
+| `shift+h` | Home | where the project stands, what needs you (from the checks, from the agents, yours to do), and where to start |
+| `shift+p` | Phases | the report, and its tabs: Distance (`shift+d`), State (`shift+s`), Contradictions (`!`), Sealed |
+| `shift+a` | Agents | the agents' newest result, and the row that runs them |
+| `shift+n` | Next | the instructions for your coding agent, and the row that writes them |
+| `shift+y` | History | the runs, one criterion's timeline, what samt spent |
+| `shift+f` | Files | the report's verdicts beside the files their evidence names (`shift+t` opens it too) |
+| `shift+o` | Settings | setup, health (`samt doctor`), the measure, the hooks |
+
+Everywhere: `shift+c` checks, as `samt .` does -- one model call, or none
+where code checks the whole goal, priced on the hints before you press it;
+`shift+l` looks again, free: the files read again and the verifier judging
+the last check's claims against the disk as it is now; `/` asks the chat
+about what is on screen (at least one model call, the field states the
+cap); `shift+q` quits; Escape goes back to the sidebar. Every other command
+is a line in its pane: Enter starts it, and a paid one first says what it
+does, sends and costs, then asks `[y/N]` -- Enter alone is no. A command
+started from the window runs the same body the command line runs, with the
+same questions, and writes only what that command writes. No verdict is the
+window's: each is the verifier's, shown as issued.
 
 ## Configuration
 
@@ -547,7 +580,7 @@ copy`), and `--details` adds the cost once the checks have passed (`samt:
 probing 2 symbols on a copy of the project: up to 5 more runs of your tests,
 each up to 120s, 360s in all`); every run lands
 in the ledger, and it happens only on a full run with `--run-tests`; a
-re-check in `samt watch` carries the last result. `samt init --draft` writes
+look again in the window carries the last result. `samt init --draft` writes
 paired lines for you.
 
 What "load-bearing" means here is *the test executes the symbol*, not *the
@@ -728,7 +761,8 @@ a sentence. Every test of it replays a scripted model, on all twenty-three
 sample projects, and one recorded live run (`tests/fixtures/deep/quoted.json`:
 two model calls, three files read) is replayed under the same tests and passes
 them. One run of one model is a measure, not a guarantee, and the flag stays
-typed-only: no setup answer, no hook, not in `samt watch`, not over MCP.
+typed-only: no setup answer, no hook, not over MCP; in the window only a row
+you choose, after the same screen and a `[y/N]`.
 
 ### Observations (`--deep --observe`)
 
@@ -1058,7 +1092,7 @@ Created
   PROJECT_STATE.md  five sections for you, and the part samt keeps
   Done is empty on purpose: only a Done line you write can be checked.
 Next
-  1.  samt watch
+  1.  samt
 ```
 
 The first call is priced by the screen that offers the draft; every later
@@ -1215,7 +1249,7 @@ whether a person typed the command (a terminal on stdin; piping the report to a
 file still counts as you). Without one, the call is what an automatic action
 always was: it runs only in Automatic mode, under the daily limit, not paused —
 otherwise it is refused with the reason and how to allow it, exit 2, nothing
-spent and nothing recorded. `samt watch` always has a terminal. By design this
+spent and nothing recorded. The window always has a terminal. By design this
 means CI spends nothing: it keeps `samt sync`, `samt doctor --offline` and the
 hooks' free half.
 
@@ -1335,7 +1369,7 @@ for byte. A project directory literally named `hooks` is reached as `samt
 ## History
 
 Samt is a monitor, and a monitor that forgets every run cannot tell you when
-something broke. Every full run — `samt` itself, and `shift+r` in `samt watch` —
+something broke. Every full run — `samt .` itself, and `shift+c` in the window —
 appends its report to `.samt/history/` in the project.
 
 ```sh
@@ -1411,7 +1445,7 @@ per criterion.
 - **A regression**: met in the previous run, checked and not met in this one.
   A line that was not run or not proposed this time did not regress — nobody
   looked.
-- **Staleness**, in `samt watch`'s header: `3 commits since the last full
+- **Staleness**, on the window's Home, beside the checks: `3 commits since the last full
   run`, or `HEAD moved since the last full run` when a pull or a rebase is in
   between and the count cannot be read off the reflog.
 
@@ -1445,7 +1479,7 @@ connection
   ok    key         OPENROUTER_API_KEY from /home/me/shop/.env
   ok    model       openai/gpt-6-luna (the measured default on openrouter, listed)
   ok    listed      openai/gpt-6-luna is on OpenRouter's list (458 models); tool_choice supported
-  ok    provider    forced tool call honoured; strict forwarded by openrouter, enforced only if the upstream does; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
+  ok    provider    answered in the shape samt needs; openrouter passes the shape on to the model's own provider, which may not hold replies to it; via OpenAI; 87 tokens in, 6 out ($0.000044); unrecorded: no probe on openrouter is recorded in Samt's tests yet
   ok    measured    openai/gpt-6-luna on openrouter did not clear the bar on the sample projects (the runs shipped with samt)
                     observations are off by default for it
 project
@@ -1676,7 +1710,7 @@ takes that baseline -- a sealed copy of the listed files beside
 `trust.json`, never inside the project -- and has no change to show; later
 runs show the specialists the diff and, on a repository, the subjects of
 what moved HEAD. A result is stored sealed beside the baseline, shown in
-`samt watch` in a section of its own and listed by `samt history`.
+the window's Agents pane and listed by `samt history`.
 
 The measure of a (specialists, judge) pair against the thirteen sample
 projects built for it is `samt measure --layer agents` (see "Measure"). With

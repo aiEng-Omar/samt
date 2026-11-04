@@ -170,6 +170,9 @@ or discards. It draws the agent layer's rules into code:
   it, as for `samt .`); `--draft` off a tty, without `--write`, without a
   key or over a human's goal exits 2 before anything is written. A provider
   or model failure after the files exist is exit 2 with the scaffold kept.
+  The window is a terminal: Home's row runs the command's body as a
+  conversation, with the same screen and the same questions (step 6 of
+  the plan).
 - **One reader, and the description gets a second chance.** Every question
   at a terminal -- setup's, init's, the draft's, the note's, seal's -- reads
   through `setup.read_line`, `input` with the line ending gone; a test

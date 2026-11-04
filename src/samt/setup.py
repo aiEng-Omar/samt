@@ -644,7 +644,7 @@ def resolve(
 OFFER = "Run samt setup now? Enter is yes [Y/n] "
 """What `samt init --write` asks at a terminal once the files exist -- first,
 before the draft, so a first-timer has a key when the draft is offered --
-so a new user types two commands: `samt init --write`, then `samt watch`.
+so a new user types two commands: `samt init --write`, then `samt`.
 The opening screen (`OPENING`) says what setup asks before it; setup then
 does not say it again."""
 

@@ -206,8 +206,12 @@ Its rules:
   change and a cancellation's reason. Never a verdict, never file text
   beyond the stored cited line and the quoted Done line. Display and
   diagnosis only: nothing in the pipeline reads it, `history.Entry` cannot
-  hold one, `samt history` says only where it is kept (`kept_line`), `samt
-  watch` shows nothing of it and gains no key. `samt next` reads it back
+  hold one, `samt history` says only where it is kept (`kept_line`). The
+  window's Next pane shows the store as `samt next` reads it back and runs
+  the command's flow word for word (`cli.next_body`), after the same four
+  items and question (step 9 of the plan; until then
+  `samt watch` showed nothing of it and gained no key); nothing else in
+  the window reads the store. `samt next` reads it back
   before it proposes: instructions delivered or cancelled since the last
   run are said once (`reported`), a cancelled one is a candidate again from
   the facts as they are now, a pending one is said and not proposed again,

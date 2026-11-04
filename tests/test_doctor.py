@@ -258,14 +258,16 @@ def test_a_reasoning_model_has_room_to_think_before_the_call():
     assert PROBE_MAX_TOKENS >= 200
 
 
-def test_a_good_answer_is_an_ok_line_saying_honoured_with_the_tables_word_and_the_cost():
+def test_a_good_answer_is_an_ok_line_in_setup_s_words_with_the_tables_standing_and_the_cost():
     check = doctor.live(MODEL, client=FakeClient(probe_answer(provider="OpenAI", cost=0.0001)))
     assert check.status is Status.OK
-    assert check.detail.startswith("forced tool call honoured; ")
-    # A one-field probe cannot prove enforcement: the strict word is the
+    # Setup's probe's words for the same reply (step 14 of the plan).
+    assert check.detail.startswith("answered in the shape samt needs; ")
+    assert "forced tool call" not in check.detail and "strict" not in check.detail
+    # A one-field probe cannot prove enforcement: the standing is the
     # table's, and for OpenRouter that is "forwarded".
-    assert "strict forwarded by openrouter, enforced only if the upstream does" in check.detail
-    assert "strict enforced" not in check.detail
+    assert "openrouter passes the shape on to the model's own provider, which may not hold replies to it" in check.detail
+    assert "holds each reply" not in check.detail
     assert "via OpenAI" in check.detail
     assert "58 tokens in, 5 out ($0.0001)" in check.detail
     assert check.tokens == {"in": 58, "out": 5}
@@ -275,14 +277,14 @@ def test_the_strict_word_on_the_provider_line_is_the_tables_per_row():
     from samt import providers
 
     for name, expected in (
-        ("openai", "strict enforced (documented)"),
-        ("groq", "strict ignored by groq (documented)"),
-        ("xai", "strict unknown on xai"),
+        ("openai", "the provider holds each reply to that shape (documented)"),
+        ("groq", "groq does not hold replies to that shape (documented)"),
+        ("xai", "whether xai holds replies to that shape is not known"),
     ):
         selection = providers.select({providers.PROVIDERS[name].key_env: "k"})
         check = doctor.live("m", client=FakeClient(probe_answer(model="m")), selection=selection)
         assert check.status is Status.OK
-        assert f"forced tool call honoured; {expected}; " in check.detail, name
+        assert f"answered in the shape samt needs; {expected}; " in check.detail, name
         assert f"unrecorded: no probe on {name} is recorded in Samt's tests yet" in check.detail
 
 
@@ -1017,8 +1019,8 @@ def test_in_json_mode_stdout_is_the_document_and_the_calling_line_is_on_stderr(
         "label": "provider",
         "status": "ok",
         "detail": (
-            "forced tool call honoured; strict forwarded by openrouter, enforced only if the "
-            "upstream does; via OpenAI; 58 tokens in, 5 out; "
+            "answered in the shape samt needs; openrouter passes the shape on to the model's "
+            "own provider, which may not hold replies to it; via OpenAI; 58 tokens in, 5 out; "
             "unrecorded: no probe on openrouter is recorded in Samt's tests yet"
         ),
         "tokens": {"in": 58, "out": 5},
@@ -1330,7 +1332,7 @@ def test_a_model_the_provider_does_not_list_fails_before_any_paid_call(monkeypat
     result = runner.invoke(doctor_app, [str(project)])
     assert result.exit_code == EXIT_OK, result.stderr
     assert row("ok", "listed", "openai/gpt-4.1-mini is on OpenRouter's list (2 models); tool_choice supported") in result.stdout.splitlines()
-    assert "forced tool call honoured" in result.stdout
+    assert "answered in the shape samt needs" in result.stdout
     # The measured default, confirmed by the same list, says so on the model line.
     monkeypatch.delenv(MODEL_ENV)
     space["_LISTINGS"].clear()

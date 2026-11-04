@@ -119,10 +119,15 @@ def test_the_report_tool_reads_the_screens_run_and_calls_no_pipeline(planted: Pa
     assert out["run_tests"] is False
 
 
-def test_the_report_tool_without_a_run_says_press_r(planted: Path):
+def test_the_report_tool_without_a_run_names_shift_c(planted: Path):
+    """The check's key is shift+c since step 0c of the plan;
+    "press r" named a key that starts nothing. The price is the window's, by
+    `run_price`: no call on a goal code checks end to end, so the note claims
+    none of its own."""
     out = json.loads(dispatch("report", {}, view(planted)))
     assert out["report"] is None
-    assert "press r" in out["note"] and "one model call" in out["note"]
+    assert "press shift+c to check" in out["note"] and "press r" not in out["note"]
+    assert "one model call" not in out["note"]
     assert "you cannot trigger one" in out["note"].lower()
 
 
@@ -278,7 +283,8 @@ def test_a_turn_on_the_sealed_tab_is_told_where_the_person_is_and_shown_nothing_
 
 def test_the_system_prompt_states_the_mode_and_the_missing_run(planted: Path):
     without = system_prompt(view(planted))
-    assert "no report" in without and "press r" in without
+    assert "no report" in without and "press shift+c to check" in without
+    assert "press r" not in without and "one model call" not in without
     with_tests = system_prompt(view(planted, run_tests=True))
     assert "--run-tests" in with_tests and "may run a test" in with_tests
 
@@ -298,6 +304,7 @@ def test_the_system_prompt_pins_attribution_and_altitude(planted: Path):
 def test_the_goal_changed_warning_reaches_the_prompt(planted: Path):
     prompt = system_prompt(view(planted, judged(planted), goal_changed=True))
     assert "against the old goal" in prompt
+    assert "shift+c to check against the new goal" in prompt and "press r" not in prompt
 
 
 def test_the_tools_offer_no_field_for_run_tests_or_a_verdict():

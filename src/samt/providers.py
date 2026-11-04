@@ -438,11 +438,16 @@ def closest(model: str, ids: Collection[str], limit: int = 3) -> tuple[str, ...]
 
 
 def strict_words(provider: Provider) -> str:
-    """What the doctor says about `strict` on this provider's wire."""
+    """What the doctor says about `strict` on this provider's wire, in the
+    words setup's probe uses for the same reply: the shape samt needs, and
+    whether the provider holds a reply to it. Until 2026-11-04 (step 14 of
+    the plan) "strict forwarded by openrouter, enforced
+    only if the upstream does" -- the jargon the screens polish took out of
+    setup's probe -- so the same probe read two ways."""
     if provider.strict == "enforced":
-        return "strict enforced (documented)"
+        return "the provider holds each reply to that shape (documented)"
     if provider.strict == "ignored":
-        return f"strict ignored by {provider.name} (documented)"
+        return f"{provider.name} does not hold replies to that shape (documented)"
     if provider.strict == "forwarded":
-        return f"strict forwarded by {provider.name}, enforced only if the upstream does"
-    return f"strict unknown on {provider.name}"
+        return f"{provider.name} passes the shape on to the model's own provider, which may not hold replies to it"
+    return f"whether {provider.name} holds replies to that shape is not known"

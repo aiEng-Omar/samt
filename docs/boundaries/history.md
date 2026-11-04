@@ -28,8 +28,8 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   (`files`, optional for the same reason — see the tamper notice). Never the
   key, never the snapshot, never the proposal's dropped claims, never a
   file's contents. `Entry` forbids extra fields.
-- **Only a fresh proposal judged is recorded here**: `samt .` and `shift+r`
-  (or `--run`) in `samt watch`, and the pre-commit's run in Automatic mode,
+- **Only a fresh proposal judged is recorded here**: `samt .` and `shift+c`
+  (or `--run`) in the window, and the pre-commit's run in Automatic mode,
   through `cli.record`. Not a re-check, not the MCP tools or chat — everything
   that goes through `pipeline` records no *report* — and not a run that
   produced no report. The *ledger* is a different file with a different rule:

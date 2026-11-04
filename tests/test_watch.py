@@ -1671,6 +1671,11 @@ def test_plain_samt_at_a_terminal_opens_the_window_on_the_current_directory_as_s
         watched._timeout,
     )
     assert (plain._typed_run_tests, plain._typed_timeout) == (False, None)
+    # The header's wordmark is what was typed (step 14): `samt watch` named
+    # a command nobody typed when plain `samt` opened the window.
+    assert header(plain.session) == f"samt  {planted.name}"
+    assert header(watched.session) == f"samt watch  {planted.name}"
+    assert paint(header(plain.session)).spans[0].end == len("samt")
     # No report was printed: the window is the screen.
     assert capsys.readouterr().out == ""
 
@@ -1728,6 +1733,19 @@ def test_samt_watch_help_declares_its_flags_and_not_json():
     assert "--json" not in options
     text = plain(CliRunner().invoke(watch_app, ["--help"]).stdout)
     assert "one model call" in text and "never decides one" in text
+    flat = " ".join(text.split())
+    # Step 14 of the plan: Rich read "[unexamined]" as markup
+    # and printed "a file no claim named reads , never approved".
+    assert "a file no claim named reads [unexamined], never approved" in flat
+    assert "then asks [y/N], where Enter alone is no" in flat
+    # The window as it is: plain `samt` opens it, its panes and their keys,
+    # and what it writes -- not "r full run" nor one history entry alone.
+    assert "Plain `samt` at a terminal opens the same window." in flat
+    for key, pane in (("h", "Home"), ("p", "Phases"), ("a", "Agents"), ("n", "Next"), ("y", "History"), ("f", "Files"), ("o", "Settings")):
+        assert f"shift+{key} {pane}" in flat, pane
+    assert "shift+c checks, as `samt check` does" in flat and "shift+l looks again, free" in flat
+    assert "The window writes what the commands it starts write" in flat
+    assert "shift+r" not in flat and " r full run" not in flat
 
 
 def test_a_missing_directory_exits_2_before_anything_loads(tmp_path: Path):
@@ -4018,8 +4036,10 @@ def conversation_lines(app, widget: str) -> list[str]:
     """A conversation's lines as the command printed them; the widget draws
     each broken at the pane's width under its own column (`reflowed`)."""
     screen = {"#talk-home": "home", "#talk-agents": "agents", "#talk-next": "next"}.get(widget, app.session.settings_tab)
-    lines = app.session.talks[screen].shown()
-    drawn = [lines[0], *samt.watch.reflowed(lines[1:], app._text_width() - 2)]
+    talked = app.session.talks[screen]
+    lines = talked.shown()
+    # Broken again only where the command's own `screen.wrap` broke (step 14).
+    drawn = [lines[0], *samt.watch.reflowed(lines[1:], app._text_width() - 2, talked.breaks)]
     assert shown(app, f"{widget} .transcript").splitlines() == drawn
     return lines
 
@@ -5034,6 +5054,10 @@ async def test_the_note_from_home_is_the_command_s_question_on_the_file_that_is_
         talked = app.session.talks["home"]
         assert talked.code == 0
         assert "Add it? Enter is yes [Y/n] " + (answer or "") in talked.lines
+        # A no inside init's flow is the person's: Home's row does not ask
+        # again (step 14); Escape is no answer, and the row still offers it.
+        await settle(app, pilot, lambda: app.session.no_note is None or app.session.note_answered is not None or answer is None)
+        assert bool(note_row(app)) is (answer is None)
     after = (root / "CLAUDE.md").read_bytes()
     assert after.startswith(rules) and (b"samt:agent" in after) is added
     assert after == rules or added
@@ -5362,6 +5386,63 @@ async def test_the_note_row_with_no_rules_file_asks_which_agent_and_escape_write
     assert "samt:agent" in (root / "CLAUDE.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.anyio
+async def test_a_no_to_the_note_row_is_not_asked_again_until_the_files_say_something_else(tmp_path: Path, first_minute):
+    """Regression (step 14): Home's row came back after the person said no, on
+    every look. A typed no keeps it away while the files say the same; a new
+    rules file here is a new question, and the row offers it."""
+    root = goal_and_state(tmp_path / "notes")
+    (root / "CLAUDE.md").write_bytes(b"# rules\r\nkeep\r\n")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await start_note(app, pilot)
+        await answer_setup(app, pilot, ["n"], screen="home")
+        await settle(app, pilot, lambda: app.session.note_answered == ("CLAUDE.md",))
+        assert app.session.no_note == ("CLAUDE.md",) and not note_row(app)
+        assert samt.views.NOTE_FILE_WORDS.split(" {verb}")[0] not in "\n".join(home_lines(app.session))
+        # Looked at again, as after a save: still not asked.
+        await pilot.press("L")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) >= 3)
+        assert not note_row(app)
+        # A new rules file: the files say something else, and the row is back.
+        (root / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+        await pilot.press("L")
+        await settle(app, pilot, lambda: app.session.no_note == ("CLAUDE.md", "AGENTS.md"))
+        assert note_row(app)[0].words.startswith("CLAUDE.md, AGENTS.md have no note")
+    assert (root / "CLAUDE.md").read_bytes() == b"# rules\r\nkeep\r\n"
+
+
+@pytest.mark.anyio
+async def test_phases_in_a_folder_with_no_goal_says_so_on_every_tab(tmp_path: Path):
+    """Regression (step 14): with no goal the Report tab was blank, Distance
+    and State said "the project has not been read yet" -- it had been read --
+    and Contradictions offered a check with nothing to check."""
+    root = bare_folder(tmp_path / "shop")
+    app, _, _ = make_app(root, saved=False)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("P")
+        for key, screen in ((None, "report"), ("D", "distance"), ("S", "state"), ("!", "contradictions")):
+            if key:
+                await pilot.press(key)
+            await reached(app, pilot, lambda: app.session.screen == screen)
+            await pilot.pause()
+            text = app.screen_text()
+            assert text.startswith("This folder has no goal yet.\n" + samt.views.NO_GOAL_PHASES), (screen, text)
+            assert samt.views.NO_PROJECT not in text and "shift+c checks" not in text, screen
+            drawn = frame(app)[0]
+            assert "This folder has no goal yet." in drawn and "(shift+h)" in drawn, screen
+        # A goal written: the phases, and the line is gone.
+        (root / "FINAL_RESULT.md").write_text("# g\n\n## Phase 1 -- One\n- `src/app.py` exists\n", encoding="utf-8")
+        from samt.sync import plan, write as write_state
+
+        write_state(plan(root))
+        await pilot.press("L")
+        await settle(app, pilot, lambda: app.session.inputs is not None)
+        assert "no goal yet" not in app.screen_text()
+    assert len(samt.views.NO_GOAL_PHASES) <= 70  # one row of the Report tab at 80 columns
+
+
 def test_a_look_says_where_the_note_is_wanted(tmp_path: Path):
     from samt import notes
 
@@ -5423,6 +5504,106 @@ def test_a_line_samt_wrapped_is_broken_once_at_the_pane_s_width():
     # Today's words at 80 columns, each once whole.
     assert not any(line.strip() in ("draft;", "file contents", "so far") for line in broken)
     assert len(broken) < len(rendered) + 4
+
+
+def test_two_sentences_of_a_result_stay_apart_where_their_text_looks_like_one_broken():
+    """Regression (noted while step 9 was built, fixed in step 14): at 80 by
+    24 `samt next`'s result read `1 approved, 1 deleted Recorded in
+    .samt/history, ...`. The first sentence is long enough at `WIDTH` that
+    `Recorded` would not have fitted on it, which is what a line `screen.wrap`
+    broke looks like; only where `wrap` broke, noted while the body ran
+    (`screen.noting`), tells the two apart."""
+    from samt import screen
+    from samt.cli import next_result
+
+    breaks = screen.Breaks()
+    with screen.noting(breaks):
+        lines = list(next_result(
+            kept=2, by_model=1, by_template=1, fallbacks=(), edited_template=1, template=False,
+            approved=1, deleted=1, kept_record=None, details=False,
+            # The result's next sentence as the run that was seen had it.
+            checks_line="Recorded in .samt/history, new and git-ignored; `samt history` reads it",
+        ))
+    # Two sentences under one column, the first ending where wrap would end it.
+    first, second = lines[1], lines[2]
+    assert first == "  1 instruction written by the model, 1 edited by you; 1 approved, 1 deleted"
+    assert second.startswith("  Recorded in")
+    assert samt.watch._broken_off(first, second, 2)  # the text alone cannot tell
+    drawn = samt.watch.reflowed(lines, 72, breaks)
+    assert [line for line in drawn if line.startswith("  Recorded in")], drawn
+    assert not any("deleted Recorded" in line for line in drawn)
+    # Without the breaks, as before: one paragraph.
+    assert any("deleted Recorded" in line for line in samt.watch.reflowed(lines, 72))
+    # A sentence wrap did break is still put back together once.
+    long = screen.wrap("word " * 30)
+    with screen.noting(breaks):
+        noted = screen.wrap("word " * 30)
+    assert noted == long  # what wrap returns does not change
+    assert samt.watch.reflowed(noted, 60, breaks) == textwrap.wrap("  " + " ".join(["word"] * 30), 60, subsequent_indent="  ")
+
+
+def test_wrap_is_the_same_listened_to_or_not_and_listens_only_on_its_thread():
+    from samt import screen
+
+    breaks = screen.Breaks()
+    text = "a sentence long enough to be broken twice " * 4
+    plain = screen.wrap(text, indent="    ", first="  ")
+    with screen.noting(breaks) as noted:
+        assert noted is breaks
+        assert screen.wrap(text, indent="    ", first="  ") == plain
+    assert breaks.starts == {plain[0]} and breaks.broken == set(zip(plain, plain[1:]))
+    assert breaks.joins(plain[0], plain[1]) is True and breaks.joins("x", plain[0]) is False
+    assert breaks.joins("x", "never made by wrap") is None
+    # Once the body is done nothing more is noted.
+    screen.wrap("another " * 30)
+    assert breaks.starts == {plain[0]}
+
+
+def test_a_row_whose_label_leaves_one_space_continues_under_its_column():
+    """Regression (noted while step 8 was built, fixed in step 14): the
+    `copilot stop hook` label is 17 characters, so `hooks.status` leaves one
+    space before the row's words and no run of two marks the column; at 80
+    columns the row wrapped under column 0, `here;` on a line of its own.
+    Its next line, the command's own continuation, names the column."""
+    from samt import hooks
+
+    row = "copilot stop hook not installed (no ~/.copilot and no .github/copilot/ here;"
+    rest = " " * hooks.STATUS_COLUMN + "`samt hooks --install --agent copilot` adds it)"
+    drawn = samt.watch.reflowed([row, rest], 72)
+    assert drawn == [
+        "copilot stop hook not installed (no ~/.copilot and no .github/copilot/",
+        "                  here; `samt hooks --install --agent copilot` adds it)",
+    ]
+    # A quoted command is one word, as the command keeps it: never broken inside.
+    narrow = samt.watch.reflowed([row, rest], 56)
+    assert any("`samt hooks --install --agent copilot`" in line for line in narrow), narrow
+    assert all(line.startswith(" " * hooks.STATUS_COLUMN) for line in narrow[1:]), narrow
+    # A next line that is not this one's rest names no column.
+    assert samt.watch.reflowed(["label one " + "word " * 11, "          short"], 60)[1].startswith("word")
+
+
+def test_the_hooks_tab_s_sections_stay_apart_and_its_rows_under_their_column(tmp_path: Path):
+    """The Hooks tab's lines as `hooks.status` reads them, at the pane's
+    width: every row's words under column 18, and `To change`'s three lines
+    each a line of its own, as `screen.wrap` made them."""
+    from samt import hooks, screen
+
+    root = tmp_path / "p"
+    root.mkdir()
+    breaks = screen.Breaks()
+    with screen.noting(breaks):
+        lines = hooks.status(root).splitlines()
+    for width in (58, 62, 74):
+        drawn = samt.watch.reflowed(lines, width, breaks)
+        assert " ".join(" ".join(drawn).split()) == " ".join(" ".join(lines).split())
+        assert "here;" not in [line.strip() for line in drawn], (width, drawn)
+        heading = drawn.index("To change")
+        changes = [line for line in drawn[heading + 1 :] if line.startswith("  `samt hooks")]
+        assert len(changes) == 3, (width, drawn)
+        for line in drawn[:heading]:
+            if line and not line[0].isspace():
+                continue
+            assert not line or line.startswith(" " * hooks.STATUS_COLUMN), (width, line)
 
 
 def test_lines_a_wrap_did_not_break_stay_apart():

@@ -1,9 +1,13 @@
 # The watch boundary (`samt watch`, `watch.py`)
 
 The report on a full screen, open beside the agent's terminal, kept current as
-files change. The same pipeline, the same verdicts, one new question: what does
-a refresh cost? Three tiers, and the rules that keep the window from becoming a
-second judge or a quiet spender:
+files change -- since the plan, a sidebar of seven panes from
+which a person runs every samt command, opened by plain `samt` at a terminal or
+by `samt watch`. The same pipeline, the same verdicts, one new question: what
+does a refresh cost? Three tiers -- *look again* (free, `shift+l`), *check*
+(`shift+c`, what `samt check` does: one model call, or none on a goal code
+checks end to end) and *chat* -- and the rules that keep the window from
+becoming a second judge or a quiet spender:
 
 - **Verdicts are displayed, never recomputed.** Every line of report content
   on screen is a `report.py` line (`header_lines`, `contradiction_lines`,
@@ -13,10 +17,13 @@ second judge or a quiet spender:
 - **The model runs on a keypress, never on an event.** A file change refreshes
   the free tier (inputs, disk, stale check) and asks the verifier to *look
   again* at the last proposal (`cli.recheck`: same claims, current disk, no
-  model). Only `shift+r` — or `--run`, once, at launch — makes a new proposal, and
-  the header counts them. Every place the window prices `shift+r` (the
-  header, the hints, the status line while it runs, the line every screen
-  shows before the first run) says what that run will cost by the rule
+  model). Only `shift+c` — or `--run`, once, at launch, or a row a person
+  starts after its own question (the investigator's) — makes a new proposal,
+  and the header counts them; `shift+r`, the check's key until step 0c of
+  the plan, says `shift+r is now shift+c: check` and
+  starts nothing. Every place the window prices `shift+c` (the hints, Home's
+  Start here, the status line while it runs, the line every screen shows
+  before the first check) says what that check will cost by the rule
   `full_run` follows (`cli.needs_a_model`): `no model call` on a goal code
   checks end to end, `1 model call` otherwise and while it is not known
   yet — never a lower price than it may pay. The header counts the model
@@ -37,11 +44,18 @@ second judge or a quiet spender:
   number; `GoalChanged` inside `recheck`, not only in the window) and skipped
   when nothing observable changed, so a `--run-tests` re-check whose tests
   wrote an artifact converges instead of cycling.
-- **Nothing writes but the history entry a full run leaves and the ledger
-  line a paid call leaves.** The window reads the disk; it keeps no cache and
-  writes no file of its own. A completed `shift+r` is recorded through
-  `cli.record` on the worker thread (see "The history boundary"); a free check
-  and a run that failed record nothing, a chat turn records only its ledger
+- **The window writes what the commands it starts write, each only after a
+  person chose it, never on an event.** The window reads the disk; it keeps
+  no cache and writes no file of its own. What it writes is what the command
+  a row starts writes, through that command's own functions: the history
+  entry and ledger lines a check leaves, the agents' stores and baseline,
+  the next store, the derived part of PROJECT_STATE.md, the scaffold and the
+  draft's goal file, the note in the agent's file, the trust file and the
+  key, the hooks' files, a sealed test, the measure's result (steps 4 to 12
+  of the plan; until then it wrote the history entry and
+  the ledger line alone). A completed `shift+c` is recorded through
+  `cli.record` on the worker thread (see "The history boundary"); a look
+  again and a check that failed record nothing, a chat turn records only its ledger
   lines — the call's, and one per command a `check_claim` ran (`Turn.commands`,
   the runner's own record, written by the window like a second look's) — and
   no verdict on screen ever comes from there. `--run-tests` is a
@@ -57,7 +71,7 @@ second judge or a quiet spender:
   `--run-tests` (the launch flag is captured in the frozen `ChatView`;
   `check_claim`'s schema is `models.Claim`'s, so a smuggled key fails the
   schema), no tool writes, and no chat path reaches `propose` — a fresh
-  proposal is still only `shift+r`. The echo of a tool-calling turn
+  proposal is still only `shift+c`, or a row a person starts. The echo of a tool-calling turn
   (`chat._assistant_echo`) is rebuilt by hand and carries one extra key
   when the Gemini row's wire set it, `thought_signature`, so the next call
   can hand Google its thought back (the plan,
@@ -65,8 +79,8 @@ second judge or a quiet spender:
   text, never as past tool payloads; a dim divider in the transcript marks
   where the report changed beneath the conversation. A queued question is
   answered after the pending check, against the fresh verdicts.
-- **The tree screen places verdicts; it issues none.** `shift+t` swaps the body for
-  the project's files (`tree.py`, pure: it imports `models` and nothing else
+- **The tree screen places verdicts; it issues none.** The Files pane
+  (`shift+f`, or `shift+t` as before) shows the project's files (`tree.py`, pure: it imports `models` and nothing else
   of Samt, no widget library) built from the two objects the session already
   holds — `Session.snapshot` and `Session.report` — joined on the evidence
   path. A file's line carries the verdicts of the claims whose evidence names
@@ -86,7 +100,7 @@ second judge or a quiet spender:
   appears on no unexamined file. The report body it hides is not edited, and
   nothing on the screen writes.
 - **The distance view counts the report's words; it computes nothing else.**
-  `shift+d` swaps the body for the phases as a timeline (`views.py`, pure: it
+  `shift+d` opens Phases on its Distance tab: the phases as a timeline (`views.py`, pure: it
   imports `models`, `report` for its tags and labels, `tree` for `Part`, and
   no widget library), built from `Session.report` and `Session.inputs`. A
   phase's label is `report.phase_label`'s word; its criteria are counted by
@@ -155,9 +169,11 @@ second judge or a quiet spender:
   row shows is one `done_lines` gave, and that no verdict word sits on an
   unexamined or no-file row. Before a run the view stays as it was: rows
   with no claim beside them. Empty Done, no contradiction, no run and no
-  project each get one sentence, never a blank. Every derived view follows
-  one rule: its own key beside `shift+t`, the same key or Escape back to the
-  report, nothing started, nothing written.
+  project each get one sentence, never a blank -- and a folder with no
+  goal, on every tab of Phases, Home's sentence and where the two files come
+  from (`views.no_goal_phases`, 2026-11-04). Every derived view follows one
+  rule: its own key, a tab of Phases, the same key again back to the Report
+  tab, nothing started, nothing written.
 - **The look is three tones and one block; it decides nothing.** The window
   emits `watch.PALETTE` and nothing else — the text, a secondary tone for
   hints and for every tag that means nobody looked (`[unexamined]`, `[not
@@ -170,9 +186,12 @@ second judge or a quiet spender:
   display over the report's own words — the strip's glyph is `phase_label`'s
   word, the bar's counts are `views.overall`'s, a count of tags. A test walks
   every style table and a full render of every screen and finds no colour
-  outside the palette. The layout is three regions under two rules on every
-  screen — header, body, footer — and it hides lines but never rewrites one:
-  the body is the report's lines as an outline (`views.outline`, nested by
+  outside the palette. The layout is four regions on every pane — a header
+  line with the alerts beneath it, a sidebar of seven panes (Home, Phases,
+  Agents, Next, History, Files, Settings), the pane, and the bottom block
+  under it (the peek, the chat transcript, the ask field in its frame, the
+  hints) — and it hides lines but never rewrites one: the Phases pane's
+  Report tab is the report's lines as an outline (`views.outline`, nested by
   `report.py`'s own indentation constants) with the current phase open and
   the rest folded to a heading, and `views.flat` of it is the flat body; a
   line that does not fit its row ends in an ellipsis and shows in full in
@@ -180,14 +199,22 @@ second judge or a quiet spender:
   `paint(line).plain == line` still holds); before a run the state screen's
   rows fold a long run of same-tag Done lines behind one line
   (`views.fold_rows`) and a line with a claim beside it is never folded.
-  Every command is one key scheme: Shift + letter (`shift+r` run, `shift+c` check, `shift+t`
-  tree, `shift+d` distance, `shift+s` state, `!` contradictions, `shift+q` quit) and `/` to
-  focus the ask field, Escape to leave it — a capital means the same thing
-  whether the field has focus or not (`watch.COMMAND_KEYS`, declined by
-  `AskField.check_consume_key` so Textual does not hand it to the field), a
-  lowercase letter types in the field and does nothing outside it, and the
-  hints write each command as the chord that types it (`shift+r run`),
-  never a bare capital. The ask field is framed on every screen, its frame
+  Every command is one key scheme: Shift + letter. Seven keys mean the same
+  thing whether the ask field has focus or not (`watch.COMMAND_KEYS`,
+  declined by `AskField.check_consume_key` so Textual does not hand them to
+  the field): `shift+c` check, `shift+l` look again, `shift+t` the files,
+  `shift+d` distance, `shift+s` state, `!` contradictions, `shift+q` quit.
+  The seven pane keys (`shift+h` Home, `shift+p` Phases, `shift+a` Agents,
+  `shift+n` Next, `shift+y` History, `shift+f` Files, `shift+o` Settings)
+  open their pane from anywhere outside a field and type their letter in
+  one, so a question can start with "How"; in a command's answer field
+  every key types but Enter and Escape. `/` focuses the ask field and
+  Escape leaves it; Escape in a pane returns to the sidebar. A lowercase
+  letter types in a field and does nothing outside it, and the hints write
+  each command as the chord that types it (`shift+c check`), never a bare
+  capital. No paid action has a key of its own but `shift+c`: each is a row
+  in its pane that Enter starts, and it says what it does, sends and costs,
+  then asks, before it spends. The ask field is framed on every pane, its frame
   naming the model and the price before they are paid and carrying the
   status line, and its cursor blinks — the bright tone, bold and
   underlined, never the block, which is CONTRADICTED's — from the first
@@ -195,7 +222,10 @@ second judge or a quiet spender:
   blink running through blur), so the field reads as live without being
   discovered; focus itself stays on the body at launch, since an Input with
   focus takes Enter and lets ↑↓ reach no outline. Nothing else on the
-  screen blinks. A chat turn is handed the screen the
+  screen blinks. One exception to the framed field (step 8 of
+  the plan, 2026-11-03): while a command's question waits
+  on the pane shown, the ask row and the chat step aside until it is
+  answered, so the question's four items stay on screen above it. A chat turn is handed the screen the
   question was typed on and what it shows (`ChatView.screen`,
   `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a
   question about "this file" is about a line in front of the user. The
@@ -204,5 +234,5 @@ second judge or a quiet spender:
   own bar; a reached goal is said once.
 - **Textual and watchdog live in `watch.py` only**, loaded lazily by `cli.py`,
   so `samt .` never pays for either. A watcher that cannot start is a footer
-  note; `shift+c` and `shift+r` still work. The pipeline stays synchronous: one thread
+  note; `shift+l` and `shift+c` still work. The pipeline stays synchronous: one thread
   worker at a time, gated by `Session.busy`, never cancelled mid-call.

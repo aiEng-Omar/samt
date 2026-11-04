@@ -8,11 +8,13 @@ first agent Samt hands tools, so its rules come from where such agents have
 gone wrong: under evaluation, agents given tools have left the task and gone
 for the answer key. Thirteen rules:
 
-- **Typed, and only typed.** `samt . --deep` on the command line. No setup
-  answer, no environment variable, no file in the repo, no MCP parameter, no
-  key in `samt watch`, no hook: a repo must not opt itself in (layer 1 of
-  "Command execution", applied here), and Automatic mode never adds it on
-  its own. The planned rule for observations, applied to the first agent
+- **Typed, and only typed.** `samt . --deep` on the command line, or
+  chosen in the window by a person: the Report tab's row, behind the four
+  items and a `[y/N]` (step 10 of the plan) -- a row in
+  the window is a person's act at a terminal. No setup answer, no
+  environment variable, no file in the repo, no MCP parameter, no hook,
+  never Automatic: a repo must not opt itself in (layer 1 of "Command
+  execution", applied here), and Automatic mode never adds it on its own. The planned rule for observations, applied to the first agent
   with tools: off by default until measured. `--help` said *experimental*
   until a recorded live transcript passed the measure below; one did
   (`tests/fixtures/deep/quoted.json`, commit b5f78ed), and the word is
@@ -187,8 +189,8 @@ for the answer key. Thirteen rules:
   transcript, on the `quoted` golden, has been measured, and other
   projects, other models and runs larger than one golden have not. A harness that
   allocates a pty passes as a person (protection 8's limit). One
-  investigator, one proposal: more than one, and a key in `samt watch`, are
-  the ideas list.
+  investigator, one proposal: more than one is the ideas list, and the
+  window starts it from a row, never from a key of its own.
 
 `reads.py` imports no LLM, not the proposer, the verifier, the ledger, the
 vault or the history. `deep.py` reaches the provider only through

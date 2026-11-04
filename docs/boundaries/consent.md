@@ -6,8 +6,9 @@ typed flag on one command (`--run-tests`, `--report`, `--verify`, `--run`).
 command reads it. Three modes, chosen once and changed by re-running setup:
 
 - **Manual** — only the always-on protections; every check is typed.
-- **Balanced** — free checks run on their own (watch on save, at launch, the
-  hooks); anything that runs code or costs money is typed.
+- **Balanced** — samt looks again on its own, for free (the window on save
+  and at launch, the hooks); a check that runs code or costs money waits for
+  you.
 - **Automatic** — everything runs on its own, within a daily spend limit.
 
 At a terminal setup opens with one screen naming its five questions, in
@@ -91,18 +92,18 @@ resume`. What each mode does:
 
 | action | Manual | Balanced | Automatic |
 |---|---|---|---|
-| typed at a terminal: `samt .`, `shift+r`, `shift+c`, `samt doctor`'s probe | runs, price announced, recorded | same | same; a notice when the day's limit is reached, never a block |
+| typed at a terminal: `samt check` (`samt .`), `shift+c` (check), `shift+l` (look again), `samt doctor`'s probe | runs, price announced, recorded | same | same; a notice when the day's limit is reached, never a block |
 | a model call from a process with no terminal: `samt .` in a script or an agent's shell, MCP `report`, doctor's probe off a tty | refused, exit 2, nothing spent, the reason and how to allow it on stderr | refused the same way | runs when the ledger allows, and only to the destination confirmed at a terminal; held with the reason otherwise |
 | `test_passes` on a typed run | `--run-tests` typed or the setup answer | same | same |
-| load-bearing probes | on a full run where commands may run, for each paired line whose command came out VERIFIED; the extra runs are said before they start | same | same |
+| load-bearing probes | on a check where commands may run, for each paired line whose command came out VERIFIED; the extra runs are said before they start | same | same |
 | sealed tests | run on a copy wherever commands may run; where they may not, the criterion is `[not run: pass --run-tests]` | same | same |
-| probes and sealed tests during a re-check | `shift+c`: sealed tests re-run when consented, the last full run's probe results carried | on save: both carried, and the header says so | on save: sealed tests re-run when consented, probe results carried |
+| probes and sealed tests during a look again | `shift+l`: sealed tests re-run when consented, the last check's probe results carried | on save: both carried, and the header says so | on save: sealed tests re-run when consented, probe results carried |
 | `samt seal`: draft, show, run, remove | typed at a terminal; refused off one | same | same |
 | `samt . --deep`: an investigation, up to `deep.Budget` | typed at a terminal: runs, priced before the first call; off one: refused, exit 2, nothing spent | same | off a terminal: runs while the ledger allows, asked again before every call |
-| free check on save | no (the header says `shift+c`); the one read at launch that draws the screen happens in every mode | yes | yes |
+| look again on save | no (the window says `shift+l`); the one read at launch that draws the screen happens in every mode | yes | yes |
 | commands during an on-save recheck | — | not re-run: the last look's command results are carried and the header says so | re-run when consented |
-| pre-commit and Stop hook, if installed | free check only | free check only | free check, then a full run when allowed |
-| a new proposal in watch without a keypress | never | never | once after the launch check, then after a check that followed a change, at most once per `watch.AUTO_INTERVAL`, when the ledger allows |
+| pre-commit and Stop hook, if installed | free check only | free check only | free check, then `samt check`'s run when allowed |
+| a check in the window without a keypress | never | never | once after the launch check, then after a check that followed a change, at most once per `watch.AUTO_INTERVAL`, when the ledger allows |
 | paused | — | nothing automatic; the footer and stderr say `samt resume` | same |
 
 ## The nine protections
@@ -182,8 +183,8 @@ Nine protections hold in every mode, Automatic included:
    spent, nothing recorded. The pre-commit already asked this. The terminal
    test is stdin alone (`setup.terminal`), because a person's report may be
    piped (`samt . --json > out.json`); `setup.interactive` (both streams)
-   stays the test for whether Samt may *ask*. `samt watch` always has a
-   terminal, so `shift+r`, `--run` and the chat are unchanged. Known limit:
+   stays the test for whether Samt may *ask*. The window always has a
+   terminal, so `shift+c`, `--run`, its rows and the chat are unchanged. Known limit:
    a harness that allocates a pty passes as a person. Consequence, by
    design: CI never has a terminal and can never be granted Automatic (see
    "Non-interactive use"), so CI spends nothing; it keeps `samt sync`,
@@ -297,6 +298,16 @@ answer can add a standing yes and never a no. Consent is read once at launch
 beside the flag (the MCP server and the window capture both then), and
 re-read only before an automatic action.
 
+**The window asks the same questions** (step 5 of
+the plan). Settings' `Setup` tab runs `samt setup`'s five
+questions, the probe last, through setup's own functions (`setup.resolve`,
+`setup.ask_key`, `setup.apply`, `trust.seal`): the same answers make the
+same trust file, fingerprint and destination as at a terminal. The key is
+typed into a hidden field that draws nothing of it -- not a character, not
+its length, as `getpass` shows nothing -- and reaches `keystore` alone: no
+transcript, no screen text handed to the chat, no kept traceback holds it.
+The consent answers keep their one path; the window adds no other.
+
 **Non-interactive use never prompts and never hangs.** Two tests, each for
 its own question: a tty on both stdin and stdout (`setup.interactive`) says
 whether Samt may ask; a tty on stdin (`setup.terminal`) says whether a
@@ -322,7 +333,7 @@ where it will.** `trust.load` returns such an entry (fingerprint missing or
 different: an older samt wrote it, or the file was edited) as Manual with
 one note in a new user's words (`trust.unconfirmed_note`: what was found,
 why it is ignored, what puts it right — never the word "fingerprint"). `samt
-.`, `samt watch` and `samt setup --show` say it. `samt setup`'s write and
+.`, the window and `samt setup --show` say it. `samt setup`'s write and
 the wizard inside `samt init --write` do not: they are about to replace the
 entry with a sealed one, and a warning about the thing being fixed read as
 a fault on a folder seconds old (a trial, 2026-10-08, met it twice — once
@@ -372,3 +383,29 @@ honest limit, for both places: neither hides the key from a program running
 as the user, which can read it with the OS call Samt makes or by opening the
 file, as it can read the shell's environment; both keep it out of the
 project and out of git. What stops that agent is isolation.
+
+## What a `.env` can do
+
+Moved here word for word from CLAUDE.md's "Language & stack" on 2026-11-04
+(step 14 of the plan), when CLAUDE.md reached its size
+cap; CLAUDE.md keeps the rule's first clause and points here.
+
+- Those variables — one key per row, `SAMT_MODEL`, `SAMT_PROVIDER`,
+  `SAMT_BASE_URL` — may also come from `ROOT/.env`, and **nothing else may**:
+  `env.ALLOWED` is a closed list for the same reason `RUNNERS` is. A `.env`
+  lives inside the project Samt was pointed at, so "what a `.env` can do" has
+  to stay a finite statement — it fills a variable the shell left unset, and
+  never overwrites one the user exported. Adding a name to that list means
+  handing a cloned repository a new lever; do it on purpose or not at all.
+  The list grew on purpose with the table, and the lever to know about is
+  `SAMT_BASE_URL`: a `.env` can point Samt at a different *server*, which is
+  why `samt doctor` and the price line print the provider and its base URL
+  beside the model, before the first call. That line is the whole
+  protection for a typed run. For automatic work there is a second, found
+  on 2026-10-08 when a free price for the local row covered any host a
+  `.env` named: the destination — provider, model and endpoint — is
+  confirmed at a terminal and sealed beside trust.json
+  (`trust.Destination`), so where project text goes without a typed command
+  is decided like the price, and a `.env` naming any other server or model
+  is refused off a terminal, both named. The model too, on every row:
+  OpenRouter forwards the request to the vendor the model id names.

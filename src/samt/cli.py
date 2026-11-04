@@ -433,6 +433,11 @@ def run(
     state) from ROOT, checks the project's files against them, and prints a
     report. Every verdict comes from the files on disk, never from the model.
 
+    `samt` with nothing after it, typed at a terminal, opens the window
+    instead (`samt watch --help`): the report kept on screen, and every samt
+    command from one place. Anything after `samt`, or no terminal -- a
+    script, a hook, CI -- prints the report.
+
     Credentials: the provider's key from the environment, or from ROOT/.env
     when the environment does not set it -- OPENROUTER_API_KEY by default,
     or the single other provider key exported (OPENAI_API_KEY,
@@ -3111,7 +3116,8 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         talk.say(screen.Section("Created", tuple(body)).render(), file=sys.stderr)
     # A setup on record -- this run's, or an earlier one's (`current` is
     # `load`'s lowered view, so an entry Samt cannot confirm does not
-    # count) -- is not asked for again: the next command is `samt watch`.
+    # count) -- is not asked for again: the next command is `samt`, the
+    # window (`samt watch` until step 14 of the plan).
     # Until 2026-10-12 declining the offer named setup though one was recorded.
     steps: list[str] = []
     notes_after: list[str] = []
@@ -3125,7 +3131,7 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         steps.append(f"samt setup{asks}")
         if not interactive:
             notes_after.append(SETUP_BY_FLAGS)
-    steps.append("samt watch")
+    steps.append("samt")
     notes_after.extend(said)
     if drafted.note is not None:
         notes_after.append(drafted.note)
@@ -4012,6 +4018,7 @@ watch_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=Fals
 
 @watch_app.command()
 def watch(
+    ctx: typer.Context,
     root: RootArgument = Path("."),
     run_tests: RunTestsOption = False,
     timeout: TimeoutOption = None,
@@ -4020,48 +4027,58 @@ def watch(
         typer.Option(
             "--run",
             help=(
-                "Do one check (one model call) as the window opens. Without "
+                "Do one check as the window opens, as `samt check` does: one "
+                "model call, or none where code checks the whole goal. Without "
                 "it nothing calls the model until you press shift+c."
             ),
         ),
     ] = False,
 ) -> None:
-    """Keep the report on screen, current as the project changes.
+    """Keep the project on screen, current as it changes. Plain `samt` at a
+    terminal opens the same window.
 
-    A full-screen view of what `samt` prints: the phases, each criterion's
-    state, the verdict counts, whether PROJECT_STATE.md is behind the disk,
-    and when the last run was. Every verdict is the verifier's, shown as
-    issued; the window never decides one.
+    A full-screen window over what `samt check` prints and every samt command
+    a person runs: where the project stands, the phases and each criterion's
+    state, the agents, the instructions, the history and the settings. Every
+    verdict is the verifier's, shown as issued; the window never decides one.
 
-    What costs what depends on the mode `samt setup` recorded for ROOT (the
-    header names it). In balanced mode a file change makes the window look
-    again at once, for free (the two input files, the disk, the stale check)
-    and asks the verifier to look at the last proposal again against the new
-    disk -- no model, and no test command re-run. In manual mode a change
-    starts nothing: shift+c checks, shift+l looks again. In automatic mode the
-    window also checks on its own -- once after it opens, then at most once
-    per fifteen minutes after a change -- while today's spend is under the
-    daily limit; the header shows the spend. Everywhere, shift+c (or --run,
-    once, at launch) checks, as `samt check` does: one model call, or none
-    where code checks the whole goal; the header counts them. Under
-    --run-tests (typed, or the setup answer) shift+l and shift+c run the
-    goal's test commands, one at a time, inside ROOT; a save re-runs them
-    only in automatic mode. `samt pause` stops everything automatic from
-    another terminal.
-
-    Keys: shift+c check, shift+l look again, shift+t the file tree (the
+    The panes, in the sidebar, each opened by its key from anywhere outside a
+    field: shift+h Home (where the project stands, what needs you, where to
+    start), shift+p Phases (the report, then its tabs: shift+d the distance,
+    each phase's criteria counted by the report's tag with no percentage;
+    shift+s the state, PROJECT_STATE.md's Done lines beside the claims the
+    verifier's join ties to each; ! the contradictions; the sealed tests),
+    shift+a Agents, shift+n Next, shift+y History, shift+f Files (the
     report's verdicts beside the files their evidence names; a file no claim
-    named reads [unexamined], never approved), shift+d the distance (each
-    phase's criteria counted by the report's tag -- met, not met, unexamined
-    -- and a three-segment bar for the current phase, no percentage), shift+s
-    the state (PROJECT_STATE.md's Done lines beside the claims the verifier's
-    join ties to each; a line naming no file is said to be beyond the join's
-    reach), ! the contradictions (each CONTRADICTED as the Done line on one
-    side, the failed checks on the other, the shared path as the gap), / ask
-    (a model answers from the last report over read-only tools; at least one
-    model call, the field states the cap), shift+q quit. The only thing
-    written is one .samt/history/ entry per check; a look again and a
-    question write nothing.
+    named reads \\[unexamined], never approved; shift+t opens it too) and
+    shift+o Settings (setup, health, the measure, the hooks). esc goes to
+    the sidebar.
+
+    Keys everywhere: shift+c checks, as `samt check` does -- one model call,
+    or none where code checks the whole goal; the header counts them;
+    shift+l looks again, free: the files read again and the verifier judging
+    the last check's claims against the disk as it is now; / asks (a model
+    answers from the last report over read-only tools; at least one model
+    call, the field states the cap); shift+q quits. Every other command is a
+    line in its pane: Enter starts it, and a paid one first says what it
+    does, sends and costs, then asks \\[y/N], where Enter alone is no.
+
+    What runs on its own depends on the mode `samt setup` recorded for ROOT
+    (Home names it). In balanced mode a file change makes the window look
+    again, for free, and runs no test command. In manual mode a change starts
+    nothing. In automatic mode the window also checks on its own -- once
+    after it opens, then at most once per fifteen minutes after a change --
+    while today's spend is under the daily limit; the header shows the
+    spend. Under --run-tests (typed, or the setup answer) shift+l and
+    shift+c run the goal's test commands, one at a time, inside ROOT; a save
+    re-runs them only in automatic mode. `samt pause` stops everything
+    automatic from another terminal.
+
+    The window writes what the commands it starts write, each only after you
+    chose it: a check's .samt/history/ entry and the ledger's lines, the
+    state file's derived part, the two files and the note, setup's answers
+    and key, the hooks, a sealed test, the agents' and the instructions'
+    stores, the measure's result. A look again and a question write nothing.
     """
     _utf8(sys.stderr)
     if not root.is_dir():
@@ -4089,6 +4106,9 @@ def watch(
         # What was typed, so `samt setup` answered in the window holds beside it.
         typed_run_tests=run_tests,
         typed_timeout=timeout,
+        # The header's wordmark is what was typed: plain `samt` at a terminal
+        # (`main`, step 13 of the plan), else `samt watch`.
+        command="samt" if ctx.info_name == "samt" else "samt watch",
     )
     try:
         window.run()

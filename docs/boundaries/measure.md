@@ -112,7 +112,9 @@ destination, scored by code. Seven rules:
   the standing's words carry none (`measure.said`).
 - **Paid, typed, priced before, in the ledger.** The command needs a
   terminal (`setup.interactive`: it asks before it spends) and is refused
-  off one with nothing spent; `ledger.permit` is asked as for every paid
+  off one with nothing spent; the window is one, and Settings' `Measure`
+  tab runs the command's body as a conversation, with the same screen and
+  questions (step 12 of the plan); `ledger.permit` is asked as for every paid
   call. Before the first call it says how many projects, the most calls it
   can make (`runs` × projects × one, or × `deep.Budget.calls`), where they
   go and how they are priced -- the price line's own words, `unpriced`

@@ -638,6 +638,13 @@ def test_help_names_the_flags_and_the_exit_codes():
     assert "install-completion" not in text
 
 
+def test_help_says_plain_samt_at_a_terminal_opens_the_window():
+    """Step 14 of the plan: its first lines say what step 13 built."""
+    text = " ".join(plain(runner.invoke(app, ["--help"]).stdout).split())
+    assert "`samt` with nothing after it, typed at a terminal, opens the window instead" in text
+    assert text.index("opens the window instead") < text.index("Credentials:")
+
+
 def test_help_says_what_run_tests_actually_does():
     # The honest limit, in the user's face at the moment of choosing.
     result = runner.invoke(app, ["--help"])

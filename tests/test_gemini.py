@@ -519,7 +519,7 @@ def test_the_probe_and_the_doctors_line_read_a_native_call():
     client, _, _ = scripted(native("call"))
     check = doctor.live("gemini-2.5-flash", client=client, selection=SELECTION)
     assert check.status is Status.OK
-    assert check.detail.startswith("forced tool call honoured; strict unknown on gemini; 120 tokens in, 49 out")
+    assert check.detail.startswith("answered in the shape samt needs; whether gemini holds replies to that shape is not known; 120 tokens in, 49 out")
     assert "$" not in check.detail and check.cost is None
     client, _, _ = scripted(native("prose"))
     check = doctor.live("gemini-2.5-flash", client=client, selection=SELECTION)

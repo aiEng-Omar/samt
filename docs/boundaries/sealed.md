@@ -127,6 +127,12 @@ a copy. Twelve rules:
   criterion was rewritten goes by the id the list shows. Off a terminal
   (`setup.interactive`) everything but the list exits 2 with nothing done:
   removing a sealed test lowers a protection, and showing one ends it.
+  The window is a terminal: its Phases pane's `Sealed` tab lists what
+  `--list` lists and starts each of these as typed, after the same
+  questions (step 11 of the plan); the tab's text never
+  reaches a chat turn (`chat.WITHHELD`), and the window reaches the vault
+  only through `cli` (`cli.sealed_tab`, `cli.seal_body`), as it reaches the
+  stores.
   Every model call is priced before and recorded as `seal` in the ledger,
   at most `seal.MAX_CALLS` a session -- the first on the screen that opens
   the session (`cli.seal_screen`: its `Sent:` item names the files whose

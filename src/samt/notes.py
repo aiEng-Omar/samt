@@ -258,8 +258,13 @@ def offer_line(note: Note, trapped: bool = False) -> str:
     if trapped:
         lines.append(_wrap(f"{TRAP[0].upper()}{TRAP[1:]}."))
     lines.append("  samt adds one marked block at the end; your text is untouched.")
-    lines.append("Add it? Enter is yes [Y/n] ")
+    lines.append(ADD_IT)
     return "\n".join(lines)
+
+
+ADD_IT = "Add it? Enter is yes [Y/n] "
+"""`offer_line`'s question. With `CHOOSE`, the two questions about the
+note: the window knows a person answered one by its line."""
 
 
 def _wrap(text: str, indent: str = "  ", first: str | None = None) -> str:

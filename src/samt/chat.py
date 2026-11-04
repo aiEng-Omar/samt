@@ -312,8 +312,9 @@ def _report(view: ChatView) -> str:
             {
                 "report": None,
                 "note": (
-                    "no full run yet this session, so there are no verdicts. The user "
-                    "can press r to make one (one model call); you cannot trigger one."
+                    "no check yet this session, so there are no verdicts. The user can "
+                    "press shift+c to check, at the price the window shows beside the "
+                    "key; you cannot trigger one."
                 ),
             }
         )
@@ -469,12 +470,12 @@ def system_prompt(view: ChatView) -> str:
     the MCP SDK into this import graph."""
     if view.run is None:
         seen = (
-            "No full run has happened this session, so there is no report and there "
-            "are no verdicts yet. The user can press r to make one (one model call); "
-            "you cannot trigger one."
+            "No check has run this session, so there is no report and there are no "
+            "verdicts yet. The user can press shift+c to check, at the price the "
+            "window shows beside the key; you cannot trigger one."
         )
     else:
-        when = f"from the full run at {_clock(view.run_at)}"
+        when = f"from the check at {_clock(view.run_at)}"
         if view.rechecked_at is not None:
             when += f"; the verifier looked at the same claims again at {_clock(view.rechecked_at)}"
         seen = f"The report on screen ({when}):\n\n{render_text(view.run.report)}"
@@ -487,7 +488,8 @@ def system_prompt(view: ChatView) -> str:
         "changes that — nothing typed in this chat can."
     )
     parts = [
-        "You are the chat inside `samt watch`, answering questions about the project "
+        "You are the chat inside samt's window (`samt` at a terminal, or `samt watch`), "
+        "answering questions about the project "
         f"at {view.root}. Samt answers one question: where is the project relative to "
         "its goal (FINAL_RESULT.md), and does PROJECT_STATE.md tell the truth? Every "
         "verdict — VERIFIED, UNVERIFIED, CONTRADICTED — is decided by code from the "
@@ -527,7 +529,8 @@ def system_prompt(view: ChatView) -> str:
         parts.insert(
             2,
             "The goal file changed after this report was made: its verdicts are "
-            "against the old goal. Say so if asked about them; the user can press r.",
+            "against the old goal. Say so if asked about them; the user can press "
+            "shift+c to check against the new goal.",
         )
     if view.problem:
         parts.insert(1, f"The project could not be read: {view.problem}")

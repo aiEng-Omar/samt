@@ -11,9 +11,11 @@ asks the same questions first, plainly, in three groups:
                 base URL, and what its row says a run there may hit
       key       present, and from where (the shell or `.env`); missing; empty
       model     the name that would be sent, and where it came from
-      provider  one fixed probe: does the key work, was the forced tool call
-                honoured, what the table says of `strict` there, what it cost,
-                and whether a probe on this provider is recorded in Samt's tests
+      provider  one fixed probe: does the key work, did the model answer in
+                the shape samt needs, what the table says of `strict` there --
+                whether the provider holds a reply to that shape -- what it
+                cost, and whether a probe on this provider is recorded in
+                Samt's tests
     project
       goal      FINAL_RESULT.md parses; phases, criteria, how many need
                 --run-tests, how many are still TODO
@@ -432,7 +434,8 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     Every failure is the message a real run would print for the same cause —
     the credentials, the credit, a model nobody serves with tools — so what
     doctor says is what `samt .` would have said, minus the wait. A call
-    that came back as a tool call says the forced call was *honoured*; what
+    that came back as a tool call says the model *answered in the shape samt
+    needs*, setup's probe's words for the same reply; what
     `strict` meant on that wire is the table's word for the provider
     (`providers.strict_words`), since a one-field probe cannot prove
     enforcement — arguments outside the schema are the one case that shows
@@ -450,7 +453,7 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     except ProposerError as exc:
         return _check("provider", Status.FAIL, str(exc))
     provider = selection.provider
-    parts = ["forced tool call honoured", providers.strict_words(provider)]
+    parts = [ANSWERED, providers.strict_words(provider)]
     if result.provider:
         parts.append(f"via {result.provider}")
     if result.answered_by and result.answered_by != model:
@@ -465,6 +468,12 @@ def live(model: str, client: Any = None, selection: Selection | None = None) -> 
     if provider.name not in providers.RECORDED:
         parts.append(UNRECORDED.format(name=provider.name))
     return _check("provider", Status.OK, "; ".join(parts), tokens=result.usage, cost=result.cost, retries=result.retries or None)
+
+
+ANSWERED = "answered in the shape samt needs"
+"""The provider line's first words after a probe that came back as a tool
+call: setup's probe says the same (`setup.probe_lines`). Until 2026-11-04
+"forced tool call honoured"."""
 
 
 def _dollars(cost: float) -> str:

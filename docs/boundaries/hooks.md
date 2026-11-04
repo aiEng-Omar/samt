@@ -1,8 +1,11 @@
 # The hooks boundary (`samt hooks`, `hooks.py`)
 
 Two kinds of gate, installed only when `--install` is typed — or when `samt
-setup` is answered "yes" to hooks, which calls the same plan — and removed only
-by `--uninstall` or a later "no": a git pre-commit script (skipped on a plain
+setup` is answered "yes" to hooks, or when a person chooses install on the
+window's `Hooks` tab and confirms the list of files it writes, each of which
+calls the same plan — and removed only by `--uninstall`, a later "no", or the
+`Hooks` tab's remove after its confirmation (step 7 of
+the plan): a git pre-commit script (skipped on a plain
 folder — rule 5) and a stop hook per coding agent, in that agent's own project
 file (`hooks.AGENTS`: Claude Code's `.claude/settings.local.json`, Codex CLI's
 `.codex/hooks.json`, Gemini CLI's `.gemini/settings.json`, GitHub Copilot

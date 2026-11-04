@@ -224,10 +224,14 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   are not counted, finding B of the plan -- and the files refused, counted;
   never a file's text); the notices and the ledger's lines; where the
   checks were recorded; and the checks in one line, last -- the one place
-  it is said (decided 2026-10-25). `samt watch` shows the newest
-  stored result in a section of its own under the body, read through
-  `cli.agents_lines` as `staleness` is, so `watch.py` imports neither the
-  store nor the agents, and gains no key that runs them. `samt history` has
+  it is said (decided 2026-10-25). The window (`samt`, `samt watch`)
+  shows the newest stored result in its Agents pane, read through
+  `cli.agents_lines` as `staleness` is, and runs the agents from the
+  pane's row through the same body (`cli.agents_body`, `cli.run_agents`)
+  after the same four items and question, a person's yes and nothing
+  else (step 8 of the plan; until then it "gains no
+  key that runs them"); `watch.py` still imports neither the store nor
+  the agents. `samt history` has
   a section `agents' findings`, one line per stored run, and with `--json` a
   key `agents` beside the entries. None is on `Report`, in `--json`, in
   `history.Entry` or in an MCP result: there is no field for one, pinned.

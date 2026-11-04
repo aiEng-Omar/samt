@@ -91,14 +91,17 @@ Seven rules, and one on how every screen of the first minute reads:
   first-timer has a key when it is
   (2026-10-11: the draft came first, and the setup offered after it recorded
   no destination); a new user types two commands: `samt init --write`, then
-  `samt watch`. Off a terminal nothing is asked and
+  `samt` (`samt watch` until step 14 of the plan: plain
+  `samt` at a terminal opens the window). Off a terminal nothing is asked and
   the next line names the flags (the consent boundary's rule). A setup that
   refuses leaves the created files and exits 0; init writes no consent of
-  its own. The closing line names `samt watch` alone whenever a setup is
+  its own. The closing line names `samt` alone whenever a setup is
   on record -- this run's or an earlier one's, read through `trust.load`'s
-  lowered view -- and `samt setup, then samt watch` only when none is:
+  lowered view -- and `samt setup, then samt` only when none is:
   until 2026-10-12 declining the offer in a later init named setup though
-  one was recorded.
+  one was recorded. In the window, init's flow runs from Home with its
+  questions in their order, and its closing lines are replaced by Home
+  itself (step 6 of the plan).
 - **The note for the agent is offered, never imposed, and goes where the
   agent already reads.** CONTRADICTED is a Done line the disk disproves, and
   nothing in Samt writes one — so a new user's agent that was never told to

@@ -1539,7 +1539,7 @@ def test_the_probe_question_says_the_four_items_and_a_ceiling_before_anything_is
 
 
 def test_the_probe_answer_is_setups_own_words_and_the_strict_words_stay_the_doctors():
-    ok = samt_setup.probe_lines(MODEL, ok=True, detail="forced tool call honoured; strict ...", tokens={"in": 312, "out": 14}, cost=0.0004, hint=None)
+    ok = samt_setup.probe_lines(MODEL, ok=True, detail="answered in the shape samt needs; ...", tokens={"in": 312, "out": 14}, cost=0.0004, hint=None)
     assert ok == [f"  ok  {MODEL} answered in the shape samt needs: 312 tokens in, 14 out,", "      under a cent."]
     assert "strict" not in " ".join(ok)
     assert samt_setup.probe_lines("m", ok=True, detail="", tokens=None, cost=None, hint=None) == [
@@ -1567,7 +1567,7 @@ def test_setup_offers_the_probe_last_and_sends_it_on_a_typed_yes_with_its_ledger
     assert "Send it? Enter is no [y/N] " in out
     assert len(client.calls) == 1 and client.calls[0]["tool_choice"]["function"]["name"] == "confirm_channel"
     # (Piped input: the line after the [y/N] prompt follows it on the same line.)
-    assert f"  ok  {MODEL} answered in the shape samt needs: " in out and "provider    forced tool call honoured" not in out
+    assert f"  ok  {MODEL} answered in the shape samt needs: " in out and "provider    answered in the shape" not in out
     [line] = [each for each in ledger.read(root)[0] if each.kind == "probe"]
     assert line.source == "setup" and line.cost == 0.000021 and line.model == MODEL
     # Enter, or nothing more to read: no call, no line.

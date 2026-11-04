@@ -136,12 +136,16 @@ def test_the_wire_column_is_gemini_on_one_row_and_chat_on_every_other():
 
 
 def test_strict_words_say_what_the_doctor_prints_per_standing():
-    assert strict_words(PROVIDERS["openai"]) == "strict enforced (documented)"
-    assert strict_words(PROVIDERS["groq"]) == "strict ignored by groq (documented)"
+    assert strict_words(PROVIDERS["openai"]) == "the provider holds each reply to that shape (documented)"
+    assert strict_words(PROVIDERS["groq"]) == "groq does not hold replies to that shape (documented)"
     assert strict_words(PROVIDERS["openrouter"]) == (
-        "strict forwarded by openrouter, enforced only if the upstream does"
+        "openrouter passes the shape on to the model's own provider, which may not hold replies to it"
     )
-    assert strict_words(PROVIDERS["xai"]) == "strict unknown on xai"
+    assert strict_words(PROVIDERS["xai"]) == "whether xai holds replies to that shape is not known"
+    # Setup's probe's words, never the wire's: no "strict", "upstream" or "forced".
+    for provider in PROVIDERS.values():
+        words = strict_words(provider)
+        assert not any(jargon in words for jargon in ("strict", "upstream", "forced", "honoured")), words
 
 
 # --- the key names and what a .env may set --------------------------------------------------

@@ -185,7 +185,7 @@ def test_the_stderr_says_done_is_empty_on_purpose_and_what_comes_next(tmp_path):
         "Next",
         f"  1.  edit {FINAL_RESULT}",
         "  2.  samt setup   (asks whether to run `pytest`)",
-        "  3.  samt watch",
+        "  3.  samt",
         "  samt setup takes every answer as a flag when no one is at the keyboard",
         "  samt init --write at a terminal offers to add samt's note to CLAUDE.md,",
         "  AGENTS.md or GEMINI.md",
@@ -264,7 +264,7 @@ def test_an_existing_goal_file_keeps_every_byte_and_the_state_is_still_created(t
     assert (root / PROJECT_STATE).is_file()
     assert f"  {FINAL_RESULT}   already here; left as it is" in result.stderr.splitlines()
     assert "1 phase; every TODO" not in result.stderr
-    assert next_steps(result.stderr) == ["samt setup", "samt watch"]  # no edit step: the goal is yours
+    assert next_steps(result.stderr) == ["samt setup", "samt"]  # no edit step: the goal is yours
     assert "  samt setup takes every answer as a flag when no one is at the keyboard" in result.stderr.splitlines()
 
 
@@ -648,7 +648,7 @@ def test_at_a_terminal_init_write_offers_setup_and_enter_runs_the_wizard(tty, tm
     consent, _ = load(root)
     assert consent.mode == "balanced" and consent.run_tests and not consent.hooks and consent.set_up
     assert "mode        balanced" in result.stdout
-    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt watch"]  # setup is done; two commands in all
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt"]  # setup is done; two commands in all
 
 
 def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_path):
@@ -659,10 +659,10 @@ def test_declining_the_offer_saves_nothing_and_names_the_next_command(tty, tmp_p
     assert result.exit_code == EXIT_OK, result.stderr
     assert "How much samt does on its own" not in result.stdout
     assert load(root)[0] == DEFAULT
-    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt watch"]
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt"]
 
 
-def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is_declined(tty, tmp_path, monkeypatch):
+def test_a_setup_on_record_makes_the_next_line_samt_even_when_the_offer_is_declined(tty, tmp_path, monkeypatch):
     # Declining the offer in a later init said "samt setup, then samt watch"
     # though a setup was recorded (trial, 2026-10-12).
     import samt.setup
@@ -673,18 +673,18 @@ def test_a_setup_on_record_makes_the_next_line_samt_watch_even_when_the_offer_is
     root = pytest_project(tmp_path)
     first = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
     assert first.exit_code == EXIT_OK, first.stderr
-    assert next_steps(first.stderr)[1:] == ["samt setup   (asks whether to run `pytest`)", "samt watch"]
+    assert next_steps(first.stderr)[1:] == ["samt setup   (asks whether to run `pytest`)", "samt"]
     save(root, Consent(mode="balanced", run_tests=True, set_at="2026-10-12T09:00:00Z"))
     (root / PROJECT_STATE).unlink()  # something to create, so the closing line is printed
     result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n\n")
     assert result.exit_code == EXIT_OK, result.stderr
-    assert next_steps(result.stderr) == ["samt watch"]
+    assert next_steps(result.stderr) == ["samt"]
     # Off a terminal the same: a setup on record is never asked for again.
     monkeypatch.setattr(samt.setup, "interactive", lambda: False)
     (root / PROJECT_STATE).unlink()
     piped = runner.invoke(init_app, [str(root), "--write"])
     assert piped.exit_code == EXIT_OK, piped.stderr
-    assert next_steps(piped.stderr) == ["samt watch"]
+    assert next_steps(piped.stderr) == ["samt"]
 
 
 def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
@@ -694,7 +694,7 @@ def test_end_of_input_at_the_offer_is_a_no_never_a_hang(tty, tmp_path):
     result = runner.invoke(init_app, [str(root), "--write"], input="")
     assert result.exit_code == EXIT_OK, result.stderr
     assert load(root)[0] == DEFAULT
-    assert next_steps(result.stderr)[1:] == ["samt setup", "samt watch"]
+    assert next_steps(result.stderr)[1:] == ["samt setup", "samt"]
 
 
 def test_the_offer_is_made_only_after_a_write_and_never_off_a_terminal(tty, tmp_path):
@@ -1060,7 +1060,7 @@ def test_setup_is_offered_first_then_the_draft_then_the_note_and_none_moves_the_
     draft_at = result.stdout.index(OFFER_TITLE)
     note_at = result.stdout.index(offer_line(inspect(root, "CLAUDE.md")).strip())
     assert setup_at < draft_at < note_at
-    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt watch"]
+    assert next_steps(result.stderr) == [f"edit {FINAL_RESULT}", "samt setup   (asks whether to run `pytest`)", "samt"]
 
 
 def test_a_key_stored_at_inits_setup_is_the_one_the_draft_is_offered_with(tty, tmp_path, monkeypatch):

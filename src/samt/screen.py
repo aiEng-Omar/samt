@@ -24,8 +24,10 @@ from __future__ import annotations
 import re
 import sys
 import textwrap
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+import threading
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone, tzinfo
 from types import MappingProxyType
 
@@ -136,8 +138,10 @@ class Section:
 def wrap(text: str, indent: str = INDENT, first: str | None = None) -> list[str]:
     """`text` as lines no wider than `WIDTH`, broken between words only: the
     first line starts with `first` (`indent` when None), the rest with
-    `indent`. A path or a model id longer than the width stays whole."""
-    return textwrap.wrap(
+    `indent`. A path or a model id longer than the width stays whole. Where
+    it broke is noted while a pane listens (`noting`); what it returns is
+    the same either way."""
+    lines = textwrap.wrap(
         text,
         width=WIDTH,
         initial_indent=indent if first is None else first,
@@ -145,6 +149,51 @@ def wrap(text: str, indent: str = INDENT, first: str | None = None) -> list[str]
         break_long_words=False,
         break_on_hyphens=False,
     )
+    breaks: Breaks | None = getattr(_listening, "breaks", None)
+    if breaks is not None and lines:
+        breaks.starts.add(lines[0])
+        breaks.broken.update(zip(lines, lines[1:]))
+    return lines
+
+
+@dataclass
+class Breaks:
+    """Where `wrap` broke a command's lines while it ran in a window's pane:
+    each line it broke off, beside the line before it, and the first line of
+    each text it was handed. Found while step 9 of the plan
+    was built: two sentences of a result section stand under one column, and
+    when the first is long enough at `WIDTH` that the second's first word
+    would not have fitted on it, the text looks exactly like one sentence
+    `wrap` broke -- so the pane, putting broken lines back together for its
+    own width, joined `1 approved, 1 deleted` to `Recorded in ...`. These
+    sets are what the text cannot say. Nothing printed changes: a terminal
+    never listens."""
+
+    broken: set[tuple[str, str]] = field(default_factory=set)
+    starts: set[str] = field(default_factory=set)
+
+    def joins(self, line: str, following: str) -> bool | None:
+        """True when `wrap` broke `following` off `line`, False when it began
+        a text of its own there, None when `wrap` never made it."""
+        if (line, following) in self.broken:
+            return True
+        if following in self.starts:
+            return False
+        return None
+
+
+_listening = threading.local()
+
+
+@contextmanager
+def noting(breaks: Breaks) -> Iterator[Breaks]:
+    """While a command's body runs on this thread for a pane: `wrap` notes
+    where it breaks into `breaks`, which the pane reads to reflow."""
+    _listening.breaks = breaks
+    try:
+        yield breaks
+    finally:
+        del _listening.breaks
 
 
 _QUOTED = re.compile(r"`[^`]*`")

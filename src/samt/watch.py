@@ -258,7 +258,8 @@ from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
-from samt.screen import WIDTH, Cancelled
+from samt.screen import WIDTH, Breaks, Cancelled, noting
+from samt.notes import ADD_IT, CHOOSE
 from samt.report import (
     BANNER,
     COMMAND_NOT_CLAIMED,
@@ -319,6 +320,7 @@ from samt.views import (
     distance,
     home,
     home_text,
+    no_goal_phases,
     outline,
     overview,
     rows_text,
@@ -642,6 +644,11 @@ class Talked:
     """Where a command that runs for minutes says it is now (`Talk.went`:
     `samt measure`'s sample project), for the status line while it runs."""
 
+    breaks: Breaks = field(default_factory=Breaks)
+    """Where `screen.wrap` broke the command's lines as it said them, noted
+    on its worker (`noting`), so `reflowed` puts back together only what
+    the command broke and never two of its sentences."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
@@ -755,6 +762,10 @@ class Session:
     notes: tuple[str, ...] = ()
     """Said once at launch (a `.env` problem); shown until the first run."""
 
+    command: str = "samt watch"
+    """What was typed to open the window, for the header's wordmark: `samt`
+    when plain `samt` at a terminal opened it, `samt watch` otherwise."""
+
     consent: Consent = DEFAULT
     """The project's `samt setup` answers as last read: the mode decides what
     a file change may start, and pause stops all of it. Refreshed by the
@@ -805,6 +816,20 @@ class Session:
     no_note: tuple[str, ...] | None = None
     on_record: tuple[str, str] | None = None
     """What Home reads beside the report, as the last look found it (`Looked`)."""
+
+    note_answered: tuple[str, ...] | None = None
+    """Where the note was wanted, by the first look after a person answered
+    the note's question this session -- on its row, or inside init's flow --
+    with a no, `none` or another agent: Home's row stays away while the
+    files say the same (`note_offered`), and comes back when they say
+    something else, a new rules file here. Found on 2026-11-04: the row came
+    back after a no on every look. Escape is no answer and leaves the row
+    offered. The window keeps it nowhere: a new window offers it again, as
+    `samt init --write` does."""
+
+    note_pending: bool = False
+    """A note question was answered in the conversation running; the look
+    after it ends says where the note is still wanted (`note_answered`)."""
 
     named: int = 0
     candidates: tuple[str, ...] = ()
@@ -887,6 +912,11 @@ class Session:
     """What each tab of History and Settings but Runs showed when last read,
     by the tab's id: each command's own lines. Display only -- no tier reads
     it, and nothing a verdict depends on does."""
+
+    read_breaks: Breaks = field(default_factory=Breaks)
+    """Where `screen.wrap` broke the lines the tabs' reads made (`read_tab`,
+    noted on its worker), so `reflowed` joins only what a command broke --
+    a section's lines, such as the Hooks tab's `To change`, stay apart."""
 
     sealed: SealedTab | None = None
     """The `Sealed` tab as last read (`cli.sealed_tab`): `samt seal --list`'s
@@ -1095,9 +1125,13 @@ class Session:
 
     def on_answered(self, answer: str | None) -> None:
         """An answer typed, or end of input (None: Escape, or the window
-        stopping it). A hidden answer is handed to the body and kept nowhere."""
+        stopping it). A hidden answer is handed to the body and kept nowhere.
+        A typed answer to a question about the note is the person's: what
+        the note row offered then is not offered again (`note_answered`)."""
         talked = self.waiting
         if talked is not None:
+            if answer is not None and talked.asking in NOTE_QUESTIONS:
+                self.note_pending = True
             talked.answered(answer)
         self.quitting = False
 
@@ -1225,6 +1259,8 @@ class Session:
         self.scaffold = looked.scaffold
         self.keyed = looked.keyed
         self.no_note = looked.no_note
+        if self.note_pending and self.talking is None:
+            self.note_answered, self.note_pending = looked.no_note, False
         self.on_record = looked.on_record
         if looked.run is not None:
             self.run = looked.run
@@ -1592,7 +1628,7 @@ _STYLES: tuple[tuple[re.Pattern[str], str], ...] = (
     # This window's own header lines, which report.py has no words in. The
     # wordmark and the phase-of-N are headings; a stale state file is a
     # reminder in the secondary tone, plain, never dressed as a contradiction.
-    (re.compile(r"^(samt watch) "), f"bold {BRIGHT}"),
+    (re.compile(r"^(samt(?: watch)?)  "), f"bold {BRIGHT}"),
     (re.compile(rf"^{re.escape(PROJECT_STATE)} behind the disk.*$"), SECONDARY),
     # How far HEAD is from the last full run on record: the same kind of
     # reminder, and the same tone.
@@ -1702,7 +1738,7 @@ def header(session: Session) -> str:
     """The header line's left side, the window's own words: the wordmark and
     the project. The report's own header lines are `summary`'s, not this one's."""
     root = session.root.resolve().name or str(session.root)
-    return f"samt watch  {root}"
+    return f"{session.command}  {root}"
 
 
 def runs_line(session: Session) -> str | None:
@@ -1825,8 +1861,20 @@ def home_facts(session: Session) -> Facts:
         behind=session.behind,
         mode=mode_words(session),
         named=session.named,
-        no_note=session.no_note,
+        no_note=note_offered(session),
     )
+
+
+NOTE_QUESTIONS = (ADD_IT, CHOOSE)
+"""The note's two questions (`notes.offer_line`'s last line, `notes.choose`'s)."""
+
+
+def note_offered(session: Session) -> tuple[str, ...] | None:
+    """Where Home's row offers the note: the last look's answer, unless a
+    person answered the note's question this session over the same files."""
+    if session.no_note is not None and session.no_note == session.note_answered:
+        return None
+    return session.no_note
 
 
 def home_lines(session: Session) -> list[str]:
@@ -1951,6 +1999,27 @@ _GAP = re.compile(r"\S( {2,})(?=\S)")
 """Two spaces or more between words: where a command's line starts a column."""
 
 
+def _hanging(line: str, following: str, indent: int, width: int) -> int:
+    """The column `line`'s words continue under when no run of two spaces
+    marks one: the command's own next line, when it is this line's rest and
+    starts where a word of this line starts. Noted while step 8 of
+    the plan was built: `copilot stop hook` is 17
+    characters, so `hooks.status` leaves one space before the row's words
+    (`STATUS_COLUMN` is 18), and the row wrapped under column 0 with `here;`
+    on a line of its own. Else `indent`, the line's own."""
+    column = len(following) - len(following.lstrip(" "))
+    if not indent < column <= width // 2 or line[column - 1 : column] != " " or not line[column:column + 1].strip():
+        return indent
+    return column if _broken_off(line, following, column) else indent
+
+
+def _joins(line: str, following: str, indent: int, breaks: Breaks | None) -> bool:
+    """Whether `following` is the rest of `line`: as the command's `wrap`
+    noted it, else by the text's shape (`_broken_off`)."""
+    noted = None if breaks is None else breaks.joins(line, following)
+    return _broken_off(line, following, indent) if noted is None else noted
+
+
 def _broken_off(line: str, following: str, indent: int) -> bool:
     """Whether `following` is the rest of `line`, as `screen.wrap` left it: under
     the same column, and starting with a word that would not have fit on `line`
@@ -1959,6 +2028,9 @@ def _broken_off(line: str, following: str, indent: int) -> bool:
     words = following.split()
     if not words or len(following) - len(following.lstrip(" ")) != indent:
         return False
+    quoted = _QUOTED.match(following.lstrip(" "))
+    if quoted:
+        words[0] = quoted.group(0)
     if len(line) > WIDTH:
         # Wider than wrapping leaves a line: the command printed it whole
         # (the hooks' notes), so the next line is a line of its own.
@@ -1966,7 +2038,14 @@ def _broken_off(line: str, following: str, indent: int) -> bool:
     return len(line) + 1 + len(words[0]) > WIDTH
 
 
-def reflowed(lines: Iterable[str], width: int) -> list[str]:
+def _noted[T](breaks: Breaks, work: Callable[[], T]) -> T:
+    """`work` -- a command's body, a tab's read -- with `screen.wrap` noting
+    where it breaks."""
+    with noting(breaks):
+        return work()
+
+
+def reflowed(lines: Iterable[str], width: int, breaks: Breaks | None = None) -> list[str]:
     """A command's lines broken at the pane's `width` between words, each
     continuation under its own line's column -- after the last run of two
     spaces in the first half of the line (`  ok    key         ...`), else
@@ -1974,7 +2053,11 @@ def reflowed(lines: Iterable[str], width: int) -> list[str]:
     whole. The words are the command's and none is rewritten; only where a
     line breaks is the pane's (screens rule 10, at the pane's width). A line
     the command itself broke at `screen.WIDTH` is put back together first
-    (`_broken_off`), so a narrower pane breaks a sentence once, not twice."""
+    (`_broken_off`), so a narrower pane breaks a sentence once, not twice.
+    A conversation hands `breaks`, where the command's `screen.wrap` broke
+    its lines: what it noted is the answer, and the text's shape only for
+    lines `wrap` never made. A broken-off line it noted keeps the command's
+    own hanging column."""
     out: list[str] = []
     waiting = list(lines)
     at = 0
@@ -1988,14 +2071,23 @@ def reflowed(lines: Iterable[str], width: int) -> list[str]:
         columns = [gap.end(1) for gap in _GAP.finditer(line) if gap.end(1) <= width // 2]
         if columns:
             indent = columns[-1]
+        elif at < len(waiting):
+            indent = _hanging(line, waiting[at], indent, width)
+        if breaks is not None and at < len(waiting) and breaks.joins(line, waiting[at]):
+            following = waiting[at]
+            indent = len(following) - len(following.lstrip(" "))
         physical = line
-        while at < len(waiting) and _broken_off(physical, waiting[at], indent):
+        while at < len(waiting) and _joins(physical, waiting[at], indent, breaks):
             physical = waiting[at]
             line += " " + physical.strip()
             at += 1
+        # A backtick-quoted command is one word, as the command keeps it
+        # (`hooks.status`): it is typed whole, so it is read whole.
+        whole = _QUOTED.sub(lambda quoted: quoted.group(0).replace(" ", "\x00"), line)
         out.extend(
-            textwrap.wrap(
-                line,
+            each.replace("\x00", " ")
+            for each in textwrap.wrap(
+                whole,
                 width=width,
                 subsequent_indent=" " * indent,
                 break_long_words=False,
@@ -2004,6 +2096,10 @@ def reflowed(lines: Iterable[str], width: int) -> list[str]:
             or [line]
         )
     return out
+
+
+_QUOTED = re.compile(r"`[^`\n]*`")
+"""A backtick-quoted command: one word to the reflow and to `_broken_off`."""
 
 
 _CITED = re.compile(r"^ +-- .*?: \|")
@@ -2117,8 +2213,20 @@ def header_right(session: Session) -> list[str]:
 def summary(session: Session) -> list[str]:
     """The report's own header lines — current phase, next step, the verdict
     counts, what was not looked at — at the top of the report body, where
-    `report.py` prints them. Empty before a run."""
-    return [] if session.report is None else header_lines(session.report)
+    `report.py` prints them. Empty before a run; in a folder with no goal,
+    what every tab of Phases says there (`no_goal`)."""
+    if session.report is None:
+        return no_goal(session) or []
+    return header_lines(session.report)
+
+
+def no_goal(session: Session) -> list[str] | None:
+    """What every tab of Phases shows in place of its view when the last
+    look found the folder without its two files (`views.no_goal_phases`);
+    None while there is a goal to show, or nothing looked at yet."""
+    if session.report is not None or session.inputs is not None or not session.missing:
+        return None
+    return no_goal_phases(session.missing)
 
 
 def banner(session: Session) -> list[str]:
@@ -3317,6 +3425,7 @@ class WatchApp(App[None]):
         typed_run_tests: bool = False,
         typed_timeout: float | None = None,
         env: tuple[tuple[str, ...], str | None] = ((), None),
+        command: str = "samt watch",
     ) -> None:
         super().__init__()
         self._env = env
@@ -3329,6 +3438,7 @@ class WatchApp(App[None]):
             notes=tuple(notes),
             run_pending=run_at_launch,
             consent=consent,
+            command=command,
         )
         self._timeout = timeout
         self._typed_run_tests = typed_run_tests
@@ -3665,7 +3775,7 @@ class WatchApp(App[None]):
             # The rows under the answers follow the trust file the lines are
             # read from, which another terminal's `samt setup` may have changed.
             self._refresh_consent()
-        work = partial(self._read, self.session.root, screen, self.session.criterion)
+        work = partial(_noted, self.session.read_breaks, partial(self._read, self.session.root, screen, self.session.criterion))
         self.run_worker(work, name=screen, group="display", thread=True, exclusive=True, exit_on_error=False)
 
     def action_menu(self) -> None:
@@ -3877,7 +3987,8 @@ class WatchApp(App[None]):
             return False
         bridge = Bridge(self)
         self._bridge = bridge
-        self._talk_work = partial(converse, partial(body, self.session.root), bridge.talk())
+        breaks = self.session.talks[self.session.talking].breaks
+        self._talk_work = partial(_noted, breaks, partial(converse, partial(body, self.session.root), bridge.talk()))
         self._start(tier)
         return True
 
@@ -4449,7 +4560,7 @@ class WatchApp(App[None]):
         the highlight kept where it was; shown on that tab alone."""
         session = self.session
         self.query_one("#sealed").set_class(session.screen == "sealed", "-shown")
-        lines = reflowed(sealed_lines(session), self._text_width(width))
+        lines = reflowed(sealed_lines(session), self._text_width(width), session.read_breaks)
         self.query_one("#sealed-text", Static).update(Text("\n".join(lines)))
         rows = sealed_todos(session)
         if rows == self._sealed_rows:
@@ -4469,12 +4580,12 @@ class WatchApp(App[None]):
         """Next: `samt next`'s store and what it could name (`next_lines`),
         broken at the pane's width."""
         lines = pane_lines(self.session, "next")
-        self.query_one("#next", Static).update(Text("\n".join(reflowed(lines, self._text_width(width)))))
+        self.query_one("#next", Static).update(Text("\n".join(reflowed(lines, self._text_width(width), self.session.read_breaks))))
 
     def _render_settings(self, width: int | None = None) -> None:
         """Settings: the open tab's lines (`tab_lines`), broken at the pane's width."""
         lines = tab_lines(self.session, self.session.settings_tab)
-        self.query_one("#settings", Static).update(Text("\n".join(reflowed(lines, self._text_width(width)))))
+        self.query_one("#settings", Static).update(Text("\n".join(reflowed(lines, self._text_width(width), self.session.read_breaks))))
 
     def _render_history(self, width: int | None = None) -> None:
         """History: on Runs with runs read and none opened, the command's
@@ -4493,12 +4604,12 @@ class WatchApp(App[None]):
         if not table:
             lines = tab_lines(session, session.history_tab)
             # On Criterion the question stands above the field; the timeline beneath it.
-            self.query_one("#history", Static).update(painted(reflowed(lines[2:] if criterion else lines, fits)))
+            self.query_one("#history", Static).update(painted(reflowed(lines[2:] if criterion else lines, fits, session.read_breaks)))
             return
         runs = session.history
         assert runs is not None
         self.query_one("#runs-head", Static).update(painted(runs.head))
-        self.query_one("#runs-below", Static).update(painted(reflowed(runs.tail, fits)))
+        self.query_one("#runs-below", Static).update(painted(reflowed(runs.tail, fits, session.read_breaks)))
         self.query_one("#runs-tail").display = bool(runs.tail)
         if runs is self._runs:
             return
@@ -4576,7 +4687,7 @@ class WatchApp(App[None]):
             if changed:
                 widget.drawn = drawn
                 text = Text(shown[0], style=SECONDARY)
-                for line in reflowed(shown[1:], fits):
+                for line in reflowed(shown[1:], fits, talked.breaks):
                     text.append("\n")
                     text.append(Text(line))
                 widget.query_one(".transcript", Static).update(text)
@@ -4709,7 +4820,7 @@ class WatchApp(App[None]):
         derived = self.query_one("#derived")
         if screen == "distance":
             derived.set_class(False, "-rows")
-            lines = distance(session.report, session.inputs, width, run_price(session))
+            lines = self._distance(width)
             self.query_one("#view", Static).update(_lines_text(lines))
             return
         derived.set_class(True, "-rows")
@@ -4717,11 +4828,23 @@ class WatchApp(App[None]):
         self.query_one("#view", Static).update(_lines_text(head))
         self._render_rows(rows, width - 2)
 
+    def _distance(self, width: int) -> list[Line]:
+        """The distance view, or what Phases says with no goal (`no_goal`)."""
+        session = self.session
+        missing = no_goal(session)
+        if missing is not None:
+            return [((line, "note"),) for line in missing]
+        return distance(session.report, session.inputs, width, run_price(session))
+
     def _list_screen(self) -> tuple[list[Line], list[Item]]:
         """The state or contradiction screen's header and items from the
         session's data, with what the reader opened applied (`views.state`
-        lists an open fold's lines after it)."""
+        lists an open fold's lines after it); with no goal, what Phases
+        says then (`no_goal`)."""
         session = self.session
+        missing = no_goal(session)
+        if missing is not None:
+            return [((line, "note"),) for line in missing], []
         judged = None if session.run is None else session.run.inputs
         # The join's case rule is the disk's (`loader.casefolds`), read as
         # the verifier reads it, so a placement on screen is the verifier's.
@@ -4788,9 +4911,7 @@ class WatchApp(App[None]):
             lines = list(self._built.legend) if self._built is not None else []
             lines += _visible(self.query_one("#tree", Outline))
         elif screen == "distance":
-            lines = plain_lines(
-                distance(session.report, session.inputs, pane_width(self.size.width), run_price(session))
-            )
+            lines = plain_lines(self._distance(pane_width(self.size.width)))
         elif screen in DERIVED:
             head, rows = self._list_screen()
             lines = rows_text(head, rows)

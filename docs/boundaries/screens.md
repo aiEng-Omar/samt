@@ -301,6 +301,11 @@ and copy blocks, and every prompt: the
 proposer's, the specialists' openings, the judge's view, the writer's
 picture. Where a function serves both a screen and a prompt, the screen
 gets a function of its own and the prompt keeps the old one, because a
-recorded transcript measures the prompt it was recorded on. The chat, the
-window and the MCP server are out of the plan (the watch and MCP
-boundaries); the one string of theirs it touches is `sync.STALE`.
+recorded transcript measures the prompt it was recorded on. The chat and
+the MCP server are out of the plan (the watch and MCP boundaries); the one
+string of theirs it touches is `sync.STALE`. The window's own lines stay
+the watch boundary's, but a command's screen shown in one of its panes --
+the command's body run as a conversation (the plan,
+step 4 onward) -- comes under rules 1 to 3, 6 to 8, 10 (at the pane's
+width: the pane breaks a line again only where the command did not, by
+where `screen.wrap` broke it, `screen.noting`) and 11.
