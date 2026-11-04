@@ -125,6 +125,7 @@ has to be pinned with: a recording only exercises a rule the model happened to
 break the day it was recorded, so a test that waits for that is testing luck.
 """
 
+import io
 import json
 import os
 import shutil
@@ -592,6 +593,24 @@ def test_samt_check_and_samt_dot_are_one_command_byte_for_byte(capsys, name: str
     assert named[0] == EXIT.get(name, 0), named[2]
     assert spelled(capsys, name, "check", "--json") == named
     check(name, ".json", named[1])
+
+
+class _Typed(io.StringIO):
+    """stdin from a person's terminal: `samt > out.txt` typed at one."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_plain_samt_off_a_terminal_is_samt_dot_byte_for_byte(capsys, monkeypatch, name: str):
+    # Step 13 of the plan: plain `samt` opens the window only
+    # when both streams are a terminal. Here stdout is captured, as a file or a
+    # pipe takes it, so it prints the report as before -- same bytes, same exit.
+    monkeypatch.setattr(sys, "stdin", _Typed())
+    plain = spelled(capsys, name, ".", here=True)
+    assert plain[0] == EXIT.get(name, 0), plain[2]
+    assert spelled(capsys, name, here=True) == plain
 
 
 def goal_in_check(root: Path) -> None:

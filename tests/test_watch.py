@@ -1627,6 +1627,91 @@ def test_the_word_watch_is_dispatched_to_the_app(monkeypatch, planted: Path):
     assert app.session.crashes == []
 
 
+# --- plain `samt` (the plan, step 13) -----------------------------
+
+
+class Terminal(io.StringIO):
+    """A stream that says whether it is a terminal: `setup.interactive` reads both."""
+
+    def __init__(self, tty: bool):
+        super().__init__()
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        return self.tty
+
+
+def test_plain_samt_at_a_terminal_opens_the_window_on_the_current_directory_as_samt_watch_does(
+    monkeypatch, planted: Path, capsys
+):
+    from samt.trust import save
+
+    # An answer recorded for the folder, so "as samt watch does" covers what the launch reads.
+    save(planted, Consent(mode="balanced", run_tests=True))
+    opened: list[WatchApp] = []
+    monkeypatch.setattr(WatchApp, "run", lambda self: opened.append(self))
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    monkeypatch.chdir(planted)
+    for argv in (["samt"], ["samt", "watch"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as exit_info:
+            main()
+        assert exit_info.value.code in (0, None)
+    plain, watched = opened
+    for app in opened:
+        assert app.session.root == Path(".")
+        # Home, and nothing calls the model as the window opens: no --run.
+        assert app.session.run_pending is False
+        assert app.session.crashes == []
+    assert plain.session.run_tests is True and plain.session.consent.mode == "balanced"
+    assert (plain.session.run_tests, plain.session.consent, plain.session.notes, plain._timeout) == (
+        watched.session.run_tests,
+        watched.session.consent,
+        watched.session.notes,
+        watched._timeout,
+    )
+    assert (plain._typed_run_tests, plain._typed_timeout) == (False, None)
+    # No report was printed: the window is the screen.
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("argv", "stdin", "stdout", "reached"),
+    [
+        ([], True, True, ("watch", [], "samt")),
+        # Bare `samt` off a terminal: today's report, for a script, a hook, CI or an agent's shell.
+        ([], True, False, ("report", None, None)),  # samt > out.txt
+        ([], False, True, ("report", None, None)),  # piped into
+        ([], False, False, ("report", None, None)),  # CI
+        # Any argument at a terminal: as before.
+        (["."], True, True, ("report", None, None)),
+        (["--json"], True, True, ("report", None, None)),
+        (["--run-tests"], True, True, ("report", None, None)),
+        (["--help"], True, True, ("report", None, None)),
+        (["check"], True, True, ("report", [], "samt check")),
+        (["watch"], True, True, ("watch", [], "samt watch")),
+        (["watch"], False, False, ("watch", [], "samt watch")),
+    ],
+)
+def test_only_plain_samt_with_both_streams_a_terminal_reaches_the_window(monkeypatch, argv, stdin, stdout, reached):
+    calls: list[tuple[str, list[str] | None, str | None]] = []
+
+    def recorder(name: str):
+        def called(args=None, prog_name=None):
+            calls.append((name, args, prog_name))
+
+        return called
+
+    monkeypatch.setattr(samt.cli, "app", recorder("report"))
+    monkeypatch.setattr(samt.cli, "watch_app", recorder("watch"))
+    monkeypatch.setattr(sys, "argv", ["samt", *argv])
+    # The real `setup.interactive`, over the two streams as a shell would hand them.
+    monkeypatch.setattr(sys, "stdin", Terminal(stdin))
+    monkeypatch.setattr(sys, "stdout", Terminal(stdout))
+    main()
+    assert calls == [reached]
+
+
 def test_a_crash_kept_by_the_window_reaches_stderr_after_it_closes(monkeypatch, planted: Path):
     def crashing_run(self):
         self.session.crashes.append("Traceback (most recent call last):\n  boom\n")

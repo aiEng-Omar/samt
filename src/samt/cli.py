@@ -27,6 +27,14 @@ one Click group — an optional positional would swallow the word `mcp` — and
 `samt .` must keep working exactly as it does. A project directory literally
 named `mcp` is reached as `samt ./mcp`.
 
+`samt` with no argument at all, at a terminal -- stdin and stdout both one,
+`setup.interactive()` -- opens the window on the current directory, as `samt
+watch` with no argument does: Home, no model called. Anything else is the
+report as before: any argument, or bare `samt` off a terminal (a pipe, `samt >
+out.txt`, CI, a hook, a coding agent's shell), so a script that runs bare
+`samt` sees no change (the plan, "Plain `samt` opens the
+window").
+
 `samt sync [ROOT] [--write]` is the one thing in Samt that writes the state
 file, and it writes that one file: the fenced block of PROJECT_STATE.md that
 `sync.py` derives. Without `--write` it prints the diff and exits 1 if there
@@ -7924,5 +7932,8 @@ def main() -> None:
         measure_app(sys.argv[2:], prog_name="samt measure")
     elif sys.argv[1:2] == ["check"]:
         app(sys.argv[2:], prog_name=CHECK_PROG)
+    elif sys.argv[1:] == [] and setup_module.interactive():
+        # Plain `samt` at a terminal: the window, as `samt watch` opens it.
+        watch_app([], prog_name="samt")
     else:
         app()
