@@ -275,7 +275,7 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
     # one example each, the backtick rule in one line, and the three rules a
     # goal file cannot do without. The longer explanation is the README's.
     comment = [
-        f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt .`.",
+        f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt check`.",
         "A phase is a `## ` heading; each `- ` bullet under it is one criterion, in one of four shapes:",
         "  a path exists            — `src/todo/store.py` exists",
         "  a file contains a symbol — `src/todo/store.py` defines `class Store`",

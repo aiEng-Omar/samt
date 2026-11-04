@@ -40,14 +40,14 @@ Samt half-wrote:
   and says so.
 - **No verdict is ever written back.** A past report's verdicts in the state
   file would be the model's proposals returning as the next run's claims.
-  Verdicts are reported fresh by `samt .`, and never stored anywhere the
+  Verdicts are reported fresh by `samt check`, and never stored anywhere the
   pipeline can read them. (`.samt/history/` stores them where it cannot: the
   loader reads the two input files, the snapshot skips the directory, and
   nothing opens it but `samt history` and the notices — which read it only
   after the report is built and print beside it, never into it; see "History
   notices".)
 
-`samt .` re-derives the derived block in memory and warns on stderr when the
+`samt check` re-derives the derived block in memory and warns on stderr when the
 file's copy is behind — a note, not a verdict. The MCP server has no sync
 tool. `samt sync` calls no model, reads no key and takes no flag but
 `--write`; `sync.py` imports no LLM, not the proposer and not the report.

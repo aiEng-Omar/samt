@@ -167,7 +167,7 @@ or discards. It draws the agent layer's rules into code:
   existing goal is a later step. Done is never written.
 - **Never a prompt off a terminal.** The offer appears only when
   `setup.interactive()` is true and a key is present (a `.env` may supply
-  it, as for `samt .`); `--draft` off a tty, without `--write`, without a
+  it, as for `samt check`); `--draft` off a tty, without `--write`, without a
   key or over a human's goal exits 2 before anything is written. A provider
   or model failure after the files exist is exit 2 with the scaffold kept.
   The window is a terminal: Home's row runs the command's body as a

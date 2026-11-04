@@ -34,14 +34,22 @@ old screen stands; the ratchets below make sure it gets no worse.
 1. **A screen is a title, a body, and the question last.** One title line
    at column 0, body lines indented two spaces, and -- when it asks
    something -- the question last, saying what Enter does. Section titles
-   are fixed words: `samt <command>: <one clause>` before the run, nothing
+   are fixed words: `samt <command>: <one clause>` before the run --
+   `samt check:` for the basic run, under every spelling of it (`samt .`
+   and `samt ROOT` are the same command, and their screens say `samt
+   check`; step 15 of the plan) -- nothing
    for the checks (the report is the section, on stdout), `The agents`,
    `Result`. A `samt:` prefix stays only on a line that stands alone
    outside a screen: a refusal, a `warning:`, a `notice:`, the pre-commit's
    and the stop hook's lines. A body line never carries it. The streams do
    not change: screens on stderr, the report and `--json` on stdout,
    questions on stdout (they are `input()` prompts).
-   *Test:* `assert_shape` over every captured screen; `Screen.lines`.
+   *Test:* `assert_shape` over every captured screen; `Screen.lines`; the
+   `samt .` ratchet: no string literal and no `--help` text names `samt .`
+   but `samt --help`'s one sentence saying it is `samt check`, and every
+   string a model reads that still does is listed by name
+   (`SAMT_DOT_ON_THE_WIRE`: the next writer's picture, frozen with its
+   recordings).
 2. **The most important line comes first, and last.** Within the result
    section: a contradiction, a broken guard, a finding of the agents, then
    everything else, then the checks' one-line summary, then what to do
@@ -49,7 +57,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    line (`report.summary_line`, built in step 5) names every problem the
    report holds -- each Done line contradicted with its number, each guard
    broken, the criteria not met -- never only a count (the user's condition
-   on question 1). The report keeps its own order. `samt .`'s result
+   on question 1). The report keeps its own order. `samt check`'s result
    section (step 5, `cli.result_section`) opens with that line -- the same
    words `samt agents` and `samt next` will print (decided 2026-10-24, in
    place of the plan's mockup sentences, rule 7) -- then, since
@@ -72,7 +80,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    the checks were recorded, and the same summary line last, the one place
    it is said (decided 2026-10-25). `samt measure`'s (step 8,
    `cli.measure_result`, on stdout where its summary always was) opens with
-   one row per measure -- `the checks (samt .)`, `observations (samt .
+   one row per measure -- `the checks (samt check)`, `observations (samt check
    --deep)`, `the agents (samt agents)`, each in the user's words -- then
    each difference and each reply that failed, by project and run, then
    what the run made and spent and where it is recorded; each run against
@@ -93,9 +101,9 @@ old screen stands; the ratchets below make sure it gets no worse.
    nothing of it goes behind a flag. Setup's probe is one of these
    screens (decided 2026-10-24, step 4: the plan's mockup of it had two
    lines of prose and no base URL; rule 3 and rule 5 won). Step 5 made
-   `samt .` (plain and `--deep`), the goal assistant's offer and its typed
+   `samt check` (plain and `--deep`), the goal assistant's offer and its typed
    opening, and `samt seal`'s opening these screens, with the price line's
-   facts in them and its `note:` lines beneath them; `samt .` asks
+   facts in them and its `note:` lines beneath them; `samt check` asks
    nothing, so its items are the whole screen but for those lines. Three
    choices were the user's, on 2026-10-24: the `Cost:` figures are counted
    on the request about to be sent -- typically its prompt and what the
@@ -137,7 +145,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    `test_samt_next_is_the_four_items_before_its_question`,
    `test_samt_measure_is_the_four_items_before_its_question`).
 4. **One line per role; the rounds behind `--details`.** The flag is
-   `--details` (decided 2026-10-21, question 3), one flag on `samt .`,
+   `--details` (decided 2026-10-21, question 3), one flag on `samt check`,
    `samt agents`, `samt next`, `samt measure`, `samt init` and `samt sync`
    (`cli.DetailsOption`). It hides nothing a rule names: never a rule-5
    fact, a warning, a notice, a verdict, a finding or a refusal. Declared
@@ -145,7 +153,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    converted, and until then the flag folds nothing on it. `samt setup`
    has none (decided 2026-10-24, step 4): the hooks' install lines it
    folded into the summary's `hooks` row are `samt hooks`' to show. On
-   `samt .` (step 5) it shows the probe line (its count stays in `Does:`),
+   `samt check` (step 5) it shows the probe line (its count stays in `Does:`),
    the investigator's rounds (its one line is the result section's) and
    the record of work's lines; since 2026-10-25, in the report, each
    claim's own sentence beneath its verdict line (`the model wrote: ...`)
@@ -203,7 +211,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    | nothing to do | `<file>: nothing to do` |
    | internal error | unchanged |
 
-   The first two are printed by every paid door today (`samt .`, with and
+   The first two are printed by every paid door today (`samt check`, with and
    without `--deep`; `samt agents`; `samt next`; `samt measure`; `samt
    seal`; `samt init --write --draft`), in the same order everywhere: the
    model is resolved before the key is looked for, so a folder with
@@ -215,7 +223,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    `no key, so no test can be drafted (set ...)`. The other ways in it
    used to list (another provider's key, a local server) are `samt
    setup`'s first question and the providers table in the README. In
-   `samt .` the key is settled by `cli._resolved`, which builds the client
+   `samt check` the key is settled by `cli._resolved`, which builds the client
    through `proposer.make_client` (the one place a key is read for a call)
    before the price is announced, and hands it to `propose`; the
    investigator and the measure build their own. `nothing_to_do` is

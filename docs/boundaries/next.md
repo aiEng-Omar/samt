@@ -21,13 +21,13 @@ Its rules:
   `admit_claim`, the `Report`, `--json`, `history.Entry` or an MCP result:
   there is no field for an instruction anywhere, pinned. The checks `samt
   next` runs first are `full_run`, unchanged; their report is recorded as
-  `samt .` would, said on stderr in one line naming every problem it holds
+  `samt check` would, said on stderr in one line naming every problem it holds
   (`report.summary_line`) last in the result, once (decided 2026-10-25), and
-  printed on stdout under `--details` -- the same bytes as `samt .`, pinned
+  printed on stdout under `--details` -- the same bytes as `samt check`, pinned
   (decided 2026-10-21, question 1 of the plan; this sentence
   amended with its step 7, 2026-10-24) -- and the command's own exit code is
   0 once the question was answered, whatever the checks or the calls did. A
-  hook that wants the checks' exit code runs `samt .`.
+  hook that wants the checks' exit code runs `samt check`.
 - **Three kinds, in this order: errors, drift, next steps** (decision 6),
   and within errors the proven before the raised (decided 2026-10-19). The
   table is closed (`instructions.KINDS`): `contradicted` (a CONTRADICTED

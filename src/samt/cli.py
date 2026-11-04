@@ -797,7 +797,7 @@ def retried_line(model: str, retries: int) -> str:
     return f"{model}: {ledger.retried_words(retries)} -- {retries + 1} attempts sent, each counted toward the limit"
 
 
-CHECK_TITLE = "samt .: checks FINAL_RESULT.md against the disk"
+CHECK_TITLE = "samt check: checks FINAL_RESULT.md against the disk"
 """The title of `samt .`'s screen before a model call (docs/boundaries/screens.md, rule 1)."""
 
 PLAIN_SENT = "the file tree and symbol names, never file contents"
@@ -978,7 +978,7 @@ def free_screen(inputs: Inputs, run_tests: bool) -> screen.Screen:
         verb = "names a command result and is" if held == 1 else "name a command result and are"
         body.append(f"{held} more {verb} not run without --run-tests")
     noun = "criterion" if checked == 1 else "criteria"
-    return screen.Screen(f"samt .: checks {checked} {noun} of FINAL_RESULT.md by code; no model call", body=tuple(body))
+    return screen.Screen(f"samt check: checks {checked} {noun} of FINAL_RESULT.md by code; no model call", body=tuple(body))
 
 
 Investigate = Callable[[Snapshot, Inputs, tuple[tuple[int, int], ...]], Proposed]
@@ -2514,7 +2514,7 @@ def mcp(
     argument, chat message, environment variable or file in the project can
     turn command execution on. To change it, relaunch.
 
-    Credentials as for `samt`: the selected provider's key from the
+    Credentials as for `samt check`: the selected provider's key from the
     environment or ROOT/.env. The key is used by the server process and
     never leaves it.
     """
@@ -2563,7 +2563,7 @@ def sync(
     yours.
 
     No model is called and no key is needed. This exit code never encodes
-    verdicts: run `samt .` for verdicts and their exit code.
+    verdicts: run `samt check` for verdicts and their exit code.
 
     Exit codes: 0 the file is up to date (or was just written). 1 the file is
     behind the disk and --write was not given. 2 nothing could be derived.
@@ -3116,8 +3116,9 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         talk.say(screen.Section("Created", tuple(body)).render(), file=sys.stderr)
     # A setup on record -- this run's, or an earlier one's (`current` is
     # `load`'s lowered view, so an entry Samt cannot confirm does not
-    # count) -- is not asked for again: the next command is `samt`, the
-    # window (`samt watch` until step 14 of the plan).
+    # count) -- is not asked for again: the next command is `samt check`,
+    # with plain `samt` named beside it for the window (step 15 of
+    # the plan; `samt watch` until step 14).
     # Until 2026-10-12 declining the offer named setup though one was recorded.
     steps: list[str] = []
     notes_after: list[str] = []
@@ -3131,7 +3132,7 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         steps.append(f"samt setup{asks}")
         if not interactive:
             notes_after.append(SETUP_BY_FLAGS)
-    steps.append("samt")
+    steps.append(CLOSING_STEP)
     notes_after.extend(said)
     if drafted.note is not None:
         notes_after.append(drafted.note)
@@ -3145,6 +3146,10 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         talk.say(screen.Section("Next", tuple(next_lines)).render(), file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
 
+
+CLOSING_STEP = "samt check   (where the project stands; plain samt keeps it on screen)"
+"""The last step `samt init` names: the basic run, and the window beside it
+(step 15 of the plan)."""
 
 GOAL_CREATED = "1 phase; every TODO is yours to replace"
 DONE_EMPTY = "Done is empty on purpose: only a Done line you write can be checked."
@@ -3456,8 +3461,8 @@ def setup(
             "--mode",
             metavar="manual|balanced|automatic",
             help=(
-                "manual: you run every check yourself. balanced: free checks run on "
-                "their own; running your tests or spending money waits for you. "
+                "manual: you run every check yourself. balanced: samt looks again on its own, "
+                "for free; a check that runs your tests or calls the model waits for you. "
                 "automatic: everything runs on its own, within --limit."
             ),
         ),
@@ -3491,7 +3496,7 @@ def setup(
             metavar="SECONDS",
             min=1,
             help=(
-                "Seconds each of the project's test commands may take, on every run here: samt ., "
+                "Seconds each of the project's test commands may take, on every run here: samt check, "
                 "samt watch, samt mcp, samt seal and the pre-commit. Default 120. A longer one "
                 "needs a terminal; --timeout on a run still wins for that run."
             ),
@@ -4161,10 +4166,11 @@ def history_command(
 ) -> None:
     """What earlier runs found: the trend, and when each contradiction started.
 
-    Reads the entries `samt` and `samt watch` have appended to .samt/history/
-    in ROOT. Every verdict shown here was issued by the verifier at the time,
-    against the disk as it was then; nothing is re-judged and no model is
-    called. To see where the project stands now, run `samt`.
+    Reads the entries `samt check` and `samt watch` have appended to
+    .samt/history/ in ROOT. Every verdict shown here was issued by the
+    verifier at the time, against the disk as it was then; nothing is
+    re-judged and no model is called. To see where the project stands now,
+    run `samt check`.
 
     Exit codes: 0 a history was read. 2 there is none yet. Never 1 -- a verdict
     from an earlier run must not be able to fail a build today, so these
@@ -4205,7 +4211,7 @@ def history_command(
     if not entries:
         print(
             f"samt: no history in {Path(root) / history.DIRECTORY / history.RUNS}; "
-            "`samt` and `samt watch` write an entry on every full run",
+            "`samt check` and `samt watch` write an entry on every full run",
             file=sys.stderr,
         )
         raise typer.Exit(code=EXIT_NO_REPORT)
@@ -4594,7 +4600,7 @@ def measure_command(
 
     Copies the sample projects shipped with Samt to a temporary directory and
     runs the model, provider and endpoint your environment names now (ROOT's
-    .env applied; the ones `samt .` would call) against each one that
+    .env applied; the ones `samt check` would call) against each one that
     leaves something for a model: the plain run on every project, and the
     investigation with observations. Every verdict is still the verifier's;
     the measure only compares reports with what is expected and counts
@@ -4606,7 +4612,7 @@ def measure_command(
     `measure`); the daily limit and a `samt pause` are honoured between
     calls. Needs a terminal. The result is sealed outside the project with
     samt's settings, bound to the digest of the sample projects it ran on,
-    and read by `samt . --deep` to decide whether observations are on by
+    and read by `samt check --deep` to decide whether observations are on by
     default for this model; the transcripts are kept beside it for you to
     read. --details
     shows the projects, how the cost was counted and each run against the
@@ -5773,7 +5779,7 @@ def doctor_command(
     Makes one minimal model call -- a fixed probe of a few hundred tokens; no
     project content is sent -- and --offline skips it. Writes nothing, appends
     no history entry, and says nothing about the project's progress: that is
-    `samt .`.
+    `samt check`.
 
     Exit codes: 0 every check passed (warnings and skips allowed). 1 a check
     FAILed. 2 doctor could not run at all (ROOT is not a directory, or a bug).
@@ -6351,7 +6357,7 @@ def agents_command(
     opinion, printed on stderr apart from the report -- and no verdict, tag,
     count or exit code depends on one.
 
-    The run: the checks first, as `samt .` would with the project's setup
+    The run: the checks first, as `samt check` would with the project's setup
     answers (said in one line; the report on stdout with --details, and
     recorded in .samt/history/ always), then the three specialists one
     after another, each up to 5 model calls and 20 file reads within 120 kB
@@ -6366,7 +6372,7 @@ def agents_command(
 
     Exit codes: 0 once the question was answered (yes or no), whatever the
     agents found or failed at. 2 refused before anything was spent. The
-    exit code of the checks themselves is `samt .`'s to give.
+    exit code of the checks themselves is `samt check`'s to give.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)
@@ -7401,7 +7407,7 @@ def next_command(
 ) -> None:
     """Instructions for your coding agent, one at a time, from what samt checks and stores -- yours to approve.
 
-    The checks run first, as `samt .` would with the project's setup answers
+    The checks run first, as `samt check` would with the project's setup answers
     (said in one line; the report on stdout with --details, and recorded in
     .samt/history/ always). Then, from this run's report, the newest stored
     `samt agents` run and the record of work, the facts: errors first (a
@@ -7422,7 +7428,7 @@ def next_command(
 
     Exit codes: 0 once the first question was answered, whatever the checks
     or the calls did. 2 refused before anything was spent. The exit code of
-    the checks themselves is `samt .`'s to give.
+    the checks themselves is `samt check`'s to give.
     """
     _utf8(sys.stdout)
     _utf8(sys.stderr)

@@ -530,6 +530,7 @@ def test_pre_commit_never_runs_a_model_unless_handed_one_and_not_while_behind(tm
     code, lines = pre_commit_check(root, run=run)
     assert code == 1 and calls == ["run"]
     assert lines[0] == "pre-commit: a Done line in PROJECT_STATE.md is CONTRADICTED by the disk"
+    assert lines[1] == "  see:    samt check"  # the basic run's name (step 15 of the plan)
     assert any("git commit --no-verify" in line for line in lines)
 
 
@@ -537,13 +538,13 @@ def test_pre_commit_fails_open_when_the_run_produced_no_report_or_raised(tmp_pat
     root = sampled(tmp_path)
     write_sync(plan_sync(root, TODAY))
     code, lines = pre_commit_check(root, run=lambda: 2)
-    assert code == 0 and "produced no report (exit 2); check skipped" in lines[0]
+    assert code == 0 and lines[0] == "pre-commit: samt check produced no report (exit 2); check skipped"
 
     def boom() -> int:
         raise RuntimeError("provider down")
 
     code, lines = pre_commit_check(root, run=boom)
-    assert code == 0 and "check skipped" in lines[0]
+    assert code == 0 and lines[0] == "pre-commit: samt check failed (RuntimeError('provider down')); check skipped"
     assert pre_commit_check(root, run=lambda: 0) == (0, ())
 
 

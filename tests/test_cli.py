@@ -487,7 +487,7 @@ def test_a_goal_of_test_commands_gets_a_report_without_the_flag_and_without_a_mo
     invitation = (
         "samt: warning: nothing to check without --run-tests: every written criterion in "
         "FINAL_RESULT.md (2) names a command result, so no model was called. "
-        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+        "Run `samt check --run-tests` to check them -- it runs the project's own test commands."
     )
     assert result.stderr.count(invitation) == 1
     assert "dropped" not in result.stderr  # nothing to warn about per claim
@@ -537,7 +537,7 @@ def test_a_goal_anchored_end_to_end_is_checked_without_a_model(monkeypatch, tmp_
     assert result.exit_code == 0, result.stderr
     # One line before the run, not four items: there is no call to price.
     assert result.stderr.splitlines()[:2] == [
-        "samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call",
+        "samt check: checks 2 criteria of FINAL_RESULT.md by code; no model call",
         "  then probes up to 1 symbol on a copy",
     ]
     assert "calling" not in result.stderr and "Cost:" not in result.stderr
@@ -559,7 +559,7 @@ def test_without_the_flag_an_anchored_goal_still_needs_no_model_and_says_what_wa
     result = runner.invoke(app, [str(root)])
     assert result.exit_code == 0, result.stderr
     assert result.stderr.splitlines()[:2] == [
-        "samt .: checks 1 criterion of FINAL_RESULT.md by code; no model call",
+        "samt check: checks 1 criterion of FINAL_RESULT.md by code; no model call",
         "  1 more names a command result and is not run without --run-tests",
     ]
     assert "1.1 [met]" in result.stdout and "2.1 [not run: pass --run-tests]" in result.stdout

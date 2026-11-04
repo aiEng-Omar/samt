@@ -41,7 +41,7 @@ Seven rules, and one on how every screen of the first minute reads:
   proposer's gate rejects every claim against it and the report never marks
   it met, so a model's true facts about the disk cannot make a stub goal read
   "reached". A goal of placeholders alone is not checkable
-  (`proposer.checkable`): `samt .` calls no model, needs no key, and reports
+  (`proposer.checkable`): `samt check` calls no model, needs no key, and reports
   the TODO as the next step. Example shapes go in an HTML comment the loader
   drops, never in a bullet.
 - **One derived criterion, from manifests.** The project's test command
@@ -95,9 +95,11 @@ Seven rules, and one on how every screen of the first minute reads:
   `samt` at a terminal opens the window). Off a terminal nothing is asked and
   the next line names the flags (the consent boundary's rule). A setup that
   refuses leaves the created files and exits 0; init writes no consent of
-  its own. The closing line names `samt` alone whenever a setup is
+  its own. The closing line names `samt check`, with plain `samt` beside
+  it for the window (`cli.CLOSING_STEP`, step 15 of
+  the plan), alone whenever a setup is
   on record -- this run's or an earlier one's, read through `trust.load`'s
-  lowered view -- and `samt setup, then samt` only when none is:
+  lowered view -- and after `samt setup` only when none is:
   until 2026-10-12 declining the offer in a later init named setup though
   one was recorded. In the window, init's flow runs from Home with its
   questions in their order, and its closing lines are replaced by Home

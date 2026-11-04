@@ -107,7 +107,7 @@ command, for that run; else the answer `samt setup` recorded for the project
 (`trust.Consent.timeout`, asked after a yes to the tests question and typed
 as `samt setup --timeout SECONDS`); else `models.COMMAND_TIMEOUT`, 120.
 `setup.timeout_for` is that rule, and every door that runs a command asks it
-once at launch -- `samt .`, `samt watch`, `samt mcp`, `samt seal`, the
+once at launch -- `samt check`, `samt watch`, `samt mcp`, `samt seal`, the
 pre-commit (which has no flag to type, and says the limit before its run) --
 so a limit said once holds on each; `samt measure` runs the sample projects'
 commands, not the project's, and takes the flag or the default. The

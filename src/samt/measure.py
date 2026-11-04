@@ -944,12 +944,12 @@ def failed_of(entry: Entry) -> Failed:
     )
 
 
-PLAIN_DEAD = "samt . will not work with it"
-DEEP_DEAD = "samt . --deep will not work with it"
+PLAIN_DEAD = "samt check will not work with it"
+DEEP_DEAD = "samt check --deep will not work with it"
 
 
 def _plain_failed(failed: Failed) -> str:
-    clause = f"samt . replies failed on {failed.plain} of {failed.plain_of} sample projects"
+    clause = f"samt check replies failed on {failed.plain} of {failed.plain_of} sample projects"
     return f"{clause}: {PLAIN_DEAD}" if failed.plain_all else clause
 
 
@@ -987,9 +987,9 @@ def entry_words(entry: Entry) -> str:
     elif plain:
         off = sum(1 for each in plain if not each.matched)
         runs = f"{len(plain)} run{'s' if len(plain) != 1 else ''}"
-        parts.append(f"fine for samt . on {runs}" if not off else f"not fine for samt . on {off} of {runs}")
+        parts.append(f"fine for samt check on {runs}" if not off else f"not fine for samt check on {off} of {runs}")
     else:
-        parts.append("samt . not measured")
+        parts.append("samt check not measured")
     if failed.observe_all:
         parts.append(_observe_failed(failed))
     else:
@@ -1016,15 +1016,15 @@ def short_words(entry: Entry) -> str:
     if failed.plain_all:
         return PLAIN_DEAD
     if not entry.plain:
-        head = "samt . not measured"
+        head = "samt check not measured"
     elif failed.plain or any(not each.matched for each in entry.plain):
-        head = "samt . sometimes fails"
+        head = "samt check sometimes fails"
     else:
         head = "works"
     if failed.observe_all:
         return f"{head}; {DEEP_DEAD}"
     if failed.observe:
-        return f"{head}; samt . --deep sometimes fails"
+        return f"{head}; samt check --deep sometimes fails"
     return head
 
 
@@ -1579,8 +1579,8 @@ LAYER_WORDS: Mapping[str, str] = MappingProxyType({"plain": "the checks", "obser
 """What each layer is called on `samt measure`'s screens: what the user
 runs, never the layer's name in the file (step 8 of the plan)."""
 
-CHECKS_LABEL = "the checks (samt .)"
-OBSERVATIONS_LABEL = "observations (samt . --deep)"
+CHECKS_LABEL = "the checks (samt check)"
+OBSERVATIONS_LABEL = "observations (samt check --deep)"
 AGENTS_LABEL = "the agents (samt agents)"
 """The labels of the result's rows: what was measured, and the command it
 decides for."""

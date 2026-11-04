@@ -177,8 +177,8 @@ def test_the_rank_key_is_the_decision_rule_in_order():
     # The shipped winner says itself in words, and no number is among them.
     [luna] = [entry_ for each, entry_ in measure.MEASURED.items() if each.model == "openai/gpt-6-luna"]
     said = measure.Ranked(luna.destination, luna, "shipped").words
-    assert said == "fine for samt . on 2 runs; observations below the bar; no failed replies"
-    assert measure.Ranked(OPENAI, off, "here").words == "not fine for samt . on 1 of 2 runs; observations cleared the bar; no failed replies"
+    assert said == "fine for samt check on 2 runs; observations below the bar; no failed replies"
+    assert measure.Ranked(OPENAI, off, "here").words == "not fine for samt check on 1 of 2 runs; observations cleared the bar; no failed replies"
     assert measure.Ranked(OPENAI, failed, "here").words.endswith("; investigator replies failed on 1 of 36 sample projects")
 
 
@@ -191,26 +191,26 @@ def test_the_words_say_failed_replies_per_layer_and_where_a_layer_cannot_work():
     # --deep` will not work with it at all. One function says it, for the
     # rank, setup's list and the doctor.
     words = measure.entry_words
-    assert words(full()) == "fine for samt . on 2 runs; observations cleared the bar; no failed replies"
+    assert words(full()) == "fine for samt check on 2 runs; observations cleared the bar; no failed replies"
     # Some failed on each layer: a clause each, counted over every run's projects.
     some = full(plain=[plain_run(1, failed=("stub",)), plain_run(2)], observe=[run(1, failed={"stub": "x", "web": "y"}), run(2)])
     assert words(some) == (
-        "not fine for samt . on 1 of 2 runs; observations cleared the bar; "
-        "samt . replies failed on 1 of 36 sample projects; investigator replies failed on 2 of 36 sample projects"
+        "not fine for samt check on 1 of 2 runs; observations cleared the bar; "
+        "samt check replies failed on 1 of 36 sample projects; investigator replies failed on 2 of 36 sample projects"
     )
     # Every investigator reply failed: the observation word is dropped -- "below the bar" was never the reason.
     deep_dead = full(observe=[run(1, admitted=0, hits=0, found=0, failed=ALL_FAILED), run(2, admitted=0, hits=0, found=0, failed=ALL_FAILED)])
     assert words(deep_dead) == (
-        "fine for samt . on 2 runs; investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it"
+        "fine for samt check on 2 runs; investigator replies failed on 36 of 36 sample projects: samt check --deep will not work with it"
     )
-    # Every plain reply failed: the same for samt . itself.
+    # Every plain reply failed: the same for samt check itself.
     plain_dead = full(plain=[plain_run(1, failed=measure.MEASURED_ON), plain_run(2, failed=measure.MEASURED_ON)])
     assert words(plain_dead) == (
-        "samt . replies failed on 36 of 36 sample projects: samt . will not work with it; observations cleared the bar"
+        "samt check replies failed on 36 of 36 sample projects: samt check will not work with it; observations cleared the bar"
     )
     # A layer never measured is said as such, and has no failure clause.
-    assert words(entry(OPENAI, run(1), run(2))) == "samt . not measured; observations cleared the bar; no failed replies"
-    assert words(Entry(destination=OPENAI, goldens="x", plain=(plain_run(1),))) == "fine for samt . on 1 run; observations not measured; no failed replies"
+    assert words(entry(OPENAI, run(1), run(2))) == "samt check not measured; observations cleared the bar; no failed replies"
+    assert words(Entry(destination=OPENAI, goldens="x", plain=(plain_run(1),))) == "fine for samt check on 1 run; observations not measured; no failed replies"
     # No metric among the words: replies are counted, quality is not scored.
     assert "precision" not in words(some) and "recall" not in words(some)
 
@@ -251,7 +251,7 @@ def test_short_words_is_one_plain_sentence_per_model_without_counts():
     for destination, entry in measure.MEASURED.items():
         sentence = measure.short_words(entry)
         assert not any(ch.isdigit() for ch in sentence), (destination, sentence)
-        assert sentence.split(";")[0] in ("works", "samt . sometimes fails", "samt . not measured", measure.PLAIN_DEAD), (destination, sentence)
+        assert sentence.split(";")[0] in ("works", "samt check sometimes fails", "samt check not measured", measure.PLAIN_DEAD), (destination, sentence)
         assert "; samt . --deep" in sentence or ";" not in sentence, (destination, sentence)
 
 
@@ -273,7 +273,7 @@ def test_offered_is_the_measured_default_and_every_model_measured_here_ranked_fi
     assert [each.here for each in rows] == [False, True, True, True]
     assert [each.ranked for each in rows] == [True, True, True, False]
     assert rows[3].missing == "2 runs of each layer needed"
-    assert rows[2].words.endswith("investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it")
+    assert rows[2].words.endswith("investigator replies failed on 36 of 36 sample projects: samt check --deep will not work with it")
     # One plain sentence each for setup's screen, no count in it: the counts are the doctor's.
     assert rows[0].sentence == "works"
     assert rows[2].sentence.endswith(measure.DEEP_DEAD) and not any(ch.isdigit() for ch in rows[2].sentence)

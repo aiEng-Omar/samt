@@ -14,7 +14,7 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   `history.py`. Four tests pin it, including the one that matters most: a
   `planted` golden project with a history full of VERIFIED entries still
   prints its expected report byte for byte, and `complete` with a history full
-  of CONTRADICTED still prints its own. `samt .` does open the directory now,
+  of CONTRADICTED still prints its own. `samt check` does open the directory now,
   for the notices below — after the `Report` exists, frozen, and only to
   print lines beside it. The rule did not move: nothing read from history
   can reach a claim, a check, a verdict, a tag, a count or an exit code.
@@ -28,7 +28,7 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   (`files`, optional for the same reason — see the tamper notice). Never the
   key, never the snapshot, never the proposal's dropped claims, never a
   file's contents. `Entry` forbids extra fields.
-- **Only a fresh proposal judged is recorded here**: `samt .` and `shift+c`
+- **Only a fresh proposal judged is recorded here**: `samt check` and `shift+c`
   (or `--run`) in the window, and the pre-commit's run in Automatic mode,
   through `cli.record`. Not a re-check, not the MCP tools or chat — everything
   that goes through `pipeline` records no *report* — and not a run that
@@ -177,7 +177,7 @@ Five rules hold for all four:
   `cli.record` alone, and what it returns goes to stderr (`samt: notice:
   ...`), to the window's footer, and to a section of `samt history` (and its
   `--json`). Never to
-  stdout beside the report, never into `Report`, never into `samt .
+  stdout beside the report, never into `Report`, never into `samt check
   --json`. The planted and complete golden tests run over an empty history,
   one full of VERIFIED and one full of CONTRADICTED, and the report's bytes
   and the exit code are the same three times.

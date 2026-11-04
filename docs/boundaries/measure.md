@@ -62,7 +62,7 @@ destination, scored by code. Seven rules:
   observe run cost on average, an unpriced run last; then the earliest
   recording. An entry ranks only with `RUNS` complete runs of each layer
   (`rankable`): a model never measured on the plain layer was never shown
-  fine for `samt .`. `ranked(row, endpoint)` lists a row's candidates best
+  fine for `samt check`. `ranked(row, endpoint)` lists a row's candidates best
   first -- the shipped table, then what was measured here and Samt can
   confirm, one destination on both sides ranked as one entry over every
   run of both -- and `derived(row, endpoint, listing)` takes the first the
@@ -74,7 +74,7 @@ destination, scored by code. Seven rules:
   share: per layer how the runs went, then the replies that failed, counted
   (`failed_of`: plain over each run's projects, observe as runs times
   `MEASURED_ON`, pinned to the shipped transcripts); a layer whose every
-  reply failed is said in place of its word, `samt . --deep will not work
+  reply failed is said in place of its word, `samt check --deep will not work
   with it`, because "below the bar" was never the reason. `entry_of` is the
   one shipped-and-here merge the rank and `failed_on` read; `offered` lists a
   row's measured default and every confirmed entry here for setup's model
@@ -91,7 +91,7 @@ destination, scored by code. Seven rules:
   doctor`'s model and `listed`
   lines; and `samt setup`'s model question. The shipped rank
   today holds one candidate, `openai/gpt-6-luna` on OpenRouter: fine for
-  `samt .` on two plain runs, below the bar on two observe runs, no failed
+  `samt check` on two plain runs, below the bar on two observe runs, no failed
   reply, the winner among the five candidates measured on 2026-10-10
   (`deepseek-v4.1-flash` fine but noisy with three failed replies,
   `mimo-v2.6-flash` every investigator turn failed the schema,
@@ -253,7 +253,7 @@ destination, scored by code. Seven rules:
   where it is clean, because the bar is a property of the observations
   shown and a failed reply shows none; the run is complete and counts.
   Nothing harsher, by design: a bar that a flaky upstream could fail on a
-  clean project would never let anyone measure, and `samt .` already shows
+  clean project would never let anyone measure, and `samt check` already shows
   the user the failure as the error it is. The summary counts them per run
   (`replies that failed: N`) and names each with why. A call that could
   not be made at all -- no key, no network -- is the refusal it always was:
@@ -349,7 +349,7 @@ destination, scored by code. Seven rules:
   would be the agent's path with one step more -- so the next measure
   says they are set aside and re-makes those calls.
 
-Where it is said. `samt . --deep`'s observations line, beneath the four
+Where it is said. `samt check --deep`'s observations line, beneath the four
 items before its first call, says the standing and its
 source -- `on by default: <destination> cleared the bar on your 2 recorded
 runs (2026-10-09)`, or `... cleared the bar on every recorded run` for a
@@ -367,8 +367,8 @@ not count>`, each followed by `--observe turns them on`. The measure's own
 result (`Result`, on stdout where the summary always was; `measure.summary`
 returns its rows, the problems beneath them and the `--details` lines,
 `cli.measure_result` arranges them) leads with the plain layer's row
-(`the checks (samt .)`, `measure.checks_line`: `fine: ...` or `not fine:
-...`, with the counts), then the observations' (`observations (samt .
+(`the checks (samt check)`, `measure.checks_line`: `fine: ...` or `not fine:
+...`, with the counts), then the observations' (`observations (samt check
 --deep)`, `observations_line`, said to be apart from the checks), then each
 difference and failed reply by project and run, then what this run made and
 spent and where it is recorded; each run against the bar is `--details`':
@@ -379,7 +379,7 @@ projects -- a model good at the checks and noisy at observations must not
 read as a bad model. `samt doctor`
 prints the same clause as the `measured` line after the provider's (`ok`,
 with the hint that observations are off by default for it; `warn` where
-nothing measured it, the hint naming `samt measure`). A plain `samt .` says
+nothing measured it, the hint naming `samt measure`). A plain `samt check` says
 it once, as `samt: note:` beside the price, only when the destination has
 no standing at all. Neither the doctor nor the measure knows the
 investigation's flags; tests pin both.

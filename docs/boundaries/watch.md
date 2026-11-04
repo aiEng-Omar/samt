@@ -233,6 +233,6 @@ becoming a second judge or a quiet spender:
   current phase and any with a not-met or unexamined count, under the goal's
   own bar; a reached goal is said once.
 - **Textual and watchdog live in `watch.py` only**, loaded lazily by `cli.py`,
-  so `samt .` never pays for either. A watcher that cannot start is a footer
+  so `samt check` never pays for either. A watcher that cannot start is a footer
   note; `shift+l` and `shift+c` still work. The pipeline stays synchronous: one thread
   worker at a time, gated by `Session.busy`, never cancelled mid-call.

@@ -477,17 +477,17 @@ def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tup
     try:
         code = run()
     except Exception as exc:
-        lines.append(f"pre-commit: samt . failed ({exc!r}); check skipped")
+        lines.append(f"pre-commit: samt check failed ({exc!r}); check skipped")
         return 0, tuple(lines)
     if code == 1:
         lines += [
             f"pre-commit: a Done line in {PROJECT_STATE} is CONTRADICTED by the disk",
-            "  see:    samt .",
+            "  see:    samt check",
             "  bypass: git commit --no-verify",
         ]
         return 1, tuple(lines)
     if code != 0:
-        lines.append(f"pre-commit: samt . produced no report (exit {code}); check skipped")
+        lines.append(f"pre-commit: samt check produced no report (exit {code}); check skipped")
     return 0, tuple(lines)
 
 

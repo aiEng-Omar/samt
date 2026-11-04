@@ -1785,7 +1785,7 @@ def test_the_destination_chosen_at_setup_pins_the_model_and_the_measured_default
     assert len(when) == 10 and when.startswith("20")
     # The measured default outranks the choice: one note, and nothing moves.
     assert found.note == (
-        f"the measured default on openrouter is {MODEL} (fine for samt . on 2 runs; observations below the bar; "
+        f"the measured default on openrouter is {MODEL} (fine for samt check on 2 runs; observations below the bar; "
         f"no failed replies); this project uses openai/gpt-4.1, chosen at samt setup on {when}; samt setup changes it"
     )
     assert resolve_model(root=tmp_path) == "openai/gpt-4.1"
@@ -2228,7 +2228,7 @@ def test_nothing_to_check_says_why_in_the_users_terms(project):
     assert commands == (
         "nothing to check without --run-tests: every written criterion in FINAL_RESULT.md "
         "(2) names a command result, so no model was called. "
-        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+        "Run `samt check --run-tests` to check them -- it runs the project's own test commands."
     )
     assert nothing_to_check(load(root), run_tests=True) is None
 

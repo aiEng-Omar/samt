@@ -589,14 +589,14 @@ def _goal_check(root: Path) -> Check:
             "goal",
             Status.WARN,
             detail,
-            hint="every criterion is a TODO placeholder: `samt .` calls no model until one is written",
+            hint="every criterion is a TODO placeholder: `samt check` calls no model until one is written",
         )
     if commands == written:
         return _check(
             "goal",
             Status.WARN,
             detail,
-            hint="every criterion names a command result: plain `samt .` calls no model; pass --run-tests",
+            hint="every criterion names a command result: plain `samt check` calls no model; pass --run-tests",
         )
     if vague:
         return _check(

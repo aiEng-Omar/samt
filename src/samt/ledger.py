@@ -680,8 +680,8 @@ def dollars_for(usage: Usage, price: Price | None) -> float | None:
 
 KIND_WORDS: Mapping[str, str] = MappingProxyType(
     {
-        "propose": "samt . call",
-        "investigate": "samt . --deep call",
+        "propose": "samt check call",
+        "investigate": "samt check --deep call",
         "chat": "chat turn",
         "probe": "doctor probe",
         "draft": "goal assistant call",

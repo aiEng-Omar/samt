@@ -626,7 +626,7 @@ def test_samt_check_says_once_beneath_its_items_that_check_has_a_goal_of_its_own
     lines = err.splitlines()
     assert lines.count(f"  {CHECK_FOLDER}") == 1
     at = lines.index(f"  {CHECK_FOLDER}")
-    screen_top = next(i for i, line in enumerate(lines) if line.startswith("samt .:"))
+    screen_top = next(i for i, line in enumerate(lines) if line.startswith("samt check:"))
     assert all(line.startswith(" ") for line in lines[screen_top + 1 : at]), "beneath the title and items, first in the body"
     assert not any(line.lstrip().startswith(("note:", "-")) for line in lines[screen_top + 1 : at])
     # The report is untouched by it.
@@ -948,7 +948,7 @@ def test_the_lost_symbol_is_contradicted_and_the_present_one_met(monkeypatch):
     # model's claim on these lines is pinned below with `replay`.
     result = run(monkeypatch, "lost")
     assert result.exit_code == 1, result.stderr
-    assert result.stderr.splitlines()[0] == "samt .: checks 4 criteria of FINAL_RESULT.md by code; no model call"
+    assert result.stderr.splitlines()[0] == "samt check: checks 4 criteria of FINAL_RESULT.md by code; no model call"
     assert "samt: calling" not in result.stderr
     assert result.stdout.startswith("Current phase: 1 of 2 -- Auth")
     assert "Next: 1.1 " in result.stdout
@@ -1263,7 +1263,7 @@ def test_the_probes_are_priced_before_they_run_and_what_was_not_probed_is_a_warn
     # The count before the run, on the default screen; the runs and the
     # seconds under --details (the plan, `samt .`'s moved facts).
     plain = run(monkeypatch, "hollow").stderr.splitlines()
-    assert plain[:2] == ["samt .: checks 3 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 3 symbols on a copy"]
+    assert plain[:2] == ["samt check: checks 3 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 3 symbols on a copy"]
     assert not [line for line in plain if line.startswith("samt: probing")]
     result = run(monkeypatch, "hollow", "--details")
     lines = result.stderr.splitlines()

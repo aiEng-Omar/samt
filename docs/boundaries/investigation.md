@@ -1,4 +1,4 @@
-# The investigation boundary (`samt . --deep`, `deep.py`, `reads.py`)
+# The investigation boundary (`samt check --deep`, `deep.py`, `reads.py`)
 
 A model shown file names and definition heads has thin evidence for a
 criterion written as prose: "the file exists", "the head is declared". A
@@ -8,7 +8,7 @@ first agent Samt hands tools, so its rules come from where such agents have
 gone wrong: under evaluation, agents given tools have left the task and gone
 for the answer key. Thirteen rules:
 
-- **Typed, and only typed.** `samt . --deep` on the command line, or
+- **Typed, and only typed.** `samt check --deep` on the command line, or
   chosen in the window by a person: the Report tab's row, behind the four
   items and a `[y/N]` (step 10 of the plan) -- a row in
   the window is a person's act at a terminal. No setup answer, no
@@ -31,7 +31,7 @@ for the answer key. Thirteen rules:
   gives up, said: a claim today's model volunteers on an anchored line (a
   file that line names outside backticks) is not made — the run-to-run noise
   of 2026-10-05, and the same claims a fully anchored goal already goes
-  without. `samt .` without the flag is unchanged: all or nothing.
+  without. `samt check` without the flag is unchanged: all or nothing.
 - **Read-only tools, confined by construction.** `reads.py`: `list_dir`,
   `read_file` (a window of lines), `search` (a literal substring — a
   model-written regular expression is code with unbounded running time).
@@ -138,14 +138,14 @@ for the answer key. Thirteen rules:
   and the summed tokens and cost, as for any run; `Report` did not change.
 - **A failure after the first call is a report, not an error.** Before the
   first call, a refusal or a missing key is exit 2 with nothing spent, as
-  for `samt .`. After it — a hold, a provider error, a timeout, a reply
+  for `samt check`. After it — a hold, a provider error, a timeout, a reply
   that is not a proposal — the looking stops and the report is still
   printed: the open criteria `[not proposed]` (the tool failed, not the
   project), every code-built check as it came out, one warning naming the
   calls already paid for. Money spent must not buy an exit 2 and no report.
 - **Measured before it is widened.** On every golden, a deep run replaying
   that golden's recorded claims for its open criteria accuses the same Done
-  lines and exits with the same code as `samt .`; a difference is listed by
+  lines and exits with the same code as `samt check`; a difference is listed by
   name in the test, never smoothed over. And *stronger* has a meaning a test
   checks, on the `quoted` golden (a goal of prose alone): over a mutation
   set built by code — delete each claimed file, delete each quoted line,
@@ -181,7 +181,7 @@ for the answer key. Thirteen rules:
   not a deeper read. A quoted line appears in the report as any `contains`
   text does. And the look that would notice a quote gone has no user yet:
   `recheck` is `samt watch`'s, the window holds only its own plain
-  proposals, and a second `samt . --deep` investigates afresh — on a gutted
+  proposals, and a second `samt check --deep` investigates afresh — on a gutted
   function it finds no line to quote and may cite the head again. So in this
   version the stronger evidence is *shown* by a deep report and *measured*
   by the tests, which re-check a deep run in code; it is not yet kept. The offline measure proves what the pipeline does with a deep

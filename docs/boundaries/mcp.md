@@ -29,6 +29,6 @@ Four rules keep the boundary the CLI's:
 
 `cli.py`, `server.py`, `watch.py` and `chat.py` are the modules allowed to
 see every stage. `server.py` is the only module that imports the MCP SDK, and
-`cli.py` loads it lazily, so `samt .` never does. `chat.py` reaches the
+`cli.py` loads it lazily, so `samt check` never does. `chat.py` reaches the
 provider only through `proposer.complete`, so `proposer.py` stays the one
 module that imports the LLM SDK.

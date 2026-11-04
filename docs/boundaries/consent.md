@@ -51,8 +51,8 @@ setup at a terminal asks the model question (`setup.ask_model`, offered
 by `cli.model_offer`): Enter keeps the model recorded for this project,
 else takes the measured default -- the best standing on the row that the
 provider's list still shows. Every measured model is one numbered row
-with one plain sentence (`measure.short_words`: `works`, `works; samt .
---deep sometimes fails`, `samt . --deep will not work with it`; the
+with one plain sentence (`measure.short_words`: `works`, `works; samt check
+--deep sometimes fails`, `samt check --deep will not work with it`; the
 counts behind it -- runs, failed replies, the bar, whether it ranks -- are
 `samt doctor`'s, since 2026-10-12), then two rows of the screen's own:
 *pick from all <provider> models* opens the provider's list through
@@ -93,13 +93,13 @@ resume`. What each mode does:
 | action | Manual | Balanced | Automatic |
 |---|---|---|---|
 | typed at a terminal: `samt check` (`samt .`), `shift+c` (check), `shift+l` (look again), `samt doctor`'s probe | runs, price announced, recorded | same | same; a notice when the day's limit is reached, never a block |
-| a model call from a process with no terminal: `samt .` in a script or an agent's shell, MCP `report`, doctor's probe off a tty | refused, exit 2, nothing spent, the reason and how to allow it on stderr | refused the same way | runs when the ledger allows, and only to the destination confirmed at a terminal; held with the reason otherwise |
+| a model call from a process with no terminal: `samt check` in a script or an agent's shell, MCP `report`, doctor's probe off a tty | refused, exit 2, nothing spent, the reason and how to allow it on stderr | refused the same way | runs when the ledger allows, and only to the destination confirmed at a terminal; held with the reason otherwise |
 | `test_passes` on a typed run | `--run-tests` typed or the setup answer | same | same |
 | load-bearing probes | on a check where commands may run, for each paired line whose command came out VERIFIED; the extra runs are said before they start | same | same |
 | sealed tests | run on a copy wherever commands may run; where they may not, the criterion is `[not run: pass --run-tests]` | same | same |
 | probes and sealed tests during a look again | `shift+l`: sealed tests re-run when consented, the last check's probe results carried | on save: both carried, and the header says so | on save: sealed tests re-run when consented, probe results carried |
 | `samt seal`: draft, show, run, remove | typed at a terminal; refused off one | same | same |
-| `samt . --deep`: an investigation, up to `deep.Budget` | typed at a terminal: runs, priced before the first call; off one: refused, exit 2, nothing spent | same | off a terminal: runs while the ledger allows, asked again before every call |
+| `samt check --deep`: an investigation, up to `deep.Budget` | typed at a terminal: runs, priced before the first call; off one: refused, exit 2, nothing spent | same | off a terminal: runs while the ledger allows, asked again before every call |
 | look again on save | no (the window says `shift+l`); the one read at launch that draws the screen happens in every mode | yes | yes |
 | commands during an on-save recheck | — | not re-run: the last look's command results are carried and the header says so | re-run when consented |
 | pre-commit and Stop hook, if installed | free check only | free check only | free check, then `samt check`'s run when allowed |
@@ -178,11 +178,11 @@ Nine protections hold in every mode, Automatic included:
    typed and goes; without one it is `allowed`'s question — Automatic mode,
    under the limit, not paused — and otherwise the call is refused before
    anything is sent, with the reason and how to allow it (run it at a
-   terminal, or choose Automatic with a limit there), exit 2 for `samt .`, a
+   terminal, or choose Automatic with a limit there), exit 2 for `samt check`, a
    `ToolError` for MCP `report`, a `skip` line for doctor's probe; nothing
    spent, nothing recorded. The pre-commit already asked this. The terminal
    test is stdin alone (`setup.terminal`), because a person's report may be
-   piped (`samt . --json > out.json`); `setup.interactive` (both streams)
+   piped (`samt check --json > out.json`); `setup.interactive` (both streams)
    stays the test for whether Samt may *ask*. The window always has a
    terminal, so `shift+c`, `--run`, its rows and the chat are unchanged. Known limit:
    a harness that allocates a pty passes as a person. Consequence, by
@@ -291,7 +291,7 @@ before every call ends with which source will price it
 (`ledger.price_words`): `priced by the provider`, `priced by you: $0.4 in /
 $1.6 out per million tokens`, or `unpriced: openai sends no price and none
 is typed for gpt-5`. Every door asks the same question with the same
-argument: `samt .`, the pre-commit, the MCP `report` tool, the window's
+argument: `samt check`, the pre-commit, the MCP `report` tool, the window's
 automatic proposal, the doctor's probe; a test pins that each passes the
 wire. `--run-tests` typed does exactly what it always did; the setup
 answer can add a standing yes and never a no. Consent is read once at launch

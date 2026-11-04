@@ -1,6 +1,6 @@
 # Grounding (`contains`) and the statement
 
-A `contains` string has two sources, and under `samt . --deep` a third that
+A `contains` string has two sources, and under `samt check --deep` a third that
 can never accuse: a symbol head the outline
 lists under that path (the only file content the model was shown), or a
 symbol the criterion itself quotes **in backticks** for that file
@@ -109,18 +109,18 @@ an unquoted symbol is. A line the proposer would not be asked about anyway
 — a `TODO`, a command line without the flag (`proposer.askable`) — is not
 open. When no criterion is open there is no `propose` and no `announce`: no
 key, no permit, no price, no ledger line but the commands', and one stderr
-line before the run -- `samt .: checks N criteria of FINAL_RESULT.md by
+line before the run -- `samt check: checks N criteria of FINAL_RESULT.md by
 code; no model call` (`cli.free_screen`, since 2026-10-24), with the
 symbols it may probe and how many more are not run without `--run-tests`
 beneath it; the pre-commit keeps `samt: no model called: code checks every
 criterion in FINAL_RESULT.md from the commands and symbols it quotes (N)`
 through `tell`. The history entry
-has no model, as a placeholder goal's has. All or nothing for `samt .`: one
+has no model, as a placeholder goal's has. All or nothing for `samt check`: one
 open criterion and the whole goal goes to the model as before, merged as
 before. Under `--deep` the investigator is asked about the open lines alone
 (see "The investigation boundary"); asking the plain proposer that way is
 still the ideas list. It is not a model
-call, so protection 8 has nothing to refuse and `samt .` reports off a
+call, so protection 8 has nothing to refuse and `samt check` reports off a
 terminal; the MCP `report` tool and the pre-commit still ask
 `ledger.permit` before they start, as they do for a placeholder goal
 (the ideas list). Commands still need their own consent, unchanged.
@@ -228,7 +228,7 @@ went through, and on the line where a verdict sits that is the false
 success the product exists to expose, said by the report itself. The gate
 and its rewrite are unchanged: `statement` is still kept, recorded, sent
 to `--json` and to history, and rewritten as before.
-And the result section of `samt .` says, in one line, which `[met]`
+And the result section of `samt check` says, in one line, which `[met]`
 criteria rest on existence and `contains` evidence alone, and that
 whether they work as the goal says is what `samt agents` reads
 (`report.found_line`). A met tag there promises a file and a head, never

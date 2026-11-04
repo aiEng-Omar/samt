@@ -1,6 +1,6 @@
 # The agents boundary (`samt agents`, `agents.py`, `findings.py`, `baseline.py`)
 
-`samt .` checks what can be checked: a path, a line, a command, a sealed
+`samt check` checks what can be checked: a path, a line, a command, a sealed
 test. `--deep` reads before it proposes and may raise up to three opinions.
 Four things stay out of reach of both, and `samt agents ROOT` is for them
 (the plan, approved 2026-10-16, corrected 2026-10-17, built as
@@ -16,7 +16,7 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   field for evidence, a claim or a verdict word, and a test pins that none
   carries `evidence`, `claims`, `confidence`, `score`, `probability` or a
   verdict name as a key. The checks it runs first are `full_run`, unchanged,
-  and their report is recorded exactly as `samt .` would; on screen they are
+  and their report is recorded exactly as `samt check` would; on screen they are
   one line naming every problem the report holds (`report.summary_line`),
   said when they finish and again last in the result, and the report is
   printed under `--details` -- the same bytes on stdout, pinned (decided
@@ -25,7 +25,7 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   the question was answered, whatever the agents found or failed at: money
   spent must never buy an exit 2 and no output, and an observation never
   moves an exit code. A hook or a script that wants the checks' exit code
-  runs `samt .`.
+  runs `samt check`.
 - **Three specialists, one conversation each, none seeing another's.**
   Conformance (`not-as-claimed`, `unclear`), Tests (`cannot-fail`,
   `unclear`) and Scope (`drift`, `untouched`, `unclear`), one after another

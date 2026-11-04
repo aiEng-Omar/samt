@@ -36,7 +36,7 @@ reason (the twelfth rule). Twelve rules:
   does the free check (bare `samt sync`'s answer, keyless) and runs the full
   pipeline only when the project's `samt setup` answer is Automatic, the
   ledger allows it and nothing is paused (see "The consent boundary"). The
-  script itself never names `samt .`; the mode decides, so a cloned repo's
+  script itself never names `samt check`; the mode decides, so a cloned repo's
   hook cannot spend. (`--install --verify`, which used to add a `samt .`
   stanza, was retired with the report block.) The stop hook never calls a
   model: it fires every agent turn. The full run's test commands get the

@@ -96,7 +96,7 @@ not an unpriced call that ends an Automatic day. Its one model call does land in
   speaks about Samt's environment, never the project — `0` all clear, `1` a
   check FAILed, `2` it could not run — which is why doctor may exit 1 where
   `samt history` never does, and why a missing goal file is `1` here and `2`
-  in `samt .`.
+  in `samt check`.
 
 Two lines added 2026-10-08 say when Samt's core check cannot fire here, in
 doctor's words. The `state` line `warn`s when the file has no Done item:

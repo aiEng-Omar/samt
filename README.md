@@ -32,12 +32,15 @@ agent to the file it reads its rules from (see "Working with a coding agent")
 is optional:
 
 ```sh
-uvx samt init         # see what Samt would scaffold, writing nothing
-uvx samt .            # one report in the terminal; samt ../other points it somewhere
-uvx samt --json       # the same report as data
-uvx samt --deep       # let one agent read files before it proposes (see "Looking before proposing")
-uvx samt setup --show # the answers as they stand
+uvx samt init          # see what Samt would scaffold, writing nothing
+uvx samt check         # one report in the terminal; samt check ../other points it somewhere
+uvx samt check --json  # the same report as data
+uvx samt check --deep  # let one agent read files before it proposes (see "Looking before proposing")
+uvx samt setup --show  # the answers as they stand
 ```
+
+`samt .` and `samt ROOT` are the same command as `samt check`: a script, a
+hook or a CI job that types them keeps working.
 
 Samt reads two files from the project root. `samt init --write` creates whichever
 is missing: a goal file with one phase marked `TODO` for you to replace (plus the
@@ -160,7 +163,7 @@ A sidebar of seven panes, each opened by its key from anywhere outside a field:
 | `shift+f` | Files | the report's verdicts beside the files their evidence names (`shift+t` opens it too) |
 | `shift+o` | Settings | setup, health (`samt doctor`), the measure, the hooks |
 
-Everywhere: `shift+c` checks, as `samt .` does -- one model call, or none
+Everywhere: `shift+c` checks, as `samt check` does -- one model call, or none
 where code checks the whole goal, priced on the hints before you press it;
 `shift+l` looks again, free: the files read again and the verifier judging
 the last check's claims against the disk as it is now; `/` asks the chat
@@ -208,7 +211,7 @@ day. The model a call goes to is, in order: `SAMT_MODEL`; the model you
 chose at `samt setup` for this project, which Samt never switches on its
 own; the **measured default** -- the best standing among the sample-project
 runs Samt ships and the ones you recorded with `samt measure` (fine for
-`samt .` on every run, then the lowest observation precision, then failed
+`samt check` on every run, then the lowest observation precision, then failed
 replies, then cost), among the models the provider's free list still shows,
 so a retired model drops out and the next in rank takes over; and, where a
 row has nothing measured and nothing chosen, a refusal: `samt setup` at a
@@ -457,7 +460,7 @@ propose, so none is called: no key, no price, and the same tree reads the same
 every time. The screen before the run is one line that says so:
 
 ```
-samt .: checks 43 criteria of FINAL_RESULT.md by code; no model call
+samt check: checks 43 criteria of FINAL_RESULT.md by code; no model call
 ```
 
 One line with something only a model would claim -- prose with nothing quoted,
@@ -466,7 +469,7 @@ whole goal goes to the model as before. This repository's own goal is fully
 quoted, so a run here costs nothing but the time its test commands take.
 
 **Or up to five, when you type `--deep`.** For the lines only a model would
-claim, `samt . --deep` replaces the one call with an investigation: up to 5
+claim, `samt check --deep` replaces the one call with an investigation: up to 5
 model calls, each larger than the one before it, because what the agent read
 goes back with every call. The screen before the first call says the ceiling,
 not an estimate, and the ledger gets one line per call as it returns
@@ -492,8 +495,8 @@ Off by default. With it, Samt runs the test commands your `FINAL_RESULT.md` name
 so a criterion like ``` `pytest tests/` passes ``` can actually be met:
 
 ```sh
-uvx samt --run-tests --timeout 300   # 300 s for this run
-uvx samt setup --timeout 300         # 300 s on every run here: samt ., watch, mcp, seal, the pre-commit
+uvx samt check --run-tests --timeout 300   # 300 s for this run
+uvx samt setup --timeout 300               # 300 s on every run here: samt check, watch, mcp, seal, the pre-commit
 ```
 
 The command must be quoted word for word from the criterion it belongs to, must
@@ -666,7 +669,7 @@ definitions, never a body. All it can offer is "`shop/pricing.py` exists" and
 just as true of one that returns zero.
 
 ```sh
-samt . --deep
+samt check --deep
 ```
 
 With the flag, one agent may read the project before it proposes: list a
@@ -688,7 +691,7 @@ does not, and the criterion drops to `[NOT met]`.
 
 That second look is not something you can reach yet, and it is better said
 than implied. Nothing keeps a deep proposal around to check again: `samt
-watch` re-checks only its own runs and has no deep key, and a second `samt .
+watch` re-checks only its own runs and has no deep key, and a second `samt check
 --deep` investigates from scratch -- on a gutted function it finds no line to
 quote and may fall back on the name. So in this version a deep run *shows*
 you the line each prose criterion rests on, and the tests measure what a
@@ -703,7 +706,7 @@ model is called and the flag changes nothing.
 **What you see.** Before the first call:
 
 ```
-samt .: checks FINAL_RESULT.md against the disk
+samt check: checks FINAL_RESULT.md against the disk
   Does:   reads the project, then proposes evidence for 1 criterion: up to 5
           model calls and 20 reads within 120s; code judges it
   Model:  openai/gpt-6-luna (the measured default) on OpenRouter
@@ -785,7 +788,7 @@ Observations (1, the investigator's opinions)
 
 **What one is, and what it is not.** An observation is an opinion. It is not
 evidence, not a claim and not a verdict: no verdict, tag, count or exit code
-depends on one, the report and `samt . --json` are the same bytes with or
+depends on one, the report and `samt check --json` are the same bytes with or
 without the flag, and nothing stores one -- not the history, not an MCP
 result. Each cites one whole line the investigator read in this run, by path
 and as shown, and that citation is the one thing code confirms (an
@@ -811,7 +814,7 @@ two runs (precision 1.00 both times, recall 0.80 and 0.60) and is on by
 default; `openai/gpt-4.1-mini` scored 0.33 and 0.20 on one run and is off.
 Measured 2026-10-10: `openai/gpt-6-luna`, the measured default, scored
 precision 1.00 then 0.80 on two runs and is off, since one run below the
-bar is below it -- it is the default because it was fine for `samt .` on
+bar is below it -- it is the default because it was fine for `samt check` on
 both of its plain runs, with no failed reply, at the lowest cost, not
 because of its observations. A fact about those runs on those projects, not a
 promise about yours -- and a standing is a destination's, provider, model
@@ -944,7 +947,7 @@ retired, and `--write` removes one it finds.)
 The block holds observations, never claims: it names no phase and no criterion,
 and `samt` strips it before reading the state file. A Done line is still yours to
 write — and still yours to be caught on. That is the point: a file half-written
-by Samt is exactly as easy to contradict as one written by hand. `samt .` warns
+by Samt is exactly as easy to contradict as one written by hand. `samt check` warns
 when the block is behind the disk. Write Done lines that name files and criteria,
 not counts; a count belongs to the block.
 
@@ -1243,7 +1246,7 @@ project you had set up is Manual until you run `samt setup` there once.
 
 **A model call from a process with no terminal is an automatic action.** Samt
 cannot tell you from a coding agent, and a typed run was never blocked — so an
-agent once ran `samt .` on its own and spent money unasked. Now `samt .`, the
+agent once ran `samt .` on its own and spent money unasked. Now `samt check`, the
 MCP `report` tool and `samt doctor`'s probe check, before anything is sent,
 whether a person typed the command (a terminal on stdin; piping the report to a
 file still counts as you). Without one, the call is what an automatic action
@@ -1256,7 +1259,7 @@ hooks' free half.
 Every model call and every test command Samt runs is written to a ledger beside
 that file (`<config>/samt/spend/`), with the price the provider reported, or
 the one you typed times the tokens it counted, and which of the two it was.
-`samt .` says the price before it calls, on its screen's `Cost:` line
+`samt check` says the price before it calls, on its screen's `Cost:` line
 (`typically under a cent, at most $0.01, priced by the provider; today $0.00
 so far`, or `priced by you: $0.4 in / $1.6 out per million tokens`), and
 `samt history --spend` shows the ledger by day, the
@@ -1271,7 +1274,7 @@ call's cost, in `samt history --spend`, and on the screen after the call
 (`retried twice -- 3 attempts sent, each counted toward the limit`). Every
 attempt at a model call has 300 seconds to answer; with the SDK's two
 retries, one call can take up to three timeouts, fifteen minutes. A call no
-attempt answered is exit 2 for `samt .`, said with the seconds waited and
+attempt answered is exit 2 for `samt check`, said with the seconds waited and
 the attempts made, and a line in the ledger with no count and no price --
 the provider may have billed any of them, so the day's total is a floor.
 
@@ -1369,7 +1372,7 @@ for byte. A project directory literally named `hooks` is reached as `samt
 ## History
 
 Samt is a monitor, and a monitor that forgets every run cannot tell you when
-something broke. Every full run — `samt .` itself, and `shift+c` in the window —
+something broke. Every full run — `samt check` itself, and `shift+c` in the window —
 appends its report to `.samt/history/` in the project.
 
 ```sh
@@ -1452,7 +1455,7 @@ per criterion.
 Notices are printed in a run's result section, shown in the window's footer, and
 listed under `Notices:` in `samt history` (and in its `--json`), each once,
 at the run that first said it. They are never part of the report: no verdict,
-tag, count or exit code depends on one, and `samt . --json` is unchanged.
+tag, count or exit code depends on one, and `samt check --json` is unchanged.
 
 What a notice cannot see: a command that names no file (`pytest -q`) has
 nothing to compare, and `samt history` says which criteria those are. Name the
@@ -1511,9 +1514,9 @@ grid alone. The key line says
 where the key came from — the shell, the project's `.env`, or the key `samt
 setup` stored and where, and which won when two hold one — and never the key;
 a store that did not answer in time is a `FAIL` in its own words, with
-what to do. The model line carries, as a hint, the note `samt .` prints when
+what to do. The model line carries, as a hint, the note `samt check` prints when
 the measured default outranks the model you chose; the measured line warns
-where every reply of one layer failed on the sample projects (`samt . --deep
+where every reply of one layer failed on the sample projects (`samt check --deep
 will not work with it`) and counts failed replies otherwise. The provider line is one fixed probe: a few hundred
 tokens, no project content, the same `strict` function, forced `tool_choice`
 and provider routing a real run sends. It makes one minimal model call
@@ -1526,13 +1529,13 @@ criteria and how many need `--run-tests`; the outline lines say which of the
 project's files get symbols and which do not, and why.
 
 Doctor writes nothing, appends no history entry, and says nothing about the
-project's progress — that is `samt`.
+project's progress — that is `samt check`.
 
 ## Measure
 
 Every number above was measured on one model family through one provider.
 `samt measure` measures yours -- the model, provider and endpoint your
-environment names now, the same destination `samt .` would use:
+environment names now, the same destination `samt check` would use:
 
 ```sh
 samt measure                        # the plain and observe layers, two runs each; asks before it spends
@@ -1613,11 +1616,11 @@ reasons has its reasoning tokens counted on the ledger line and summed by
 
 ```
 Result
-  the checks (samt .)           fine: accused exactly the Done lines expected on
-                                18 of 18 projects, every planted lie caught (4
-                                of 4), on its one run
-  observations (samt . --deep)  cleared the bar (your runs here); on by default
-                                for this model
+  the checks (samt check)           fine: accused exactly the Done lines
+                                    expected on 18 of 18 projects, every planted
+                                    lie caught (4 of 4), on its one run
+  observations (samt check --deep)  cleared the bar (your runs here); on by
+                                    default for this model
   90 model calls, not all priced (`samt history --spend` has each figure);
   recorded in ~/.config/samt/measured.json
   --details shows each run against the bar and where the transcripts are.
@@ -1625,9 +1628,9 @@ Result
 
 While it runs, one line a project says where it is and what today has cost
 (`checks        run 1   9 of 18  planted          today under a cent`).
-The result leads with the checks, because they are what `samt .` relies
+The result leads with the checks, because they are what `samt check` relies
 on: a model that accuses exactly the expected lines on every project and
-is noisy at observations is fine for `samt .`, and the second row says
+is noisy at observations is fine for `samt check`, and the second row says
 only that its observations stay off by default -- they are the
 investigator's opinions, printed apart from the report, and the checks do
 not depend on them.
@@ -1641,7 +1644,7 @@ observations off even where the shipped table says cleared, since your runs
 are newer and on your machine and a provider can change a model under the
 same name, and under `--deep` the line beneath the screen before the first
 call says which standing decided and why. `samt doctor` prints the standing
-as its `measured` line, and `samt .`'s `Model:` line says `(not measured
+as its `measured` line, and `samt check`'s `Model:` line says `(not measured
 on the sample projects)` when your destination was never measured. The transcripts -- every completion as the provider returned it
 -- are kept beside the result for you to read; nothing reads them back.
 Not measured yet: the investigator's "stronger than the plain run" sweep
@@ -1700,7 +1703,7 @@ Result
 ```
 
 The checks are said in that one last line, every problem named; the report
-itself is on stdout under `--details` (exactly `samt . --details`'), and recorded in
+itself is on stdout under `--details` (exactly `samt check --details`'), and recorded in
 history either way. `--details` also names each drop, each agent's rounds
 and the files no agent read. The command exits 0 once you answered its
 question, whatever the agents found. Before the question its screen says
@@ -1748,7 +1751,7 @@ code does not do what is claimed or a test cannot fail), where the project
 drifted, and which criterion of the current phase is next. `samt next` turns
 each into an **instruction**: one task, bounded to one criterion and its
 files, in this order -- errors first (proven ones before raised ones), then
-drift, then next steps. It runs the checks first, as `samt .` would (said in
+drift, then next steps. It runs the checks first, as `samt check` would (said in
 one line, last in the result; the report on stdout under `--details`;
 recorded), gathers the facts from that report, the newest
 stored `samt agents` run and the record of work, and then, for each, asks a
@@ -1813,7 +1816,7 @@ projects`), and so does its attribution line. Needs a terminal.
 uv sync
 uv run pytest          # offline; no test ever calls a live model
 uv run samt doctor .   # can Samt run here? one probe call, or --offline
-uv run samt .          # Samt on itself
+uv run samt check      # Samt on itself
 uv run samt sync       # is this repo's PROJECT_STATE.md behind the disk?
 uv run samt history    # what the runs before this one found
 ```

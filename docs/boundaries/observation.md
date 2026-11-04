@@ -1,4 +1,4 @@
-# The observation boundary (`samt . --deep --observe`, `deep.observed`)
+# The observation boundary (`samt check --deep --observe`, `deep.observed`)
 
 A goal that says "easy setup" has nothing a verdict can move: a chatbot
 template drifted over three weeks from three `.env` values to fourteen and no
@@ -12,7 +12,7 @@ comes from the investigator, which has already read the files under
 extra model call, no new ledger kind. Nine rules:
 
 - **An observation is never a verdict, and nothing depends on one.** It is
-  not on `Report`, not in `samt . --json`, not in a history entry and not in
+  not on `Report`, not in `samt check --json`, not in a history entry and not in
   any MCP result — by construction: no field exists for it, so
   `server.ReportResult(Report)` cannot carry one and `history.Entry` cannot
   store one. It is printed on stderr after the result section that holds

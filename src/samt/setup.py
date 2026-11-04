@@ -211,14 +211,14 @@ EXPERT = (
 
 MODE_CHOICES: dict[Mode, str] = {
     "manual": "you run every check yourself",
-    "balanced": "free checks run on their own (on save, on commit); running your tests or spending money waits for you",
+    "balanced": "samt looks again on its own, for free (on save, on commit); a check that runs your tests or calls the model waits for you",
     "automatic": "everything runs on its own, within a daily spend limit (asks one more question: the limit)",
 }
 """Each mode as the question offers it."""
 
 MODE_SUMMARY: dict[Mode, str] = {
     "manual": "you run every check yourself; only the built-in protections are on",
-    "balanced": "free checks run on their own; your tests and money wait for you",
+    "balanced": "samt looks again on its own, for free; a check that runs your tests or calls the model waits for you",
     "automatic": "everything runs on its own, within the daily spend limit",
 }
 """Each mode as the summary and `--show` say it, after the answer."""

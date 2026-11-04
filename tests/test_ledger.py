@@ -698,7 +698,7 @@ def test_the_price_line_names_the_days_unpriced_calls_by_kind(tmp_path):
     [today_] = by_day(read(root)[0])
     assert today_.unknown == 3 and today_.unpriced == ("probe", "propose", "propose")
     line = price_line("a/b", today_, Consent())
-    assert "(3 unpriced: 1 doctor probe, 2 samt . calls)" in line
+    assert "(3 unpriced: 1 doctor probe, 2 samt check calls)" in line
     assert "(1 unpriced)" in price_line("a/b", day(0.0, unknown=1), Consent())  # a day with no kinds says the count alone
     assert "unpriced" not in price_line("a/b", day(0.5), Consent())
     for kind in ("propose", "chat", "probe", "draft", "seal", "investigate", "measure"):

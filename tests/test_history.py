@@ -650,7 +650,7 @@ def test_the_history_command_writes_nothing(planted):  # noqa: F811
 def test_no_history_is_exit_two_and_says_what_writes_one(tmp_path):
     result = runner.invoke(history_app, [str(tmp_path)])
     assert result.exit_code == EXIT_NO_REPORT
-    assert "no history" in result.stderr and "`samt` and `samt watch`" in result.stderr
+    assert "no history" in result.stderr and "`samt check` and `samt watch`" in result.stderr
 
 
 def test_a_contradiction_in_the_history_is_still_exit_zero(tmp_path):

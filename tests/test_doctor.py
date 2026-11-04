@@ -619,8 +619,8 @@ def test_the_measured_line_warns_where_every_investigator_reply_failed_and_count
     assert line.status is Status.WARN
     assert line.detail == "x/fails-deep on openrouter did not clear the bar on the sample projects (your 2 runs)"
     assert line.hint == (
-        "investigator replies failed on 36 of 36 sample projects: samt . --deep will not work with it; "
-        "samt . replies failed on 0 of 36 sample projects"
+        "investigator replies failed on 36 of 36 sample projects: samt check --deep will not work with it; "
+        "samt check replies failed on 0 of 36 sample projects"
     )
     # Some failed, not all: the status is today's, and the rate joins the hint.
     some = dict.fromkeys(("stub", "web", "fresh"), "a reply that fit nothing")
@@ -628,7 +628,7 @@ def test_the_measured_line_warns_where_every_investigator_reply_failed_and_count
     measure.save(measure.Entry(destination=mine, goldens=measure.digest(), observe=(partial, partial.model_copy(update={"run": "run2", "failed": {}})), plain=(fine, fine.model_copy(update={"run": "run2"}))))
     line = doctor.measured(providers.select())
     assert line.status is Status.OK
-    assert line.hint == f"{doctor.OFF_BY_DEFAULT_HINT}; investigator replies failed on 3 of 36 sample projects; samt . replies failed on 0 of 36 sample projects"
+    assert line.hint == f"{doctor.OFF_BY_DEFAULT_HINT}; investigator replies failed on 3 of 36 sample projects; samt check replies failed on 0 of 36 sample projects"
     # None failed: today's line, unchanged (the shipped default).
     monkeypatch.delenv(MODEL_ENV)
     line = doctor.measured(providers.select())
@@ -728,7 +728,7 @@ def test_a_goal_of_commands_alone_is_a_warn_whose_hint_names_the_flag(project: P
     write(project, "FINAL_RESULT.md", COMMANDS_ALONE)
     goal = one(doctor.inputs(project), "goal")
     assert goal.status is Status.WARN
-    assert goal.hint == "every criterion names a command result: plain `samt .` calls no model; pass --run-tests"
+    assert goal.hint == "every criterion names a command result: plain `samt check` calls no model; pass --run-tests"
     assert "pass --run-tests" not in goal.detail
 
 

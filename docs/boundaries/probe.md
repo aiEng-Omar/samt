@@ -109,7 +109,7 @@ again, and see whether the test notices. Eight rules:
   VERIFIED, at most `bearing.MAX_PROBES` symbols a run. One line before the
   first run (`bearing.cost_line`, handed to `full_run`'s `tell`) says how
   many more runs of the user's tests may follow, at worst, and the timeout
-  each may take — on stderr for `samt .` and the pre-commit, in the status
+  each may take — on stderr for `samt check` and the pre-commit, in the status
   line of `samt watch` while the run is in flight, in the server's log for
   MCP. Since 2026-10-12 (the plan) it counts only the
   symbols that will be probed — a pair whose subject's language has no

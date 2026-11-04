@@ -523,7 +523,7 @@ def nothing_to_check(inputs: Inputs, run_tests: bool) -> str | None:
     return (
         f"nothing to check without --run-tests: every written criterion in FINAL_RESULT.md "
         f"({len(written)}) names a command result{unwritten}, so no model was called. "
-        "Run `samt . --run-tests` to check them -- it runs the project's own test commands."
+        "Run `samt check --run-tests` to check them -- it runs the project's own test commands."
     )
 
 

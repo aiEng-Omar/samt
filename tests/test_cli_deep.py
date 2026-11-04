@@ -214,7 +214,7 @@ def test_a_goal_code_checks_end_to_end_never_invokes_it(monkeypatch, tmp_path: P
     deep_run = runner.invoke(app, [str(root), "--run-tests", "--deep"])
     assert deep_run.exit_code == plain_run.exit_code == EXIT_OK, deep_run.stderr
     assert deep_run.stdout == plain_run.stdout
-    assert deep_run.stderr.splitlines()[0] == "samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call"
+    assert deep_run.stderr.splitlines()[0] == "samt check: checks 2 criteria of FINAL_RESULT.md by code; no model call"
     assert "deep" not in deep_run.stderr and "calling" not in deep_run.stderr
     assert set(kinds(root)) == {"command"}
 

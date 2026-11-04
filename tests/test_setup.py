@@ -1004,7 +1004,7 @@ def test_the_measured_models_are_one_plain_sentence_each_and_a_number_picks_one(
 
     rows = (
         MeasuredRow("openai/gpt-6-luna", "works (the measured default)"),
-        MeasuredRow("deepseek/deepseek-v4.1-flash", "works; samt . --deep sometimes fails"),
+        MeasuredRow("deepseek/deepseek-v4.1-flash", "works; samt check --deep sometimes fails"),
     )
     offer = Offer(
         OPENROUTER_ROW, recorded="deepseek/deepseek-v4.1-flash", recorded_when=" on 2026-10-10", measured=MODEL,
@@ -1018,7 +1018,7 @@ def test_the_measured_models_are_one_plain_sentence_each_and_a_number_picks_one(
         "    chosen at samt setup on 2026-10-10: deepseek/deepseek-v4.1-flash",
         "  Measured means samt was run on it on the sample projects.",
         "     1  openai/gpt-6-luna             works (the measured default)",
-        "     2  deepseek/deepseek-v4.1-flash  works; samt . --deep sometimes fails",
+        "     2  deepseek/deepseek-v4.1-flash  works; samt check --deep sometimes fails",
         "     3  pick from all OpenRouter models",
         "     4  type a model name",
         "  1 entry measured here is not counted (x); samt measure records fresh ones",
@@ -1097,7 +1097,7 @@ def test_setup_at_a_terminal_asks_the_model_where_the_environment_names_none(tty
     assert f"     1  {MODEL}  works (the measured default)" in result.stdout
     assert "     2  pick from all OpenRouter models" in result.stdout and "     3  type a model name" in result.stdout
     # The counts -- runs, failed replies, the bar -- are the doctor's, not this screen's.
-    assert "fine for samt . on" not in result.stdout and "failed replies" not in result.stdout
+    assert "fine for samt check on" not in result.stdout and "failed replies" not in result.stdout
     assert load(root)[0].destination == OPENROUTER
     # Recorded now: offered first, and `list` with a number picks another; choosing pins it.
     space["_LISTINGS"].clear()

@@ -468,7 +468,7 @@ def test_samt_dot_screens_are_titles_bodies_and_the_users_words(monkeypatch, tmp
     # the width rule holds over everything but it.
     assert_screen([line for line in observed if "-- src/app/models.py: |" not in line], (observed[0],))
     free = shown["free"].stderr.splitlines()
-    assert free[:2] == ["samt .: checks 2 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 1 symbol on a copy"]
+    assert free[:2] == ["samt check: checks 2 criteria of FINAL_RESULT.md by code; no model call", "  then probes up to 1 symbol on a copy"]
     for each in blocks(free):
         assert_screen(each, (each[0],))
 
@@ -941,8 +941,8 @@ def test_the_cost_line_says_typical_and_most_who_prices_and_today():
     assert screen.cost_line(priced="priced by you", spent=0.25, limit=2.0, most=0.004, each=True) == (
         "at most $0.01 a call, priced by you; today $0.25 so far of $2.00"
     )
-    assert screen.cost_line(priced="priced by the provider", spent=0.0, unpriced="1 unpriced: 1 samt . call") == (
-        "priced by the provider; today $0.00 so far (1 unpriced: 1 samt . call)"
+    assert screen.cost_line(priced="priced by the provider", spent=0.0, unpriced="1 unpriced: 1 samt check call") == (
+        "priced by the provider; today $0.00 so far (1 unpriced: 1 samt check call)"
     )
     # A ceiling rounds up and never reads as free.
     assert screen.ceiling(0.0001) == "$0.01" and screen.ceiling(0.011) == "$0.02" and screen.ceiling(0.0) == "$0.00"
@@ -1011,7 +1011,7 @@ def test_samt_measure_screens_are_titles_bodies_and_the_users_words(monkeypatch,
     run = shown["run"].stdout.splitlines()
     # The checks' row first, the observations' after it; then what was made, and the flag.
     rows = [line for line in run if line.startswith("  ") and not line.startswith("   ")]
-    assert rows[0].startswith("  the checks (samt .)") and rows[1].startswith("  observations (samt . --deep)")
+    assert rows[0].startswith("  the checks (samt check)") and rows[1].startswith("  observations (samt check --deep)")
     assert run[-1] == "  --details shows each run against the bar and where the transcripts are."
 
 
@@ -1134,7 +1134,7 @@ def test_a_screen_is_a_title_four_items_and_the_question_last():
     # four items: the labels in one column, the text and its continuation
     # aligned under it, the title at column 0, the question last.
     shown = screen.Screen(
-        "samt .: checks FINAL_RESULT.md against the disk",
+        "samt check: checks FINAL_RESULT.md against the disk",
         items=(
             screen.Item("Does", "proposes evidence for 3 criteria, 1 model call; code judges it"),
             screen.Item("Model", "openai/gpt-6-luna (the measured default) on OpenRouter (https://openrouter.ai/api/v1)"),
@@ -1144,7 +1144,7 @@ def test_a_screen_is_a_title_four_items_and_the_question_last():
         question="Send this to OpenRouter? [y/N]",
     )
     assert shown.lines() == (
-        "samt .: checks FINAL_RESULT.md against the disk",
+        "samt check: checks FINAL_RESULT.md against the disk",
         "  Does:   proposes evidence for 3 criteria, 1 model call; code judges it",
         "  Model:  openai/gpt-6-luna (the measured default) on OpenRouter",
         "          (https://openrouter.ai/api/v1)",
@@ -1372,6 +1372,46 @@ APPS = {
     "samt seal": seal_app,
     "samt mcp": mcp_app,
 }
+
+
+SAMT_DOT = re.compile(r"samt \.(?=[\s`'\":,;)\]]|$)")
+"""The basic run spelled `samt .`: never `samt ./check` or `samt ../other`."""
+
+SAMT_DOT_ON_THE_WIRE = {
+    ("instructions.py", ", as samt . printed it (every verdict is the verifier's)"),
+}
+"""The string literals that still say `samt .`, each one a model reads:
+the next writer's picture (`instructions.picture`), pinned to the
+recordings by `tests/golden/test_next_recorded.py`. The wire is frozen
+until a re-recording is decided on its own (step 15 of
+the plan, 2026-11-04, when every screen string's count
+went to zero)."""
+
+SAMT_DOT_IN_HELP = "`samt check [ROOT]`, `samt .` and `samt ROOT` are the same command."
+"""The one help sentence that names `samt .`: the one that says it is
+`samt check`."""
+
+
+def test_no_screen_string_names_samt_dot_only_the_wire_keeps_it():
+    # Step 15 of the plan: every screen says `samt check`.
+    # A string literal (a docstring is a developer's, never printed; a
+    # command's help is checked below, rendered) that names `samt .` is on
+    # the wire's list by name, or it is a screen string brought back.
+    found = set()
+    for path in sorted(SRC.glob("*.py")):
+        for text in literals(ast.parse(path.read_text(encoding="utf-8"))):
+            if SAMT_DOT.search(text):
+                found.add((path.name, text))
+    assert found == SAMT_DOT_ON_THE_WIRE
+
+
+@pytest.mark.parametrize("name", sorted(APPS))
+def test_no_help_text_names_samt_dot_but_the_sentence_that_it_is_samt_check(name: str):
+    text = " ".join(plain(runner.invoke(APPS[name], ["--help"], terminal_width=200).output).split())
+    if name == "samt":
+        assert text.count(SAMT_DOT_IN_HELP) == 1
+        text = text.replace(SAMT_DOT_IN_HELP, "")
+    assert not SAMT_DOT.search(text), name
 
 
 @pytest.mark.parametrize("name", sorted(APPS))
