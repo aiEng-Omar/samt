@@ -1185,7 +1185,7 @@ def test_the_provider_screen_is_plain_words_and_recommends_the_default_for_true_
     unpriced = [RowFacts(replace(PROVIDERS["openrouter"], priced=False)), RowFacts(PROVIDERS["openai"])]
     assert row_notes(unpriced) == []
     # Why the default is the default, from the selection's source, in the user's words.
-    assert samt_setup.default_reason("the one key stored, OPENROUTER_API_KEY") == "a key is stored for it"
+    assert samt_setup.default_reason("the key stored for OpenRouter") == "a key is stored for it"
     assert samt_setup.default_reason("the one key exported, GEMINI_API_KEY") == "its key is in your environment"
     assert samt_setup.default_reason("chosen at samt setup on 2026-10-10") == "chosen at samt setup on 2026-10-10"
     assert samt_setup.default_reason("default; no key exported or stored") is None

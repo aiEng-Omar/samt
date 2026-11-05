@@ -292,10 +292,10 @@ def test_the_one_key_stored_ranks_above_an_exported_key_and_the_passed_over_key_
     # OpenRouter key stored for every folder lost to GEMINI_API_KEY on a
     # folder never set up, and the run went to a row with no model.
     found = select({}, stored=("OPENAI_API_KEY",))
-    assert found.provider.name == "openai" and found.source == "the one key stored, OPENAI_API_KEY"
+    assert found.provider.name == "openai" and found.source == "the key stored for OpenAI" and found.stored
     assert found.note is None and found.passed == ()
     passed = select({"GEMINI_API_KEY": "k"}, stored=("OPENROUTER_API_KEY",))
-    assert passed.provider.name == "openrouter" and passed.source == "the one key stored, OPENROUTER_API_KEY"
+    assert passed.provider.name == "openrouter" and passed.source == "the key stored for OpenRouter"
     assert passed.passed == ("GEMINI_API_KEY is in the environment; SAMT_PROVIDER=gemini uses it",)
     # The same key stored and exported: one row, nothing passed over.
     assert select({"OPENAI_API_KEY": "k"}, stored=("OPENAI_API_KEY",)).passed == ()

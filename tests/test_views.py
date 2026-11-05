@@ -956,7 +956,8 @@ def test_needs_you_over_every_golden_lists_the_reports_problems_and_no_opinion_a
 def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(planted: Path):
     run = judged(planted)
     inputs = with_principles(run.inputs)
-    facts = home_views.Facts(inputs, run.report, agents=AGENTS, behind=True, named=2)
+    named = (home_views.Named("next-step", 2, "next step, 2.1"), home_views.Named("next-step", 2, "next step, 2.2"))
+    facts = home_views.Facts(inputs, run.report, agents=AGENTS, behind=True, named=named)
     status = home_views.home_status(facts)
     assert [label for label, _ in status] == ["Goal", "Checks", "Agents", "State file", "Mode"]
     assert dict(status)["Goal"] == ("2 phases, 3 criteria; 2 principles",)
@@ -976,7 +977,12 @@ def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(plante
             None,
             "sync",
         ),
-        ("samt can write 2 instructions for your coding agent", "enter: Next", "next", None),
+        (
+            "samt can write 2 instructions for your coding agent: 2 next steps in phase 2, the current phase",
+            "enter: Next",
+            "next",
+            None,
+        ),
     ]
     lines = home_views.home_text(facts)
     at = lines.index("Needs you")
@@ -996,15 +1002,21 @@ def test_a_guard_that_broke_is_in_the_checks_group_under_its_number():
 def test_the_next_pane_before_anything_is_stored_names_what_samt_next_could_write():
     from samt.views import NEXT_ABOUT, NEXT_NONE_STORED, NEXT_RUN_WORDS, NEXT_UNCHECKED, NextStore, next_pane, next_rows
 
-    one = ("a Done line the disk disproves, 2.1",)
+    one = (home_views.Named("contradicted", 2, "a Done line the disk disproves, 2.1"),)
     # The line Enter starts it on is the pane's row, a list of its own (item 7).
     assert next_pane(NextStore(), one, True) == [
         NEXT_ABOUT, "", "samt can name 1 instruction now: a Done line the disk disproves, 2.1", NEXT_NONE_STORED
     ]
     assert [(row.words, row.where, row.runs) for row in next_rows()] == [(NEXT_RUN_WORDS, "enter", home_views.NEXT_RUNS)]
-    assert next_pane(NextStore(), (*one, "next step, 2.2"), True)[2:5] == [
-        "samt can name 2 instructions now:", "  a Done line the disk disproves, 2.1", "  next step, 2.2"
+    # More than one: what they are by kind (item 11), then each.
+    two = (*one, home_views.Named("next-step", 2, "next step, 2.2"))
+    assert next_pane(NextStore(), two, True)[2:5] == [
+        "samt can name 2 instructions now: 1 Done line the disk disproves, 1 next step in phase 2",
+        "  a Done line the disk disproves, 2.1",
+        "  next step, 2.2",
     ]
+    # A later phase with a criterion not met: said once, under them.
+    assert next_pane(NextStore(), two, True, later=True)[5] == home_views.LATER_WAIT
     # Checked and nothing to name; and before any check, in the session or on
     # record: samt next names them from the check it runs first.
     assert next_pane(NextStore(), (), True)[2] == "samt can name 0 instructions now"
@@ -1045,7 +1057,7 @@ def test_the_next_pane_after_runs_lists_the_store_by_state_and_counts_the_delete
     ]
     # Only deleted ones: none approved, none delivered, and the count.
     only = NextStore((KeptInstruction("deleted", "2.2", "next step", "2026-10-28 14:10"),))
-    assert next_pane(only, ("next step, 2.1",), True)[2:] == [
+    assert next_pane(only, (home_views.Named("next-step", 2, "next step, 2.1"),), True)[2:] == [
         "none approved, none delivered",
         "deleted: 1 (not proposed again while its fact stands)",
         "",
@@ -1180,7 +1192,9 @@ def test_every_row_says_what_enter_does_on_its_right_and_none_on_its_left(plante
         *home_views.health_rows(),
         *home_views.start_here(home_views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md"))),
         *home_views.start_here(home_views.Facts(inputs, None, price="1 model call")),
-        *home_views.yours_to_do(home_views.Facts(inputs, None, behind=True, named=2, no_note=())),
+        *home_views.yours_to_do(
+            home_views.Facts(inputs, None, behind=True, named=(home_views.Named("next-step", 2, "next step, 2.1"),), no_note=())
+        ),
         *home_views.from_the_agents(AGENTS),
     ]
     assert not any(hasattr(row, "key") for row in every)
@@ -1216,3 +1230,23 @@ def test_a_finding_on_home_says_where_apart_from_its_concern():
     rows = home_views.from_the_agents(AGENTS)
     for row, opinion in zip(rows, AGENTS.opinions):
         assert row.words == f"on {opinion.where}: {opinion.concern}"
+
+
+def test_what_samt_next_could_write_is_said_by_kind_and_every_kind_has_its_words():
+    """Item 11 of the plan: `samt can write 4
+    instructions` beside `6 not met` said neither what the four were. The
+    count is by kind, in the order samt next writes them, and next steps
+    alone are the current phase's."""
+    from samt import instructions
+    from samt.screen import banned
+
+    Named = home_views.Named
+    steps = tuple(Named("next-step", 2, f"next step, 2.{n}") for n in range(1, 5))
+    assert home_views.named_words(steps) == "4 next steps in phase 2, the current phase"
+    mixed = (Named("contradicted", 2, "a Done line the disk disproves, 2.1"), *steps[:3])
+    assert home_views.named_words(mixed) == "1 Done line the disk disproves, 3 next steps in phase 2"
+    findings_ = (Named("drift", None, "drift from the goal (an agent's finding), app/t.py"),) * 2
+    assert home_views.named_words(findings_) == "2 agents' findings of drift from the goal"
+    assert set(home_views.NAMED_KINDS) == set(instructions.KINDS)
+    for one, more in home_views.NAMED_KINDS.values():
+        assert not banned(one) and not banned(more)

@@ -58,7 +58,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from samt import sync
+from samt import screen, sync
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, parse_final_result
 from samt.models import PLACEHOLDER, WRAPPER, placeholder
 
@@ -199,7 +199,8 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
 
     state = None
     if (root / PROJECT_STATE).exists():
-        skips.append((PROJECT_STATE, f"{LEFT} (`samt sync --write` adds {sync.KEPT})"))
+        adds = screen.door("samt sync --write", terminal=f"`samt sync --write` adds {sync.KEPT}", window=f"sync adds {sync.KEPT} ({{place}})")
+        skips.append((PROJECT_STATE, f"{LEFT} ({adds})"))
     else:
         # The goal file is written first, so the block lists it: a created
         # state file that is one file behind itself would nag on the next run.

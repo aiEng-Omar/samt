@@ -501,3 +501,38 @@ def test_instructions_imports_nothing_that_calls_a_model_or_judges():
     source = (Path(__file__).resolve().parents[1] / "src" / "samt" / "instructions.py").read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import) samt\.(proposer|agents|deep|verifier)", source, re.M)
     assert "subprocess" not in source
+
+
+def test_the_local_line_says_the_utc_time_an_instruction_holds_in_this_machine_s_time(monkeypatch, capsys):
+    """Item 10 of the plan (decided 2026-11-04): the
+    text keeps UTC, which the coding agent reads; one line beneath it, outside
+    its markers, converts the time, the date too where the day differs, and
+    says nothing where there is nothing to convert. The copy by hand stays
+    the text alone."""
+    from datetime import timedelta, timezone
+
+    import samt.cli
+    import samt.watch
+
+    text = "Fix the login.\n-- rests on: the report of 2026-11-04 18:55Z has 2.1 as not met"
+    monkeypatch.setattr("samt.screen.ZONE", timezone(timedelta(hours=-8)))
+    assert instructions.local_line(text) == (
+        "18:55Z above is 10:55 here; the text keeps UTC, which your coding agent reads"
+    )
+    assert instructions.local_line(text.replace("18:55Z", "03:10Z")) == (
+        "2026-11-04 03:10Z above is 2026-11-03 19:10 here; the text keeps UTC, which your coding agent reads"
+    )
+    assert instructions.local_line("Fix the login.") is None
+    # Said beneath the text's closing marker, never inside it.
+    samt.cli._say_text(text, source="the model's text")
+    said = capsys.readouterr().err.splitlines()
+    assert said[-2:] == [samt.cli.NEXT_TEXT_END, instructions.local_line(text)]
+    # The copy by hand is what is between its markers: the line is beneath them.
+    talked = samt.watch.Talked(
+        command="samt next",
+        lines=(samt.cli.NEXT_COPY_BEGIN, *text.splitlines(), samt.cli.NEXT_COPY_END, instructions.local_line(text)),
+    )
+    assert samt.watch.copy_block(talked) == text
+    # A machine on UTC: nothing to convert, nothing said.
+    monkeypatch.setattr("samt.screen.ZONE", timezone.utc)
+    assert instructions.local_line(text) is None

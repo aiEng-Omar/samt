@@ -25,7 +25,7 @@ extra model call, no new ledger kind. Nine rules:
   way the canary is: the same scripted transcript with and without
   `--observe` prints the same stdout, the same `--json`, the same exit code
   and the same history entry. It is not put in `Run.warnings`, so the
-  window's count of proposer warnings never sees one. In the window an
+  window's count of the check's notes never sees one. In the window an
   investigation started from the Report tab's row shows its observations in
   a section of their own under the outline, under the same title, never on
   a verdict's line, as the agents' findings are (step 10 of

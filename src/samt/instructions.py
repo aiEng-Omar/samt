@@ -500,6 +500,32 @@ def when(at: str) -> str:
     return f"{at[:10]} {at[11:16]}Z"
 
 
+LOCAL_LINE = "{utc} above is {local} here; the text keeps UTC, which your coding agent reads"
+"""Beneath an instruction's text, outside its markers (item 10 of
+the plan, decided 2026-11-04): the text keeps the
+UTC time the coding agent reads, and this line says it in this machine's."""
+
+_UTC_TIME = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d)Z")
+
+
+def local_line(text: str) -> str | None:
+    """`18:55Z above is 10:55 here; ...` for the first UTC time an
+    instruction's text holds (`when`'s shape), in `screen.moment`'s zone --
+    the date too where the day differs; None when the text holds none, or
+    when this machine's time is UTC and there is nothing to convert. Screen
+    only: the text itself, the picture and the delivery stay UTC."""
+    found = _UTC_TIME.search(text)
+    if found is None:
+        return None
+    day, clock = found.group(1), found.group(2)
+    local = screen.moment(f"{day}T{clock}:00Z")
+    if local == f"{day} {clock}":
+        return None
+    if local[:10] == day:
+        return LOCAL_LINE.format(utc=f"{clock}Z", local=local[11:])
+    return LOCAL_LINE.format(utc=f"{day} {clock}Z", local=local)
+
+
 def now_at(now: datetime | None = None) -> str:
     return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime(_AT)
 

@@ -82,7 +82,7 @@ from samt.loader import (
     read_input,
 )
 from samt.models import SOURCE_KINDS, FileEntry, anchored, command_shaped, placeholder, quoted_commands, symbol_anchors
-from samt import keystore, measure, notes, providers, trust
+from samt import keystore, measure, notes, providers, screen, trust
 from samt.models import TIMEOUT_HINT, timeout_words
 from samt.providers import Selection
 from samt.proposer import (
@@ -213,6 +213,18 @@ def connection(root: Path, *, env_applied: Sequence[str], env_problem: str | Non
     ]
 
 
+def source_words(selection: Selection) -> str:
+    """How the row was chosen (`Selection.source`), with where the key is
+    kept beside it when the single key stored chose it: `the key stored for
+    OpenRouter (in Windows Credential Manager)` (item 16 of
+    the plan). From the record alone: the store is
+    not asked."""
+    if not selection.stored or selection.provider.key_env is None:
+        return selection.source
+    held = keystore.held().get(selection.provider.key_env)
+    return selection.source if held is None else f"{selection.source} ({held.label})"
+
+
 def _endpoint_check(selection: Selection) -> Check:
     """Which provider won and from what, with its base URL — the lever a
     `.env` holds, printed before the first call — and, as advice, what the
@@ -224,7 +236,7 @@ def _endpoint_check(selection: Selection) -> Check:
     hint = "; ".join(each for each in (selection.note, *selection.passed) if each) or None
     if hint is None and provider.forcing != "documented":
         hint = provider.note
-    return _check("endpoint", Status.OK, f"{selection.wire} ({selection.source})", hint=hint)
+    return _check("endpoint", Status.OK, f"{selection.wire} ({source_words(selection)})", hint=hint)
 
 
 def _env_check(
@@ -276,7 +288,8 @@ def _key_check(root: Path, selection: Selection, env_applied: Sequence[str], dec
         return _check("key", Status.FAIL, f"stored for {provider.label}: {found.problem}", hint=found.advice or None)
     if empty:
         return _check("key", Status.FAIL, empty)
-    return _check("key", Status.FAIL, f"missing: samt setup at a terminal stores one, or set {key_env} in the shell or {env_file}")
+    stores = screen.door("samt setup", terminal="samt setup at a terminal stores one", window="setup stores one ({place})")
+    return _check("key", Status.FAIL, f"missing: {stores}, or set {key_env} in the shell or {env_file}")
 
 
 UNBOUND = "automatic work here is not bound to a key; samt setup at a terminal binds it"

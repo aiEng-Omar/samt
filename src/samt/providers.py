@@ -251,6 +251,11 @@ new key name (`env.ALLOWED`) and the verifier one more name to strip."""
 
 DEFAULT = "openrouter"
 
+STORED = "the key stored for {label}"
+"""`Selection.source` where the single key stored chose the row, by the
+provider's label (item 16 of the plan): a
+variable's name, `OPENROUTER_API_KEY`, read as something to create."""
+
 KEY_NAMES: tuple[str, ...] = tuple(
     provider.key_env for provider in PROVIDERS.values() if provider.key_env
 )
@@ -285,8 +290,8 @@ class Selection:
     base_url: str | None
     source: str
     """How the row was chosen, in words: `SAMT_PROVIDER`, `chosen at samt
-    setup on 2026-10-10`, `the one key exported, OPENAI_API_KEY`, `the one
-    key stored, OPENAI_API_KEY`, `default; no key exported or stored`."""
+    setup on 2026-10-10`, `the one key exported, OPENAI_API_KEY`, `the key
+    stored for OpenAI` (`STORED`), `default; no key exported or stored`."""
     problem: str | None = None
     """Why no call can be made with this selection, or None."""
     note: str | None = None
@@ -296,6 +301,13 @@ class Selection:
     (`passed_over`): said by setup's provider question and `samt doctor`,
     and elsewhere under `--details` only (decided 2026-10-26: it printed on
     every run and changed nothing the user had to do)."""
+
+    @property
+    def stored(self) -> bool:
+        """Was the row chosen as the one whose key is the single key stored?
+        Then the callers add where it is kept (`doctor.source_words`): this
+        module imports nothing of Samt's, the store included."""
+        return self.source == STORED.format(label=self.provider.label)
 
     @property
     def label(self) -> str:
@@ -360,7 +372,7 @@ def select(
     elif len(held) == 1:
         (key,) = held
         provider = next(row for row in PROVIDERS.values() if row.key_env == key)
-        source = f"the one key stored, {key}"
+        source = STORED.format(label=provider.label)
         passed = tuple(passed_over(provider, exported))
     elif held:
         provider = PROVIDERS[DEFAULT]

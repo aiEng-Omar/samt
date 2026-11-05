@@ -1552,7 +1552,7 @@ def test_selected_reads_the_projects_choice_and_the_stored_keys_fresh(tmp_path, 
     monkeypatch.delenv("OPENAI_API_KEY")
     keystore.write("XAI_API_KEY", "sk-xai")
     assert selected(elsewhere).provider.name == "xai"
-    assert selected(elsewhere).source == "the one key stored, XAI_API_KEY"
+    assert selected(elsewhere).source == "the key stored for xAI"
 
 
 def providers_of_complete_and_client() -> str:

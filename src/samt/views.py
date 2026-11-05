@@ -1363,8 +1363,8 @@ class Facts:
     mode: str = ""
     """The mode in `watch.mode_line`'s words."""
 
-    named: int = 0
-    """How many instructions `samt next` could write now (`cli.next_named`)."""
+    named: tuple["Named", ...] = ()
+    """What `samt next` could write now (`cli.next_candidates`), by kind."""
 
     no_note: tuple[str, ...] | None = None
     """Where the note for the coding agent is wanted (`notes.without`): the
@@ -1551,6 +1551,55 @@ NEXT_ABOUT = (
 )
 """What the Next pane says first: what `samt next` does."""
 
+@dataclass(frozen=True)
+class Named:
+    """One instruction `samt next` could write now, as the window reads it
+    from its candidate (`cli.next_candidates`): the fact's kind and phase,
+    read and never parsed back from words (item 11 of
+    the plan), and its `[1 of N]` title's words."""
+
+    kind: str
+    phase: int | None
+    words: str
+
+
+NAMED_KINDS: dict[str, tuple[str, str]] = {
+    "contradicted": ("Done line the disk disproves", "Done lines the disk disproves"),
+    "guard-broken": ("guard that broke", "guards that broke"),
+    "behind": ("criterion of an earlier phase not met", "criteria of earlier phases not met"),
+    "not-as-claimed": ("agent's finding of code not as claimed", "agents' findings of code not as claimed"),
+    "cannot-fail": ("agent's finding of a test that cannot fail", "agents' findings of tests that cannot fail"),
+    "drift": ("agent's finding of drift from the goal", "agents' findings of drift from the goal"),
+    "next-step": ("next step in phase {phase}", "next steps in phase {phase}"),
+}
+"""How many of each kind, in the screen's words: one, and more than one.
+Pinned to cover `instructions.KINDS`."""
+
+LATER_WAIT = "later phases' criteria wait for their phase"
+"""On the Next pane where a later phase has a criterion not met: `samt
+next` names the current phase's alone, and the report's count of not met is
+every phase's (item 11)."""
+
+
+def named_words(named: Sequence[Named]) -> str:
+    """What the instructions are, by kind, in the order `samt next` writes
+    them: `1 Done line the disk disproves, 3 next steps in phase 2`; next
+    steps alone are `4 next steps in phase 2, the current phase` -- they are
+    only ever the current phase's."""
+    counts: dict[tuple[str, int | None], int] = {}
+    for each in named:
+        key = (each.kind, each.phase if each.kind == "next-step" else None)
+        counts[key] = counts.get(key, 0) + 1
+    parts = []
+    for (kind, phase), count in counts.items():
+        one, more = NAMED_KINDS[kind]
+        parts.append(f"{count} {(one if count == 1 else more).format(phase=phase)}")
+    words = ", ".join(parts)
+    if all(kind == "next-step" for kind, _ in counts):
+        words += ", the current phase"
+    return words
+
+
 NEXT_RUN_WORDS = "write instructions (paid; shows what it sends and costs, then asks)"
 NEXT_NONE_STORED = "none approved, none delivered"
 NEXT_UNCHECKED = "samt names them from a check, and runs one first: none is recorded here yet"
@@ -1569,24 +1618,31 @@ counted, not listed (`NEXT_DELETED`)."""
 NEXT_DELETED = "deleted: {count} (not proposed again while its fact stands)"
 
 
-def next_pane(store: NextStore, candidates: Sequence[str], checked: bool) -> list[str]:
+def next_pane(store: NextStore, candidates: Sequence[Named], checked: bool, later: bool = False) -> list[str]:
     """The Next pane outside a conversation, above its row (`next_rows`): what
     `samt next` does; the store read back, as `samt next` reads it before it
     proposes -- the approved instructions waiting for the coding agent, the
     delivered, the cancelled with why, and how many were deleted -- or that
     none is there; and what it could name now (`candidates`,
-    `cli.next_candidates`' words), or, before any check (`checked` false),
-    that it names them from one. Display only: the store is code's, and
-    nothing in the pipeline reads it."""
+    `cli.next_candidates`), by kind, then each by its title, or, before any
+    check (`checked` false), that it names them from one; and, where a later
+    phase has a criterion not met (`later`), that those wait for their
+    phase. Display only: the store is code's, and nothing in the pipeline
+    reads it."""
     more = "more " if store.kept else ""
     if len(candidates) == 1:
-        named = [f"samt can name 1 {more}instruction now: {candidates[0]}"]
+        named = [f"samt can name 1 {more}instruction now: {candidates[0].words}"]
     elif candidates:
-        named = [f"samt can name {len(candidates)} {more}instructions now:", *(f"  {each}" for each in candidates)]
+        named = [
+            f"samt can name {len(candidates)} {more}instructions now: {named_words(candidates)}",
+            *(f"  {each.words}" for each in candidates),
+        ]
     elif checked:
         named = [f"samt can name 0 {more}instructions now"]
     else:
         named = [NEXT_UNCHECKED]
+    if later:
+        named.append(LATER_WAIT)
     if not store.kept:
         return [NEXT_ABOUT, "", *named, NEXT_NONE_STORED, *store.notes]
     lines = [NEXT_ABOUT, ""]
@@ -1959,11 +2015,12 @@ def yours_to_do(facts: Facts) -> list[Todo]:
     if facts.behind:
         rows.append(Todo(number="", words=SYNC_WORDS, where=ENTER, runs="sync"))
     if facts.named:
-        plural = "" if facts.named == 1 else "s"
+        count = len(facts.named)
+        plural = "" if count == 1 else "s"
         rows.append(
             Todo(
                 number="",
-                words=f"samt can write {facts.named} instruction{plural} for your coding agent",
+                words=f"samt can write {count} instruction{plural} for your coding agent: {named_words(facts.named)}",
                 where="enter: Next",
                 opens="next",
             )

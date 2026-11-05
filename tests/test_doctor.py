@@ -566,7 +566,9 @@ def test_the_endpoint_line_says_the_provider_was_chosen_at_setup_and_names_anoth
     monkeypatch.delenv(KEY_ENV, raising=False)
     keystore.write("DEEPSEEK_API_KEY", "sk-deep")
     endpoint = one(credentials(tmp_path / "other"), "endpoint")
-    assert endpoint.detail == "deepseek at https://api.deepseek.com/beta (the one key stored, DEEPSEEK_API_KEY)"
+    # The provider by its name, and where its key is kept (item 16 of
+    # the plan): a variable's name read as one to create.
+    assert endpoint.detail == "deepseek at https://api.deepseek.com/beta (the key stored for DeepSeek (in the test store))"
 
 
 def test_the_model_line_says_when_the_measured_default_outranks_the_chosen_model(monkeypatch, tmp_path: Path, capsys):
@@ -1675,3 +1677,17 @@ def test_a_retried_probe_says_so_after_the_call_and_its_ledger_line_counts_every
     assert f"samt: {MODEL}: retried once -- 2 attempts sent, each counted toward the limit" in result.stderr.splitlines()
     (entry,) = ledger.read(project)[0]
     assert entry.retries == 1 and ledger.today(project).spent == pytest.approx(0.0002)
+
+
+def test_the_stored_key_is_named_by_its_provider_and_the_place_it_is_kept(monkeypatch):
+    """Item 16 of the plan: `the key stored for
+    OpenRouter`, by the provider's label, and where it is kept from the
+    record alone; an exported key keeps its own words."""
+    from samt import keystore, providers
+
+    monkeypatch.setattr(keystore, "held", lambda: {"OPENROUTER_API_KEY": keystore.Held("keyring", "Windows Credential Manager")})
+    chosen = providers.select({}, stored=("OPENROUTER_API_KEY",))
+    assert chosen.stored and doctor.source_words(chosen) == "the key stored for OpenRouter (in Windows Credential Manager)"
+    assert keystore.Held("file", "/x/keys/OPENROUTER_API_KEY").label == "in a private file with samt's settings"
+    exported = providers.select({"OPENAI_API_KEY": "k"})
+    assert not exported.stored and doctor.source_words(exported) == exported.source == "the one key exported, OPENAI_API_KEY"

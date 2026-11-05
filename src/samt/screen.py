@@ -27,6 +27,7 @@ import textwrap
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, tzinfo
 from types import MappingProxyType
@@ -425,15 +426,45 @@ def in_latin(ask: Callable[[str], str], say: Callable[[str], None], question: st
 
 # --- the words every command shares (rules 6, 7 and 8) ----------------------------
 
+DOORS: ContextVar[Mapping[str, str] | None] = ContextVar("samt_doors", default=None)
+"""Where the window runs a command a line names (`watch.DOORS`), set by the
+window on the worker a command's body or a tab's read runs on (item 9 of
+the plan); None -- never set -- at a terminal."""
+
+
+@contextmanager
+def doors(places: Mapping[str, str]) -> Iterator[None]:
+    """Lines said or read inside name the window's places (`door`)."""
+    token = DOORS.set(places)
+    try:
+        yield
+    finally:
+        DOORS.reset(token)
+
+
+def door(command: str, *, terminal: str | None = None, window: str | None = None) -> str:
+    """The words a line tells a person to run `command` with: at a terminal
+    `terminal` -- the line's own bytes, the command in backticks by default
+    -- and in the window `window`, its `{place}` the place that runs the
+    command there (`DOORS`), or the place alone. So no pane names a command
+    typed in a terminal for what the window does, and no terminal screen
+    changes."""
+    places = DOORS.get()
+    if places is None or command not in places:
+        return terminal if terminal is not None else f"`{command}`"
+    place = places[command]
+    return place if window is None else window.format(place=place)
+
+
 SAID: Mapping[str, str] = MappingProxyType(
     {
-        "not_set_up": "this folder is not set up for samt: run `samt setup {root}`",
+        "not_set_up": "this folder is not set up for samt: {run_setup}",
         "no_key": (
             "no key for {provider}: none in the environment and none stored\n"
-            "  run `samt setup {root}` at a terminal to store one, or set {variable}"
+            "  {store_one}, or set {variable}"
         ),
         "needs_terminal": "samt {command} spends money and asks first, so it needs a person at a terminal",
-        "paused": "paused: nothing automatic runs until `samt resume`",
+        "paused": "paused: nothing automatic runs until {resume}",
         "not_run": "not run; nothing spent",
         "nothing_to_do": "{file}: nothing to do",
     }
@@ -448,8 +479,17 @@ as its screen is converted (the plan, Part 4)."""
 
 def said(key: str, **fields: object) -> str:
     """The message for `key`, its fields filled. A key not in the table is a
-    bug, not a message."""
-    return SAID[key].format(**fields)
+    bug, not a message. The command a message tells a person to run is
+    filled through `door`: in the window, the place that runs it."""
+    root = fields.get("root")
+    doors_ = {
+        "run_setup": door("samt setup", terminal=f"run `samt setup {root}`", window="answer setup's questions first ({place})"),
+        "store_one": door(
+            "samt setup", terminal=f"run `samt setup {root}` at a terminal to store one", window="store one on {place}"
+        ),
+        "resume": door("samt resume", window="it is resumed ({place})"),
+    }
+    return SAID[key].format(**{**doors_, **fields})
 
 
 def warning(text: str) -> str:

@@ -267,7 +267,7 @@ from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.views import Agents as HomeAgents
-from samt.views import NO_HISTORY, KeptInstruction, NextStore, Opinion, Runs
+from samt.views import NO_HISTORY, KeptInstruction, Named, NextStore, Opinion, Runs
 from samt.views import Recorded as RecordedRun
 from samt.verifier import (
     COMMAND_TIMEOUT,
@@ -905,7 +905,7 @@ def model_item(
     named = f"{model} ({'; '.join(tags)})" if tags else model
     text = f"{named} on {selection.provider.label} ({selection.base_url or 'no base URL'})"
     if why:
-        text += f"; {selection.source}"
+        text += f"; {doctor.source_words(selection)}"
     now = wire(root)
     notes = [note for note in (selection.note, found.note if ours else None, ledger.key_words(now, consent)) if note]
     if details:
@@ -2449,6 +2449,13 @@ class Talk:
     beside what `--details` would have printed in its place, which the pane
     keeps folded beneath the lines it belongs under for the run that just
     ended. None at a terminal: the flag decides there, and nothing is kept."""
+    def door(self, command: str, *, terminal: str | None = None, window: str | None = None) -> str:
+        """The words a line tells a person to run `command` with (item 9 of
+        the plan): at a terminal the line's own
+        bytes, the command in backticks by default; in the window the place
+        that runs it (`screen.door`, the window's `watch.DOORS`), so no pane
+        names a command typed in a terminal for what the window does."""
+        return screen.door(command, terminal=terminal, window=window)
 
     def more(self, details: bool) -> "Talk":
         """The `Talk` a line only `--details` prints goes through: this one
@@ -2861,7 +2868,10 @@ def hooks_body(root: Path, *, install: bool, agent: Sequence[str] | None, talk: 
     for line in (*planned.skips, *(artifact.note for artifact in planned.artifacts)):
         talk.say(f"samt: {line}", file=sys.stderr)
     if install and _sync_would_change(root):
-        talk.say("samt: note: the next commit will ask for `samt sync --write`", file=sys.stderr)
+        talk.say(
+            f"samt: note: the next commit will ask for {talk.door('samt sync --write', window='a sync ({place})')}",
+            file=sys.stderr,
+        )
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -3927,7 +3937,9 @@ def key_line(root: Path) -> str:
     held = keystore.held().get(name)
     if held is not None:
         return f"stored for {provider.label} in {held.where}"
-    return "none -- samt setup at a terminal stores one"
+    return "none -- " + screen.door(
+        "samt setup", terminal="samt setup at a terminal stores one", window="setup stores one ({place})"
+    )
 
 
 def provider_rows() -> list[setup_module.RowFacts]:
@@ -4081,7 +4093,10 @@ def pause_or_resume(root: Path, everything: bool, *, paused: bool, talk: Talk) -
         raise typer.Exit(code=EXIT_NO_REPORT) from None
     what = "every project" if everything else str(Path(root).resolve())
     if paused:
-        talk.say(f"samt: paused {what}: nothing automatic until `samt resume`", file=sys.stderr)
+        talk.say(
+            f"samt: paused {what}: nothing automatic until {talk.door('samt resume', window='it is resumed ({place})')}",
+            file=sys.stderr,
+        )
     else:
         talk.say(f"samt: resumed {what}", file=sys.stderr)
     raise typer.Exit(code=EXIT_OK)
@@ -4165,10 +4180,13 @@ def watch(
     # tab's `.env` line, as `samt doctor` reads it at its start.
     applied, env_problem = apply_env_file(root)
     consent, commands = consent_for(root, run_tests)
-    # The same for why the answers read lower than the trust file says.
-    _, trust_note = load_trust(root)
     # Lazy on purpose: `samt .` never loads Textual or watchdog.
-    from samt.watch import WatchApp
+    from samt.watch import WatchApp, trust_words
+
+    # The same for why the answers read lower than the trust file says, in
+    # the window's words: a note on its screen names its place (item 9).
+    _, trust_note = load_trust(root)
+    trust_note = trust_words(trust_note)
 
     window = WatchApp(
         root,
@@ -4759,7 +4777,7 @@ def measure_body(
         talk.say(f"samt: {MEASURE_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        talk.say(f"samt: {MEASURE_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {screen.said('paused')}", file=sys.stderr)  # the window's place for resume
         raise typer.Exit(code=EXIT_NO_REPORT)
     selection = selected(root)
     if selection.problem:
@@ -5808,7 +5826,8 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk, *
     if not run_tests:
         talk.say(
             f"samt: commands may not run here yet, so {label} will read [not run: pass --run-tests] "
-            "until you pass --run-tests or answer yes to tests in samt setup",
+            "until you pass --run-tests or answer yes to tests in "
+            + screen.door("samt setup", terminal="samt setup", window="setup ({place})"),
             file=sys.stderr,
         )
 
@@ -6345,9 +6364,11 @@ def next_named(root: Path, inputs: Inputs | None, report: Report | None) -> int:
     return len(next_candidates(root, inputs, report))
 
 
-def next_candidates(root: Path, inputs: Inputs | None, report: Report | None) -> tuple[str, ...]:
+def next_candidates(root: Path, inputs: Inputs | None, report: Report | None) -> tuple[Named, ...]:
     """The instructions `samt next` could write now, by its own rules, each
-    as its `[1 of N]` title names it (`a Done line the disk disproves, 2.1`):
+    its fact's kind and phase, read from the candidate (item 11 of
+    the plan), and the words its `[1 of N]` title
+    names it with (`a Done line the disk disproves, 2.1`):
     the candidates from `report` -- the session's, else the newest recorded
     one, as `samt next` estimates before it runs the checks -- and the
     newest complete stored run of `samt agents`, less the ones already
@@ -6367,7 +6388,11 @@ def next_candidates(root: Path, inputs: Inputs | None, report: Report | None) ->
         )
         known = {each.id for _, each in stored if each.state in ("pending", "deleted")}
         return tuple(
-            f"{instructions_module.screen_kind(candidate.fact.kind)}, {candidate.fact.where}"
+            Named(
+                kind=candidate.fact.kind,
+                phase=candidate.fact.phase,
+                words=f"{instructions_module.screen_kind(candidate.fact.kind)}, {candidate.fact.where}",
+            )
             for candidate in found
             if candidate.id not in known
         )
@@ -6497,7 +6522,7 @@ def agents_body(
         talk.say(f"samt: {AGENTS_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        talk.say(f"samt: {AGENTS_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {screen.said('paused')}", file=sys.stderr)  # the window's place for resume
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         inputs = load(root)
@@ -7342,10 +7367,14 @@ docs/boundaries/screens.md), taken from `screen.SAID` when its screen was
 converted (step 7 of the plan, 2026-10-24)."""
 NEXT_CHECKS_FAILED = "The checks could not run: {why}; no instruction came from the report this run, and the writer was told"
 NEXT_APPROVED = "approved; handed to your coding agent once, at its next stop (a samt stop hook is installed)"
-NEXT_APPROVED_NO_HOOK = (
+NEXT_APPROVED_NO_HOOK_AS = (
     "approved; samt keeps it outside this project until a samt stop hook is installed "
-    "(`samt hooks --install`), and it is below to copy by hand"
+    "({hooks}), and it is below to copy by hand"
 )
+"""`NEXT_APPROVED_NO_HOOK` with the place the hooks are installed asked of
+the `Talk` (`Talk.door`, item 9 of the plan)."""
+
+NEXT_APPROVED_NO_HOOK = NEXT_APPROVED_NO_HOOK_AS.format(hooks="`samt hooks --install`")
 """What becomes of an approved instruction, said once it is approved: until
 2026-10-26 it was also a line beneath the opening's four items (rule 3:
 four items, nothing else, before the question)."""
@@ -7463,6 +7492,16 @@ def _say_text(text: str, *, source: str, say: Callable[..., None] = print) -> No
     for line in text.splitlines():
         say(line, file=sys.stderr)
     say(NEXT_TEXT_END, file=sys.stderr, flush=True)
+    _say_local(text, say=say)
+
+
+def _say_local(text: str, *, say: Callable[..., None] = print) -> None:
+    """Beneath an instruction's text and outside its markers, the UTC time
+    it holds in this machine's time (`instructions.local_line`), where it
+    differs: the text keeps UTC, which the coding agent reads (item 10)."""
+    local = instructions_module.local_line(text)
+    if local is not None:
+        say(local, file=sys.stderr, flush=True)
 
 
 def write_instruction(
@@ -7585,7 +7624,7 @@ def next_body(
         talk.say(f"samt: {NEXT_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if consent.paused:
-        talk.say(f"samt: {NEXT_PAUSED}", file=sys.stderr)
+        talk.say(f"samt: {screen.said('paused')}", file=sys.stderr)  # the window's place for resume
         raise typer.Exit(code=EXIT_NO_REPORT)
     try:
         inputs = load(root)
@@ -7933,12 +7972,13 @@ def next_body(
                     talk.warn(f"the instruction could not be stored ({exc.strerror or exc}); nothing is delivered, and the text is below to copy by hand")
                 else:
                     approved += 1
-                    talk.body(NEXT_APPROVED if hooked else NEXT_APPROVED_NO_HOOK)
+                    talk.body(NEXT_APPROVED if hooked else NEXT_APPROVED_NO_HOOK_AS.format(hooks=talk.door("samt hooks --install")))
                     talk.more(details).body(f"stored in {instructions_module.directory(root)}")
                 talk.say(NEXT_COPY_BEGIN, file=sys.stderr)
                 for line in text.splitlines():
                     talk.say(line, file=sys.stderr)
                 talk.say(NEXT_COPY_END, file=sys.stderr, flush=True)
+                _say_local(text, say=talk.say)
                 break
             if answer in ("d", "delete"):
                 record_ = instructions_module.Instruction(

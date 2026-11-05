@@ -163,6 +163,13 @@ class Held:
     place: Place
     where: str
 
+    @property
+    def label(self) -> str:
+        """Where the key is, in a screen's words: `in Windows Credential
+        Manager`, or `in a private file with samt's settings` -- the file's
+        path is `samt setup --show`'s to say."""
+        return f"in {self.where}" if self.place == "keyring" else "in a private file with samt's settings"
+
 
 @dataclass(frozen=True)
 class Found:

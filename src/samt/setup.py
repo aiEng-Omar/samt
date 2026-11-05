@@ -80,7 +80,7 @@ from urllib.parse import urlsplit
 
 from samt import hooks, screen, trust
 from samt.models import COMMAND_TIMEOUT
-from samt.providers import DEFAULT, PROVIDERS, Provider
+from samt.providers import DEFAULT, PROVIDERS, STORED, Provider
 from samt.trust import MODES, NO_LIMIT, Consent, Destination, Mode, Price
 
 if TYPE_CHECKING:
@@ -738,7 +738,10 @@ def render(
     lines = []
     if not consent.set_up:
         lines.append(f"{root.resolve()}: never set up")
-        lines.append("  manual until `samt setup` is run here")
+        lines.append(
+            "  manual until "
+            + screen.door("samt setup", terminal="`samt setup` is run here", window="setup's questions are answered ({place})")
+        )
     else:
         lines.append(f"{root.resolve()}: set up {screen.moment(consent.set_at)}")
 
@@ -755,7 +758,11 @@ def render(
         # go: a typed run's price line names where it goes each time.
         row("model", "none; not needed in manual mode: every run is one you type, and its price line says where it goes")
     elif consent.destination is None:
-        row("model", "none; automatic work goes nowhere until `samt setup` at a terminal records one")
+        row(
+            "model",
+            "none; automatic work goes nowhere until "
+            + screen.door("samt setup", terminal="`samt setup` at a terminal records one", window="setup records one ({place})"),
+        )
     else:
         row("model", f"{place(consent.destination)} -- where automatic work goes")
     seconds = f"{timeout_for(consent, None):g}s per command"
@@ -772,7 +779,7 @@ def render(
     if key is not None:
         row("key", key, whole=True)
     if consent.paused:
-        row("paused", "yes -- nothing automatic until `samt resume`")
+        row("paused", "yes -- nothing automatic until " + screen.door("samt resume", window="it is resumed ({place})"))
     if note is not None:
         row("note", note)
     if consent.set_up:
@@ -1106,11 +1113,11 @@ def row_notes(rows: Sequence[RowFacts]) -> list[str]:
 def default_reason(source: str) -> str | None:
     """Why the provider question's default is the default, in the user's
     words, from `providers.Selection.source`: the row chosen at setup, the
-    one key stored, the one key exported. None where the default is just
+    key stored for it, the one key exported. None where the default is just
     the recommended row."""
     if source.startswith("chosen at samt setup"):
         return source
-    if source.startswith("the one key stored"):
+    if source.startswith(STORED.split("{")[0]):
         return "a key is stored for it"
     if source.startswith("the one key exported"):
         return "its key is in your environment"

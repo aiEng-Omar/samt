@@ -704,6 +704,57 @@ def _questions_take_enter_at_once(monkeypatch):
     monkeypatch.setattr("samt.watch.QUESTION_SETTLE", 0.0)
 
 
+MADE: list[WatchApp] = []
+"""Every window a test made (`make_app`), for the walk of the doors."""
+
+DOOR_NAMED = re.compile(
+    r"\bsamt (?:"
+    + "|".join(re.escape(command[len("samt "):]) for command in samt.watch.DOORS)
+    + r")(?![\w'-])(?! -)(?!:)(?! asks again)(?! now\?)(?! on \d)"
+)
+"""A command the window has a door for (`watch.DOORS`), named as the next
+command to run -- not a mention of it: its own title (`samt setup: five
+questions`, `samt hooks --install: what it would write`), `samt setup's
+answers`, `samt setup asks again`, init's `Run samt setup now?` (it runs
+there), `chosen at samt setup on <date>`, nor another command
+(`samt setup --show`)."""
+
+
+def doors_named(app: WatchApp) -> list[str]:
+    """Every line the window drew, or would draw on its panes, that names a
+    command it has a door for (item 9 of the plan):
+    each conversation's lines -- its first, the command as typed, is not
+    among them -- and what is kept beneath them; Home, the Agents and Next panes; every tab
+    read; the alerts, the status line and the mode. The MCP line on the
+    Hooks tab names `samt mcp`, another program's to start."""
+    session = app.session
+    drawn: list[str] = []
+    for talked in session.talks.values():
+        drawn += [*talked.lines, talked.partial, talked.asking or ""]
+        drawn += [line for fold in talked.folds.values() for line in fold]
+    for pane in ("home", "agents", "next"):
+        try:
+            drawn += samt.watch.pane_lines(session, pane)
+        except Exception:
+            pass
+    for tab, read in session.read.items():
+        if isinstance(read, (list, tuple)):
+            drawn += [line for line in read if isinstance(line, str)]
+    drawn += samt.watch.alerts(session) + status(session) + [mode_words(session)] + samt.watch.check_notes(session)
+    return [line for line in drawn if DOOR_NAMED.search(line)]
+
+
+@pytest.fixture(autouse=True)
+def _no_door_named_in_the_window():
+    """The walk of item 9: after every test, no window it made named a
+    command it has a door for -- the window says the place that runs it."""
+    MADE.clear()
+    yield
+    named = [line for app in MADE for line in doors_named(app)]
+    MADE.clear()
+    assert not named, named
+
+
 def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
@@ -742,6 +793,7 @@ def make_app(root: Path, full_run=None, **overrides):
         return after(tier)
 
     app.session.after = counted
+    MADE.append(app)
     return app, calls, observer
 
 
@@ -2785,7 +2837,7 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     from samt.ledger import Day
 
     assert mode_line(session(consent=Consent(mode="manual"))) == (
-        "mode manual (no setup -- samt setup): nothing on save; shift+c checks, shift+l looks again"
+        "mode manual (not set up yet: Settings, Setup): nothing on save; shift+c checks, shift+l looks again"
     )
     assert mode_line(session(consent=Consent(mode="manual", set_at="2026-09-26T10:00:00Z"))).startswith("mode manual:")
     assert mode_line(session()) == "mode balanced: looks again on save, for free; a check waits for shift+c"
@@ -2794,7 +2846,7 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
     )
     automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
     assert mode_line(automatic) == "mode automatic: checks on its own, today $0.25 of $2.00, 1 unpriced"
-    assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused --")
+    assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused: nothing runs on its own")
     s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER))
     s.auto_pending = True
     s.on_check_done(paid(judged(planted)))
@@ -2847,7 +2899,7 @@ async def test_a_pause_recorded_elsewhere_lands_on_the_next_change(planted: Path
         app._changed()
         await settle(app, pilot, lambda: app.session.consent.paused)
         assert app.session.consent.paused
-        assert "paused --" in shown(app, "#alerts") and "paused --" in shown(app, "#home")
+        assert "paused: nothing runs" in shown(app, "#alerts") and "paused: nothing runs" in shown(app, "#home")
         assert calls == [planted]
 
 
@@ -3312,7 +3364,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         await pilot.pause()
         assert shown(app, "#alerts").split("\n") == [
             "goal changed since the last run -- the verdicts below are against the old goal; shift+c checks against the new goal",
-            "paused -- nothing runs on its own; samt resume",
+            "paused: nothing runs on its own; Settings, Setup resumes it",
             "note: a launch note",
             "cannot read the project: FINAL_RESULT.md is missing",
             "automatic run held: the daily limit",
@@ -3329,7 +3381,8 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         assert f"Mode        {mode_words(app.session)}" in home
         # The mode on Settings too: its Setup tab, `samt setup --show`'s lines.
         await pilot.press("O")
-        setup_shown = list(setup_lines(planted))
+        with samt.screen.doors(samt.watch.DOORS):  # the tab's words in the window (item 9)
+            setup_shown = list(setup_lines(planted))
         await reached(
             app, pilot,
             lambda: shown(app, "#settings").splitlines() == samt.watch.reflowed(setup_shown, app._text_width()),
@@ -3654,9 +3707,11 @@ def test_next_named_counts_what_samt_next_would_write_less_what_was_deleted(plan
     # The newest recorded report stands in for a session that has not checked.
     samt.cli.record(planted, run, source="cli", run_tests=False)
     assert samt.cli.next_named(planted, run.inputs, None) == len(found) - 1
-    # The Next pane's words for them: each as its `[1 of N]` title names it.
+    # The Next pane's words for them: each as its `[1 of N]` title names it,
+    # with its fact's kind and phase read from the candidate (item 11).
     assert samt.cli.next_candidates(planted, run.inputs, run.report) == tuple(
-        f"{instructions.screen_kind(each.fact.kind)}, {each.fact.where}" for each in found[1:]
+        samt.views.Named(each.fact.kind, each.fact.phase, f"{instructions.screen_kind(each.fact.kind)}, {each.fact.where}")
+        for each in found[1:]
     )
 
 
@@ -3866,12 +3921,14 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         project, config = tree(planted), tree(config_dir())
         await pilot.press("O")
-        expected = {
-            "setup": list(samt.cli.setup_lines(planted)),
-            "health": list(samt.cli.health_lines(planted)),
-            "measure": list(samt.cli.measure_lines(planted)),
-            "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
-        }
+        # Each tab read in the window's words for the commands it has a door for (item 9).
+        with samt.screen.doors(samt.watch.DOORS):
+            expected = {
+                "setup": list(samt.cli.setup_lines(planted)),
+                "health": list(samt.cli.health_lines(planted)),
+                "measure": list(samt.cli.measure_lines(planted)),
+                "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
+            }
         for at, (tab, lines) in enumerate(expected.items()):
             if at:
                 app.query_one("#tabs-settings").focus()
@@ -4160,7 +4217,7 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         assert load_trust(planted)[0].paused
         assert conversation_lines(app, "#talk-settings") == [
             "samt pause",
-            f"samt: paused {planted.resolve()}: nothing automatic until `samt resume`",
+            f"samt: paused {planted.resolve()}: nothing automatic until it is resumed (Settings, Setup tab)",
         ]
         # The tab read again; its rows follow the answer.
         await reached(app, pilot, lambda: any("paused" in line for line in app.session.read.get("setup", ())))
@@ -4678,7 +4735,7 @@ async def test_a_folder_never_set_up_offers_setup_s_questions_alone(planted: Pat
         await reached(app, pilot, lambda: len(rows.children) == 1)
         assert rows.children[0].todo.runs == "setup"
         lines = app.screen_text().splitlines()
-        assert lines[:2] == [f"{planted.resolve()}: never set up", "  manual until `samt setup` is run here"]
+        assert lines[:2] == [f"{planted.resolve()}: never set up", "  manual until setup's questions are answered (Settings, Setup tab)"]
         assert lines[-1] == f"{samt.views.FIRST_SETUP_WORDS}  enter"
         # No line says to go to a terminal for it any more.
         assert not any("in a terminal" in line for line in lines)
@@ -4701,6 +4758,10 @@ async def test_setup_s_probe_shows_its_four_items_above_its_question_and_enter_a
         await start_setup(app, pilot)
         await answer_setup(app, pilot, FIRST_SETUP[:-1], end=False)
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith("Send it?"))
+        # The field's hints drawn, and the rows counted again under them
+        # (`_draw_hints`, item 6 of the plan).
+        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+        await pilot.pause()
         await pilot.pause()
         text = frame(app)[0]
         rows = [row.strip(" │") for row in text.splitlines()]
@@ -5781,7 +5842,9 @@ async def test_install_from_the_hooks_tab_asks_first_and_writes_what_the_command
     monkeypatch.delenv("NO_COLOR", raising=False)
     # The command at a terminal, in a twin folder: the same agents by flag.
     twin = git_project(tmp_path, "a")
-    typed = CliRunner().invoke(hooks_app, [str(twin), "--install", "--agent", "claude", "--agent", "codex"])
+    # The twin in the window's words for the commands it has a door for (item 9).
+    with samt.screen.doors(samt.watch.DOORS):
+        typed = CliRunner().invoke(hooks_app, [str(twin), "--install", "--agent", "claude", "--agent", "codex"])
     assert typed.exit_code == 0, typed.stderr
 
     root = git_project(tmp_path, "b")
@@ -5980,7 +6043,9 @@ async def test_an_install_with_nothing_to_change_asks_nothing(tmp_path: Path):
 
     root = git_project(tmp_path, "p")
     assert CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"]).exit_code == 0
-    again = CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"])
+    # The twin in the window's words for the commands it has a door for (item 9).
+    with samt.screen.doors(samt.watch.DOORS):
+        again = CliRunner().invoke(hooks_app, [str(root), "--install", "--agent", "claude"])
     app, _, _ = make_app(root, typed_timeout=5)
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
@@ -6215,7 +6280,8 @@ async def test_a_paused_folder_s_agents_are_refused_in_the_pane_and_nothing_is_a
         await run_agents_row(app, pilot)
         await settle(app, pilot, lambda: "agents" in app.session.talks and app.session.talks["agents"].code is not None)
         talked = app.session.talks["agents"]
-        assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {AGENTS_PAUSED}"]
+        with samt.screen.doors(samt.watch.DOORS):
+            assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {samt.screen.said('paused')}"]
         assert talked.asking is None
     assert client.calls == []
 
@@ -6476,7 +6542,7 @@ async def test_the_next_pane_says_what_samt_next_does_what_it_could_name_and_the
         await pilot.press("C")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert pane_lines(app.session, "next")[2:5] == [
-            "samt can name 2 instructions now:",
+            "samt can name 2 instructions now: 1 Done line the disk disproves, 1 next step in phase 2",
             "  a Done line the disk disproves, 2.1",
             "  next step, 2.2",
         ]
@@ -6503,7 +6569,9 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
     twin = planted_like(tmp_path / "a")
     save_trust(twin, BALANCED)
     next_client(monkeypatch)
-    typed = CliRunner().invoke(next_app, [str(twin), "--timeout", "5"], input="".join(f"{each}\n" for each in answers))
+    # The twin in the window's words for the commands it has a door for (item 9).
+    with samt.screen.doors(samt.watch.DOORS):
+        typed = CliRunner().invoke(next_app, [str(twin), "--timeout", "5"], input="".join(f"{each}\n" for each in answers))
     assert typed.exit_code == 0, typed.stderr
 
     root = planted_like(tmp_path / "b")
@@ -6660,7 +6728,8 @@ async def test_a_paused_folder_s_samt_next_is_refused_in_the_pane_and_nothing_is
         await write_next_row(app, pilot)
         await settle(app, pilot, lambda: "next" in app.session.talks and app.session.talks["next"].code is not None)
         talked = app.session.talks["next"]
-        assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {NEXT_PAUSED}"]
+        with samt.screen.doors(samt.watch.DOORS):
+            assert talked.code == EXIT_NO_REPORT and list(talked.lines) == [f"samt: {samt.screen.said('paused')}"]
         assert talked.asking is None
     assert client.calls == []
 
@@ -7335,7 +7404,9 @@ async def test_sealing_from_the_sealed_tab_asks_first_then_is_the_command_s_sess
     there = ScriptedClient(drafted())
     use_client(monkeypatch, there)
     monkeypatch.setitem(seal.run.__globals__, "complete", lambda body, client_=None: there.create(**body))
-    typed = CliRunner().invoke(seal_app, [str(twin), "1.1", "--timeout", "30"], input="y\ny\n")
+    # The twin in the window's words for the commands it has a door for (item 9).
+    with samt.screen.doors(samt.watch.DOORS):
+        typed = CliRunner().invoke(seal_app, [str(twin), "1.1", "--timeout", "30"], input="y\ny\n")
     assert typed.exit_code == 0, typed.stderr
 
     root = sealing_shop(tmp_path / "b", sealed=False)
@@ -8249,3 +8320,44 @@ async def test_the_agents_pane_after_a_run_here_is_the_run_with_its_row_beneath_
         rows = [row.split("│", 1)[-1].rstrip() for row in frame(app)[0].splitlines()]
         assert any(samt.views.AGENTS_AGAIN_WORDS in row for row in rows), "\n".join(rows)
     assert calls == []
+
+
+# --- step 3 of the plan: the words ---
+
+
+@pytest.mark.anyio
+async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_line_names_it(planted: Path):
+    """Item 12: the status line said `1 proposer warning`, by the module
+    that raised it, and no pane showed the warnings. It names how many and
+    where they are; the Report tab has them in a block of their own, under
+    the observations, above its rows, the state file's in the window's
+    words (item 9)."""
+    from samt.sync import STALE
+
+    dropped = "dropped a claim for 9.9, which the goal does not have"
+
+    def noted(root_, *, run_tests, timeout, warn, tell=None):
+        return replace(judged(root_), warnings=(dropped, STALE))
+
+    app, calls, _ = make_app(planted, full_run=noted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        assert samt.watch.check_notes(app.session) == [] and not app.query_one("#check-notes").has_class("-shown")
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.report is not None and app.session.busy is None)
+        noted = samt.watch.check_notes(app.session)
+        assert noted[:2] == [dropped, samt.watch.STALE_HERE]  # then where the run was recorded
+        assert samt.watch.STALE_HERE == "PROJECT_STATE.md behind the disk -- Home: sync"
+        assert f"{len(noted)} notes from the check (Phases, Report)" in status(app.session)[0]
+        assert "proposer warning" not in status(app.session)[0]
+        open_screen(app, "report")
+        await pilot.pause()
+        await pilot.pause()
+        assert app.query_one("#check-notes").has_class("-shown") and app.query_one("#check-notes").display
+        assert shown(app, "#check-notes-text").splitlines()[:3] == [samt.watch.NOTES_TITLE, f"  {dropped}", f"  {samt.watch.STALE_HERE}"]
+        # Under the outline and above the rows, and on the screen a chat turn reads.
+        assert app.query_one("#check-notes").region.y < app.query_one("#report-rows").region.y
+        text = app.screen_text()
+        assert text.index(samt.watch.NOTES_TITLE) < text.index("check (")
+        assert not any(samt.screen.banned(line) for line in samt.watch.check_notes(app.session))
+    assert calls == []  # the check here is `noted`, which counts nothing

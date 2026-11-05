@@ -266,6 +266,8 @@ from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, loa
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
 from samt.screen import SWITCH_LAYOUT, WIDTH, Breaks, Cancelled, in_latin, noting, other_script, plural
+from samt.screen import door
+from samt.screen import doors as screen_doors
 from samt.notes import ADD_IT, CHOOSE
 from samt.report import (
     BANNER,
@@ -289,6 +291,7 @@ from samt.sync import STALE, stale
 from samt.tree import Built, Dir, Part
 from samt.setup import Answers, timeout_for
 from samt.trust import DEFAULT, Consent
+from samt.trust import UNTIL_FRESH
 from samt.trust import load as load_trust
 from samt.tree import build as build_tree
 from samt.views import (
@@ -301,6 +304,7 @@ from samt.views import (
     Entry,
     Facts,
     Fold,
+    Named,
     NextStore,
     Heading,
     Item,
@@ -509,6 +513,33 @@ session's own questions. Step 12 starts `samt measure` and `samt measure
 --layer agents` from Settings' Measure tab (`cli.measure_row`): the
 command's four items and `Run it? [y/N]`, one line a sample project under
 `Running`, the project it is on said on the status line, and the result."""
+
+
+DOORS: dict[str, str] = {
+    "samt hooks --install": "Settings, Hooks tab",
+    "samt setup": "Settings, Setup tab",
+    "samt sync --write": "Home, sync",
+    "samt resume": "Settings, Setup tab",
+}
+"""Where the window runs a command a line tells a person to run (item 9 of
+the plan): the command as typed, and the place --
+a pane, a tab -- that does it here. A command's line asks its `Talk` for
+the words (`Talk.door`, `screen.door`): its own bytes at a terminal, and
+in a pane its words for the window with this place in them; the window
+sets them on the worker a body or a tab's read runs on (`_noted`). A
+pane's own words name the place too (`mode_words`, `check_notes`)."""
+
+
+def trust_words(note: str | None) -> str | None:
+    """The trust file's note (`trust.load`) in the window's words: it ends
+    naming `samt setup` at a terminal (`trust.UNTIL_FRESH`), and the window
+    names its place (item 9). `trust.py` imports nothing of Samt's, so the
+    window puts its words in afterwards."""
+    if note is None:
+        return None
+    with screen_doors(DOORS):
+        fresh = door("samt setup", terminal=UNTIL_FRESH, window="setup records fresh ones ({place})")
+    return note.replace(UNTIL_FRESH, fresh)
 
 
 def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], None]]:
@@ -954,10 +985,10 @@ class Session:
     after it ends says where the note is still wanted (`note_answered`)."""
 
     named: int = 0
-    candidates: tuple[str, ...] = ()
-    """What `samt next` could write now (`cli.next_candidates`), and how
-    many, as the window last counted them after a look or a check: Home's
-    count, the Next pane's words."""
+    candidates: tuple[Named, ...] = ()
+    """What `samt next` could write now (`cli.next_candidates`), by kind,
+    and how many, as the window last counted them after a look or a check:
+    Home's words, the Next pane's."""
 
     stored: NextStore = NextStore()
     """`samt next`'s store as the last look read it, for the Next pane."""
@@ -2002,7 +2033,7 @@ def home_facts(session: Session) -> Facts:
         agents=session.agents,
         behind=session.behind,
         mode=mode_words(session),
-        named=session.named,
+        named=session.candidates,
         no_note=note_offered(session),
     )
 
@@ -2110,7 +2141,11 @@ def next_lines(session: Session) -> list[str]:
     this session or one on record, which is what `samt next` estimates from
     before it runs the checks."""
     checked = session.report is not None or session.on_record is not None
-    return next_pane(session.stored, session.candidates, checked)
+    report = session.report
+    later = report is not None and report.current_phase is not None and any(
+        not phase.complete for phase in report.phases if phase.number > report.current_phase
+    )
+    return next_pane(session.stored, session.candidates, checked, later)
 
 
 def pane_lines(session: Session, pane: str) -> list[str]:
@@ -2177,8 +2212,9 @@ def _broken_off(line: str, following: str, indent: int) -> bool:
 
 def _noted[T](breaks: Breaks, work: Callable[[], T]) -> T:
     """`work` -- a command's body, a tab's read -- with `screen.wrap` noting
-    where it breaks."""
-    with noting(breaks):
+    where it breaks, and every command a line tells a person to run named by
+    the window's place for it (`screen.doors`, `DOORS`)."""
+    with noting(breaks), screen_doors(DOORS):
         return work()
 
 
@@ -2398,9 +2434,9 @@ def mode_words(session: Session) -> str:
     """`mode_line` without its first word, as Home's `Mode` row says it."""
     consent = session.consent
     if consent.paused:
-        return "paused -- nothing runs on its own; samt resume"
+        return "paused: nothing runs on its own; Settings, Setup resumes it"
     if consent.mode == "manual":
-        setup = "" if consent.set_up else " (no setup -- samt setup)"
+        setup = "" if consent.set_up else " (not set up yet: Settings, Setup)"
         return f"manual{setup}: nothing on save; shift+c checks, shift+l looks again"
     if consent.mode == "balanced":
         commands = ", without the test commands" if session.run_tests else ""
@@ -2547,6 +2583,26 @@ def working_words(session: Session) -> str:
     return f"{session.busy_words()}..."
 
 
+STALE_HERE = f"{PROJECT_STATE} behind the disk -- Home: sync"
+"""`sync.STALE` in the window's words (item 9 of
+the plan): the place that syncs, not the command."""
+
+NOTES_TITLE = "Notes from the check"
+"""Over the Report tab's block of the check's notes (item 12)."""
+
+
+def check_notes(session: Session) -> list[str]:
+    """What the check said beside its report (`Run.warnings`), each line as
+    the terminal prints it without `samt: warning: ` -- `sync.STALE` in the
+    window's words (`STALE_HERE`) -- for the Report tab's block of its own
+    and the status line's count (item 12 of the plan:
+    the status line counted them as `proposer warnings` and no pane showed
+    them). Display only, never beside a verdict."""
+    if session.run is None:
+        return []
+    return [STALE_HERE if line == STALE else line for line in session.run.warnings]
+
+
 def status(session: Session) -> list[str]:
     parts = []
     if session.busy is Tier.CHECK:
@@ -2568,10 +2624,9 @@ def status(session: Session) -> list[str]:
         plural = "" if session.changes == 1 else "s"
         pending = f" ({session.changes} change{plural} pending)" if session.changes else ""
         parts.append(f"last change {_clock(session.changed_at)}{pending}")
-    if session.run is not None:
-        dropped = [line for line in session.run.warnings if line != STALE]
-        if dropped:
-            parts.append(f"{len(dropped)} proposer warning{'' if len(dropped) == 1 else 's'}")
+    noted = check_notes(session)
+    if noted:
+        parts.append(f"{len(noted)} note{'' if len(noted) == 1 else 's'} from the check (Phases, Report)")
     if session.run_tests:
         if session.rerun_commands_on_save:
             parts.append("--run-tests: a save, shift+l and shift+c run the goal's test commands")
@@ -3137,7 +3192,11 @@ def _below_outline(app: App, *, up: bool, after: str) -> bool:
     """Focus the next shown part of the Report tab's column -- the outline,
     the observations, the run rows -- going `up` or down from `after`.
     False where there is none to go to."""
-    order = [part for part in ("#lines", "#observations", "#report-rows") if part == "#lines" or app.query_one(part).has_class("-shown")]
+    order = [
+        part
+        for part in ("#lines", "#observations", "#check-notes", "#report-rows")
+        if part == "#lines" or app.query_one(part).has_class("-shown")
+    ]
     at = order.index(after) + (-1 if up else 1)
     if not 0 <= at < len(order):
         return False
@@ -3147,15 +3206,25 @@ def _below_outline(app: App, *, up: bool, after: str) -> bool:
 
 class ObservationsScroll(VerticalScroll):
     """The investigator's observations under the outline, which scroll: ↑ at
-    their top goes up into the outline, ↓ at their end down to the run rows."""
+    their top goes up into the outline, ↓ at their end down to what is under
+    them -- the check's notes, the run rows."""
+
+    part = "#observations"
 
     def action_scroll_up(self) -> None:
-        if self.scroll_y > 0 or not _below_outline(self.app, up=True, after="#observations"):
+        if self.scroll_y > 0 or not _below_outline(self.app, up=True, after=self.part):
             super().action_scroll_up()
 
     def action_scroll_down(self) -> None:
-        if self.scroll_y < self.max_scroll_y or not _below_outline(self.app, up=False, after="#observations"):
+        if self.scroll_y < self.max_scroll_y or not _below_outline(self.app, up=False, after=self.part):
             super().action_scroll_down()
+
+
+class NotesScroll(ObservationsScroll):
+    """The check's notes under the observations (item 12 of
+    the plan), which scroll the same way."""
+
+    part = "#check-notes"
 
 
 class ReportRows(ListView):
@@ -3257,7 +3326,13 @@ class Bridge:
         unread: a field hands over one line at a time, and what the console
         holds is keys for the window."""
         return Talk(
-            ask=self.ask, say=self.say, ask_secret=self.ask_secret, tty=True, waiting=lambda: False, progress=self.went, keep=self.keep
+            ask=self.ask,
+            say=self.say,
+            ask_secret=self.ask_secret,
+            tty=True,
+            waiting=lambda: False,
+            progress=self.went,
+            keep=self.keep,
         )
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
@@ -3734,6 +3809,11 @@ class WatchApp(App[None]):
     #observations { height: auto; max-height: 40%; padding: 0 1; display: none; color: #8B7B63; }
     #observations.-shown { display: block; }
     #observations-text { height: auto; }
+    /* The check's notes (item 12): what it said beside its report, apart
+       from every verdict, above the run rows. */
+    #check-notes { height: auto; max-height: 30%; padding: 0 1; display: none; color: #8B7B63; }
+    #check-notes.-shown { display: block; }
+    #check-notes-text { height: auto; }
     #report-rows { height: auto; display: none; }
     #report-rows.-shown { display: block; }
 
@@ -3922,7 +4002,7 @@ class WatchApp(App[None]):
         record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
         consent: Consent = DEFAULT,
-        candidates: Callable[..., tuple[str, ...]] = next_candidates,
+        candidates: Callable[..., tuple[Named, ...]] = next_candidates,
         read: Callable[..., object] = read_tab,
         health: Callable[[Path], tuple[str, ...]] = health_lines,
         typed_run_tests: bool = False,
@@ -4036,6 +4116,9 @@ class WatchApp(App[None]):
                             # that check: `shift+c`, and the investigator's.
                             with ObservationsScroll(id="observations"):
                                 yield Static(id="observations-text")
+                            # What the check said beside its report (item 12).
+                            with NotesScroll(id="check-notes"):
+                                yield Static(id="check-notes-text", markup=False)
                             yield ReportRows(id="report-rows")
                         # The derived tabs: the distance lines, or a header above rows.
                         with Vertical(id="derived"):
@@ -4209,6 +4292,7 @@ class WatchApp(App[None]):
 
     def _refresh_consent(self) -> None:
         consent, note = load_trust(self.session.root)
+        note = trust_words(note)
         self.session.consent = consent
         # Why the answers read lower than the file says (a trust file that
         # cannot be read, an entry without samt's fingerprint): stderr is
@@ -5356,6 +5440,10 @@ class WatchApp(App[None]):
         lines = observed(self.session) if self.session.screen == "report" else []
         self.query_one("#observations").set_class(bool(lines), "-shown")
         self.query_one("#observations-text", Static).update(observations_text(lines, self._text_width(width)))
+        noted = check_notes(self.session) if self.session.screen == "report" else []
+        self.query_one("#check-notes").set_class(bool(noted), "-shown")
+        shown = [NOTES_TITLE, *reflowed([f"  {line}" for line in noted], self._text_width(width))] if noted else []
+        self.query_one("#check-notes-text", Static).update(Text("\n".join(shown)))
 
     def _render_report_rows(self) -> None:
         """The Report tab's run rows (`run_rows`), rebuilt only when they
@@ -5790,6 +5878,8 @@ class WatchApp(App[None]):
             # The observations apart, under their own title, then the rows.
             seen = observed(session)
             lines += ["", *seen] if seen else []
+            noted = check_notes(session)
+            lines += ["", NOTES_TITLE, *(f"  {line}" for line in noted)] if noted else []
             rows = run_rows(session)
             lines += ["", *(line for row in rows for line in row.lines())] if rows else []
         elif screen == "tree":

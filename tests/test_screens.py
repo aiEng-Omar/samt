@@ -1513,3 +1513,39 @@ def test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_ye
     typed[:] = ["تطبيق ملاحظات"]
     assert samt.setup.read_line("> ") == "تطبيق ملاحظات"
     assert capsys.readouterr().out == ""
+
+
+def test_a_command_a_line_names_is_the_window_s_place_in_the_window_and_the_command_at_a_terminal():
+    """Item 9 of the plan: a line that tells a person
+    to run a command says the command at a terminal, byte for byte as
+    before, and inside the window's doors (`screen.doors`, set on the
+    worker a body or a tab's read runs on) the place that runs it there."""
+    import samt.cli
+    import samt.watch
+
+    assert screen.door("samt resume") == "`samt resume`"
+    assert screen.door("samt setup", terminal="samt setup at a terminal stores one", window="x") == (
+        "samt setup at a terminal stores one"
+    )
+    with screen.doors(samt.watch.DOORS):
+        assert screen.door("samt hooks --install") == "Settings, Hooks tab"
+        assert screen.door("samt setup", window="setup stores one ({place})") == "setup stores one (Settings, Setup tab)"
+        assert screen.door("samt mcp") == "`samt mcp`"  # no door: another program's to start
+        assert screen.said("paused") == "paused: nothing automatic runs until it is resumed (Settings, Setup tab)"
+        assert screen.said("not_set_up", root="C:/proj") == (
+            "this folder is not set up for samt: answer setup's questions first (Settings, Setup tab)"
+        )
+        assert screen.said("no_key", provider="OpenRouter", root="C:/proj", variable="OPENROUTER_API_KEY") == (
+            "no key for OpenRouter: none in the environment and none stored\n"
+            "  store one on Settings, Setup tab, or set OPENROUTER_API_KEY"
+        )
+        talk = samt.cli.Talk(ask=input, say=print, ask_secret=input, tty=True)
+        assert samt.cli.NEXT_APPROVED_NO_HOOK_AS.format(hooks=talk.door("samt hooks --install")) == (
+            "approved; samt keeps it outside this project until a samt stop hook is installed "
+            "(Settings, Hooks tab), and it is below to copy by hand"
+        )
+    # Out of the window again: the terminal's bytes.
+    assert screen.said("paused") == "paused: nothing automatic runs until `samt resume`"
+    assert samt.cli.NEXT_APPROVED_NO_HOOK_AS.format(hooks=screen.door("samt hooks --install")) == samt.cli.NEXT_APPROVED_NO_HOOK
+    for place in samt.watch.DOORS.values():
+        assert not screen.banned(place)

@@ -1248,7 +1248,8 @@ def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str
     raw = _read(path)
     if raw is None:
         if at_home(agent, home(), os.environ) or (root / agent.project_dir).is_dir():
-            return f"not installed at {agent.file} (`samt hooks --install` adds it)"
+            adds = screen.door("samt hooks --install", terminal="`samt hooks --install` adds it", window="the install on this tab adds it")
+            return f"not installed at {agent.file} ({adds})"
         return f"not installed ({agent.absent()}; `samt hooks --install --agent {agent.name}` adds it)"
     data, refusal = _load_settings(raw, "read", agent.file)
     if refusal is not None:

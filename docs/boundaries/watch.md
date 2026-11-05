@@ -278,7 +278,23 @@ becoming a second judge or a quiet spender:
   result is another run's, both are shown (item 8). The window's finding
   lines put the concern on its own line (`findings.shown_lines`);
   `findings.finding_lines`, which `samt next`'s writer is shown, stays byte
-  for byte. A chat turn is handed the screen the
+  for byte. No pane names a command typed in a terminal for what the
+  window does (item 9): a line that tells a person to run a command the
+  window has a door for (`watch.DOORS`: `samt hooks --install`, `samt
+  setup`, `samt sync --write`, `samt resume`) says the place that runs it
+  there, through `screen.door` -- `Talk.door` in a body -- which the
+  window sets on the worker a body or a tab's read runs on (`_noted`); at
+  a terminal the same line's bytes are unchanged. A test at the end of
+  every window test refuses one in any conversation, pane, tab, alert or
+  status line (`doors_named`); a command's own title and its first line,
+  the command as typed, are not pointers. An instruction's text keeps its
+  UTC time, and one line beneath it, outside its markers, says it in this
+  machine's (`instructions.local_line`, item 10). What `samt next` could
+  write is said by kind (`views.Named`, item 11), and where a later phase
+  has a criterion not met, the Next pane says those wait for their phase.
+  The check's notes (`Run.warnings`) have a block of their own on the
+  Report tab, apart from every verdict, and the status line names how many
+  and where (item 12). A chat turn is handed the screen the
   question was typed on and what it shows (`ChatView.screen`,
   `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a
   question about "this file" is about a line in front of the user. The

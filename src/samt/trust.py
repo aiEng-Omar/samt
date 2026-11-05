@@ -337,9 +337,14 @@ def unconfirmed_note(project: str) -> str:
     editing the file."""
     return (
         f"{path()} holds earlier answers for {project}{_UNCONFIRMED}(an older samt wrote them, or the "
-        "file was edited by hand); they are ignored and this project is Manual until samt setup at a "
-        "terminal records fresh ones"
+        f"file was edited by hand); they are ignored and this project is Manual until {UNTIL_FRESH}"
     )
+
+
+UNTIL_FRESH = "samt setup at a terminal records fresh ones"
+"""How `unconfirmed_note` ends: the window puts its own words in its place
+(`cli.watch_command`, item 9 of the plan); this
+module imports nothing of Samt's, `screen` included."""
 
 
 def unconfirmed(note: str | None) -> bool:
