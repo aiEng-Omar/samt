@@ -171,7 +171,6 @@ import os
 import queue
 import re
 import textwrap
-import time
 import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -191,7 +190,8 @@ from textual.actions import SkipAction
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
-from textual.events import Paste, Resize
+from textual._time import get_time as key_clock
+from textual.events import Key, Paste, Resize
 from textual.geometry import Region
 from textual.strip import Strip
 from textual.theme import Theme
@@ -1907,7 +1907,10 @@ QUESTION_SETTLE = 0.3
 """Seconds a question's field takes no Enter after the question is put on
 screen (the plan, item 1): an Enter typed before it
 was drawn -- the second of two pressed at the question before -- is not an
-answer to it."""
+answer to it. Measured from when the Enter was typed (its key event's time),
+never from when the window got round to it: on a busy machine an Enter typed
+early is handled late, and handled late it read as an answer (found
+2026-11-05 in the WSL run, where the suite ran twice at once)."""
 
 
 def screen_words(screen: str) -> str:
@@ -3242,21 +3245,26 @@ class AnswerField(Input):
     ]
 
     asked_at: float = 0.0
-    """When the question this field answers was put on screen
-    (`time.monotonic`, set by `WatchApp._asked`)."""
+    """When the question this field answers was put on screen, on the clock
+    Textual stamps a key event with (`key_clock`), set by `WatchApp._asked`."""
 
     def on_mount(self) -> None:
         self.cursor_blink = False
 
-    async def action_submit(self) -> None:
-        """Enter answers -- but not in the question's first `QUESTION_SETTLE`
-        seconds: an Enter typed before the question was drawn is not an
-        answer to it (screens rule 9's principle: an answer belongs to a
-        question on screen). Found 2026-11-04: the second Enter of the
-        draft's review answered the note's question that followed it."""
-        if time.monotonic() - self.asked_at < QUESTION_SETTLE:
+    async def _on_key(self, event: Key) -> None:
+        """Enter answers -- but not one typed before the question's first
+        `QUESTION_SETTLE` seconds on screen were over: an Enter typed before
+        the question was drawn is not an answer to it (screens rule 9's
+        principle: an answer belongs to a question on screen). Found
+        2026-11-04: the second Enter of the draft's review answered the
+        note's question that followed it. Judged by when the key was typed
+        (`event.time`), so a busy machine handling it late changes nothing;
+        stopped here, it never reaches the field's binding."""
+        if event.key == "enter" and event.time - self.asked_at < QUESTION_SETTLE:
+            event.prevent_default()
+            event.stop()
             return
-        await super().action_submit()
+        await super()._on_key(event)
 
     def _on_paste(self, event: Paste) -> None:
         """A paragraph pasted arrives whole (screens rule 9): the field holds
@@ -4686,7 +4694,7 @@ class WatchApp(App[None]):
         self.session.on_asked(prompt, secret)
         talk = None if self.session.talking is None else self._conversation(self.session.talking)
         if talk is not None:
-            talk.field(secret).asked_at = time.monotonic()
+            talk.field(secret).asked_at = key_clock()
         self._render()
         if self.session.talking == self.session.screen:
             self.call_after_refresh(self._focus_screen)

@@ -244,8 +244,10 @@ becoming a second judge or a quiet spender:
   pane shown holds focus from its first line to its end: its question's
   field while one waits, else its lines, which ↑↓ and PgUp PgDn scroll; no
   focus ever rests on a widget that is not displayed, and a question's field
-  takes no Enter in its first 0.3 s (`QUESTION_SETTLE`), so an Enter typed
-  before the question was drawn answers nothing. No paid action has a key of its own but `shift+c`: each is a row
+  takes no Enter typed in its first 0.3 s (`QUESTION_SETTLE`), so an Enter
+  typed before the question was drawn answers nothing. Typed, not handled:
+  the key event's own time is compared, so a busy machine that handles an
+  early Enter late does not make it an answer (found 2026-11-05). No paid action has a key of its own but `shift+c`: each is a row
   in its pane that Enter starts, and it says what it does, sends and costs,
   then asks, before it spends. The ask field is framed on every pane, its frame
   naming the model and the price before they are paid and carrying the

@@ -7715,10 +7715,28 @@ async def test_an_enter_in_a_question_s_first_moments_answers_nothing(planted: P
         app._command("samt pausing", pausing_body(gate, answers))
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
         field = app.focused
-        await pilot.press("y", "enter")
+        from textual import events
+
+        def enter_typed_at(moment: float) -> None:
+            # An Enter stamped with when it was typed, which is what the field
+            # judges -- not when a busy machine got round to handling it.
+            typed = events.Key("enter", "\r")
+            typed.time = moment
+            typed.set_sender(app)
+            app._driver.send_message(typed)
+
+        await pilot.press("y")
+        # Typed in the question's first moments: no answer.
+        enter_typed_at(field.asked_at + 0.1)
         await pilot.pause()
         assert answers == [] and app.session.waiting is not None and field.value == "y"
+        # Typed before the question was drawn and handled long after
+        # (found 2026-11-05, a busy machine): still no answer.
         await pilot.pause(0.35)
+        enter_typed_at(field.asked_at - 0.05)
+        await pilot.pause()
+        assert answers == [] and app.session.waiting is not None and field.value == "y"
+        # Typed after the settle: the answer.
         await pilot.press("enter")
         await reached(app, pilot, lambda: answers == ["y"])
         await pilot.pause(0.35)
@@ -7803,7 +7821,17 @@ async def test_the_draft_approved_with_y_enter_enter_still_asks_the_note_s_quest
             await pilot.press("enter")
             await reached(app, pilot, lambda: len(talked.lines) > count)
         assert app.session.waiting.asking != notes.CHOOSE
-        await pilot.press("y", "enter", "enter")
+        # `y` Enter Enter typed together, as a person types them. Not through
+        # `pilot.press`, which waits up to a second for the window to go idle
+        # after each key: in the WSL run of 2026-11-05, beside a second copy
+        # of the suite, its second Enter was typed after the note's question
+        # had been on screen for longer than the settle, and was an answer.
+        from textual import events
+
+        for key, character in (("y", "y"), ("enter", "\r"), ("enter", "\r")):
+            typed = events.Key(key, character)
+            typed.set_sender(app)
+            app._driver.send_message(typed)
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == notes.CHOOSE)
         await pilot.pause(0.35)
         assert app.session.waiting is not None and app.session.waiting.asking == notes.CHOOSE
