@@ -7458,13 +7458,13 @@ NEXT_SOURCE: Mapping[str | None, str] = {
 
 
 def _agents_source(result: findings.Result) -> str:
-    """The one `To write` line beneath the rows that came from a stored `samt
-    agents` run: when it ran, in this machine's time, and how its agents did
-    on the sample projects (decided 2026-10-26: one line, and the rows say
-    only `from samt agents`, so none passes the width). The models and the
-    whole sentence are `_agents_models`', under `--details`."""
+    """`To write`'s line over the rows that came from a stored `samt agents`
+    run (item 18 of the plan; it was the line
+    beneath them, decided 2026-10-26): when it ran, in this machine's time,
+    and how its agents did on the sample projects. The models and the whole
+    sentence are `_agents_models`', under `--details`."""
     standing = agents_module.pair_standing(result.specialists, result.judge)
-    return f"From samt agents, {screen.moment(result.at)}; {NEXT_SOURCE[standing]}."
+    return f"from samt agents, {screen.moment(result.at)}; {NEXT_SOURCE[standing]}"
 
 
 def _agents_models(result: findings.Result) -> str:
@@ -7854,7 +7854,9 @@ def next_body(
     # `To write`: the candidates in the plan's order, what was set aside, and
     # the most the calls can cost now that the count is known; the writing
     # starts at once (decided 2026-10-21, question 4: no second question).
-    to_write: list[str] = instructions_module.to_write_rows(kept)
+    # Under a line per source (item 18 of the plan):
+    # the agents' is when they ran and how they did, once.
+    to_write: list[str] = instructions_module.to_write_rows(kept, _agents_source(result) if result is not None else None)
     # What `--details` adds goes in `full` alone (`Talk.either`).
     said: list[str] = [] if kept else [instructions_module.NOTHING_TO_WRITE]
     full: list[str] = list(said)
@@ -7864,7 +7866,6 @@ def next_body(
         full.append(line)
 
     if result is not None and any(candidate.fact.kind in instructions_module.RAISED or candidate.fact.kind == "drift" for candidate in kept):
-        both(_agents_source(result))
         full.append(_agents_models(result))
     if incomplete_run:
         both(incomplete_run)

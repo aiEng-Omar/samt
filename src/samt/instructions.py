@@ -444,11 +444,10 @@ def screen_kind(kind: str) -> str:
 
 
 def source_words(fact: Fact) -> str:
-    """Where a candidate's fact comes from, for its row in `To write`: this
-    run's report for an error the report proves, the stored `samt agents`
-    run for a finding (its time is the one line beneath the rows, so no row
-    passes the width); nothing for a next step, which is the report's too
-    and needs no saying twice."""
+    """Where a candidate's fact comes from, in `To write`'s words: this run's
+    report for an error the report proves, the stored `samt agents` run for
+    a finding; nothing for a next step, which is the report's too and needs
+    no saying twice. `to_write_rows` puts each under its source's line."""
     if fact.kind in PROVEN:
         return "from the report"
     if fact.kind in RAISED or fact.kind == "drift":
@@ -456,27 +455,39 @@ def source_words(fact: Fact) -> str:
     return ""
 
 
-def to_write_rows(found: Sequence[Candidate], indent: str = "  ", width: int = 80) -> list[str]:
-    """The candidates as `To write` lists them, one per line in the plan's
-    order: the number, the kind in the user's words, the criterion (a
-    drift's cited path), and the source, each in its column; a source that
-    would pass the width goes on the next line under its column."""
+FROM_THE_REPORT = "from the report"
+"""`To write`'s heading over the rows the report's facts give: the errors
+it proves, and the next steps, which are the report's too."""
+
+
+def to_write_rows(found: Sequence[Candidate], agents: str | None = None, indent: str = "  ", width: int = screen.WIDTH) -> list[str]:
+    """The candidates as `To write` lists them, under a line of their own
+    per source (item 18 of the plan): `from the
+    report`, then `agents` -- `from samt agents, <time>; how they did`,
+    `cli._agents_source` -- each source's rows beneath it with their number
+    (the order they are written in), their kind in the user's words and
+    their criterion (a drift's cited path) in columns; a cited path that
+    would pass `width` goes on the next line under the kind. No source
+    column: a long cited path pushed it past 80 columns, and the window broke
+    it again under the row."""
     if not found:
         return []
     number = len(str(len(found))) + 2
     kind = max(len(screen_kind(c.fact.kind)) for c in found) + 2
-    where = max(len(c.fact.where) for c in found) + 2
-    column = len(indent) + number + kind + where
-    lines: list[str] = []
+    rows: dict[bool, list[str]] = {False: [], True: []}
     for index, candidate in enumerate(found, start=1):
-        head = f"{indent}{str(index).ljust(number)}{screen_kind(candidate.fact.kind).ljust(kind)}{candidate.fact.where.ljust(where)}"
-        source = source_words(candidate.fact)
-        if not source:
-            lines.append(head.rstrip())
-        elif len(head) + len(source) <= width:
-            lines.append(head + source)
+        raised = candidate.fact.kind in RAISED or candidate.fact.kind == "drift"
+        head = f"{indent}{indent}{str(index).ljust(number)}"
+        line = f"{head}{screen_kind(candidate.fact.kind).ljust(kind)}{candidate.fact.where}"
+        if len(line) <= width:
+            rows[raised].append(line.rstrip())
         else:
-            lines.extend([head.rstrip(), " " * column + source])
+            rows[raised] += [f"{head}{screen_kind(candidate.fact.kind)}", f"{' ' * len(head)}{candidate.fact.where}"]
+    lines: list[str] = []
+    if rows[False]:
+        lines += [f"{indent}{FROM_THE_REPORT}", *rows[False]]
+    if rows[True]:
+        lines += [f"{indent}{agents or 'from samt agents'}", *rows[True]]
     return lines
 
 

@@ -294,7 +294,14 @@ becoming a second judge or a quiet spender:
   has a criterion not met, the Next pane says those wait for their phase.
   The check's notes (`Run.warnings`) have a block of their own on the
   Report tab, apart from every verdict, and the status line names how many
-  and where (item 12). A chat turn is handed the screen the
+  and where (item 12). The hints are one row, always (item 15): the pane's
+  own keys, then `shift+c` with its price, `/ ask`, `ctrl+q quit`, `ctrl+l
+  look again`, the last that does not fit the width dropped first
+  (`watch.fitted`); the pane letters are the sidebar's to show, and `←
+  menu` says how back to it. With no goal file the hints offer no check
+  and no look, and `shift+c` starts nothing and says `no goal yet: Home
+  starts one` (item 13). Every scrollbar is a thin line in the secondary
+  tone, hovered, grabbed or not (`watch.ThinBar`, item 17). A chat turn is handed the screen the
   question was typed on and what it shows (`ChatView.screen`,
   `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a
   question about "this file" is about a line in front of the user. The

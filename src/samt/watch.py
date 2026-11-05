@@ -183,7 +183,10 @@ from pathlib import Path
 from rich.console import Console, Group, RenderableType
 from rich.padding import Padding
 from rich.rule import Rule as RichRule
+from rich.color import Color as RichColor
+from rich.segment import Segment, Segments
 from rich.style import Style
+from rich.style import Style as RichStyle
 from rich.table import Table
 from rich.text import Text
 from textual.actions import SkipAction
@@ -193,6 +196,7 @@ from textual.containers import Horizontal, ScrollableContainer, Vertical, Vertic
 from textual._time import get_time as key_clock
 from textual.events import Key, Paste, Resize
 from textual.geometry import Region
+from textual.scrollbar import ScrollBar, ScrollBarRender
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.timer import Timer
@@ -1199,6 +1203,11 @@ class Session:
         queued one."""
         if self.busy is not None:
             self.note = f"busy ({self.busy_words()}); press shift+c again when it is done"
+            return None
+        if FINAL_RESULT in self.missing:
+            # Nothing to check against: the hints leave the key out, and
+            # pressed it starts nothing and says where a goal starts (item 13).
+            self.said = NO_GOAL_CHECK
             return None
         return Tier.CHECK
 
@@ -2583,6 +2592,10 @@ def working_words(session: Session) -> str:
     return f"{session.busy_words()}..."
 
 
+NO_GOAL_CHECK = "no goal yet: Home starts one"
+"""`shift+c` in a folder with no goal file (item 13 of
+the plan), on the status line; nothing starts."""
+
 STALE_HERE = f"{PROJECT_STATE} behind the disk -- Home: sync"
 """`sync.STALE` in the window's words (item 9 of
 the plan): the place that syncs, not the command."""
@@ -2683,15 +2696,20 @@ RETIRED = "shift+r is now shift+c: check"
 named for `samt check`, retired so `check` means one thing in the window."""
 
 
-def keys(price: str = MODEL_CALL) -> str:
-    """The keys that work on every pane: `shift+c` with what it costs -- a
+def keys(price: str = MODEL_CALL, goal: bool = True) -> str:
+    """The keys that work on every pane, in order of need (item 15 of
+    the plan): `shift+c` with what it costs -- a
     capital, so a stray `c` never spends, and Enter on a check row does the
-    same --, the look and the quit as `ctrl+` chords, which arrive whatever
-    the keyboard's layout (decided 2026-11-04: on an Arabic layout `shift+q`
-    arrived as `arabic_fatha`, `ctrl+q` as `ctrl+q`), and the pane letters,
-    which the sidebar shows. Arrows, Enter, Escape and the `ctrl+` chords
+    same --, the chat, then the quit and the look as `ctrl+` chords, which
+    arrive whatever the keyboard's layout (decided 2026-11-04: on an Arabic
+    layout `shift+q` arrived as `arabic_fatha`, `ctrl+q` as `ctrl+q`). The
+    pane letters are not among them: the sidebar shows each pane's. With no
+    goal file (`goal` false) neither the check nor the look, which have
+    nothing to check (item 13). Arrows, Enter, Escape and the `ctrl+` chords
     carry the window; a letter is an extra."""
-    return f"shift+c check ({price})  ctrl+l look again  letter pane  / ask  ctrl+q quit"
+    if not goal:
+        return "/ ask  ctrl+q quit"
+    return f"shift+c check ({price})  / ask  ctrl+q quit  ctrl+l look again"
 
 
 HINTS = keys()
@@ -2700,36 +2718,38 @@ MENU_HINTS = "↑↓ open a pane  → or enter go into it"
 """What the keys do while the sidebar has focus."""
 
 _SCREEN_HINTS = {
-    "home": "↑↓ move  enter open  esc menu",
-    "report": "↑↓ move  enter fold/unfold  esc menu",
-    "tree": "↑↓ move  enter open/close  shift+t report  esc menu",
-    "distance": "↑↓ scroll  shift+d report  esc menu",
-    "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
-    "contradictions": "↑↓ move  shift+! report  esc menu",
-    "sealed": "↑↓ move  enter start  esc menu",
-    "agents": "↑↓ move  enter start  esc menu",
-    "next": "↑↓ move  enter start  esc menu",
-    "runs": "↑↓ move  enter open the run  esc menu",
+    "home": "↑↓ move  enter open  ← menu",
+    "report": "↑↓ move  enter fold/unfold  ← menu",
+    "tree": "↑↓ move  enter open/close  shift+t report  ← menu",
+    "distance": "↑↓ scroll  shift+d report  ← menu",
+    "state": "↑↓ move  enter unfold/fold  shift+s report  ← menu",
+    "contradictions": "↑↓ move  shift+! report  ← menu",
+    "sealed": "↑↓ move  enter start  ← menu",
+    "agents": "↑↓ move  enter start  ← menu",
+    "next": "↑↓ move  enter start  ← menu",
+    "runs": "↑↓ move  enter open the run  ← menu",
     "criterion": "type a number, enter shows it  esc menu",
-    "spend": "↑↓ scroll  esc menu",
-    "setup": "↑↓ move  enter start  esc menu",
-    "health": "↑↓ move  enter start  esc menu",
-    "measure": "↑↓ move  enter start  esc menu",
-    "hooks": "↑↓ move  enter start  esc menu",
+    "spend": "↑↓ scroll  ← menu",
+    "setup": "↑↓ move  enter start  ← menu",
+    "health": "↑↓ move  enter start  ← menu",
+    "measure": "↑↓ move  enter start  ← menu",
+    "hooks": "↑↓ move  enter start  ← menu",
 }
 
 CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing written"
 """While the Hooks tab's list of coding agents is open."""
 
-OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
+OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  ← menu"
 
-ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field  pgup pgdn read back  ctrl+q quit"
+ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back  tab leaves the field"
 """While a command's answer field has focus: every key types in it but
 Enter, Escape -- end of input, which the command reads as it reads one at a
 terminal -- Tab, and PageUp and PageDown, which move what it printed: a draft
 is read before it is approved, and it is longer than the pane. And `ctrl+q`,
 the one way out from inside a field, where `shift+q` types a Q (found
-2026-11-04: nothing on screen said how to quit while a question waited)."""
+2026-11-04: nothing on screen said how to quit while a question waited) --
+before the read-back and Tab, so it is kept where one row has no room for
+them all (item 15)."""
 
 WORKING_HINTS = "working  pgup pgdn read back  ctrl+q quit"
 """While a conversation runs on the pane shown and no question waits -- a
@@ -2746,23 +2766,44 @@ COPY_HINT = "ctrl+c copy the instruction"
 an instruction to copy by hand (`copy_block`)."""
 
 
-COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  esc menu"
+COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  ← menu"
 """In a conversation's lines once it ended with count lines (`Transcript`)."""
 
 
+def fitted(parts: Sequence[str], width: int | None) -> str:
+    """`parts` joined two spaces apart, the last ones dropped while they do
+    not fit `width` -- one row, always (item 15 of
+    the plan: at 120 columns the hints wrapped to two
+    rows, and at 80 the later keys were cut). The first part stays whatever
+    the width; None keeps them all."""
+    kept = list(parts)
+    while width is not None and len(kept) > 1 and len("  ".join(kept)) > width:
+        kept.pop()
+    return "  ".join(kept)
+
+
 def hints(
-    session: Session, menu: bool = False, answering: bool = False, counting: bool = False, *, working: bool = False, quitting: bool = False
+    session: Session,
+    menu: bool = False,
+    answering: bool = False,
+    counting: bool = False,
+    *,
+    working: bool = False,
+    quitting: bool = False,
+    width: int | None = None,
 ) -> str:
     """What the keys do here -- at the quit question, in a command's answer
     field, in the lines of a conversation still running, in the sidebar, in
     a finished conversation's count lines, or in the pane that is open --
-    then the keys that work everywhere."""
+    then the keys that work everywhere, in one row of `width` (`fitted`):
+    what does not fit is dropped from the end, so their order is the order
+    of need."""
     if quitting:
-        return QUIT_HINTS
+        return fitted(QUIT_HINTS.split("  "), width)
     if answering:
-        return ANSWER_HINTS
+        return fitted(ANSWER_HINTS.split("  "), width)
     if working:
-        return WORKING_HINTS
+        return fitted(WORKING_HINTS.split("  "), width)
     if counting:
         here = COUNT_HINTS
     elif menu:
@@ -2777,7 +2818,8 @@ def hints(
         talked = talk_shown(session, "next")
         if talked is not None and talked.code is not None and copy_block(talked) is not None:
             here = f"{here}  {COPY_HINT}"
-    return f"{here}   {keys(run_price(session))}"
+    goal = FINAL_RESULT not in session.missing
+    return fitted([*here.split("  "), *keys(run_price(session), goal).split("  ")], width)
 
 
 def copy_block(talked: "Talked") -> str | None:
@@ -3013,9 +3055,12 @@ SAMT_THEME = Theme(
         "input-selection-foreground": BRIGHT,
         "screen-selection-background": SECONDARY,
         "screen-selection-foreground": BRIGHT,
+        # The thumb in the secondary tone in every state (item 17 of
+        # the plan): a mouse resting over a bar
+        # turned it to the primary tone, a bright block mid-screen.
         "scrollbar": SECONDARY,
-        "scrollbar-hover": PRIMARY,
-        "scrollbar-active": PRIMARY,
+        "scrollbar-hover": SECONDARY,
+        "scrollbar-active": SECONDARY,
         "scrollbar-background": "ansi_default",
         "scrollbar-background-hover": "ansi_default",
         "scrollbar-background-active": "ansi_default",
@@ -3122,6 +3167,43 @@ class RunItem(ListItem):
         self.index = index
         self.full = full
         super().__init__(Static(paint(row), classes="run"))
+
+
+class ThinBar(ScrollBarRender):
+    """A vertical scrollbar drawn as a thin line (item 17 of
+    the plan): the thumb `│` in the bar's colour --
+    the secondary tone in every state -- the track blank, where Textual's
+    draws a solid one-column block, which read as a bright bar mid-screen
+    where a scroll region ends there. Clicking above or below the thumb
+    scrolls and dragging it grabs, as on Textual's own. A horizontal bar is
+    Textual's: the window draws none."""
+
+    @classmethod
+    def render_bar(
+        cls,
+        size: int = 25,
+        virtual_size: float = 50,
+        window_size: float = 20,
+        position: float = 0,
+        thickness: int = 1,
+        vertical: bool = True,
+        back_color: RichColor = RichColor.parse("#555555"),
+        bar_color: RichColor = RichColor.parse("bright_magenta"),
+    ) -> Segments:
+        if not vertical:
+            return super().render_bar(size, virtual_size, window_size, position, thickness, vertical, back_color, bar_color)
+        blank = " " * thickness
+        if not (window_size and size and virtual_size and size != virtual_size):
+            return Segments([Segment(blank, RichStyle(bgcolor=back_color))] * int(size), new_lines=True)
+        thumb = max(1, min(int(size), round(window_size * size / virtual_size)))
+        travel = virtual_size - window_size
+        start = round((size - thumb) * position / travel) if travel > 0 else 0
+        start = max(0, min(int(size) - thumb, start))
+        above = Segment(blank, RichStyle(bgcolor=back_color, meta={"@mouse.down": "scroll_up"}))
+        below = Segment(blank, RichStyle(bgcolor=back_color, meta={"@mouse.down": "scroll_down"}))
+        line = Segment("│" * thickness, RichStyle(color=bar_color, bgcolor=back_color, meta={"@mouse.down": "grab"}))
+        segments = [above] * start + [line] * thumb + [below] * (int(size) - start - thumb)
+        return Segments(segments, new_lines=True)
 
 
 class Scroller(VerticalScroll):
@@ -3936,13 +4018,14 @@ class WatchApp(App[None]):
         color: #8B7B63; text-style: none; }
     Input:ansi > .input--cursor { background: ansi_default; color: #FBFAF7;
                                   text-style: bold underline; }
-    #hints { height: auto; max-height: 3; padding: 0 1; color: #8B7B63; }
+    /* One row, always (item 15 of the plan):
+       `hints` keeps its parts in order of need and drops from the end what
+       does not fit the width. */
+    #hints { height: 1; padding: 0 1; color: #8B7B63; text-wrap: nowrap; text-overflow: ellipsis; }
     Screen.-narrow #hints { display: none; }
     /* A short window: the body is the product, so what repeats yields —
        the banner to its headline (the outline carries the claim, `!` the
-       rest). The hints keep their two rows: at 80 columns one row cuts the
-       line after `D distanc…`, and a first-time user would never see the
-       state, contradiction, ask and quit keys. */
+       rest). */
     Screen.-short #banner { max-height: 1; }
     """
     VERTICAL_BREAKPOINTS = [(0, "-short"), (SHORT_ROWS, "-tall")]
@@ -4011,6 +4094,9 @@ class WatchApp(App[None]):
         command: str = "samt watch",
     ) -> None:
         super().__init__()
+        # Every scrollbar a thin line in the secondary tone (item 17): Textual's
+        # hook for it is the class's, and this window is the one app samt runs.
+        ScrollBar.renderer = ThinBar
         self._env = env
         """What the launch read of `ROOT/.env` set and what went wrong with
         it: the key line's provenance for `samt doctor`'s probe (`probe_run`),
@@ -4635,6 +4721,7 @@ class WatchApp(App[None]):
             self._counting(),
             working=self._working(),
             quitting=isinstance(self.focused, QuitField),
+            width=pane_width(self.size.width),
         )
         widget = self.query_one("#hints", Static)
         if str(widget.content) != drawn:

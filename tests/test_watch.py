@@ -878,6 +878,12 @@ async def _wait(app, pilot, until, *, quiet_too: bool, timeout: float) -> None:
     )
 
 
+def drawn_hints(app, **flags) -> str:
+    """The hints as the window draws them: one row, fitted to its pane's
+    width (item 15 of the plan)."""
+    return hints(app.session, width=samt.watch.pane_width(app.size.width), **flags)
+
+
 def shown(app, selector: str) -> str:
     """A Static's text; a Rich renderable (Home's status grid) rendered wide
     enough that no line wraps, its rows' trailing padding trimmed."""
@@ -2717,12 +2723,14 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     assert not field.check_consume_key("L", "L") and not field.check_consume_key("C", "C")
     # The hints write each command as the chord that types it, in lowercase,
     # and no hint shows a bare capital or a lowercase letter as a key.
-    for key in ("shift+c check", "ctrl+l look again", "letter pane", "/ ask", "ctrl+q quit"):
+    # The pane letters are the sidebar's to show (item 15): not here.
+    for key in ("shift+c check", "ctrl+l look again", "/ ask", "ctrl+q quit"):
         assert key in HINTS
+    assert "letter pane" not in HINTS
     assert not re.search(r"(^| )[A-Za-z] ", HINTS)
     s = session()
     for screen in ("tree", "distance", "state", "contradictions"):
-        assert re.search(r"shift\+[a-z!] report  esc menu", hints(showing(s, screen))), screen
+        assert re.search(r"shift\+[a-z!] report  ← menu", hints(showing(s, screen))), screen
 
 
 def test_hints_say_what_the_keys_do_on_each_screen():
@@ -2732,9 +2740,11 @@ def test_hints_say_what_the_keys_do_on_each_screen():
         if screen in ("phases", "files", "history", "settings"):
             continue
         line = hints(showing(s, screen))
-        assert line.endswith(HINTS) and "esc menu" in line, screen
+        # ← returns to the sidebar wherever it does nothing else (item 15);
+        # in the Criterion tab's field it moves the cursor, so Escape there.
+        assert line.endswith(HINTS) and ("← menu" in line or (screen == "criterion" and "esc menu" in line)), screen
     # With the sidebar focused, its own keys, on every pane.
-    assert hints(s, menu=True) == f"{MENU_HINTS}   {HINTS}"
+    assert hints(s, menu=True) == f"{MENU_HINTS}  {HINTS}"
     assert hints(showing(s, "report")).startswith("↑↓ move  enter fold/unfold")
     assert "enter unfold/fold" in hints(showing(s, "state"))
 
@@ -3764,7 +3774,7 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         await pilot.press("enter")
         await pilot.pause()
         todo = app.query_one("#todo", ListView)
-        assert app.focused is todo and hints(app.session).startswith("↑↓ move  enter open  esc menu")
+        assert app.focused is todo and hints(app.session).startswith("↑↓ move  enter open  ← menu")
         items = list(todo.children)
         assert isinstance(items[0], samt.watch.TitleItem) and items[0].disabled
         assert todo.highlighted_child is items[1]
@@ -4209,7 +4219,7 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         rows = app.query_one("#setup-rows", ListView)
         assert app.focused is rows and rows.display
         assert [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"]
-        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
+        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
         assert app.screen_text().splitlines()[-3:] == [f"{each}  enter" for each in SETUP_ROWS]
         rows.index = 1
         await pilot.press("enter")
@@ -4271,7 +4281,7 @@ async def test_a_question_is_answered_in_the_pane_escape_is_end_of_input_and_a_k
         text, colours = frame(app)
         assert "Send it? [y/N]" in text and colours <= PALETTE
         # The hints follow focus by a message of their own: waited for, not assumed.
-        await reached(app, pilot, lambda: hints(app.session, answering=True) in shown(app, "#hints"))
+        await reached(app, pilot, lambda: drawn_hints(app, answering=True) == shown(app, "#hints"))
         # Every key types in the field -- the command keys and the pane keys too.
         await pilot.press("C", "Q", "H", "L")
         assert field.value == "CQHL" and app.session.busy is Tier.COMMAND and app.session.pane == "settings"
@@ -4760,7 +4770,7 @@ async def test_setup_s_probe_shows_its_four_items_above_its_question_and_enter_a
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking.startswith("Send it?"))
         # The field's hints drawn, and the rows counted again under them
         # (`_draw_hints`, item 6 of the plan).
-        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+        await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, answering=True))
         await pilot.pause()
         await pilot.pause()
         text = frame(app)[0]
@@ -6147,7 +6157,7 @@ async def test_the_agents_pane_says_what_the_agents_are_and_the_line_that_runs_t
         assert pane_lines(app.session, "agents") == [AGENTS_ABOUT, "", NEVER_RUN]
         assert " ".join(shown(app, "#agents").split()) == " ".join(" ".join(pane_lines(app.session, "agents")).split())
         assert [item.todo.words for item in app.query_one("#agents-rows").children] == [AGENTS_RUN_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
+        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
         assert app.query_one("#title-agents").display and not app.query_one("#talk-agents").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
     assert calls == []
@@ -6535,7 +6545,7 @@ async def test_the_next_pane_says_what_samt_next_does_what_it_could_name_and_the
         assert pane_lines(app.session, "next") == [NEXT_ABOUT, "", NEXT_UNCHECKED, NEXT_NONE_STORED]
         assert " ".join(shown(app, "#next").split()) == " ".join(" ".join(pane_lines(app.session, "next")).split())
         assert [item.todo.words for item in app.query_one("#next-rows").children] == [NEXT_RUN_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
+        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
         assert app.query_one("#title-next").display and not app.query_one("#talk-next").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
         # After a check: what samt next could write, each as its title names it.
@@ -7053,7 +7063,7 @@ async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_aft
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await probe_line(app, pilot)
         assert [item.todo.words for item in app.query_one("#health-rows").children] == [samt.views.PROBE_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
+        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
         await reached(app, pilot, lambda: app.session.waiting is not None)
         talked = app.session.talks["health"]
         assert talked.command == "samt doctor" and talked.asking == ASK_FIRST
@@ -7590,7 +7600,7 @@ def test_the_words_of_step_12_keep_to_the_screen_rules_and_each_row_is_one_line_
         assert not banned(words), words
     for row in samt.views.measure_rows():
         assert len(row.lines()) == 1 and len(row.lines()[0]) + 3 <= pane_width(80), row
-    assert samt.watch._SCREEN_HINTS["measure"] == "↑↓ move  enter start  esc menu"
+    assert samt.watch._SCREEN_HINTS["measure"] == "↑↓ move  enter start  ← menu"
 
 
 def test_while_samt_measure_runs_a_change_and_shift_c_wait_and_the_status_line_names_the_project():
@@ -7784,7 +7794,7 @@ async def test_a_running_conversation_holds_focus_on_its_lines_and_no_key_reache
         await reached(app, pilot, lambda: app.session.waiting is None and isinstance(app.focused, samt.watch.Transcript))
         await pilot.pause()
         assert app.focused.parent is talk and samt.watch._displayed(app.focused)
-        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.WORKING_HINTS)
+        await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, working=True))
         await pilot.press("down", "up", "pagedown", "pageup", "enter", "x")
         await pilot.pause()
         assert isinstance(app.focused, samt.watch.Transcript) and samt.watch._displayed(app.focused)
@@ -7847,12 +7857,12 @@ async def test_ctrl_q_quits_from_inside_an_answer_field_asked_first_and_ctrl_q_a
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         app._command("samt pausing", pausing_body(gate, answers))
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
-        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+        await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, answering=True))
         await pilot.press("Q")
         assert app.focused.value == "Q" and app.is_running
         await pilot.press("ctrl+q")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
-        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.QUIT_HINTS)
+        await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, quitting=True))
         await pilot.press("ctrl+q")
         await pilot.pause()
     assert app.return_code == 0
@@ -8134,9 +8144,9 @@ async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status
         await reached(app, pilot, lambda: app.session.waiting is not None)
         await pilot.pause()
         assert app.session.asked_here and app.query_one("#askrow").has_class("-off")
-        # The pane's rows and the hints' rows together: the hints may differ
-        # (item 15), the ask row never comes back between.
-        room = talk.parent.size.height + app.query_one("#hints").size.height
+        # The pane keeps its rows: the ask row never comes back between, and
+        # the hints are one row, whatever they say (item 15).
+        room = talk.parent.size.height
         await pilot.press("y", "enter")
         await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is None)
         app._went("model call 2")
@@ -8149,7 +8159,7 @@ async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status
         assert talk.query_one(".question").display
         assert shown(app, f"#{talk.id} .prompt") == "samt pausing: model call 2..."
         assert not talk.query_one(".answer").display and not talk.query_one(".hidden").display
-        assert talk.parent.size.height + app.query_one("#hints").size.height == room
+        assert talk.parent.size.height == room
         gate.set()
         await reached(app, pilot, lambda: app.session.waiting is not None)
         await pilot.pause()
@@ -8195,7 +8205,7 @@ async def test_the_last_line_said_is_right_above_each_question_at_80_by_24(plant
         app._command("samt long", body)
         for last, question in (("line 40", "first? [y/N]"), ("line 80", "second? [y/N]")):
             await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
-            await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+            await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, answering=True))
             await pilot.pause()
             await pilot.pause()
             rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
@@ -8361,3 +8371,108 @@ async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_l
         assert text.index(samt.watch.NOTES_TITLE) < text.index("check (")
         assert not any(samt.screen.banned(line) for line in samt.watch.check_notes(app.session))
     assert calls == []  # the check here is `noted`, which counts nothing
+
+
+# --- step 4 of the plan: the looks ---
+
+
+HINTS_KEPT = {
+    80: {
+        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask",
+        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask",
+        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask",
+        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
+    },
+    100: {
+        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
+        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask",
+        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
+        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
+    },
+    120: {
+        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
+        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
+        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
+        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back",
+    },
+}
+"""What the hints keep at 80, 100 and 120 columns (item 15): one row, the
+pane's own keys first, then the check, the chat, the quit and the look, the
+last that does not fit dropped first."""
+
+
+@pytest.mark.parametrize("columns", [80, 100, 120])
+def test_the_hints_are_one_row_at_every_width_and_keep_their_parts_in_order_of_need(columns: int):
+    width = samt.watch.pane_width(columns)
+    s = session()
+    for screen, kept in HINTS_KEPT[columns].items():
+        drawn = hints(s, answering=True, width=width) if screen == "answering" else hints(showing(s, screen), width=width)
+        assert drawn == kept, (columns, screen)
+    tabbed = (*samt.watch.tab_ids("history"), *samt.watch.tab_ids("settings"))
+    for screen in ("report", "tree", "distance", "state", "contradictions", *PANE_IDS, *tabbed):
+        if screen in ("phases", "files", "history", "settings"):
+            continue
+        for flags in ({}, {"menu": True}, {"answering": True}, {"working": True}, {"quitting": True}, {"counting": True}):
+            drawn = hints(showing(s, screen), width=width, **flags)
+            full = hints(showing(s, screen), **flags)
+            # One row, and a beginning of the whole: only the end is dropped.
+            assert len(drawn) <= width and full.startswith(drawn), (columns, screen, flags, drawn)
+    assert samt.watch.fitted(["a long first part"], 3) == "a long first part"  # the first always stays
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+async def test_the_hints_take_one_row_in_the_window(planted: Path, size):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        for key in ("h", "p", "a", "n", "y", "f", "o"):
+            await pilot.press(key)
+            await pilot.pause()
+            await pilot.press("right")
+            await pilot.pause()
+            widget = app.query_one("#hints")
+            assert widget.size.height == 1 and shown(app, "#hints") == drawn_hints(app), key
+            assert len(shown(app, "#hints")) <= samt.watch.pane_width(size[0])
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_with_no_goal_the_hints_offer_no_check_and_shift_c_starts_nothing(tmp_path: Path):
+    """Item 13: in a folder with no goal file `shift+c` could only refuse;
+    the hints leave it and the look out, and the key says where a goal
+    starts."""
+    root = bare_folder(tmp_path / "notes")
+    app, calls, _ = make_app(root, saved=False)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        assert "FINAL_RESULT.md" in app.session.missing
+        for flags in ({}, {"menu": True}):
+            drawn = hints(app.session, **flags)
+            assert "shift+c" not in drawn and "ctrl+l" not in drawn and drawn.endswith("/ ask  ctrl+q quit")
+        await pilot.press("C")
+        await pilot.pause()
+        assert app.session.busy is None and app.session.runs == 0
+        assert app.session.said == samt.watch.NO_GOAL_CHECK == "no goal yet: Home starts one"
+        assert samt.watch.NO_GOAL_CHECK in str(app.query_one("#askrow").border_subtitle)
+    assert calls == []
+
+
+def test_the_scrollbar_is_a_thin_line_in_the_secondary_tone_in_every_state():
+    """Item 17: the thumb was a solid block, turned to the primary tone on
+    hover and drag -- a bright bar mid-screen. It is a `│` in the secondary
+    tone, hovered, grabbed or not; the track is blank."""
+    from rich.color import Color as RichColor
+
+    from samt.watch import SECONDARY, ThinBar
+
+    theme = samt.watch.SAMT_THEME.variables
+    assert {theme[name] for name in ("scrollbar", "scrollbar-hover", "scrollbar-active")} == {SECONDARY}
+    assert SECONDARY.lower() in {colour.lower() for colour in PALETTE}
+    back, bar = RichColor.parse("default"), RichColor.parse(SECONDARY)
+    drawn = list(ThinBar.render_bar(size=10, virtual_size=40, window_size=10, position=15, back_color=back, bar_color=bar).segments)
+    assert {segment.text for segment in drawn} == {" ", "│"} and len(drawn) == 10
+    thumb = [segment for segment in drawn if segment.text == "│"]
+    assert len(thumb) == 2 and all(segment.style.color == bar for segment in thumb)
+    # Nothing to scroll: a blank track.
+    assert {segment.text for segment in ThinBar.render_bar(size=5, virtual_size=5, window_size=5).segments} == {" "}

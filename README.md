@@ -1812,8 +1812,9 @@ else`).
 
 ```
 To write
-  1  a Done line the disk disproves  2.1  from the report
-  2  next step                       2.2
+  from the report
+    1  a Done line the disk disproves  2.1
+    2  next step                       2.2
   2 instructions, one model call each, at most $0.01 more; the first is written
   now.
 [1 of 2]  a Done line the disk disproves, 2.1

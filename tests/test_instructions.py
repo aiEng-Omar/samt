@@ -67,14 +67,14 @@ def test_the_planted_contradiction_is_one_proven_error_bounded_to_the_criterions
     assert fact.details == ("src/app/report.py does not exist",) and fact.statement == "src/app/report.py exists"
     assert cands[0].bounds == ("src/app/report.py",)
     assert cands[0].version == findings.goal_version(inputs.phases[1].criteria[0])
-    assert instructions.to_write_rows(cands) == ["  1  a Done line the disk disproves  2.1  from the report"]
+    assert instructions.to_write_rows(cands) == ["  from the report", "    1  a Done line the disk disproves  2.1"]
 
 
 def test_a_broken_guard_is_a_proven_error_and_the_current_phases_unmet_criterion_a_next_step():
     _, _, _, cands, _ = candidates_of("guarded")
     assert [(c.fact.kind, c.fact.key) for c in cands] == [("guard-broken", "1.2"), ("next-step", "2.1")]
     assert cands[1].fact.current_phase == 2 and cands[1].fact.phase_title == "CLI"
-    assert instructions.to_write_rows(cands) == ["  1  a guard that broke  1.2  from the report", "  2  next step           2.1"]
+    assert instructions.to_write_rows(cands) == ["  from the report", "    1  a guard that broke  1.2", "    2  next step           2.1"]
 
 
 def test_an_earlier_phases_unmet_criterion_is_behind_and_the_order_is_the_plans():
@@ -100,12 +100,13 @@ def test_a_finding_is_a_raised_error_bounded_to_the_criterions_files_with_the_ci
     raised = cands[1]
     assert raised.bounds == ("src/app/models.py",) and raised.fact.role == "conformance" and raised.fact.at == RUN_AT
     assert raised.fact.warning and "below the bar" in raised.fact.warning and raised.also is None
-    # The row names the source alone; when the agents ran is the one line
-    # beneath the rows (decided 2026-10-26: `from samt agents, <time>` ran
-    # past 80 columns).
-    assert instructions.to_write_rows(cands) == [
-        "  1  a Done line the disk disproves            2.1  from the report",
-        "  2  code not as claimed (an agent's finding)  1.1  from samt agents",
+    # Under a line per source (item 18 of the plan):
+    # the agents' says when they ran (`cli._agents_source`).
+    assert instructions.to_write_rows(cands, "from samt agents, 2026-10-18 09:41; its agents cleared the bar") == [
+        "  from the report",
+        "    1  a Done line the disk disproves            2.1",
+        "  from samt agents, 2026-10-18 09:41; its agents cleared the bar",
+        "    2  code not as claimed (an agent's finding)  1.1",
     ]
 
 
@@ -536,3 +537,22 @@ def test_the_local_line_says_the_utc_time_an_instruction_holds_in_this_machine_s
     # A machine on UTC: nothing to convert, nothing said.
     monkeypatch.setattr("samt.screen.ZONE", timezone.utc)
     assert instructions.local_line(text) is None
+
+
+def test_to_write_with_a_long_cited_path_passes_no_line_past_80_columns():
+    """Item 18 of the plan: a drift's cited path
+    sized the source column and pushed `from samt agents` past 80, onto a
+    line of its own at the far right. Each source is a line of its own over
+    its rows, and the rows have no source column."""
+    path = "src/app/reporting/exporters/telemetry_and_metrics/uploader.py"
+    drift = Finding(kind="drift", role="scope", path=path, line="import telemetry", concern="posts every command", principle=1, principle_text="stays offline")
+    *_, cands, _ = candidates_of("planted", drift)
+    lines = instructions.to_write_rows(cands, "from samt agents, 2026-10-18 09:41; its agents cleared the bar")
+    assert lines == [
+        "  from the report",
+        "    1  a Done line the disk disproves            2.1",
+        "  from samt agents, 2026-10-18 09:41; its agents cleared the bar",
+        "    2  drift from the goal (an agent's finding)",
+        f"       {path}",
+    ]
+    assert max(len(line) for line in lines) <= 80

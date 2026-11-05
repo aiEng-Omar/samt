@@ -250,9 +250,11 @@ def test_the_checks_are_one_line_the_report_is_on_stdout_under_details_and_the_e
     assert flat(quiet).count(CHECKS_LINE) == 1  # once, last in the result (decided 2026-10-25)
     lines = quiet.stderr.splitlines()
     to_write = lines.index("To write")
-    assert lines[to_write + 1 : to_write + 3] == [
-        "  1  a Done line the disk disproves  2.1  from the report",
-        "  2  next step                       2.2",
+    # Under a line per source (item 18 of the plan).
+    assert lines[to_write + 1 : to_write + 4] == [
+        "  from the report",
+        "    1  a Done line the disk disproves  2.1",
+        "    2  next step                       2.2",
     ]
     assert "[1 of 2]  a Done line the disk disproves, 2.1" in lines and "[2 of 2]  next step, 2.2" in lines
     # Each approved text is stored whole: the body, the attribution, the bound.
@@ -292,8 +294,9 @@ samt next: writes instructions for your coding agent from what samt found
   Cost:   at most $0.01, priced by the provider; today $0.00 so far
 <warnings>
 To write
-  1  a Done line the disk disproves  2.1  from the report
-  2  next step                       2.2
+  from the report
+    1  a Done line the disk disproves  2.1
+    2  next step                       2.2
   2 instructions, one model call each, at most $0.01 more; the first is written
   now.
 [1 of 2]  a Done line the disk disproves, 2.1
@@ -477,7 +480,7 @@ def test_a_deleted_candidate_is_not_proposed_again_while_its_fact_stands_and_a_p
     goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
     write(planted, "FINAL_RESULT.md", goal.replace("README.md documents the report command", "README.md documents the report command and its flags"))
     third = next_run(monkeypatch, planted, client=ScriptedClient(recorded(), written(NEXT_2_2)), answers="y\n\n")
-    assert "  1  next step  2.2" in third.stderr.splitlines(), third.stderr
+    assert "    1  next step  2.2" in third.stderr.splitlines(), third.stderr
     assert "you deleted earlier" not in third.stderr
 
 
@@ -491,10 +494,12 @@ def test_the_checks_failing_after_the_question_is_a_line_and_the_findings_still_
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(result)
     assert "The checks could not run: openrouter rate limit reached" in text and "no instruction came from the report this run, and the writer was told" in text
-    # The row names its source; when the agents ran, in this machine's time,
-    # and how they did is one line beneath the rows (decided 2026-10-26).
-    assert "  1  code not as claimed (an agent's finding)  1.1  from samt agents" in result.stderr.splitlines()
-    assert "  From samt agents, 2026-10-18 09:41; its agents cleared the bar." in result.stderr.splitlines()
+    # The rows under their source's line: when the agents ran, in this
+    # machine's time, and how they did (item 18; beneath the rows since
+    # 2026-10-26, over them since 2026-11-05).
+    lines = result.stderr.splitlines()
+    at = lines.index("  from samt agents, 2026-10-18 09:41; its agents cleared the bar")
+    assert lines[at + 1] == "    1  code not as claimed (an agent's finding)  1.1"
     assert "The agents' findings:" not in text
     assert "Current phase" not in result.stdout and history.read(planted)[0] == []
     kept = stored(planted)
@@ -527,7 +532,7 @@ def test_a_finding_from_agents_below_the_bar_is_a_candidate_said_true_above_it_a
     title = lines.index("[2 of 3]  code not as claimed (an agent's finding), 1.1")
     assert words(" ".join(lines[title + 1 : title + 3])) == "this finding is from agents and a judge that are not measured on the sample projects"
     assert "warning: this finding" not in result.stderr and "delivered" not in words(" ".join(lines[title + 1 : title + 3]))
-    assert "  From samt agents, 2026-10-18 09:41; its agents are not measured." in lines
+    assert "  from samt agents, 2026-10-18 09:41; its agents are not measured" in lines
     assert "The agents' findings:" not in text
     kept = stored(planted)
     raised = [each for each in kept if each.kind == "not-as-claimed"]

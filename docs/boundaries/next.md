@@ -156,9 +156,11 @@ Its rules:
   `Run the checks and write? [y/N]`. After the checks, their one line; then
   `To write`: the candidates in the plan's order, each its kind in the
   user's words (`instructions.screen_kind`; `kind_words` keeps serving the
-  writer's facts, on the wire), its criterion and its source
-  (`instructions.to_write_rows`), the agents and their judge behind any
-  finding and how they did on the sample projects, what the store says
+  writer's facts, on the wire) and its criterion, under a line per
+  source -- `from the report`, and `from samt agents` with when they ran
+  and how the agents and their judge behind any finding did on the sample
+  projects (`instructions.to_write_rows`, `cli._agents_source`; item 18 of
+  the plan) -- what the store says
   since the last run, what was set aside and why, and the most the calls
   can cost now that the count is known -- and the writing starts: there is
   no second question (decided 2026-10-21, question 4; the first question's
