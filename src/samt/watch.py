@@ -61,7 +61,7 @@ left naming the seven panes (`PANES`) -- Home, Phases, Agents, Next, History,
 Files, Settings -- each opened by Enter on its item or by its Shift + letter
 from anywhere outside the ask field; the pane chosen; and under it the bottom
 block: the peek, the chat, the ask field, the hints -- the chat and the ask
-field stepping aside while a command's question waits on the pane shown
+field stepping aside while a command's conversation runs on the pane shown
 (`Session.asked_here`), so a paid question's four items have the rows at 80
 by 24. Moving the sidebar's
 highlight changes no pane; Enter does, and moves focus into it; Escape brings
@@ -80,10 +80,10 @@ criterion's timeline; the spend), `samt setup --show`, `samt doctor
 the command's own function through `cli` when its tab opens, on a worker of
 its own (`read_tab`), never a model, never a write, and each broken at the
 pane's width under its own column (`reflowed`). Agents shows the newest stored
-result of `samt agents` and the line Enter runs them on; Next, `samt next`'s
-store read back -- the instructions approved and waiting, delivered,
-cancelled, how many deleted -- what it could name now, and the line Enter
-starts it on.
+result of `samt agents` and, under it, the row Enter runs them on; Next,
+`samt next`'s store read back -- the instructions approved and waiting,
+delivered, cancelled, how many deleted -- what it could name now, and the
+row Enter starts it on.
 
 A command the window starts (`COMMANDS`: `samt sync --write` and `samt init
 --write`, with its draft and its note, from Home; `samt setup`, `samt pause`
@@ -314,13 +314,18 @@ from samt.views import (
     AGENTS_ASK,
     agent_lines,
     agents_pane,
+    agents_rows,
     next_pane,
+    next_rows,
+    health_rows,
+    AGENTS_RUNS,
+    NEXT_RUNS,
+    PROBE_RUNS,
     KEPT_RUNS,
     kept_row,
     report_rows,
     sealed_rows,
     SEALED_ABOUT,
-    PROBE_WORDS,
     contradictions,
     hooks_rows,
     measure_rows,
@@ -516,14 +521,17 @@ def install_command(ticked: Iterable[str]) -> tuple[str, Callable[[Path, Talk], 
     return command, lambda root, talk: hooks_body(root, install=True, agent=names, talk=talk, confirm=True)
 
 
-def agents_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], None]) -> tuple[str, Callable[[Path, Talk], None]]:
+def agents_run(
+    run_tests: bool, timeout: float | None, checked: Callable[[Run], None], stored: Callable[[str], None] | None = None
+) -> tuple[str, Callable[[Path, Talk], None]]:
     """The Agents pane's run as `COMMANDS` holds a command: `samt agents` with
     `--run-tests` and `--timeout` as the window was started with them -- the
     answers `samt setup` recorded join them inside the body, as on the command
     line -- and its body `cli.agents_body`: the same four items and question,
     the same checks, the same three agents and judge (`cli.run_agents`), the
     same store. `checked` is handed the checks' run once it is recorded, so
-    the Phases pane takes its report as after `shift+c`."""
+    the Phases pane takes its report as after `shift+c`; `stored`, the
+    result's instant once it is stored (`Talked.stored_at`)."""
     command = "samt agents" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
     return command, lambda root, talk: agents_body(
         root,
@@ -535,6 +543,7 @@ def agents_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], 
         details=False,
         talk=talk,
         checked=checked,
+        stored=stored,
     )
 
 
@@ -682,6 +691,11 @@ class Talked:
     all_open: bool = False
     """The Report tab's row (`views.kept_row`) open: everything kept, once
     the investigator's conversation stepped aside for the report."""
+
+    stored_at: str | None = None
+    """`samt agents`' result's instant as stored by this run, once it is
+    (`cli.agents_body`'s `stored`); None for every other command, and for a
+    run that stored nothing -- refused, said no, or failed."""
 
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
@@ -1178,11 +1192,15 @@ class Session:
 
     @property
     def asked_here(self) -> bool:
-        """Does a question wait on the screen shown? Then the ask row and the
-        chat above it step aside until it is answered: a paid question's four
-        items take every row there is at 80 by 24, and the question itself
-        says what the status line would."""
-        return self.waiting is not None and self.talking == self.screen
+        """Does a conversation run on the screen shown? Then the ask row and
+        the chat above it step aside from its first line to its end, not only
+        while a question waits (item 6 of the plan):
+        coming back between two questions they moved the pane by three rows
+        each time. A paid question's four items take every row there is at
+        80 by 24; the question says what the status line would, and between
+        questions the question's row says what the command is doing
+        (`working_words`)."""
+        return self.talked is not None and self.talking == self.screen
 
     def on_choose(self, choices: Iterable[tuple[str, str, bool]]) -> None:
         """Enter on the install's row: the list of coding agents opens, the
@@ -2016,9 +2034,6 @@ CRITERION_ASK = (
     "each run that said something new about it."
 )
 
-HEALTH_PROBE = ("", f"enter  {PROBE_WORDS}")
-"""Under the Health tab's checks: the line Enter starts `samt doctor`'s
-probe on (`probe_run`), which asks before its call."""
 MCP = (
     "",
     "MCP",
@@ -2026,14 +2041,13 @@ MCP = (
     "this folder itself, from its own configuration, which samt does not write. See the "
     'README, "MCP server".',
 )
-"""What a tab of Settings adds under its command's lines: on the Health tab,
-the line Enter starts the probe on; under the Hooks tab's status, how
-another program starts samt's MCP server, which neither the window nor any
-command does for it. The Setup, Measure and Hooks tabs' rows that start a
-command are a list of their own beneath (`views.setup_rows`, `measure_rows`,
-`hooks_rows`)."""
+"""What a tab of Settings adds under its command's lines: under the Hooks
+tab's status, how another program starts samt's MCP server, which neither
+the window nor any command does for it. The Setup, Health, Measure and Hooks
+tabs' rows that start a command are a list of their own beneath
+(`views.setup_rows`, `health_rows`, `measure_rows`, `hooks_rows`)."""
 
-_AFTER = {"health": HEALTH_PROBE, "hooks": MCP}
+_AFTER = {"hooks": MCP}
 
 
 def hooks_below(session: Session) -> list[str]:
@@ -2091,10 +2105,10 @@ def sealed_todos(session: Session) -> list[Todo]:
 
 def next_lines(session: Session) -> list[str]:
     """The Next pane outside a conversation (`views.next_pane`): `samt next`'s
-    store as the last look read it, what it could name now, and the line
-    Enter starts it on. "Checked" is a report in this session or one on
-    record, which is what `samt next` estimates from before it runs the
-    checks."""
+    store as the last look read it, and what it could name now, above the
+    row Enter starts it on (`views.next_rows`). "Checked" is a report in
+    this session or one on record, which is what `samt next` estimates from
+    before it runs the checks."""
     checked = session.report is not None or session.on_record is not None
     return next_pane(session.stored, session.candidates, checked)
 
@@ -2102,14 +2116,13 @@ def next_lines(session: Session) -> list[str]:
 def pane_lines(session: Session, pane: str) -> list[str]:
     """What a pane other than Phases and Files shows: Home (`home_lines`), the
     agents' newest stored result -- or what the agents are, when none is
-    stored -- and the line Enter runs them on (`views.agents_pane`), `samt
-    next`'s store and the line Enter starts it on (`next_lines`), and
-    History's and Settings' open tab (`tab_lines`); a tab of either by its
-    own name too."""
+    stored (`views.agents_pane`), `samt next`'s store (`next_lines`), each
+    above its row, and History's and Settings' open tab (`tab_lines`); a tab
+    of either by its own name too."""
     if pane == "home":
         return home_lines(session)
     if pane == "agents":
-        return agents_pane(agents_section(session), ran_here="agents" in session.talks)
+        return agents_pane(agents_section(session), ran_here=ran_shown(session))
     if pane == "next":
         return next_lines(session)
     if pane in ("history", "settings"):
@@ -2502,12 +2515,36 @@ def investigated(session: Session) -> "Talked | None":
     return talked if talked.kept_lines() else None
 
 
+def ran_shown(session: Session) -> bool:
+    """Does the Agents pane show the run this window made, ended, with the
+    newest stored result that run's? Then the transcript already prints the
+    result, and the stored section is not drawn above it (item 8 of
+    the plan). Not while it runs, and not when the
+    run stored nothing -- it was refused, said no, or failed -- or another
+    result was stored since: then both are shown."""
+    talked = session.talks.get("agents")
+    if talked is None or session.talking == "agents" or talked.stored_at is None:
+        return False
+    return session.agents is not None and session.agents.at == talked.stored_at
+
+
 def agents_section(session: Session) -> list[str]:
     """`samt agents`' newest stored result, as the last look read it through
     `cli.agents_lines`: the agents' opinions in a pane of their own, apart
     from every verdict. Empty when there is none. Display only: nothing a
     verdict depends on reads these lines."""
     return list(session.findings)
+
+
+def working_words(session: Session) -> str:
+    """What the command running is doing, in the status line's words: where
+    it says it is (`Talked.progress`), else the command. Said on the status
+    line, and on the conversation's question row while no question waits
+    there and the ask row has stepped aside (`Session.asked_here`)."""
+    talked = session.talked
+    if talked is not None and talked.progress is not None:
+        return f"{talked.command}: {talked.progress}..."
+    return f"{session.busy_words()}..."
 
 
 def status(session: Session) -> list[str]:
@@ -2520,13 +2557,10 @@ def status(session: Session) -> list[str]:
         parts.append(f"answering (model call {session.chat_call_now or 1})...")
     elif session.busy is Tier.COMMAND:
         waiting = session.waiting
-        talked = session.talked
         if waiting is not None:
             parts.append(f"{waiting.command}: waiting for your answer")
-        elif talked is not None and talked.progress is not None:
-            parts.append(f"{talked.command}: {talked.progress}...")
         else:
-            parts.append(f"{session.busy_words()}...")
+            parts.append(working_words(session))
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
         parts.append("question queued")
     parts.append("watching" if session.watching is None else session.watching)
@@ -2618,13 +2652,13 @@ _SCREEN_HINTS = {
     "state": "↑↓ move  enter unfold/fold  shift+s report  esc menu",
     "contradictions": "↑↓ move  shift+! report  esc menu",
     "sealed": "↑↓ move  enter start  esc menu",
-    "agents": "↑↓ scroll  enter run the agents  esc menu",
-    "next": "↑↓ scroll  enter write instructions  esc menu",
+    "agents": "↑↓ move  enter start  esc menu",
+    "next": "↑↓ move  enter start  esc menu",
     "runs": "↑↓ move  enter open the run  esc menu",
     "criterion": "type a number, enter shows it  esc menu",
     "spend": "↑↓ scroll  esc menu",
     "setup": "↑↓ move  enter start  esc menu",
-    "health": "↑↓ scroll  enter run the probe  esc menu",
+    "health": "↑↓ move  enter start  esc menu",
     "measure": "↑↓ move  enter start  esc menu",
     "hooks": "↑↓ move  enter start  esc menu",
 }
@@ -2782,17 +2816,18 @@ TALK_SHARE = 0.6
 """The most of its pane a conversation takes (`Conversation`'s `max-height`)."""
 
 
-def talk_rows(pane: int, asking: bool, whole: bool = False, bare: bool = False) -> int:
+def talk_rows(pane: int, asking: bool, whole: bool = False, bare: bool = False, below: int = 0) -> int:
     """How many lines of a conversation's transcript a pane `pane` rows high
     shows: `TALK_ROWS`, or fewer where the conversation's share of the pane,
     less its rule and the question's row, is smaller -- so the transcript is
     never taller than what is drawn of it, and its last line is never cut
     off beneath the frame. One line rounds the share down. With `whole` the
     conversation has the pane, less its title and rule and the question's
-    row; `bare`, less the question's row alone (the Agents pane's)."""
+    row; `bare`, less the question's row alone (the Agents pane's), and less
+    the `below` rows of the list under it once it ended there."""
     question = 1 if asking else 0
     if whole:
-        return max(1, pane - (0 if bare else 2) - question)
+        return max(1, pane - (0 if bare else 2) - question - below)
     return max(1, min(TALK_ROWS, int(pane * TALK_SHARE) - 1 - question - 1))
 
 
@@ -3041,30 +3076,61 @@ class Scroller(VerticalScroll):
     BINDINGS = [Binding("enter", "app.close_run", "Back to the runs", show=False)]
 
 
-class AgentsScroll(VerticalScroll):
+class TextAbove(VerticalScroll):
+    """A pane's lines above its rows, which scroll (item 7 of
+    the plan): ↓ at their end goes down to the rows,
+    as ↑ on the rows' first comes back up (`PaneRows`)."""
+
+    rows = ""
+    """The rows beneath, by id."""
+
+    def action_scroll_down(self) -> None:
+        below = self.app.query_one(self.rows) if self.rows else None
+        if self.scroll_y >= self.max_scroll_y and below is not None and _displayed(below):
+            below.focus()
+            return
+        super().action_scroll_down()
+
+
+class AgentsScroll(TextAbove):
     """The Agents pane's lines that scroll -- the newest stored result, or what
-    the agents are -- with the line Enter runs them on last among them: Enter
-    starts `samt agents`' body as the pane's conversation, which asks before
-    anything is spent."""
+    the agents are -- above the row Enter runs them on (`#agents-rows`)."""
 
-    BINDINGS = [Binding("enter", "app.run_agents", "Run the agents", show=False)]
+    rows = "#agents-rows"
 
 
-class NextScroll(VerticalScroll):
+class NextScroll(TextAbove):
     """The Next pane's lines that scroll -- `samt next`'s store read back and
-    what it could name now -- with the line Enter starts it on last among
-    them: Enter starts `samt next`'s body as the pane's conversation, which
-    asks before anything is spent."""
+    what it could name now -- above the row Enter starts it on (`#next-rows`)."""
 
-    BINDINGS = [Binding("enter", "app.write_next", "Write instructions", show=False)]
+    rows = "#next-rows"
 
 
-class SettingsScroll(VerticalScroll):
-    """The lines of Settings' open tab, which scroll. On the Health tab, Enter
-    starts `samt doctor`'s probe as the tab's conversation (`probe_run`),
-    which asks before its call; on the others it does nothing."""
+class SettingsScroll(TextAbove):
+    """The lines of Settings' open tab, which scroll; on the Health tab, above
+    the row Enter starts `samt doctor`'s probe on (`#health-rows`)."""
 
-    BINDINGS = [Binding("enter", "app.probe", "Run the probe", show=False)]
+    rows = "#health-rows"
+
+
+class PaneRows(ListView):
+    """A pane's rows under its lines (item 7 of
+    the plan) -- the Agents pane's, the Next pane's,
+    the Health tab's -- with the highlight, as Settings' other tabs draw
+    theirs: Enter starts the highlighted row's command. ↑ on the first row
+    goes up into the lines above, which then scroll, as `_below_outline`
+    goes up from the Report tab's rows."""
+
+    def __init__(self, above: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.above = above
+
+    def action_cursor_up(self) -> None:
+        text = self.app.query_one(self.above)
+        if not self.index and _displayed(text):
+            text.focus()
+            return
+        super().action_cursor_up()
 
 
 def _below_outline(app: App, *, up: bool, after: str) -> bool:
@@ -3524,31 +3590,42 @@ class TitleItem(ListItem):
 
 
 class TodoItem(ListItem):
-    """One row of Start here or of "Needs you" (`views.Todo`), its number and
-    key in columns as wide as its group's widest, so the words line up; what
-    Enter does on the right. Enter opens the pane or tab the row names, or
-    starts the command it names, when it names one. An agent's finding is in
-    the secondary tone, as on the Agents pane: an opinion, never a verdict."""
+    """One row a list's Enter acts on (`views.Todo`): Home's, and every pane's
+    and tab's rows, in one form (item 14 of the plan)
+    -- its number in a column as wide as its group's widest, so the words
+    line up, and on the right what Enter does there, bright on the
+    highlighted row and in the secondary tone on the others. Enter opens the
+    pane or tab the row names, or starts the command it names, when it names
+    one. An agent's finding is in the secondary tone, as on the Agents pane:
+    an opinion, never a verdict."""
 
-    def __init__(self, todo: Todo, indent: int, number_width: int, key_width: int, opinion: bool) -> None:
+    def __init__(self, todo: Todo, indent: int, number_width: int, opinion: bool) -> None:
         self.todo = todo
         self.full = None
+        self._shape = (indent, number_width, opinion)
+        super().__init__(Static(self._drawn(False)))
+
+    def _drawn(self, bright: bool) -> Padding:
+        todo = self.todo
+        indent, number_width, opinion = self._shape
         table = Table.grid(expand=True, padding=(0, 2, 0, 0))
         cells: list[Text] = []
         if number_width:
             table.add_column(width=number_width, no_wrap=True)
             cells.append(Text(todo.number, style=f"bold {BRIGHT}" if not opinion else PRIMARY))
-        if key_width:
-            table.add_column(width=key_width, no_wrap=True)
-            cells.append(Text(todo.key, style=SECONDARY))
         table.add_column(ratio=1)
         tone = SECONDARY if opinion else PRIMARY
         cells.append(Text("\n").join([Text(todo.words, style=tone), *(Text(line, style=tone) for line in todo.more)]))
         if todo.where:
             table.add_column(no_wrap=True, justify="right", vertical="bottom")
-            cells.append(Text(todo.where, style=SECONDARY))
+            cells.append(Text(todo.where, style=BRIGHT if bright else SECONDARY))
         table.add_row(*cells)
-        super().__init__(Static(Padding(table, (0, 0, 0, indent))))
+        return Padding(table, (0, 0, 0, indent))
+
+    def watch_highlighted(self, value: bool) -> None:
+        super().watch_highlighted(value)
+        if self.todo.where and self.is_mounted:
+            self.query_one(Static).update(self._drawn(value))
 
 
 class AgentItem(ListItem):
@@ -3584,9 +3661,8 @@ def home_items(items: Iterable[Title | Todo]) -> list[ListItem]:
 
     def flush() -> None:
         number = max((len(todo.number) for todo in group), default=0)
-        key = max((len(todo.key) for todo in group), default=0)
         for todo in group:
-            built.append(TodoItem(todo, 2 * (level + 1), number, key, opinion=under == FROM_THE_AGENTS))
+            built.append(TodoItem(todo, 2 * (level + 1), number, opinion=under == FROM_THE_AGENTS))
         group.clear()
 
     for item in items:
@@ -3724,13 +3800,28 @@ class WatchApp(App[None]):
        its question is all on screen at 80 by 24; so has the probe's on the
        Health tab and the measure's on the Measure tab, its four items. */
     #pane-settings.-talking #settings-scroll, #pane-settings.-talking #hooks-rows,
-    #pane-settings.-talking #measure-rows { display: none; }
+    #pane-settings.-talking #measure-rows, #pane-settings.-talking #health-rows { display: none; }
+    /* The rows Enter starts the Agents pane's, the Next pane's and the Health
+       tab's command on: a list under the lines (item 7 of
+       the plan), out of the way while it runs. */
+    #agents-rows, #next-rows { height: auto; }
+    #health-rows { height: auto; display: none; }
+    #health-rows.-shown { display: block; }
+    #pane-agents.-talking #agents-rows, #pane-next.-talking #next-rows { display: none; }
     /* And one on the Agents pane, always, with its title and its rule too:
        its four items are all on screen above its question at 80 by 24, and
        the command's own line heads the transcript in the title's place. */
     #agents-scroll { height: 1fr; }
     #pane-agents.-talking #agents-scroll, #pane-agents.-talking #title-agents { display: none; }
     #pane-agents.-talking #talk-agents { border-top: none; }
+    /* Once it ended with the newest stored result its own, the run keeps the
+       pane and the stored section is not drawn (it is the run's result,
+       printed already), the row beneath it; when the stored result is
+       another run's, both, the stored section only as tall as it is
+       (item 8 of the plan). */
+    #pane-agents.-ran #agents-scroll, #pane-agents.-ran #title-agents { display: none; }
+    #pane-agents.-ran #talk-agents { border-top: none; }
+    #pane-agents.-both #agents-scroll { height: auto; max-height: 40%; }
     /* The Next pane's the same way: its four items, and each instruction's
        text above its [a/e/d], are on screen above the question at 80 by 24. */
     #next-scroll { height: 1fr; }
@@ -3879,6 +3970,8 @@ class WatchApp(App[None]):
         """The Report tab's run rows as last built, likewise."""
         self._sealed_rows: list[Todo] | None = None
         """The Sealed tab's rows as last built, likewise."""
+        self._pane_rows: dict[str, list[Todo]] = {}
+        """The Agents, Next and Health rows as last built, by the list's id, likewise."""
         self._bridge: Bridge | None = None
         """The running conversation's bridge (`Bridge`); None when none runs."""
         self._talk_work: Callable[[], int] | None = None
@@ -3961,17 +4054,20 @@ class WatchApp(App[None]):
                     with Vertical(id="pane-agents", classes="pane"):
                         yield Static(classes="title", id="title-agents")
                         # The agents' findings: a pane of their own, never beside
-                        # a verdict; then the line Enter runs them on, and the run.
+                        # a verdict; then the run, and the row Enter runs them on.
                         with AgentsScroll(id="agents-scroll"):
                             yield Static(id="agents", classes="words", markup=False)
                         yield Conversation(id="talk-agents")
+                        # Under the run once it ended, as under the lines before.
+                        yield PaneRows("#agents-scroll", id="agents-rows")
                     with Vertical(id="pane-next", classes="pane"):
                         yield Static(classes="title", id="title-next")
                         # The store read back and what samt next could name,
-                        # then the line Enter starts it on, and its run.
+                        # then its run, and the row Enter starts it on.
                         with NextScroll(id="next-scroll"):
                             yield Static(id="next", classes="words", markup=False)
                         yield Conversation(id="talk-next")
+                        yield PaneRows("#next-scroll", id="next-rows")
                     with Vertical(id="pane-history", classes="pane"):
                         yield TabRow("history", classes="title", id="tabs-history")
                         # Runs: `samt history`'s table, its rows a list Enter
@@ -3996,6 +4092,8 @@ class WatchApp(App[None]):
                         yield TabRow("settings", classes="title", id="tabs-settings")
                         with SettingsScroll(id="settings-scroll"):
                             yield Static(id="settings", classes="words", markup=False)
+                        # The Health tab's row: the probe.
+                        yield PaneRows("#settings-scroll", id="health-rows")
                         # The Setup tab's rows that start a command, then its conversation.
                         yield ListView(id="setup-rows")
                         # The Measure tab's rows: `samt measure`, and its agents layer.
@@ -4401,10 +4499,13 @@ class WatchApp(App[None]):
             self.query_one("#measure-rows", ListView).focus()
             return
         if screen == "agents":
-            self.query_one("#agents-scroll").focus()
+            self.query_one("#agents-rows", ListView).focus()
             return
         if screen == "next":
-            self.query_one("#next-scroll").focus()
+            self.query_one("#next-rows", ListView).focus()
+            return
+        if screen == "health":
+            self.query_one("#health-rows", ListView).focus()
             return
         if screen == "sealed":
             self.query_one("#sealed-rows", ListView).focus()
@@ -4443,16 +4544,23 @@ class WatchApp(App[None]):
         self._draw_hints()
 
     def _draw_hints(self) -> None:
-        self.query_one("#hints", Static).update(
-            hints(
-                self.session,
-                self._menu_focused(),
-                self._answering(),
-                self._counting(),
-                working=self._working(),
-                quitting=isinstance(self.focused, QuitField),
-            )
+        drawn = hints(
+            self.session,
+            self._menu_focused(),
+            self._answering(),
+            self._counting(),
+            working=self._working(),
+            quitting=isinstance(self.focused, QuitField),
         )
+        widget = self.query_one("#hints", Static)
+        if str(widget.content) != drawn:
+            widget.update(drawn)
+            # Other hints may take another row, and the pane above them moves
+            # by it: a conversation's rows are counted again once the layout
+            # has, so its last line is never cut off under its question --
+            # the ask row no longer comes and goes between two questions to
+            # make that recount (item 6 of the plan).
+            self.call_after_refresh(self._render_talks)
 
     def _answering(self) -> bool:
         return isinstance(self.focused, AnswerField)
@@ -4599,13 +4707,27 @@ class WatchApp(App[None]):
         return True
 
     def action_run_agents(self) -> None:
-        """Enter on the Agents pane: `samt agents`' body as its conversation,
-        with the flags the window was started with (`agents_run`). Its screen
-        says what it sends and costs, then asks; nothing is spent before a yes."""
-        self._command(*agents_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
+        """Enter on the Agents pane's row: `samt agents`' body as its
+        conversation, with the flags the window was started with
+        (`agents_run`). Its screen says what it sends and costs, then asks;
+        nothing is spent before a yes."""
+        self._command(
+            *agents_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread, self._stored_from_thread)
+        )
+
+    def _stored_from_thread(self, at: str) -> None:
+        """From the agents' worker: the result it stored, by its instant."""
+        self.call_from_thread(self._agents_stored, at)
+
+    def _agents_stored(self, at: str) -> None:
+        """On the loop: the run on the Agents pane stored its result at `at`
+        (`ran_shown` compares the newest stored result's with it)."""
+        talked = self.session.talks.get("agents")
+        if talked is not None:
+            talked.stored_at = at
 
     def action_write_next(self) -> None:
-        """Enter on the Next pane: `samt next`'s body as its conversation, with
+        """Enter on the Next pane's row: `samt next`'s body as its conversation, with
         the flags the window was started with (`next_run`). Its screen says
         what it sends and costs, then asks; nothing is spent before a yes."""
         self._command(*next_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
@@ -4618,7 +4740,7 @@ class WatchApp(App[None]):
         self._command(*investigate_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
 
     def action_probe(self) -> None:
-        """Enter on the Health tab: `samt doctor`'s body, online, as the tab's
+        """Enter on the Health tab's row: `samt doctor`'s body, online, as the tab's
         conversation (`probe_run`): the probe's four items and `Run it?
         [y/N]` before its call. Nothing on Settings' other tabs."""
         if self.session.screen == "health":
@@ -4682,11 +4804,13 @@ class WatchApp(App[None]):
         self._render_talks()
 
     def _went(self, words: str) -> None:
-        """On the loop: where the command running is now, on the status line,
-        which is all it changes."""
+        """On the loop: where the command running is now, on the status line
+        and on its question's row where it runs on the pane shown, which is
+        all it changes."""
         self.session.on_went(words)
         if self.is_running:
             self.query_one("#askrow").border_subtitle = status(self.session)[0]
+            self._render_talks()
 
     def _asked(self, prompt: str, secret: bool) -> None:
         """On the loop: the command's question, last in its pane, the field
@@ -4804,6 +4928,18 @@ class WatchApp(App[None]):
         if isinstance(item, TodoItem) and item.todo.runs == "investigate":
             # The Report tab's row: `samt check --deep`, which asks first.
             self.action_investigate()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == AGENTS_RUNS:
+            # The Agents pane's row: `samt agents`, which asks first.
+            self.action_run_agents()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == NEXT_RUNS:
+            # The Next pane's row: `samt next`, which asks first.
+            self.action_write_next()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == PROBE_RUNS:
+            # The Health tab's row: `samt doctor`'s probe, which asks first.
+            self.action_probe()
             return
         if isinstance(item, TodoItem) and item.todo.runs == KEPT_RUNS:
             # The investigator's run as --details shows it: opened or closed.
@@ -5163,6 +5299,7 @@ class WatchApp(App[None]):
         self._render_next()
         self._render_history()
         self._render_settings()
+        self._render_pane_rows()
         self.query_one("#agents", Static).update("\n".join(pane_lines(session, "agents")))
         self._render_overview()
         lines = summary(session)
@@ -5190,7 +5327,7 @@ class WatchApp(App[None]):
             self.call_after_refresh(self._render_talks)
         askrow.border_subtitle = status(session)[0]
         self.query_one("#ask", Input).placeholder = ASK_WITHHELD_PLACEHOLDER if screen in WITHHELD else ASK_PLACEHOLDER
-        self.query_one("#hints", Static).update(hints(session, self._menu_focused(), self._answering(), self._counting()))
+        self._draw_hints()
         self._render_talks()
         self._render_setup_rows()
         self._render_measure_rows()
@@ -5234,7 +5371,7 @@ class WatchApp(App[None]):
         widget.clear()
         if not rows:
             return
-        widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
+        widget.extend(TodoItem(row, 2, 0, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
 
     def _render_sealed(self, width: int | None = None) -> None:
@@ -5255,9 +5392,28 @@ class WatchApp(App[None]):
         if not rows:
             return
         number = max(len(row.number) for row in rows)
-        key = max(len(row.key) for row in rows)
-        widget.extend(TodoItem(row, 2, number, key, opinion=False) for row in rows)
+        widget.extend(TodoItem(row, 2, number, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+
+    def _render_pane_rows(self) -> None:
+        """The Agents pane's, the Next pane's and the Health tab's rows (item 7
+        of the plan), each rebuilt only when it
+        changed -- the Agents row says `again` once a result is stored -- the
+        highlight on its first row; the Health tab's shown on that tab alone."""
+        session = self.session
+        self.query_one("#health-rows").set_class(session.screen == "health", "-shown")
+        for widget_id, rows in (
+            ("#agents-rows", agents_rows(bool(session.findings))),
+            ("#next-rows", next_rows()),
+            ("#health-rows", health_rows()),
+        ):
+            if self._pane_rows.get(widget_id) == rows:
+                continue
+            self._pane_rows[widget_id] = rows
+            widget = self.query_one(widget_id, ListView)
+            widget.clear()
+            widget.extend(TodoItem(row, 0, 0, opinion=False) for row in rows)
+            widget.index = 0
 
     def _render_next(self, width: int | None = None) -> None:
         """Next: `samt next`'s store and what it could name (`next_lines`),
@@ -5329,8 +5485,13 @@ class WatchApp(App[None]):
         self.query_one("#pane-settings").set_class(hooks, "-talking")
         self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
         agents = session.talking == "agents"
+        ran = ran_shown(session)
         self.query_one("#pane-agents").set_class(agents, "-talking")
-        self.query_one("#talk-agents", Conversation).set_class(agents, "-whole")
+        self.query_one("#pane-agents").set_class(ran, "-ran")
+        self.query_one("#pane-agents").set_class(
+            not agents and not ran and talk_shown(session, "agents") is not None, "-both"
+        )
+        self.query_one("#talk-agents", Conversation).set_class(agents or ran, "-whole")
         writing = session.talking == "next"
         self.query_one("#pane-next").set_class(writing, "-talking")
         self.query_one("#talk-next", Conversation).set_class(writing, "-whole")
@@ -5351,6 +5512,9 @@ class WatchApp(App[None]):
             if talked is None:
                 continue
             asking = talked.asking if session.talking == screen else None
+            # Running here with no question waiting: the question's row stays,
+            # saying what the command does, in the ask row's place.
+            working = asking is None and session.talking == screen
             shown = talked.shown()
             # Broken at the pane's width under each line's own column (`reflowed`).
             fits = self._text_width() - 2
@@ -5361,7 +5525,7 @@ class WatchApp(App[None]):
             whole_here = (
                 (whole and screen == "home")
                 or (hooks and screen == session.talking)
-                or (agents and screen == "agents")
+                or ((agents or ran) and screen == "agents")
                 or (writing and screen == "next")
                 or (investigating and screen == session.talking)
             )
@@ -5378,8 +5542,14 @@ class WatchApp(App[None]):
             # No taller than the pane lets the conversation be, so the lines it
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.
+            # Once the agents' run ended with the pane, its row is under it.
+            below = self.query_one("#agents-rows").outer_size.height or 1 if ran and screen == "agents" else 0
             said.styles.max_height = talk_rows(
-                widget.parent.size.height if widget.parent else 0, asking is not None, whole_here, bare=whole_here and screen in bare
+                widget.parent.size.height if widget.parent else 0,
+                asking is not None or working,
+                whole_here,
+                bare=whole_here and screen in bare,
+                below=below,
             )
             # Anchored, not scrolled once: the last line stays in view through
             # what moves after -- the question's row going, the rows above
@@ -5405,10 +5575,14 @@ class WatchApp(App[None]):
                     assert isinstance(said, Transcript)
                     said.pending = (region, opened)
                     said.call_after_refresh(said.scroll_pending)
-            widget.query_one(".question").set_class(asking is not None, "-shown")
-            widget.query_one(".prompt", Static).update(Text(asking or ""))
-            widget.query_one(".answer").set_class(talked.secret, "-off")
-            widget.query_one(".hidden").set_class(not talked.secret, "-off")
+            widget.query_one(".question").set_class(asking is not None or working, "-shown")
+            if working:
+                said_first = f"{session.said}  " if session.said else ""
+                widget.query_one(".prompt", Static).update(Text(said_first + working_words(session), style=SECONDARY))
+            else:
+                widget.query_one(".prompt", Static).update(Text(asking or ""))
+            widget.query_one(".answer").set_class(working or talked.secret, "-off")
+            widget.query_one(".hidden").set_class(working or not talked.secret, "-off")
 
     @staticmethod
     def _plain_talk(shown: list[str], fits: int, talked: "Talked") -> Text:
@@ -5430,7 +5604,7 @@ class WatchApp(App[None]):
         self._setup_rows = rows
         index = widget.index
         widget.clear()
-        widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in rows), opinion=False) for row in rows)
+        widget.extend(TodoItem(row, 2, 0, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
 
     def _render_measure_rows(self) -> None:
@@ -5441,7 +5615,7 @@ class WatchApp(App[None]):
         if not self._measure_rows:
             built = measure_rows()
             self._measure_rows = True
-            widget.extend(TodoItem(row, 2, 0, max(len(each.key) for each in built), opinion=False) for row in built)
+            widget.extend(TodoItem(row, 2, 0, opinion=False) for row in built)
             widget.index = 0
 
     def _render_hooks(self, width: int | None = None) -> None:
@@ -5459,7 +5633,7 @@ class WatchApp(App[None]):
         if not self._hooks_rows:
             built = hooks_rows()
             self._hooks_rows = True
-            rows.extend(TodoItem(row, 2, 0, max(len(each.key) for each in built), opinion=False) for row in built)
+            rows.extend(TodoItem(row, 2, 0, opinion=False) for row in built)
             rows.index = 0
         if session.choosing is None:
             return
@@ -5627,7 +5801,9 @@ class WatchApp(App[None]):
             head, rows = self._list_screen()
             lines = rows_text(head, rows)
         else:
-            lines = pane_lines(session, screen)
+            # The stored section is not drawn while the run that stored it
+            # has the Agents pane (`ran_shown`): its lines are the run's.
+            lines = [] if screen == "agents" and ran_shown(session) else pane_lines(session, screen)
             if screen == "setup":
                 rows = setup_rows(session.consent.paused, session.consent.set_up)
                 lines += [line for row in rows for line in row.lines()]
@@ -5640,6 +5816,11 @@ class WatchApp(App[None]):
         talk = talk_lines(session, screen)
         if talk:
             lines = [*lines, "", *talk]
+        # The Agents, Next and Health rows, under the lines and the run, as
+        # drawn; none while their command runs, which hides them.
+        below = {"agents": agents_rows(bool(session.findings)), "next": next_rows(), "health": health_rows()}.get(screen)
+        if below and session.talking != screen:
+            lines += ["", *(line for row in below for line in row.lines())]
         return "\n".join(lines)
 
     # -- the report body: the outline --

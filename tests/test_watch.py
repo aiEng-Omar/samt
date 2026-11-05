@@ -1343,8 +1343,13 @@ async def test_the_chat_is_told_the_screen_the_question_was_typed_on(planted: Pa
             # `startswith`: Setup's rows follow its lines, read yet or not.
             await reached(app, pilot, lambda: not app.screen_text().startswith(samt.watch.READING))
             assert app.session.chat_view(5, app.screen_text()).screen == screen
-            # Setup's rows that start a command are on its screen too.
-            rows = [line for row in samt.views.setup_rows(False, True) for line in row.lines()] if screen == "setup" else []
+            # Setup's rows that start a command are on its screen too; the
+            # Agents and Next panes' row beneath their lines (item 7).
+            rows = {
+                "setup": [line for row in samt.views.setup_rows(False, True) for line in row.lines()],
+                "agents": ["", *samt.views.agents_rows(False)[0].lines()],
+                "next": ["", *samt.views.next_rows()[0].lines()],
+            }.get(screen, [])
             assert app.screen_text() == "\n".join([*pane_lines(app.session, pane), *rows])
         assert app.screen_text().startswith(f"{planted.resolve()}: set up")
 
@@ -2996,7 +3001,7 @@ def test_shift_c_is_priced_by_the_rule_full_run_follows(planted: Path):
 def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=False))
-    assert "shift+c  check the project against the goal (no model call)" in "\n".join(home_lines(s))
+    assert "check the project against the goal (no model call)  shift+c" in "\n".join(home_lines(s))
     assert "shift+c check (no model call)" in hints(s)
     s.on_started(Tier.CHECK)
     assert status(s)[0].startswith("checking (no model call)...")
@@ -3008,7 +3013,7 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_c
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=True))
-    assert "shift+c  check the project against the goal (1 model call)" in "\n".join(home_lines(s))
+    assert "check the project against the goal (1 model call)  shift+c" in "\n".join(home_lines(s))
     assert "shift+c check (1 model call)" in hints(s)
     assert not any("no model call" in line for line in priced(s))
 
@@ -3337,7 +3342,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         # A result stored before this window opened: what --details adds to it
         # was not kept, and the pane says so (step 16).
         assert " ".join(shown(app, "#agents").split()) == " ".join(
-            " ".join([app.session.findings[0], samt.views.DETAILS_NOT_KEPT, f"enter  {samt.views.AGENTS_AGAIN_WORDS}"]).split()
+            " ".join([app.session.findings[0], samt.views.DETAILS_NOT_KEPT]).split()
         )
         assert "pane-agents" in ancestors(app.query_one("#agents"))
         # shift+c check (today's shift+r), shift+l look again (today's
@@ -3401,7 +3406,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
             "",
             samt.views.DETAILS_NOT_KEPT,
             "",
-            f"enter  {samt.views.AGENTS_AGAIN_WORDS}",
+            f"{samt.views.AGENTS_AGAIN_WORDS}  enter",
         ]
         assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
             set(PANE_IDS) - {"phases", "files", "history", "settings"}
@@ -3431,7 +3436,7 @@ async def test_the_sidebar_arrows_open_the_pane_and_right_or_enter_moves_into_it
         # Enter moves focus into it.
         await pilot.press("enter")
         await pilot.pause()
-        assert app.session.pane == "agents" and app.query_one("#agents-scroll").has_focus
+        assert app.session.pane == "agents" and app.query_one("#agents-rows").has_focus
         # ← from the pane returns to the sidebar; so does Escape.
         await pilot.press("left")
         await pilot.pause()
@@ -3568,7 +3573,7 @@ def test_a_look_names_the_missing_files_and_home_says_there_is_no_goal(planted: 
     s.on_look_done(looked)
     lines = home_lines(s)
     assert lines[0].startswith("This folder has no goal yet.")
-    assert "1  enter  create FINAL_RESULT.md (free; nothing that exists is changed)" in lines
+    assert "1  create FINAL_RESULT.md (free; nothing that exists is changed)  enter" in lines
     # A goal that reads is not a folder with no goal.
     write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` exists\n")
     s.on_look_done(look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never))
@@ -3588,7 +3593,7 @@ def test_a_look_says_when_the_goal_is_still_the_scaffold_and_home_offers_the_dra
     s.on_look_done(looked)
     rows = samt.views.start_here(home_facts(s))
     assert rows[0].words.startswith("describe what you are building; samt drafts the goal")
-    assert rows[1].key == "shift+c"
+    assert rows[1].where == "shift+c"
 
 
 def test_a_look_relays_the_record_and_the_agents_through_the_cli(planted: Path):
@@ -3604,7 +3609,7 @@ def test_a_look_relays_the_record_and_the_agents_through_the_cli(planted: Path):
     assert checks == ("on record, 2026-10-27 18:31 (issued then, against the disk as it was then)", record[1])
     lines = home_lines(s)
     assert "Agents      2026-10-27 18:40: complete; 1 kept (the agents' opinions)" in lines
-    assert "drift  app/telemetry.py sends the report to a server  enter: Agents" in lines
+    assert "drift  on app/telemetry.py: sends the report to a server  enter: Agents" in lines
     # Before the session's first check the record is display; after it, the
     # session's own report is what Home summarises.
     s.on_check_done(judged(planted), datetime(2026, 10, 29, 14, 2))
@@ -3712,7 +3717,7 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         # row is the key's own, and Enter on it starts nothing. The last is the
         # note this folder's coding agent has not been given, under "Needs you".
         rows = [item.todo for item in items if isinstance(item, samt.watch.TodoItem)]
-        assert [row.key for row in rows] == ["", "shift+c", "shift+a", ""]
+        assert [row.where for row in rows] == ["enter: Settings", "shift+c", "enter: Agents", "enter"]
         assert rows[-1].runs == "note"
         await pilot.press("down", "enter")
         await settle(app, pilot, only_quiet)
@@ -3863,7 +3868,7 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
         await pilot.press("O")
         expected = {
             "setup": list(samt.cli.setup_lines(planted)),
-            "health": [*samt.cli.health_lines(planted), *samt.watch.HEALTH_PROBE],
+            "health": list(samt.cli.health_lines(planted)),
             "measure": list(samt.cli.measure_lines(planted)),
             "hooks": [*samt.cli.hooks_lines(planted), *samt.watch.MCP],
         }
@@ -3876,9 +3881,10 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
             assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
             # The rows that start a command are on the screen the chat is shown.
             rows = {
-                "setup": [f"enter  {each}" for each in SETUP_ROWS],
-                "measure": [f"enter  {each}" for each in MEASURE_ROWS],
-                "hooks": [f"enter  {each}" for each in HOOKS_ROWS],
+                "setup": [f"{each}  enter" for each in SETUP_ROWS],
+                "health": ["", f"{samt.views.PROBE_WORDS}  enter"],
+                "measure": [f"{each}  enter" for each in MEASURE_ROWS],
+                "hooks": [f"{each}  enter" for each in HOOKS_ROWS],
             }
             rows = rows.get(tab, [])
             assert app.screen_text().splitlines() == [*lines, *rows]
@@ -4119,7 +4125,7 @@ async def test_sync_from_home_runs_the_command_s_body_and_shows_its_lines(plante
         todo = app.query_one("#todo", ListView)
         rows = [item for item in todo.children if isinstance(item, samt.watch.TodoItem)]
         sync = [item for item in rows if item.todo.runs == "sync"]
-        assert [item.todo.where for item in sync] == ["enter: sync"]
+        assert [item.todo.where for item in sync] == ["enter"]
         todo.index = list(todo.children).index(sync[0])
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.talks["home"].code is not None and finished(app, Tier.LOOK) == 2)
@@ -4147,7 +4153,7 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         assert app.focused is rows and rows.display
         assert [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"]
         assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
-        assert app.screen_text().splitlines()[-3:] == [f"enter  {each}" for each in SETUP_ROWS]
+        assert app.screen_text().splitlines()[-3:] == [f"{each}  enter" for each in SETUP_ROWS]
         rows.index = 1
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.consent.paused and app.session.talks["setup"].code == 0)
@@ -4673,7 +4679,7 @@ async def test_a_folder_never_set_up_offers_setup_s_questions_alone(planted: Pat
         assert rows.children[0].todo.runs == "setup"
         lines = app.screen_text().splitlines()
         assert lines[:2] == [f"{planted.resolve()}: never set up", "  manual until `samt setup` is run here"]
-        assert lines[-1] == f"enter  {samt.views.FIRST_SETUP_WORDS}"
+        assert lines[-1] == f"{samt.views.FIRST_SETUP_WORDS}  enter"
         # No line says to go to a terminal for it any more.
         assert not any("in a terminal" in line for line in lines)
 
@@ -6057,9 +6063,10 @@ def agents_client(monkeypatch, *, answered: bool = True):
 
 
 async def run_agents_row(app, pilot) -> None:
-    """The Agents pane opened, and Enter on it."""
+    """The Agents pane opened, and Enter on its row (item 7 of
+    the plan), which has focus when the pane opens."""
     await pilot.press("A")
-    await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+    await reached(app, pilot, lambda: app.focused is app.query_one("#agents-rows"))
     await pilot.press("enter")
 
 
@@ -6071,10 +6078,11 @@ async def test_the_agents_pane_says_what_the_agents_are_and_the_line_that_runs_t
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("A")
-        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
-        assert pane_lines(app.session, "agents") == [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-rows"))
+        assert pane_lines(app.session, "agents") == [AGENTS_ABOUT, "", NEVER_RUN]
         assert " ".join(shown(app, "#agents").split()) == " ".join(" ".join(pane_lines(app.session, "agents")).split())
-        assert hints(app.session).startswith("↑↓ scroll  enter run the agents  esc menu")
+        assert [item.todo.words for item in app.query_one("#agents-rows").children] == [AGENTS_RUN_WORDS]
+        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
         assert app.query_one("#title-agents").display and not app.query_one("#talk-agents").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
     assert calls == []
@@ -6092,7 +6100,7 @@ async def test_home_s_agents_row_opens_the_pane_on_its_line_and_starts_nothing(p
         rows.index = at
         rows.focus()
         await pilot.press("enter")
-        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-rows"))
         assert app.session.pane == "agents" and app.session.talks == {} and app.session.busy is None
     assert calls == []
 
@@ -6153,8 +6161,13 @@ async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_wha
         assert findings.latest(root) is not None
         await reached(app, pilot, lambda: app.session.findings != ())
         assert app.session.findings == samt.cli.agents_lines(root)
-        assert pane_lines(app.session, "agents")[-1] == f"enter  {samt.views.AGENTS_AGAIN_WORDS}"
-        assert app.query_one("#agents-scroll").display and app.query_one("#title-agents").display
+        # The result stored is this run's: the run keeps the pane, the stored
+        # section is not drawn above it, the row is beneath it (item 8).
+        await reached(app, pilot, lambda: samt.watch.ran_shown(app.session))
+        await pilot.pause()
+        assert not app.query_one("#agents-scroll").display and not app.query_one("#title-agents").display
+        assert [item.todo.words for item in app.query_one("#agents-rows").children] == [samt.views.AGENTS_AGAIN_WORDS]
+        assert app.query_one("#agents-rows").display
         # Focus on the result's count lines, which --details would print
         # more under (step 16); opening the pane again goes to its own lines.
         assert isinstance(app.focused, samt.watch.Transcript) and app.session.talks["agents"].count_lines()
@@ -6185,8 +6198,8 @@ async def test_enter_alone_escape_or_no_at_the_agents_question_spends_nothing(pl
         assert talked.code == 0 and talked.lines[-1] == f"samt: {AGENTS_NOT_RUN}"
         assert app.session.runs == 0 and app.session.report is None
         # The pane's own lines come back, the line that runs them under them.
-        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-scroll"))
-        assert pane_lines(app.session, "agents")[-1] == f"enter  {samt.views.AGENTS_RUN_WORDS}"
+        await reached(app, pilot, lambda: app.focused is app.query_one("#agents-rows"))
+        assert [item.todo.words for item in app.query_one("#agents-rows").children] == [samt.views.AGENTS_RUN_WORDS]
     assert client.calls == [] and calls == []
     assert ledger.read(planted)[0] == [] and findings.latest(planted) is None and history.read(planted)[0] == []
 
@@ -6361,7 +6374,8 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
             labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
             assert labels == ["Does:", "Model:", "Sent:", "Cost:"], "\n".join(rows)
             assert isinstance(app.focused, samt.watch.AnswerField)
-            # Answered -- no, as Escape is -- the ask row is back.
+            # Answered -- no, as Escape is -- and the conversation ended: the
+            # ask row is back.
             await answer_setup(app, pilot, [None] * 4, screen=where)
             assert not app.session.asked_here
             await pilot.pause()
@@ -6371,21 +6385,27 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
             agents_remove(removed)
 
 
-def test_the_ask_row_steps_aside_only_for_a_question_on_the_screen_shown():
-    """A question waiting on another pane leaves the ask row where it is: the
-    status line on its frame is what says the question waits."""
+def test_the_ask_row_steps_aside_only_for_a_conversation_on_the_screen_shown():
+    """A conversation running on another pane leaves the ask row where it is:
+    the status line on its frame is what says the question waits. On the
+    pane shown it steps aside from the first line to the end (item 6 of
+    the plan), not only while a question waits."""
     s = session()
     s.on_open("agents")
     assert not s.asked_here
     assert s.on_talk("agents", "samt agents") is Tier.COMMAND
     s.on_started(Tier.COMMAND)
-    assert not s.asked_here  # running, nothing asked yet
+    assert s.asked_here  # running, nothing asked yet
     s.on_asked("Send this to OpenRouter? [y/N] ", False)
     assert s.asked_here
     s.on_open("home")
     assert not s.asked_here and "samt agents: waiting for your answer" in status(s)[0]
     s.on_open("agents")
     s.on_answered("n")
+    assert s.asked_here  # answered, the command still running
+    s.on_went("the judge, model call 2")
+    assert samt.watch.working_words(s) == "samt agents: the judge, model call 2..."
+    s.on_talk_done(0)
     assert not s.asked_here
 
 
@@ -6418,9 +6438,10 @@ def next_client(monkeypatch, *, answered: bool = True):
 
 
 async def write_next_row(app, pilot) -> None:
-    """The Next pane opened, and Enter on it."""
+    """The Next pane opened, and Enter on its row, which has focus when the
+    pane opens."""
     await pilot.press("N")
-    await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
+    await reached(app, pilot, lambda: app.focused is app.query_one("#next-rows"))
     await pilot.press("enter")
 
 
@@ -6443,11 +6464,12 @@ async def test_the_next_pane_says_what_samt_next_does_what_it_could_name_and_the
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await pilot.press("N")
-        await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
+        await reached(app, pilot, lambda: app.focused is app.query_one("#next-rows"))
         # No check in the session and none on record: named from the one it runs first.
-        assert pane_lines(app.session, "next") == [NEXT_ABOUT, "", NEXT_UNCHECKED, NEXT_NONE_STORED, "", f"enter  {NEXT_RUN_WORDS}"]
+        assert pane_lines(app.session, "next") == [NEXT_ABOUT, "", NEXT_UNCHECKED, NEXT_NONE_STORED]
         assert " ".join(shown(app, "#next").split()) == " ".join(" ".join(pane_lines(app.session, "next")).split())
-        assert hints(app.session).startswith("↑↓ scroll  enter write instructions  esc menu")
+        assert [item.todo.words for item in app.query_one("#next-rows").children] == [NEXT_RUN_WORDS]
+        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
         assert app.query_one("#title-next").display and not app.query_one("#talk-next").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
         # After a check: what samt next could write, each as its title names it.
@@ -6550,8 +6572,9 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
         assert "approved, waiting for your coding agent's next stop" in shown_lines
         assert "deleted: 1 (not proposed again while its fact stands)" in shown_lines
         assert "samt can name 0 more instructions now" in shown_lines
-        assert shown_lines[-1] == f"enter  {samt.views.NEXT_RUN_WORDS}"
+        assert shown_lines[-1] == "samt can name 0 more instructions now"
         assert app.query_one("#next-scroll").display and app.query_one("#title-next").display
+        assert app.query_one("#next-rows").display
         # Focus on the result's count lines, which --details would print
         # more under (step 16); opening the pane again goes to its own lines.
         assert isinstance(app.focused, samt.watch.Transcript) and app.session.talks["next"].count_lines()
@@ -6617,8 +6640,8 @@ async def test_enter_alone_escape_or_no_at_samt_next_s_question_spends_nothing(t
         talked = app.session.talks["next"]
         assert talked.code == 0 and talked.lines[-1] == f"samt: {NEXT_NOT_RUN}"
         assert app.session.runs == 0 and app.session.report is None
-        await reached(app, pilot, lambda: app.focused is app.query_one("#next-scroll"))
-        assert pane_lines(app.session, "next")[-1] == f"enter  {samt.views.NEXT_RUN_WORDS}"
+        await reached(app, pilot, lambda: app.focused is app.query_one("#next-rows"))
+        assert [item.todo.words for item in app.query_one("#next-rows").children] == [samt.views.NEXT_RUN_WORDS]
     assert client.calls == [] and calls == []
     assert ledger.read(root)[0] == [] and instructions.read(root)[0] == [] and history.read(root)[0] == []
 
@@ -6696,13 +6719,13 @@ async def investigate_row(app, pilot) -> None:
 
 
 async def probe_line(app, pilot) -> None:
-    """Settings' Health tab opened, and Enter on it."""
+    """Settings' Health tab opened, and Enter on its row."""
     await pilot.press("O")
     await reached(app, pilot, lambda: app.session.screen == "setup")
     app.query_one("#tabs-settings").focus()
     await pilot.press("right")
     await reached(app, pilot, lambda: app.session.screen == "health" and "health" in app.session.read)
-    app.query_one("#settings-scroll").focus()
+    app.query_one("#health-rows").focus()
     await pilot.press("enter")
 
 
@@ -6754,7 +6777,8 @@ async def test_the_report_tab_ends_on_its_two_run_rows_and_down_from_the_outline
             INVESTIGATOR_WORDS,
         ]
         drawn = frame(app)[0]
-        assert "shift+c  check (1 model call)" in drawn and "check with the investigator" in drawn
+        assert "check (1 model call)" in drawn and "check with the investigator" in drawn
+        assert any(row.rstrip(" │").endswith("shift+c") for row in drawn.splitlines())
         # After the outline's last line, ↓ comes down to the rows, ↑ goes back.
         outline = app.query_one("#lines", Tree)
         outline.cursor_line = outline.last_line
@@ -6765,7 +6789,7 @@ async def test_the_report_tab_ends_on_its_two_run_rows_and_down_from_the_outline
         await pilot.press("up", "up")
         assert app.focused is outline
         # The chat is shown the rows too; Enter on the check's row starts nothing.
-        assert f"enter  {INVESTIGATOR_WORDS}" in app.screen_text()
+        assert f"{INVESTIGATOR_WORDS}  enter" in app.screen_text()
         rows.index = 0
         rows.focus()
         await pilot.press("enter")
@@ -6857,7 +6881,7 @@ async def test_the_investigator_from_its_row_is_the_command_s_screen_and_records
         # For the chat too: apart, under their own title, after the outline and before the rows.
         text = app.screen_text().splitlines()
         assert text[text.index(observed[0]) - 1] == ""
-        assert text.index(observed[-1]) < text.index(f"enter  {samt.views.INVESTIGATOR_WORDS}")
+        assert text.index(observed[-1]) < text.index(f"{samt.views.INVESTIGATOR_WORDS}  enter")
         assert ASK_FIRST.strip() not in app.screen_text()
         colours |= frame(app)[1]
         # ↓ from the outline's last line: the observations, then the rows; ↑ back.
@@ -6959,8 +6983,8 @@ async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_aft
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await probe_line(app, pilot)
-        assert tab_lines(app.session, "health")[-2:] == list(samt.watch.HEALTH_PROBE)
-        assert hints(app.session).startswith("↑↓ scroll  enter run the probe  esc menu")
+        assert [item.todo.words for item in app.query_one("#health-rows").children] == [samt.views.PROBE_WORDS]
+        assert hints(app.session).startswith("↑↓ move  enter start  esc menu")
         await reached(app, pilot, lambda: app.session.waiting is not None)
         talked = app.session.talks["health"]
         assert talked.command == "samt doctor" and talked.asking == ASK_FIRST
@@ -6982,13 +7006,13 @@ async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_aft
         # first, in place of its offline read; the conversation steps aside.
         await reached(app, pilot, lambda: app.query_one("#settings-scroll").display)
         checks = after[1:]
-        assert tab_lines(app.session, "health") == [*checks, *samt.watch.HEALTH_PROBE]
+        assert tab_lines(app.session, "health") == checks and app.query_one("#health-rows").display
         assert talked.handed and not app.query_one("#talk-settings").has_class("-shown")
         assert shown(app, "#settings").splitlines()[0] == checks[0]
         # Opened again, the tab reads its offline checks, as it does every time.
         await pilot.press("H")
         await probe_line_opened(app, pilot)
-        await reached(app, pilot, lambda: tab_lines(app.session, "health")[:-2] == list(samt.cli.health_lines(root)))
+        await reached(app, pilot, lambda: tab_lines(app.session, "health") == list(samt.cli.health_lines(root)))
         assert len(client.calls) == 1
 
 
@@ -7019,7 +7043,7 @@ async def test_enter_alone_escape_or_no_at_the_probe_s_question_spends_nothing(t
         assert talked.code == 0 and talked.lines[-1] == f"samt: {samt.cli.screen.said('not_run')}"
         assert not talked.handed and app.query_one("#talk-settings").has_class("-shown")
         # The tab's lines are still its offline read.
-        await reached(app, pilot, lambda: tab_lines(app.session, "health")[:-2] == list(samt.cli.health_lines(root)))
+        await reached(app, pilot, lambda: tab_lines(app.session, "health") == list(samt.cli.health_lines(root)))
     assert client.calls == [] and ledger.read(root)[0] == []
 
 
@@ -7123,7 +7147,7 @@ def test_the_sealed_tab_is_phases_fifth_and_its_rows_are_samt_seal_as_typed(tmp_
             SealRow("abcdef0123456789", sealed=True, orphan=True),
         ]
     )
-    assert [(row.number, row.key, row.words, row.runs) for row in rows] == [
+    assert [(row.number, row.where, row.words, row.runs) for row in rows] == [
         ("1.1", "enter", SEAL_SHOW_WORDS, "seal 1.1 --show"),
         ("1.1", "enter", SEAL_RUN_WORDS, "seal 1.1 --run"),
         ("1.1", "enter", SEAL_REMOVE_WORDS, "seal 1.1 --remove"),
@@ -8013,4 +8037,215 @@ async def test_a_y_typed_on_an_arabic_layout_in_the_window_is_said_and_asked_aga
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.busy is None)
     assert answers == ["y", ""]
+    assert calls == []
+
+
+# --- step 2 of the plan: the panes' rows and the conversation's room ---
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("screen", ["home", "agents", "next", "report", "hooks"])
+async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status_moves_to_the_question_row(
+    planted: Path, screen: str
+):
+    """Item 6: from the conversation's first line to its end the ask row is
+    off, not only while a question waits, and the pane keeps its rows; while
+    no question waits, the question's row says what the command does."""
+    gate, answers = threading.Event(), []
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        open_screen(app, screen)
+        await pilot.pause()
+        assert not app.query_one("#askrow").has_class("-off")
+        app._command("samt pausing", pausing_body(gate, answers))
+        talk = app._conversation(screen)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        await pilot.pause()
+        assert app.session.asked_here and app.query_one("#askrow").has_class("-off")
+        # The pane's rows and the hints' rows together: the hints may differ
+        # (item 15), the ask row never comes back between.
+        room = talk.parent.size.height + app.query_one("#hints").size.height
+        await pilot.press("y", "enter")
+        await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is None)
+        app._went("model call 2")
+        await pilot.pause()
+        await pilot.pause()
+        # Between the two questions: still aside, the chat too, and the
+        # question's row says what the command does, with no field.
+        assert app.session.asked_here and app.query_one("#askrow").has_class("-off")
+        assert not app.query_one("#askrow").display and not app.query_one("#chat").display
+        assert talk.query_one(".question").display
+        assert shown(app, f"#{talk.id} .prompt") == "samt pausing: model call 2..."
+        assert not talk.query_one(".answer").display and not talk.query_one(".hidden").display
+        assert talk.parent.size.height + app.query_one("#hints").size.height == room
+        gate.set()
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        await pilot.pause()
+        assert app.query_one("#askrow").has_class("-off")
+        assert talk.query_one(".answer").display and shown(app, f"#{talk.id} .prompt") == "second? [y/N] "
+        await pilot.press("escape")
+        await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
+        await pilot.pause()
+        # Ended: the ask row is back, and the question's row is gone.
+        assert not app.session.asked_here and not app.query_one("#askrow").has_class("-off")
+        assert app.query_one("#askrow").display and not talk.query_one(".question").display
+    assert answers == ["y", None]
+    assert calls == []
+
+
+
+@pytest.mark.anyio
+async def test_the_last_line_said_is_right_above_each_question_at_80_by_24(planted: Path):
+    """Found building item 6: with the ask row aside for the whole
+    conversation nothing recounted the transcript's rows when a question
+    came, and the answer field's hints take a row more than the working
+    ones at 80 columns -- the line said last was cut off under the question.
+    The hints changing now recounts them (`_draw_hints`)."""
+    gate, answers = threading.Event(), []
+
+    def body(root: Path, talk: samt.cli.Talk) -> None:
+        talk.say("samt long: a title", file=sys.stderr)
+        for round_, question in enumerate(("first? [y/N] ", "second? [y/N] ")):
+            for number in range(1, 41):
+                talk.say(f"line {round_ * 40 + number}", file=sys.stderr)
+            try:
+                answers.append(talk.ask(question))
+            except EOFError:
+                answers.append(None)
+                return
+            gate.wait(20)
+
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        open_screen(app, "agents")
+        await pilot.pause()
+        app._command("samt long", body)
+        for last, question in (("line 40", "first? [y/N]"), ("line 80", "second? [y/N]")):
+            await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
+            await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+            await pilot.pause()
+            await pilot.pause()
+            rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
+            at = next(index for index, row in enumerate(rows) if row.startswith(question))
+            assert rows[at - 1].split()[:2] == last.split(), "\n".join(rows)  # a scrollbar may share the row
+            gate.set()
+            await pilot.pause(0.35)
+            await pilot.press("y", "enter")
+        await settle(app, pilot, lambda: app.session.busy is None)
+    assert answers == ["y", "y"] and calls == []
+
+async def health_tab(app, pilot) -> None:
+    """Settings' Health tab opened, read."""
+    await pilot.press("O")
+    await reached(app, pilot, lambda: app.session.screen == "setup")
+    app.query_one("#tabs-settings").focus()
+    await pilot.press("right")
+    await reached(app, pilot, lambda: app.session.screen == "health" and "health" in app.session.read)
+    app._focus_screen()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "pane, rows, above, words",
+    [
+        ("agents", "#agents-rows", "#agents-scroll", samt.views.AGENTS_RUN_WORDS),
+        ("next", "#next-rows", "#next-scroll", samt.views.NEXT_RUN_WORDS),
+        ("health", "#health-rows", "#settings-scroll", samt.views.PROBE_WORDS),
+    ],
+)
+async def test_the_agents_next_and_health_rows_are_a_list_with_the_highlight_focused_when_the_pane_opens(
+    planted: Path, pane: str, rows: str, above: str, words: str
+):
+    """Item 7: the line Enter starts is a row of a list of its own under the
+    text, with the highlight bar, focused when the pane opens; ↑ on it goes
+    up into the text, ↓ at the text's end comes back down. Item 14: `enter`
+    on its right, bright while highlighted."""
+    app, calls, _ = make_app(planted, typed_timeout=5)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        if pane == "health":
+            await health_tab(app, pilot)
+        else:
+            await pilot.press(pane[0])
+        await reached(app, pilot, lambda: app.focused is app.query_one(rows))
+        listed = app.query_one(rows, ListView)
+        [item] = list(listed.children)
+        assert item.todo.words == words and item.todo.where == "enter" and item.has_class("-highlight")
+        # The text above holds no line Enter starts.
+        assert words not in shown(app, {"agents": "#agents", "next": "#next", "health": "#settings"}[pane])
+        assert hints(app.session).startswith("↑↓ move  enter start")
+        assert any(row.rstrip(" │").endswith("enter") for row in frame(app)[0].splitlines())
+        await pilot.press("up")
+        await reached(app, pilot, lambda: app.focused is app.query_one(above))
+        app.query_one(above).scroll_end(animate=False)
+        await pilot.pause()
+        await pilot.press("down")
+        await reached(app, pilot, lambda: app.focused is app.query_one(rows))
+        assert app.session.busy is None and app.session.talks == {}
+    assert calls == []
+
+
+def test_a_row_s_right_column_is_bright_on_the_highlighted_row_and_secondary_on_the_others():
+    """Item 14: what Enter does on the right, bright on the highlighted row."""
+    from samt.watch import BRIGHT, SECONDARY, TodoItem
+
+    item = TodoItem(samt.views.Todo(number="", words="run it", where="enter", runs="x"), 0, 0, opinion=False)
+
+    def right(bright: bool) -> str:
+        table = item._drawn(bright).renderable
+        cell = table.columns[-1]._cells[0]
+        return str(cell.style)
+
+    assert right(True) == BRIGHT and right(False) == SECONDARY
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+async def test_the_agents_pane_after_a_run_here_is_the_run_with_its_row_beneath_and_no_stored_section(
+    tmp_path: Path, monkeypatch, agents_keyed, size
+):
+    """Item 8: once the run ended and the newest stored result is its own,
+    the stored section is not drawn above the transcript (it is the run's
+    result, printed already), the transcript keeps the pane, and the row is
+    right beneath it -- no gap. A second run answered no stored nothing:
+    the stored result is the first's, and both are shown."""
+    root, _, _ = sample_project(tmp_path / "b")
+    agents_client(monkeypatch)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    async with app.run_test(size=size) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await run_agents_row(app, pilot)
+        await answer_setup(app, pilot, ["y"], screen="agents")
+        talked = app.session.talks["agents"]
+        assert talked.code == 0 and talked.stored_at is not None
+        await reached(app, pilot, lambda: samt.watch.ran_shown(app.session))
+        await pilot.pause()
+        await pilot.pause()
+        assert app.session.agents.at == talked.stored_at
+        assert app.query_one("#pane-agents").has_class("-ran")
+        assert not app.query_one("#agents-scroll").display and not app.query_one("#title-agents").display
+        assert app.query_one("#talk-agents").has_class("-whole") and app.query_one("#agents-rows").display
+        rows = [row.split("│", 1)[-1].rstrip() for row in frame(app)[0].splitlines()]
+        header = app.session.findings[0]
+        assert not any(header[:24] in row for row in rows), "\n".join(rows)
+        [at] = [index for index, row in enumerate(rows) if samt.views.AGENTS_AGAIN_WORDS in row]
+        # Right beneath the transcript's last line drawn: no empty row between.
+        assert rows[at - 1].strip(), "\n".join(rows)
+        last = conversation_lines(app, "#talk-agents")[-1].strip()
+        assert last and last[:20] in rows[at - 1] + rows[at - 2], "\n".join(rows)
+        # Again, answered no: nothing stored, so the stored result is the
+        # first run's, shown above this run's lines, and its details say
+        # they were not kept (the first run's conversation was replaced).
+        await run_agents_row(app, pilot)
+        await answer_setup(app, pilot, ["n"], screen="agents")
+        await settle(app, pilot, lambda: app.session.busy is None)
+        assert app.session.talks["agents"].stored_at is None and not samt.watch.ran_shown(app.session)
+        await pilot.pause()
+        assert app.query_one("#pane-agents").has_class("-both")
+        assert app.query_one("#agents-scroll").display and app.query_one("#agents-rows").display
+        assert pane_lines(app.session, "agents")[-1] == samt.views.DETAILS_NOT_KEPT
+        rows = [row.split("│", 1)[-1].rstrip() for row in frame(app)[0].splitlines()]
+        assert any(samt.views.AGENTS_AGAIN_WORDS in row for row in rows), "\n".join(rows)
     assert calls == []

@@ -1317,6 +1317,10 @@ class Agents:
     moment: str
     standing: str
     opinions: tuple[Opinion, ...] = ()
+    at: str = ""
+    """The stored instant, as stored: which run the result is. The window's
+    Agents pane compares it with its own run's (item 8 of
+    the plan); never shown."""
 
 
 @dataclass(frozen=True)
@@ -1368,24 +1372,30 @@ class Facts:
     nothing is wanted."""
 
 
+ENTER = "enter"
+"""On the right of a row Enter starts something on (`Todo.where`)."""
+
+
 @dataclass(frozen=True)
 class Todo:
-    """One row of Start here or of "Needs you": a number or a kind, the key
-    that does it from anywhere, its words, the lines beneath them, and on the
-    right where Enter goes. `opens` is the pane or tab Enter opens; `runs`, the command
-    Enter starts in the pane, by its name in the window's table
-    (`watch.COMMANDS`); neither, and Enter does nothing."""
+    """One row of a list Enter acts on -- Start here, "Needs you", a pane's
+    or a tab's rows: a number or a kind, its words, the lines beneath them,
+    and on the right what Enter does there (`where`): `enter` on a row that
+    starts something, `enter: <pane>` on one that opens a pane, `shift+c` on
+    the check's, which the key starts (one form for every row, item 14 of
+    the plan). `opens` is the pane or tab Enter
+    opens; `runs`, the command Enter starts in the pane, by its name in the
+    window's table (`watch.COMMANDS`); neither, and Enter does nothing."""
 
     number: str
     words: str
-    key: str = ""
     more: tuple[str, ...] = ()
     where: str = ""
     opens: str | None = None
     runs: str | None = None
 
     def lines(self) -> list[str]:
-        head = "  ".join(part for part in (self.number, self.key, self.words, self.where) if part)
+        head = "  ".join(part for part in (self.number, self.words, self.where) if part)
         return [head, *(f"    {line}" for line in self.more)]
 
 
@@ -1454,7 +1464,7 @@ def setup_rows(paused: bool, set_up: bool = True) -> list[Todo]:
         rows += [(RESUME_WORDS, "resume"), (RESUME_ALL_WORDS, "resume-all")]
     elif set_up:
         rows += [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
-    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
 
 
 AGENTS_START_WORDS = "the agents read the code against the goal (paid; asks first)"
@@ -1472,6 +1482,16 @@ AGENTS_ABOUT = (
 AGENTS_RUN_WORDS = "run the agents (paid; shows what it sends and costs, then asks)"
 AGENTS_AGAIN_WORDS = "run the agents again (paid; asks first)"
 
+AGENTS_RUNS = "agents"
+"""`Todo.runs` of the Agents pane's row: `samt agents`, which the window
+starts with the flags it was started with (`watch.agents_run`)."""
+
+NEXT_RUNS = "next"
+"""`Todo.runs` of the Next pane's row: `samt next` (`watch.next_run`)."""
+
+PROBE_RUNS = "probe"
+"""`Todo.runs` of the Health tab's row: `samt doctor`'s probe (`watch.probe_run`)."""
+
 
 DETAILS_NOT_KEPT = (
     "What --details adds to a run (each agent's rounds, the drops, the files no agent "
@@ -1482,17 +1502,22 @@ the plan): the store keeps none of it, so nothing here opens it."""
 
 
 def agents_pane(stored: Sequence[str], ran_here: bool = False) -> list[str]:
-    """The Agents pane outside a conversation: the newest stored result of
-    `samt agents` in `findings.window_lines`' words (`stored`), or what the
-    agents are and `never run here`; then the line Enter starts them on. Its
-    `samt agents` asks before anything is spent, as the command does. A
-    stored result from before this window opened (`ran_here` false) says
-    that what `--details` adds to it was not kept (`DETAILS_NOT_KEPT`); one
-    this window ran has it beneath its count lines, in the run's lines."""
+    """The Agents pane outside a conversation, above its row (`agents_rows`):
+    the newest stored result of `samt agents` in `findings.window_lines`'
+    words (`stored`), or what the agents are and `never run here`. A stored
+    result no run in this window made (`ran_here` false) says that what
+    `--details` adds to it was not kept (`DETAILS_NOT_KEPT`); one this window
+    ran has it beneath its count lines, in the run's lines."""
     if stored:
-        gone = [DETAILS_NOT_KEPT, ""] if not ran_here else []
-        return [*stored, "", *gone, f"enter  {AGENTS_AGAIN_WORDS}"]
-    return [AGENTS_ABOUT, "", NEVER_RUN, "", f"enter  {AGENTS_RUN_WORDS}"]
+        return [*stored, *(["", DETAILS_NOT_KEPT] if not ran_here else [])]
+    return [AGENTS_ABOUT, "", NEVER_RUN]
+
+
+def agents_rows(stored: bool) -> list[Todo]:
+    """The Agents pane's row, a list of its own under its text (item 7 of
+    the plan): `samt agents`, again once a result is
+    stored. Its screen says what it sends and costs, then asks."""
+    return [Todo(number="", words=AGENTS_AGAIN_WORDS if stored else AGENTS_RUN_WORDS, where=ENTER, runs=AGENTS_RUNS)]
 
 
 @dataclass(frozen=True)
@@ -1545,14 +1570,14 @@ NEXT_DELETED = "deleted: {count} (not proposed again while its fact stands)"
 
 
 def next_pane(store: NextStore, candidates: Sequence[str], checked: bool) -> list[str]:
-    """The Next pane outside a conversation: what `samt next` does; the store
-    read back, as `samt next` reads it before it proposes -- the approved
-    instructions waiting for the coding agent, the delivered, the cancelled
-    with why, and how many were deleted -- or that none is there; what it
-    could name now (`candidates`, `cli.next_candidates`' words), or, before
-    any check (`checked` false), that it names them from one; then the line
-    Enter starts it on. Display only: the store is code's, and nothing in
-    the pipeline reads it."""
+    """The Next pane outside a conversation, above its row (`next_rows`): what
+    `samt next` does; the store read back, as `samt next` reads it before it
+    proposes -- the approved instructions waiting for the coding agent, the
+    delivered, the cancelled with why, and how many were deleted -- or that
+    none is there; and what it could name now (`candidates`,
+    `cli.next_candidates`' words), or, before any check (`checked` false),
+    that it names them from one. Display only: the store is code's, and
+    nothing in the pipeline reads it."""
     more = "more " if store.kept else ""
     if len(candidates) == 1:
         named = [f"samt can name 1 {more}instruction now: {candidates[0]}"]
@@ -1562,9 +1587,8 @@ def next_pane(store: NextStore, candidates: Sequence[str], checked: bool) -> lis
         named = [f"samt can name 0 {more}instructions now"]
     else:
         named = [NEXT_UNCHECKED]
-    enter = ["", f"enter  {NEXT_RUN_WORDS}"]
     if not store.kept:
-        return [NEXT_ABOUT, "", *named, NEXT_NONE_STORED, *store.notes, *enter]
+        return [NEXT_ABOUT, "", *named, NEXT_NONE_STORED, *store.notes]
     lines = [NEXT_ABOUT, ""]
     listed = [each for each in store.kept if each.state != "deleted"]
     width = max((len(each.where) for each in listed), default=0)
@@ -1583,7 +1607,14 @@ def next_pane(store: NextStore, candidates: Sequence[str], checked: bool) -> lis
     deleted = sum(1 for each in store.kept if each.state == "deleted")
     if deleted:
         lines.append(NEXT_DELETED.format(count=deleted))
-    return [*lines, *store.notes, "", *named, *enter]
+    return [*lines, *store.notes, "", *named]
+
+
+def next_rows() -> list[Todo]:
+    """The Next pane's row, a list of its own under its text (item 7 of
+    the plan): `samt next`, whose screen says what it
+    sends and costs, then asks."""
+    return [Todo(number="", words=NEXT_RUN_WORDS, where=ENTER, runs=NEXT_RUNS)]
 
 
 HOOKS_INSTALL_WORDS = "install the hooks (free; says what it writes, then asks)"
@@ -1597,7 +1628,7 @@ def hooks_rows() -> list[Todo]:
     before anything is written, where the command line, whose flag is its
     consent, asks nothing."""
     rows = [(HOOKS_INSTALL_WORDS, "hooks-install"), (HOOKS_REMOVE_WORDS, "hooks-remove")]
-    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
 
 
 MEASURE_WORDS = "measure the checks and the observations (paid; asks first)"
@@ -1610,7 +1641,7 @@ def measure_rows() -> list[Todo]:
     observations, and `samt measure --layer agents`. Each is the command's
     body: its four items and `Run it? [y/N]` before anything is spent."""
     rows = [(MEASURE_WORDS, "measure"), (MEASURE_AGENTS_WORDS, "measure-agents")]
-    return [Todo(number="", key="enter", words=words, runs=runs) for words, runs in rows]
+    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
 
 
 INVESTIGATOR_WORDS = "check with the investigator (paid; asks first)"
@@ -1629,8 +1660,8 @@ def report_rows(price: str, model_needed: bool | None) -> list[Todo]:
     conversation, asking before anything is spent."""
     deep = INVESTIGATOR_FREE_WORDS.format(price=price) if model_needed is False else INVESTIGATOR_WORDS
     return [
-        Todo(number="", key="shift+c", words=f"check ({price})"),
-        Todo(number="", key="enter", words=deep, runs="investigate"),
+        Todo(number="", words=f"check ({price})", where="shift+c"),
+        Todo(number="", words=deep, where=ENTER, runs="investigate"),
     ]
 
 
@@ -1650,7 +1681,7 @@ def kept_row(lines: Sequence[str], open: bool) -> Todo:
     the lines beneath it open; Enter on it starts nothing."""
     mark = FOLD_GLYPH[open]
     words = f"{mark} " + KEPT_WORDS.format(count=f"{len(lines)} line{'s' if len(lines) != 1 else ''}")
-    return Todo(number="", key="enter", words=words, more=tuple(lines) if open else (), runs=KEPT_RUNS)
+    return Todo(number="", words=words, more=tuple(lines) if open else (), where=ENTER, runs=KEPT_RUNS)
 
 
 SEALED_ABOUT = (
@@ -1693,28 +1724,35 @@ def sealed_rows(rows: Iterable[Sealable]) -> list[Todo]:
     for row in rows:
         if row.orphan:
             todos += [
-                Todo(number="-", key="enter", words=SEAL_ORPHAN_SHOW_WORDS.format(id=row.label), runs=f"seal {row.label} --show"),
-                Todo(number="-", key="enter", words=SEAL_ORPHAN_REMOVE_WORDS.format(id=row.label), runs=f"seal {row.label} --remove"),
+                Todo(number="-", words=SEAL_ORPHAN_SHOW_WORDS.format(id=row.label), where=ENTER, runs=f"seal {row.label} --show"),
+                Todo(number="-", words=SEAL_ORPHAN_REMOVE_WORDS.format(id=row.label), where=ENTER, runs=f"seal {row.label} --remove"),
             ]
         elif row.sealed:
             runnable = True
             todos += [
-                Todo(number=row.label, key="enter", words=words, runs=f"seal {row.label}{flag}")
+                Todo(number=row.label, words=words, where=ENTER, runs=f"seal {row.label}{flag}")
                 for words, flag in ((SEAL_SHOW_WORDS, " --show"), (SEAL_RUN_WORDS, " --run"), (SEAL_REMOVE_WORDS, " --remove"))
             ]
         elif row.why is not None:
             todos.append(Todo(number=row.label, words=SEAL_CANNOT_WORDS.format(why=row.why)))
         else:
-            todos.append(Todo(number=row.label, key="enter", words=SEAL_DRAFT_WORDS, runs=f"seal {row.label}"))
+            todos.append(Todo(number=row.label, words=SEAL_DRAFT_WORDS, where=ENTER, runs=f"seal {row.label}"))
     if runnable:
-        todos.append(Todo(number="", key="enter", words=SEAL_RUN_ALL_WORDS, runs="seal --run"))
+        todos.append(Todo(number="", words=SEAL_RUN_ALL_WORDS, where=ENTER, runs="seal --run"))
     return todos
 
 
 PROBE_WORDS = (
     "run the probe (1 model call, a few hundred tokens, no project content; asks `Run it? [y/N]` first)"
 )
-"""The Health tab's last line: `samt doctor`'s probe, which Enter starts."""
+"""The Health tab's row: `samt doctor`'s probe, which Enter starts."""
+
+
+def health_rows() -> list[Todo]:
+    """The Health tab's row, a list of its own under the doctor's checks
+    (item 7 of the plan): the probe, which asks
+    `Run it? [y/N]` before its call."""
+    return [Todo(number="", words=PROBE_WORDS, where=ENTER, runs=PROBE_RUNS)]
 
 
 AGENTS_ASK = (
@@ -1824,7 +1862,7 @@ def draft_row(facts: Facts) -> Todo | None:
     if not facts.keyed:
         return Todo(number="", words=DRAFT_WORDS, more=(NEEDS_KEY,), where="enter: Settings", opens="setup")
     more = (f"creates {_files(facts.missing)} first ({UNCHANGED})",) if facts.missing else ()
-    return Todo(number="", words=DRAFT_WORDS, key="enter", more=more, runs="draft")
+    return Todo(number="", words=DRAFT_WORDS, more=more, where=ENTER, runs="draft")
 
 
 def _files(missing: tuple[str, ...]) -> str:
@@ -1841,7 +1879,7 @@ def start_here(facts: Facts) -> list[Todo]:
     draft = draft_row(facts)
     rows: list[Todo] = []
     if facts.missing:
-        rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", key="enter", runs="init"))
+        rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", where=ENTER, runs="init"))
         if draft is not None:
             rows.append(draft)
         rows.append(setup)
@@ -1851,9 +1889,9 @@ def start_here(facts: Facts) -> list[Todo]:
         if draft is not None:
             rows.append(draft)
         if facts.report is None:
-            rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", key="shift+c"))
+            rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", where="shift+c"))
             if facts.agents is None:
-                rows.append(Todo(number="", words=AGENTS_START_WORDS, key="shift+a", where="enter: Agents", opens="agents"))
+                rows.append(Todo(number="", words=AGENTS_START_WORDS, where="enter: Agents", opens="agents"))
     return [replace(row, number=str(number)) for number, row in enumerate(rows, start=1)]
 
 
@@ -1896,13 +1934,15 @@ def from_the_checks(report: Report | None) -> list[Todo]:
 
 def from_the_agents(agents: Agents | None) -> list[Todo]:
     """The agents' kept findings, in the order the result section shows them:
-    each its kind, where and concern, the older-goal note beneath."""
+    each its kind, then `on <where>: <concern>` -- the path apart from the
+    sentence (item 8 of the plan) -- the older-goal
+    note beneath."""
     if agents is None:
         return []
     return [
         Todo(
             number=opinion.kind,
-            words=f"{opinion.where} {opinion.concern}",
+            words=f"on {opinion.where}: {opinion.concern}",
             more=(f"({opinion.note})",) if opinion.note else (),
             where="enter: Agents",
             opens="agents",
@@ -1917,7 +1957,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
     it is wanted (`needs_you` leaves all of it out until both files are here)."""
     rows: list[Todo] = []
     if facts.behind:
-        rows.append(Todo(number="", words=SYNC_WORDS, where="enter: sync", runs="sync"))
+        rows.append(Todo(number="", words=SYNC_WORDS, where=ENTER, runs="sync"))
     if facts.named:
         plural = "" if facts.named == 1 else "s"
         rows.append(
@@ -1935,7 +1975,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
             if names
             else NOTE_ANY_WORDS
         )
-        rows.append(Todo(number="", words=words, where="enter: add it", runs="note"))
+        rows.append(Todo(number="", words=words, where=ENTER, runs="note"))
     return rows
 
 

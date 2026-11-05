@@ -258,9 +258,27 @@ becoming a second judge or a quiet spender:
   discovered; focus itself stays on the body at launch, since an Input with
   focus takes Enter and lets ↑↓ reach no outline. Nothing else on the
   screen blinks. One exception to the framed field (step 8 of
-  the plan, 2026-11-03): while a command's question waits
-  on the pane shown, the ask row and the chat step aside until it is
-  answered, so the question's four items stay on screen above it. A chat turn is handed the screen the
+  the plan, 2026-11-03): while a command's conversation
+  runs on the pane shown, the ask row and the chat step aside from its
+  first line to its end, not only while a question waits (item 6 of
+  the plan, 2026-11-05: coming back between two
+  questions they moved the pane by three rows each time), so the question's
+  four items stay on screen above it; between questions the question's row
+  says what the command does (`working_words`), in the status line's words.
+  Every line Enter starts or opens is a row of a list, with the highlight
+  (item 7): the Agents pane's, the Next pane's and the Health tab's rows
+  are lists of their own under their text, focused when the pane opens,
+  and ↑ on the first goes up into the text. Every row has one form (item
+  14): its words on the left, and on the right what Enter does there --
+  `enter` where it starts something, `enter: <pane>` where it opens a pane,
+  `shift+c` on the check's -- bright on the highlighted row. Once a run of
+  `samt agents` in this window ended and the newest stored result is that
+  run's (`ran_shown`, by the instant the body hands back), the run keeps
+  the pane and the stored section is not drawn above it; when the stored
+  result is another run's, both are shown (item 8). The window's finding
+  lines put the concern on its own line (`findings.shown_lines`);
+  `findings.finding_lines`, which `samt next`'s writer is shown, stays byte
+  for byte. A chat turn is handed the screen the
   question was typed on and what it shows (`ChatView.screen`,
   `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a
   question about "this file" is about a line in front of the user. The

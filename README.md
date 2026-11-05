@@ -183,8 +183,12 @@ says `switch the keyboard to English to answer y or n` and asks the same
 question again, at a terminal as in the window (Enter alone is still no). At
 the draft's review, which also takes a change, a change of several words in
 any script is a change. Every other command
-is a line in its pane: Enter starts it, and a paid one first says what it
-does, sends and costs, then asks `[y/N]` -- Enter alone is no. A command
+is a row in its pane, highlighted when the pane opens, with what Enter does
+on its right (`enter`, or `enter: Agents` for a row that opens a pane): Enter
+starts it, and a paid one first says what it does, sends and costs, then
+asks `[y/N]` -- Enter alone is no. While it runs, its lines have the pane and
+the ask field steps aside until it ends; between its questions, the line
+where it asks says what it is doing. A command
 started from the window runs the same body the command line runs, with the
 same questions, and writes only what that command writes. No verdict is the
 window's: each is the verifier's, shown as issued.

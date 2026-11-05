@@ -168,18 +168,28 @@ def test_the_lines_attribute_and_say_when_a_finding_is_on_an_older_goal(project:
     inputs = load(project)
     one = result(inputs, drift("events leave the machine"), unclear(), project=trust.key(project))
     lines = findings.window_lines(one, inputs)
+    # The concern on a line of its own beneath who raised what (item 8 of
+    # the plan): the window's lines.
     assert lines == [
         "agents' findings, 2026-10-17 10:03 (complete; 2 kept; the agents' opinions, nothing above depends on them)",
+        'scope raised drift on app/t.py against the goal\'s principle 1 ("stays offline")',
+        "    events leave the machine",
+        "    -- app/t.py: |urllib.request.urlopen(URL)",
+        "conformance raised unclear on 1.1",
+        "    by what key?",
+        "    -- the criterion: |the list is sorted",
+    ]
+    # The writer's picture keeps its words byte for byte (`finding_lines`).
+    assert findings.finding_lines(one.findings[0], inputs) == [
         'scope raised drift on app/t.py against the goal\'s principle 1 ("stays offline") events leave the machine',
         "    -- app/t.py: |urllib.request.urlopen(URL)",
-        "conformance raised unclear on 1.1 by what key?",
-        "    -- the criterion: |the list is sorted",
     ]
     write(project, "FINAL_RESULT.md", GOAL.replace("- the list is sorted", "- the list is sorted by score"))
     later = load(project)
-    said = findings.finding_lines(one.findings[1], later)
-    assert said[-1] == "    (on an older goal: 1.1 was reworded since this was raised)"
-    assert findings.finding_lines(one.findings[0], later)[-1] == "    (on an older goal: the goal or its principles changed since this was raised)"
+    for lines_of in (findings.finding_lines, findings.shown_lines):
+        said = lines_of(one.findings[1], later)
+        assert said[-1] == "    (on an older goal: 1.1 was reworded since this was raised)"
+        assert lines_of(one.findings[0], later)[-1] == "    (on an older goal: the goal or its principles changed since this was raised)"
     assert not any(word in "\n".join(lines) for word in ("VERIFIED", "UNVERIFIED", "CONTRADICTED"))
 
 

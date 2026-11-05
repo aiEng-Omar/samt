@@ -646,8 +646,9 @@ def test_the_window_reads_the_newest_result_through_the_cli_and_history_has_its_
     assert result.exit_code == EXIT_OK, result.stderr
     lines = agents_lines(planted)
     assert lines[0].startswith("agents' findings, ") and lines[0].endswith("(complete; 2 kept; the agents' opinions, nothing above depends on them)")
-    assert lines[1] == "conformance raised not-as-claimed on 1.1 the check returns True whatever the claim holds"
-    assert lines[2] == f"    -- src/app/models.py: |{QUOTE}"
+    assert lines[1] == "conformance raised not-as-claimed on 1.1"
+    assert lines[2] == "    the check returns True whatever the claim holds"
+    assert lines[3] == f"    -- src/app/models.py: |{QUOTE}"
     shown = runner.invoke(history_app, [str(planted)])
     assert shown.exit_code == EXIT_OK, shown.stderr
     assert "agents' findings (1 run; opinions, never a verdict):" in shown.stdout
@@ -702,7 +703,7 @@ def test_the_window_shows_the_section_apart_from_the_verdict_panes(planted: Path
     # Stored before this window ran them: what --details adds was not kept (step 16).
     from samt.views import DETAILS_NOT_KEPT
 
-    assert pane_lines(s, "agents")[2:] == ["", DETAILS_NOT_KEPT, "", "enter  run the agents again (paid; asks first)"]
+    assert pane_lines(s, "agents")[2:] == ["", DETAILS_NOT_KEPT]
     for pane in ("home", "next", "history", "settings"):
         assert not set(s.findings) & set(pane_lines(s, pane)), pane
     assert Looked(looked.at, None, "x", None, False, None, False).findings == ()

@@ -6320,7 +6320,7 @@ def agents_summary(root: Path) -> HomeAgents | None:
         for stored in agents_module.shown_order(latest.findings):  # type: ignore[arg-type]
             where, note = findings.current(stored, inputs) if inputs is not None else (stored.where, None)
             opinions.append(Opinion(stored.kind, where or stored.where, stored.concern, note))
-        return HomeAgents(screen.moment(latest.at), findings.standing_words(latest), tuple(opinions))
+        return HomeAgents(screen.moment(latest.at), findings.standing_words(latest), tuple(opinions), at=latest.at)
     except Exception:
         return None
 
@@ -6478,11 +6478,15 @@ def agents_body(
     details: bool,
     talk: Talk,
     checked: Callable[[Run], None] | None = None,
+    stored: Callable[[str], None] | None = None,
 ) -> None:
     """`samt agents`' body: the command line runs it with the terminal's
     `Talk`; the window's Agents pane with a pane's, and `checked`, which is
     handed the checks' run once it is recorded, so the window's Phases pane
-    takes its report as after its own check. Nothing else differs."""
+    takes its report as after its own check, and `stored`, which is handed
+    the result's instant once it is stored, so the pane knows the newest
+    stored result is this run's (item 8 of the plan).
+    Nothing else differs."""
     _, env_problem = apply_env_file(root)
     if env_problem:
         talk.say(f"samt: warning: {env_problem}", file=sys.stderr)
@@ -6764,13 +6768,15 @@ def agents_body(
         dropped=len(dropped),
         findings=tuple(findings.stored(each, inputs) for each in kept),
     )
-    stored = True
+    written = True
     try:
         findings.write(root, result)
     except OSError as exc:
-        stored = False
+        written = False
         talk.warn(f"the agents' result could not be stored: {exc.strerror or exc}")
-    delivered = stored and bool(kept) and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED
+    if written and stored is not None:
+        stored(result.at)
+    delivered = written and bool(kept) and result.complete and agents_module.pair_standing(where, judging.destination) == measure_module.CLEARED
     withheld = sum(1 for path in listed if deep_module.reads.withheld(path) == deep_module.reads.CREDENTIALS)
     refused = sum(1 for state in found_baseline.files if state.why and not state.text and deep_module.reads.withheld(state.path) is None)
     opened = agents_module.opened_files(outcomes)

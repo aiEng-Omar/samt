@@ -416,12 +416,32 @@ def mark_delivered(root: Path, path: Path, result: Result, indexes: Sequence[int
 
 
 def finding_lines(found: Stored, inputs: Inputs | None) -> list[str]:
-    """One stored finding as the window and `samt history` show it: who
-    raised what on what, the concern, the cited line behind a gutter, and
-    the older-goal note when the goal moved since."""
+    """One stored finding as `samt next`'s writer is shown it
+    (`instructions.picture`): who raised what on what, the concern, the
+    cited line behind a gutter, and the older-goal note when the goal moved
+    since. Held byte for byte: the recordings under `tests/fixtures/next/`
+    carry these lines, and a screen change belongs in `shown_lines`."""
     where, note = current(found, inputs) if inputs is not None else (found.where, None)
     against = f' against the goal\'s principle {found.principle} ("{found.principle_text}")' if found.principle else ""
     lines = [f"{found.role} raised {found.kind} on {where or found.where}{against} {found.concern}"]
+    if found.kind == "unclear":
+        lines.append(f"    -- the criterion: |{found.line}")
+    elif found.path is not None and found.line is not None:
+        lines.append(f"    -- {found.path}: |{found.line}")
+    if note:
+        lines.append(f"    ({note})")
+    return lines
+
+
+def shown_lines(found: Stored, inputs: Inputs | None) -> list[str]:
+    """One stored finding as the window shows it: `finding_lines`' words,
+    with the concern on a line of its own beneath who raised what on what,
+    indented -- so a principle's quoted text no longer runs into the
+    concern's sentence (item 8 of the plan). Display
+    only: no model reads these lines."""
+    where, note = current(found, inputs) if inputs is not None else (found.where, None)
+    against = f' against the goal\'s principle {found.principle} ("{found.principle_text}")' if found.principle else ""
+    lines = [f"{found.role} raised {found.kind} on {where or found.where}{against}", f"    {found.concern}"]
     if found.kind == "unclear":
         lines.append(f"    -- the criterion: |{found.line}")
     elif found.path is not None and found.line is not None:
@@ -459,7 +479,7 @@ def window_lines(result: Result, inputs: Inputs | None) -> list[str]:
     header = f"agents' findings, {screen.moment(result.at)} ({standing_words(result)}; the agents' opinions, nothing above depends on them)"
     lines = [header]
     for found in result.findings:
-        lines.extend(finding_lines(found, inputs))
+        lines.extend(shown_lines(found, inputs))
     return lines
 
 

@@ -856,11 +856,12 @@ def test_a_folder_with_no_goal_says_so_and_offers_the_first_steps():
     assert rows[0].words == "create the two files (free; nothing that exists is changed)"
     assert rows[1].words.startswith("describe what you are building; samt drafts the goal (paid;")
     assert rows[2].words == "choose where model calls go and store the key (free)"
-    # The first two start their commands here; setup's opens Settings on its tab.
-    assert [(row.key, row.where, row.opens, row.runs) for row in rows] == [
-        ("enter", "", None, "init"),
-        ("enter", "", None, "draft"),
-        ("", "enter: Settings", "setup", None),
+    # The first two start their commands here; setup's opens Settings on its
+    # tab. What Enter does is on the right, in one form (item 14).
+    assert [(row.where, row.opens, row.runs) for row in rows] == [
+        ("enter", None, "init"),
+        ("enter", None, "draft"),
+        ("enter: Settings", "setup", None),
     ]
     assert rows[1].more == ("creates the two files first (free; nothing that exists is changed)",)
     one = home_views.Facts(None, None, missing=("PROJECT_STATE.md",))
@@ -880,15 +881,14 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     assert dict(status)["State file"] == ("PROJECT_STATE.md in step with the disk",)
     assert dict(status)["Mode"] == ("manual: nothing on save",)
     rows = home_views.start_here(facts)
-    assert [(row.number, row.key, row.words) for row in rows] == [
+    assert [(row.number, row.where, row.words) for row in rows] == [
         ("1", "shift+c", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
-        ("2", "shift+a", "the agents read the code against the goal (paid; asks first)"),
+        ("2", "enter: Agents", "the agents read the code against the goal (paid; asks first)"),
     ]
     # The check row is the key's own row: Enter on it opens nothing. The
     # agents' row opens their pane, whose own line runs them (step 8), and
     # starts nothing; it no longer names a command to type in a terminal.
     assert rows[0].opens is None and rows[1].opens == "agents" and rows[1].runs is None
-    assert rows[1].where == "enter: Agents"
     assert home_views.needs_you(facts) == []
     # No principles: said, never a blank.
     assert dict(home_views.home_status(home_views.Facts(load(planted), None)))["Principles"] == ("none",)
@@ -904,7 +904,7 @@ def test_start_here_offers_setup_first_and_the_draft_over_a_scaffold(planted: Pa
     ]
     assert [row.number for row in rows] == ["1", "2", "3"]
     # The agents ran here, so they are not offered as a first step.
-    assert not any(row.key == "shift+a" for row in rows)
+    assert not any(row.opens == "agents" for row in rows)
 
 
 def test_before_the_first_check_a_run_on_record_is_labelled_as_issued_then(planted: Path):
@@ -916,7 +916,7 @@ def test_before_the_first_check_a_run_on_record_is_labelled_as_issued_then(plant
         "3 commits since the last full run (a1b2c3d)",
     )
     # Start here stays beneath: the recorded run is display, never this session's.
-    assert home_views.start_here(facts)[0].key == "shift+c"
+    assert home_views.start_here(facts)[0].where == "shift+c"
 
 
 @pytest.mark.parametrize("name", GOLDEN_NAMES)
@@ -972,7 +972,7 @@ def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(plante
     assert [(row.words, row.where, row.opens, row.runs) for row in yours] == [
         (
             "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
-            "enter: sync",
+            "enter",
             None,
             "sync",
         ),
@@ -994,13 +994,14 @@ def test_a_guard_that_broke_is_in_the_checks_group_under_its_number():
 
 
 def test_the_next_pane_before_anything_is_stored_names_what_samt_next_could_write():
-    from samt.views import NEXT_ABOUT, NEXT_NONE_STORED, NEXT_RUN_WORDS, NEXT_UNCHECKED, NextStore, next_pane
+    from samt.views import NEXT_ABOUT, NEXT_NONE_STORED, NEXT_RUN_WORDS, NEXT_UNCHECKED, NextStore, next_pane, next_rows
 
-    enter = ["", f"enter  {NEXT_RUN_WORDS}"]
     one = ("a Done line the disk disproves, 2.1",)
+    # The line Enter starts it on is the pane's row, a list of its own (item 7).
     assert next_pane(NextStore(), one, True) == [
-        NEXT_ABOUT, "", "samt can name 1 instruction now: a Done line the disk disproves, 2.1", NEXT_NONE_STORED, *enter
+        NEXT_ABOUT, "", "samt can name 1 instruction now: a Done line the disk disproves, 2.1", NEXT_NONE_STORED
     ]
+    assert [(row.words, row.where, row.runs) for row in next_rows()] == [(NEXT_RUN_WORDS, "enter", home_views.NEXT_RUNS)]
     assert next_pane(NextStore(), (*one, "next step, 2.2"), True)[2:5] == [
         "samt can name 2 instructions now:", "  a Done line the disk disproves, 2.1", "  next step, 2.2"
     ]
@@ -1015,7 +1016,7 @@ def test_the_next_pane_before_anything_is_stored_names_what_samt_next_could_writ
 
 
 def test_the_next_pane_after_runs_lists_the_store_by_state_and_counts_the_deleted():
-    from samt.views import NEXT_ABOUT, NEXT_RUN_WORDS, KeptInstruction, NextStore, next_pane
+    from samt.views import NEXT_ABOUT, KeptInstruction, NextStore, next_pane
 
     store = NextStore(
         (
@@ -1041,17 +1042,14 @@ def test_the_next_pane_after_runs_lists_the_store_by_state_and_counts_the_delete
         "deleted: 1 (not proposed again while its fact stands)",
         "",
         "samt can name 0 more instructions now",
-        "",
-        f"enter  {NEXT_RUN_WORDS}",
     ]
     # Only deleted ones: none approved, none delivered, and the count.
     only = NextStore((KeptInstruction("deleted", "2.2", "next step", "2026-10-28 14:10"),))
-    assert next_pane(only, ("next step, 2.1",), True)[2:7] == [
+    assert next_pane(only, ("next step, 2.1",), True)[2:] == [
         "none approved, none delivered",
         "deleted: 1 (not proposed again while its fact stands)",
         "",
         "samt can name 1 more instruction now: next step, 2.1",
-        "",
     ]
     # Display: no verdict word on the pane, and the screen rules' words.
     from samt.screen import banned
@@ -1095,7 +1093,7 @@ def test_a_draft_row_without_a_key_says_why_on_its_own_line_and_goes_to_what_it_
     ):
         [row] = [row for row in home_views.start_here(facts) if row.words == home_views.DRAFT_WORDS]
         assert row.more == (home_views.NEEDS_KEY,) == ("needs a key: choose where model calls go first",)
-        assert (row.runs, row.opens, row.where, row.key) == (None, "setup", "enter: Settings", "")
+        assert (row.runs, row.opens, row.where) == (None, "setup", "enter: Settings")
         assert home_views.NEEDS_KEY in home_views.home_text(facts)[-5:] or any(home_views.NEEDS_KEY in line for line in home_views.home_text(facts))
 
 
@@ -1112,7 +1110,7 @@ def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path
     none = home_views.yours_to_do(home_views.Facts(inputs, None))
     assert none == []  # nothing wanted
     [any_file] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=()))
-    assert (any_file.words, any_file.runs, any_file.where) == (home_views.NOTE_ANY_WORDS, "note", "enter: add it")
+    assert (any_file.words, any_file.runs, any_file.where) == (home_views.NOTE_ANY_WORDS, "note", "enter")
     [two] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=("CLAUDE.md", "AGENTS.md")))
     assert two.words == "CLAUDE.md, AGENTS.md have no note for your coding agent: samt adds one (free; asks first)"
     # A folder with no goal: Home's first steps, and the note is inside init's flow.
@@ -1121,7 +1119,7 @@ def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path
 
 def test_the_hooks_tab_s_rows_start_the_install_and_the_removal():
     rows = home_views.hooks_rows()
-    assert [(row.key, row.words, row.runs) for row in rows] == [
+    assert [(row.where, row.words, row.runs) for row in rows] == [
         ("enter", home_views.HOOKS_INSTALL_WORDS, "hooks-install"),
         ("enter", home_views.HOOKS_REMOVE_WORDS, "hooks-remove"),
     ]
@@ -1144,12 +1142,77 @@ def test_the_report_tab_s_rows_are_the_check_priced_and_the_investigator_which_e
     first. On a goal code checks end to end `--deep` changes nothing, and
     the row says so with the check's price."""
     check, deep = home_views.report_rows("1 model call", None)
-    assert (check.key, check.words, check.runs, check.opens) == ("shift+c", "check (1 model call)", None, None)
-    assert (deep.key, deep.words, deep.runs) == ("enter", home_views.INVESTIGATOR_WORDS, "investigate")
-    assert "paid" in deep.words and "asks first" in deep.words and len(f"enter    {deep.words}") <= 61
+    assert (check.where, check.words, check.runs, check.opens) == ("shift+c", "check (1 model call)", None, None)
+    assert (deep.where, deep.words, deep.runs) == ("enter", home_views.INVESTIGATOR_WORDS, "investigate")
+    assert "paid" in deep.words and "asks first" in deep.words and len(f"{deep.words}  enter") <= 61
     _, free = home_views.report_rows("no model call", False)
     assert free.runs == "investigate" and free.words.endswith("(no model call here)") and "paid" not in free.words
     assert home_views.report_rows("1 model call", True)[1].words == home_views.INVESTIGATOR_WORDS
     # The probe's words on the Health tab: its price and that it asks first.
     assert "1 model call" in home_views.PROBE_WORDS and "no project content" in home_views.PROBE_WORDS
     assert "asks `Run it? [y/N]` first" in home_views.PROBE_WORDS
+
+
+def test_every_row_says_what_enter_does_on_its_right_and_none_on_its_left(planted: Path):
+    """Item 14 of the plan: one form for every row a
+    list's Enter acts on -- the words on the left, and on the right `enter`
+    where Enter starts something, `enter: <pane>` where it opens a pane,
+    `shift+c` on the check's -- and items 7's rows on the Agents pane, the
+    Next pane and the Health tab, each starting its command."""
+    from samt.views import KEPT_RUNS
+
+    class Row:
+        def __init__(self, label: str, sealed: bool, orphan: bool = False, why: str | None = None) -> None:
+            self.label, self.sealed, self.orphan, self.why = label, sealed, orphan, why
+
+    inputs = load(planted)
+    every = [
+        *home_views.setup_rows(False),
+        *home_views.setup_rows(True),
+        *home_views.hooks_rows(),
+        *home_views.measure_rows(),
+        *home_views.report_rows("1 model call", None),
+        home_views.kept_row(["a line"], False),
+        *home_views.sealed_rows([Row("1.1", True), Row("1.2", False), Row("2.1", False, orphan=True)]),
+        *home_views.agents_rows(False),
+        *home_views.agents_rows(True),
+        *home_views.next_rows(),
+        *home_views.health_rows(),
+        *home_views.start_here(home_views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md"))),
+        *home_views.start_here(home_views.Facts(inputs, None, price="1 model call")),
+        *home_views.yours_to_do(home_views.Facts(inputs, None, behind=True, named=2, no_note=())),
+        *home_views.from_the_agents(AGENTS),
+    ]
+    assert not any(hasattr(row, "key") for row in every)
+    for row in every:
+        if row.runs is not None:
+            assert row.where == "enter", row
+        elif row.opens is not None:
+            assert row.where.startswith("enter: "), row
+        else:
+            assert row.where == "shift+c", row
+        assert row.lines()[0].endswith(f"  {row.where}") and not row.lines()[0].startswith(("enter", "shift+c"))
+    assert {row.runs for row in every} >= {
+        home_views.AGENTS_RUNS, home_views.NEXT_RUNS, home_views.PROBE_RUNS, KEPT_RUNS, "investigate", "sync", "note"
+    }
+    assert [row.words for row in home_views.agents_rows(False)] == [home_views.AGENTS_RUN_WORDS]
+    assert [row.words for row in home_views.agents_rows(True)] == [home_views.AGENTS_AGAIN_WORDS]
+    assert [row.words for row in home_views.health_rows()] == [home_views.PROBE_WORDS]
+
+
+def test_the_agents_pane_s_text_holds_no_line_enter_starts():
+    """Item 7: the line Enter runs the agents on is the pane's row, not a line
+    of its text; a stored result no run here made still says its details
+    were not kept."""
+    assert home_views.agents_pane(()) == [home_views.AGENTS_ABOUT, "", home_views.NEVER_RUN]
+    stored = ("agents' findings, 2026-10-27 18:40 (complete; 1 kept)", "scope raised drift on a.py")
+    assert home_views.agents_pane(stored) == [*stored, "", home_views.DETAILS_NOT_KEPT]
+    assert home_views.agents_pane(stored, ran_here=True) == list(stored)
+
+
+def test_a_finding_on_home_says_where_apart_from_its_concern():
+    """Item 8: Home's agents' row says `on <path>: <concern>`, the path no
+    longer running into the sentence."""
+    rows = home_views.from_the_agents(AGENTS)
+    for row, opinion in zip(rows, AGENTS.opinions):
+        assert row.words == f"on {opinion.where}: {opinion.concern}"
