@@ -26,6 +26,7 @@ from test_proposer import KEY_ENV, sample_project
 from test_watch import (
     BALANCED,
     PALETTE,
+    _questions_take_enter_at_once,  # noqa: F401 -- an autouse fixture
     agents_client,
     agents_keyed,  # noqa: F401 -- a fixture
     answer_setup,
@@ -348,7 +349,7 @@ def test_the_draft_s_offer_keeps_exactly_what_details_adds(monkeypatch, tmp_path
         where.mkdir(parents=True)
         use_client(monkeypatch, ScriptedClient(question(), drafted()))
         result = runner.invoke(
-            init_app, [str(where), "--write", *(["--details"] if details else [])], input="n\ny\na todo app\n\nweb only\n\ny\nnone\n"
+            init_app, [str(where), "--write", *(["--details"] if details else [])], input="n\ny\na todo app\nweb only\ny\nnone\n"
         )
         assert result.exit_code == EXIT_OK, result.stderr
         return where

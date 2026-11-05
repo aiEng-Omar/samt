@@ -1221,9 +1221,10 @@ def test_a_moment_is_shown_in_this_machines_time_and_stored_in_utc(monkeypatch):
     assert samt.history._when("2026-10-27T01:14:00Z") == "2026-10-27 01:14Z"
 
 
-def test_a_paragraph_marks_each_new_line_says_once_how_it_ends_and_keeps_a_paste_whole():
-    # Found 2026-10-26: after the first Enter the screen waited silently, and
-    # users thought samt had frozen.
+def test_one_enter_answers_a_paragraph_and_a_paste_waiting_is_read_whole():
+    # Decided 2026-11-04 (the plan, item 3): one Enter
+    # answers, in the window and at a terminal; the lines already waiting --
+    # the rest of a paste -- are read with no prompt, so a paste arrives whole.
     def reading(*lines: str, waiting: tuple[bool, ...] = ()):
         prompts: list[str] = []
         queue = list(lines)
@@ -1238,19 +1239,20 @@ def test_a_paragraph_marks_each_new_line_says_once_how_it_ends_and_keeps_a_paste
         text = screen.paragraph(ask, lambda: pending.pop(0) if pending else False)
         return text, prompts
 
-    text, prompts = reading("a todo app", "with tags", "and search", "")
-    assert text == "a todo app\nwith tags\nand search"
-    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE, screen.CONTINUE]
-    # One line, then Enter: the mark and the one sentence, then done.
-    assert reading("no, it is a CLI only", "") == ("no, it is a CLI only", ["> ", f"{screen.FINISH}\n{screen.CONTINUE}"])
+    # One line and nothing waiting: that line is the answer, after one prompt.
+    assert reading("no, it is a CLI only", "the next question's answer") == ("no, it is a CLI only", ["> "])
+    # Three lines waiting are read whole, with no prompt between them.
+    text, prompts = reading("line one", "line two", "line three", "the next answer", waiting=(True, True, False))
+    assert text == "line one\nline two\nline three"
+    assert prompts == ["> ", "", ""]
+    # An empty line still ends it, waiting or not.
+    assert reading("line one", "", "line three", waiting=(True, True)) == ("line one", ["> ", ""])
     # Enter at the first line is the empty answer; end of input ends it too.
     assert reading("") == ("", ["> "])
-    assert reading("one")[0] == "one"
-    # A paste: the lines already waiting are read with no mark, the paragraph
-    # arrives whole, and the sentence is said at the first line the person types.
-    text, prompts = reading("line one", "line two", "line three", "", waiting=(True, True, False))
-    assert text == "line one\nline two\nline three"
-    assert prompts == ["> ", "", "", f"{screen.FINISH}\n{screen.CONTINUE}"]
+    assert reading() == ("", ["> "])
+    assert reading("one", waiting=(True,)) == ("one", ["> ", ""])
+    # No mark after the first line is printed anywhere any more.
+    assert not hasattr(screen, "FINISH") and not hasattr(screen, "CONTINUE")
     # Off a terminal nothing is waiting: the probe looks and never reads.
     assert screen.typed_ahead() is False
     # The draft's answers and `samt next`'s edit are this one reader.

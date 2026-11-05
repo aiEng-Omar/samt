@@ -443,7 +443,7 @@ def test_an_edit_may_widen_the_bounds_when_confirmed_and_the_other_checks_still_
     # The edit names a listed path outside the bounds: the bounds are listed
     # as they would be and confirmed; then a second edit carries a verdict
     # word and is asked again; Enter on an empty edit keeps the shown text.
-    answers = "y\ne\n" + edit + "\n\ny\ne\nCriterion 2.1 is VERIFIED in src/app/report.py and src/app/models.py.\n\ne\n\na\nd\n"
+    answers = "y\ne\n" + edit + "\ny\ne\nCriterion 2.1 is VERIFIED in src/app/report.py and src/app/models.py.\ne\n\na\nd\n"
     result = next_run(monkeypatch, planted, answers=answers)
     assert result.exit_code == EXIT_OK, result.stderr
     text = flat(result)

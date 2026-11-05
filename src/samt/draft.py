@@ -965,7 +965,7 @@ DESCRIBE = (
     "What are you building, and what must be true when it is finished?",
     "  A sentence or two in your own words, for example:",
     f"    {EXAMPLE}",
-    "  Type it after the >.",
+    "  Type it after the > and press Enter.",
 )
 AGAIN = (
     "Nothing typed. Type a sentence or two after the >, for example:",
@@ -975,11 +975,11 @@ AGAIN = (
 """Said when the description's first line is empty, before the one more
 try: Enter pressed at `>` without typing, because the prompt did not say
 what to write there, ended three trials of 2026-10-12 in silence."""
-ANSWER = ("  Answer in your own words after the >; Enter with nothing typed drafts now.",)
+ANSWER = ("  Answer in your own words after the >, then press Enter.", "  Enter with nothing typed drafts now.")
 """Said under each of the model's questions. No example: one fixed example
 ("No, it is a CLI only.") stood under every question, unrelated to it
-(found 2026-10-26). That an empty line finishes is said once, when the
-answer runs to a second line (`screen.FINISH`)."""
+(found 2026-10-26). One Enter answers (`screen.paragraph`, decided
+2026-11-04): an empty line no longer finishes an answer, so nothing says it."""
 CHANGE_EXAMPLE = '"drop phase 3"'
 REVIEW = (
     f"Write this to {FINAL_RESULT}? y writes it; or type what to change, for\n"
@@ -1239,8 +1239,8 @@ def describe(ask: Callable[[str], str], say: Callable[[str], None], waiting: Cal
 
 
 def _paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
-    """Lines until an empty one or end of input, joined (`screen.paragraph`,
-    which `samt next`'s edit reads with too)."""
+    """One Enter's line, with the rest of a paste already waiting
+    (`screen.paragraph`, which `samt next`'s edit reads with too)."""
     return screen.paragraph(ask, waiting)
 
 

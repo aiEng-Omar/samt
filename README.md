@@ -151,24 +151,34 @@ flags (`--run-tests`, `--timeout`, `--run`). Anything after `samt`, or no
 terminal -- a script, a hook, CI -- prints the report instead, as it always
 did. The window calls no model as it opens.
 
-A sidebar of seven panes, each opened by its key from anywhere outside a field:
+A sidebar of seven panes. ↑↓ on the sidebar open the highlighted pane, and
+focus stays on the sidebar; → or Enter goes into the pane, and ← comes back
+from anywhere ← has nothing else to do. Each pane also has a letter, from
+anywhere outside a field (the capital works too):
 
 | key | pane | what it holds |
 |---|---|---|
-| `shift+h` | Home | where the project stands, what needs you (from the checks, from the agents, yours to do), and where to start |
-| `shift+p` | Phases | the report, and its tabs: Distance (`shift+d`), State (`shift+s`), Contradictions (`!`), Sealed |
-| `shift+a` | Agents | the agents' newest result, and the row that runs them |
-| `shift+n` | Next | the instructions for your coding agent, and the row that writes them |
-| `shift+y` | History | the runs, one criterion's timeline, what samt spent |
-| `shift+f` | Files | the report's verdicts beside the files their evidence names (`shift+t` opens it too) |
-| `shift+o` | Settings | setup, health (`samt doctor`), the measure, the hooks |
+| `h` | Home | where the project stands, what needs you (from the checks, from the agents, yours to do), and where to start |
+| `p` | Phases | the report, and its tabs: Distance (`shift+d`), State (`shift+s`), Contradictions (`!`), Sealed |
+| `a` | Agents | the agents' newest result, and the row that runs them |
+| `n` | Next | the instructions for your coding agent, and the row that writes them |
+| `y` | History | the runs, one criterion's timeline, what samt spent |
+| `f` | Files | the report's verdicts beside the files their evidence names (`shift+t` opens it too) |
+| `o` | Settings | setup, health (`samt doctor`), the measure, the hooks |
 
 Everywhere: `shift+c` checks, as `samt check` does -- one model call, or none
-where code checks the whole goal, priced on the hints before you press it;
-`shift+l` looks again, free: the files read again and the verifier judging
-the last check's claims against the disk as it is now; `/` asks the chat
-about what is on screen (at least one model call, the field states the
-cap); `shift+q` quits; Escape goes back to the sidebar. Every other command
+where code checks the whole goal, priced on the hints before you press it (a
+capital, so a stray `c` never spends); `ctrl+l` (or `shift+l`) looks again,
+free: the files read again and the verifier judging the last check's claims
+against the disk as it is now; `/` asks the chat about what is on screen (at
+least one model call, the field states the cap); `ctrl+q` quits, from
+anywhere, an answer field included (`shift+q` too, outside a field), and while
+a command waits for an answer it asks first, where `y` and Enter or `ctrl+q`
+again quits; Escape goes back to the sidebar; `ctrl+c` copies and never quits.
+Arrows, Enter, Escape and the `ctrl+` keys work on any keyboard layout; on a
+layout that is not Latin (Arabic, Russian) a letter key arrives as another
+letter, so the pane letters and `shift+c` do nothing there, and a typed `y`
+reads as no. Every other command
 is a line in its pane: Enter starts it, and a paid one first says what it
 does, sends and costs, then asks `[y/N]` -- Enter alone is no. A command
 started from the window runs the same body the command line runs, with the
@@ -183,6 +193,23 @@ agent read opens to which ones, and the checks' one line opens to the report.
 On the Report tab, Enter on a claim's verdict line opens the model's own
 sentence under it. What is kept belongs to the run that just ended and stays
 only while the window is open.
+
+While a command runs on the pane you are looking at, focus stays on its lines:
+↑↓ and PgUp/PgDn scroll them, and a key typed while a model works reaches
+nothing hidden. When it asks, focus moves to its answer field, which takes no
+Enter in its first moments on screen, so an Enter pressed before the question
+appeared answers nothing. One Enter answers. A pasted paragraph arrives whole,
+its lines joined into one; at a terminal, the lines of a paste that are
+already waiting are read with its first, and a paste slower than that ends at
+the lines that had arrived, the rest read by the next question, as a terminal
+always has it -- a line of prose at a `[y/N]` question is a no.
+
+`ctrl+c` copies, in order: what you dragged the mouse over; the selection in
+the field; on the Next pane, the latest instruction shown to copy by hand,
+without its marker lines; the highlighted line. The status line says how many
+characters it copied, or that nothing was selected. It copies through your
+terminal (OSC 52): samt starts no clipboard program, and a terminal that
+ignores OSC 52 leaves the clipboard as it was, which samt cannot tell.
 
 ## Configuration
 
@@ -1075,15 +1102,12 @@ Draft FINAL_RESULT.md now? Enter is no [y/N] y
 What are you building, and what must be true when it is finished?
   A sentence or two in your own words, for example:
     A Python CLI that converts temperatures, with tests that pass and a README.
-  Type it after the >.
+  Type it after the > and press Enter.
 > a chatbot template a client can set up in an afternoon
-  (an empty line finishes)
-...
 samt asks: I see a WhatsApp channel and a web channel -- is Telegram part of the goal?
-  Answer in your own words after the >; Enter with nothing typed drafts now.
+  Answer in your own words after the >, then press Enter.
+  Enter with nothing typed drafts now.
 > no, and a client should need three values in .env, not fourteen
-  (an empty line finishes)
-...
 samt: calling openai/gpt-6-luna: call 2 of at most 8; at most $0.01, priced by the provider; today under a cent so far
 
 # FINAL_RESULT — chatbot

@@ -695,6 +695,15 @@ def _idle_after_a_shorter_sleep(monkeypatch):
     monkeypatch.setattr("textual._wait.SLEEP_GRANULARITY", 0.002)
 
 
+@pytest.fixture(autouse=True)
+def _questions_take_enter_at_once(monkeypatch):
+    """A question's field takes no Enter in its first `QUESTION_SETTLE`
+    seconds; a pilot answers within milliseconds of `reached`, so the suite
+    answers with the settle at zero, and the tests of the settle set it back
+    (`settled`)."""
+    monkeypatch.setattr("samt.watch.QUESTION_SETTLE", 0.0)
+
+
 def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
@@ -1374,8 +1383,10 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         assert app.query_one("#ask", Input).placeholder == ASK_PLACEHOLDER
-        # Outside the field a lowercase letter does nothing at all.
-        await pilot.press("r", "t", "s", "h", "p")
+        # Outside the field a lowercase command letter does nothing at all:
+        # a stray `c` never spends. Only a pane's letter means something
+        # (item 2 of the plan), and `h` is Home's.
+        await pilot.press("r", "t", "s", "c", "l", "d", "q", "h")
         await settle(app, pilot, only_quiet)
         assert calls == [] and app.session.screen == "home"
         await pilot.press("slash")
@@ -2622,19 +2633,26 @@ async def test_a_long_run_of_unexamined_done_lines_folds_and_enter_unfolds_it(pl
 
 def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase_is_bound():
     priority = {b.key for b in WatchApp.BINDINGS if b.priority}
-    # Tab too: under RAIL_COLUMNS it opens the hidden sidebar, else it moves focus.
-    assert priority == set(COMMAND_KEYS) | {"tab"}
+    # Tab too: under RAIL_COLUMNS it opens the hidden sidebar, else it moves
+    # focus. And the `ctrl+` chords, which arrive on any keyboard layout, and
+    # ←, which skips itself where the focused widget uses it (`action_left`).
+    assert priority == set(COMMAND_KEYS) | {"tab", "ctrl+q", "ctrl+l", "ctrl+c", "left"}
     panes = {key for _, _, key in PANES}
-    # The retired `R` is no priority key either: in the field it types.
-    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape", "R"} | panes
+    capitals = {key.upper() for key in panes}
+    # The retired `R` is no priority key either: in the field it types. The
+    # pane letters are lowercase, their capitals bound too (item 2 of
+    # the plan): nothing learned is lost.
+    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape", "R"} | panes | capitals
     assert COMMAND_KEYS == ("C", "L", "T", "D", "S", "exclamation_mark", "Q")
-    assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in priority - {"tab"})
-    assert all(len(key) == 1 and key.isupper() for key in panes) and not panes & set(COMMAND_KEYS)
+    assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in set(COMMAND_KEYS))
+    assert all(len(key) == 1 and key.islower() for key in panes) and not capitals & set(COMMAND_KEYS)
+    # No lowercase command letter is bound: a stray `c` never spends.
+    assert not {key.lower() for key in COMMAND_KEYS if len(key) == 1} & {b.key for b in WatchApp.BINDINGS}
     field = AskField()
     for key in COMMAND_KEYS:
         assert not field.check_consume_key(key, key if len(key) == 1 else "!")
     # A pane key types its letter in the field: it is no command there.
-    for key in panes:
+    for key in panes | capitals:
         assert field.check_consume_key(key, key)
     assert field.check_consume_key("r", "r") and field.check_consume_key("slash", "/")
     # The retired `R` types its letter in the field; `L` and `C` are commands.
@@ -2642,7 +2660,7 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     assert not field.check_consume_key("L", "L") and not field.check_consume_key("C", "C")
     # The hints write each command as the chord that types it, in lowercase,
     # and no hint shows a bare capital or a lowercase letter as a key.
-    for key in ("shift+c check", "shift+l look again", "shift+letter pane", "/ ask", "shift+q quit"):
+    for key in ("shift+c check", "ctrl+l look again", "letter pane", "/ ask", "ctrl+q quit"):
         assert key in HINTS
     assert not re.search(r"(^| )[A-Za-z] ", HINTS)
     s = session()
@@ -3058,7 +3076,7 @@ def free_lines(planted: Path) -> list[str]:
     write(planted, PROJECT_STATE, done)
     header_lines, _ = state(run.report, run.inputs, load(planted))
     lines += [line for line in text(header_lines) if "changed since these verdicts" in line]
-    lines.append(next(part for part in HINTS.split("  ") if part.startswith("shift+l")))
+    lines.append(next(part for part in HINTS.split("  ") if part.startswith("ctrl+l")))
     return lines
 
 
@@ -3085,7 +3103,7 @@ def test_no_window_line_uses_check_for_the_free_tier(planted: Path):
     for line in free:
         assert not CHECK_WORD.search(line), line
     assert free[:3] == ["reading the files...", "files read --:--:--", "looking again..."]
-    assert free[-1] == "shift+l look again"
+    assert free[-1] == "ctrl+l look again"
     # Every key the window names is said beside its own word: `shift+l` never
     # beside "check", `shift+c` never beside "look", and no line says "re-check".
     for line in window_lines(planted):
@@ -3191,11 +3209,11 @@ def test_the_session_opens_on_home_and_a_pane_or_a_tab_starts_nothing():
         s.on_tab("tree")
 
 
-def test_the_sidebar_names_seven_panes_in_order_each_with_its_capital():
+def test_the_sidebar_names_seven_panes_in_order_each_with_its_letter():
     assert [name for _, name, _ in PANES] == [
         "Home", "Phases", "Agents", "Next", "History", "Files", "Settings",
     ]
-    assert [key for _, _, key in PANES] == ["H", "P", "A", "N", "Y", "F", "O"]
+    assert [key for _, _, key in PANES] == ["h", "p", "a", "n", "y", "f", "o"]
     # The widths: names and keys, a rail of letters, hidden.
     assert sidebar_width(120) == sidebar_width(96) == 15
     assert sidebar_width(95) == sidebar_width(60) == 4
@@ -3395,44 +3413,59 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
 
 
 @pytest.mark.anyio
-async def test_moving_the_highlight_opens_nothing_and_enter_opens_the_pane_and_focuses_it(planted: Path):
+async def test_the_sidebar_arrows_open_the_pane_and_right_or_enter_moves_into_it(planted: Path):
+    # Decided 2026-11-04 (the plan, item 2), replacing
+    # 2026-10-29's "the highlight moving does not change the pane".
     app, calls, _ = make_app(planted)
     async with app.run_test(size=(120, 40)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         sidebar = app.query_one("#sidebar", ListView)
         assert sidebar.has_focus and sidebar.index == 0
-        home = shown(app, "#home")
+        # ↑↓ open the highlighted pane; focus stays on the sidebar.
         await pilot.press("down", "down")
         await pilot.pause()
-        assert sidebar.index == 2 and app.session.pane == "home"
-        assert app.query_one("#panes").current == "pane-home" and shown(app, "#home") == home
-        # The open pane is marked apart from the highlight.
-        assert app.query_one("#side-home").has_class("-open")
-        assert not app.query_one("#side-agents").has_class("-open")
+        assert sidebar.index == 2 and app.session.pane == "agents"
+        assert app.query_one("#panes").current == "pane-agents" and sidebar.has_focus
+        assert app.query_one("#side-agents").has_class("-open")
+        assert not app.query_one("#side-home").has_class("-open")
+        # Enter moves focus into it.
         await pilot.press("enter")
         await pilot.pause()
         assert app.session.pane == "agents" and app.query_one("#agents-scroll").has_focus
-        assert app.query_one("#side-agents").has_class("-open")
-        assert not app.query_one("#side-home").has_class("-open")
-        await pilot.press("escape")
+        # ← from the pane returns to the sidebar; so does Escape.
+        await pilot.press("left")
         await pilot.pause()
         assert sidebar.has_focus and app.session.pane == "agents"
-        # Phases: focus lands on the outline; Files: on the tree.
-        await pilot.press("up", "enter")
+        # → moves into the pane as Enter does: Phases' outline, Files' tree.
+        await pilot.press("up", "right")
         await pilot.pause()
         assert app.session.pane == "phases" and app.query_one("#lines").has_focus
         await pilot.press("escape", "down", "down", "down", "down", "enter")
         await pilot.pause()
         assert app.session.pane == "files" and app.query_one("#tree").has_focus
-        # Each pane's key opens it from every pane, the highlight following.
+        # ↑↓ open every pane in turn, and ← returns from each pane's widget.
+        await pilot.press("left")
+        for index, (pane, _, _) in enumerate(PANES):
+            sidebar.index = index
+            await pilot.pause()
+            assert app.session.pane == pane and sidebar.has_focus, pane
+            await pilot.press("right")
+            await pilot.pause()
+            assert not sidebar.has_focus, pane
+            await pilot.press("left")
+            await pilot.pause()
+            assert sidebar.has_focus, (pane, app.focused)
+        # Each pane's letter opens it from every pane, lowercase or capital,
+        # the highlight following.
         for start, _, _ in PANES:
             for pane, _, key in PANES:
-                app.session.on_open(start)
-                app._render()
-                await pilot.press(key)
-                await pilot.pause()
-                assert app.session.pane == pane, (start, key)
-                assert sidebar.index == PANE_IDS.index(pane)
+                for typed in (key, key.upper()):
+                    app.session.on_open(start)
+                    app._render()
+                    await pilot.press(typed)
+                    await pilot.pause()
+                    assert app.session.pane == pane, (start, typed)
+                    assert sidebar.index == PANE_IDS.index(pane)
         # The hints follow focus: the sidebar's keys there, the pane's in it.
         await pilot.press("escape")
         await pilot.pause()
@@ -3472,7 +3505,7 @@ async def test_the_sidebar_is_full_at_120_a_rail_at_80_and_hidden_at_50_until_ta
         side = app.query_one("#side")
         assert app.screen.has_class("-wide") and side.region.width == 15
         text, _ = frame(app)
-        assert "Settings  O" in text and "Phases    P" in text
+        assert "Settings  o" in text and "Phases    p" in text
         await pilot.resize_terminal(80, 30)
         await pilot.pause()
         assert app.screen.has_class("-rail") and side.region.width == 4
@@ -4265,8 +4298,8 @@ async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sid
         await reached(app, pilot, lambda: app.session.pane == "home")
         waiting = samt.watch.WAITING.format(command="samt asking", where="Settings, Setup")
         assert waiting in shown(app, "#alerts")
-        assert shown(app, "#side-settings .name").endswith("O•")
-        assert shown(app, "#side-home .name").endswith("H")
+        assert shown(app, "#side-settings .name").endswith("o•")
+        assert shown(app, "#side-home .name").endswith("h")
         # Back on its pane, the field has focus again and the line goes.
         app.action_open("settings")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
@@ -4279,7 +4312,7 @@ async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sid
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.talks["setup"].code is not None)
         assert ASKED == [("first", ""), ("end of input",), ("key", "")]
-        assert shown(app, "#side-settings .name").endswith("O")
+        assert shown(app, "#side-settings .name").endswith("o")
 
 
 def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli():
@@ -4852,9 +4885,10 @@ async def test_escape_at_any_question_of_init_is_end_of_input_and_never_a_yes(tm
     assert "TODO" in (root / "FINAL_RESULT.md").read_text(encoding="utf-8")  # the files stay, the scaffold stays
 
 
-DRAFT_ROW = ["y", "a todo app", "", "y", "none"]
-"""The draft's row, all the way: yes to the offer, a description and the empty
-line that ends it, yes at the review, no note."""
+DRAFT_ROW = ["y", "a todo app", "y", "none"]
+"""The draft's row, all the way: yes to the offer, a description -- one
+Enter answers it (the plan, item 3) --, yes at the
+review, no note."""
 
 
 @pytest.mark.anyio
@@ -4946,17 +4980,16 @@ async def test_enter_alone_at_the_draft_s_offer_spends_nothing_and_says_so(tmp_p
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("escaped", range(4))
+@pytest.mark.parametrize("escaped", range(3))
 async def test_escape_at_any_question_of_the_draft_writes_nothing(tmp_path: Path, first_minute, escaped: int):
     from samt import ledger
 
-    """The offer, the description, its next line, the review: Escape is never a
-    yes. While typing it cancels, with what was typed not sent, and no second
-    chance asked for: Escape is a person stopping, not one who did not know what
-    to type."""
+    """The offer, the description, the review: Escape is never a yes. At the
+    description it cancels, with nothing sent, and no second chance asked
+    for: Escape is a person stopping, not one who did not know what to type."""
     root = scaffold_folder(tmp_path / "notes")
     goal = (root / "FINAL_RESULT.md").read_bytes()
-    answers: list[str | None] = [*["y", "a todo app", ""][:escaped], None, None, None, None]
+    answers: list[str | None] = [*["y", "a todo app"][:escaped], None, None, None, None]
     app, _, _ = make_app(root)
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
@@ -4966,9 +4999,9 @@ async def test_escape_at_any_question_of_the_draft_writes_nothing(tmp_path: Path
         assert talked.code == 0
     assert (root / "FINAL_RESULT.md").read_bytes() == goal
     # The review alone comes after the call: the description was finished.
-    assert len(first_minute.calls) == (1 if escaped == 3 else 0)
-    assert [each.kind for each in ledger.read(root)[0]] == (["draft"] if escaped == 3 else [])
-    if escaped in (1, 2):
+    assert len(first_minute.calls) == (1 if escaped == 2 else 0)
+    assert [each.kind for each in ledger.read(root)[0]] == (["draft"] if escaped == 2 else [])
+    if escaped == 1:
         assert "samt: not run; nothing spent" in talked.lines
         assert samt.draft.AGAIN[0] not in talked.lines and samt.draft.NOTHING_TYPED not in talked.lines
 
@@ -5182,7 +5215,7 @@ async def test_a_draft_longer_than_the_pane_can_be_read_back_before_it_is_approv
     async with app.run_test(size=size) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
-        await answer_setup(app, pilot, ["y", "a big app", ""], screen="home", end=False)
+        await answer_setup(app, pilot, ["y", "a big app"], screen="home", end=False)
         await reached(app, pilot, lambda: app.session.waiting is not None and "Enter is no [y/N]" in app.session.waiting.asking)
         await pilot.pause()
         field = app.focused
@@ -5324,7 +5357,7 @@ async def test_escape_at_the_model_s_question_stops_the_draft_and_sends_nothing_
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
-        await answer_setup(app, pilot, ["y", "a todo app", "", "web only", None, "none"], screen="home")
+        await answer_setup(app, pilot, ["y", "a todo app", None, "none"], screen="home")
         talked = app.session.talks["home"]
         assert talked.code == 0 and "Not written; the scaffold stays." in talked.lines
     assert [each.kind for each in ledger.read(root)[0]] == ["draft"]
@@ -5340,10 +5373,13 @@ async def test_closing_the_window_while_the_description_is_typed_sends_nothing(t
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
-        await answer_setup(app, pilot, ["y", "half a thought"], screen="home", end=False)
-        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == samt.screen.CONTINUE)
-        # `shift+q`, and yes to its question, as a person quits.
-        app.action_quit()
+        await answer_setup(app, pilot, ["y"], screen="home", end=False)
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "> ")
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
+        # Half a thought typed, never Enter; then `ctrl+q` from inside the
+        # field, and yes to its question, as a person quits.
+        await pilot.press("h", "a", "l", "f")
+        await pilot.press("ctrl+q")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
         await pilot.press("y", "enter")
     assert first_minute.calls == [] and ledger.read(root)[0] == []
@@ -6435,12 +6471,12 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
 ):
     from test_cli_next import CONTRADICTED_2_1, planted_like
 
-    from samt import instructions, ledger, screen
+    from samt import instructions, ledger
     from samt.cli import NEXT_ANSWER, NEXT_QUESTION, next_app
     from samt.report import summary_line
     from samt.trust import save as save_trust
 
-    answers = ["y", "e", EDITED, "", "a", "d"]
+    answers = ["y", "e", EDITED, "a", "d"]
     # The command at a terminal, in a twin folder, with the same replies and answers.
     twin = planted_like(tmp_path / "a")
     save_trust(twin, BALANCED)
@@ -6483,15 +6519,15 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
             await answer_setup(app, pilot, [answer], end=False, screen="next")
         await settle(app, pilot, lambda: talked.code is not None and app.session.busy is None)
         assert talked.code == 0
-        # The edit's prompts are a paragraph's, from the pane's `waiting`:
-        # its first line, then the continuation under `FINISH`.
-        assert asked[2:4] == [f"> {EDITED}", screen.CONTINUE]
+        # The edit is a paragraph read with the pane's `waiting`: one Enter
+        # answers it (the plan, item 3), and the
+        # instruction's own question follows.
+        assert asked[2] == f"> {EDITED}" and asked[3] == NEXT_ANSWER + "a"
         # Every line the command prints, question for question; the prompts
         # are the terminal's stdout, the rest its stderr.
         lines = list(talked.lines)
         for line in asked:
             lines.remove(line)
-        lines.remove(screen.FINISH)
         assert _minute_free(lines) == _minute_free(typed.stderr.splitlines())
         assert conversation_lines(app, "#talk-next") == talked.shown()
         # The store: the edited text approved, the next step deleted -- as the command stores them.
@@ -6534,7 +6570,7 @@ async def test_escape_while_an_edit_is_typed_in_the_pane_is_nothing_typed_and_no
 ):
     from test_cli_next import CONTRADICTED_2_1, planted_like
 
-    from samt import instructions, screen
+    from samt import instructions
     from samt.cli import NEXT_ANSWER
 
     root = planted_like(tmp_path / "one")
@@ -6543,11 +6579,13 @@ async def test_escape_while_an_edit_is_typed_in_the_pane_is_nothing_typed_and_no
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await write_next_row(app, pilot)
-        # y, e, a first line typed, then Escape at the continuation.
-        await answer_setup(app, pilot, ["y", "e", "half of a new text"], end=False, screen="next")
-        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == screen.CONTINUE)
+        # y, e, half of a new text typed and never Enter, then Escape.
+        await answer_setup(app, pilot, ["y", "e"], end=False, screen="next")
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "> ")
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
         talked = app.session.talks["next"]
-        await answer_setup(app, pilot, [None], end=False, screen="next")
+        await pilot.press("h", "a", "l", "f")
+        await pilot.press("escape")
         # The instruction is shown again, the model's text, and asked again.
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == NEXT_ANSWER)
         assert talked.lines.count("[1 of 2]  a Done line the disk disproves, 2.1") == 2
@@ -6558,7 +6596,7 @@ async def test_escape_while_an_edit_is_typed_in_the_pane_is_nothing_typed_and_no
         assert talked.code == 0
         assert samt.cli.NEXT_STOPPED in " ".join(" ".join(talked.lines).split())
     [kept] = [each for _, each in instructions.read(root)[0]]
-    assert kept.state == "pending" and CONTRADICTED_2_1 in kept.text and "half of a new text" not in kept.text
+    assert kept.state == "pending" and CONTRADICTED_2_1 in kept.text and "half" not in kept.text
 
 
 @pytest.mark.anyio
@@ -7601,4 +7639,304 @@ async def test_a_yes_measures_in_the_pane_names_each_project_on_the_status_line_
         assert app.session.read["measure"] != before
         assert "samt measure" not in status(app.session)[0]
         assert app.query_one("#measure-rows").display and app.query_one("#talk-settings").has_class("-shown")
+    assert calls == []
+
+
+# --- step 1 of the plan: the conversation and the keys ---
+
+
+def pausing_body(gate: threading.Event, answers: list):
+    """A body that asks, waits on `gate` as a model call would, and asks
+    again; what it was answered goes into `answers`, end of input as None."""
+
+    def body(root: Path, talk: samt.cli.Talk) -> None:
+        talk.say("samt pausing: a title", file=sys.stderr)
+        for question in ("first? [y/N] ", "second? [y/N] "):
+            try:
+                answers.append(talk.ask(question))
+            except EOFError:
+                answers.append(None)
+                return
+            if question.startswith("first"):
+                gate.wait(20)
+
+    return body
+
+
+def open_screen(app, screen: str) -> None:
+    pane = samt.watch.pane_of(screen)
+    if pane == screen:
+        app.session.on_open(screen)
+    else:
+        app.session.on_pane_tab(pane, screen)
+    app._opened_pane()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("screen", ["home", "agents", "next", "report", "setup", "hooks"])
+async def test_a_running_conversation_holds_focus_on_its_lines_and_no_key_reaches_a_hidden_widget(planted: Path, screen: str):
+    gate, answers = threading.Event(), []
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        open_screen(app, screen)
+        await pilot.pause()
+        app._command("samt pausing", pausing_body(gate, answers))
+        talk = app._conversation(screen)
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        assert samt.watch._displayed(app.focused)
+        await pilot.press("y", "enter")
+        await reached(app, pilot, lambda: app.session.waiting is None and isinstance(app.focused, samt.watch.Transcript))
+        await pilot.pause()
+        assert app.focused.parent is talk and samt.watch._displayed(app.focused)
+        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.WORKING_HINTS)
+        await pilot.press("down", "up", "pagedown", "pageup", "enter", "x")
+        await pilot.pause()
+        assert isinstance(app.focused, samt.watch.Transcript) and samt.watch._displayed(app.focused)
+        assert answers == ["y"] and app.session.talks[screen].code is None
+        gate.set()
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        await pilot.press("escape")
+        await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
+        assert answers == ["y", None]
+        await pilot.pause()
+        assert app.focused is not None and samt.watch._displayed(app.focused)
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_an_enter_in_a_question_s_first_moments_answers_nothing(planted: Path, monkeypatch):
+    monkeypatch.setattr(samt.watch, "QUESTION_SETTLE", 0.3)
+    gate, answers = threading.Event(), []
+    gate.set()
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app._command("samt pausing", pausing_body(gate, answers))
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        field = app.focused
+        await pilot.press("y", "enter")
+        await pilot.pause()
+        assert answers == [] and app.session.waiting is not None and field.value == "y"
+        await pilot.pause(0.35)
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: answers == ["y"])
+        await pilot.pause(0.35)
+        await pilot.press("escape")
+        await settle(app, pilot, lambda: app.session.busy is None)
+
+
+@pytest.mark.anyio
+async def test_ctrl_q_quits_from_inside_an_answer_field_asked_first_and_ctrl_q_again_is_yes(planted: Path):
+    gate, answers = threading.Event(), []
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app._command("samt pausing", pausing_body(gate, answers))
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.ANSWER_HINTS)
+        await pilot.press("Q")
+        assert app.focused.value == "Q" and app.is_running
+        await pilot.press("ctrl+q")
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
+        await reached(app, pilot, lambda: shown(app, "#hints") == samt.watch.QUIT_HINTS)
+        await pilot.press("ctrl+q")
+        await pilot.pause()
+    assert app.return_code == 0
+
+
+@pytest.mark.anyio
+async def test_a_pasted_paragraph_from_the_log_arrives_once_with_one_enter(planted: Path):
+    """Item 5: the paste logger on 2026-11-04 showed one `Paste` event, then one
+    Enter key. The answer is the paragraph, joined, once."""
+    from textual import events
+
+    gate, answers = threading.Event(), []
+    gate.set()
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app._command("samt pausing", pausing_body(gate, answers))
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        app.post_message(events.Paste("A CLI to manage a small shop's stock.\nWorks offline."))
+        await pilot.pause()
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: len(answers) == 1)
+        await pilot.press("escape")
+        await settle(app, pilot, lambda: app.session.busy is None)
+    assert answers == ["A CLI to manage a small shop's stock. Works offline.", None]
+
+
+def test_the_copy_block_is_the_latest_whole_one():
+    talked = Talked(command="samt next")
+    assert samt.watch.copy_block(talked) is None
+    begin, end = samt.cli.NEXT_COPY_BEGIN, samt.cli.NEXT_COPY_END
+    talked.said(f"{begin}\nold\n{end}\nmore\n{begin}\nnew one\nnew two\n{end}\n")
+    assert samt.watch.copy_block(talked) == "new one\nnew two"
+    assert samt.watch.copied_words("abc") == "copied 3 characters"
+
+
+@pytest.mark.anyio
+async def test_the_draft_approved_with_y_enter_enter_still_asks_the_note_s_question(tmp_path: Path, monkeypatch, first_minute):
+    """Item 1: the second Enter of `y` Enter Enter at the draft's review was
+    taken by the note's question as an empty answer. Typed in one go, with
+    the settle as shipped, it answers nothing: the note's question waits."""
+    from samt import notes
+
+    monkeypatch.setattr(samt.watch, "QUESTION_SETTLE", 0.3)
+    root = scaffold_folder(tmp_path / "notes")
+    app, _, _ = make_app(root)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await start_on_home(app, pilot, "draft")
+        talked = app.session.talks["home"]
+        # The offer and the description, each after the settle; then the review.
+        for answer in ("y", "a todo app", None):
+            await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
+            await pilot.pause(0.35)
+            if answer is None:
+                break
+            count = len(talked.lines)
+            app.focused.value = answer
+            await pilot.press("enter")
+            await reached(app, pilot, lambda: len(talked.lines) > count)
+        assert app.session.waiting.asking != notes.CHOOSE
+        await pilot.press("y", "enter", "enter")
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == notes.CHOOSE)
+        await pilot.pause(0.35)
+        assert app.session.waiting is not None and app.session.waiting.asking == notes.CHOOSE
+        assert not any(line in talked.lines for line in notes.ENTER_AGAIN)
+        app.focused.value = "none"
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: talked.code == 0 and app.session.busy is None)
+    assert (root / "FINAL_RESULT.md").is_file()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("pane", ["phases", "history", "settings"])
+async def test_left_on_a_tab_row_moves_between_its_tabs_and_from_the_first_returns_to_the_sidebar(planted: Path, pane: str):
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app.session.on_open(pane)
+        app._opened_pane()
+        # The tab's read moves focus into what it shows once it is back.
+        await settle(app, pilot, lambda: samt.watch.READING not in app.screen_text())
+        await pilot.pause()
+        tabs = app.query_one("#tabs" if pane == "phases" else f"#tabs-{pane}", samt.watch.TabRow)
+        first, second = samt.watch.tab_ids(pane)[:2]
+        tabs.focus()
+        await pilot.press("right")
+        await pilot.pause()
+        assert app.session.tab_of(pane) == second and tabs.has_focus
+        await pilot.press("left")
+        await pilot.pause()
+        assert app.session.tab_of(pane) == first and tabs.has_focus
+        await pilot.press("left")
+        await pilot.pause()
+        assert app.query_one("#sidebar", ListView).has_focus
+        assert app.session.pane == pane and app.session.tab_of(pane) == first
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_ctrl_c_copies_each_of_its_four_kinds_and_never_offers_to_quit(planted: Path, monkeypatch):
+    """Item 4: the mouse selection, the field's selection, the instruction to
+    copy by hand, the highlighted line -- else the status line says nothing
+    was selected. Textual's own `ctrl+c` toasted "Do you want to quit?"."""
+    from textual.widgets.input import Selection
+
+    app, calls, _ = make_app(planted)
+    copied: list[str] = []
+    notified: list[str] = []
+    monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+    monkeypatch.setattr(app, "notify", lambda message, *args, **kwargs: notified.append(str(message)))
+    begin, end = samt.cli.NEXT_COPY_BEGIN, samt.cli.NEXT_COPY_END
+
+    def shows_an_instruction(root: Path, talk: samt.cli.Talk) -> None:
+        talk.say(f"{begin}\nFix the login.\nThen run the tests.\n{end}")
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        # Nothing to copy: the sidebar has focus and nothing is selected.
+        assert app.query_one("#sidebar", ListView).has_focus
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert copied == [] and app.session.said == samt.watch.NOTHING_TO_COPY
+        # The highlighted line: a row of Home.
+        await pilot.press("enter")
+        await pilot.pause()
+        rows = app.query_one("#todo", ListView)
+        assert rows.has_focus and rows.highlighted_child is not None
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert copied and copied[-1].startswith(rows.highlighted_child.todo.words)
+        assert app.session.said == samt.watch.copied_words(copied[-1])
+        # The field's selection.
+        await pilot.press("slash")
+        await pilot.pause()
+        field = app.query_one("#ask", Input)
+        assert field.has_focus
+        field.value = "where are we"
+        field.selection = Selection(0, 5)
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert copied[-1] == "where" and field.value == "where are we"
+        # The mouse selection comes first.
+        monkeypatch.setattr(app.screen, "get_selected_text", lambda: "dragged over")
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert copied[-1] == "dragged over"
+        monkeypatch.setattr(app.screen, "get_selected_text", lambda: None)
+        await pilot.press("escape")
+        # The instruction to copy by hand, on the Next pane, without its markers.
+        open_screen(app, "next")
+        await pilot.pause()
+        app._command("samt next", shows_an_instruction)
+        await settle(app, pilot, lambda: app.session.talks["next"].code is not None and app.session.busy is None)
+        await pilot.pause()
+        assert samt.watch.COPY_HINT in shown(app, "#hints")
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert copied[-1] == "Fix the login.\nThen run the tests."
+        assert app.is_running
+    assert not any("quit" in message.lower() for message in notified)
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_a_key_from_an_arabic_layout_opens_nothing_and_the_ctrl_keys_carry_the_window(planted: Path):
+    """The user's point 4 (2026-11-04): on an Arabic layout `shift+q` arrived
+    as `arabic_fatha` and `ctrl+q` as `ctrl+q`. A letter from such a layout
+    opens no pane and quits nothing; in a field it types, as a pane letter
+    does there; `ctrl+l` looks again and `ctrl+q` quits, on any layout."""
+    from textual import events
+
+    fatha = "َ"
+
+    async def arabic(pilot) -> None:
+        # As the paste log recorded it: the key's name and its character.
+        app.post_message(events.Key("arabic_fatha", fatha))
+        await pilot.pause()
+
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        assert app.session.pane == "home"
+        await arabic(pilot)
+        assert app.session.pane == "home" and app.is_running and not app.session.quitting
+        await pilot.press("slash")
+        await pilot.pause()
+        field = app.query_one("#ask", Input)
+        assert field.has_focus
+        await arabic(pilot)
+        await pilot.press("h")
+        await pilot.pause()
+        assert field.value == fatha + "h" and app.session.pane == "home" and app.is_running
+        await pilot.press("ctrl+l")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
+        assert field.value == fatha + "h"
+        await pilot.press("ctrl+q")
+        await pilot.pause()
+    assert app.return_code == 0
     assert calls == []

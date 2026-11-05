@@ -382,7 +382,7 @@ def test_a_draft_made_of_what_exists_comes_back_as_guards_and_is_refused_as_a_go
     assert EXISTS in admitted.reasons[0] and DECLARED in admitted.reasons[2]
     # A goal with nothing left to reach checks nothing: it is refused, and the
     # person may say what to change or stop.
-    approved, terminal = session(root, ScriptedClient(drafted(*existing.model_dump()["phases"])), "a todo app", "", "")
+    approved, terminal = session(root, ScriptedClient(drafted(*existing.model_dump()["phases"])), "a todo app", "")
     assert approved is None
     assert ALL_GUARDS in terminal.said and terminal.prompts[-1] == draft.REVISE
     assert terminal.said[-1] == "The scaffold stays."
@@ -437,7 +437,7 @@ def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_pat
         {"outcome": "an item can be saved", "anchor": {"kind": "contains", "path": "src/app.py", "symbol": "def save"}},
         {"outcome": "items survive a restart", "anchor": {"kind": "file_exists", "path": "src/store.py"}},
     ]})
-    approved, terminal = session(root, ScriptedClient(half), "a todo app", "", "y")
+    approved, terminal = session(root, ScriptedClient(half), "a todo app", "y")
     assert approved is not None and approved.criteria == 1 and approved.guards == 2
     at = terminal.said.index(guards_head(2))
     summary = terminal.said[at : at + 4]
@@ -620,7 +620,7 @@ def test_a_line_that_covers_nothing_named_is_told_to_the_model_on_a_revision(tmp
         behaviours=["add a note"],
     )
     client = ScriptedClient(drifted, drafted())
-    approved, terminal = session(root, client, "a notes app", "", "cover the right thing", "y")
+    approved, terminal = session(root, client, "a notes app", "cover the right thing", "y")
     assert approved is not None
     assert draft.UNNAMED_TITLE in terminal.said
     told = client.calls[1]["messages"][2]["content"]
@@ -704,7 +704,7 @@ def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_with
         principles=("Works offline",),
     )
     client = ScriptedClient(weak, drafted())
-    approved, terminal = session(root, client, "a notes CLI", "", "anchor the functions", "y")
+    approved, terminal = session(root, client, "a notes CLI", "anchor the functions", "y")
     assert approved is not None
     said = "\n".join(terminal.said)
     assert f"{draft.UNCOVERED_ONE}: search notes by a word" in said
@@ -718,7 +718,7 @@ def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_with
 
 def test_with_a_runner_the_ceiling_is_not_said(tmp_path: Path):
     root = project(tmp_path)
-    approved, terminal = session(root, ScriptedClient(drafted()), "a todo app", "", "y")
+    approved, terminal = session(root, ScriptedClient(drafted()), "a todo app", "y")
     assert approved is not None
     assert "There is no test command here" not in " ".join(" ".join(terminal.said).split())
 
@@ -1016,7 +1016,7 @@ def session(root: Path, client: ScriptedClient, *answers: str) -> tuple[Approved
 def test_a_question_is_answered_and_the_draft_is_approved(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(question(), drafted())
-    approved, terminal = session(root, client, "a todo app that syncs", "", "no, only the web", "", "y")
+    approved, terminal = session(root, client, "a todo app that syncs", "no, only the web", "y")
     assert approved is not None
     assert approved.phases == 1 and approved.criteria == 2
     assert parse_final_result(approved.text)[0].criteria == [
@@ -1043,7 +1043,7 @@ def test_the_price_is_announced_before_each_call_and_recorded_after(tmp_path: Pa
         return original(**kwargs)
 
     client.create = create  # type: ignore[method-assign]
-    terminal = Terminal("x", "", "y", "", "y")
+    terminal = Terminal("x", "y", "y")
     run(
         root,
         ask=terminal.ask,
@@ -1059,7 +1059,7 @@ def test_the_price_is_announced_before_each_call_and_recorded_after(tmp_path: Pa
 def test_an_empty_answer_means_draft_now_and_the_next_call_cannot_ask(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(question(), drafted())
-    approved, _ = session(root, client, "a todo app", "", "", "y")
+    approved, _ = session(root, client, "a todo app", "", "y")
     assert approved is not None
     second = client.calls[1]
     assert second["messages"][3]["content"] == draft.DRAFT_NOW
@@ -1069,7 +1069,7 @@ def test_an_empty_answer_means_draft_now_and_the_next_call_cannot_ask(tmp_path: 
 def test_after_max_questions_the_schema_forces_a_draft(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(*([question()] * MAX_QUESTIONS), drafted())
-    answers = ["a todo app", ""] + ["an answer", ""] * MAX_QUESTIONS + ["y"]
+    answers = ["a todo app"] + ["an answer"] * MAX_QUESTIONS + ["y"]
     approved, terminal = session(root, client, *answers)
     assert approved is not None and len(client.calls) == MAX_QUESTIONS + 1
     for call in client.calls[:-1]:
@@ -1081,7 +1081,7 @@ def test_a_question_where_none_was_left_is_the_models_fault_and_ends_the_session
     root = project(tmp_path)
     client = ScriptedClient(*([question()] * (MAX_QUESTIONS + 1)))
     with pytest.raises(ProposerError, match="no question was left"):
-        session(root, client, "a todo app", "", *(["an answer", ""] * MAX_QUESTIONS))
+        session(root, client, "a todo app", *(["an answer"] * MAX_QUESTIONS))
 
 
 def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_the_guards(tmp_path: Path):
@@ -1092,7 +1092,7 @@ def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_t
         {"outcome": "it is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/other.py"}},
     ]})
     client = ScriptedClient(stale, drafted())
-    approved, terminal = session(root, client, "a todo app", "", "drop the old phase", "y")
+    approved, terminal = session(root, client, "a todo app", "drop the old phase", "y")
     assert approved is not None and len(client.calls) == 2
     second = client.calls[1]["messages"]
     assert second[2]["role"] == "assistant"
@@ -1114,7 +1114,7 @@ def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_t
 
 def test_no_and_enter_and_end_of_input_each_write_nothing(tmp_path: Path):
     root = project(tmp_path)
-    for answers in (("a todo app", "", "n"), ("a todo app", "", ""), ("a todo app", "")):
+    for answers in (("a todo app", "n"), ("a todo app", ""), ("a todo app",)):
         approved, terminal = session(root, ScriptedClient(drafted()), *answers)
         assert approved is None
         assert "Not written; the scaffold stays." in terminal.said
@@ -1129,10 +1129,14 @@ def test_an_empty_description_makes_no_call(tmp_path: Path):
         assert terminal.said[-1] == "Nothing to draft from; the scaffold stays."
 
 
-def test_a_pasted_paragraph_is_read_until_the_empty_line(tmp_path: Path):
+def test_a_pasted_paragraph_is_read_whole_while_its_lines_wait_and_one_enter_ends_a_typed_one(tmp_path: Path):
     root = project(tmp_path)
+    # A paste: its second line is already waiting when the first is read.
     client = ScriptedClient(drafted())
-    session(root, client, "line one", "line two", "", "y")
+    waiting = iter([True, False])
+    terminal = Terminal("line one", "line two", "y")
+    run(root, ask=terminal.ask, say=terminal.say, announce=terminal.announce, record=terminal.record,
+        client=client, today=TODAY, waiting=lambda: next(waiting, False))
     assert client.calls[0]["messages"][1]["content"].startswith("# what you described\nline one\nline two\n")
 
 
@@ -1141,10 +1145,12 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
     # trials of 2026-10-12 in silence: now it is said and asked once more.
     root = project(tmp_path)
     client = ScriptedClient(drafted())
-    approved, terminal = session(root, client, "", "a todo app", "", "y")
+    approved, terminal = session(root, client, "", "a todo app", "y")
     assert approved is not None
     assert terminal.said.count(draft.AGAIN[0]) == 1
-    assert terminal.prompts[:3] == ["> ", "> ", f"{screen.FINISH}\n{screen.CONTINUE}"]
+    # One Enter answers (the plan, item 3): the
+    # description's line, and the review's question is the next prompt.
+    assert terminal.prompts[:2] == ["> ", "> "] and terminal.prompts[2] != ""
     assert client.calls[0]["messages"][1]["content"].startswith("# what you described\na todo app\n")
     # The second empty line is the answer: nothing to draft from, no call.
     client = ScriptedClient(drafted())
@@ -1153,30 +1159,29 @@ def test_an_empty_first_line_of_the_description_is_asked_again_once(tmp_path: Pa
     assert terminal.said[-4:] == [*draft.AGAIN, "Nothing to draft from; the scaffold stays."]
     # A question's answer is not asked again: an empty answer means draft now.
     client = ScriptedClient(question(), drafted())
-    approved, terminal = session(root, client, "a todo app", "", "", "y")
+    approved, terminal = session(root, client, "a todo app", "", "y")
     assert approved is not None and terminal.said.count(draft.AGAIN[0]) == 0
 
 
-def test_the_prompts_say_an_empty_line_ends_the_answer():
+def test_the_prompts_say_one_enter_answers():
     # The review of 2026-10-25: "press Enter twice" is not how a prompt says
-    # it; mail and editors say the empty line. The mechanism is unchanged.
-    # Since 2026-10-26 the empty line is said once, when an answer runs to a
-    # second line (`screen.FINISH`, beside the `...` mark); the intros say
-    # only what Enter does at the first line, and no fixed example stands
-    # under a model's question.
+    # it. Since 2026-11-04 one Enter answers (the plan,
+    # item 3): no empty line finishes anything, so nothing says one does;
+    # the intros say Enter, and no fixed example stands under a model's
+    # question.
     lines = (*draft.DESCRIBE, *draft.AGAIN, *draft.ANSWER)
     assert not any("Enter twice" in line or "Enter alone" in line or "empty line" in line for line in lines)
-    assert screen.FINISH == "  (an empty line finishes)"
-    assert draft.DESCRIBE[-1] == "  Type it after the >."
+    assert not hasattr(screen, "FINISH")
+    assert draft.DESCRIBE[-1] == "  Type it after the > and press Enter."
     assert draft.AGAIN[-1] == "  Enter with nothing typed again ends the draft."
-    assert draft.ANSWER == ("  Answer in your own words after the >; Enter with nothing typed drafts now.",)
+    assert draft.ANSWER == ("  Answer in your own words after the >, then press Enter.", "  Enter with nothing typed drafts now.")
     assert all(len(line) <= 80 for line in lines)
 
 
 def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(*([drafted()] * MAX_CALLS))
-    answers = ["a todo app", ""] + ["change it"] * (MAX_CALLS - 1) + ["change it again"]
+    answers = ["a todo app"] + ["change it"] * (MAX_CALLS - 1) + ["change it again"]
     approved, terminal = session(root, client, *answers)
     assert approved is None and len(client.calls) == MAX_CALLS
     assert terminal.prompts[-1] == draft.REVIEW_LAST
@@ -1188,10 +1193,10 @@ def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
 def test_a_draft_that_survives_nothing_offers_a_revision_or_stops(tmp_path: Path):
     root = project(tmp_path)
     nothing = drafted({"title": "Old", "criteria": [{"outcome": "x is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/x.py"}}]})
-    approved, terminal = session(root, ScriptedClient(nothing, drafted()), "a todo app", "", "name new files", "y")
+    approved, terminal = session(root, ScriptedClient(nothing, drafted()), "a todo app", "name new files", "y")
     assert approved is not None
     assert draft.NOTHING_SURVIVED in terminal.said and draft.REVISE in terminal.prompts
-    approved, terminal = session(root, ScriptedClient(nothing), "a todo app", "", "")
+    approved, terminal = session(root, ScriptedClient(nothing), "a todo app", "")
     assert approved is None and terminal.said[-1] == "The scaffold stays."
 
 
@@ -1199,19 +1204,19 @@ def test_a_draft_of_guards_alone_is_refused_the_same_way_and_the_model_is_told(t
     root = project(tmp_path)
     guards = drafted({"title": "Old", "criteria": [{"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}}]})
     client = ScriptedClient(guards, drafted())
-    approved, terminal = session(root, client, "a todo app", "", "name new files", "y")
+    approved, terminal = session(root, client, "a todo app", "name new files", "y")
     assert approved is not None
     assert ALL_GUARDS in terminal.said and draft.REVISE in terminal.prompts
     assert draft.NOTHING_SURVIVED not in terminal.said
     assert ALL_GUARDS in client.calls[1]["messages"][2]["content"]
-    approved, terminal = session(root, ScriptedClient(guards), "a todo app", "", "")
+    approved, terminal = session(root, ScriptedClient(guards), "a todo app", "")
     assert approved is None and terminal.said[-1] == "The scaffold stays."
 
 
 def test_a_provider_failure_ends_the_session_with_its_message(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(openai.APIConnectionError(request=httpx2.Request("POST", "https://openrouter.ai")))
-    terminal = Terminal("a todo app", "")
+    terminal = Terminal("a todo app")
     with pytest.raises(ProposerError):
         run(root, ask=terminal.ask, say=terminal.say, announce=terminal.announce, record=terminal.record, client=client, today=TODAY)
     assert terminal.announced == [MODEL] and terminal.recorded == []
@@ -1350,7 +1355,7 @@ def test_a_vague_description_gets_a_question_not_a_guess(tmp_path: Path):
     assert reply.turn.text.strip().endswith("?")
     # The answer re-enters as text and the session still ends in a draft.
     root = vague_project(tmp_path)
-    approved, terminal = session(root, ScriptedClient(recorded, drafted()), VAGUE, "", "three values, web only", "", "y")
+    approved, terminal = session(root, ScriptedClient(recorded, drafted()), VAGUE, "three values, web only", "y")
     assert approved is not None
     assert f"samt asks: {reply.turn.text}" in terminal.said
 
@@ -1400,7 +1405,7 @@ def test_the_fake_client_shape_is_what_the_session_uses(tmp_path: Path):
     # `FakeClient` (one answer, every call) drives the CLI tests; the session
     # must accept it where it accepts `ScriptedClient`.
     root = project(tmp_path)
-    approved, _ = session(root, FakeClient(drafted()), "a todo app", "", "y")  # type: ignore[arg-type]
+    approved, _ = session(root, FakeClient(drafted()), "a todo app", "y")  # type: ignore[arg-type]
     assert approved is not None
 
 
@@ -1448,7 +1453,7 @@ def test_draft_without_write_refuses_before_anything_is_written(tmp_path: Path, 
 def test_draft_off_a_terminal_refuses_before_anything_is_written(tmp_path: Path, no_tty, keyed):
     root = project(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert "run it at a terminal" in result.stderr
     assert listing(root) == before
@@ -1457,7 +1462,7 @@ def test_draft_off_a_terminal_refuses_before_anything_is_written(tmp_path: Path,
 def test_draft_without_a_key_refuses_before_anything_is_written(tmp_path: Path, tty):
     root = project(tmp_path)
     before = listing(root)
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     # The one no-key message every paid door prints (screen.SAID), first.
     lines = result.stderr.splitlines()
@@ -1472,7 +1477,7 @@ def test_draft_over_a_goal_you_wrote_refuses_before_anything_is_written(tmp_path
     before = listing(root)
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="a todo app\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert "criteria you wrote" in result.stderr and "later step" in result.stderr
     assert listing(root) == before and client.calls == []
@@ -1483,7 +1488,7 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
     # No to setup (offered first), then the description, its end, the review's yes.
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1
     # Typed: the screen opens the session before the description is asked,
@@ -1510,7 +1515,7 @@ def test_draft_replaces_the_scaffold_on_a_yes_prices_every_call_and_records_it(t
     # The scaffold step said nothing about leaving the goal as it is.
     assert f"{FINAL_RESULT} exists; left as it is" not in result.stderr
     # A second --draft now refuses: the goal is yours.
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="again\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="again\ny\n")
     assert result.exit_code == EXIT_NO_REPORT and "criteria you wrote" in result.stderr
     assert len(client.calls) == 1
 
@@ -1521,7 +1526,7 @@ def test_a_drafted_guard_is_written_and_said_in_the_users_words(tmp_path: Path, 
         {"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}},
         {"outcome": "items survive a restart", "anchor": {"kind": "file_exists", "path": "src/store.py"}},
     ]})))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\ny\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert parse_final_result((root / FINAL_RESULT).read_text(encoding="utf-8"))[0].criteria == [
         "guard: `src/app.py` exists: the app has a store",
@@ -1535,7 +1540,7 @@ def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp
     root = project(tmp_path)
     use_client(monkeypatch, ScriptedClient(question(), drafted()))
     result = runner.invoke(
-        init_app, [str(root), "--write"], input="n\ny\na todo app\n\nno, web only\n\ny\n"
+        init_app, [str(root), "--write"], input="n\ny\na todo app\nno, web only\ny\n"
     )
     assert result.exit_code == EXIT_OK, result.stderr
     assert "samt asks: Is Telegram part of the goal?" in result.stdout
@@ -1568,7 +1573,7 @@ def test_a_no_at_review_keeps_the_scaffold_and_still_offers_setup(tmp_path: Path
     root = project(tmp_path)
     client = FakeClient(drafted())
     use_client(monkeypatch, client)
-    result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\na todo app\n\nn\n")
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\ny\na todo app\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert len(client.calls) == 1 and price_lines(result.stderr) == [] and draft.OFFER_TITLE in result.stdout
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
@@ -1626,7 +1631,7 @@ def test_off_a_terminal_nothing_about_the_draft_is_said_or_asked(tmp_path: Path,
 def test_a_provider_failure_is_exit_2_with_the_files_created_and_the_scaffold_kept(tmp_path: Path, tty, keyed, monkeypatch):
     root = project(tmp_path)
     use_client(monkeypatch, FakeClient(error=status_error(429)))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert (root / FINAL_RESULT).exists() and (root / "PROJECT_STATE.md").exists()
     assert SCAFFOLD_MARK in (root / FINAL_RESULT).read_text(encoding="utf-8")
@@ -1654,7 +1659,7 @@ def test_a_scaffold_that_changes_mid_session_is_not_replaced(tmp_path: Path, tty
             return super().create(**kwargs)
 
     use_client(monkeypatch, Meddling(drafted()))
-    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\n\ny\n")
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"], input="n\na todo app\ny\n")
     assert result.exit_code == EXIT_NO_REPORT
     assert "changed since the draft began" in result.stderr
     assert goal.read_text(encoding="utf-8").startswith("# goal\n")

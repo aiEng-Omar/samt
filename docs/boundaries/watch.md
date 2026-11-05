@@ -209,20 +209,41 @@ becoming a second judge or a quiet spender:
   the Report tab since its lines step aside for the report (`views.kept_row`).
   Kept for the run that just ended, in memory only; a check since drops the
   investigator's.
-  Every command is one key scheme: Shift + letter. Seven keys mean the same
+  Arrows, Enter, Escape and the `ctrl+` chords carry the window; a letter
+  is an extra (decided 2026-11-04, the plan: on an
+  Arabic layout `shift+q` arrived as `arabic_fatha`, so every Shift +
+  letter key failed, while `ctrl+q` arrived as `ctrl+q`). `ctrl+q` quits
+  from anywhere, a field included, asked first while a command waits for
+  an answer (`QUIT_ASK`, where `ctrl+q` again is a yes); `ctrl+l` looks
+  again; `ctrl+c` copies -- the mouse selection, the focused field's, on
+  the Next pane the latest instruction shown to copy by hand without its
+  markers, else the highlighted line -- through the terminal alone (OSC 52,
+  so a terminal that ignores it copies nothing and samt cannot tell), and
+  never offers to quit. ↑↓ on the sidebar open the highlighted pane, focus
+  staying there; → or Enter moves focus into the pane; ← from a pane
+  returns to the sidebar wherever ← does nothing else (a field keeps it for
+  its cursor, a tab row for its tabs until its first). Every paid action
+  and every pane is reached by these keys alone: a pane from the sidebar, a
+  tab from its row, a check from its row on Home and the Report tab.
+  The commands' Shift + letter keys remain. Seven mean the same
   thing whether the ask field has focus or not (`watch.COMMAND_KEYS`,
   declined by `AskField.check_consume_key` so Textual does not hand them to
   the field): `shift+c` check, `shift+l` look again, `shift+t` the files,
   `shift+d` distance, `shift+s` state, `!` contradictions, `shift+q` quit.
-  The seven pane keys (`shift+h` Home, `shift+p` Phases, `shift+a` Agents,
-  `shift+n` Next, `shift+y` History, `shift+f` Files, `shift+o` Settings)
-  open their pane from anywhere outside a field and type their letter in
-  one, so a question can start with "How"; in a command's answer field
-  every key types but Enter and Escape. `/` focuses the ask field and
-  Escape leaves it; Escape in a pane returns to the sidebar. A lowercase
-  letter types in a field and does nothing outside it, and the hints write
-  each command as the chord that types it (`shift+c check`), never a bare
-  capital. No paid action has a key of its own but `shift+c`: each is a row
+  The seven pane letters (`h` Home, `p` Phases, `a` Agents, `n` Next, `y`
+  History, `f` Files, `o` Settings, the capital too) open their pane from
+  anywhere outside a field and type their letter in one, so a question can
+  start with "How"; in a command's answer field every key types but Enter,
+  Escape, Tab, PgUp, PgDn and the `ctrl+` chords. `/` focuses the ask field and
+  Escape leaves it; Escape in a pane returns to the sidebar. Any other
+  lowercase letter types in a field and does nothing outside it, so a stray
+  `c` never spends, and the hints write each command as the chord that types
+  it (`shift+c check`), never a bare capital. A conversation running on the
+  pane shown holds focus from its first line to its end: its question's
+  field while one waits, else its lines, which ↑↓ and PgUp PgDn scroll; no
+  focus ever rests on a widget that is not displayed, and a question's field
+  takes no Enter in its first 0.3 s (`QUESTION_SETTLE`), so an Enter typed
+  before the question was drawn answers nothing. No paid action has a key of its own but `shift+c`: each is a row
   in its pane that Enter starts, and it says what it does, sends and costs,
   then asks, before it spends. The ask field is framed on every pane, its frame
   naming the model and the price before they are paid and carrying the

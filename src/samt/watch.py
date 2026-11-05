@@ -105,8 +105,8 @@ under it (`AnswerField`; a key in `HiddenField`, which draws nothing),
 Escape as end of input, never a yes. One at a time, holding the worker as a
 check does (`Tier.COMMAND`); its lines stay in the pane until the next one
 starts there; a free look follows it. While it waits, another pane says so
-under the header and the sidebar puts a dot beside its pane, and `shift+q`
-asks before it stops it (`QUIT_ASK`). Once a conversation ends the window
+under the header and the sidebar puts a dot beside its pane, and `ctrl+q`
+(or `shift+q` outside a field) asks before it stops it (`QUIT_ASK`). Once a conversation ends the window
 reads the answers again, and what `samt setup` answered holds from then on:
 the model a question goes to, and -- beside what was typed at launch --
 whether the test commands run and how long each may take (`answers_said`).
@@ -171,6 +171,7 @@ import os
 import queue
 import re
 import textwrap
+import time
 import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -186,14 +187,16 @@ from rich.rule import Rule as RichRule
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
+from textual.actions import SkipAction
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
 from textual.events import Paste, Resize
 from textual.geometry import Region
 from textual.strip import Strip
 from textual.theme import Theme
 from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import ContentSwitcher, Input, ListItem, ListView, Rule, Static, Tree
 from textual.widgets.tree import TreeNode
 from textual.worker import Worker, WorkerState
@@ -211,6 +214,8 @@ from samt.chat import MAX_CALLS, WITHHELD, ChatView, Turn, exchanges
 from samt.chat import ask as chat_ask
 from samt import ledger
 from samt.cli import (
+    NEXT_COPY_BEGIN,
+    NEXT_COPY_END,
     NO_AGENT,
     GoalChanged,
     Run,
@@ -260,7 +265,7 @@ from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
-from samt.screen import WIDTH, Breaks, Cancelled, noting
+from samt.screen import WIDTH, Breaks, Cancelled, noting, plural
 from samt.notes import ADD_IT, CHOOSE
 from samt.report import (
     BANNER,
@@ -347,17 +352,21 @@ DERIVED = ("distance", "state", "contradictions")
 three of the Phases pane's tabs."""
 
 PANES: tuple[tuple[str, str, str], ...] = (
-    ("home", "Home", "H"),
-    ("phases", "Phases", "P"),
-    ("agents", "Agents", "A"),
-    ("next", "Next", "N"),
-    ("history", "History", "Y"),
-    ("files", "Files", "F"),
-    ("settings", "Settings", "O"),
+    ("home", "Home", "h"),
+    ("phases", "Phases", "p"),
+    ("agents", "Agents", "a"),
+    ("next", "Next", "n"),
+    ("history", "History", "y"),
+    ("files", "Files", "f"),
+    ("settings", "Settings", "o"),
 )
-"""The sidebar, in its order: each pane's id, its name and the capital that
-opens it from anywhere outside the ask field (`H` is Home's, so History is
-`Y`; `S` stays the state view's, so Settings is `O`)."""
+"""The sidebar, in its order: each pane's id, its name and the letter that
+opens it from anywhere outside a field (`h` is Home's, so History is `y`;
+`s` stays the state view's, so Settings is `o`). Lowercase since 2026-11-04
+(the plan, item 2); the capital opens it too, so
+nothing learned is lost, and inside a field every letter types. A letter is
+an extra: on a keyboard layout without Latin letters it arrives as another
+character, and ↑↓ on the sidebar open every pane."""
 
 PANE_IDS = tuple(pane for pane, _, _ in PANES)
 
@@ -1032,8 +1041,8 @@ class Session:
     """The screen whose conversation holds the worker; None when none does."""
 
     quitting: bool = False
-    """`shift+q` was pressed while a conversation waited for an answer: the
-    window asks before it stops it."""
+    """`ctrl+q` or `shift+q` was pressed while a conversation waited for an
+    answer: the window asks before it stops it."""
 
     choosing: tuple[tuple[str, str, bool], ...] | None = None
     """The Hooks tab's list of coding agents, open between Enter on the
@@ -1890,8 +1899,15 @@ WAITING = "{command} is waiting for your answer: {where}"
 person who opened another pane can find it."""
 
 QUIT_ASK = "quit and stop it? [y/N]"
-"""`shift+q` while a conversation waits for an answer: asked first (question
-14 of the plan); Enter alone, or Escape, is no."""
+"""`ctrl+q` or `shift+q` while a conversation waits for an answer: asked
+first (question 14 of the plan); Enter alone, or Escape,
+is no; a typed y, or `ctrl+q` again, is yes."""
+
+QUESTION_SETTLE = 0.3
+"""Seconds a question's field takes no Enter after the question is put on
+screen (the plan, item 1): an Enter typed before it
+was drawn -- the second of two pressed at the question before -- is not an
+answer to it."""
 
 
 def screen_words(screen: str) -> str:
@@ -2576,17 +2592,19 @@ named for `samt check`, retired so `check` means one thing in the window."""
 
 
 def keys(price: str = MODEL_CALL) -> str:
-    """The keys that work on every pane: each a capital, written as the chord
-    that types it so a first-time user knows Shift is involved, and `shift+c`
-    with what it costs. The sidebar names the panes and the tab row the tabs,
-    so neither is listed here but as the one chord that opens a pane. A
-    lowercase letter is never a key."""
-    return f"shift+c check ({price})  shift+l look again  shift+letter pane  / ask  shift+q quit"
+    """The keys that work on every pane: `shift+c` with what it costs -- a
+    capital, so a stray `c` never spends, and Enter on a check row does the
+    same --, the look and the quit as `ctrl+` chords, which arrive whatever
+    the keyboard's layout (decided 2026-11-04: on an Arabic layout `shift+q`
+    arrived as `arabic_fatha`, `ctrl+q` as `ctrl+q`), and the pane letters,
+    which the sidebar shows. Arrows, Enter, Escape and the `ctrl+` chords
+    carry the window; a letter is an extra."""
+    return f"shift+c check ({price})  ctrl+l look again  letter pane  / ask  ctrl+q quit"
 
 
 HINTS = keys()
 
-MENU_HINTS = "↑↓ move  enter open"
+MENU_HINTS = "↑↓ open a pane  → or enter go into it"
 """What the keys do while the sidebar has focus."""
 
 _SCREEN_HINTS = {
@@ -2613,23 +2631,46 @@ CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing writte
 
 OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  esc menu"
 
-ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field  pgup pgdn read back"
+ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  tab leaves the field  pgup pgdn read back  ctrl+q quit"
 """While a command's answer field has focus: every key types in it but
 Enter, Escape -- end of input, which the command reads as it reads one at a
 terminal -- Tab, and PageUp and PageDown, which move what it printed: a draft
-is read before it is approved, and it is longer than the pane."""
+is read before it is approved, and it is longer than the pane. And `ctrl+q`,
+the one way out from inside a field, where `shift+q` types a Q (found
+2026-11-04: nothing on screen said how to quit while a question waited)."""
+
+WORKING_HINTS = "working  pgup pgdn read back  ctrl+q quit"
+"""While a conversation runs on the pane shown and no question waits -- a
+model call, a test command: focus is on its lines (`Transcript`), which are
+on screen, so ↑↓ and PgUp PgDn scroll them and a key typed meanwhile reaches
+nothing hidden (the plan, item 1)."""
+
+QUIT_HINTS = "y and enter, or ctrl+q again, quits and stops it  enter or esc keeps both"
+"""At `QUIT_ASK`: `ctrl+q` pressed twice quits on any keyboard layout, where
+a `y` may arrive as another letter."""
+
+COPY_HINT = "ctrl+c copy the instruction"
+"""Beside the Next pane's keys once a `samt next` conversation there showed
+an instruction to copy by hand (`copy_block`)."""
 
 
 COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  esc menu"
 """In a conversation's lines once it ended with count lines (`Transcript`)."""
 
 
-def hints(session: Session, menu: bool = False, answering: bool = False, counting: bool = False) -> str:
-    """What the keys do here -- in the sidebar, in a command's answer field,
-    in a finished conversation's count lines, or in the pane that is open --
+def hints(
+    session: Session, menu: bool = False, answering: bool = False, counting: bool = False, *, working: bool = False, quitting: bool = False
+) -> str:
+    """What the keys do here -- at the quit question, in a command's answer
+    field, in the lines of a conversation still running, in the sidebar, in
+    a finished conversation's count lines, or in the pane that is open --
     then the keys that work everywhere."""
+    if quitting:
+        return QUIT_HINTS
     if answering:
         return ANSWER_HINTS
+    if working:
+        return WORKING_HINTS
     if counting:
         here = COUNT_HINTS
     elif menu:
@@ -2640,7 +2681,39 @@ def hints(session: Session, menu: bool = False, answering: bool = False, countin
         here = CHOOSING_HINTS
     else:
         here = _SCREEN_HINTS[session.screen]
+    if session.screen == "next" and not menu:
+        talked = talk_shown(session, "next")
+        if talked is not None and talked.code is not None and copy_block(talked) is not None:
+            here = f"{here}  {COPY_HINT}"
     return f"{here}   {keys(run_price(session))}"
+
+
+def copy_block(talked: "Talked") -> str | None:
+    """The latest instruction a `samt next` conversation showed to copy by
+    hand (`cli.NEXT_COPY_BEGIN` to `cli.NEXT_COPY_END`), without its markers;
+    None when it showed none, or one not yet whole."""
+    lines = list(talked.lines)
+    starts = [at for at, line in enumerate(lines) if line == NEXT_COPY_BEGIN]
+    if not starts:
+        return None
+    begin = starts[-1] + 1
+    try:
+        end = lines.index(NEXT_COPY_END, begin)
+    except ValueError:
+        return None
+    return "\n".join(lines[begin:end])
+
+
+NOTHING_TO_COPY = "nothing selected: drag over text, or highlight a line"
+"""`ctrl+c` with nothing to copy: the status line says so, and nothing else
+happens -- it never offers to quit, as Textual's own `ctrl+c` did."""
+
+
+def copied_words(text: str) -> str:
+    """The status line's word after `ctrl+c` copied `text`. Through the
+    terminal (OSC 52), which samt cannot ask whether it took it: a terminal
+    that ignores OSC 52 leaves the clipboard as it was."""
+    return f"copied {plural(len(text), 'character')}"
 
 
 def tab_row(tab: str, width: int, focused: bool = False, narrow: bool = False, *, pane: str = "phases") -> Text:
@@ -2910,6 +2983,15 @@ class SideItem(ListItem):
         self.query_one(".letter", Static).update(f"{key}{dot}")
 
 
+class Sidebar(ListView):
+    """The sidebar: ↑↓ move its highlight and open the highlighted pane, focus
+    staying here so nothing in the pane moves (decided 2026-11-04, replacing
+    2026-10-29's "the highlight moving does not change the pane"); → or
+    Enter moves focus into the pane."""
+
+    BINDINGS = [Binding("right", "app.into_pane", "Into the pane", show=False)]
+
+
 class TabRow(Static, can_focus=True):
     """A pane's title line and its tabs (`tab_row`): with focus, ←→ move
     between the tabs of its pane."""
@@ -2924,6 +3006,11 @@ class TabRow(Static, can_focus=True):
         super().__init__(**kwargs)
 
     def action_step(self, step: int) -> None:
+        """←→ between the tabs; ← on the first tab hands focus to the sidebar,
+        as ← does wherever it does nothing else (item 2)."""
+        if step < 0 and self.app.session.tab_of(self.pane) == tab_ids(self.pane)[0]:  # type: ignore[attr-defined]
+            self.app.action_to_menu()  # type: ignore[attr-defined]
+            return
         self.app.action_step_tab(step, self.pane)
 
     def on_focus(self) -> None:
@@ -3151,8 +3238,22 @@ class AnswerField(Input):
         Binding("pagedown", "app.read_back(1)", "Read on", show=False),
     ]
 
+    asked_at: float = 0.0
+    """When the question this field answers was put on screen
+    (`time.monotonic`, set by `WatchApp._asked`)."""
+
     def on_mount(self) -> None:
         self.cursor_blink = False
+
+    async def action_submit(self) -> None:
+        """Enter answers -- but not in the question's first `QUESTION_SETTLE`
+        seconds: an Enter typed before the question was drawn is not an
+        answer to it (screens rule 9's principle: an answer belongs to a
+        question on screen). Found 2026-11-04: the second Enter of the
+        draft's review answered the note's question that followed it."""
+        if time.monotonic() - self.asked_at < QUESTION_SETTLE:
+            return
+        await super().action_submit()
 
     def _on_paste(self, event: Paste) -> None:
         """A paragraph pasted arrives whole (screens rule 9): the field holds
@@ -3666,14 +3767,24 @@ class WatchApp(App[None]):
     # One key scheme: every command is Shift + letter, and `priority=True`
     # checks it before the focused widget sees the key, so it means the same
     # thing whether the ask field has focus or not. The pane keys are not
-    # priority: inside the field they type, so a question can start with a
-    # capital; so is `R`, retired from the check when `shift+c` took it, which
-    # outside the field only says so. Lowercase letters bind to nothing: they type in the field and
-    # do nothing outside it. `/` is not priority — inside the field it has to
+    # priority: inside a field they type, so a question can start with any
+    # letter; so is `R`, retired from the check when `shift+c` took it, which
+    # outside the field only says so. `/` is not priority — inside the field it has to
     # type — and Escape leaves the field first (`action_back`). Tab is
     # priority so that, under `RAIL_COLUMNS`, it can open the hidden sidebar
     # before the screen moves focus (`action_menu`); otherwise it moves focus.
+    # The `ctrl+` chords are priority and arrive on any keyboard layout
+    # (decided 2026-11-04): `ctrl+q` quits from anywhere, a field included,
+    # asked first as `shift+q` is; `ctrl+l` looks again; `ctrl+c` copies and
+    # never offers to quit. ← is priority so it can hand focus to the sidebar
+    # from any widget it does nothing on (`action_left`), and skips itself
+    # where it does something: a field's cursor, a tab row, a line that
+    # scrolls sideways.
     BINDINGS = [
+        Binding("ctrl+q", "quit", "Quit", show=False, priority=True),
+        Binding("ctrl+l", "look", "Look again", show=False, priority=True),
+        Binding("ctrl+c", "copy", "Copy", show=False, priority=True),
+        Binding("left", "left", "Menu", show=False, priority=True),
         Binding("C", "check", "Check", priority=True),
         Binding("L", "look", "Look again", priority=True),
         Binding("R", "retired", "Retired", show=False),
@@ -3686,6 +3797,7 @@ class WatchApp(App[None]):
         Binding("Q", "quit", "Quit", priority=True),
         Binding("tab", "menu", "Menu", show=False, priority=True),
         *(Binding(key, f"open('{pane}')", name, show=False) for pane, name, key in PANES),
+        *(Binding(key.upper(), f"open('{pane}')", name, show=False) for pane, name, key in PANES),
     ]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (RAIL_COLUMNS, "-rail"), (WIDE_COLUMNS, "-wide")]
     # Textual's own command palette is off: on `ctrl+p` it offered Theme,
@@ -3795,7 +3907,7 @@ class WatchApp(App[None]):
             # The sidebar: the mark when there is room, then the seven panes.
             with Vertical(id="side"):
                 yield Static(mark_text(), id="mark")
-                yield ListView(*(SideItem(*pane) for pane in PANES), id="sidebar")
+                yield Sidebar(*(SideItem(*pane) for pane in PANES), id="sidebar")
             with Vertical(id="main"):
                 with ContentSwitcher(id="panes", initial="pane-home"):
                     with Vertical(id="pane-home", classes="pane"):
@@ -3899,7 +4011,7 @@ class WatchApp(App[None]):
                     with Horizontal(id="askrow"):
                         yield Static("❯ ", id="prompt", markup=False)
                         yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
-                    # `shift+q` while a command waits for an answer: asked first.
+                    # `ctrl+q` or `shift+q` while a command waits for an answer: asked first.
                     with Horizontal(id="quitrow"):
                         yield Static(f"{QUIT_ASK} ", id="quit-ask", markup=False)
                         yield QuitField(id="quit")
@@ -4124,6 +4236,90 @@ class WatchApp(App[None]):
             self._peek(None)
             self.query_one("#sidebar", ListView).focus()
 
+    def action_left(self) -> None:
+        """←: back to the sidebar from wherever ← does nothing else (item 2 of
+        the plan). Skipped, so the focused widget
+        takes it, in a field (its cursor), on a tab row (its tabs; the first
+        hands it here itself), on the sidebar, and on lines that do scroll
+        sideways. Lists and trees bind no ←; the pane's scroll containers
+        bind it to a sideways scroll with nothing to scroll."""
+        focused = self.focused
+        if focused is None or isinstance(focused, (Input, TabRow, Sidebar)):
+            raise SkipAction()
+        if isinstance(focused, ScrollableContainer) and focused.max_scroll_x > 0:
+            raise SkipAction()
+        self.action_to_menu()
+
+    def action_to_menu(self) -> None:
+        """Focus on the sidebar -- opened over the pane where it is hidden, as
+        Tab opens it there."""
+        self._peek(None)
+        if self.size.width < RAIL_COLUMNS:
+            self.query_one("#side").add_class("-open")
+        self.query_one("#sidebar", ListView).focus()
+
+    def action_into_pane(self) -> None:
+        """→ on the sidebar: focus into the pane open, as Enter moves it."""
+        self._focus_screen()
+
+    def action_copy(self) -> None:
+        """`ctrl+c`: copy, and never an offer to quit (item 4). Through the
+        terminal alone (OSC 52, `App.copy_to_clipboard`): the window spawns
+        no clipboard process, and a terminal that ignores OSC 52 leaves the
+        clipboard as it was, which samt cannot tell. What it copied, or that
+        there was nothing, is said on the status line."""
+        text = self._to_copy()
+        if text:
+            self.copy_to_clipboard(text)
+            self.session.said = copied_words(text)
+        else:
+            self.session.said = NOTHING_TO_COPY
+        self._render()
+
+    def _to_copy(self) -> str | None:
+        """What `ctrl+c` copies, in order: the mouse selection; the focused
+        field's selection; on the Next pane, the latest instruction its
+        `samt next` conversation showed to copy by hand, without its
+        markers; the highlighted line's full text -- a row, a tree's line, a
+        finished conversation's marked count line, the peek's. None when
+        there is nothing."""
+        selected = self.screen.get_selected_text()
+        if selected:
+            return selected
+        focused = self.focused
+        if isinstance(focused, Input) and not focused.password and focused.selected_text:
+            return focused.selected_text
+        if self.session.screen == "next":
+            talked = talk_shown(self.session, "next")
+            block = None if talked is None else copy_block(talked)
+            if block:
+                return block
+        return self._highlighted_text(focused)
+
+    def _highlighted_text(self, focused: object) -> str | None:
+        if isinstance(focused, Tree):
+            node = focused.cursor_node
+            return None if node is None else node.label.plain
+        if isinstance(focused, Transcript):
+            talked = self._talked_in(focused)
+            if talked is not None and talked.code is not None and talked.selected is not None:
+                return talked.lines[talked.selected]
+            return None
+        if isinstance(focused, ListView) and not isinstance(focused, Sidebar):
+            item = focused.highlighted_child
+            if item is None:
+                return None
+            if isinstance(item, TodoItem):
+                return "\n".join([item.todo.words, *item.todo.more])
+            full = getattr(item, "full", None)
+            if isinstance(full, Text):
+                return full.plain
+            return "\n".join(text for text in (_plain(static.content) for static in item.query(Static)) if text) or None
+        peek = self.query_one("#peek", Static)
+        if peek.has_class("-shown"):
+            return _plain(peek.content) or None
+        return None
+
     def on_resize(self, event: Resize) -> None:
         """A bar's width is the window's less the sidebar's; nothing else on
         any screen is. The event's size is the new one; `self.size` still
@@ -4155,12 +4351,35 @@ class WatchApp(App[None]):
         screen = self.session.screen
         waiting = self.session.waiting
         talk = self._conversation(screen)
-        if waiting is not None and self.session.talking == screen and talk is not None:
-            talk.field(waiting.secret).focus()
-            return
         if self.session.quitting:
             self.query_one("#quit", QuitField).focus()
             return
+        if self.session.talking == screen and talk is not None:
+            # A conversation running on the pane shown holds focus from its
+            # first line to its end (item 1 of the plan):
+            # its question's field while one waits, else its lines, which are
+            # on screen while what it hides is not -- a key typed during a
+            # model call reaches nothing nobody can see.
+            if waiting is not None:
+                talk.field(waiting.secret).focus()
+            else:
+                talk.query_one(".said", Transcript).focus()
+            return
+        self._focus_pane(screen)
+        # Never a widget that is not on screen: checked once the layout has
+        # the classes just set, and the sidebar instead (`focus` is deferred,
+        # and so are the styles a class change makes).
+        self.call_after_refresh(self._never_hidden)
+
+    def _never_hidden(self) -> None:
+        if not self.is_running:
+            return
+        focused = self.focused
+        if focused is not None and not _displayed(focused):
+            self.query_one("#sidebar", ListView).focus()
+
+    def _focus_pane(self, screen: str) -> None:
+        """Focus on what the open pane's keys move, with no conversation running there."""
         if screen == "setup":
             self.query_one("#setup-rows", ListView).focus()
             return
@@ -4210,10 +4429,30 @@ class WatchApp(App[None]):
         command's answer field's, or the pane's."""
         if not self.is_running:
             return
-        self.query_one("#hints", Static).update(hints(self.session, self._menu_focused(), self._answering(), self._counting()))
+        self._draw_hints()
+
+    def _draw_hints(self) -> None:
+        self.query_one("#hints", Static).update(
+            hints(
+                self.session,
+                self._menu_focused(),
+                self._answering(),
+                self._counting(),
+                working=self._working(),
+                quitting=isinstance(self.focused, QuitField),
+            )
+        )
 
     def _answering(self) -> bool:
         return isinstance(self.focused, AnswerField)
+
+    def _working(self) -> bool:
+        """Is focus in the lines of a conversation still running?"""
+        focused = self.focused
+        if not isinstance(focused, Transcript):
+            return False
+        talked = self._talked_in(focused)
+        return talked is not None and talked.code is None
 
     def _counting(self) -> bool:
         """Is focus in a finished conversation's lines that have count lines?"""
@@ -4297,8 +4536,10 @@ class WatchApp(App[None]):
         self._render()
 
     def action_quit(self) -> None:
-        """`shift+q`: quit -- asked first while a command waits for an
-        answer (`QUIT_ASK`), since quitting ends it at that question."""
+        """`ctrl+q`, from anywhere, or `shift+q` outside a field: quit --
+        asked first while a command waits for an answer (`QUIT_ASK`), since
+        quitting ends it at that question; `ctrl+q` again at that question
+        quits, on any keyboard layout."""
         if self.session.waiting is not None and not self.session.quitting:
             self.session.quitting = True
             self._render()
@@ -4332,6 +4573,10 @@ class WatchApp(App[None]):
         breaks = self.session.talks[self.session.talking].breaks
         self._talk_work = partial(_noted, breaks, partial(converse, partial(body, self.session.root), bridge.talk()))
         self._start(tier)
+        # It holds focus from its first line (`_focus_screen`): the row that
+        # started it is hidden under it on most panes.
+        self._render()
+        self.call_after_refresh(self._focus_screen)
         return True
 
     def action_run_agents(self) -> None:
@@ -4428,6 +4673,9 @@ class WatchApp(App[None]):
         """On the loop: the command's question, last in its pane, the field
         under it focused when that pane is open."""
         self.session.on_asked(prompt, secret)
+        talk = None if self.session.talking is None else self._conversation(self.session.talking)
+        if talk is not None:
+            talk.field(secret).asked_at = time.monotonic()
         self._render()
         if self.session.talking == self.session.screen:
             self.call_after_refresh(self._focus_screen)
@@ -4507,6 +4755,14 @@ class WatchApp(App[None]):
         self.call_after_refresh(self._refresh_peek)
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
+        item = event.item
+        if isinstance(item, SideItem) and event.list_view.has_focus and item.pane != self.session.pane:
+            # ↑↓ on the sidebar open the highlighted pane; focus stays here,
+            # so nothing in the pane moves (decided 2026-11-04).
+            self.session.on_open(item.pane)
+            self._render()
+            self._read_shown()
+            self._draw_hints()
         self.call_after_refresh(self._refresh_peek)
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
@@ -4767,9 +5023,16 @@ class WatchApp(App[None]):
             # Its result has count lines on screen: focus on them, the last
             # marked, so Enter opens what `--details` would have shown.
             self.call_after_refresh(self._focus_counts, where)
-        elif isinstance(self.focused, AnswerField) or self.focused is None:
+        elif isinstance(self.focused, AnswerField) or self.focused is None or self._in_lines_of(where):
             self.call_after_refresh(self._focus_screen)
         return said
+
+    def _in_lines_of(self, screen: str | None) -> bool:
+        """Is focus in the lines of `screen`'s conversation, where it was held
+        while it ran?"""
+        focused = self.focused
+        talk = None if screen is None else self._conversation(screen)
+        return isinstance(focused, Transcript) and talk is not None and focused.parent is talk
 
     def _toggle_wrote(self, key: object) -> bool:
         """Enter on the Report tab's line `key`: when it is a claim the model's
@@ -5448,6 +5711,28 @@ class WatchApp(App[None]):
         walk(widget.root)
         cursor = widget.cursor_node.data if widget.cursor_node is not None else None
         return opened, closed, cursor
+
+
+def _displayed(widget: Widget) -> bool:
+    """Is `widget` on screen: it and every container above it displayed?"""
+    node: object = widget
+    while isinstance(node, Widget):
+        if not node.display:
+            return False
+        node = node.parent
+    return True
+
+
+def _plain(content: object) -> str:
+    """A widget's content as the plain text it draws: a string or a `Text`
+    as it is, anything else (a table, a padding) rendered without colour."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, Text):
+        return content.plain
+    console = Console(file=io.StringIO(), width=WIDTH * 2, color_system=None, legacy_windows=False)
+    console.print(content)
+    return "\n".join(line.rstrip() for line in console.file.getvalue().splitlines()).strip()
 
 
 def _walk(nodes: Iterable[Node]) -> Iterable[Node]:

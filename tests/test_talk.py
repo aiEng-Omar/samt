@@ -276,7 +276,7 @@ def test_the_draft_asks_and_says_through_talk(recorded: Recorder, tmp_path: Path
     # No to setup; yes to the offer where one is made; the description, an
     # answer to its question, the review's yes; no note.
     offer = "y\n" if arguments == ["--write"] else ""
-    result = runner.invoke(init_app, [str(tmp_path), *arguments], input=f"n\n{offer}a todo app\n\nweb only\n\ny\nnone\n")
+    result = runner.invoke(init_app, [str(tmp_path), *arguments], input=f"n\n{offer}a todo app\nweb only\ny\nnone\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "Drafted by" in (tmp_path / "FINAL_RESULT.md").read_text(encoding="utf-8")
     said_through_talk(result, recorded)
@@ -293,7 +293,8 @@ def test_the_window_talk_is_a_person_at_a_terminal():
 def test_the_window_talk_never_looks_at_the_console_for_a_line_waiting(monkeypatch):
     """`screen.paragraph` looks at the terminal's buffer for the rest of a
     paste. In the window that buffer is keys for the window: looked at, a key
-    pressed there would take the mark off the next line."""
+    pressed there would be read as the next line of the answer. One Enter
+    answers there (the plan, item 3)."""
     from samt import screen
     from samt.watch import Bridge
 
@@ -306,8 +307,8 @@ def test_the_window_talk_never_looks_at_the_console_for_a_line_waiting(monkeypat
         return next(typed)
 
     talk = Bridge(app=None).talk()  # type: ignore[arg-type]
-    assert screen.paragraph(ask, talk.waiting) == "first\nsecond"
-    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE]
+    assert screen.paragraph(ask, talk.waiting) == "first"
+    assert prompts == ["> "]
     # At a terminal the look is `screen.paragraph`'s own, as it was.
     assert samt.cli.at_terminal().waiting is None
 
@@ -330,18 +331,27 @@ def test_escape_while_a_paragraph_is_typed_is_not_an_answer_and_end_of_input_sti
         return ask
 
     assert issubclass(screen.Cancelled, EOFError)
-    assert screen.paragraph(typed("a todo app", then=EOFError())) == "a todo app"
+
+    def waits() -> bool:
+        return True
+
+    # The rest of a paste waiting: end of input after it finishes it ...
+    assert screen.paragraph(typed("a todo app", then=EOFError()), waits) == "a todo app"
+    # ... and Escape partway is no answer, nor at the first line.
     with pytest.raises(screen.Cancelled):
-        screen.paragraph(typed("a todo app", then=screen.Cancelled()))
-    # `samt next`'s edit, stopped partway: nothing typed.
-    assert instructions.read_paragraph(typed("half", then=screen.Cancelled())) == ""
+        screen.paragraph(typed("a todo app", then=screen.Cancelled()), waits)
+    with pytest.raises(screen.Cancelled):
+        screen.paragraph(typed(then=screen.Cancelled()))
+    # `samt next`'s edit, stopped partway or at once: nothing typed.
+    assert instructions.read_paragraph(typed("half", then=screen.Cancelled()), waits) == ""
+    assert instructions.read_paragraph(typed(then=screen.Cancelled())) == ""
 
 
 def test_samt_next_s_edit_reads_the_pane_s_waiting_never_the_terminal_s_buffer(monkeypatch):
     """Step 9 of the plan: in the window the console's
     buffer holds keys for the window, so `samt next`'s edit asks the pane's
-    `Talk.waiting`, as the draft does -- each line after the first prompted,
-    the first with `FINISH` -- and the terminal keeps its own look."""
+    `Talk.waiting`, as the draft does -- one Enter answers there -- and the
+    terminal keeps its own look."""
     from samt import instructions, screen
     from samt.watch import Bridge
 
@@ -354,8 +364,8 @@ def test_samt_next_s_edit_reads_the_pane_s_waiting_never_the_terminal_s_buffer(m
         return next(typed)
 
     talk = Bridge(app=None).talk()  # type: ignore[arg-type]
-    assert instructions.read_paragraph(ask, talk.waiting) == "first\nsecond"
-    assert prompts == ["> ", f"{screen.FINISH}\n{screen.CONTINUE}", screen.CONTINUE]
+    assert instructions.read_paragraph(ask, talk.waiting) == "first"
+    assert prompts == ["> "]
     # With no `waiting`, the terminal's look: the rest of a paste is read unprompted.
     prompts.clear()
     typed = iter(["first", "second", ""])

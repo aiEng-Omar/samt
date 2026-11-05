@@ -288,14 +288,20 @@ old screen stands; the ratchets below make sure it gets no worse.
    `test_a_moment_is_shown_in_this_machines_time_and_stored_in_utc`;
    `test_the_spend_view_is_a_title_and_an_indented_body`.
 
-   A paragraph typed at a prompt -- the draft's answers, `samt next`'s
-   edit -- is read by one function, `screen.paragraph` (decided 2026-10-26:
-   after the first Enter the screen waited silently, and users thought samt
-   had frozen): each line after the first is prompted `... `, the first of
-   them after `(an empty line finishes)`, said once; a line already waiting
-   (the rest of a paste, `screen.typed_ahead`) is read with no mark, and the
-   lines are joined as before, so a pasted paragraph arrives whole.
-   *Test:* `test_a_paragraph_marks_each_new_line_says_once_how_it_ends_and_keeps_a_paste_whole`.
+   A paragraph typed at a prompt -- the draft's description and answers,
+   `samt next`'s edit -- is read by one function, `screen.paragraph`, and
+   one Enter answers it, in the window and at a terminal (decided
+   2026-11-04, the plan, item 3, replacing
+   2026-10-26's lines until an empty one): the first line after `> `, then,
+   with no prompt, only the lines already waiting (the rest of a paste,
+   `screen.typed_ahead`), so a pasted paragraph arrives whole; it ends when
+   nothing waits or at an empty line. No mark is printed after the first
+   line, and the intros say Enter. In the window nothing waits and the field
+   joins a pasted paragraph into its one line. A paste that reaches a
+   terminal slower than its first line is read ends at the lines that had
+   arrived, and the next question reads the rest, as a terminal's buffer
+   always has it: a line of prose at a `[y/N]` question is a no.
+   *Test:* `test_one_enter_answers_a_paragraph_and_a_paste_waiting_is_read_whole`.
 10. **Width and one idea per line.** No line wider than 80 columns, broken
     between words (`screen.wrap`); a path or a model id longer than that
     stays whole, and a line is excused only when one such word accounts

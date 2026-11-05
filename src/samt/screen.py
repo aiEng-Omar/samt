@@ -302,15 +302,6 @@ def plural(number: int, word: str, many: str | None = None) -> str:
 
 # --- a paragraph typed at a prompt -------------------------------------------------
 
-CONTINUE = "... "
-"""The prompt of each line after the first of a paragraph: without it the
-screen waited silently after the first Enter, and users thought samt had
-frozen (found 2026-10-26)."""
-
-FINISH = f"{INDENT}(an empty line finishes)"
-"""Said once per paragraph, before its second line's mark."""
-
-
 class Cancelled(EOFError):
     """Escape at a question in the window, or the window closing on one: end
     of input, so every question that reads `EOFError` as a non-answer reads
@@ -319,25 +310,24 @@ class Cancelled(EOFError):
 
 
 def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
-    """Lines until an empty one or end of input, joined: the draft's answers
-    and `samt next`'s edit. A pasted paragraph arrives as several lines, and
-    one `input()` would take the first and leave the rest for the next
-    prompt; so they are read here, each after the first with `CONTINUE`,
-    the first mark after `FINISH`. A line already waiting (`waiting`:
-    the rest of a paste, at a terminal) is read with no prompt, so a paste
-    is not followed by a row of marks. `Cancelled` is raised through: what
-    was typed before it is not an answer, and would be sent as one."""
+    """One Enter answers (the plan, item 3, decided
+    2026-11-04): the first line after `> `, then, with no prompt, only the
+    lines already waiting (`waiting`: the rest of a paste, at a terminal
+    `typed_ahead`), so a pasted paragraph arrives whole; it ends when nothing
+    waits, at an empty line or at end of input. The lines are joined with a
+    line ending and stripped. An empty first line is an empty answer, which
+    each caller reads as before. `Cancelled` is raised through: what was
+    typed before it is not an answer, and would be sent as one.
+
+    In the window nothing is ever waiting (`Bridge.talk`) and the field
+    joins a pasted paragraph into its one line (`AnswerField._on_paste`), so
+    the first line is the answer. At a terminal, a paste that arrives slower
+    than its first line is read ends at the lines that had arrived, and the
+    rest is read by the next question, as a terminal's buffer always has it."""
     waiting = waiting or typed_ahead
     lines: list[str] = []
-    told = False
+    prompt = "> "
     while True:
-        if not lines:
-            prompt = "> "
-        elif waiting():
-            prompt = ""
-        else:
-            prompt = CONTINUE if told else f"{FINISH}\n{CONTINUE}"
-            told = True
         try:
             line = ask(prompt)
         except Cancelled:
@@ -347,6 +337,9 @@ def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = No
         if not line.strip():
             break
         lines.append(line.rstrip())
+        if not waiting():
+            break
+        prompt = ""
     return "\n".join(lines).strip()
 
 

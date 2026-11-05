@@ -959,9 +959,9 @@ def request(model: str, picture_text: str, facts: str) -> dict[str, Any]:
 
 
 def read_paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = None) -> str:
-    """The user's edit: lines until an empty one or end of input, joined --
-    `screen.paragraph`, the draft's reader too, so a pasted paragraph
-    arrives whole. `waiting` is `screen.paragraph`'s: None at a terminal,
+    """The user's edit: one Enter's line, with the rest of a paste already
+    waiting -- `screen.paragraph`, the draft's reader too, so a pasted
+    paragraph arrives whole. `waiting` is `screen.paragraph`'s: None at a terminal,
     the pane's own in the window (`Talk.waiting`), where the terminal's
     buffer holds keys for the window. Stopped partway (Escape in the
     window), nothing was typed."""
