@@ -265,7 +265,7 @@ from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
-from samt.screen import WIDTH, Breaks, Cancelled, noting, plural
+from samt.screen import SWITCH_LAYOUT, WIDTH, Breaks, Cancelled, in_latin, noting, other_script, plural
 from samt.notes import ADD_IT, CHOOSE
 from samt.report import (
     BANNER,
@@ -3206,7 +3206,10 @@ class Bridge:
         self._app.call_from_thread(self._app._kept, plain, full)
 
     def ask(self, prompt: str) -> str:
-        return self._wait(prompt, secret=False)
+        """The line typed in the pane's field -- asked again, after
+        `screen.SWITCH_LAYOUT`, while it is a y or n typed on another keyboard
+        layout (`screen.in_latin`, the terminal's rule too)."""
+        return in_latin(lambda question: self._wait(question, secret=False), self.say, prompt)
 
     def ask_secret(self, prompt: str) -> str:
         return self._wait(prompt, secret=True)
@@ -4515,6 +4518,14 @@ class WatchApp(App[None]):
             return
         if isinstance(event.input, QuitField):
             yes = event.value.strip().lower() in ("y", "yes")
+            if other_script(event.value):
+                # A y or n on another keyboard layout: said, and the quit
+                # question stays (`screen.in_latin`'s rule; `ctrl+q` again
+                # is a yes on any layout).
+                event.input.value = ""
+                self.session.said = SWITCH_LAYOUT.strip()
+                self._render()
+                return
             event.input.value = ""
             if yes:
                 self.close()

@@ -1457,3 +1457,59 @@ def test_the_readme_quotes_the_screens_as_they_are_printed():
         assert line in readme, line
     for old in ("samt: observations (", "samt: agents (", "samt: deep:", "samt: next: [", "(the measured default) via ", "samt: no model called"):
         assert old not in readme, old
+
+
+def test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_yes(monkeypatch, capsys):
+    # Decided 2026-11-05 (the plan, item 21): on an
+    # Arabic layout `y` arrives as an Arabic letter, which read as no and said
+    # nothing. Now it is no answer: said, and the same question asked again.
+    # Enter alone and end of input keep their meaning.
+    import builtins
+
+    question = "Run it? [y/N] "
+    ghain, fatha = "غ", "َ"  # `y` and `shift+q` on an Arabic layout
+    for answer in (ghain, fatha, "نعم", "да", "כן", "ναι", f"y{ghain}"):
+        assert screen.other_script(answer), answer
+        assert screen.wrong_layout(question, answer), answer
+        assert screen.wrong_layout("Add it? Enter is yes [Y/n] ", answer), answer
+    # Latin, accented or not, and the empty line are answers as before.
+    for answer in ("", "y", "yes", "n", "Oui", "sí", "é", "1 3"):
+        assert not screen.other_script(answer), answer
+        assert not screen.wrong_layout(question, answer), answer
+    # Only a yes-or-no question: the draft's description, `samt next`'s edit and
+    # the note's numbers take any script.
+    for other in ("> ", screen.WORDS_TOO, samt.cli.NEXT_ANSWER, "Agent? one or more numbers: "):
+        assert not screen.wrong_layout(other, ghain), other
+    # The draft's review also takes words: a change in Arabic is a change; one
+    # Arabic letter there is the wrong layout.
+    review = samt.draft.REVIEW
+    assert screen.WORDS_TOO in review and review.rstrip().endswith("[y/N]")
+    assert screen.wrong_layout(review, ghain)
+    assert not screen.wrong_layout(review, "احذف المرحلة 3")
+    assert screen.wrong_layout(samt.draft.REVIEW_LAST, "احذف المرحلة")
+
+    # At the terminal: every question reads through `setup.read_line`.
+    typed = [ghain, fatha, "y"]
+    prompts: list[str] = []
+
+    def fake_input(prompt: str) -> str:
+        prompts.append(prompt)
+        if not typed:
+            raise EOFError
+        return typed.pop(0)
+
+    monkeypatch.setattr(builtins, "input", fake_input)
+    assert samt.setup.read_line(question) == "y"
+    assert prompts == [question] * 3
+    assert capsys.readouterr().out == f"{screen.SWITCH_LAYOUT}\n" * 2
+    assert screen.SWITCH_LAYOUT == "  switch the keyboard to English to answer y or n"
+    # Enter alone is still Enter; end of input is still raised.
+    typed[:] = [""]
+    assert samt.setup.read_line(question) == ""
+    typed[:] = []
+    with pytest.raises(EOFError):
+        samt.setup.read_line(question)
+    # A question that is not yes-or-no takes the Arabic answer as typed.
+    typed[:] = ["تطبيق ملاحظات"]
+    assert samt.setup.read_line("> ") == "تطبيق ملاحظات"
+    assert capsys.readouterr().out == ""

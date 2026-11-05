@@ -177,8 +177,12 @@ a command waits for an answer it asks first, where `y` and Enter or `ctrl+q`
 again quits; Escape goes back to the sidebar; `ctrl+c` copies and never quits.
 Arrows, Enter, Escape and the `ctrl+` keys work on any keyboard layout; on a
 layout that is not Latin (Arabic, Russian) a letter key arrives as another
-letter, so the pane letters and `shift+c` do nothing there, and a typed `y`
-reads as no. Every other command
+letter, so the pane letters and `shift+c` do nothing there. A `y` or `n`
+typed on such a layout at a `[y/N]` question is no answer, never a yes: samt
+says `switch the keyboard to English to answer y or n` and asks the same
+question again, at a terminal as in the window (Enter alone is still no). At
+the draft's review, which also takes a change, a change of several words in
+any script is a change. Every other command
 is a line in its pane: Enter starts it, and a paid one first says what it
 does, sends and costs, then asks `[y/N]` -- Enter alone is no. A command
 started from the window runs the same body the command line runs, with the
@@ -202,7 +206,8 @@ appeared answers nothing. One Enter answers. A pasted paragraph arrives whole,
 its lines joined into one; at a terminal, the lines of a paste that are
 already waiting are read with its first, and a paste slower than that ends at
 the lines that had arrived, the rest read by the next question, as a terminal
-always has it -- a line of prose at a `[y/N]` question is a no.
+always has it -- a line of prose at a `[y/N]` question is a no (in another
+script, it is asked again).
 
 `ctrl+c` copies, in order: what you dragged the mouse over; the selection in
 the field; on the Next pane, the latest instruction shown to copy by hand,

@@ -982,7 +982,7 @@ ANSWER = ("  Answer in your own words after the >, then press Enter.", "  Enter 
 2026-11-04): an empty line no longer finishes an answer, so nothing says it."""
 CHANGE_EXAMPLE = '"drop phase 3"'
 REVIEW = (
-    f"Write this to {FINAL_RESULT}? y writes it; or type what to change, for\n"
+    f"Write this to {FINAL_RESULT}? y writes it; {screen.WORDS_TOO}, for\n"
     f"  example {CHANGE_EXAMPLE}. Enter is no [y/N] "
 )
 REVIEW_LAST = f"Write this to {FINAL_RESULT}? Enter is no [y/N] "

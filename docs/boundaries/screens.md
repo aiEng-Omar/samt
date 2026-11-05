@@ -302,6 +302,19 @@ old screen stands; the ratchets below make sure it gets no worse.
    arrived, and the next question reads the rest, as a terminal's buffer
    always has it: a line of prose at a `[y/N]` question is a no.
    *Test:* `test_one_enter_answers_a_paragraph_and_a_paste_waiting_is_read_whole`.
+
+   A `[y/N]` or `[Y/n]` question answered in another script -- Arabic or
+   any letter that is not Latin, what a `y` becomes on another keyboard
+   layout -- is no answer (decided 2026-11-05, the plan,
+   item 21): `screen.SWITCH_LAYOUT` is said and the same question is asked
+   again, never a yes. One rule, `screen.in_latin`, in the two readers every
+   question goes through, `setup.read_line` at a terminal and
+   `watch.Bridge.ask` in the window; the window's quit question says it on
+   the status line and stays. Enter alone and end of input keep their
+   meaning. The draft's review also takes words (`screen.WORDS_TOO`): there
+   only a one-word answer in another script is asked again, and a change of
+   several words in any language is a change.
+   *Test:* `test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_yes`.
 10. **Width and one idea per line.** No line wider than 80 columns, broken
     between words (`screen.wrap`); a path or a model id longer than that
     stays whole, and a line is excused only when one such word accounts

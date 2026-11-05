@@ -378,8 +378,10 @@ def read_line(prompt: str) -> str:
     description prompt without typing, because the prompt did not say what
     to write -- and the description's second chance (`draft.describe`) is
     the protection. End of input is `EOFError`, as from `input`: every
-    caller decides what a non-answer means."""
-    return input(prompt).rstrip("\r\n")
+    caller decides what a non-answer means. A y or n typed on another
+    keyboard layout is no answer to a yes-or-no question: it is said, and the
+    question asked again (`screen.in_latin`)."""
+    return screen.in_latin(lambda question: input(question).rstrip("\r\n"), print, prompt)
 
 
 def terminal() -> bool:

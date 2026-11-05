@@ -7789,6 +7789,8 @@ async def test_the_draft_approved_with_y_enter_enter_still_asks_the_note_s_quest
     async with app.run_test(size=(100, 36)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
+        # The conversation starts on the worker: under load, after the Enter.
+        await reached(app, pilot, lambda: "home" in app.session.talks)
         talked = app.session.talks["home"]
         # The offer and the description, each after the settle; then the review.
         for answer in ("y", "a todo app", None):
@@ -7939,4 +7941,48 @@ async def test_a_key_from_an_arabic_layout_opens_nothing_and_the_ctrl_keys_carry
         await pilot.press("ctrl+q")
         await pilot.pause()
     assert app.return_code == 0
+    assert calls == []
+
+
+@pytest.mark.anyio
+async def test_a_y_typed_on_an_arabic_layout_in_the_window_is_said_and_asked_again(planted: Path):
+    """Item 21 (decided 2026-11-05): a `[y/N]` question answered in another
+    script is no answer -- said, and asked again -- never a yes; Enter alone
+    is still no. The quit question keeps waiting the same way."""
+    from textual import events
+
+    ghain = "غ"  # `y` on an Arabic layout
+    gate, answers = threading.Event(), []
+    gate.set()
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app._command("samt pausing", pausing_body(gate, answers))
+        talked = app.session.talks[app.session.screen]
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        app.post_message(events.Key("arabic_ghain", ghain))
+        await pilot.pause()
+        assert app.focused.value == ghain
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: samt.screen.SWITCH_LAYOUT in talked.lines)
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        assert answers == [] and app.session.waiting.asking == "first? [y/N] "
+        await pilot.press("y", "enter")
+        await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is not None)
+        # The quit question: an Arabic letter is said on the status line and
+        # the question stays; Enter alone keeps the window.
+        await pilot.press("ctrl+q")
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
+        app.post_message(events.Key("arabic_ghain", ghain))
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.is_running and app.session.quitting and isinstance(app.focused, samt.watch.QuitField)
+        assert app.session.said == samt.screen.SWITCH_LAYOUT.strip()
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: not app.session.quitting and isinstance(app.focused, samt.watch.AnswerField))
+        # The second question: Enter alone is the empty answer, as before.
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.busy is None)
+    assert answers == ["y", ""]
     assert calls == []

@@ -212,7 +212,9 @@ becoming a second judge or a quiet spender:
   Arrows, Enter, Escape and the `ctrl+` chords carry the window; a letter
   is an extra (decided 2026-11-04, the plan: on an
   Arabic layout `shift+q` arrived as `arabic_fatha`, so every Shift +
-  letter key failed, while `ctrl+q` arrived as `ctrl+q`). `ctrl+q` quits
+  letter key failed, while `ctrl+q` arrived as `ctrl+q`; and a `y` typed at
+  a `[y/N]` question on such a layout is said and asked again, never a yes,
+  `screen.in_latin` in `Bridge.ask`, decided 2026-11-05). `ctrl+q` quits
   from anywhere, a field included, asked first while a command waits for
   an answer (`QUIT_ASK`, where `ctrl+q` again is a yes); `ctrl+l` looks
   again; `ctrl+c` copies -- the mouse selection, the focused field's, on

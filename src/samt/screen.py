@@ -362,6 +362,67 @@ def typed_ahead() -> bool:
         return False
 
 
+# --- a y or n typed on another keyboard layout --------------------------------------
+
+SWITCH_LAYOUT = f"{INDENT}switch the keyboard to English to answer y or n"
+"""Said when the answer to a `[y/N]` or `[Y/n]` question arrives in another
+script, before the same question is asked again (decided 2026-11-05,
+the plan, item 21): on an Arabic layout a typed `y`
+arrives as an Arabic letter, which read as no, and nothing said why."""
+
+YES_NO = ("[y/N]", "[Y/n]")
+"""The marks a yes-or-no question ends with (`setup.yes_no`'s convention)."""
+
+WORDS_TOO = "or type what to change"
+"""The draft's review is a `[y/N]` question that also takes words (`draft.REVIEW`
+says this phrase): there an answer of more than one word is a change, in
+whatever language the goal is written, and only one word in another script
+-- a y or n on the wrong layout -- is asked again."""
+
+
+def other_script(answer: str) -> bool:
+    """Whether `answer` holds a letter of a script that is not Latin -- Arabic,
+    Cyrillic, Hebrew, Greek, any. A Latin letter with an accent is Latin; a
+    combining accent is a mark of any script. A vowel mark of a script
+    (`arabic_fatha`, what `shift+q` sent on an Arabic layout) counts as that
+    script's."""
+    import unicodedata
+
+    for character in answer:
+        if character.isascii():
+            continue
+        kind = unicodedata.category(character)[0]
+        name = unicodedata.name(character, "")
+        if kind == "L" and not name.startswith("LATIN"):
+            return True
+        if kind == "M" and not name.startswith("COMBINING"):
+            return True
+    return False
+
+
+def wrong_layout(question: str, answer: str) -> bool:
+    """Whether `answer` is no answer to `question`: a yes-or-no question
+    (`YES_NO`) answered in another script (`other_script`). Never a yes, and
+    never a no either: the person meant y or n and the layout changed it.
+    Enter alone and end of input are not here: they keep their meaning. At
+    a question that also takes words (`WORDS_TOO`), only one word is."""
+    if not question.rstrip().endswith(YES_NO) or not other_script(answer):
+        return False
+    return WORDS_TOO not in question or len(answer.split()) == 1
+
+
+def in_latin(ask: Callable[[str], str], say: Callable[[str], None], question: str) -> str:
+    """`ask(question)`, asked again after `SWITCH_LAYOUT` for as long as the
+    answer is `wrong_layout`: the one rule for every yes-or-no question, at
+    the terminal (`setup.read_line`) and in the window (`watch.Bridge.ask`).
+    End of input and `Cancelled` are raised through, as `ask` raises them."""
+    while True:
+        answer = ask(question)
+        if not wrong_layout(question, answer):
+            return answer
+        say(SWITCH_LAYOUT)
+
+
 # --- the words every command shares (rules 6, 7 and 8) ----------------------------
 
 SAID: Mapping[str, str] = MappingProxyType(
