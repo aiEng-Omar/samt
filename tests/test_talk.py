@@ -374,3 +374,8 @@ def test_samt_next_s_edit_reads_the_pane_s_waiting_never_the_terminal_s_buffer(m
     # The body hands the edit its `Talk`'s.
     source = Path(samt.cli.__file__).read_text(encoding="utf-8")
     assert "read_paragraph(talk.ask, talk.waiting)" in source
+
+
+# The questions as asked on a folder already set up: a folder not set up
+# opens on the guide at a terminal (tests/test_guide.py).
+pytestmark = pytest.mark.usefixtures("asked_as_before")

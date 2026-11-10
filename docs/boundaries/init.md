@@ -81,8 +81,30 @@ Seven rules, and one on how every screen of the first minute reads:
   comment in the goal file is the four shapes with one example each, the
   backtick rule in one line, and the three rules a goal file cannot do
   without; the longer explanation is the README's.
-- **The first question is setup's.** Once the files exist, `--write` at a
-  terminal offers `samt setup` (`setup.offer`: setup's opening screen,
+- **A folder not set up gets the guide** (decided 2026-11-10,
+  the plan, item 1). `samt init --write` at a
+  terminal on a folder whose trust entry has no confirmed setup
+  (`cli.guided`) runs the guide's body, `cli.first_run_body` -- the screens
+  the window opens on, printed one after another: the welcome, the key
+  (only when none is found), the description (only while the goal is
+  missing or the scaffold), and one screen of what samt will do, which one
+  Enter does (`setup.ready`). The draft moves first, and its description is
+  its yes: typing one is the yes to the priced call, Enter on an empty line
+  writes the scaffold's goal half instead; where `init.detect_runner` finds
+  no runner the closed list `init.CHOSEN` chooses one, handed to the draft
+  as a detected runner is (`init.chosen_runner`; samt never runs a package
+  manager). The key is stored when accepted and the goal written on the
+  review's yes; the state half, `.git`, `.gitignore`, the note, the trust
+  entry, the hooks and the baseline wait for the last screen's Enter, the
+  state file the last write so the first commit passes. The closing *Next*
+  names the coding agent to start, the first message to send it
+  (`notes.FIRST_MESSAGE`: fixed words, the goal file named and no project
+  text, no verdict word, no model; samt never sends it) and `samt check`.
+  *Not now* on the welcome, or `n` on the last screen, writes nothing.
+  Off a terminal, with `--draft`, and on a folder already set up, the rules
+  below stand.
+- **On a folder already set up, the first question is setup's.** Once the
+  files exist, `--write` at a terminal offers `samt setup` (`setup.offer`: setup's opening screen,
   `setup.OPENING`, naming its five questions, then the question; Enter is
   yes, end of input is no) and runs the same flow as `samt setup`
   in-process, without saying the opening twice -- the provider and its

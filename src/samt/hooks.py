@@ -596,7 +596,9 @@ EXCLUDE_BEGIN = "# samt:hooks begin -- written by `samt hooks --install`; `samt 
 EXCLUDE_END = "# samt:hooks end"
 """The marked block that keeps a project file personal where the agent has no
 personal file of its own: git's own place for a local ignore, never
-`.gitignore`. Ours is the pair of marker lines."""
+`.gitignore`, which the hooks never touch (the one samt writes is the
+guide's, created when absent and never edited: `cli.gitignore_names`). Ours
+is the pair of marker lines."""
 
 
 def home() -> Path:

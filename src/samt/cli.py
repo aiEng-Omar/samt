@@ -163,6 +163,7 @@ from samt import screen
 from samt.env import ENV_FILE
 from samt.env import apply as _apply_env
 from samt.env import origin as env_origin
+from samt import hooks as hooks_module
 from samt.hooks import AGENTS as HOOK_AGENTS
 from samt.hooks import NO_AGENT
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
@@ -2449,6 +2450,49 @@ class Talk:
     beside what `--details` would have printed in its place, which the pane
     keeps folded beneath the lines it belongs under for the run that just
     ended. None at a terminal: the flag decides there, and nothing is kept."""
+    pick: Callable[[str, tuple[str, ...], int], str] | None = None
+    """The window's (the guide, the plan): a choice
+    among `rows` drawn as rows with a mark, ↑↓ moving it, Enter answering the
+    row marked as its number. None at a terminal: the rows are numbered and
+    the number typed (`choose`)."""
+    page: Callable[[], None] | None = None
+    """The window's: a new screen starts here, and the pane shows only what
+    comes after. None at a terminal, where the screens follow one another."""
+    hint: Callable[[str], None] | None = None
+    """The window's: what the keys do on the screen just begun, for its hints
+    row. None at a terminal, where the question says it."""
+
+    def choose(self, question: str, rows: Sequence[str], default: int = 0) -> int:
+        """One of `rows`, by its index: Enter alone is `default`, a number
+        picks one, anything else is asked again. At a terminal the rows are
+        printed numbered first; in the window they are drawn with a mark.
+        End of input is `EOFError`, as from `ask`."""
+        rows = tuple(rows)
+        if self.pick is None:
+            for line in screen.body_lines(tuple(screen.Row(f"{number}", row) for number, row in enumerate(rows, 1))):
+                self.say(line)
+        while True:
+            if self.pick is not None:
+                answer = self.pick(question, rows, default)
+            else:
+                answer = self.ask(f"{question} Enter is {default + 1}; or a number: ")
+            answer = answer.strip()
+            if not answer:
+                return default
+            if answer.isdigit() and 1 <= int(answer) <= len(rows):
+                return int(answer) - 1
+            self.say(f"{screen.INDENT}a number from 1 to {len(rows)}")
+
+    def new_screen(self, keys: str = "") -> None:
+        """A screen begins: in the window the pane starts again and `keys`
+        go to its hints row; at a terminal one empty line between screens."""
+        if self.page is not None:
+            self.page()
+        else:
+            self.say("")
+        if self.hint is not None:
+            self.hint(keys)
+
     def door(self, command: str, *, terminal: str | None = None, window: str | None = None) -> str:
         """The words a line tells a person to run `command` with (item 9 of
         the plan): at a terminal the line's own
@@ -3072,6 +3116,10 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
     if draft and not talk.tty:
         talk.say("samt: --draft is a conversation; run it at a terminal", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    if write and talk.tty and not draft and not home and Path(root).is_dir() and guided(root):
+        # A folder not set up, at a terminal: the guide's screens, the same
+        # body the window opens on (the plan, item 1).
+        first_run_body(root, talk)
     try:
         planned = plan_init(root)
         # The plan detects the runner only when it writes the goal; the draft
@@ -3480,6 +3528,787 @@ def _install_note(root: Path, name: str, talk: Talk) -> list[screen.Row]:
     return [screen.Row(name, done.removeprefix(f"{name}: ").removeprefix(f"{name} "))]
 
 
+# --- the guide: the first run on a folder not set up ---------------------------------
+#
+# the plan, item 1 (decided 2026-11-10). Four screens,
+# each shown only while its fact is missing: the welcome, the key (no key
+# found), the description (no goal of the person's own), and one screen of
+# what samt will do, which one Enter does. One body: the window runs it on a
+# full-window conversation, `samt init --write` and `samt setup` at a
+# terminal print the same screens one after another. The key is stored when
+# it is accepted and the goal written on the review's yes, as setup and the
+# draft do; everything else waits for the last screen's Enter. Escape goes
+# back one screen.
+
+GUIDE_COMMAND = "samt"
+"""The guide's line in the window: what was typed to open it."""
+
+WELCOME_TITLE = "Welcome to samt"
+WELCOME = (
+    "When your coding agent says a piece of work is done and it is not, samt shows it. "
+    "It also tells you how far the project is from what you set out to build, and what "
+    "comes next. samt looks at the files themselves; it never takes a model's word for it."
+)
+"""What samt does, in the user's words (decided 2026-11-10, the screens' review)."""
+
+SET_UP_ROW = "Set up this folder"
+NOT_NOW_HOME = "Not now: open Home"
+NOT_NOW_HERE = "Not now: nothing is written"
+NOT_NOW_SAID = "nothing written; samt init --write sets this folder up when you are ready"
+GUIDE_CHOICE = "Your choice?"
+SPELLED = {1: "one", 2: "two", 3: "three"}
+
+WELCOME_KEYS = "↑↓ move  enter choose"
+KEY_KEYS = "enter stores it  o and enter: another provider  esc back"
+KEPT_KEYS = "enter goes on  esc back"
+GOAL_KEYS = "enter sends it (the paid step)  empty enter: I write the goal myself  esc back"
+RUNNER_KEYS = "↑↓ test command  enter takes it  esc back"
+READY_KEYS = "enter does it  c choose  n not now  esc back"
+DRAFT_KEYS = "type the answer  enter answers  pgup pgdn read back"
+"""Each screen's keys, for the window's hints row (`Talk.hint`); `ctrl+q
+quit` is the window's own, kept on the row whatever its width."""
+
+OTHER_PROVIDER = "o"
+
+
+def guide_lines(shown: screen.Screen) -> list[str]:
+    """A guide screen's lines: `Screen.lines`, with an empty body line kept
+    as the blank line between two paragraphs (`screen.body_lines` drops it)
+    and the rows of each paragraph aligned among themselves."""
+    out = [shown.title]
+    for item in shown.items:
+        out.extend(screen.Screen("", items=(item,)).lines()[1:])
+    group: list[str | screen.Row] = []
+    for line in (*shown.body, ""):
+        if line == "":
+            out.extend(screen.body_lines(tuple(group)))
+            group = []
+            out.append("")
+        else:
+            group.append(line)
+    out.pop()
+    if shown.question is not None:
+        out.append(shown.question)
+    return out
+
+
+def guided(root: Path) -> bool:
+    """Does a door open on the guide here? The folder is not set up: the
+    trust entry has no confirmed setup (`Consent.set_up`). The one test the
+    window, `samt init --write` and `samt setup` ask."""
+    return not load_trust(root)[0].set_up
+
+
+def guide_title(number: int, total: int, words: str) -> str:
+    """A guide screen's title: its step among the steps left, and what it is."""
+    return f"Step {number} of {total} · {words}"
+
+
+@dataclass(frozen=True)
+class GuideFacts:
+    """What decides which of the guide's screens appear: each is shown only
+    while its fact is missing."""
+
+    keyed: bool
+    key_words: str
+    goal: Literal["missing", "scaffold", "own"]
+    phases: int
+    set_up: bool
+
+
+def guide_facts(root: Path) -> GuideFacts:
+    """The three facts, read now: a key for the provider a call would go to
+    (the shell, `.env` or stored), FINAL_RESULT.md absent, the scaffold or
+    the person's own, and whether the setup is recorded."""
+    selection = selected(root)
+    keyed = has_key()
+    words = ""
+    if keyed:
+        if selection.provider.key_env is None:
+            words = "none needed for a server you run"
+        else:
+            found = credential(selection)
+            where = {"store": "stored by samt setup", "env_file": f"in this folder's {ENV_FILE}"}.get(
+                found.source, "in your environment"
+            )
+            words = f"{selection.provider.label}'s, {where}"
+    path = Path(root) / FINAL_RESULT
+    goal: Literal["missing", "scaffold", "own"] = "missing"
+    phases = 0
+    if path.exists():
+        text = path.read_text(encoding="utf-8", errors="replace")
+        goal = "scaffold" if is_scaffold(text) else "own"
+        try:
+            phases = len(parse_final_result(text))
+        except LoaderError:
+            phases = 0
+    return GuideFacts(keyed=keyed, key_words=words, goal=goal, phases=phases, set_up=load_trust(root)[0].set_up)
+
+
+def guide_steps(facts: GuideFacts) -> tuple[str, ...]:
+    """The screens after the welcome, each only while its fact is missing:
+    `key`, `goal`, and `ready` until the setup is recorded."""
+    steps = []
+    if not facts.keyed:
+        steps.append("key")
+    if facts.goal != "own":
+        steps.append("goal")
+    if not facts.set_up:
+        steps.append("ready")
+    return tuple(steps)
+
+
+def welcome_screen(facts: GuideFacts, steps: Sequence[str]) -> screen.Screen:
+    """Screen 1: what samt does, then the steps setting up takes -- the ones
+    left numbered, a fact already here said and not asked."""
+    count = len(steps)
+    number = {step: at for at, step in enumerate(steps, 1)}
+    rows: list[str | screen.Row] = []
+    if "key" in number:
+        rows.append(screen.Row(f"{number['key']}  your key", "where model calls go"))
+    else:
+        rows.append(screen.Row("   your key", f"found ({facts.key_words}); not asked"))
+    if "goal" in number:
+        rows.append(screen.Row(f"{number['goal']}  your goal", "what you are building, in your words"))
+    else:
+        rows.append(
+            screen.Row("   your goal", f"{FINAL_RESULT}, {screen.plural(facts.phases, 'phase')}; kept as you wrote it")
+        )
+    if "ready" in number:
+        rows.append(screen.Row(f"{number['ready']}  ready", "one screen of what samt will do; one Enter does it"))
+    spelled = SPELLED.get(count, str(count))
+    takes = f"Setting up this folder takes {spelled} step{'s' if count != 1 else ''}, about {spelled} minute{'s' if count != 1 else ''}:"
+    return screen.Screen(WELCOME_TITLE, body=(WELCOME, "", takes, *rows, ""))
+
+
+def key_screen(provider: providers.Provider, title: str, *, stored: str | None, refused: bool = False) -> screen.Screen:
+    """Screen 2: where model calls go, where to get a key and roughly what
+    samt costs (decided 2026-11-10: "cents", and the price line before each
+    paid step; samt keeps no price table), the provider, and the key typed
+    in a field that draws nothing. OpenRouter's list of models is public, so
+    a key is not checked there until a step uses it, and the screen says so."""
+    label = provider.label
+    if provider.name == providers.DEFAULT:
+        about = (
+            f"{label}: one key reaches many models, and every answer carries its price, "
+            "so samt can count what it spends. A key starts with sk-or-."
+        )
+        get = "No key yet? Make one at openrouter.ai/keys."
+        check = "nothing is shown as you type; Enter stores it, and the first step that calls a model shows whether it works."
+    else:
+        about = f"{label}: the key from your {label} account."
+        get = f"No key yet? Make one in your {label} account."
+        check = f"nothing is shown as you type; Enter stores it and checks it for free against {label}'s list of models."
+    body: list[str | screen.Row] = [
+        about,
+        "It is kept in this machine's credential store, never in this folder.",
+        "",
+        f"{get} Most of what samt does is free; a step that calls a model costs cents, "
+        "and says its price before it runs.",
+        "",
+        screen.Row("Provider", f"{label}   ({OTHER_PROVIDER}: another, like OpenAI or Anthropic)"),
+        "",
+    ]
+    if refused:
+        body += [f"{label} refused that key (401); paste it again, or another.", ""]
+    if stored:
+        body.append(f"One is stored for {label} in {stored}: Enter keeps it, or paste another; {check}")
+    else:
+        body.append(f"Paste your key; {check}")
+    return screen.Screen(title, body=tuple(body))
+
+
+GOAL_PROSE = (
+    "Say what you are building in a few sentences: what it does, and what it must never do. "
+    f"samt drafts {FINAL_RESULT} from it -- phases with checkable criteria -- and shows you "
+    "the draft before writing anything. For example: a command-line expense tracker; money in "
+    "whole cents; it never touches the network."
+)
+NO_TEST_YET = "none found here; the goal will quote"
+NO_TEST_HERE = "none found here: choose the command the goal will quote"
+TEST_QUESTION = "Which test command?"
+SCAFFOLD_WRITTEN = f"{FINAL_RESULT} written for you to fill in: every TODO is yours to replace"
+
+
+def runner_words(argv: tuple[str, ...] | None) -> str:
+    return "none yet" if argv is None else " ".join(argv)
+
+
+@dataclass
+class Guided:
+    """What the guide carries from one screen to the next: the test command
+    chosen where none was found."""
+
+    runner: tuple[str, ...] | None = init_module.CHOSEN[0]
+    chosen: bool = False
+
+
+def first_run_body(root: Path, talk: Talk, *, start: str = "welcome", home: bool = False) -> None:
+    """The guide (the plan, item 1), as a command's
+    body: from the welcome, or -- `samt setup` on a folder not set up --
+    from the key screen on. `home`: the window's, where *Not now* and `n`
+    open Home and Home says what to do next; at a terminal the closing
+    *Next* is printed. Exit 0 whatever was chosen: a no is an answer."""
+    root = Path(root)
+    try:
+        _guide(root, talk, start=start, home=home)
+    except GuideStopped:
+        pass
+    finally:
+        pick(None)  # a provider chosen here is recorded with the setup, or nothing is
+    raise typer.Exit(code=EXIT_OK)
+
+
+def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
+    _, env_problem = apply_env_file(root)
+    if env_problem:
+        talk.say(screen.warning(env_problem), file=sys.stderr)
+    guided = Guided()
+    facts = guide_facts(root)
+    steps = guide_steps(facts)
+    at = -1 if start == "welcome" else 0
+    while True:
+        if at < 0:
+            if start != "welcome":
+                return
+            facts = guide_facts(root)
+            steps = guide_steps(facts)
+            talk.new_screen(WELCOME_KEYS)
+            talk.lines(guide_lines(welcome_screen(facts, steps)))
+            try:
+                choice = talk.choose(GUIDE_CHOICE, (SET_UP_ROW, NOT_NOW_HOME if home else NOT_NOW_HERE))
+            except EOFError:
+                choice = 1
+            if choice == 1:
+                if not home:
+                    talk.say(f"{screen.INDENT}{NOT_NOW_SAID}")
+                return
+            at = 0
+            continue
+        if not steps:
+            return
+        step, number, total = steps[at], at + 1, len(steps)
+        if step == "key":
+            went = "next" if _guide_key(root, talk, guide_title(number, total, "Where model calls go")) else "back"
+        elif step == "goal":
+            went = "next" if _guide_goal(root, talk, guide_title(number, total, "What you are building"), guided) else "back"
+        else:
+            went = _guide_ready(root, talk, guide_title(number, total, setup_module.READY_TITLE_WORDS), guided, home=home)
+        if went == "back":
+            at -= 1
+        elif went in ("done", "none"):
+            return
+        else:
+            at += 1
+
+
+class GuideStopped(Exception):
+    """End of input at a terminal: the person is gone, so the guide ends
+    where it is -- never "back", which at a terminal would go round."""
+
+
+def _back(exc: EOFError) -> bool:
+    """Escape in the window (`screen.Cancelled`) goes back one screen;
+    end of input at a terminal stops the guide (`GuideStopped`)."""
+    if isinstance(exc, screen.Cancelled):
+        return False
+    raise GuideStopped from None
+
+
+def _guide_key(root: Path, talk: Talk, title: str) -> bool:
+    """Screen 2. False on Escape (back). The key typed is stored at once, as
+    setup stores it; on a provider whose list reads the key, the list is
+    asked for free and a refusal asks again. The model is said, not asked:
+    the measured default, which Settings, Setup changes."""
+    selection = selected(root)
+    provider = selection.provider
+    refused = False
+    while True:
+        name = provider.key_env
+        held = keystore.held().get(name) if name else None
+        talk.new_screen(KEY_KEYS)
+        talk.lines(guide_lines(key_screen(provider, title, stored=held.where if held else None, refused=refused)))
+        if name is None:
+            # A server you run: its address in place of a key (setup's question).
+            try:
+                url = setup_module.ask_address(talk.ask, talk.say, selection.base_url or setup_module.LOCAL_ADDRESS)
+            except (EOFError, SetupError):
+                return False
+            pick(providers.Chosen(provider.name, url))
+            break
+        try:
+            value = talk.ask_secret("Key: ").strip()
+        except setup_module.Unhidden:
+            talk.say(f"{screen.INDENT}This terminal cannot hide what you type, so samt will not read a key here.")
+            talk.say(setup_module.wrap(f"Set {name} in your shell profile, or in this folder's {ENV_FILE}, and run samt again."))
+            return True
+        except EOFError as exc:
+            return _back(exc)
+        if value.lower() == OTHER_PROVIDER:
+            chosen = _other_provider(talk, provider)
+            if chosen is not None:
+                provider = chosen
+                pick(providers.Chosen(provider.name, provider.base_url or ""))
+                selection = selected(root)
+                refused = False
+            continue
+        if not value:
+            if held is not None:
+                pick(providers.Chosen(provider.name, provider.base_url or ""))
+                break
+            continue
+        if len(value) > setup_module.MAX_KEY or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            talk.say(f"{screen.INDENT}{setup_module.BAD_KEY}")
+            continue
+        try:
+            keystore.write(name, value, store="auto")  # type: ignore[arg-type]
+        except keystore.KeystoreError as exc:
+            talk.say(f"samt: {exc}", file=sys.stderr)
+            continue
+        pick(providers.Chosen(provider.name, provider.base_url or ""))
+        selection = selected(root)
+        if provider.name != providers.DEFAULT:
+            # OpenRouter's list is public; every other row's is read with the key.
+            forget_listings()
+            _, why = listing_once(selection)
+            if why == refused_key(selection):
+                refused = True
+                continue
+        break
+    # Accepted: one line in place of the field, and the model said.
+    forget_listings()
+    selection = selected(root)
+    held = keystore.held().get(provider.key_env) if provider.key_env else None
+    talk.new_screen(KEPT_KEYS)
+    talk.lines(guide_lines(screen.Screen(title, body=(_key_line(root, selection, held.where if held else None), ""))))
+    try:
+        talk.ask("Enter goes on: ")
+    except EOFError as exc:
+        return _back(exc)
+    return True
+
+
+def _key_line(root: Path, selection: Selection, where: str | None) -> str:
+    """`key stored in Windows Credential Manager; model openai/gpt-6-luna,
+    the measured default (Settings, Setup chooses another)`."""
+    found = resolution(None, root)
+    key = f"key stored in {where}" if where else ("no key needed" if selection.provider.key_env is None else "key found")
+    other = screen.door("samt setup", terminal="`samt setup` chooses another", window="{place} chooses another")
+    if found.model == UNNAMED:
+        return f"{key}; no model measured on {selection.provider.label} yet: {other}"
+    tag = DERIVED_TAG if found.kind == "derived" else found.source
+    return f"{key}; model {found.model}, {tag} ({other})"
+
+
+def _other_provider(talk: Talk, current: providers.Provider) -> providers.Provider | None:
+    """`o` at the key: another provider, one row each in setup's words."""
+    rows = provider_rows()
+    names = [facts.provider.name for facts in rows]
+    shown = [
+        f"{facts.provider.label if facts.provider.key_env else 'A server you run'}: {setup_module.row_words(facts)}"
+        for facts in rows
+    ]
+    talk.new_screen(WELCOME_KEYS)
+    talk.say("Which provider")
+    try:
+        at = talk.choose(GUIDE_CHOICE, shown, names.index(current.name) if current.name in names else 0)
+    except EOFError:
+        return None
+    return rows[at].provider
+
+
+def _guide_goal(root: Path, talk: Talk, title: str, guided: Guided) -> bool:
+    """Screen 3, and the draft's questions and review after it. False on
+    Escape (back). The description is the yes to the priced call; Enter on
+    an empty line writes the scaffold. Where no test runner is found, the
+    closed list chooses one, handed to the draft as a detected one is."""
+    detected = detect_runner(root)
+    while True:
+        talk.new_screen(RUNNER_KEYS if detected is None and not guided.chosen else GOAL_KEYS)
+        talk.lines(guide_lines(screen.Screen(title, body=(GOAL_PROSE, ""))))
+        if detected is None and not guided.chosen:
+            rows = [runner_words(argv) for argv in init_module.CHOSEN]
+            talk.lines(screen.body_lines((screen.Row("Tests", NO_TEST_HERE),)))
+            try:
+                at = talk.choose(TEST_QUESTION, rows, init_module.CHOSEN.index(guided.runner))
+            except EOFError as exc:
+                return _back(exc)
+            guided.runner, guided.chosen = init_module.CHOSEN[at], True
+            continue
+        runner = detected if detected is not None else init_module.chosen_runner(guided.runner)
+        tests = (
+            f"`{detected.command}` ({detected.source})"
+            if detected is not None
+            else f"{NO_TEST_YET} {runner_words(guided.runner)}"
+        )
+        consent, _ = load_trust(root)
+        found = resolution(None, root)
+        selection = selected(root)
+        model = found.model
+        ready = model != UNNAMED and has_key()
+        body: list[str | screen.Row] = [screen.Row("Tests", tests), ""]
+        if ready:
+            try:
+                named, notes = model_item(root, consent, model, measured=False, why=True)
+                first = draft_module.first_request(root, model, runner)
+            except (ProposerError, SnapshotError) as exc:
+                talk.say(f"samt: {exc}", file=sys.stderr)
+                ready, notes = False, ()
+        if ready:
+            cost = cost_words(
+                wire(root),
+                consent,
+                ledger.today(root),
+                price=call_price(root, consent, model),
+                most=ledger.Usage(1, request_tokens(first), int(first["max_tokens"])),
+                each=True,
+            )
+            shown = draft_module.offer_screen(named, cost, notes, question=False)
+            talk.lines(screen.body_lines(tuple(body)))
+            talk.lines(shown.lines()[1:])
+            talk.say("")
+            talk.say(screen.INDENT + "Type it after the > and press Enter; Enter with nothing typed writes the goal file for you to fill in.")
+        else:
+            why = no_model(found, selection, root) if model == UNNAMED else missing_key(selection, root=root)
+            talk.lines(screen.body_lines(tuple(body)))
+            talk.lines(screen.body_lines(tuple(f"No draft here: {line.strip()}" if at == 0 else line.strip() for at, line in enumerate(why.splitlines()))))
+            talk.say(screen.INDENT + "Enter writes the goal file for you to fill in.")
+        try:
+            if ready:
+                description = screen.paragraph(talk.ask, talk.waiting)
+            else:
+                talk.ask("Enter writes it: ")
+                description = ""
+        except screen.Cancelled:
+            if detected is None:
+                guided.chosen = False
+                continue
+            return False
+        except EOFError as exc:
+            return _back(exc)
+        if not description:
+            _write_scaffold(root, talk)
+            return True
+        if talk.hint is not None:
+            talk.hint(DRAFT_KEYS)
+        approved = _guide_draft(root, talk, consent, model, description, runner)
+        if approved:
+            return True
+        # Not written: the screen again, to describe it otherwise or write it yourself.
+
+
+def _write_scaffold(root: Path, talk: Talk) -> None:
+    """The scaffold's goal half, when there is no goal file yet: what `samt
+    init` writes there. A scaffold already here is left as it is."""
+    path = root / FINAL_RESULT
+    if path.exists():
+        return
+    text = init_module.goal_text(root.resolve().name or "project", detect_runner(root), datetime.now().date())
+    try:
+        with open(path, "x", encoding="utf-8", newline="\n") as file:
+            file.write(text)
+    except OSError as exc:
+        talk.say(f"samt: {path} could not be written: {exc}", file=sys.stderr)
+        return
+    talk.say(f"{screen.INDENT}{SCAFFOLD_WRITTEN}")
+
+
+def _guide_draft(root: Path, talk: Talk, consent: Consent, model: str, description: str, runner: init_module.Runner | None) -> bool:
+    """The draft's session from the guide's description: its questions and
+    its review, each later call priced on its own line before it is sent,
+    every call in the ledger as `kind="draft"`. True once the review's yes
+    wrote the goal."""
+    path = root / FINAL_RESULT
+    expected = path.read_bytes() if path.exists() else None
+    calls = 0
+
+    def announce(model: str, request: dict[str, Any]) -> None:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            talk.tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
+
+    def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+        if retries:
+            talk.tell(retried_line(model, retries))
+        entry = ledger.call(root, "draft", source="cli", model=model, tokens=usage, cost=cost, retries=retries, price=typed_price(consent, model, root))
+        note = ledger.append(root, entry)
+        if note is not None:
+            talk.say(screen.warning(note), file=sys.stderr)
+
+    try:
+        approved = draft_module.run(
+            root,
+            ask=talk.ask,
+            say=talk.say,
+            announce=announce,
+            record=record,
+            model=model,
+            waiting=talk.waiting,
+            description=description,
+            runner=runner,
+        )
+    except (ProposerError, SnapshotError) as exc:
+        talk.say(f"samt: {exc}", file=sys.stderr)
+        return False
+    if approved is None:
+        return False
+    try:
+        draft_module.write(root, approved.text, expected)
+    except DraftError as exc:
+        talk.say(f"samt: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+GIT_INIT: tuple[str, ...] = ("git", "init")
+"""The one argv the guide runs, in ROOT, on screen 4's Enter alone, with no
+project text in it (docs/boundaries/commands.md): the git line."""
+
+GITIGNORE_FOR: dict[str, tuple[str, ...]] = {
+    "uv": (".venv",),
+    "pytest": ("__pycache__", ".pytest_cache"),
+    "npm": ("node_modules",),
+    "cargo": ("target",),
+}
+"""What each runner the goal quotes will create, by a word of its command:
+every name a `snapshot.SKIP_DIRS` name, so one list is the source of what
+samt skips and of what it proposes git ignore (a test pins it)."""
+
+
+def gitignore_names(root: Path, commands: Sequence[str]) -> tuple[str, ...]:
+    """The lines of a `.gitignore` created here: the `SKIP_DIRS` names that
+    exist in ROOT, then those the goal's runners will create, each once and
+    as a directory (`.venv/`). Empty where a `.gitignore` is already here:
+    it is created only when absent, never edited."""
+    from samt.snapshot import SKIP_DIRS
+
+    if (root / ".gitignore").exists():
+        return ()
+    names = [name for name in sorted(SKIP_DIRS) if name not in (".git", ".samt") and (root / name).is_dir()]
+    for command in commands:
+        for word, created in GITIGNORE_FOR.items():
+            if word in command.split():
+                names.extend(created)
+    return tuple(f"{name}/" for name in dict.fromkeys(name for name in names if name in SKIP_DIRS))
+
+
+def git_on_path() -> bool:
+    """Is `git` here to run? The git line is shown only then (rule 5)."""
+    return shutil.which(GIT_INIT[0]) is not None
+
+
+def git_init(root: Path) -> str | None:
+    """`GIT_INIT` in ROOT, its output kept: None when it worked, else what
+    went wrong, said on its line without stopping the rest."""
+    import subprocess
+
+    try:
+        done = subprocess.run(list(GIT_INIT), cwd=root, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    if done.returncode != 0:
+        return done.stderr.strip() or f"git init exited {done.returncode}"
+    return None
+
+
+def _ready_facts(root: Path) -> tuple[setup_module.ReadyFacts, tuple[Any, ...]]:
+    """Screen 4's facts, gathered now: git, the `.gitignore`, the note, the
+    goal's commands, the coding agents found and whether a pre-commit can go in."""
+    commands = goal_commands(root)
+    agents = detect_agents(root, agents_home(), os.environ)
+    git = not (root / ".git").exists() and git_on_path()
+    notes = notes_module.plan(root)
+    held = [note for note in notes if note.status == "current"]
+    note = note_agent = None
+    asked = False
+    if not held:
+        files = list(dict.fromkeys(notes_module.FOR_AGENT[agent.name] for agent in agents if agent.name in notes_module.FOR_AGENT))
+        if len(files) == 1:
+            note = files[0]
+            note_agent = " and ".join(agent.title for agent in agents)
+        else:
+            asked = True
+    facts = setup_module.ReadyFacts(
+        git=git,
+        gitignore=gitignore_names(root, commands),
+        note=note,
+        note_agent=note_agent or "",
+        note_asked=asked,
+        commands=commands,
+        agents=tuple(agent.title for agent in agents),
+        pre_commit=git or (root / ".git").exists(),
+    )
+    return facts, agents
+
+
+def _guide_ready(root: Path, talk: Talk, title: str, guided: Guided, *, home: bool) -> str:
+    """Screen 4: `done` once Enter (or `c`, line by line) did it, `none`
+    after `n`, which writes nothing, `back` on Escape."""
+    facts, _ = _ready_facts(root)
+    while True:
+        talk.new_screen(READY_KEYS)
+        shown = setup_module.ready(facts, title, home=home)
+        talk.lines(guide_lines(replace(shown, question=None)))
+        try:
+            answer = talk.ask(shown.question or "").strip().lower()
+        except EOFError as exc:
+            _back(exc)
+            return "back"
+        if answer in ("", "y", "yes", "c"):
+            break
+        if answer in ("n", "no"):
+            if not home:
+                talk.say(f"{screen.INDENT}{NOT_NOW_SAID}")
+            return "none"
+        talk.say(f"{screen.INDENT}Enter, c or n")
+    done = _guide_do(root, talk, facts, line_by_line=answer == "c")
+    if done and not home:
+        talk.lines(screen.Section("Next", next_rows(root)).lines())
+    return "done"
+
+
+def _guide_consent(root: Path) -> Consent:
+    """What one Enter records: balanced, the tests on, the hooks on, and --
+    where a model resolves -- where automatic work goes, with the key in use
+    bound to it, as setup records them at a terminal."""
+    selection = selected(root)
+    found = resolution(None, root)
+    destination_ = None
+    bound = None
+    if not selection.problem and selection.base_url is not None and found.model != UNNAMED:
+        destination_ = Destination(provider=selection.provider.name, model=found.model, base_url=selection.base_url)
+        if selection.provider.key_env is not None:
+            in_use = credential(selection)
+            if in_use.value is not None:
+                try:
+                    bound = keystore.digest(selection.provider.key_env, in_use.value, create=True)
+                except keystore.KeystoreError:
+                    bound = None
+    return Consent(mode=setup_module.GUIDE_MODE, run_tests=True, hooks=True, destination=destination_, key_digest=bound)
+
+
+def _ticked(talk: Talk, name: str, words: str, *, ok: bool = True) -> None:
+    """One line of screen 4 as it finished (✓) or failed, without stopping the rest."""
+    mark = "✓" if ok else "failed"
+    talk.lines(screen.body_lines((screen.Row(f"{mark} {name}".ljust(13), words),)))
+
+
+def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by_line: bool) -> bool:
+    """Screen 4's lines, in their order, each ticked as it finishes or said
+    as it fails without stopping the rest; with `line_by_line` (`c`) each is
+    asked first, today's question where there is one, this screen's answer
+    its default. True when the setup was recorded."""
+
+    def wanted(question: str) -> bool:
+        if not line_by_line:
+            return True
+        try:
+            return setup_module._ask_yes_no(talk.ask, talk.say, question, True)
+        except SetupError:
+            return False
+
+    talk.say("")
+    if facts.git and wanted("Start a repository here (git init)?"):
+        problem = git_init(root)
+        _ticked(talk, "git", problem or "a repository started here", ok=problem is None)
+    if facts.gitignore and wanted("Create .gitignore?"):
+        try:
+            with open(root / ".gitignore", "x", encoding="utf-8", newline="\n") as file:
+                file.write("".join(f"{name}\n" for name in facts.gitignore))
+            _ticked(talk, ".gitignore", " ".join(facts.gitignore))
+        except OSError as exc:
+            _ticked(talk, ".gitignore", f"not created: {exc.strerror or exc}", ok=False)
+    if facts.note is not None:
+        note = next(note for note in notes_module.plan(root) if note.name == facts.note)
+        if not line_by_line or notes_module.offer(talk.ask, note):
+            try:
+                _ticked(talk, facts.note, notes_module.install(root, facts.note).removeprefix(f"{facts.note}: ").removeprefix(f"{facts.note} "))
+            except notes_module.NotesError as exc:
+                _ticked(talk, facts.note, str(exc), ok=False)
+    elif facts.note_asked:
+        rows, said = _agent_notes(root, notes_module.plan(root), write=True, talk=talk)
+        for row in rows:
+            _ticked(talk, row.label, row.text)
+    consent = _guide_consent(root)
+    recorded = False
+    try:
+        if line_by_line:
+            consent = resolve_setup(
+                consent,
+                Answers(),
+                tty=True,
+                ask=talk.ask,
+                say=talk.say,
+                found=detect_agents(root, agents_home(), os.environ),
+                commands=facts.commands,
+            )
+        applied = apply_setup(root, consent)
+        recorded = True
+        _ticked(talk, "mode", consent.mode)
+        _ticked(talk, "tests", "they run on each check" if consent.run_tests else "they do not run")
+        hooks_words = ", ".join(applied.written) if applied.written else "none installed"
+        _ticked(talk, "hooks", hooks_words + (f" ({applied.git})" if applied.git else ""))
+    except SetupError as exc:
+        _ticked(talk, "setup", str(exc), ok=False)
+    if wanted(f"Write {PROJECT_STATE}?"):
+        try:
+            planned = plan_sync(root)
+            write_sync(planned)
+            _ticked(talk, "state", f"{PROJECT_STATE}, up to date")
+        except (SyncError, SnapshotError) as exc:
+            _ticked(talk, "state", str(exc), ok=False)
+    if wanted("Take the snapshot samt compares later changes with?"):
+        try:
+            taken = baseline.take(root, take(root), commit=history.head(root))
+            count = len(taken.baseline.files)
+            _ticked(talk, "snapshot", f"{screen.plural(count, 'file')}, {baseline.size_words(taken.bytes)}, kept outside this folder")
+        except (baseline.BaselineError, SnapshotError) as exc:
+            _ticked(talk, "snapshot", str(exc), ok=False)
+    return recorded
+
+
+def home_next(root: Path) -> tuple[str | None, str]:
+    """For Home's *Next*, through `cli` as the window reads every store: the
+    command that starts the one coding agent found here (None for none or
+    several), and which of samt's hooks are installed, in the user's words.
+    Free and never raises: a lookup over files."""
+    try:
+        agents = detect_agents(root, agents_home(), os.environ)
+        agent = agents[0].name if len(agents) == 1 else None
+        pre_commit = (Path(root) / hooks_module.PRE_COMMIT).is_file() and hooks_module.MARKER in (
+            Path(root) / hooks_module.PRE_COMMIT
+        ).read_text(encoding="utf-8", errors="replace")
+        stop = stop_hook_installed(root)
+    except Exception:
+        return None, ""
+    titles = " and ".join(agent.title for agent in agents) or "a coding agent"
+    parts = [words for words, there in (("a check before each commit", pre_commit), (f"one when {titles} stops", stop)) if there]
+    return agent, ("installed: " + ", and ".join(parts)) if parts else "none installed"
+
+
+def next_rows(root: Path) -> tuple[str | screen.Row, ...]:
+    """What to do next once the folder is set up -- the closing *Next* of
+    `samt init --write`, and Home's after the guide: start the coding agent,
+    send it the first message (`notes.FIRST_MESSAGE`), check."""
+    agents = detect_agents(root, agents_home(), os.environ)
+    start = f"Start your coding agent here: {agents[0].name}" if len(agents) == 1 else "Start your coding agent here"
+    check = "no model call: your goal is checked by code end to end"
+    try:
+        inputs = load(root)
+        if needs_a_model(root, inputs, run_tests=True, listed=[entry.path for entry in take(root).files], truncated=False):
+            check = "one model call, priced before it is made"
+    except Exception:
+        check = "priced before any model call"
+    return (
+        screen.Row("1.", start),
+        screen.Row("2.", "Send it this first message:"),
+        screen.Row("", f"    {notes_module.FIRST_MESSAGE}"),
+        screen.Row("", "samt checks every Done line it writes, on commit and whenever you run samt."),
+        screen.Row("3.", f"samt check   where the project stands ({check})"),
+    )
+
+
 # --- samt setup / pause / resume ---------------------------------------------------
 
 setup_app = typer.Typer(add_completion=False, pretty_exceptions_show_locals=False)
@@ -3699,6 +4528,11 @@ def setup_body(root: Path, given: Answers, *, store: str | None, talk: Talk) -> 
     if store is not None and not talk.tty:
         talk.say(f"samt: {STORE_NEEDS_TERMINAL}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
+    if talk.tty and guided(root) and not given.any and store is None:
+        # A folder not set up, asked at a terminal or in the window: the
+        # guide's screens from the key screen on (the plan,
+        # item 1); on a folder set up, the questions as before.
+        first_run_body(root, talk, start="key", home=talk.pick is not None)
     if note is not None and not trust_unconfirmed(note):
         # Setup is about to write a fresh entry and its fingerprint: the note
         # about the one it replaces is not a warning, --show still says it.
@@ -4203,6 +5037,8 @@ def watch(
         # The header's wordmark is what was typed: plain `samt` at a terminal
         # (`main`, step 13 of the plan), else `samt watch`.
         command="samt" if ctx.info_name == "samt" else "samt watch",
+        # A folder not set up opens on the guide (the plan).
+        guide=guided(root),
     )
     try:
         window.run()

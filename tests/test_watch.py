@@ -3636,7 +3636,9 @@ def test_a_look_names_the_missing_files_and_home_says_there_is_no_goal(planted: 
     s.on_look_done(looked)
     lines = home_lines(s)
     assert lines[0].startswith("This folder has no goal yet.")
-    assert "1  create FINAL_RESULT.md (free; nothing that exists is changed)  enter" in lines
+    # Not set up: the guide's row first (the plan), then the file.
+    assert "1  " + samt.views.SET_UP_FOLDER_WORDS + "  enter" in lines
+    assert "2  create FINAL_RESULT.md (free; nothing that exists is changed)  enter" in lines
     # A goal that reads is not a folder with no goal.
     write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` exists\n")
     s.on_look_done(look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never))
@@ -3778,12 +3780,13 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         items = list(todo.children)
         assert isinstance(items[0], samt.watch.TitleItem) and items[0].disabled
         assert todo.highlighted_child is items[1]
-        # The first row is the setup this folder never answered; the check's
-        # row is the key's own, and Enter on it starts nothing. The last is the
-        # note this folder's coding agent has not been given, under "Needs you".
+        # The first row is the guide, for the setup this folder never answered
+        # (the plan); the check's row is the key's own,
+        # and Enter on it starts nothing. The last is the note this folder's
+        # coding agent has not been given, under "Needs you".
         rows = [item.todo for item in items if isinstance(item, samt.watch.TodoItem)]
-        assert [row.where for row in rows] == ["enter: Settings", "shift+c", "enter: Agents", "enter"]
-        assert rows[-1].runs == "note"
+        assert [row.where for row in rows] == ["enter", "shift+c", "enter: Agents", "enter"]
+        assert rows[0].runs == "guide" and rows[-1].runs == "note"
         await pilot.press("down", "enter")
         await settle(app, pilot, only_quiet)
         assert calls == [] and app.session.runs == 0 and app.session.screen == "home"
@@ -3800,7 +3803,11 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         await pilot.press("H")
         await pilot.pause()
         assert app.focused is todo
-        assert todo.highlighted_child.todo.words == samt.views.CONTRADICTED_WORDS
+        # The guide's row stays first while the folder is not set up.
+        assert todo.highlighted_child.todo.runs == "guide"
+        contradicted = next(item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.words == samt.views.CONTRADICTED_WORDS)
+        todo.index = list(todo.children).index(contradicted)
+        await pilot.pause()
         await pilot.press("enter")
         await pilot.pause()
         assert app.session.screen == "contradictions" and app.session.pane == "phases"
@@ -4393,13 +4400,14 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, behind=True))
     rows += samt.views.start_here(samt.views.Facts(None, None, missing=("FINAL_RESULT.md", "PROJECT_STATE.md")))[:2]
     rows += samt.views.yours_to_do(samt.views.Facts(None, None, no_note=()))
+    rows += samt.views.start_here(samt.views.Facts(None, None, set_up=False))[:1]
     rows += samt.views.hooks_rows()
     rows += samt.views.measure_rows()
     # The install's row opens its list of agents first; Enter there starts
     # `install_command`'s, `samt hooks --install` with an `--agent` per tick.
     assert {row.runs for row in rows} == {*samt.watch.COMMANDS, "hooks-install"}
     assert set(samt.watch.COMMANDS) == {
-        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note", "hooks-remove",
+        "sync", "pause", "pause-all", "resume", "resume-all", "setup", "init", "draft", "note", "guide", "hooks-remove",
         "measure", "measure-agents",
     }
     assert [row.runs for row in samt.views.setup_rows(False)] == ["setup", "pause", "pause-all"]
@@ -4411,7 +4419,7 @@ def test_every_row_that_starts_a_command_names_one_the_window_starts_through_cli
     # Each is typed as the command line types it; the body is `cli`'s.
     assert [command for command, _ in samt.watch.COMMANDS.values()] == [
         "samt sync --write", "samt pause", "samt pause --all", "samt resume", "samt resume --all", "samt setup",
-        "samt init --write", "samt init --write --draft", "samt init --write", "samt hooks --uninstall",
+        "samt init --write", "samt init --write --draft", "samt init --write", "samt", "samt hooks --uninstall",
         "samt measure", "samt measure --layer agents",
     ]
     assert samt.watch.install_command(["claude"])[0] == "samt hooks --install --agent claude"
@@ -4562,6 +4570,7 @@ def _moment_free(lines: list[str], root: Path) -> list[str]:
     return re.sub(r"set up \d{4}-\d\d-\d\d \d\d:\d\d", "set up <when>", text).splitlines()
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_setup_in_the_window_is_the_command_s_screen_and_records_what_it_records(
     tmp_path: Path, monkeypatch, first_setup
@@ -4627,6 +4636,7 @@ async def test_setup_in_the_window_is_the_command_s_screen_and_records_what_it_r
     assert calls == []  # no check ran
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 @pytest.mark.parametrize("escaped", range(len(FIRST_SETUP)))
 async def test_escape_at_any_question_of_setup_is_end_of_input_and_never_a_yes(
@@ -4751,6 +4761,7 @@ async def test_a_folder_never_set_up_offers_setup_s_questions_alone(planted: Pat
         assert not any("in a terminal" in line for line in lines)
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 @pytest.mark.parametrize("size", [(100, 36), (80, 24)])
 async def test_setup_s_probe_shows_its_four_items_above_its_question_and_enter_alone_sends_nothing(
@@ -4857,6 +4868,7 @@ def up_to_the_closing_steps(lines: list[str]) -> list[str]:
     return lines[: lines.index("Next")] if "Next" in lines else lines
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_init_from_home_is_the_command_s_screen_question_for_question(tmp_path: Path, monkeypatch, first_minute):
     """No to setup, no to the draft, CLAUDE.md for the note: the pane shows
@@ -4899,6 +4911,7 @@ async def test_init_from_home_is_the_command_s_screen_question_for_question(tmp_
     assert first_minute.calls == [] and ledger.read(root)[0] == [] and calls == []
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_init_from_home_runs_setup_where_init_offers_it_and_records_what_it_records(
     tmp_path: Path, monkeypatch, first_setup
@@ -4968,6 +4981,7 @@ Enter answers it (the plan, item 3) --, yes at the
 review, no note."""
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_the_draft_from_home_is_the_command_s_screen_and_writes_what_it_writes(tmp_path: Path, monkeypatch, first_minute):
     from samt import ledger
@@ -5012,6 +5026,7 @@ async def test_the_draft_from_home_is_the_command_s_screen_and_writes_what_it_wr
     assert calls == []  # no check ran
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_the_draft_row_in_a_folder_with_no_goal_creates_the_files_then_offers_it(tmp_path: Path, monkeypatch, first_minute):
     from samt.draft import OFFER_TITLE
@@ -5481,6 +5496,7 @@ def note_row(app):
     return [row for row in samt.views.yours_to_do(samt.watch.home_facts(app.session)) if row.runs == "note"]
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_the_note_row_adds_the_note_to_the_file_here_through_init_s_own_step(tmp_path: Path, monkeypatch, first_minute):
     """A goal, a CLAUDE.md with no note: the row, the command's question, and
@@ -5509,6 +5525,7 @@ async def test_the_note_row_adds_the_note_to_the_file_here_through_init_s_own_st
     assert first_minute.calls == []
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 async def test_the_note_row_with_no_rules_file_asks_which_agent_and_escape_writes_nothing(tmp_path: Path, first_minute):
     root = goal_and_state(tmp_path / "notes")
@@ -6344,6 +6361,7 @@ sample project, and on the drift golden, whose `Sent:` is the longest --
 Sealed tab, and `samt measure`'s two rows on the Measure tab."""
 
 
+@pytest.mark.usefixtures("asked_as_before")
 @pytest.mark.anyio
 @pytest.mark.parametrize("question", PAID_QUESTIONS)
 async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(

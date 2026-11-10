@@ -1077,12 +1077,21 @@ def offer(ask: Callable[[str], str], shown: screen.Screen) -> bool:
     return answer in ("y", "yes")
 
 
-def first_request(root: Path, model: str) -> dict[str, Any]:
+DETECTED: Any = object()
+"""`runner`'s default in `first_request` and `run`: the runner
+`init.detect_runner` finds, as always. The guide passes the one the person
+chose from its closed list where none was found
+(the plan, item 1), handed to the request exactly
+as a detected one is."""
+
+
+def first_request(root: Path, model: str, runner: "Runner | None" = DETECTED) -> dict[str, Any]:
     """The first call of a session as it would go before a word is typed,
     for the figures the screen says before anything is asked: the same
     outline and runner `run` will send, with an empty description."""
     root = Path(root)
-    return build_request("", (), render_snapshot(take(root)), model=model, runner=detect_runner(root), questions_left=True)
+    found = detect_runner(root) if runner is DETECTED else runner
+    return build_request("", (), render_snapshot(take(root)), model=model, runner=found, questions_left=True)
 
 
 def run(
@@ -1096,6 +1105,8 @@ def run(
     model: str | None = None,
     today: date | None = None,
     waiting: Callable[[], bool] | None = None,
+    description: str | None = None,
+    runner: "Runner | None" = DETECTED,
 ) -> Approved | None:
     """One drafting session at a terminal: the description, at most
     `MAX_QUESTIONS` questions, a draft shown in full with what the gate
@@ -1104,22 +1115,26 @@ def run(
     every call and `record(usage, cost, retries)` the moment each returns, so the
     price is on screen first and the ledger holds every call even if the
     session dies. `waiting` is `screen.paragraph`'s, for the window's pane.
+    `description`, when given, was typed on the guide's screen, whose
+    question it is, and is not asked again; `runner` is the one the guide's
+    closed list chose where none was found, by default the one found.
     Raises `ProposerError` for what the provider or the model did, and
     nothing else; the caller writes the file."""
     root = Path(root)
     model = resolve_model(model)
     today = today or date.today()
-    runner = detect_runner(root)
+    runner = detect_runner(root) if runner is DETECTED else runner
     snapshot_text = render_snapshot(take(root))
     name = root.resolve().name or "project"
 
     # Stopped while typing (`screen.Cancelled`: Escape in the window): nothing
     # was asked of the model, and what was typed is not an answer.
-    try:
-        description = describe(ask, say, waiting)
-    except screen.Cancelled:
-        say(f"samt: {screen.said('not_run')}")
-        return None
+    if description is None:
+        try:
+            description = describe(ask, say, waiting)
+        except screen.Cancelled:
+            say(f"samt: {screen.said('not_run')}")
+            return None
     if not description:
         say(NOTHING_TYPED)
         return None

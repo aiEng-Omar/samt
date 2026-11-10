@@ -210,7 +210,10 @@ reason (the twelfth rule). Twelve rules:
   specific"; those two are written as they are. Codex and Gemini document
   no personal project file, so Samt writes the project file and lists it in
   one marked block in `.git/info/exclude` (`hooks.EXCLUDE`) — git's own
-  place for a local ignore, never `.gitignore`; removed with the hook. A
+  place for a local ignore, never `.gitignore`; removed with the hook. (The
+  one `.gitignore` samt writes is the guide's, created when absent on its
+  last screen's Enter, never edited -- the sync boundary; the hooks never
+  touch it.) A
   plain folder has nothing to exclude and the file is just a file. A
   collaborator who receives one anyway is asked by the agent before it
   runs — Codex marks a new hook for review until `/hooks` trusts it, Gemini

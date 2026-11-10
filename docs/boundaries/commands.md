@@ -217,3 +217,11 @@ display, and the `moving` golden pins a Done line naming a file the run
 saw at one moment and not the next — UNVERIFIED, exit 0.
 
 The verifier may import `subprocess` for this. It still imports no LLM.
+
+**A second process samt spawns: `git init`** (decided 2026-11-10,
+the plan, item 1). One fixed argv, `cli.GIT_INIT`
+(`["git", "init"]`), run in ROOT by `cli.git_init` only on the guide's last
+screen's Enter (or its `c` line's yes), with no project text in it; its
+line is shown only where there is no `.git` and `git` is on PATH, so a
+folder without git still sets up (rule 5). It decides nothing and is no
+evidence: what it says is its line on that screen, ticked or failed.

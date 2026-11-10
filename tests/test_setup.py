@@ -1967,3 +1967,8 @@ def test_show_says_the_timeout_on_the_run_tests_row(no_tty, tmp_path):
     assert "run tests   no; a run typed with --run-tests gives each command 600s" in shown
     save(root, Consent(mode="balanced"))
     assert "  run tests   no" in runner.invoke(setup_app, [str(root), "--show"]).stdout.splitlines()
+
+
+# The questions as asked on a folder already set up: a folder not set up
+# opens on the guide at a terminal (tests/test_guide.py).
+pytestmark = pytest.mark.usefixtures("asked_as_before")

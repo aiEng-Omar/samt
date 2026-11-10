@@ -9,6 +9,23 @@ does a refresh cost? Three tiers -- *look again* (free, `shift+l`), *check*
 checks end to end) and *chat* -- and the rules that keep the window from
 becoming a second judge or a quiet spender:
 
+- **A folder not set up opens on the guide** (decided 2026-11-10,
+  the plan, item 1 and screens 1 to 5). Before the
+  seven panes, while the trust entry has no confirmed setup (`cli.guided`),
+  the window opens on a pane of its own, `guide`, with the whole window but
+  the header and the hints: the conversation of `cli.first_run_body`, the
+  body `samt init --write` runs at a terminal. It is a conversation like any
+  other: it judges nothing, and it spends only on the description's typed
+  yes, priced before the call. Each screen replaces the last (`Talk.page`),
+  says its own keys (`Talk.hint`, `ctrl+q quit` always kept), and a choice
+  is rows with a mark that ↑↓ move (`Talk.pick`); Escape goes back one
+  screen. *Not now* opens Home with *Set up this folder* as its first row,
+  which opens the guide again. Once the guide sets the folder up, Home says
+  what to do next until the first check: the coding agent to start, the
+  first message to send it (`notes.FIRST_MESSAGE`), the check; `ctrl+c`
+  there copies the message, as one line, when nothing else is selected.
+  `samt setup` from the Setup tab on a folder not set up runs the guide's
+  screens there, and that tab's conversation has the pane (item 5b).
 - **Verdicts are displayed, never recomputed.** Every line of report content
   on screen is a `report.py` line (`header_lines`, `contradiction_lines`,
   `phase_lines`, `goal_lines`), coloured by pattern with the text untouched.

@@ -11,6 +11,23 @@ command reads it. Three modes, chosen once and changed by re-running setup:
   you.
 - **Automatic** — everything runs on its own, within a daily spend limit.
 
+**On a folder not set up, one screen of defaults** (decided 2026-11-10,
+the plan, item 1). `samt setup` at a terminal with
+no flag, on a folder whose entry has no confirmed setup, runs the guide
+from its key screen on (`cli.first_run_body`), and so do plain `samt` and
+`samt init --write`. In place of the questions below, the guide's last
+screen says what one Enter records (`setup.ready`): Balanced, the tests
+run -- `RUNS YOUR TESTS`, with the command count, an example, where it
+runs and that it runs the project's code -- the hooks, the default
+timeout, and where automatic work goes: the measured default on the
+provider the key is for, said and not asked, the key in use bound to it.
+`c` asks the questions below line by line, each with that screen's answer
+as its default; `n` records nothing. The probe is not offered on this
+first run: it stays in `samt setup` on a folder set up and in `samt
+doctor`. `trust.Consent`'s own defaults stay Manual: a folder never set up
+still runs and spends nothing in CI. On a folder set up, and whenever a
+flag is given, setup asks as it always has, Enter keeping each answer.
+
 At a terminal setup opens with one screen naming its five questions, in
 the order it asks them (`setup.OPENING`; step 4 of the plan,
 2026-10-24 -- until then the model was asked after the hooks though init's

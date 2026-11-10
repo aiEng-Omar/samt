@@ -549,3 +549,15 @@ def isolated_env(tmp_path):
         "HOME": str(home),
         "USERPROFILE": str(home),
     }
+
+
+@pytest.fixture
+def asked_as_before(monkeypatch):
+    """The questions as `samt setup` and `samt init --write` ask them on a
+    folder already set up: the guide's door (`cli.guided`) closed. Since
+    the plan, step 1, a folder not set up opens on
+    the guide at a terminal; the questions themselves are the same functions
+    either way, and a test of them says which door it came through."""
+    import samt.cli
+
+    monkeypatch.setattr(samt.cli, "guided", lambda root: False)

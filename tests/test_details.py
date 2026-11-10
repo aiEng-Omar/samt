@@ -342,6 +342,7 @@ def test_the_investigator_keeps_exactly_what_details_adds(monkeypatch, tmp_path:
     assert any("deep 0/0:" in line for line in kept)
 
 
+@pytest.mark.usefixtures("asked_as_before")  # the offer as asked on a folder already set up
 def test_the_draft_s_offer_keeps_exactly_what_details_adds(monkeypatch, tmp_path: Path, at_a_terminal):
     from test_draft import drafted, question
 

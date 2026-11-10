@@ -231,9 +231,12 @@ from samt.cli import (
     check_body,
     converse,
     doctor_body,
+    first_run_body,
+    GUIDE_COMMAND,
     next_body,
     next_candidates,
     next_store,
+    home_next,
     has_key,
     hooks_agents,
     hooks_body,
@@ -272,7 +275,7 @@ from samt.proposer import ProposerError, resolve_model
 from samt.screen import SWITCH_LAYOUT, WIDTH, Breaks, Cancelled, in_latin, noting, other_script, plural
 from samt.screen import door
 from samt.screen import doors as screen_doors
-from samt.notes import ADD_IT, CHOOSE
+from samt.notes import ADD_IT, CHOOSE, FIRST_MESSAGE
 from samt.report import (
     BANNER,
     COMMAND_NOT_CLAIMED,
@@ -483,6 +486,7 @@ COMMANDS: dict[str, tuple[str, Callable[[Path, Talk], None]]] = {
     "init": ("samt init --write", lambda root, talk: init_body(root, write=True, draft=False, details=False, talk=talk, home=True)),
     "draft": ("samt init --write --draft", lambda root, talk: init_body(root, write=True, draft=True, details=False, talk=talk, home=True)),
     "note": ("samt init --write", lambda root, talk: note_body(root, talk=talk)),
+    "guide": (GUIDE_COMMAND, lambda root, talk: first_run_body(root, talk, home=True)),
     "hooks-remove": (
         "samt hooks --uninstall",
         lambda root, talk: hooks_body(root, install=False, agent=None, talk=talk, confirm=True),
@@ -732,6 +736,20 @@ class Talked:
     (`cli.agents_body`'s `stored`); None for every other command, and for a
     run that stored nothing -- refused, said no, or failed."""
 
+    choices: tuple[str, ...] = ()
+    """The rows of the choice waiting (`Talk.choose`, the guide's), drawn
+    with a mark on the one Enter answers; empty for any other question."""
+
+    chosen: int = 0
+    """The row marked, which ↑↓ move."""
+
+    page_at: int = 0
+    """Where the screen shown begins in `lines` (`Talk.page`): the guide's
+    screens replace one another; every other command's start at 0."""
+
+    hint: str = ""
+    """What the keys do on the screen shown (`Talk.hint`), for the hints row."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
@@ -796,22 +814,36 @@ class Talked:
         elif at in self.folds:
             self.opened.add(at)
 
-    def asked(self, prompt: str, secret: bool) -> None:
+    def asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
         """A question: its last line waits for the answer; a prompt of more
         lines than one (setup's probe: its four items, then `Send it?`) puts
-        the lines before it in the pane, as a terminal shows them."""
+        the lines before it in the pane, as a terminal shows them. With
+        `choices`, a choice: its rows are drawn above it, `chosen` marked."""
         *done, last = (self.partial + prompt).split("\n")
         self.lines += tuple(done)
         self.asking, self.secret, self.partial = last, secret, ""
+        self.choices, self.chosen = tuple(choices), chosen
+
+    def choice_rows(self) -> list[str]:
+        """The choice's rows as drawn: the one marked `▸`, the rest indented."""
+        return [f"{FOLD_MARK[False] if at == self.chosen else ' '} {row}" for at, row in enumerate(self.choices)]
 
     def answered(self, answer: str | None) -> None:
         """The line a terminal leaves: the prompt and what was typed after it
-        -- nothing after a hidden one, nothing at end of input."""
+        -- nothing after a hidden one, nothing at end of input; a choice's
+        rows stay above it, the one answered marked."""
         assert self.asking is not None
         shown = "" if answer is None or self.secret else answer
-        self.lines += (self.asking + shown,)
-        self.asking, self.secret = None, False
+        self.lines += (*self.choice_rows(), self.asking + shown)
+        self.asking, self.secret, self.choices = None, False, ()
         self.answered_at = len(self.lines) - 1
+
+    def paged(self) -> None:
+        """A new screen begins: the pane shows only what comes after."""
+        if self.partial:
+            self.lines += (self.partial,)
+            self.partial = ""
+        self.page_at = len(self.lines)
 
     def ended(self, code: int | None) -> None:
         if self.partial:
@@ -824,10 +856,12 @@ class Talked:
         self.selected = counts[-1] if counts else None
 
     def shown(self) -> list[str]:
-        """The conversation as the pane shows it: the command, what it printed,
-        the line being printed, and the question last."""
+        """The conversation as the pane shows it: the command, what it printed
+        -- since the screen shown began -- the line being printed, a choice's
+        rows, and the question last."""
         tail = [self.partial] if self.partial else []
-        return [self.command, *self.lines, *tail, *([self.asking] if self.asking is not None else [])]
+        rows = self.choice_rows() if self.asking is not None else []
+        return [self.command, *self.lines[self.page_at :], *tail, *rows, *([self.asking] if self.asking is not None else [])]
 
     def seen(self) -> list[str]:
         """`shown`, with what is kept beneath each count line opened: what the
@@ -909,6 +943,11 @@ class Looked:
     """The newest history entry's moment and summary line (`cli.on_record`),
     for Home before the session's first check. Display, never an input."""
 
+    upcoming: tuple[str | None, str] = (None, "")
+    """For Home's *Next* once the folder is set up (`cli.home_next`): the
+    command that starts the one coding agent found here, and which of samt's
+    hooks are installed, in the user's words."""
+
 
 @dataclass
 class Session:
@@ -972,7 +1011,11 @@ class Session:
     keyed: bool = True
     no_note: tuple[str, ...] | None = None
     on_record: tuple[str, str] | None = None
+    upcoming: tuple[str | None, str] = (None, "")
     """What Home reads beside the report, as the last look found it (`Looked`)."""
+
+    guided: bool = False
+    """The guide set this folder up in this window: Home's *Next* follows it."""
 
     note_answered: tuple[str, ...] | None = None
     """Where the note was wanted, by the first look after a person answered
@@ -1284,10 +1327,30 @@ class Session:
         if talked is not None:
             talked.kept(plain, full)
 
-    def on_asked(self, prompt: str, secret: bool) -> None:
+    def on_asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
         talked = self.talked
         if talked is not None:
-            talked.asked(prompt, secret)
+            talked.asked(prompt, secret, choices, chosen)
+
+    def on_paged(self) -> None:
+        """A new screen of the conversation running begins (the guide's)."""
+        talked = self.talked
+        if talked is not None:
+            talked.paged()
+
+    def on_hinted(self, keys: str) -> None:
+        talked = self.talked
+        if talked is not None:
+            talked.hint = keys
+
+    def on_choice_step(self, step: int) -> bool:
+        """↑ or ↓ at a choice: the mark on the row before or after, kept
+        inside the rows. False where no choice waits."""
+        talked = self.waiting
+        if talked is None or not talked.choices:
+            return False
+        talked.chosen = max(0, min(len(talked.choices) - 1, talked.chosen + step))
+        return True
 
     def on_went(self, words: str) -> None:
         """Where the command running says it is now, for the status line."""
@@ -1434,6 +1497,7 @@ class Session:
         if self.note_pending and self.talking is None:
             self.note_answered, self.note_pending = looked.no_note, False
         self.on_record = looked.on_record
+        self.upcoming = looked.upcoming
         if looked.run is not None:
             self.run = looked.run
             self.rechecked_at = looked.at
@@ -1537,6 +1601,7 @@ def look(
     on_record: Callable[[Path], tuple[str, str] | None] = on_record,
     keyed: Callable[[], bool] = has_key,
     no_note: Callable[[Path], tuple[str, ...] | None] = note_wanted,
+    upcoming: Callable[[Path], tuple[str | None, str]] = home_next,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
@@ -1552,6 +1617,7 @@ def look(
     summary = agents(root)
     kept = instructions(root)
     recorded = on_record(root)
+    following = upcoming(root)
     # Before the load: a scaffold beside no state file is still a scaffold.
     try:
         scaffold = is_scaffold((root / FINAL_RESULT).read_text(encoding="utf-8"))
@@ -1564,7 +1630,7 @@ def look(
         return Looked(
             at, None, str(exc), None, False, None, False,
             findings=found, agents=summary, stored=kept, missing=missing, scaffold=scaffold,
-            keyed=keyed() if FINAL_RESULT in missing or scaffold else True, on_record=recorded,
+            keyed=keyed() if FINAL_RESULT in missing or scaffold else True, on_record=recorded, upcoming=following,
         )
     behind = stale(root)
     moved = staleness(root)
@@ -1574,7 +1640,7 @@ def look(
     except SnapshotError as exc:
         return Looked(
             at, inputs, str(exc), None, behind, None, False, moved,
-            findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
+            findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded, upcoming=following,
         )
     model_needed = needs_a_model(
         root,
@@ -1598,7 +1664,7 @@ def look(
                 goal_changed = True
     return Looked(
         at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
-        findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded,
+        findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded, upcoming=following,
     )
 
 
@@ -2044,6 +2110,9 @@ def home_facts(session: Session) -> Facts:
         mode=mode_words(session),
         named=session.candidates,
         no_note=note_offered(session),
+        agent=session.upcoming[0],
+        hooks=session.upcoming[1],
+        guided=session.guided,
     )
 
 
@@ -2456,10 +2525,17 @@ def mode_words(session: Session) -> str:
     return f"automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
 
 
+NOT_SET_UP = "not set up"
+"""The header's right side while the guide runs."""
+
+
 def header_right(session: Session) -> list[str]:
     """The header line's right side, in parts: where the project stands
     (`phase_of`), the session's checks (`runs_line`), when the files were read
-    or the verdicts on screen made, what the chat has spent."""
+    or the verdicts on screen made, what the chat has spent. On the guide,
+    that the folder is not set up."""
+    if session.pane == "guide":
+        return [NOT_SET_UP]
     lines = [phase_of(session)]
     runs = runs_line(session)
     if runs is not None:
@@ -2736,6 +2812,12 @@ _SCREEN_HINTS = {
     "hooks": "↑↓ move  enter start  ← menu",
 }
 
+FRESH_HOME_HINTS = "↑↓ move  enter open  ctrl+c copy the message  shift+c check  ctrl+q quit"
+"""Home's keys once the guide set the folder up and before the first check."""
+
+GUIDE_QUIT = "ctrl+q quit"
+"""The one key the guide's hints row always keeps."""
+
 CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing written"
 """While the Hooks tab's list of coding agents is open."""
 
@@ -2800,10 +2882,22 @@ def hints(
     of need."""
     if quitting:
         return fitted(QUIT_HINTS.split("  "), width)
+    if session.screen == "guide":
+        # The guide's screen says its own keys (`Talk.hint`); `ctrl+q quit`
+        # stays on the row whatever its width, the screen's keys dropping first.
+        talked = session.talks.get("guide")
+        parts = [part for part in (talked.hint if talked is not None else "").split("  ") if part]
+        while width is not None and parts and len("  ".join([*parts, GUIDE_QUIT])) > width:
+            parts.pop()
+        return "  ".join([*parts, GUIDE_QUIT])
     if answering:
         return fitted(ANSWER_HINTS.split("  "), width)
     if working:
         return fitted(WORKING_HINTS.split("  "), width)
+    if session.screen == "home" and not menu and not counting and home_facts(session).fresh:
+        # Home after the guide: the copy key in place of `← menu` and the
+        # price, which Home's third step says (the plan).
+        return fitted(FRESH_HOME_HINTS.split("  "), width)
     if counting:
         here = COUNT_HINTS
     elif menu:
@@ -3415,7 +3509,31 @@ class Bridge:
             waiting=lambda: False,
             progress=self.went,
             keep=self.keep,
+            pick=self.pick,
+            page=self.page,
+            hint=self.hint,
         )
+
+    def pick(self, prompt: str, rows: tuple[str, ...], default: int) -> str:
+        """A choice (`Talk.choose`): its rows drawn with the mark on
+        `default`, ↑↓ moving it; Enter answers the row marked by its number,
+        and a number typed answers itself."""
+        try:
+            self._app.call_from_thread(self._app._asked, prompt, False, rows, default)
+        except RuntimeError:
+            raise Cancelled from None
+        answer = self._answers.get()
+        if answer is None:
+            raise Cancelled
+        return answer
+
+    def page(self) -> None:
+        """A new screen begins (`Talk.page`)."""
+        self._app.call_from_thread(self._app._paged)
+
+    def hint(self, keys: str) -> None:
+        """The keys of the screen just begun (`Talk.hint`)."""
+        self._app.call_from_thread(self._app._hinted, keys)
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
@@ -3465,6 +3583,9 @@ class AnswerField(Input):
         Binding("escape", "app.end_input", "No answer", show=False),
         Binding("pageup", "app.read_back(-1)", "Read back", show=False),
         Binding("pagedown", "app.read_back(1)", "Read on", show=False),
+        # At a choice (the guide's rows): the mark moves; elsewhere nothing.
+        Binding("up", "app.choice_step(-1)", "Up", show=False),
+        Binding("down", "app.choice_step(1)", "Down", show=False),
     ]
 
     asked_at: float = 0.0
@@ -3997,6 +4118,11 @@ class WatchApp(App[None]):
     #pane-phases.-talking #rule-overview, #pane-phases.-talking #body,
     #pane-phases.-talking #sealed { display: none; }
     #pane-phases.-talking #talk-report { border-top: none; }
+    /* The guide has the window: no sidebar, no chat, no ask row, no peek. */
+    Screen.-guide #side, Screen.-guide #askrow, Screen.-guide #chat, Screen.-guide #peek { display: none; }
+    #talk-guide { border-top: none; }
+    /* And setup's conversation on the Setup tab has the pane (item 5b). */
+    #pane-settings.-talking #setup-rows { display: none; }
     #quitrow { height: 1; padding: 0 1; display: none; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
@@ -4092,8 +4218,12 @@ class WatchApp(App[None]):
         typed_timeout: float | None = None,
         env: tuple[tuple[str, ...], str | None] = ((), None),
         command: str = "samt watch",
+        guide: bool = False,
     ) -> None:
         super().__init__()
+        self._guide = guide
+        """Open on the guide: the folder is not set up (`cli.watch` reads the
+        trust file). Off by default, so a window built for a test opens on Home."""
         # Every scrollbar a thin line in the secondary tone (item 17): Textual's
         # hook for it is the class's, and this window is the one app samt runs.
         ScrollBar.renderer = ThinBar
@@ -4180,6 +4310,11 @@ class WatchApp(App[None]):
                 yield Sidebar(*(SideItem(*pane) for pane in PANES), id="sidebar")
             with Vertical(id="main"):
                 with ContentSwitcher(id="panes", initial="pane-home"):
+                    # The guide (the plan, item 1): the
+                    # first run on a folder not set up, before the seven panes,
+                    # the whole window but the header and the hints.
+                    with Vertical(id="pane-guide", classes="pane"):
+                        yield Conversation(id="talk-guide")
                     with Vertical(id="pane-home", classes="pane"):
                         yield Static(classes="title", id="title-home")
                         # Where the project stands, then Start here and
@@ -4312,7 +4447,20 @@ class WatchApp(App[None]):
         sidebar = self.query_one("#sidebar", ListView)
         sidebar.index = PANE_IDS.index(self.session.pane)
         sidebar.focus()
+        if self._guide:
+            # A folder not set up opens on the guide; the look follows its end.
+            self._open_guide()
+            return
         self._start(Tier.LOOK)
+
+    def _open_guide(self) -> bool:
+        """The guide's conversation, on its own pane, the whole window."""
+        if self.session.busy is not None:
+            self.session.note = f"busy ({self.session.busy_words()}); press enter again when it is done"
+            self._render()
+            return False
+        self.session.pane = "guide"
+        return self._command(*COMMANDS["guide"])
 
     def close(self) -> None:
         """Stop the watcher, and end a conversation's waiting -- end of input,
@@ -4573,6 +4721,9 @@ class WatchApp(App[None]):
             block = None if talked is None else copy_block(talked)
             if block:
                 return block
+        if self.session.screen == "home" and home_facts(self.session).fresh and self.session.talking != "home":
+            # Home after the guide: the first message to the coding agent, one line.
+            return FIRST_MESSAGE
         return self._highlighted_text(focused)
 
     def _highlighted_text(self, focused: object) -> str | None:
@@ -4757,6 +4908,7 @@ class WatchApp(App[None]):
         conversation = transcript.parent
         screen = {
             "talk-home": "home",
+            "talk-guide": "guide",
             "talk-report": self.session.tab,
             "talk-settings": self.session.settings_tab,
             "talk-agents": "agents",
@@ -4801,6 +4953,10 @@ class WatchApp(App[None]):
             # command and kept by no widget.
             line = event.value
             event.input.value = ""
+            waiting = self.session.waiting
+            if waiting is not None and waiting.choices and not line.strip():
+                # Enter at a choice answers the row marked, by its number.
+                line = str(waiting.chosen + 1)
             self._answer(line)
             return
         if isinstance(event.input, QuitField):
@@ -4983,10 +5139,26 @@ class WatchApp(App[None]):
             self.query_one("#askrow").border_subtitle = status(self.session)[0]
             self._render_talks()
 
-    def _asked(self, prompt: str, secret: bool) -> None:
+    def _paged(self) -> None:
+        """On the loop: a new screen of the conversation running begins."""
+        self.session.on_paged()
+        self._render_talks()
+
+    def _hinted(self, keys: str) -> None:
+        """On the loop: the keys of the screen just begun, on the hints row."""
+        self.session.on_hinted(keys)
+        self._draw_hints()
+
+    def action_choice_step(self, step: int) -> None:
+        """↑ or ↓ in the answer field at a choice: the mark moves."""
+        if not self.session.on_choice_step(step):
+            raise SkipAction()
+        self._render_talks()
+
+    def _asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
         """On the loop: the command's question, last in its pane, the field
         under it focused when that pane is open."""
-        self.session.on_asked(prompt, secret)
+        self.session.on_asked(prompt, secret, choices, chosen)
         talk = None if self.session.talking is None else self._conversation(self.session.talking)
         if talk is not None:
             talk.field(secret).asked_at = key_clock()
@@ -5023,6 +5195,8 @@ class WatchApp(App[None]):
 
     def _conversation(self, screen: str) -> "Conversation | None":
         """The widget a screen's conversation is drawn in."""
+        if screen == "guide":
+            return self.query_one("#talk-guide", Conversation)
         if screen == "home":
             return self.query_one("#talk-home", Conversation)
         if screen in ("report", "sealed"):
@@ -5070,7 +5244,12 @@ class WatchApp(App[None]):
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         item = event.item
-        if isinstance(item, SideItem) and event.list_view.has_focus and item.pane != self.session.pane:
+        if (
+            isinstance(item, SideItem)
+            and event.list_view.has_focus
+            and item.pane != self.session.pane
+            and self.session.pane != "guide"  # the guide has the window; the sidebar is hidden
+        ):
             # ↑↓ on the sidebar open the highlighted pane; focus stays here,
             # so nothing in the pane moves (decided 2026-11-04).
             self.session.on_open(item.pane)
@@ -5118,6 +5297,10 @@ class WatchApp(App[None]):
             if kept is not None:
                 kept.all_open = not kept.all_open
                 self._render()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == "guide":
+            # Home's *Set up this folder*: the guide again, on its own pane.
+            self._open_guide()
             return
         if isinstance(item, TodoItem) and item.todo.runs is not None and item.todo.runs.split()[0] == "seal":
             # A row of the Sealed tab: `samt seal` with the row's arguments.
@@ -5337,6 +5520,15 @@ class WatchApp(App[None]):
         self._refresh_consent()
         said = self._follow_answers()
         kept = where == "health" and talked is not None and talked.handed
+        if where == "guide":
+            # The guide ended -- set up, not now, or n -- and Home follows it.
+            self.session.guided = self.session.consent.set_up
+            self.session.talks.pop("guide", None)
+            self.session.pane = "home"
+            self._render()
+            self.query_one("#sidebar", ListView).index = PANE_IDS.index("home")
+            self.call_after_refresh(self._focus_screen)
+            return said
         if self.session.pane in ("history", "settings") and not (kept and self.session.screen == "health"):
             self._read_shown()
         counted = (
@@ -5465,6 +5657,7 @@ class WatchApp(App[None]):
         for item in self.query(SideItem):
             item.set_class(item.pane == session.pane, "-open")
         self.query_one("#panes", ContentSwitcher).current = f"pane-{session.pane}"
+        self.screen.set_class(session.pane == "guide", "-guide")
         self._render_titles()
         self._render_home()
         self._render_next()
@@ -5656,7 +5849,7 @@ class WatchApp(App[None]):
         whole = session.talking == "home"
         self.query_one("#pane-home").set_class(whole, "-talking")
         self.query_one("#talk-home", Conversation).set_class(whole, "-whole")
-        hooks = session.talking in ("hooks", "health", "measure") and session.settings_tab == session.talking
+        hooks = session.talking in ("hooks", "health", "measure", "setup") and session.settings_tab == session.talking
         self.query_one("#pane-settings").set_class(hooks, "-talking")
         self.query_one("#talk-settings", Conversation).set_class(hooks, "-whole")
         agents = session.talking == "agents"
@@ -5673,8 +5866,11 @@ class WatchApp(App[None]):
         investigating = session.talking in ("report", "sealed") and session.tab == session.talking
         self.query_one("#pane-phases").set_class(investigating, "-talking")
         self.query_one("#talk-report", Conversation).set_class(investigating, "-whole")
-        bare = ("agents", "next", "report", "sealed")
+        guiding = session.pane == "guide"
+        self.query_one("#talk-guide", Conversation).set_class(True, "-whole")
+        bare = ("agents", "next", "report", "sealed", "guide")
         for widget_id, screen in (
+            ("#talk-guide", "guide"),
             ("#talk-home", "home"),
             ("#talk-report", session.tab),
             ("#talk-settings", session.settings_tab),
@@ -5698,7 +5894,8 @@ class WatchApp(App[None]):
                 shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
             whole_here = (
-                (whole and screen == "home")
+                (guiding and screen == "guide")
+                or (whole and screen == "home")
                 or (hooks and screen == session.talking)
                 or ((agents or ran) and screen == "agents")
                 or (writing and screen == "next")
@@ -5713,7 +5910,12 @@ class WatchApp(App[None]):
             moved = folded != widget.folded
             if changed or moved:
                 widget.drawn, widget.folded = drawn, folded
-                widget.query_one(".transcript", Static).update(transcript_rows(rows, talked.selected) if rows is not None else self._plain_talk(shown, fits, talked))
+                if screen == "guide":
+                    # The guide's screens stand alone: no command line above them.
+                    body = [row.text for row in rows[1:]] if rows is not None else reflowed(shown[1:], fits, talked.breaks)
+                    widget.query_one(".transcript", Static).update(Text("\n".join(body)))
+                else:
+                    widget.query_one(".transcript", Static).update(transcript_rows(rows, talked.selected) if rows is not None else self._plain_talk(shown, fits, talked))
             # No taller than the pane lets the conversation be, so the lines it
             # scrolls to are the lines on screen: the four items above a
             # question, the result section's last line once it ends.

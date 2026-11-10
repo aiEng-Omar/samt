@@ -1,0 +1,491 @@
+"""The guide: the first run on a folder not set up (the plan, item 1).
+
+Four screens, each shown only while its fact is missing -- the welcome, the
+key, the description, and one screen of what samt will do -- run by one body,
+`cli.first_run_body`, which the window opens on and `samt init --write` and
+`samt setup` run at a terminal. Driven here through a scripted `Talk` with
+the config directory redirected (conftest), the draft's calls replayed from
+scripted completions: no model is called.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from test_chat import ScriptedClient
+from test_cli import use_client
+from test_proposer import KEY_ENV
+from typer.testing import CliRunner
+
+import samt.cli
+import samt.measure
+import samt.setup
+from samt import baseline, keystore, notes, screen, sync, trust
+from samt.cli import (
+    EXIT_OK,
+    GUIDE_CHOICE,
+    NOT_NOW_HOME,
+    SET_UP_ROW,
+    Talk,
+    first_run_body,
+    gitignore_names,
+    guide_facts,
+    guide_steps,
+    init_app,
+    setup_app,
+)
+from samt.init import CHOSEN, chosen_runner
+from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.models import TestPassesEvidence
+from samt.proposer import MODEL_ENV
+from samt.snapshot import SKIP_DIRS
+
+runner = CliRunner()
+
+
+class Scripted:
+    """A `Talk` at a terminal whose answers are a list: every question pops
+    the next one (a key's too); every line said is kept, and so is every
+    question, in order, as `screens` cuts them at each new screen."""
+
+    def __init__(self, answers: list[str], *, window: bool = False) -> None:
+        self.answers = list(answers)
+        self.lines: list[str] = []
+        self.asked: list[str] = []
+        self.window = window
+        self.pages: list[int] = [0]
+        self.hints: list[str] = []
+
+    def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file=None, flush: bool = False) -> None:
+        text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
+        self.lines.extend(text.rstrip("\n").split("\n") if text.strip("\n") or text == "\n" else [])
+
+    def ask(self, prompt: str) -> str:
+        *above, last = prompt.split("\n")
+        self.lines.extend(above)
+        self.lines.append(last)
+        self.asked.append(last)
+        if not self.answers:
+            raise EOFError
+        answer = self.answers.pop(0)
+        if answer is None:
+            raise screen.Cancelled
+        return answer
+
+    def pick(self, question: str, rows: tuple[str, ...], default: int) -> str:
+        self.lines.extend(f"{'▸' if at == default else ' '} {row}" for at, row in enumerate(rows))
+        return self.ask(question + " ")
+
+    def page(self) -> None:
+        self.pages.append(len(self.lines))
+
+    def talk(self) -> Talk:
+        return Talk(
+            ask=self.ask,
+            say=self.say,
+            ask_secret=self.ask,
+            tty=True,
+            waiting=lambda: False,
+            pick=self.pick if self.window else None,
+            page=self.page if self.window else None,
+            hint=self.hints.append if self.window else None,
+        )
+
+    def screens(self) -> list[list[str]]:
+        cuts = [*self.pages, len(self.lines)]
+        return [self.lines[a:b] for a, b in zip(cuts, cuts[1:]) if self.lines[a:b]]
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    monkeypatch.setenv(KEY_ENV, "sk-or-test-not-a-real-key")
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+    monkeypatch.setattr(samt.measure, "AGENTS_MEASURED", {})
+
+
+@pytest.fixture
+def unkeyed(monkeypatch):
+    monkeypatch.delenv(KEY_ENV, raising=False)
+    monkeypatch.delenv(MODEL_ENV, raising=False)
+
+
+@pytest.fixture
+def no_git(monkeypatch):
+    monkeypatch.setattr(samt.cli, "git_on_path", lambda: False)
+
+
+def run(root: Path, answers: list[str], **kwargs) -> Scripted:
+    scripted = Scripted(answers, window=kwargs.pop("window", False))
+    with pytest.raises(samt.cli.typer.Exit) as ended:
+        first_run_body(root, scripted.talk(), **kwargs)
+    assert ended.value.exit_code == EXIT_OK
+    return scripted
+
+
+def flat(lines: list[str]) -> str:
+    """Lines as one string, every run of whitespace one space: a phrase is
+    found whatever the width broke it at."""
+    return " ".join(" ".join(lines).split())
+
+
+def own_goal(root: Path) -> None:
+    (root / FINAL_RESULT).write_text(
+        "# Goal\n\n## Phase 1 — Start\n- `app.py` exists\n\n## Phase 2 — More\n- `lib.py` exists\n",
+        encoding="utf-8",
+    )
+
+
+# --- which screens appear ---------------------------------------------------------
+
+
+def test_each_screen_appears_only_while_its_fact_is_missing(tmp_path: Path, unkeyed, keyed):
+    facts = guide_facts(tmp_path)
+    assert guide_steps(facts) == ("goal", "ready")
+    own_goal(tmp_path)
+    assert guide_steps(guide_facts(tmp_path)) == ("ready",)
+
+
+def test_without_a_key_the_key_screen_comes_first(tmp_path: Path, unkeyed):
+    assert guide_steps(guide_facts(tmp_path)) == ("key", "goal", "ready")
+
+
+def test_the_welcome_has_exactly_two_rows_and_counts_the_steps_left(tmp_path: Path, keyed):
+    own_goal(tmp_path)
+    scripted = run(tmp_path, ["2"], window=True, home=True)
+    welcome = scripted.screens()[0]
+    rows = [line for line in welcome if line[:2] in ("▸ ", "  ") and line[2:] in (SET_UP_ROW, NOT_NOW_HOME)]
+    assert rows == [f"▸ {SET_UP_ROW}", f"  {NOT_NOW_HOME}"]
+    text = "\n".join(welcome)
+    assert "takes one step" in text
+    assert "found (OpenRouter's, in your environment); not asked" in text
+    assert f"{FINAL_RESULT}, 2 phases; kept as you wrote it" in text
+    assert not (tmp_path / PROJECT_STATE).exists()
+
+
+def test_not_now_writes_nothing(tmp_path: Path, keyed):
+    run(tmp_path, ["2"], window=True, home=True)
+    assert list(tmp_path.iterdir()) == []
+    assert not trust.load(tmp_path)[0].set_up
+
+
+def test_every_screen_fits_80_columns_says_no_internal_word_and_keeps_its_question(tmp_path: Path, unkeyed, no_git):
+    # Welcome, the key screen (Escape), back to the welcome, not now.
+    scripted = run(tmp_path, ["", None, "2"], window=True, home=True)
+    for shown in scripted.screens():
+        for line in shown:
+            assert len(line) <= 80 or screen.overwide(line), line
+            assert not screen.banned(line), line
+    key = "\n".join(scripted.screens()[1])
+    assert "openrouter.ai/keys" in key
+    assert "says its price before it runs" in key
+    assert "Step 1 of 3" in key
+
+
+# --- the key ---------------------------------------------------------------------
+
+
+def test_a_key_typed_is_stored_and_the_model_is_said_not_asked(tmp_path: Path, unkeyed, no_git):
+    own_goal(tmp_path)
+    # Set up; the key; Enter goes on; n at the last screen.
+    scripted = run(tmp_path, ["", "sk-or-typed-in-the-guide", "", "n"], window=True, home=True)
+    assert keystore.held().get(KEY_ENV) is not None
+    said = "\n".join(scripted.lines)
+    assert "key stored in" in said and "model" in said
+    assert "Which model" not in said
+
+
+# --- the description --------------------------------------------------------------
+
+
+def test_an_empty_description_writes_the_scaffold_and_nothing_else(tmp_path: Path, keyed, no_git):
+    # Set up; the tests row (Enter takes uv run pytest); an empty description; n.
+    run(tmp_path, ["", "", "", "n"], window=True, home=True)
+    assert (tmp_path / FINAL_RESULT).is_file()
+    assert sorted(path.name for path in tmp_path.iterdir()) == [FINAL_RESULT]
+
+
+def test_the_closed_list_is_valid_evidence_and_a_chosen_runner_makes_the_same_request_as_a_detected_one(tmp_path: Path, monkeypatch):
+    from samt import draft
+
+    for argv in CHOSEN:
+        if argv is not None:
+            TestPassesEvidence(type="test_passes", argv=argv)
+    chosen = chosen_runner(CHOSEN[0])
+    monkeypatch.setattr(draft, "detect_runner", lambda root: chosen)
+    detected = draft.first_request(tmp_path, "some/model")
+    assert draft.first_request(tmp_path, "some/model", chosen) == detected
+    assert draft.RUNNER.split("{")[0] in detected["system"]
+
+
+def test_the_description_is_the_drafts_yes_and_the_review_writes_the_goal(tmp_path: Path, monkeypatch, keyed, no_git):
+    from test_draft import drafted
+
+    use_client(monkeypatch, ScriptedClient(drafted()))
+    # Set up; uv run pytest; the description; the review's y; n at the last screen.
+    scripted = run(tmp_path, ["", "", "a todo app", "y", "n"], window=True, home=True)
+    assert "Drafted by" in (tmp_path / FINAL_RESULT).read_text(encoding="utf-8")
+    goal = next(shown for shown in scripted.screens() if any("What you are building" in line for line in shown) and any(line.startswith("  Cost:") for line in shown))
+    for label in screen.LABELS:
+        assert any(line.startswith(f"  {label}:") for line in goal), label
+
+
+# --- the last screen --------------------------------------------------------------
+
+
+def test_one_enter_does_it_all_and_the_first_commit_would_pass(tmp_path: Path, keyed, monkeypatch):
+    calls: list[Path] = []
+
+    def git_init(root):
+        calls.append(root)
+        (Path(root) / ".git").mkdir()
+        return None
+
+    own_goal(tmp_path)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_app.py").write_text("def test_app():\n    pass\n", encoding="utf-8")
+    (tmp_path / FINAL_RESULT).write_text(
+        "# Goal\n\n## Phase 1 — Start\n- `uv run pytest tests/test_app.py` passes\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(samt.cli, "git_on_path", lambda: True)
+    monkeypatch.setattr(samt.cli, "git_init", git_init)
+    scripted = run(tmp_path, ["", ""], window=True, home=True)
+    ready = flat(next(shown for shown in scripted.screens() if any("Ready to go" in line for line in shown)))
+    assert "RUNS YOUR TESTS" in ready and "uv run pytest tests/test_app.py" in ready
+    assert "so samt can see what changes later" in ready
+    assert calls == [tmp_path]
+    assert samt.cli.GIT_INIT == ("git", "init")
+    assert ".venv/" in (tmp_path / ".gitignore").read_text(encoding="utf-8")
+    assert "samt:agent" in (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.mode == "balanced" and consent.run_tests and consent.hooks
+    assert baseline.exists(tmp_path)
+    assert not sync.plan(tmp_path).changed
+
+
+def test_without_git_on_path_the_git_line_is_absent_and_the_rest_runs(tmp_path: Path, keyed, no_git):
+    own_goal(tmp_path)
+    (tmp_path / ".gitignore").write_text("mine\n", encoding="utf-8")
+    scripted = run(tmp_path, ["", ""], window=True, home=True)
+    ready = "\n".join(next(shown for shown in scripted.screens() if any("Ready to go" in line for line in shown)))
+    assert "git init" not in ready
+    assert (tmp_path / ".gitignore").read_text(encoding="utf-8") == "mine\n"
+    assert trust.load(tmp_path)[0].set_up
+
+
+def test_n_writes_nothing_and_c_asks_line_by_line(tmp_path: Path, keyed, no_git):
+    own_goal(tmp_path)
+    run(tmp_path, ["", "n"], window=True, home=True)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [FINAL_RESULT]
+    # c: no to the note, then today's mode question (Enter keeps balanced), the
+    # tests (Enter keeps yes), the timeout, the hooks; no state file; no snapshot.
+    scripted = run(tmp_path, ["", "c", "n", "", "", "", "", "n", "n"], window=True, home=True)
+    assert "Mode? Enter keeps balanced; or manual, balanced or automatic: " in scripted.asked
+    assert trust.load(tmp_path)[0].set_up
+    assert not (tmp_path / PROJECT_STATE).exists()
+
+
+def test_quitting_after_the_review_starts_again_at_the_last_screen(tmp_path: Path, monkeypatch, keyed, no_git):
+    from test_draft import drafted
+
+    use_client(monkeypatch, ScriptedClient(drafted()))
+    # Set up, the runner, the description, the review's y; then end of input.
+    run(tmp_path, ["", "", "a todo app", "y"], window=True, home=True)
+    scripted = run(tmp_path, ["", "n"], window=True, home=True)
+    titles = [line for line in scripted.lines if line.startswith("Step ")]
+    assert titles == ["Step 1 of 1 · Ready to go"]
+
+
+def test_gitignore_names_come_from_the_skipped_directories(tmp_path: Path):
+    (tmp_path / "node_modules").mkdir()
+    names = gitignore_names(tmp_path, ("uv run pytest", "cargo test"))
+    assert names == ("node_modules/", ".venv/", "__pycache__/", ".pytest_cache/", "target/")
+    for words in samt.cli.GITIGNORE_FOR.values():
+        assert set(words) <= SKIP_DIRS
+
+
+# --- at a terminal ---------------------------------------------------------------
+
+
+def test_init_write_at_a_terminal_shows_the_same_screens_and_closes_with_the_first_message(tmp_path: Path, keyed, no_git, monkeypatch):
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    own_goal(tmp_path)
+    result = runner.invoke(init_app, [str(tmp_path), "--write"], input="\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    out = result.output
+    assert out.index("Welcome to samt") < out.index("Ready to go") < out.index("Next")
+    assert notes.FIRST_MESSAGE in out
+    assert trust.load(tmp_path)[0].set_up
+
+
+def test_setup_on_a_folder_not_set_up_starts_at_the_key_screen(tmp_path: Path, unkeyed, no_git, monkeypatch):
+    monkeypatch.setattr(samt.setup, "interactive", lambda: True)
+    own_goal(tmp_path)
+    result = runner.invoke(setup_app, [str(tmp_path)], input="")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Welcome to samt" not in result.output
+    assert "Where model calls go" in result.output
+
+
+# --- in the window ---------------------------------------------------------------
+
+SHOTS = __import__("os").environ.get("SAMT_GUIDE_SHOTS")
+"""A folder to write every screen of the walk into, as the terminal shows it,
+for a person to read; unset in the suite, where nothing is written."""
+
+
+async def _shot(app, name: str, size: tuple[int, int]) -> None:
+    if not SHOTS:
+        return
+    from test_watch import frame
+
+    width, height = size
+    rows = [row.rstrip() for row in frame(app)[0].split("\n")][:height]
+    Path(SHOTS).mkdir(parents=True, exist_ok=True)
+    (Path(SHOTS) / f"{width}x{height}-{name}.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+async def _enter(pilot) -> None:
+    """Enter, once the question has been on screen past `QUESTION_SETTLE`:
+    an Enter typed before it is drawn is no answer to it."""
+    import asyncio
+
+    import samt.watch
+
+    await asyncio.sleep(samt.watch.QUESTION_SETTLE + 0.05)
+    await pilot.press("enter")
+
+
+async def _type(pilot, text: str) -> None:
+    names = {"-": "minus", " ": "space", ".": "full_stop", "/": "slash"}
+    for character in text:
+        await pilot.press(names.get(character, character))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [(80, 24), (120, 40)])
+async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: Path, monkeypatch, unkeyed, size):
+    from test_draft import drafted
+    from test_watch import make_app, reached, settle
+
+    import samt.watch
+
+    def git_init(root):
+        (Path(root) / ".git").mkdir()
+        return None
+
+    monkeypatch.setattr(samt.cli, "git_on_path", lambda: True)
+    monkeypatch.setattr(samt.cli, "git_init", git_init)
+    use_client(monkeypatch, ScriptedClient(drafted()))
+    app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
+
+    def asking(words: str):
+        def holds() -> bool:
+            talked = app.session.talks.get("guide")
+            return (
+                talked is not None
+                and app.session.waiting is talked
+                and any(words in line for line in talked.shown())
+                and isinstance(app.focused, samt.watch.AnswerField)
+            )
+
+        return holds
+
+    async with app.run_test(size=size) as pilot:
+        await reached(app, pilot, asking("Welcome to samt"))
+        assert app.session.pane == "guide" and app.screen.has_class("-guide")
+        hints = str(app.query_one("#hints", samt.watch.Static).content)
+        assert "ctrl+q quit" in hints
+        talked = app.session.talks["guide"]
+        assert talked.choice_rows() == [f"▸ {SET_UP_ROW}", f"  {NOT_NOW_HOME}"]
+        await _shot(app, "1-welcome", size)
+        await pilot.press("down")
+        assert talked.chosen == 1
+        await pilot.press("up")
+        await _enter(pilot)
+        await reached(app, pilot, asking("openrouter.ai/keys"))
+        assert isinstance(app.focused, samt.watch.HiddenField)
+        await _shot(app, "2-key", size)
+        await _type(pilot, "sk-or-typed")
+        await _enter(pilot)
+        await reached(app, pilot, asking("key stored in"))
+        await _shot(app, "2-key-stored", size)
+        await _enter(pilot)
+        await reached(app, pilot, asking("Which test command?"))
+        await _shot(app, "3-tests", size)
+        await _enter(pilot)
+        await reached(app, pilot, asking("Cost:"))
+        await _shot(app, "3-describe", size)
+        app.focused.value = "a todo app"
+        await _enter(pilot)
+        await reached(app, pilot, asking("Write this to FINAL_RESULT.md?"))
+        await _shot(app, "3b-review", size)
+        app.focused.value = "y"
+        await _enter(pilot)
+        await reached(app, pilot, asking("Enter does all of it"))
+        await _shot(app, "4-ready", size)
+        await _enter(pilot)
+        await settle(app, pilot, lambda: app.session.pane == "home" and app.session.inputs is not None)
+        await _shot(app, "5-home", size)
+        lines = samt.watch.home_lines(app.session)
+        assert lines[:3] == ["This folder is set up.", "", "Next"]
+        assert notes.FIRST_MESSAGE in "\n".join(lines)
+        hints = str(app.query_one("#hints", samt.watch.Static).content)
+        assert "ctrl+c copy the message" in hints and "ctrl+q quit" in hints
+        copied: list[str] = []
+        monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+        await pilot.press("ctrl+c")
+        assert copied == [notes.FIRST_MESSAGE]
+        assert app.session.said == "copied 64 characters"
+    assert (tmp_path / ".git").is_dir()
+    # The scripted draft quotes no test command and nothing here is skipped:
+    # no `.gitignore` line, so none written (the terminal walk writes one).
+    assert not (tmp_path / ".gitignore").exists()
+    assert "samt:agent" in (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.mode == "balanced" and consent.run_tests and consent.hooks
+    assert baseline.exists(tmp_path)
+    assert not sync.plan(tmp_path).changed
+
+
+@pytest.mark.anyio
+async def test_not_now_in_the_window_opens_home_with_set_up_this_folder_first(tmp_path: Path, monkeypatch, keyed):
+    from test_watch import make_app, reached, settle
+
+    import samt.watch
+    from samt.views import SET_UP_FOLDER_WORDS
+
+    app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.choices != ())
+        await pilot.press("down")
+        await _enter(pilot)
+        await settle(app, pilot, lambda: app.session.pane == "home" and app.session.looked_at is not None)
+        rows = [item.todo for item in app.query_one("#todo").children if isinstance(item, samt.watch.TodoItem)]
+        assert rows[0].words == SET_UP_FOLDER_WORDS and rows[0].runs == "guide"
+        if SHOTS:
+            await _shot(app, "1b-not-now-home", (80, 24))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_setup_on_the_settings_tab_has_the_pane(tmp_path: Path, monkeypatch, keyed):
+    """Item 5b: the Setup tab's conversation, the longest in the window, gets
+    the whole pane, its rows hidden, its question on screen at 80 by 24."""
+    from test_watch import make_app, reached
+
+    import samt.watch
+
+    own_goal(tmp_path)
+    app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.press("o")
+        await reached(app, pilot, lambda: app.session.screen == "setup")
+        app.query_one("#setup-rows").focus()
+        await _enter(pilot)
+        await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
+        assert app.query_one("#pane-settings").has_class("-talking")
+        assert not app.query_one("#setup-rows").display or not samt.watch._displayed(app.query_one("#setup-rows"))
+        assert samt.watch._displayed(app.focused)
+        await _shot(app, "settings-setup", (80, 24))

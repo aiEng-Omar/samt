@@ -20,7 +20,11 @@ the trust file with its fingerprints, the ledger and the sealed directory are
 Samt's own too, see
 "The consent boundary" and "The sealed boundary"; a probe or a sealed run
 works in a throwaway copy under the system's temp directory and removes it,
-see "The probe boundary".
+see "The probe boundary"; and the guide's last screen, on its Enter alone
+(decided 2026-11-10, the plan), creates `.gitignore`
+when it is absent -- never edits one -- with the `snapshot.SKIP_DIRS` names
+that exist here or that the goal's runner will create (`cli.gitignore_names`),
+and creates `.git` through `git init` (docs/boundaries/commands.md).
 Those are the only files Samt ever touches.) The rules that keep CONTRADICTED reachable on a file
 Samt half-wrote:
 

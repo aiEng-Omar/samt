@@ -1156,3 +1156,8 @@ def test_off_a_terminal_init_write_says_the_entry_once_before_the_next_line(tmp_
     assert result.stderr.count("cannot confirm it wrote") == 1
     lines = result.stderr.splitlines()
     assert next(at for at, line in enumerate(lines) if "cannot confirm it wrote" in line) < lines.index("Next")
+
+
+# The questions as asked on a folder already set up: a folder not set up
+# opens on the guide at a terminal (tests/test_guide.py).
+pytestmark = pytest.mark.usefixtures("asked_as_before")

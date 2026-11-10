@@ -112,6 +112,26 @@ COMMANDS: tuple[tuple[str, ...], ...] = (
 """Every argv `detect_runner` can return. Closed: a test constructs
 `TestPassesEvidence` from each, so the table cannot drift from `models.RUNNERS`."""
 
+PYTHON_PYTEST = ("python", "-m", "pytest")
+
+CHOSEN: tuple[tuple[str, ...] | None, ...] = ((*WRAPPER, *PYTEST), PYTHON_PYTEST, NPM, CARGO, GO, None)
+"""The guide's closed list of test commands, offered where `detect_runner`
+finds none (the plan, item 1): the one chosen is
+handed to the draft as a detected runner is, and `None` is "no test command
+yet". Samt never runs a package manager or writes a manifest: the list
+chooses the command, the coding agent makes it run. A test constructs
+`TestPassesEvidence` from each, as from `COMMANDS`."""
+
+CHOSEN_SOURCE = "you chose it while setting samt up; no manifest here names one yet"
+"""A chosen runner's `Runner.source`: the words the draft's prompt says
+beside the command, true of a choice as a manifest's are of a detection."""
+
+
+def chosen_runner(argv: tuple[str, ...] | None) -> "Runner | None":
+    """A row of `CHOSEN` as the draft takes a runner."""
+    return None if argv is None else Runner(argv, CHOSEN_SOURCE)
+
+
 _PYTEST_MANIFESTS = ("pyproject.toml", "setup.cfg", "tox.ini")
 _NPM_STUB = "no test specified"
 """What `npm init` puts in `scripts.test`; a project that kept it has no tests."""

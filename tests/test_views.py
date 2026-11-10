@@ -9,6 +9,7 @@ anywhere) and every golden project's pinned `--json` report.
 """
 
 import re
+from dataclasses import replace
 from collections import Counter
 import subprocess
 import sys
@@ -889,6 +890,16 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     # agents' row opens their pane, whose own line runs them (step 8), and
     # starts nothing; it no longer names a command to type in a terminal.
     assert rows[0].opens is None and rows[1].opens == "agents" and rows[1].runs is None
+    # Once the guide set the folder up in this window, and until the first
+    # check: Home's *Next*, the first message among it, and no row repeating
+    # it (the plan, screen 5).
+    guided = replace(facts, guided=True)
+    assert guided.fresh and home_views.start_here(guided) == []
+    assert home_views.home(guided)[0][:3] == [home_views.SET_UP_DONE, "", home_views.NEXT_TITLE]
+    # Not set up: the guide's row first, which opens the guide again.
+    rows = home_views.start_here(replace(facts, set_up=False))
+    assert [row.where for row in rows] == ["enter", "shift+c", "enter: Agents"]
+    assert rows[0].words == home_views.SET_UP_FOLDER_WORDS and rows[0].runs == "guide"
     assert home_views.needs_you(facts) == []
     # No principles: said, never a blank.
     assert dict(home_views.home_status(home_views.Facts(load(planted), None)))["Principles"] == ("none",)
@@ -898,7 +909,7 @@ def test_start_here_offers_setup_first_and_the_draft_over_a_scaffold(planted: Pa
     inputs = load(planted)
     rows = home_views.start_here(home_views.Facts(inputs, None, set_up=False, scaffold=True, agents=AGENTS))
     assert [row.words.split(";")[0].split(" (")[0] for row in rows] == [
-        "choose where model calls go and store the key",
+        home_views.SET_UP_FOLDER_WORDS,
         "describe what you are building",
         "check the project against the goal",
     ]

@@ -88,6 +88,20 @@ NOTE: tuple[str, ...] = (
 so every block written under the old wording reads `older` and is replaced on
 the next `samt init --write` at a terminal; a block the user touched is not."""
 
+FIRST_MESSAGE = f"Build this project as {FINAL_RESULT} describes, phase by phase."
+"""The first message to send the coding agent, given on Home once the guide
+has set the folder up and in `samt init --write`'s closing *Next*
+(the plan, item 1, decided 2026-11-10). Fixed words:
+it names the goal file and no project text, carries no verdict word, and is
+never a condition of anything -- no check reads the order the work was done
+in (agent rule 6). Samt never sends it (rule 4): the person pastes it,
+edits it, or sends something else. Wrapped only on screen, copied as one line."""
+
+FOR_AGENT: dict[str, str] = {"claude": "CLAUDE.md", "codex": "AGENTS.md", "copilot": "AGENTS.md", "gemini": "GEMINI.md"}
+"""The rules file each coding agent `hooks.detect` names reads: the guide's
+note row offers that file where exactly one agent is found here (`READERS`
+says the same from the file's side)."""
+
 Status = Literal["none", "current", "older", "edited", "broken"]
 """What a file that exists holds: no block; Samt's block as it is now; Samt's
 block under an earlier wording; a block whose body no longer matches the

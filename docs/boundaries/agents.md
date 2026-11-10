@@ -181,7 +181,10 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   PROJECT_STATE.md's `## Protected rules`, which stays the human's notes,
   read by no agent.
 - **The baseline and the record are code's, outside the repo.** The baseline
-  is taken on the first `samt agents` run (`baseline.take`, its size said)
+  is taken at setup, the guide's last line, from the tree the coding agent
+  starts on (decided 2026-11-10, the plan; called
+  "snapshot" on that screen, in plain words), and on the first `samt agents`
+  run only when setup did not take it (`baseline.take`, its size said)
   and kept sealed under `<config>/samt/baselines/`; the record of work is
   appended at `cli.record` once a baseline exists; both are `baseline.py`'s,
   pure, and said in docs/boundaries/history.md. The first run has no change

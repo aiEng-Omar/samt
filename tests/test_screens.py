@@ -1549,3 +1549,8 @@ def test_a_command_a_line_names_is_the_window_s_place_in_the_window_and_the_comm
     assert samt.cli.NEXT_APPROVED_NO_HOOK_AS.format(hooks=screen.door("samt hooks --install")) == samt.cli.NEXT_APPROVED_NO_HOOK
     for place in samt.watch.DOORS.values():
         assert not screen.banned(place)
+
+
+# The questions as asked on a folder already set up: a folder not set up
+# opens on the guide at a terminal (tests/test_guide.py).
+pytestmark = pytest.mark.usefixtures("asked_as_before")

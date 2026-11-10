@@ -1663,3 +1663,8 @@ def test_a_scaffold_that_changes_mid_session_is_not_replaced(tmp_path: Path, tty
     assert result.exit_code == EXIT_NO_REPORT
     assert "changed since the draft began" in result.stderr
     assert goal.read_text(encoding="utf-8").startswith("# goal\n")
+
+
+# The questions as asked on a folder already set up: a folder not set up
+# opens on the guide at a terminal (tests/test_guide.py).
+pytestmark = pytest.mark.usefixtures("asked_as_before")

@@ -53,8 +53,15 @@ one is kept on Enter; otherwise it is typed with the input hidden,
 `read_secret`, and handed to the caller to store). A terminal that cannot
 hide input is refused, never echoed. No flag carries a key.
 
+**On a folder not set up, one screen of defaults** (decided 2026-11-10,
+the plan, item 1): the guide (`cli.first_run_body`)
+shows what one Enter records (`ready`, `ReadyFacts`) in place of the
+questions below, and `c` asks them line by line with that screen's answers
+as their defaults. The probe is not offered there.
+
 **Five questions, in the order the opening promises** (the plan,
-step 4; docs/boundaries/screens.md). At a terminal setup opens with one
+step 4; docs/boundaries/screens.md), on a folder already set up or with a
+flag given. At a terminal setup opens with one
 screen naming them (`OPENING`), and each question is a progress mark and a
 title (`mark`: `2 of 5  Which model on OpenRouter`), its body, and the
 question last saying what Enter does: where calls go and the key (1), the
@@ -1531,6 +1538,124 @@ def _read(ask: Callable[[str], str], prompt: str) -> str:
         return ask(prompt)
     except EOFError:
         raise SetupError("no answer (end of input); nothing recorded") from None
+
+
+# --- the guide's last screen: one Enter does it (the plan) ---
+#
+# The first run's screen 4: everything the guide does to the folder, one line
+# each, in the order it does them, built from facts the caller gathers -- a
+# line appears only where it applies -- and one Enter does all of it. Pure:
+# the caller runs each line and ticks it.
+
+GUIDE_MODE: Mode = "balanced"
+"""The mode one Enter records: samt looks again on its own, for free, and
+nothing paid runs on its own. `trust.Consent`'s own default stays Manual, so a
+folder never set up still runs and spends nothing in CI."""
+
+
+@dataclass(frozen=True)
+class ReadyFacts:
+    """What screen 4 is built from, gathered by the caller (`cli`)."""
+
+    git: bool = False
+    """No `.git` here and `git` is on PATH: the line that runs `git init`."""
+
+    gitignore: tuple[str, ...] = ()
+    """The names a `.gitignore` created here would hold (`snapshot.SKIP_DIRS`
+    names that exist or that the goal's runner will create); empty, no line --
+    and a `.gitignore` already here is never edited."""
+
+    note: str | None = None
+    """The rules file the one coding agent found here reads, when it has no
+    note of samt's yet: `CLAUDE.md`."""
+
+    note_agent: str = ""
+    """That agent's name as its documentation spells it: `Claude Code`."""
+
+    note_asked: bool = False
+    """No single coding agent found, and no rules file here holds the note:
+    the note's own question is asked as the line runs."""
+
+    commands: tuple[str, ...] = ()
+    """The test commands the goal quotes, each once, in its order."""
+
+    agents: tuple[str, ...] = ()
+    """The coding agents found here, by name as spelled: a stop hook each."""
+
+    pre_commit: bool = False
+    """A `.git` is here or the git line creates one: a pre-commit can go in."""
+
+
+READY_TITLE_WORDS = "Ready to go"
+
+
+def ready_lines(facts: ReadyFacts) -> tuple[tuple[str, str], ...]:
+    """Screen 4's lines as (name, words) and in the order they run: git
+    first, so the pre-commit has somewhere to go; the state file last of
+    what is written here, so the first commit passes; the snapshot after it,
+    outside the folder, from the tree the coding agent starts on."""
+    lines: list[tuple[str, str]] = []
+    if facts.git:
+        lines.append(("git", "start a repository here (git init)"))
+    if facts.gitignore:
+        lines.append((".gitignore", f"create it: {' '.join(facts.gitignore)}"))
+    if facts.note is not None:
+        lines.append((facts.note, f"add samt's note for {facts.note_agent}: what a Done line is"))
+    elif facts.note_asked:
+        lines.append(("note", "asked as it runs: which coding agent reads this project, for samt's note on what a Done line is"))
+    lines.append(("mode", f"{GUIDE_MODE}: samt looks again on save and on commit, for free; nothing paid runs on its own"))
+    if facts.commands:
+        count = len(facts.commands)
+        lines.append(
+            (
+                "tests",
+                f"RUNS YOUR TESTS: each check runs the {screen.plural(count, 'command')} your goal quotes, "
+                f"like `{facts.commands[0]}`, on this machine, in this folder -- that runs the project's code",
+            )
+        )
+    else:
+        lines.append(
+            (
+                "tests",
+                "RUNS YOUR TESTS once your goal quotes a test command: each check runs it on this "
+                "machine, in this folder -- that runs the project's code",
+            )
+        )
+    lines.append(("hooks", _ready_hooks(facts)))
+    lines.append(("state", "PROJECT_STATE.md, written and up to date"))
+    lines.append(
+        ("snapshot", "a snapshot of the project once the lines above are done, so samt can see what changes later; kept outside this folder")
+    )
+    return tuple(lines)
+
+
+def _ready_hooks(facts: ReadyFacts) -> str:
+    """The hooks line: a check before each commit where git is, and one when
+    each coding agent found says its work is done."""
+    agents = list(facts.agents)
+    named = agents[0] if len(agents) == 1 else ", ".join(agents[:-1]) + " or " + agents[-1] if agents else ""
+    if facts.pre_commit and named:
+        return f"a check before each git commit, and one when {named} says its work is done; free"
+    if facts.pre_commit:
+        return "a check before each git commit; free (no coding agent found here)"
+    if named:
+        return f"a check when {named} says its work is done; free (no git here, so none before a commit)"
+    return "none to install: no git and no coding agent here"
+
+
+def ready(facts: ReadyFacts, title: str, *, home: bool) -> screen.Screen:
+    """Screen 4, from facts alone: its title (the caller's step mark), what
+    Enter does, one line per thing done, and the question last. `home`: the
+    window's guide, where `n` opens Home; at a terminal `n` writes nothing."""
+    body: list[str | screen.Row] = ["Enter does all of this:", ""]
+    body.extend(screen.Row(name, words) for name, words in ready_lines(facts))
+    body.append("")
+    after = "none of it, back to Home" if home else "none of it, nothing written"
+    return screen.Screen(
+        title,
+        body=tuple(body),
+        question=f"Enter does all of it; c chooses line by line; n: {after}: ",
+    )
 
 
 def _ours_installed(root: Path) -> bool:

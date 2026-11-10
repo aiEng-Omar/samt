@@ -1371,6 +1371,23 @@ class Facts:
     rules files here with none; empty when none of the three is here; None when
     nothing is wanted."""
 
+    agent: str | None = None
+    """The command that starts the one coding agent found here (`claude`);
+    None where there is none or more than one. For Home's *Next*."""
+
+    hooks: str = ""
+    """Which of samt's hooks are installed here, in the user's words."""
+
+    guided: bool = False
+    """The guide set this folder up in this window."""
+
+    @property
+    def fresh(self) -> bool:
+        """Set up by the guide in this window, with both files, and not
+        checked since: Home says what to do next, the first message to the
+        coding agent among it (the plan, screen 5)."""
+        return self.guided and self.set_up and not self.missing and self.report is None
+
 
 ENTER = "enter"
 """On the right of a row Enter starts something on (`Todo.where`)."""
@@ -1438,6 +1455,14 @@ NOTE_ANY_WORDS = "no note for your coding agent here: samt adds one to the file 
 NOTE_FILE_WORDS = "{files} {verb} no note for your coding agent: samt adds one (free; asks first)"
 
 SETUP_FIRST_WORDS = "choose where model calls go and store the key (free)"
+SET_UP_FOLDER_WORDS = "Set up this folder: your key, your goal, and one screen of what samt will do"
+"""Home's first row in a folder not set up, after *Not now* on the guide's
+welcome: Enter opens the guide again."""
+SET_UP_DONE = "This folder is set up."
+NEXT_TITLE = "Next"
+START_AGENT = "Start your coding agent here"
+SEND_FIRST = "Send it this first message (ctrl+c copies it):"
+CHECKS_EVERY = "samt checks every Done line it writes, on save and on commit."
 DRAFT_WORDS = "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)"
 NEEDS_KEY = "needs a key: choose where model calls go first"
 UNCHANGED = "free; nothing that exists is changed"
@@ -1931,17 +1956,25 @@ def start_here(facts: Facts) -> list[Todo]:
     answered, the draft over a scaffold -- which stays while the goal is
     still the scaffold, checked or not -- the check, and the agents when they
     never ran here. After a check, nothing else: "Needs you" says what is next."""
-    setup = Todo(number="", words=SETUP_FIRST_WORDS, where="enter: Settings", opens="setup")
+    setup = (
+        Todo(number="", words=SET_UP_FOLDER_WORDS, where=ENTER, runs="guide")
+        if not facts.set_up
+        else Todo(number="", words=SETUP_FIRST_WORDS, where="enter: Settings", opens="setup")
+    )
     draft = draft_row(facts)
     rows: list[Todo] = []
+    if facts.fresh:
+        # Home's *Next* says the rest; only a goal still the scaffold remains a row.
+        return [replace(draft, number="1")] if draft is not None else []
+    if not facts.set_up:
+        rows.append(setup)
     if facts.missing:
         rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", where=ENTER, runs="init"))
         if draft is not None:
             rows.append(draft)
-        rows.append(setup)
-    else:
-        if facts.report is None and not facts.set_up:
+        if facts.set_up:
             rows.append(setup)
+    else:
         if draft is not None:
             rows.append(draft)
         if facts.report is None:
@@ -2048,9 +2081,45 @@ def needs_you(facts: Facts) -> list[tuple[str, list[Todo]]]:
     return [(title, rows) for title, rows in groups if rows]
 
 
+def next_words(facts: Facts) -> list[str]:
+    """Home's *Next* once the guide set the folder up: start the coding agent,
+    send it the first message (`notes.FIRST_MESSAGE`, which `ctrl+c` copies),
+    check. The message is one line, wrapped only on screen."""
+    from samt.notes import FIRST_MESSAGE
+
+    start = f"{START_AGENT}:  {facts.agent}" if facts.agent else START_AGENT
+    return [
+        SET_UP_DONE,
+        "",
+        NEXT_TITLE,
+        f"  1. {start}",
+        f"  2. {SEND_FIRST}",
+        f"       {FIRST_MESSAGE}",
+        f"     {CHECKS_EVERY}",
+        f"  3. shift+c checks where the project stands ({facts.price})",
+        "",
+    ]
+
+
 def home(facts: Facts) -> tuple[list[str], list[tuple[str, tuple[str, ...]]], list[HomeItem]]:
-    """Home: the words above (a folder with no goal), the status rows, and the
-    rows beneath -- Start here, then "Needs you" with its groups."""
+    """Home: the words above (a folder with no goal, or *Next* once the guide
+    set it up), the status rows, and the rows beneath -- Start here, then
+    "Needs you" with its groups."""
+    if facts.fresh:
+        status: list[tuple[str, tuple[str, ...]]] = [("Goal", (goal_words(facts.inputs, principles=True) + ", none met yet",))] if facts.inputs else []
+        status += [("Mode", (facts.mode,)), ("Hooks", (facts.hooks or "none installed",))]
+        items: list[HomeItem] = []
+        started = start_here(facts)
+        if started:
+            items.append(Title(START_HERE))
+            items.extend(started)
+        groups = needs_you(facts)
+        if groups:
+            items.append(Title(NEEDS_YOU))
+            for title, rows in groups:
+                items.append(Title(title, 1))
+                items.extend(rows)
+        return next_words(facts), status, items
     words = no_goal_words(facts.missing) if facts.missing else []
     status = [] if facts.missing else home_status(facts)
     items: list[HomeItem] = []
