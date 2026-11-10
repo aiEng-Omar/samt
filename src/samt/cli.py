@@ -8953,8 +8953,59 @@ def next_result(
     return tuple(lines)
 
 
+HELP_ASKED = (["--help"], ["-h"], ["help"])
+"""What `samt` is typed with to get the short help (step 2 of
+the plan): until then `--help` printed the check's
+ninety lines and `samt help` read `help` as a folder."""
+
+HELP_START = (("samt", "open samt here; a new folder starts with setup"),)
+HELP_DAILY = (
+    ("samt check", "where the project stands"),
+    ("samt agents", "a second look at what changed since the baseline"),
+    ("samt next", "the next instruction for your coding agent"),
+)
+HELP_MORE = (
+    ("init", "setup", "doctor", "sync", "history", "hooks", "seal", "measure"),
+    ("pause", "resume", "watch", "mcp"),
+)
+
+
+def short_help() -> str:
+    """`samt --help`, `samt -h` and `samt help`: one short screen in
+    `screen.py`'s shape -- a title, its line, then three sections naming
+    every command `main` dispatches -- under 25 lines and 80 columns.
+    `samt check --help` keeps the check's full text, the one help that says
+    `samt .` is the same command (docs/boundaries/screens.md, rule 1)."""
+    width = max(len(name) for name, _ in (*HELP_START, *HELP_DAILY)) + 2
+
+    def rows(pairs: Sequence[tuple[str, str]]) -> tuple[str, ...]:
+        return tuple(f"{name.ljust(width)} {words}" for name, words in pairs)
+
+    sections = (
+        screen.Screen(
+            "samt: where is this project relative to its goal, and what is next?",
+            body=("Every verdict comes from the files on disk, never from a model.",),
+        ),
+        screen.Section("Start", rows(HELP_START)),
+        screen.Section("Every day", rows(HELP_DAILY)),
+        screen.Section(
+            "More",
+            (
+                *(f"samt {' · '.join(names)}" for names in HELP_MORE),
+                "samt <command> --help says more; samt check --help lists the check's flags.",
+            ),
+        ),
+    )
+    head, *rest = sections
+    return "\n".join([*head.lines(), "", *(line for shown in rest for line in shown.lines())]) + "\n"
+
+
 def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
+    if sys.argv[1:] in HELP_ASKED:
+        _utf8(sys.stdout)
+        print(short_help(), end="")
+        return
     if sys.argv[1:2] == ["agents"]:
         agents_app(sys.argv[2:], prog_name="samt agents")
     elif sys.argv[1:2] == ["next"]:

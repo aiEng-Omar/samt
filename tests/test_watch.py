@@ -1766,7 +1766,8 @@ def test_plain_samt_at_a_terminal_opens_the_window_on_the_current_directory_as_s
         (["."], True, True, ("report", None, None)),
         (["--json"], True, True, ("report", None, None)),
         (["--run-tests"], True, True, ("report", None, None)),
-        (["--help"], True, True, ("report", None, None)),
+        # `--help` is the short help since step 2 of the plan
+        # (tests/test_help.py): neither the window nor the check.
         (["check"], True, True, ("report", [], "samt check")),
         (["watch"], True, True, ("watch", [], "samt watch")),
         (["watch"], False, False, ("watch", [], "samt watch")),
