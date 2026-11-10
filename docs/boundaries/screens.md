@@ -46,7 +46,7 @@ old screen stands; the ratchets below make sure it gets no worse.
    questions on stdout (they are `input()` prompts).
    *Test:* `assert_shape` over every captured screen; `Screen.lines`; the
    `samt .` ratchet: no string literal and no `--help` text names `samt .`
-   but `samt --help`'s one sentence saying it is `samt check`, and every
+   but `samt check --help`'s one sentence saying it is `samt check`, and every
    string a model reads that still does is listed by name
    (`SAMT_DOT_ON_THE_WIRE`: the next writer's picture, frozen with its
    recordings).
