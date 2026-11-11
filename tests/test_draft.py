@@ -837,12 +837,34 @@ def test_the_prompt_asks_for_sharp_principles_says_a_description_is_not_one_and_
     assert "(works offline, no account, runs on Windows)" not in system
     assert '"Works offline" with the rule "it makes no network request, and nothing it does leaves this machine"' in flat_system
     assert '"No accounts" with "it stores no password or user record"' in flat_system
-    assert "is a question, not a criterion and not a principle" in flat_system
     assert "is a description, not a principle" in flat_system
     assert f"A phase keeps at most {MAX_PER_PHASE} criteria and a draft at most {MAX_PHASES} phases and {MAX_CRITERIA} criteria" in flat_system
     assert "split into two, never cut short" in flat_system
-    with_runner = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
-    assert "the anchor for every behaviour a test can show, in place of contains" in " ".join(with_runner.split())
+
+
+def test_the_prompt_words_a_rule_as_kept_never_asks_about_a_principle_and_pairs_only_where_probed():
+    """The fix round of step 4 (the recordings of 2026-11-11): "what a line
+    of code would have to do to break it" came back as the breaking act ("No
+    user data is logged: it writes user data to a log"); "offline ... is a
+    question, not a criterion and not a principle" spent every question on
+    offline and wrote the principle as a criterion, or the unanswered
+    question as one; and "in place of contains" paired every .ts line, which
+    the gate cuts to its command, so no declaration was left."""
+    system = build_request("x", (), "", model=MODEL, runner=None, questions_left=True)["system"]
+    flat_system = " ".join(system.split())
+    assert "what a line of code would have to do to break it" not in flat_system
+    assert "a rule: what the project keeps to, as a fact about the code that a change could make false — never the act that breaks it" in flat_system
+    assert '"Never deletes a note" with "no code path removes a note", never "a code path removes a note"' in flat_system
+    assert "not a principle: ask" not in flat_system and "offline, private, secure" not in flat_system
+    assert "works — is a question, not a criterion: ask" in flat_system
+    assert "A principle is never a question: propose its rule; the person sees it at review." in flat_system
+    schema = json.dumps(draft.Principle.model_json_schema())
+    assert "never the act that breaks it" in schema and "would have to do to break it" not in schema
+    with_runner = " ".join(build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"].split())
+    assert "For a symbol in a Python file this is the anchor for every behaviour a test can show, in place of contains" in with_runner
+    assert "the function or class in the code that the test checks, never the test's own function" in with_runner
+    assert "In a file of any other language the checker cannot confirm that yet, so a behaviour there keeps its contains line." in with_runner
+    assert "{probed}" not in with_runner
 
 
 def test_an_existence_line_on_a_source_file_is_kept_and_said(tmp_path: Path):

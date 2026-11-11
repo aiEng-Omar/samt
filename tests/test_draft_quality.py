@@ -177,6 +177,27 @@ EXPENSE_FILES = ("expenses/store.py", "expenses/cli.py")
 FORBIDDEN_ACT = r"\b(network|internet|https?|requests?|connect\w*|online|sends?|leaves?)\b"
 """The rule of "works offline" names the act: a network request, a
 connection, anything leaving the machine -- never "works offline" again."""
+FORBIDDEN_ACTS = (
+    FORBIDDEN_ACT,
+    r"إنترنت|اتصال|شبكة|الشبكة",
+    r"\blog(s|ged|ging)?\b(?!\s*(in|out)\b)",
+)
+"""What the cases' principles forbid, in any case: a network request (in
+English and in Arabic), user data logged."""
+NEGATION = r"\b(no|not|never|nothing|none|neither|nor|without|cannot|only)\b|n't|\b(لا|لن|ليس|ليست|لم|دون|بدون)\b"
+"""A word that keeps a rule from being the act itself."""
+
+
+def inverted(rule: str) -> bool:
+    """A rule that reads as the act that breaks its principle, not as what
+    the project keeps to: it names a forbidden act and denies nothing (the
+    recordings of 2026-11-11: "No user data is logged: it writes user data
+    to a log", and an offline rule in Arabic that the tool makes network
+    requests). Reported beside the bar, never in it."""
+    names_act = any(re.search(act, rule, re.IGNORECASE) for act in FORBIDDEN_ACTS)
+    return names_act and not re.search(NEGATION, rule, re.IGNORECASE)
+
+
 DESCRIBED = r"command[- ]line|\bcli\b|\bpython\b"
 """A preamble bullet that says what the project is, not what it must stay
 true to (the walkthrough of 2026-11-10: "The app is a command-line app in
@@ -355,6 +376,8 @@ class Score:
     """Of the case's `rules`, those a bullet's rule names."""
     described: int = 0
     """Bullets that describe the project rather than hold it to anything."""
+    inverted: int = 0
+    """Rules that read as the act that breaks their principle (`inverted`)."""
 
 
 _TEXT_DROP = re.compile(r"^(\d+\.\d+: outcome |phase \d+: title )")
@@ -437,6 +460,7 @@ def score(case: Case, text: str | None, dropped: Sequence[str], turns: Sequence[
         rules=len(rule_patterns),
         ruled=sum(any(p.search(rule) for rule in said_rules) for p in rule_patterns),
         described=sum(1 for bullet in bullets if re.search(DESCRIBED, bullet.split(":", 1)[0], re.IGNORECASE)),
+        inverted=sum(1 for rule in said_rules if inverted(rule)),
     )
 
 
@@ -458,6 +482,8 @@ class Metrics:
     rules: int = 0
     ruled: int = 0
     described: int = 0
+    """Reported beside the bar, never in it."""
+    inverted: int = 0
     """Reported beside the bar, never in it."""
 
     @property
@@ -490,6 +516,7 @@ def metrics(scores: Sequence[Score]) -> Metrics:
         rules=sum(s.rules for s in scores),
         ruled=sum(s.ruled for s in scores),
         described=sum(s.described for s in scores),
+        inverted=sum(s.inverted for s in scores),
     )
 
 
@@ -526,7 +553,7 @@ def table(m: Metrics) -> str:
         f"tested {m.tested}/{m.tested_named}  existence-only {m.existence_only}  "
         f"principles {m.placed}/{m.principles} leaks {m.leaks}  text drops {m.text_drops}  "
         f"padded {len(m.padded)}  vague asked {'yes' if m.vague_asked else 'no'}  "
-        f"rules {m.ruled}/{m.rules}  described {m.described}"
+        f"rules {m.ruled}/{m.rules}  described {m.described}  inverted {m.inverted}"
     )
 
 
@@ -701,6 +728,28 @@ def test_the_offline_rule_counts_only_when_it_names_the_forbidden_act():
     assert score(case, rendered(("Expenses", lines), principles=("Works offline.",)), (), ["draft"]).ruled == 0
     described = rendered(("Expenses", lines), principles=("The app is a command-line app in Python.",))
     assert score(case, described, (), ["draft"]).described == 1
+
+
+def test_a_rule_that_reads_as_the_breaking_act_is_counted_inverted():
+    """The recordings of 2026-11-11 (step 4's prompt): the rule came back as
+    the act that breaks the principle, in English and in Arabic."""
+    assert inverted("it writes user data to a log")
+    assert inverted("تجري الأداة طلبًا واحدًا أو أكثر عبر الشبكة، أو تتطلب اتصالًا بالإنترنت لكي تُستخدم")
+    assert inverted("it makes network requests")
+    for kept in (
+        "it makes no network request, and nothing it does leaves this machine",
+        "it writes no user data to a log",
+        "it works without a connection to anything",
+        "لا تُجري أي طلب شبكة، ولا ترسل بيانات خارج الجهاز",
+        "an amount is an int",
+        "it never logs in a user twice",
+    ):
+        assert not inverted(kept), kept
+    lines = ("`src/auth.ts` defines `export function login`: login returns a token",)
+    text = rendered(("Auth", lines), principles=("No user data is logged: it writes user data to a log.",))
+    got = score(BY_NAME["api-ts"], text, (), ["draft"])
+    assert got.inverted == 1 and metrics([got]).inverted == 1
+    assert "inverted 1" in table(metrics([got])) and not any("invert" in line for line in bar(metrics([got])))
 
 
 def test_a_paired_line_is_tested_and_a_declaration_alone_is_not():

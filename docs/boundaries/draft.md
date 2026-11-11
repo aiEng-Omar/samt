@@ -142,10 +142,18 @@ or discards. It draws the agent layer's rules into code:
   name (`FILLER` aside: "it works offline" under "Works offline"), and the
   drop is said at review like any other; each part passes the outcome's
   text rules; at most `MAX_PRINCIPLES` (5), in order, what fell off named.
-  The prompt's examples are sharp ones, the vague-word rule covers
-  principles too (a vague one gets a question or a proposed rule the
-  person sees), and what the project is -- a command-line app, in Python --
-  is a description, not a principle (the walkthrough of 2026-11-10). The
+  The prompt's examples are sharp ones, a rule is worded as what the
+  project keeps to -- a fact about the code a change could make false,
+  never the act that breaks it -- and a principle is never a question: a
+  vague one gets a proposed rule the person sees at review. What the
+  project is -- a command-line app, in Python -- is a description, not a
+  principle (the walkthrough of 2026-11-10). Step 4's first prompt defined
+  the rule as the breaking act and put offline among the vague words; its
+  recordings (2026-11-11) wrote "No user data is logged: it writes user
+  data to a log", spent every question on offline and wrote the principle,
+  or the unanswered question, as a criterion. With a runner, a paired line
+  replaces the declaration only in a probed language (`languages.PROBED`):
+  a pair elsewhere is cut to its command and left no declaration. The
   review shows each principle beside its rule (`review_lines`), so the
   person approves the rule, not only the name. The loader is unchanged: a
   hand-written `- Works offline.` is still a principle.

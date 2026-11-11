@@ -70,7 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from samt import screen
 from samt.init import Runner, detect_runner
-from samt.languages import for_path, probeable
+from samt.languages import PROBED, for_path, probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import (
     GUARD,
@@ -213,10 +213,11 @@ class Question(BaseModel):
 
 class Principle(BaseModel):
     """One thing the project must stay true to while the phases are reached,
-    never a criterion. name: the person's words (Works offline). rule: what a
-    line of code would have to do to break it, as an observable act (it
-    makes no network request, and nothing it does leaves this machine) --
-    never the name again, and never a description of what the project is."""
+    never a criterion. name: the person's words (Works offline). rule: what
+    the project keeps to, as a fact about the code that a change could make
+    false (it makes no network request, and nothing it does leaves this
+    machine) -- never the act that breaks it, never the name again, and
+    never a description of what the project is."""
 
     model_config = _STRICT
     name: str = Field(min_length=1)
@@ -294,21 +295,22 @@ Answer by calling the tool with one of two turns:
 - A question, when the description leaves something the goal needs undecided: \
 which parts of the listing are in scope, how many of something there must be, \
 what counts as finished. A vague word — easy, simple, sellable, fast, clean, \
-works, offline, private, secure — is a question, not a criterion and not a \
-principle: ask what it would mean as a number or an observable fact ("how many \
-values should a new client have to set?", "which channels are part of the \
-goal: WhatsApp, web, others?", "what must it never do: send anything over the \
-network, or only need no account?"). A description of a sentence or less that \
-settles none of these is never enough to draft from; ask before guessing. One \
-thing at a time, and never more than a few in all.
+works — is a question, not a criterion: ask what it would mean as a number or \
+an observable fact ("how many values should a new client have to set?", "which \
+channels are part of the goal: WhatsApp, web, others?"). A description of a \
+sentence or less that settles none of these is never enough to draft from; ask \
+before guessing. One thing at a time, and never more than a few in all. A \
+principle is never a question: propose its rule; the person sees it at review.
 - A draft, once the description settles what the thing is and what would show \
 it finished. First list, in behaviours, every thing the person said the \
 finished project must do, one per item, in their words. Then list in \
 principles what the person said must stay true throughout, each as a name in \
-their words and a rule: what a line of code would have to do to break it, as \
-an observable act. "Works offline" with the rule "it makes no network request, \
-and nothing it does leaves this machine"; "No accounts" with "it stores no \
-password or user record". A rule never repeats its name, and a principle the \
+their words and a rule: what the project keeps to, as a fact about the code \
+that a change could make false — never the act that breaks it. "Works offline" \
+with the rule "it makes no network request, and nothing it does leaves this \
+machine"; "No accounts" with "it stores no password or user record"; "Never \
+deletes a note" with "no code path removes a note", never "a code path removes \
+a note". A rule never repeats its name, and a principle the \
 person left vague gets a rule you propose, which they see before anything is \
 written. What the project is — a command-line app, written in Python, for one \
 user — is a description, not a principle: no change could break it, so it is \
@@ -346,11 +348,14 @@ This project's test command is {command} ({source}), so two more anchors \
 are available:
 
 - test_checks: that command, plus the one symbol the test is there to check \
--- a path and the symbol's head, as for contains. Here this is the anchor \
-for every behaviour a test can show, in place of contains: a declaration \
-alone shows only that the code names the thing, a test that it works. The \
-checker then also confirms that the test really depends on that symbol, so \
-a test that was emptied to make it pass is caught.
+-- a path and the symbol's head, as for contains: the function or class in \
+the code that the test checks, never the test's own function. For a symbol \
+in a {probed} file this is the anchor for every behaviour a test can show, \
+in place of contains: a declaration alone shows only that the code names the \
+thing, a test that it works. The checker then also confirms that the test \
+really depends on that symbol, so a test that was emptied to make it pass is \
+caught. In a file of any other language the checker cannot confirm that yet, \
+so a behaviour there keeps its contains line.
 - test_passes: the command alone, as a list of tokens, optionally followed by \
 one test path — {example}. The tokens must start with exactly {argv}; any \
 other runner is discarded. Use it when a test shows an outcome no one symbol \
@@ -382,7 +387,11 @@ def build_request(
     if runner is not None:
         example = list(runner.argv) + ["tests/test_login.py"]
         system += RUNNER.format(
-            command=runner.command, source=runner.source, example=example, argv=list(runner.argv)
+            command=runner.command,
+            source=runner.source,
+            example=example,
+            argv=list(runner.argv),
+            probed=" or ".join(sorted(PROBED)),
         )
     messages: list[dict[str, str]] = [
         {
