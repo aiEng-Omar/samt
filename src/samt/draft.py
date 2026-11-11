@@ -31,8 +31,9 @@ meant, or come out met on a README existing. Five rules, each structural:
   `behaviours` the person said the project must do and the `principles` it
   must stay true to; each criterion names in `covers` the behaviour it
   checks. A line that covers none is kept and said, a behaviour no kept
-  line covers is said at review, and the principles are written as the preamble's
-  bullets (`loader.parse_principles`), never as a criterion. A `file_exists`
+  line covers is said at review, and the principles -- each a name and the
+  rule a change would break, `<name>: <rule>.` -- are written as the
+  preamble's bullets (`loader.parse_principles`), never as a criterion. A `file_exists`
   line on a source file is kept and said: an empty file meets it. Backticks
   are removed from the person's words rather than costing the line, and an
   outcome that is a question is dropped.
@@ -210,17 +211,29 @@ class Question(BaseModel):
     text: str = Field(min_length=1)
 
 
+class Principle(BaseModel):
+    """One thing the project must stay true to while the phases are reached,
+    never a criterion. name: the person's words (Works offline). rule: what a
+    line of code would have to do to break it, as an observable act (it
+    makes no network request, and nothing it does leaves this machine) --
+    never the name again, and never a description of what the project is."""
+
+    model_config = _STRICT
+    name: str = Field(min_length=1)
+    rule: str = Field(min_length=1)
+
+
 class Draft(BaseModel):
     """The proposed goal. behaviours: every thing the person said the
     finished project must do, one per item, in their words. principles: what
-    must stay true throughout and is never a criterion (works offline, no
-    account, runs on Windows), empty when the person stated none. phases: in
-    order, each criterion covering one of the behaviours."""
+    must stay true throughout, each a name and the rule a change would
+    break, empty when the person stated none. phases: in order, each
+    criterion covering one of the behaviours."""
 
     model_config = _STRICT
     kind: Literal["draft"]
     behaviours: list[str] = Field(min_length=1)
-    principles: list[str]
+    principles: list[Principle]
     phases: list[DraftPhase] = Field(min_length=1)
 
 
@@ -281,21 +294,32 @@ Answer by calling the tool with one of two turns:
 - A question, when the description leaves something the goal needs undecided: \
 which parts of the listing are in scope, how many of something there must be, \
 what counts as finished. A vague word — easy, simple, sellable, fast, clean, \
-works — is a question, not a criterion: ask what it would mean as a number or \
-an observable fact ("how many values should a new client have to set?", "which \
-channels are part of the goal: WhatsApp, web, others?"). A description of a \
-sentence or less that settles none of these is never enough to draft from; ask \
-before guessing. One thing at a time, and never more than a few in all.
+works, offline, private, secure — is a question, not a criterion and not a \
+principle: ask what it would mean as a number or an observable fact ("how many \
+values should a new client have to set?", "which channels are part of the \
+goal: WhatsApp, web, others?", "what must it never do: send anything over the \
+network, or only need no account?"). A description of a sentence or less that \
+settles none of these is never enough to draft from; ask before guessing. One \
+thing at a time, and never more than a few in all.
 - A draft, once the description settles what the thing is and what would show \
 it finished. First list, in behaviours, every thing the person said the \
-finished project must do, one per item, in their words. List in principles \
-what must stay true throughout (works offline, no account, runs on Windows): \
-a principle is written above the phases and is never a criterion, so it is \
-never part of an outcome. Then the fewest phases and criteria that cover \
-every behaviour named, scaled to its size: at least one criterion per \
+finished project must do, one per item, in their words. Then list in \
+principles what the person said must stay true throughout, each as a name in \
+their words and a rule: what a line of code would have to do to break it, as \
+an observable act. "Works offline" with the rule "it makes no network request, \
+and nothing it does leaves this machine"; "No accounts" with "it stores no \
+password or user record". A rule never repeats its name, and a principle the \
+person left vague gets a rule you propose, which they see before anything is \
+written. What the project is — a command-line app, written in Python, for one \
+user — is a description, not a principle: no change could break it, so it is \
+not listed. A principle is written above the phases and is never a criterion, \
+so it is never part of an outcome. Then the fewest phases and criteria that \
+cover every behaviour named, scaled to its size: at least one criterion per \
 behaviour, each naming in covers the behaviour it checks, copied word for \
-word. A bug fix is one phase with one or two criteria; a new product is a \
-handful of phases. Never pad.
+word. A phase keeps at most {per_phase} criteria and a draft at most \
+{phases} phases and {criteria} criteria: a phase that needs more is split \
+into two, never cut short. A bug fix is one phase with one or two criteria; \
+a new product is a handful of phases. Never pad.
 
 Every criterion is an outcome plus one anchor. The outcome is a statement of \
 what must be true when the work is finished, in the person's words — "the \
@@ -314,7 +338,7 @@ manifest), never for a source file: an empty file would meet it.
 
 An answer that names files says where the anchors go; it is not more outcome \
 text. Paths are relative to the project root, with forward slashes.
-"""
+""".format(per_phase=MAX_PER_PHASE, phases=MAX_PHASES, criteria=MAX_CRITERIA)
 
 RUNNER = """\
 
@@ -322,10 +346,11 @@ This project's test command is {command} ({source}), so two more anchors \
 are available:
 
 - test_checks: that command, plus the one symbol the test is there to check \
--- a path and the symbol's head, as for contains. This is the anchor for a \
-behaviour here: the test plus the function or class it checks. The checker \
-then also confirms that the test really depends on that symbol, so a test \
-that was emptied to make it pass is caught.
+-- a path and the symbol's head, as for contains. Here this is the anchor \
+for every behaviour a test can show, in place of contains: a declaration \
+alone shows only that the code names the thing, a test that it works. The \
+checker then also confirms that the test really depends on that symbol, so \
+a test that was emptied to make it pass is caught.
 - test_passes: the command alone, as a list of tokens, optionally followed by \
 one test path — {example}. The tokens must start with exactly {argv}; any \
 other runner is discarded. Use it when a test shows an outcome no one symbol \
@@ -446,6 +471,17 @@ class Admitted:
     """One `(where, outcome, covers)` per kept line whose `covers` is none of
     the behaviours listed (`unnamed_lines`): kept, as a weaker line, and
     covering nothing."""
+    rules: tuple[tuple[str, str], ...] = ()
+    """Each kept principle as `(name, rule)`, in the order of `principles`:
+    what the review shows side by side, so the person approves the rule and
+    not only the name (the plan, item 2)."""
+    split: tuple[tuple[str, int, int], ...] = ()
+    """One `(title, lines, phases)` per phase that kept more lines than
+    `MAX_PER_PHASE`: written as that many phases, never cut short
+    (`split_lines`; the walkthrough of 2026-11-10 lost a behaviour to the
+    cap)."""
+    commanded: int = 0
+    """The kept lines that quote a test command, paired or not."""
 
     @property
     def criteria(self) -> int:
@@ -501,6 +537,8 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         elif words not in shown:
             shown.append(words)
     covered: set[str] = set()
+    split: list[tuple[str, int, int]] = []
+    commanded = 0
     for p, phase in enumerate(draft.phases, start=1):
         title = _PHASE_PREFIX.sub("", _unquoted(phase.title)).strip()
         problem = _text_problem(title)
@@ -512,7 +550,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             dropped.append(f"phase {p} ({title}): over the cap of {MAX_PHASES} phases")
             left.append((f"phase {p}", f'"{title}": more than the {MAX_PHASES} phases a draft keeps'))
             continue
-        lines: list[str] = []
+        lines: list[_Line] = []
         for c, criterion in enumerate(phase.criteria, start=1):
             where = f"{p}.{c}"
             # Backticks are the file's own quoting: removed from the person's
@@ -536,10 +574,6 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                         outcome=criterion.outcome,
                         anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
                     )
-            if len(lines) >= MAX_PER_PHASE:
-                dropped.append(f"{where}: over the cap of {MAX_PER_PHASE} criteria in one phase")
-                left.append((where, f'"{_outcome(criterion)}": more than the {MAX_PER_PHASE} lines a phase keeps'))
-                continue
             if total >= MAX_CRITERIA:
                 dropped.append(f"{where}: over the cap of {MAX_CRITERIA} criteria")
                 left.append((where, f'"{_outcome(criterion)}": more than the {MAX_CRITERIA} lines a draft keeps'))
@@ -548,40 +582,60 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             # dropped (a regression would go unseen) and never a question
             # (the person may not be able to judge a file name).
             reason = _already(criterion, root, outline)
-            if reason:
-                lines.append(guard_line_of(criterion))
-                guards.append((where, _outcome(criterion)))
-                reasons.append(reason)
-            else:
-                lines.append(line_of(criterion))
-            if isinstance(criterion.anchor, FileAnchor) and for_path(_normalise(criterion.anchor.path)) is not None:
-                # Kept -- a weaker line, never a lost one -- and said.
-                existence.append((where, _normalise(criterion.anchor.path)))
-            if _key(criterion.covers) in named:
-                covered.add(_key(criterion.covers))
-            else:
-                # Kept and said, never dropped: a weaker line, never a lost
-                # one. On 2026-10-28 a covers that drifted from the listed
-                # words cost every conversion line of a draft.
-                unnamed.append((where, _outcome(criterion), _unquoted(criterion.covers).strip()))
+            lines.append(_Line(where, criterion, guard_line_of(criterion) if reason else line_of(criterion), reason))
             total += 1
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
             left.append((f"phase {p}", f'"{title}": nothing was left in it'))
             continue
-        phases.append(Kept(title, tuple(lines)))
+        # More than a phase keeps: split into phases in order, never cut
+        # short (the walkthrough of 2026-11-10 lost a behaviour to the cap).
+        chunks = [lines[at : at + MAX_PER_PHASE] for at in range(0, len(lines), MAX_PER_PHASE)]
+        written = 0
+        for k, chunk in enumerate(chunks):
+            if len(phases) >= MAX_PHASES:
+                for line in chunk:
+                    total -= 1
+                    dropped.append(f"{line.where}: over the cap of {MAX_PHASES} phases")
+                    left.append((line.where, f'"{_outcome(line.criterion)}": more than the {MAX_PHASES} phases a draft keeps'))
+                continue
+            phases.append(Kept(title if k == 0 else f"{title}, part {k + 1}", tuple(line.text for line in chunk)))
+            written += 1
+            for line in chunk:
+                criterion = line.criterion
+                if line.reason:
+                    guards.append((line.where, _outcome(criterion)))
+                    reasons.append(line.reason)
+                if isinstance(criterion.anchor, FileAnchor) and for_path(_normalise(criterion.anchor.path)) is not None:
+                    # Kept -- a weaker line, never a lost one -- and said.
+                    existence.append((line.where, _normalise(criterion.anchor.path)))
+                if isinstance(criterion.anchor, (CommandAnchor, PairedAnchor)):
+                    commanded += 1
+                if _key(criterion.covers) in named:
+                    covered.add(_key(criterion.covers))
+                else:
+                    # Kept and said, never dropped: a weaker line, never a lost
+                    # one. On 2026-10-28 a covers that drifted from the listed
+                    # words cost every conversion line of a draft.
+                    unnamed.append((line.where, _outcome(criterion), _unquoted(criterion.covers).strip()))
+        if len(chunks) > 1 and written > 1:
+            split.append((title, len(lines), written))
     principles: list[str] = []
+    rules: list[tuple[str, str]] = []
     for n, principle in enumerate(draft.principles, start=1):
-        words = _unquoted(principle).strip()
-        problem = _text_problem(words)
+        name = _unquoted(principle.name).strip().rstrip(".:").strip()
+        rule = _unquoted(principle.rule).strip().rstrip(".").strip()
+        problem = _principle_problem(name, rule)
         if problem:
             dropped.append(f"principle {n}: {problem}")
-            left.append((f"principle {n}", f"its words {problem}"))
+            left.append((f"principle {n}", f'"{name}": {_plain_principle(problem)}' if name else f"its name {problem}"))
         elif len(principles) >= MAX_PRINCIPLES:
             dropped.append(f"principle {n}: over the cap of {MAX_PRINCIPLES} principles")
-            left.append((f"principle {n}", f'"{words}": more than the {MAX_PRINCIPLES} principles a draft keeps'))
-        elif words not in principles:
-            principles.append(words)
+            left.append((f"principle {n}", f'"{name}": more than the {MAX_PRINCIPLES} principles a draft keeps'))
+        elif _key(name) not in {_key(kept) for kept, _ in rules}:
+            rule = rule[0].lower() + rule[1:] if rule[:1].isupper() and rule[1:2].islower() else rule
+            principles.append(f"{name}: {rule}.")
+            rules.append((name, rule))
     return Admitted(
         tuple(phases),
         tuple(dropped),
@@ -592,7 +646,68 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         uncovered=tuple(words for words in shown if _key(words) not in covered),
         existence=tuple(existence),
         unnamed=tuple(unnamed),
+        rules=tuple(rules),
+        split=tuple(split),
+        commanded=commanded,
     )
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line through the gate, before its phase is split: where the model
+    put it, its criterion, its text, and why it is a guard, if it is."""
+
+    where: str
+    criterion: "DraftCriterion"
+    text: str
+    reason: str | None
+
+
+FILLER = frozenset(
+    "a an the it its this that app tool project program code is are be will must should always "
+    "stays stay remains remain there has have does do".split()
+)
+"""Words a rule may add to its name and still say nothing more: "it works
+offline" under "Works offline" repeats the name."""
+
+
+def _principle_problem(name: str, rule: str) -> str | None:
+    """Why a principle cannot stand, or None: its name and its rule each one
+    line of the person's words (`_text_problem`), and a rule that says what a
+    change would break -- not empty, not a question, not the name again
+    (the plan, item 2: "Works offline." protected
+    nothing, because nothing said what breaking it would be)."""
+    problem = _text_problem(name)
+    if problem:
+        return f"name {problem}"
+    if not rule.strip():
+        return RULE_EMPTY
+    if rule.strip().endswith(_QUESTION_MARKS):
+        return RULE_QUESTION
+    problem = _text_problem(rule)
+    if problem:
+        return f"rule {problem}"
+
+    def content(text: str) -> set[str]:
+        return {word for word in re.findall(r"\w+", text.casefold()) if word not in FILLER}
+
+    if content(rule) <= content(name):
+        return RULE_REPEATS
+    return None
+
+
+RULE_EMPTY = "rule is empty"
+RULE_QUESTION = "rule is a question"
+RULE_REPEATS = "rule repeats the name"
+
+
+def _plain_principle(problem: str) -> str:
+    """A principle's drop as the person reads it."""
+    return {
+        RULE_EMPTY: "it says no rule, so no change could break it",
+        RULE_QUESTION: "its rule is a question, not something a change could break",
+        RULE_REPEATS: "its rule only repeats its name, so it says nothing a change could break",
+    }.get(problem, problem.replace("name ", "its name ", 1).replace("rule ", "its rule ", 1))
 
 
 def _unquoted(text: str) -> str:
@@ -716,6 +831,82 @@ def existence_lines(admitted: Admitted, *, last: bool) -> list[str]:
         )
     )
     return lines
+
+
+PRINCIPLES_TITLE = "Principles: what every change is held to"
+NAME_COLUMN = 24
+"""The widest name a principle's rule is set beside; a longer one has its
+rule on the lines beneath it."""
+
+
+def review_lines(admitted: Admitted) -> list[str]:
+    """The draft as the review shows it (screen 3b of
+    the plan): each principle beside its rule, then
+    each phase and its numbered lines as they will be written. Not the file's
+    header comment, which is the file's to explain and stood on screen above
+    every draft (the walkthrough of 2026-11-10); the file written still has it."""
+    lines: list[str] = []
+    if admitted.rules:
+        lines.append(PRINCIPLES_TITLE)
+        width = min(max(len(name) for name, _ in admitted.rules), NAME_COLUMN)
+        under = screen.INDENT + " " * (width + 2)
+        for name, rule in admitted.rules:
+            if len(name) <= width:
+                lines.extend(screen.wrap(f"{name:<{width}}  {rule}", indent=under, first=screen.INDENT))
+            else:
+                lines.append(screen.INDENT + name)
+                lines.extend(screen.wrap(rule, indent=under, first=under))
+    for n, phase in enumerate(admitted.phases, start=1):
+        lines.append(f"Phase {n} — {phase.title}")
+        for c, line in enumerate(phase.lines, start=1):
+            where = f"{n}.{c}"
+            # A quoted command or head stays on one line: its spaces are
+            # held while the line is broken, and given back after.
+            held = re.sub(r"`[^`]*`", lambda span: span.group(0).replace(" ", _HELD), line)
+            wrapped = screen.wrap(f"{where}  {held}", indent=screen.INDENT + " " * (len(where) + 2), first=screen.INDENT)
+            lines.extend(each.replace(_HELD, " ") for each in wrapped)
+    return lines
+
+
+_HELD = " "
+"""A no-break space: `textwrap` breaks at none, and no goal line has one
+(the loader's lines are the file's, and the review gives the space back)."""
+
+
+def split_lines(admitted: Admitted) -> list[str]:
+    """Each phase written as more than one, said: the person decides whether
+    that is how the work divides."""
+    said: list[str] = []
+    for title, count, written in admitted.split:
+        said.extend(
+            screen.wrap(
+                f'"{title}" had {count} lines, more than the {MAX_PER_PHASE} a phase keeps: '
+                f"written as {written} phases, in order.",
+                indent="",
+                first="",
+            )
+        )
+    return said
+
+
+NO_COMMAND = (
+    "None of these lines runs the test command `{command}`: each checks only that the "
+    "code declares a thing, not that it works."
+)
+"""Said under a draft whose project has a test command no kept line quotes
+(the walkthrough of 2026-11-10: `uv run pytest` was chosen and no line ran
+it)."""
+
+
+def no_command_lines(admitted: Admitted, runner: Runner | None, *, last: bool) -> list[str]:
+    if runner is None or not admitted.phases or admitted.commanded:
+        return []
+    tail = (
+        f"To run it, add a line that quotes it to {FINAL_RESULT} yourself after the draft is written."
+        if last
+        else "To run it, ask at the question below for a test of each thing."
+    )
+    return screen.wrap(f"{NO_COMMAND.format(command=runner.command)} {tail}", indent="", first="")
 
 
 NO_TEST_COMMAND = (
@@ -1187,9 +1378,14 @@ def run(
         shown = text if admitted.phases else ""
         if shown:
             say("")
-            say(shown.rstrip("\n"))
+            for line in review_lines(admitted):
+                say(line)
             say("")
         last = calls >= MAX_CALLS
+        for line in split_lines(admitted):
+            say(line)
+        for line in no_command_lines(admitted, runner, last=last):
+            say(line)
         for line in left_lines(admitted, last=last):
             say(line)
         for line in uncovered_lines(admitted, last=last):
@@ -1226,6 +1422,15 @@ def run(
             feedback = answer
         notes = [
             *(f"dropped by the checker: {each}" for each in admitted.dropped),
+            *(
+                f"split by the checker: phase {title!r} had {count} criteria, over the {MAX_PER_PHASE} a phase keeps; written as {written} phases"
+                for title, count, written in admitted.split
+            ),
+            *(
+                [f"no kept criterion quotes the test command {runner.command}: a behaviour a test can show is a test_checks anchor"]
+                if runner is not None and admitted.phases and not admitted.commanded
+                else []
+            ),
             *(f"no kept criterion covers this behaviour: {words}" for words in admitted.uncovered),
             *(
                 f'{COVERS_NOTHING} (covers "{covers}", which is none of the behaviours listed; kept): {where} {outcome}'

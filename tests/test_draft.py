@@ -9,6 +9,7 @@ the proposer. The recorded fixture (`tests/fixtures/draft/vague.json`) is a
 real answer to a vague description; every other model answer here is scripted.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -54,6 +55,7 @@ from samt.draft import (
     FileAnchor,
     Kept,
     PairedAnchor,
+    Principle,
     SymbolAnchor,
     admit,
     build_request,
@@ -100,7 +102,39 @@ from samt.snapshot import take
 TODAY = date(2026, 9, 28)
 UV_PYTEST = Runner(argv=("uv", "run", "pytest"), source="uv.lock is there")
 FIXTURE = Path(__file__).parent / "fixtures" / "draft" / "vague.json"
-needs_fixture = pytest.mark.skipif(not FIXTURE.exists(), reason="run the record test first")
+PROMPT_FILE = FIXTURE.with_suffix(".prompt")
+"""Beside the fixture, written when it is recorded: the digest of the
+prompt it was recorded on (`prompt_digest`)."""
+
+
+def prompt_digest() -> str:
+    """What a draft recording was made on: the system prompt, the runner's
+    part, the tool's description and its four schemas. A recording stored
+    with another digest is the answer to a prompt that no longer exists, so
+    its replay is skipped by name until it is recorded again (step 4 of
+    the plan), never mended by editing it."""
+    parts = [
+        draft.SYSTEM,
+        draft.RUNNER,
+        draft.TOOL_DESCRIPTION,
+        *(
+            json.dumps(tool_schema(runner=runner, questions_left=left), sort_keys=True)
+            for runner in (False, True)
+            for left in (False, True)
+        ),
+    ]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+STALE = (
+    "recorded on an earlier prompt (principles as a name and a rule, step 4 of "
+    "the plan); paid to re-record: "
+    "SAMT_RECORD=1 uv run pytest tests/test_draft.py -k test_record_fixture -s"
+)
+needs_fixture = pytest.mark.skipif(
+    not FIXTURE.exists() or not PROMPT_FILE.exists() or PROMPT_FILE.read_text(encoding="utf-8").strip() != prompt_digest(),
+    reason=STALE,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -142,15 +176,16 @@ def criterion(outcome: str = "items survive a restart", covers: str = NAMED, **a
 def a_draft(
     *phases: tuple[str, list[DraftCriterion]],
     behaviours: list[str] | None = None,
-    principles: tuple[str, ...] = (),
+    principles: tuple[tuple[str, str], ...] = (),
 ) -> Draft:
-    """A draft whose behaviours are, unless given, every line's `covers`."""
+    """A draft whose behaviours are, unless given, every line's `covers`;
+    each principle a `(name, rule)`."""
     if behaviours is None:
         behaviours = list(dict.fromkeys(c.covers for _, crit in phases for c in crit)) or [NAMED]
     return Draft(
         kind="draft",
         behaviours=behaviours,
-        principles=list(principles),
+        principles=[Principle(name=name, rule=rule) for name, rule in principles],
         phases=[DraftPhase(title=title, criteria=crit) for title, crit in phases],
     )
 
@@ -163,9 +198,12 @@ def question(text: str = "Is Telegram part of the goal?") -> ChatCompletion:
     return tool_call(payload({"kind": "question", "text": text}), name=TOOL_NAME)
 
 
-def drafted(*phases: dict[str, Any], behaviours: list[str] | None = None, principles: tuple[str, ...] = ()) -> ChatCompletion:
+def drafted(
+    *phases: dict[str, Any], behaviours: list[str] | None = None, principles: tuple[tuple[str, str], ...] = ()
+) -> ChatCompletion:
     """A scripted draft on the wire; as `a_draft`, a line without `covers`
-    covers `NAMED` and the behaviours are every line's `covers`."""
+    covers `NAMED` and the behaviours are every line's `covers`; each
+    principle a `(name, rule)`."""
     if not phases:
         phases = (
             {
@@ -184,7 +222,8 @@ def drafted(*phases: dict[str, Any], behaviours: list[str] | None = None, princi
     )
     if behaviours is None:
         behaviours = list(dict.fromkeys(c["covers"] for phase in phases for c in phase["criteria"])) or [NAMED]
-    turn = {"kind": "draft", "behaviours": behaviours, "principles": list(principles), "phases": list(phases)}
+    said = [{"name": name, "rule": rule} for name, rule in principles]
+    turn = {"kind": "draft", "behaviours": behaviours, "principles": said, "phases": list(phases)}
     return tool_call(payload(turn), name=TOOL_NAME)
 
 
@@ -219,7 +258,7 @@ def test_every_object_forbids_extra_keys_and_requires_every_property():
     nodes: list[Any] = []
     _walk(schema, nodes)
     objects = [node for node in nodes if node.get("type") == "object"]
-    assert len(objects) == 9  # the root and the eight definitions
+    assert len(objects) == 10  # the root and the nine definitions
     for node in objects:
         assert node["additionalProperties"] is False
         assert sorted(node["required"]) == sorted(node["properties"])
@@ -258,8 +297,13 @@ def test_a_draft_on_the_wire_lists_the_behaviours_named_and_the_principles():
     draft_schema = schema["$defs"]["Draft"]
     assert list(draft_schema["properties"]) == ["kind", "behaviours", "principles", "phases"]
     assert draft_schema["properties"]["behaviours"] == {"items": {"type": "string"}, "minItems": 1, "title": "Behaviours", "type": "array"}
-    assert draft_schema["properties"]["principles"]["items"] == {"type": "string"}
+    assert draft_schema["properties"]["principles"]["items"] == {"$ref": "#/$defs/Principle"}
     assert "minItems" not in draft_schema["properties"]["principles"]
+    # A principle is a name and the rule a change would break (item 2 of
+    # the plan): two strings, nothing else.
+    principle = schema["$defs"]["Principle"]
+    assert list(principle["properties"]) == ["name", "rule"]
+    assert all(principle["properties"][key]["type"] == "string" for key in ("name", "rule"))
 
 
 def test_the_declaration_is_listed_first_and_the_existence_check_last():
@@ -417,7 +461,9 @@ def test_a_guard_whose_outcome_reads_as_a_command_result_is_still_dropped(tmp_pa
     assert "reads as a command result" in admitted.dropped[0]
 
 
-def test_the_caps_count_a_guard_like_any_line(tmp_path: Path):
+def test_a_full_phase_is_split_and_a_guard_counts_like_any_line(tmp_path: Path):
+    """The walkthrough of 2026-11-10: a fifth behaviour was dropped because a
+    phase keeps four lines. It is split into phases instead, in order."""
     root = project(tmp_path)
     crowded = a_draft(
         ("Storage", [
@@ -426,8 +472,13 @@ def test_the_caps_count_a_guard_like_any_line(tmp_path: Path):
         ]),
     )
     admitted = admit(crowded, root=root, snapshot_text=outline(root), runner=None)
-    assert len(admitted.guards) == MAX_PER_PHASE and admitted.checks == 0
-    assert admitted.dropped == (f"1.{MAX_PER_PHASE + 1}: over the cap of {MAX_PER_PHASE} criteria in one phase",)
+    assert len(admitted.guards) == MAX_PER_PHASE and admitted.checks == 1
+    assert admitted.dropped == ()
+    assert [(phase.title, len(phase.lines)) for phase in admitted.phases] == [("Storage", MAX_PER_PHASE), ("Storage, part 2", 1)]
+    assert admitted.split == (("Storage", MAX_PER_PHASE + 1, 2),)
+    assert " ".join(draft.split_lines(admitted)) == (
+        f'"Storage" had 5 lines, more than the {MAX_PER_PHASE} a phase keeps: written as 2 phases, in order.'
+    )
 
 
 def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_path: Path):
@@ -449,9 +500,9 @@ def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_pat
     ]
     assert "`" not in "\n".join(summary) and "src/app.py" not in "\n".join(summary)
     # After the draft as it will be written, before the question.
-    shown = next(i for i, line in enumerate(terminal.said) if line.startswith("# FINAL_RESULT"))
+    shown = terminal.said.index("Phase 1 — Storage")
     assert shown < at and terminal.prompts[-1] == draft.REVIEW
-    assert "- guard: `src/app.py` exists: the app has a store" in terminal.said[shown]
+    assert terminal.said[shown + 1] == "  1.1  guard: `src/app.py` exists: the app has a store"
     assert guards_head(1) == "1 thing in your goal already works today; samt will keep watching it:"
 
 
@@ -548,12 +599,12 @@ def test_backticks_are_removed_from_the_persons_words_and_the_line_is_kept(tmp_p
             criterion("the store is `VERIFIED`", covers="save a note"),
         ]),
         behaviours=["save a `note`"],
-        principles=["Works `offline`"],
+        principles=(("Works `offline`", "it makes no `network` request"),),
     )
     admitted = admit(quoted, root=root, snapshot_text=outline(root), runner=None)
     assert admitted.phases == (Kept("The store", ("`src/store.py` exists: uses Redis and notes/store.py",)),)
     assert admitted.dropped == ("1.2: outcome carries a verdict word (VERIFIED)",)
-    assert admitted.principles == ("Works offline",)
+    assert admitted.principles == ("Works offline: it makes no network request.",)
     assert admitted.uncovered == ()
 
 
@@ -663,16 +714,135 @@ def test_principles_are_capped_cleaned_and_written_as_the_preambles_bullets(tmp_
     """Cause 3: the wire and the file had nowhere to put a principle, so a
     drafted goal always had none for `samt agents` to read."""
     root = project(tmp_path)
-    given = ["Works offline", "No account", "Works offline", "It is VERIFIED", "Runs on Windows", "MIT licence", "No telemetry", "One more"]
+    given = (
+        ("Works offline", "It makes no network request."),
+        ("No account", "it stores no password or user record"),
+        ("works offline.", "nothing leaves this machine"),
+        ("It is VERIFIED", "it is checked"),
+        ("Runs on Windows", "it calls nothing only POSIX has"),
+        ("MIT licence", "every file it ships carries the MIT header"),
+        ("No telemetry", "it sends no usage data anywhere"),
+        ("One more", "it has one more rule"),
+    )
     admitted = admit(a_draft(("Notes", [criterion()]), principles=given), root=root, snapshot_text=outline(root), runner=None)
-    assert admitted.principles == ("Works offline", "No account", "Runs on Windows", "MIT licence", "No telemetry")
-    assert admitted.dropped == ("principle 4: carries a verdict word (VERIFIED)", f"principle 8: over the cap of {draft.MAX_PRINCIPLES} principles")
+    assert admitted.principles == (
+        "Works offline: it makes no network request.",
+        "No account: it stores no password or user record.",
+        "Runs on Windows: it calls nothing only POSIX has.",
+        "MIT licence: every file it ships carries the MIT header.",
+        "No telemetry: it sends no usage data anywhere.",
+    )
+    assert admitted.rules[0] == ("Works offline", "it makes no network request")
+    assert admitted.dropped == (
+        "principle 4: name carries a verdict word (VERIFIED)",
+        f"principle 8: over the cap of {draft.MAX_PRINCIPLES} principles",
+    )
     text = render(admitted, "demo", TODAY)
     assert parse_principles(text) == list(admitted.principles)
     assert parse_final_result(text)[0].criteria == ["`src/store.py` exists: items survive a restart"]
     assert text.index("- Works offline") > text.index("-->") and text.index("- No telemetry") < text.index("## Phase 1")
     assert "principle" in text.split("-->")[0]
     assert parse_principles(render(Admitted((Kept("A", ("`src/a.py` exists: a",)),), ()), "demo", TODAY)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "rule", "dropped", "said"),
+    [
+        ("Works offline", "  ", "rule is empty", "it says no rule"),
+        ("Works offline", "does it ever go online?", "rule is a question", "its rule is a question"),
+        ("Works offline", "The app works offline.", "rule repeats the name", "only repeats its name"),
+        ("No accounts", "it must always have no accounts", "rule repeats the name", "only repeats its name"),
+    ],
+)
+def test_a_principle_whose_rule_is_empty_a_question_or_its_name_again_is_dropped_and_said(
+    tmp_path: Path, name: str, rule: str, dropped: str, said: str
+):
+    """Item 2 of the plan: "Works offline." gave the
+    scope specialist nothing to hold a fetch with a cached fallback to. A
+    principle is kept only with a rule a change could break."""
+    root = project(tmp_path)
+    admitted = admit(a_draft(("Notes", [criterion()]), principles=((name, rule),)), root=root, snapshot_text=outline(root), runner=None)
+    assert admitted.principles == () and admitted.rules == ()
+    assert admitted.dropped == (f"principle 1: {dropped}",)
+    [(where, words)] = admitted.left
+    assert where == "principle 1" and words.startswith(f'"{name}": ') and said in words
+    assert said in " ".join(draft.left_lines(admitted, last=False))
+
+
+def test_a_principle_is_written_as_its_name_and_rule_and_read_back_as_one(tmp_path: Path):
+    root = project(tmp_path)
+    given = (("Works offline", "it makes no network request, and nothing it does leaves this machine"),)
+    admitted = admit(a_draft(("Notes", [criterion()]), principles=given), root=root, snapshot_text=outline(root), runner=None)
+    text = render(admitted, "demo", TODAY)
+    assert "- Works offline: it makes no network request, and nothing it does leaves this machine.\n" in text
+    assert parse_principles(text) == ["Works offline: it makes no network request, and nothing it does leaves this machine."]
+
+
+def test_the_review_shows_each_principle_beside_its_rule_and_never_the_header_comment(tmp_path: Path):
+    """Screen 3b, and the walkthrough of 2026-11-10: the review showed the
+    file's long header comment above every draft."""
+    root = project(tmp_path)
+    given = (
+        ("Works offline", "it makes no network request, and nothing it does leaves this machine"),
+        ("Money in whole cents, never in floating point numbers", "an amount is an int of cents"),
+    )
+    admitted = admit(a_draft(("Notes", [criterion(), criterion("b", path="src/b.py")]), principles=given), root=root, snapshot_text=outline(root), runner=None)
+    shown = draft.review_lines(admitted)
+    assert shown[0] == draft.PRINCIPLES_TITLE
+    assert shown[1].startswith("  Works offline") and "it makes no network request" in shown[1]
+    # A name too long for the column has its rule beneath it.
+    at = shown.index("  Money in whole cents, never in floating point numbers")
+    assert shown[at + 1].strip() == "an amount is an int of cents"
+    assert shown[-3:] == ["Phase 1 — Notes", "  1.1  `src/store.py` exists: items survive a restart", "  1.2  `src/b.py` exists: b"]
+    assert not any("<!--" in line or "-->" in line for line in shown)
+    assert all(len(line) <= 80 for line in shown)
+    # A quoted command or head is never broken across two lines.
+    long = (
+        "`uv run pytest tests/test_store.py` passes and `notes/store.py` defines "
+        "`def save_notes`: notes are saved in one JSON file in the home folder"
+    )
+    wrapped = draft.review_lines(Admitted((Kept("Notes", (long,)),), ()))[1:]
+    assert len(wrapped) == 2 and all(line.count("`") % 2 == 0 for line in wrapped)
+    assert " ".join(line.strip() for line in wrapped) == f"1.1  {long}"
+
+
+def test_with_a_test_command_a_draft_that_quotes_none_is_said_and_told(tmp_path: Path):
+    """The walkthrough of 2026-11-10: `uv run pytest` was chosen, and the
+    draft quoted no test command at all. Said at review, told on a revision;
+    a draft that quotes one says nothing."""
+    root = project(tmp_path)
+    runner = detect_runner(root)
+    assert runner is not None
+    declared = drafted({"title": "Notes", "criteria": [{"outcome": "a note is saved", "anchor": {"kind": "contains", "path": "src/notes.py", "symbol": "def save"}}]})
+    client = ScriptedClient(declared, drafted())
+    approved, terminal = session(root, client, "a notes CLI", "add tests", "y")
+    assert approved is not None
+    said = " ".join(" ".join(terminal.said).split())
+    assert draft.NO_COMMAND.format(command=runner.command) in said
+    assert "ask at the question below for a test of each thing" in said
+    told = client.calls[1]["messages"][2]["content"]
+    assert f"no kept criterion quotes the test command {runner.command}" in told
+    admitted = admit(a_draft(("Notes", [criterion(kind="test_passes", argv=list(runner.argv))])), root=root, snapshot_text=outline(root), runner=runner)
+    assert admitted.commanded == 1 and draft.no_command_lines(admitted, runner, last=False) == []
+
+
+def test_the_prompt_asks_for_sharp_principles_says_a_description_is_not_one_and_states_the_caps():
+    """Item 2 and the walkthrough of 2026-11-10: the prompt's first example
+    of a principle was the vague sentence the draft wrote ("works offline"),
+    the rule against vague words covered criteria only, "The app is a
+    command-line app in Python." came back as a principle, and nothing told
+    the model a phase keeps four lines."""
+    system = build_request("x", (), "", model=MODEL, runner=None, questions_left=True)["system"]
+    flat_system = " ".join(system.split())
+    assert "(works offline, no account, runs on Windows)" not in system
+    assert '"Works offline" with the rule "it makes no network request, and nothing it does leaves this machine"' in flat_system
+    assert '"No accounts" with "it stores no password or user record"' in flat_system
+    assert "is a question, not a criterion and not a principle" in flat_system
+    assert "is a description, not a principle" in flat_system
+    assert f"A phase keeps at most {MAX_PER_PHASE} criteria and a draft at most {MAX_PHASES} phases and {MAX_CRITERIA} criteria" in flat_system
+    assert "split into two, never cut short" in flat_system
+    with_runner = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
+    assert "the anchor for every behaviour a test can show, in place of contains" in " ".join(with_runner.split())
 
 
 def test_an_existence_line_on_a_source_file_is_kept_and_said(tmp_path: Path):
@@ -701,7 +871,7 @@ def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_with
     weak = drafted(
         {"title": "Notes", "criteria": [{"covers": "add a note", "outcome": "notes are stored", "anchor": {"kind": "file_exists", "path": "notes/store.py"}}]},
         behaviours=["add a note", "search notes by a word"],
-        principles=("Works offline",),
+        principles=(("Works offline", "it makes no network request"),),
     )
     client = ScriptedClient(weak, drafted())
     approved, terminal = session(root, client, "a notes CLI", "anchor the functions", "y")
@@ -710,7 +880,9 @@ def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_with
     assert f"{draft.UNCOVERED_ONE}: search notes by a word" in said
     assert "1.1  checks only that notes/store.py exists; an empty file meets it." in said
     assert " ".join(draft.NO_TEST_COMMAND.split()) in " ".join(said.split())
-    assert "- Works offline" in said
+    assert draft.PRINCIPLES_TITLE in terminal.said
+    assert "  Works offline  it makes no network request" in terminal.said
+    assert "<!--" not in said
     told = client.calls[1]["messages"][2]["content"]
     assert "no kept criterion covers this behaviour: search notes by a word" in told
     assert "checks only that a file exists (an empty file meets it; anchor the function it must define): 1.1 notes/store.py" in told
@@ -734,8 +906,18 @@ def test_the_caps_apply_in_order_and_name_what_fell_off(tmp_path: Path):
 
     wide = a_draft(("Wide", [criterion(path=f"src/f{c}.py") for c in range(6)]))
     admitted = admit(wide, root=root, snapshot_text=outline(root), runner=None)
-    assert len(admitted.phases[0].lines) == MAX_PER_PHASE == 4
-    assert admitted.dropped == tuple(f"1.{c}: over the cap of {MAX_PER_PHASE} criteria in one phase" for c in (5, 6))
+    assert [len(phase.lines) for phase in admitted.phases] == [MAX_PER_PHASE, 2] and MAX_PER_PHASE == 4
+    assert admitted.dropped == ()
+
+    # A split past the last phase a draft keeps drops what is left, by line.
+    full = a_draft(
+        *((f"P{n}", [criterion(path=f"src/g{n}.py")]) for n in range(5)),
+        ("Wide", [criterion(path=f"src/w{c}.py") for c in range(6)]),
+    )
+    admitted = admit(full, root=root, snapshot_text=outline(root), runner=None)
+    assert len(admitted.phases) == MAX_PHASES and admitted.criteria == 5 + MAX_PER_PHASE
+    assert admitted.dropped == tuple(f"6.{c}: over the cap of {MAX_PHASES} phases" for c in (5, 6))
+    assert admitted.split == ()
 
     tall = a_draft(*((f"P{n}", [criterion(path=f"src/f{n}.py")]) for n in range(8)))
     admitted = admit(tall, root=root, snapshot_text=outline(root), runner=None)
@@ -1345,6 +1527,17 @@ def test_record_fixture(tmp_path: Path, monkeypatch):
     assert "sk-or" not in text
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text(text, encoding="utf-8", newline="\n")
+    PROMPT_FILE.write_text(prompt_digest() + "\n", encoding="utf-8", newline="\n")
+
+
+def test_a_recording_is_replayed_only_on_the_prompt_it_was_recorded_on(monkeypatch):
+    """Step 4 of the plan: the recordings stay as
+    they were, and a replay waits, skipped by name, for one made on the
+    prompt as it stands; a fixture is never edited to pass."""
+    before = prompt_digest()
+    assert prompt_digest() == before
+    monkeypatch.setattr(draft, "SYSTEM", draft.SYSTEM + "One more sentence.")
+    assert prompt_digest() != before
 
 
 @needs_fixture

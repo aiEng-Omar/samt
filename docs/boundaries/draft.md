@@ -125,12 +125,30 @@ or discards. It draws the agent layer's rules into code:
   model on a revision. Structural, as coverage is for claims (docs/boundaries/coverage.md):
   in the walkthrough of 2026-10-27 three behaviours had become one line that
   checked a file existed.
-- **Principles go to the preamble.** The draft branch lists `principles`
-  (what must stay true throughout, never checked; empty when none was
-  stated), and `render` writes them as the `- ` bullets between the header
-  comment and the first `## `, exactly what `loader.parse_principles`
-  reads for `samt agents`. Each passes the outcome's text rules; at most
-  `MAX_PRINCIPLES` (5), in order, what fell off named.
+- **Principles go to the preamble, each a name and its rule.** The draft
+  branch lists `principles` (what must stay true throughout, never checked;
+  empty when none was stated), each in two parts on the wire
+  (`draft.Principle`, the plan, item 2): `name`,
+  the person's words, and `rule`, what a line of code would have to do to
+  break it, as an observable act ("Works offline" and "it makes no network
+  request, and nothing it does leaves this machine"). On masroof the draft
+  wrote `- Works offline.`, which a fetch with a cached fallback is still
+  literally true of, so the scope specialist had nothing to hold the code
+  to. Code renders each as `<name>: <rule>.`, the shape the user had
+  sharpened by hand, and `render` writes them as the `- ` bullets between
+  the header comment and the first `## `, exactly what
+  `loader.parse_principles` reads for `samt agents`. The gate drops a
+  principle whose rule is empty, is a question, or adds no word to its
+  name (`FILLER` aside: "it works offline" under "Works offline"), and the
+  drop is said at review like any other; each part passes the outcome's
+  text rules; at most `MAX_PRINCIPLES` (5), in order, what fell off named.
+  The prompt's examples are sharp ones, the vague-word rule covers
+  principles too (a vague one gets a question or a proposed rule the
+  person sees), and what the project is -- a command-line app, in Python --
+  is a description, not a principle (the walkthrough of 2026-11-10). The
+  review shows each principle beside its rule (`review_lines`), so the
+  person approves the rule, not only the name. The loader is unchanged: a
+  hand-written `- Works offline.` is still a principle.
 - **A declaration, not an existence check, for a behaviour.** The prompt
   and the anchors' docstrings say it: `contains` (or, with a runner,
   `test_checks`) is the anchor for a behaviour, in the file the person
@@ -140,11 +158,21 @@ or discards. It draws the agent layer's rules into code:
   (`languages.for_path`) is kept -- a weaker line, never a lost one -- and
   said at review: an empty file meets it. Without a runner, one line says
   the ceiling (`NO_TEST_COMMAND`): the lines check that the code declares
-  each thing, not that it works. Code never invents a runner.
+  each thing, not that it works. Code never invents a runner. With a
+  runner, the prompt makes `test_checks` the anchor for every behaviour a
+  test can show, in place of `contains`, and a draft whose kept lines quote
+  no test command is said at review (`NO_COMMAND`) and told on a revision
+  (the walkthrough of 2026-11-10: `uv run pytest` was chosen at the guide
+  and no line ran it).
 - **The fewest criteria, under a cap.** The prompt asks for the fewest that
-  cover every behaviour named, scaled to its size; code caps at `MAX_PHASES` (6),
-  `MAX_PER_PHASE` (4) and `MAX_CRITERIA` (12) in order, naming what fell off
-  (strict mode has no `maxItems`).
+  cover every behaviour named, scaled to its size, and states the caps; code
+  caps at `MAX_PHASES` (6) and `MAX_CRITERIA` (12) in order, naming what
+  fell off (strict mode has no `maxItems`). A phase that keeps more than
+  `MAX_PER_PHASE` (4) lines is split into phases in order, `<title>, part
+  2` after it, never cut short, and the split is said at review
+  (`split_lines`) and told on a revision: on the walkthrough of 2026-11-10
+  a fifth behaviour was dropped for the cap. Lines a split would put past
+  the last phase a draft keeps are dropped and named, line by line.
 - **Every call is typed, priced before, recorded after.** At most
   `MAX_QUESTIONS` (3) questions, then a draft; on the last allowed call the
   schema carries only the draft branch, so a session always ends in one.

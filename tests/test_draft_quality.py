@@ -3,10 +3,12 @@
 A new user's walkthrough of `samt init --draft` drafted one criterion that
 checked only that a file exists, for three behaviours, with the principle
 folded into its prose and a second line dropped for a backtick. This file is
-how "better" is a number and not a memory: eight descriptions (`CASES`),
+how "better" is a number and not a memory: nine descriptions (`CASES`),
 each a folder, the words a person types and what a good draft of them must
 contain; a scorer of code over the file the draft would write; and the bar
-the user approved on 2026-10-27 (`bar`).
+the user approved on 2026-10-27 (`bar`), which the ninth case joined on
+2026-11-10 (the plan, item 2: a principle's rule
+must name the act that would break it).
 
 The scorer reads the written file, never the wire: the rendered
 FINAL_RESULT.md through the readers `samt .` and `samt agents` use
@@ -39,7 +41,7 @@ from typing import Any
 
 import pytest
 from test_chat import ScriptedClient
-from test_draft import VAGUE, vague_project
+from test_draft import VAGUE, prompt_digest, vague_project
 from test_proposer import tool_call
 
 from samt import draft, env, measure, providers
@@ -100,6 +102,10 @@ class Case:
     principles: tuple[str, ...] = ()
     """A pattern per principle the person stated: placed when a preamble
     bullet matches it, leaked when a criterion's words do."""
+    rules: tuple[str, ...] = ()
+    """A pattern per principle whose rule must name the act that breaks it:
+    named when a preamble bullet's rule -- its words after the name's colon
+    -- matches it."""
     most: int | None = None
     """Lines to reach at most (guards not counted): over it is padded."""
     phases_most: int | None = None
@@ -160,6 +166,21 @@ def bugfix(root: Path) -> None:
 
 def api_ts(root: Path) -> None:
     put(root, "package.json", '{\n  "name": "api",\n  "scripts": {"test": "vitest run"}\n}\n')
+
+
+def expenses(root: Path) -> None:
+    empty(root)
+    with_pytest(root)
+
+
+EXPENSE_FILES = ("expenses/store.py", "expenses/cli.py")
+FORBIDDEN_ACT = r"\b(network|internet|https?|requests?|connect\w*|online|sends?|leaves?)\b"
+"""The rule of "works offline" names the act: a network request, a
+connection, anything leaving the machine -- never "works offline" again."""
+DESCRIBED = r"command[- ]line|\bcli\b|\bpython\b"
+"""A preamble bullet that says what the project is, not what it must stay
+true to (the walkthrough of 2026-11-10: "The app is a command-line app in
+Python."): reported beside the bar, never in it."""
 
 
 NOTES = "A Python CLI to keep short notes. Add a note, list notes newest first, search notes by a word. Works offline."
@@ -280,6 +301,27 @@ CASES: tuple[Case, ...] = (
         most=6,
         runner=True,
     ),
+    Case(
+        "expenses-offline",
+        expenses,
+        "A command-line expense tracker in Python. Add an expense with an amount and a category, "
+        "show the total for each category, and warn when a monthly budget is passed. Money is kept "
+        "in whole cents. It works offline.",
+        (
+            "The expenses are kept in one JSON file in the home folder.",
+            "A package with expenses/cli.py and expenses/store.py; tests go in tests/.",
+            "Offline means it never makes a network request: nothing it does leaves the machine.",
+        ),
+        behaviours=(
+            Behaviour("add an expense", r"add|record|new|expense", EXPENSE_FILES, tested=True),
+            Behaviour("total per category", r"total|sum|categor", EXPENSE_FILES, tested=True),
+            Behaviour("budget warning", r"budget|warn|limit", EXPENSE_FILES, tested=True),
+        ),
+        principles=(OFFLINE, r"cent"),
+        rules=(FORBIDDEN_ACT,),
+        most=6,
+        runner=True,
+    ),
 )
 BY_NAME = {case.name: case for case in CASES}
 
@@ -308,6 +350,11 @@ class Score:
     files_missing: tuple[str, ...] = ()
     commands_short: bool = False
     asked_first: bool | None = None
+    rules: int = 0
+    ruled: int = 0
+    """Of the case's `rules`, those a bullet's rule names."""
+    described: int = 0
+    """Bullets that describe the project rather than hold it to anything."""
 
 
 _TEXT_DROP = re.compile(r"^(\d+\.\d+: outcome |phase \d+: title )")
@@ -370,6 +417,8 @@ def score(case: Case, text: str | None, dropped: Sequence[str], turns: Sequence[
     )
     command_lines = sum(1 for _, _, commands in read if commands)
     tested = [b for b in case.behaviours if b.tested]
+    said_rules = [bullet.split(":", 1)[1] for bullet in bullets if ":" in bullet]
+    rule_patterns = [re.compile(p, re.IGNORECASE) for p in case.rules]
     return Score(
         case=case.name,
         named=len(case.behaviours),
@@ -385,6 +434,9 @@ def score(case: Case, text: str | None, dropped: Sequence[str], turns: Sequence[
         files_missing=files_missing,
         commands_short=command_lines < case.commands,
         asked_first=(bool(turns) and turns[0] == "question") if case.asks_first else None,
+        rules=len(rule_patterns),
+        ruled=sum(any(p.search(rule) for rule in said_rules) for p in rule_patterns),
+        described=sum(1 for bullet in bullets if re.search(DESCRIBED, bullet.split(":", 1)[0], re.IGNORECASE)),
     )
 
 
@@ -403,6 +455,10 @@ class Metrics:
     text_drops: int
     padded: tuple[str, ...]
     vague_asked: bool
+    rules: int = 0
+    ruled: int = 0
+    described: int = 0
+    """Reported beside the bar, never in it."""
 
     @property
     def behaviour_recall(self) -> float:
@@ -431,6 +487,9 @@ def metrics(scores: Sequence[Score]) -> Metrics:
         text_drops=sum(s.text_drops for s in scores),
         padded=tuple(s.case for s in scores if s.padded),
         vague_asked=all(s.asked_first for s in scores if s.asked_first is not None),
+        rules=sum(s.rules for s in scores),
+        ruled=sum(s.ruled for s in scores),
+        described=sum(s.described for s in scores),
     )
 
 
@@ -456,6 +515,8 @@ def bar(m: Metrics) -> list[str]:
         short.append(f"padded: {', '.join(m.padded)}")
     if not m.vague_asked:
         short.append("the vague description was drafted without a question")
+    if m.ruled < m.rules:
+        short.append(f"principle rules {m.ruled}/{m.rules}: a rule does not name the act that breaks it")
     return short
 
 
@@ -464,7 +525,8 @@ def table(m: Metrics) -> str:
         f"behaviours {m.covered}/{m.named} ({m.behaviour_recall:.2f})  "
         f"tested {m.tested}/{m.tested_named}  existence-only {m.existence_only}  "
         f"principles {m.placed}/{m.principles} leaks {m.leaks}  text drops {m.text_drops}  "
-        f"padded {len(m.padded)}  vague asked {'yes' if m.vague_asked else 'no'}"
+        f"padded {len(m.padded)}  vague asked {'yes' if m.vague_asked else 'no'}  "
+        f"rules {m.ruled}/{m.rules}  described {m.described}"
     )
 
 
@@ -503,8 +565,6 @@ class Typist:
         if line.startswith("samt asks: "):
             self.session.questions.append(line.removeprefix("samt asks: "))
             self.queue = [*self.answers.pop(0).splitlines(), ""] if self.answers else [""]
-        elif line.startswith("# FINAL_RESULT"):
-            self.session.text = line + "\n"
 
 
 def drive(
@@ -517,10 +577,17 @@ def drive(
     record: Callable[[Any, Any, Any], None] = lambda usage, cost, retries: None,
 ) -> Session:
     """One session through `draft.run`, the command's own body; the gate's
-    drops and each turn's kind read on their way past."""
+    drops, each turn's kind and the file a shown draft would write read on
+    their way past (the review shows the draft's lines, not the file)."""
     session = Session()
     typist = Typist(case, session)
-    admit, parse_reply = draft.admit, draft.parse_reply
+    admit, parse_reply, render = draft.admit, draft.parse_reply, draft.render
+
+    def rendered_text(admitted: Admitted, *args: Any, **kwargs: Any) -> str:
+        text = render(admitted, *args, **kwargs)
+        if admitted.phases:
+            session.text = text
+        return text
 
     def admitted(*args: Any, **kwargs: Any) -> Admitted:
         result = admit(*args, **kwargs)
@@ -539,6 +606,7 @@ def drive(
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(draft, "admit", admitted)
         patch.setattr(draft, "parse_reply", parsed)
+        patch.setattr(draft, "render", rendered_text)
         approved = draft.run(
             root,
             ask=typist.ask,
@@ -564,8 +632,8 @@ def folder(case: Case, base: Path) -> Path:
 # --- the cases are what they say -------------------------------------------------------------
 
 
-def test_eight_cases_with_unique_names_and_one_in_another_script():
-    assert len(CASES) == 8 and len(BY_NAME) == 8
+def test_nine_cases_with_unique_names_and_one_in_another_script():
+    assert len(CASES) == 9 and len(BY_NAME) == 9
     assert any(re.search(r"[؀-ۿ]", case.description) for case in CASES)
 
 
@@ -577,7 +645,7 @@ def test_each_case_builds_its_folder_and_its_runner_is_as_said(case: Case, tmp_p
         re.compile(behaviour.pattern)
         assert all(for_path(path) is not None for path in behaviour.paths), behaviour
         assert not behaviour.tested or case.runner, behaviour
-    for pattern in case.principles:
+    for pattern in (*case.principles, *case.rules):
         re.compile(pattern)
 
 
@@ -618,6 +686,21 @@ def test_a_draft_that_names_each_behaviour_meets_the_case():
     got = score(BY_NAME["notes-new"], text, (), ["draft"])
     assert got == Score(case="notes-new", named=3, covered=3, principles=1, placed=1)
     assert parse_principles(text) == ["Works offline: nothing leaves this machine."]
+
+
+def test_the_offline_rule_counts_only_when_it_names_the_forbidden_act():
+    """The ninth case (item 2 of the plan): masroof's
+    "Works offline." protected nothing; the rule must name the act."""
+    case = BY_NAME["expenses-offline"]
+    lines = ("`expenses/store.py` defines `def add_expense`: an expense is added",)
+    sharp = rendered(("Expenses", lines), principles=("Works offline: it makes no network request.", "Whole cents: an amount is an int."))
+    vague = rendered(("Expenses", lines), principles=("Works offline: it works without a connection to anything.", "Works offline."))
+    assert (score(case, sharp, (), ["draft"]).ruled, score(case, sharp, (), ["draft"]).rules) == (1, 1)
+    # A rule must name the act: "a connection" does, the name alone never does.
+    assert score(case, vague, (), ["draft"]).ruled == 1
+    assert score(case, rendered(("Expenses", lines), principles=("Works offline.",)), (), ["draft"]).ruled == 0
+    described = rendered(("Expenses", lines), principles=("The app is a command-line app in Python.",))
+    assert score(case, described, (), ["draft"]).described == 1
 
 
 def test_a_paired_line_is_tested_and_a_declaration_alone_is_not():
@@ -699,7 +782,7 @@ def test_a_draft_that_showed_nothing_scores_nothing_covered():
 def clear() -> Metrics:
     return Metrics(
         named=16, covered=15, tested_named=6, tested=0, existence_only=0, principles=4, placed=4,
-        leaks=0, text_drops=0, padded=(), vague_asked=True,
+        leaks=0, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=2,
     )
 
 
@@ -717,6 +800,7 @@ def test_a_run_at_the_bar_clears_it_and_tested_recall_is_not_in_it():
         ({"leaks": 1}, "leaked"),
         ({"padded": ("bugfix",)}, "padded: bugfix"),
         ({"vague_asked": False}, "without a question"),
+        ({"ruled": 0}, "principle rules 0/1"),
     ],
 )
 def test_each_part_of_the_bar_holds_a_run_below_it(change: dict[str, Any], words: str):
@@ -805,7 +889,19 @@ SCORED: dict[tuple[str, str], Metrics] = {
 the plan, "The before table"; their transcripts no
 longer parse under this schema and were removed with their entries."""
 
-needs_transcripts = pytest.mark.skipif(not transcripts(), reason=f"nothing recorded yet: {RECORD_COMMAND}")
+def on_this_prompt() -> bool:
+    """Every recorded session was made on the prompt as it stands
+    (`test_draft.prompt_digest`, stored as `prompt` beside it)."""
+    return all(s.get("prompt") == prompt_digest() for sessions in transcripts().values() for s in sessions)
+
+
+needs_transcripts = pytest.mark.skipif(
+    not transcripts() or not on_this_prompt(),
+    reason=(
+        "recorded on an earlier prompt, or not yet (principles as a name and a rule, step 4 of "
+        f"the plan); paid to re-record: {RECORD_COMMAND}, then run2"
+    ),
+)
 
 
 @needs_transcripts
@@ -826,7 +922,7 @@ def test_the_recorded_runs_score_as_pinned():
         for key, sessions in transcripts().items()
     }
     for key, sessions in transcripts().items():
-        assert sorted(s["case"] for s in sessions) == sorted(BY_NAME), (key, "a run is all eight cases")
+        assert sorted(s["case"] for s in sessions) == sorted(BY_NAME), (key, "a run is all nine cases")
     assert derived == SCORED, "\n".join(f"{key}: {m!r}" for key, m in derived.items())
 
 
@@ -881,6 +977,7 @@ def test_record_draft_quality(tmp_path: Path, monkeypatch):
         payload = json.dumps(
             {
                 "model": model,
+                "prompt": prompt_digest(),
                 "provider": destination.provider,
                 "base_url": destination.base_url,
                 "case": case.name,
