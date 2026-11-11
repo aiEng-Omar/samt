@@ -919,17 +919,19 @@ def transcripts() -> dict[tuple[str, str], list[dict[str, Any]]]:
 
 LUNA = "openrouter--openai--gpt-6-luna"
 SCORED: dict[tuple[str, str], Metrics] = {
-    # The "after" runs, recorded 2026-10-28 on the prompt at e294e51
-    # (the plan, "The after table"): below the bar.
-    # Scored through the gate that keeps a line whose covers names nothing
-    # listed (run1's converter, 0/2 when such a line was dropped).
+    # The fix-round runs of step 4 of the plan,
+    # recorded 2026-11-11 on the prompt at 99aacda: below the bar, kept
+    # (decided 2026-11-11) over step 4's first prompt (3165f73: 5/16 on the
+    # eight older cases on both runs, inverted rules 1 and 2). On those
+    # eight: run1 7/16, run2 10/16, no inverted rule. What stays short --
+    # behaviours on one `def main`, principle leaks -- is in the ideas list.
     (LUNA, "run1"): Metrics(
-        named=16, covered=10, tested_named=6, tested=3, existence_only=0, principles=4, placed=3,
-        leaks=1, text_drops=0, padded=(), vague_asked=True,
+        named=19, covered=7, tested_named=9, tested=3, existence_only=0, principles=6, placed=5,
+        leaks=2, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=0, inverted=0,
     ),
     (LUNA, "run2"): Metrics(
-        named=16, covered=10, tested_named=6, tested=1, existence_only=0, principles=4, placed=3,
-        leaks=1, text_drops=0, padded=(), vague_asked=True,
+        named=19, covered=10, tested_named=9, tested=3, existence_only=1, principles=6, placed=5,
+        leaks=2, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=0, inverted=0,
     ),
 }
 """The recorded runs' metrics, pinned equal to what the transcripts derive
